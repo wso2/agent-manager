@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -30,8 +30,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 const (
@@ -42,7 +42,7 @@ const (
 // gwAgentPath is path under the test agent's routes, in its project.
 func gwAgentPath(path string) string { return agentPathIn(gwProject, gwAgent, path) }
 
-// gwCreateProvider creates a catalog LLM provider through the API, placed on gateways (ids), and returns its id.
+// gwCreateProvider stores a catalog LLM provider, placed on gateways (ids), and returns its id.
 func gwCreateProvider(t *testing.T, a *routeAPI, handle string, gateways ...string) string {
 	t.Helper()
 	return gwCreateProviderWith(t, a, handle, nil, gateways...)
@@ -64,11 +64,10 @@ func gwCreateProviderWith(t *testing.T, a *routeAPI, handle string, extra map[st
 	for k, v := range extra {
 		spec[k] = v
 	}
-	doc := expectInto[gwspec.LlmProviderDocument](t, a.do(http.MethodPost, "/llm-providers", map[string]any{
+	doc := seedProvider(t, a, map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1", "kind": "LlmProvider",
 		"metadata": map[string]any{"name": handle}, "spec": spec,
-	}), http.StatusCreated)
-	require.NotNil(t, doc.Metadata.Uid)
+	})
 	return *doc.Metadata.Uid
 }
 
@@ -89,26 +88,28 @@ func gwMarkDeployed(t *testing.T, a *routeAPI, artifact, gateway string) {
 
 // gwCatalog is the LLM provider catalog listing.
 type gwCatalog struct {
-	Entries []gwCatalogEntry `json:"entries"`
-	Total   int              `json:"total"`
-	Limit   int              `json:"limit"`
-	Offset  int              `json:"offset"`
+	List       []gwCatalogEntry `json:"list"`
+	Pagination struct {
+		Total  int `json:"total"`
+		Limit  int `json:"limit"`
+		Offset int `json:"offset"`
+	} `json:"pagination"`
 }
 
 // gwCatalogEntry is one catalog entry, with the LLM provider fields a kind=LlmProvider listing adds.
 type gwCatalogEntry struct {
-	UUID        string                            `json:"uuid"`
-	Handle      string                            `json:"handle"`
-	Name        string                            `json:"name"`
-	Kind        string                            `json:"kind"`
-	InCatalog   bool                              `json:"inCatalog"`
-	Template    string                            `json:"template"`
-	Context     *string                           `json:"context"`
-	Deployments []gwspec.CatalogDeploymentSummary `json:"deployments"`
+	UUID        string                           `json:"uuid"`
+	Handle      string                           `json:"handle"`
+	Name        string                           `json:"name"`
+	Kind        string                           `json:"kind"`
+	InCatalog   bool                             `json:"inCatalog"`
+	Template    string                           `json:"template"`
+	Context     *string                          `json:"context"`
+	Deployments []apiv1.CatalogDeploymentSummary `json:"deployments"`
 
-	ModelProviders []gwspec.LLMModelProvider   `json:"modelProviders"`
-	Security       *gwspec.SecuritySummary     `json:"security"`
-	RateLimiting   *gwspec.RateLimitingSummary `json:"rateLimiting"`
+	ModelProviders []apiv1.LLMModelProvider   `json:"modelProviders"`
+	Security       *apiv1.SecuritySummary     `json:"security"`
+	RateLimiting   *apiv1.RateLimitingSummary `json:"rateLimiting"`
 }
 
 // TestGWRoutesCatalog lists catalog entries, filtered by kind, name and hosting, and pages them.
@@ -132,21 +133,21 @@ func TestGWRoutesCatalog(t *testing.T) {
 				"request": map[string]any{"enabled": true, "count": 10, "reset": window},
 			}},
 		},
-	}, gw.UUID.String()), gw.UUID.String())
+	}, gw.Name), gw.UUID.String())
 	idleUID := gwCreateProvider(t, a, idle)
 
 	all := gwCatalogQuery(t, a, "")
-	require.Equal(t, 2, all.Total)
-	require.Equal(t, 50, all.Limit)
+	require.Equal(t, 2, all.Pagination.Total)
+	require.Equal(t, 50, all.Pagination.Limit)
 	handles := []string{}
-	for _, e := range all.Entries {
+	for _, e := range all.List {
 		require.Equal(t, gwmodels.CatalogKindLLMProvider, e.Kind)
 		require.True(t, e.InCatalog)
 		require.Equal(t, "Provider "+e.Handle, e.Name)
 		handles = append(handles, e.Handle)
 	}
 	require.ElementsMatch(t, []string{deployed, idle}, handles)
-	for _, e := range all.Entries {
+	for _, e := range all.List {
 		require.NotEqual(t, uuid.Nil.String(), e.UUID, "%s carries its artifact ID", e.Handle)
 		if e.Handle == idle {
 			require.Equal(t, idleUID, e.UUID)
@@ -154,16 +155,16 @@ func TestGWRoutesCatalog(t *testing.T) {
 	}
 
 	page := gwCatalogQuery(t, a, "?limit=1&offset=1")
-	require.Equal(t, 2, page.Total)
-	require.Equal(t, 1, page.Offset)
-	require.Len(t, page.Entries, 1)
+	require.Equal(t, 2, page.Pagination.Total)
+	require.Equal(t, 1, page.Pagination.Offset)
+	require.Len(t, page.List, 1)
 
-	require.Equal(t, 0, gwCatalogQuery(t, a, "?kind=agent").Total)
+	require.Equal(t, 0, gwCatalogQuery(t, a, "?kind=agent").Pagination.Total)
 
 	llm := gwCatalogQuery(t, a, "?kind="+gwmodels.CatalogKindLLMProvider)
-	require.Equal(t, 2, llm.Total)
+	require.Equal(t, 2, llm.Pagination.Total)
 	byHandle := map[string]gwCatalogEntry{}
-	for _, e := range llm.Entries {
+	for _, e := range llm.List {
 		byHandle[e.Handle] = e
 	}
 	require.Equal(t, "Provider "+deployed, byHandle[deployed].Name)
@@ -195,29 +196,29 @@ func TestGWRoutesCatalog(t *testing.T) {
 	require.Nil(t, byHandle[idle].Security)
 
 	named := gwCatalogQuery(t, a, "?kind="+gwmodels.CatalogKindLLMProvider+"&name="+deployed)
-	require.Equal(t, 1, named.Total)
-	require.Equal(t, deployed, named.Entries[0].Handle)
+	require.Equal(t, 1, named.Pagination.Total)
+	require.Equal(t, deployed, named.List[0].Handle)
 
 	// The environment filter keeps the providers live on its gateways; hosting narrows it further.
 	inEnv := "?kind=" + gwmodels.CatalogKindLLMProvider + "&environmentId=" + a.defaultEnv().String()
 	live := gwCatalogQuery(t, a, inEnv)
-	require.Equal(t, 1, live.Total)
-	require.Equal(t, deployed, live.Entries[0].Handle)
-	require.Equal(t, gw.UUID.String(), live.Entries[0].Deployments[0].GatewayId)
-	require.Equal(t, 1, gwCatalogQuery(t, a, inEnv+"&gatewayHosting=MANAGED").Total)
-	require.Equal(t, 0, gwCatalogQuery(t, a, inEnv+"&gatewayHosting=SELF_HOSTED").Total)
+	require.Equal(t, 1, live.Pagination.Total)
+	require.Equal(t, deployed, live.List[0].Handle)
+	require.Equal(t, gw.UUID.String(), live.List[0].Deployments[0].GatewayId)
+	require.Equal(t, 1, gwCatalogQuery(t, a, inEnv+"&gatewayHosting=MANAGED").Pagination.Total)
+	require.Equal(t, 0, gwCatalogQuery(t, a, inEnv+"&gatewayHosting=SELF_HOSTED").Pagination.Total)
 
 	// Another organization sees none of them.
 	other := newRouteAPI(t)
 	empty := gwCatalogQuery(t, other, "")
-	require.Equal(t, 0, empty.Total)
-	require.Empty(t, empty.Entries)
+	require.Equal(t, 0, empty.Pagination.Total)
+	require.Empty(t, empty.List)
 }
 
 // gwCatalogQuery lists the LLM provider catalog with query q.
 func gwCatalogQuery(t *testing.T, a *routeAPI, q string) gwCatalog {
 	t.Helper()
-	return expectInto[gwCatalog](t, a.do(http.MethodGet, "/orgs/{org}/catalog"+q, nil), http.StatusOK)
+	return expectInto[gwCatalog](t, a.do(http.MethodGet, "/catalog"+q, nil), http.StatusOK)
 }
 
 // TestGWRoutesCatalogRejections refuses each invalid catalog query with its message.
@@ -236,70 +237,26 @@ func TestGWRoutesCatalogRejections(t *testing.T) {
 		{"?gatewayHosting=cloud", "Invalid gatewayHosting parameter. Must be one of: MANAGED, SELF_HOSTED"},
 	} {
 		t.Run(tc.query[:min(len(tc.query), 24)], func(t *testing.T) {
-			rec := a.do(http.MethodGet, "/orgs/{org}/catalog"+tc.query, nil)
+			rec := a.do(http.MethodGet, "/catalog"+tc.query, nil)
 			require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 			require.Equal(t, tc.message, errorMessage(t, rec))
 		})
 	}
 }
 
-// TestGWRoutesDeleteGatewayWithDeployments refuses to delete a gateway that still holds a deployment.
+// TestGWRoutesDeleteGatewayWithDeployments refuses to delete a self-hosted gateway that still holds a deployment.
 func TestGWRoutesDeleteGatewayWithDeployments(t *testing.T) {
 	a := newRouteAPI(t)
 	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
-	gwMarkDeployed(t, a, gwCreateProvider(t, a, unique("dep"), gw.UUID.String()), gw.UUID.String())
+	require.NoError(t, a.db.Model(&gwmodels.Gateway{}).Where("id = ?", gw.UUID).Update("hosting", gwmodels.GatewayHostingSelfHosted).Error)
+	gwMarkDeployed(t, a, gwCreateProvider(t, a, unique("dep"), gw.Name), gw.UUID.String())
 
-	rec := a.do(http.MethodDelete, "/orgs/{org}/gateways/"+gw.UUID.String(), nil)
+	rec := a.do(http.MethodDelete, "/gateways/"+gw.UUID.String(), nil)
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	require.NotEmpty(t, errorMessage(t, rec))
 
-	got := expectInto[gwspec.GatewayResponse](t, a.do(http.MethodGet, "/orgs/{org}/gateways/"+gw.UUID.String(), nil), http.StatusOK)
-	require.Len(t, got.Environments, 1, "the refused delete kept the gateway and its mapping")
-}
-
-// TestGWRoutesEnvironmentGateways lists the gateways mapped to the environment.
-func TestGWRoutesEnvironmentGateways(t *testing.T) {
-	a := newRouteAPI(t)
-	ingress := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleIngress)
-	egress := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
-	gwtest.GatewayIn(t, a.db, a.org, gwmodels.GatewayRoleEgress) // unmapped
-
-	type gateway struct {
-		UUID        string `json:"uuid"`
-		Name        string `json:"name"`
-		GatewayType string `json:"gatewayType"`
-		Hosting     string `json:"hosting"`
-		Vhost       string `json:"vhost"`
-	}
-	list := expectInto[struct {
-		Gateways []gateway `json:"gateways"`
-	}](t, a.do(http.MethodGet, "/orgs/{org}/environments/default/gateways", nil), http.StatusOK)
-	byID := map[string]gateway{}
-	for _, g := range list.Gateways {
-		byID[g.UUID] = g
-	}
-	require.Len(t, byID, 2, "the unmapped gateway is not listed")
-	require.Equal(t, "INGRESS", byID[ingress.UUID.String()].GatewayType)
-	require.Equal(t, "EGRESS", byID[egress.UUID.String()].GatewayType)
-	require.Equal(t, ingress.Name, byID[ingress.UUID.String()].Name)
-	require.Equal(t, "MANAGED", byID[ingress.UUID.String()].Hosting)
-	require.Equal(t, ingress.Vhost, byID[ingress.UUID.String()].Vhost)
-
-	// The response decodes into the generated client's types: the status is
-	// one of the spec's values and the timestamps are the gateway's own.
-	typed := expectInto[gwspec.GetEnvironmentGateways200Response](t,
-		a.do(http.MethodGet, "/orgs/{org}/environments/default/gateways", nil), http.StatusOK)
-	require.Len(t, typed.Gateways, 2)
-	for _, g := range typed.Gateways {
-		require.True(t, g.Status.IsValid(), "status %q is in the spec enum", g.Status)
-		require.False(t, g.CreatedAt.IsZero(), "%s has its creation time", g.Name)
-		require.False(t, g.UpdatedAt.IsZero(), "%s has its update time", g.Name)
-	}
-
-	// Either the environment or the gateway read permission admits the caller.
-	expect(t, a.do(http.MethodGet, "/orgs/{org}/environments/default/gateways", nil, withScopes(scope(gwperm.Read))), http.StatusOK)
-	rec := a.do(http.MethodGet, "/orgs/{org}/environments/default/gateways", nil, withScopes(scope(gwperm.LLMProviderRead)))
-	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
+	got := expectInto[apiv1.GatewayDocument](t, a.do(http.MethodGet, "/gateways/"+gw.UUID.String(), nil), http.StatusOK)
+	require.Equal(t, gw.Name, got.Metadata.Name, "the refused delete kept the gateway")
 }
 
 // TestGWRoutesAgentDeploymentsAndConfigurations reads an external agent's deployments and gateway configuration.
@@ -314,11 +271,10 @@ func TestGWRoutesAgentDeploymentsAndConfigurations(t *testing.T) {
 	require.Equal(t, "active", def["status"])
 	require.Equal(t, "Default", def["environmentDisplayName"])
 
-	cfg := expectInto[gwspec.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	cfg := expectInto[apiv1.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
 	require.Equal(t, gwProject, cfg.ProjectName)
 	require.Equal(t, gwAgent, cfg.AgentName)
 	require.Equal(t, gwmodels.DefaultEnvironmentName, cfg.Environment)
-	require.Empty(t, cfg.Bindings)
 	require.Nil(t, cfg.EnableApiKeySecurity, "nothing is saved yet")
 
 	rec := a.do(http.MethodGet, agentPathIn("no-such-project", gwAgent, "/deployments"), nil)
@@ -333,11 +289,21 @@ func TestGWRoutesAgentDeploymentsAndConfigurations(t *testing.T) {
 	}
 }
 
+// TestConfigurationsHaveNoBindings reads an agent's configurations: the response carries its gateway settings only.
+func TestConfigurationsHaveNoBindings(t *testing.T) {
+	a := newRouteAPI(t)
+	a.agent(gwProject, gwAgent)
+
+	cfg := expect(t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	require.Equal(t, gwAgent, cfg["agentName"])
+	require.NotContains(t, cfg, "bindings")
+}
+
 // TestGWRoutesAgentDeploySettings saves an external agent's deploy settings and reads them back.
 func TestGWRoutesAgentDeploySettings(t *testing.T) {
 	a := newRouteAPI(t)
 	a.agent(gwProject, gwAgent)
-	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleBoth)
+	gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleBoth)
 	path := gwAgentPath("/deploy-settings")
 
 	rec := a.do(http.MethodPut, path, "{bad")
@@ -377,7 +343,7 @@ func TestGWRoutesAgentDeploySettings(t *testing.T) {
 	})
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 
-	cfg := expectInto[gwspec.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	cfg := expectInto[apiv1.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
 	require.NotNil(t, cfg.EnableApiKeySecurity)
 	require.True(t, *cfg.EnableApiKeySecurity)
 	require.NotNil(t, cfg.ResilienceTimeoutSeconds)
@@ -389,15 +355,8 @@ func TestGWRoutesAgentDeploySettings(t *testing.T) {
 		"oauthConfig":         map[string]any{"issuers": []string{"https://idp.example.com"}},
 	})
 	require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
-	cfg = expectInto[gwspec.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
+	cfg = expectInto[apiv1.AgentConfigurationResponse](t, a.do(http.MethodGet, gwAgentPath("/configurations"), nil), http.StatusOK)
 	require.True(t, *cfg.EnableApiKeySecurity, "the refused save changed nothing")
-
-	// The gateway now serves the agent, so it cannot leave the environment.
-	rec = a.do(http.MethodDelete, "/orgs/{org}/gateways/"+gw.UUID.String()+"/environments/default", nil)
-	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
-	require.Contains(t, errorMessage(t, rec), "The gateway still serves this environment's agents or proxies")
-	got := expectInto[gwspec.GatewayResponse](t, a.do(http.MethodGet, "/orgs/{org}/gateways/"+gw.UUID.String(), nil), http.StatusOK)
-	require.Len(t, got.Environments, 1)
 }
 
 // TestGWRoutesPlatformGatewayFailureSummary reports the fleet's failures to the platform admin organization only.

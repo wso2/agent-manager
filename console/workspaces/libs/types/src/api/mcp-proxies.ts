@@ -1,26 +1,27 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
 
-import type { DocumentMetadata, ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
+import type { DocumentMetadata, DocumentStatus, ListQuery, OrgPathParams, OrgProjPathParams } from "./common";
 import type {
   APIKeySecurity,
+  GatewayPlacement,
   Resilience,
   SecurityConfig,
-  UpstreamAuth,
   UpstreamConfig,
 } from "./llm-providers";
 
@@ -49,32 +50,28 @@ export interface MCPPolicyAvailabilityResponse {
 }
 
 /**
- * MCPEndpointConfig is the deployable configuration of a single MCP proxy endpoint:
- * upstream (URL + auth), policies, capabilities and security. It is the flat config
- * carried on each MCPProxyEndpoint. Environment binding and per-environment deployment
- * status live on MCPEndpointEnvironment, not here. Scopes gating individual tools are
- * managed separately, at the proxy level (see MCPProxyScopeResponse).
+ * MCPEndpointConfig is the configuration of a single MCP proxy endpoint: the gateway settings
+ * (resilience, policies, security) the proxy's MCP server is served with. The upstream, the
+ * capabilities and the MCP versions are the MCP server's: the console copies them onto each
+ * endpoint of a proxy it reads, read only, and never sends them. Scopes gating individual
+ * tools are managed separately, at the proxy level (see MCPProxyScopeResponse).
  */
 export interface MCPEndpointConfig {
-  upstream?: UpstreamConfig;
   resilience?: Resilience;
   policies?: MCPProxyPolicy[];
-  capabilities?: MCPProxyCapabilities;
-  /** MCP versions this endpoint's server supports, from its fetch-server-info answer. */
-  mcpSpecVersions?: string[];
   security?: SecurityConfig;
+  /** The MCP server's upstream (read only, credential redacted). */
+  upstream?: UpstreamConfig;
+  /** The MCP server's tools, resources and prompts (read only). */
+  capabilities?: MCPProxyCapabilities;
+  /** The MCP versions the MCP server supports (read only). */
+  mcpSpecVersions?: string[];
 }
 
 /**
- * MCPEndpointEnvironment is one endpoint→environment binding. deploymentStatus is
- * response-only: it reports whether this environment's gateway artifact is currently
- * deployed ("Deployed") or not ("Undeployed"). Computed on read; never sent.
- *
- * gatewayId is the egress gateway to deploy this binding to. Optional: inferred
- * server-side when the environment has exactly one egress-capable gateway, required
- * (400s) when it has more than one. Placement is fixed once deployed — the server
- * rejects a different gatewayId on update. Create/Update responses do NOT echo it;
- * only GET/list derives it as the gateway the binding is actually deployed to.
+ * MCPEndpointEnvironment is one endpoint→environment binding. Only a project-owned proxy has
+ * them (its project route reports per-environment bindings; see projectMCPProxyEndpoints). An
+ * org proxy's endpoint names gateways instead, and its placement is in `placements`. Never sent.
  */
 export interface MCPEndpointEnvironment {
   environmentUuid: string;
@@ -82,20 +79,44 @@ export interface MCPEndpointEnvironment {
   gatewayId?: string;
 }
 
+/** One gateway an MCP proxy endpoint is placed on, as the document's status reports it. */
+export interface MCPGatewayPlacement extends GatewayPlacement {
+  /** The id of the endpoint placed on this gateway. */
+  endpoint?: string;
+}
+
 /**
  * MCPProxyEndpoint is one deployable endpoint of an MCP proxy. Its id is unique within the
  * parent proxy. The endpoint's flat config (upstream/policies/capabilities/security) applies
- * to every environment it is bound to via environments; within a proxy an environment maps to
- * at most one endpoint.
+ * to every gateway it is placed on.
  */
 export interface MCPProxyEndpoint extends MCPEndpointConfig {
   id: string;
   name?: string;
-  environments: MCPEndpointEnvironment[];
+  /**
+   * Handles (metadata.name) of the egress gateways the endpoint is deployed to; the API
+   * refuses a UUID. A PUT replaces the list: a
+   * gateway left out is undeployed. At most one gateway per environment, and a gateway carries
+   * one endpoint of a proxy.
+   */
+  gateways?: string[];
+  /**
+   * Where the endpoint is placed and its state on each gateway (DEPLOYING, DEPLOYED, FAILED,
+   * ...), from the document's status. Read only; never sent.
+   */
+  placements?: MCPGatewayPlacement[];
+  /** A project proxy's per-environment bindings (see MCPEndpointEnvironment). Never sent. */
+  environments?: MCPEndpointEnvironment[];
 }
 
+/** An endpoint as the API document carries it. */
+export type MCPProxyEndpointSpec = Omit<
+  MCPProxyEndpoint,
+  "placements" | "environments" | "upstream" | "capabilities" | "mcpSpecVersions"
+>;
+
 /**
- * MCPProxy is an org-level grouping. Name/version/context/vhost/mcpSpecVersion are shared
+ * MCPProxy is an org-level grouping. Name/version/context/vhost are shared
  * metadata; the deployable config lives on each endpoint in endpoints. The proxy itself
  * deploys nothing to any gateway.
  */
@@ -108,7 +129,16 @@ export interface MCPProxy {
   createdBy?: string;
   context?: string;
   vhost?: string;
-  mcpSpecVersion?: string;
+  /**
+   * Handle of the core MCP server the proxy fronts, which gives it its upstream, credential,
+   * capabilities and MCP versions. Required on writes; absent for a project-owned proxy.
+   */
+  mcpServer?: string;
+  /**
+   * Set by the console when the proxy's MCP server could not be read (no access, or a
+   * failure): the endpoints then lack the server's upstream and tools. Never sent.
+   */
+  mcpServerUnreadable?: boolean;
   /**
    * Absent on a project-owned proxy (projectName set): its per-environment data is on the
    * project route, see ProjectMCPProxy.
@@ -174,7 +204,8 @@ export interface MCPProxyListItem {
   createdBy?: string;
   context?: string;
   status?: "pending" | "deployed" | "failed";
-  mcpSpecVersion?: string;
+  /** Handle of the MCP server the proxy fronts. */
+  mcpServer?: string;
   /** Set for a project-scoped proxy: the project that owns it. Absent for an org proxy. */
   projectName?: string;
   createdAt?: string;
@@ -185,8 +216,12 @@ export interface MCPProxyListItem {
  * The proxy's desired state. metadata.name carries the handle and spec.displayName the label,
  * so neither `id` nor `name` appears here; the record fields live on metadata.
  */
-export type MCPProxySpec = Omit<MCPProxy, "id" | "name" | "createdBy" | "createdAt" | "updatedAt"> & {
+export type MCPProxySpec = Omit<
+  MCPProxy,
+  "id" | "name" | "createdBy" | "createdAt" | "updatedAt" | "endpoints" | "mcpServerUnreadable"
+> & {
   displayName: string;
+  endpoints?: MCPProxyEndpointSpec[];
 };
 
 /** A PUT keeps any spec field it leaves out, so only displayName is required. */
@@ -197,6 +232,8 @@ export interface MCPProxyDocument<S = MCPProxySpec> {
   kind: "McpProxy";
   metadata: DocumentMetadata;
   spec: S;
+  /** The audit fields, and the gateways each endpoint is placed on. */
+  status?: DocumentStatus & { gateways?: MCPGatewayPlacement[] };
 }
 
 export interface MCPProxyDocumentList {
@@ -217,20 +254,6 @@ export interface MCPProxyListResponse {
   pagination: MCPProxyPagination;
 }
 
-export interface MCPServerInfoFetchRequest {
-  url?: string;
-  proxyId?: string;
-  auth?: UpstreamAuth;
-}
-
-export interface MCPServerInfoFetchResponse {
-  serverInfo?: Record<string, unknown>;
-  tools?: Record<string, unknown>[];
-  resources?: Record<string, unknown>[];
-  prompts?: Record<string, unknown>[];
-  supportedVersions?: string[];
-}
-
 export type CreateMCPProxyPathParams = OrgPathParams;
 export type DeleteMCPProxyPathParams = OrgPathParams & { proxyId: string };
 export type GetMCPProxyPathParams = OrgPathParams & { proxyId: string };
@@ -245,4 +268,3 @@ export type ListMCPProxiesQuery = ListQuery & {
    */
   project?: string;
 };
-export type FetchMCPProxyServerInfoPathParams = OrgPathParams;

@@ -1,6 +1,6 @@
 # Console browser journeys (Playwright)
 
-Browser end-to-end tests for the AMP console, run with Playwright in Chromium against the Docker Compose stack (`deployments/standalone`), where `amp-api` serves the console on the API's port. Each journey asserts what the user ends up seeing, and reads the result back through the API where the UI's word alone would not prove it.
+Browser end-to-end tests for the AMP console, run with Playwright in Chromium against the Docker Compose stack (`deployments/compose`), where `amp-api` serves the console on the API's port. Each journey asserts what the user ends up seeing, and reads the result back through the API where the UI's word alone would not prove it.
 
 This package has its own `package.json` and lockfile; it is not part of the console's pnpm workspace.
 
@@ -31,8 +31,8 @@ npx playwright test
 The suite runs against a stack with file sign-in (`auth.mode: file`, the default), or with `AMP_AUTH_MODE=idp` against one signed in through ThunderID (`auth.mode: idp`), the way CI runs it:
 
 ```bash
-cd deployments/standalone
-bash ../../.github/scripts/standalone-ci-settings.sh idp > ci-settings.yml
+cd deployments/compose
+bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
 docker compose -f docker-compose.yml -f docker-compose.build.yml -f ci-settings.yml up -d --build --wait
 cd ../../test/ui-e2e
 AMP_AUTH_MODE=idp AMP_ADMIN_PASSWORD=admin npx playwright test
@@ -44,8 +44,8 @@ With an identity provider, global setup signs the admin in through the console's
 |---|---|---|
 | `AMP_BASE_URL` | `http://localhost:$AMP_API_PORT` | Where the console and API are served |
 | `AMP_API_PORT` | `9000` | Used when `AMP_BASE_URL` is unset |
-| `AMP_ADMIN_PASSWORD` | read from the running `amp-api` container | The admin's password, found the way `deployments/standalone/scripts/smoke.sh` finds it |
-| `COMPOSE_PROJECT_NAME` | `amp-lite` | The Compose project whose `amp-api` holds the generated password |
+| `AMP_ADMIN_PASSWORD` | read from the running `amp-api` container | The admin's password, found the way `deployments/compose/scripts/smoke.sh` finds it |
+| `COMPOSE_PROJECT_NAME` | `amp` | The Compose project whose `amp-api` holds the generated password |
 | `AMP_ORG` | `default` | The organization the journeys run in |
 | `AMP_AUTH_MODE` | `file` | How the stack signs people in: `file` or `idp` |
 | `AMP_THUNDER_URL` | `http://thunder.amp.localhost:8080` | ThunderID, with `idp` |

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -28,10 +28,10 @@ import (
 // run unrecorded.
 func TestCredentialRoutesAreFailClosed(t *testing.T) {
 	failClosed := map[string]bool{
-		"api-keys.create": true, "api-keys.rotate": true, "api-keys.revoke": true,
-		"gateway-tokens.rotate": true, "gateway-tokens.revoke": true, "gateways.delete": true,
-		"gateways.set-identity-provider": true, "gateways.remove-identity-provider": true,
-		"agents.set-a2a-proxy": true, "agents.remove-a2a-proxy": true, "agents.remove-card-source": true,
+		"api_key:create": true, "api_key:rotate": true, "api_key:revoke": true,
+		"gateway_token:rotate": true, "gateway_token:revoke": true, "gateway:delete": true,
+		"gateway:set_identity_provider": true, "gateway:remove_identity_provider": true,
+		"agent:set_a2a_proxy": true, "agent:remove_a2a_proxy": true, "agent:remove_card_source": true,
 	}
 	for pattern, opts := range routeOptions {
 		o := modkit.Options(opts)
@@ -48,18 +48,11 @@ func TestRouteOptionsNameDeclaredActionsAndEvents(t *testing.T) {
 	for _, a := range gwaudit.Actions {
 		actions[a.Name] = true
 	}
-	events := map[string]bool{}
-	for _, e := range gwaudit.Events {
-		events[e.Name] = true
-	}
 	for _, table := range []map[string][]modkit.RouteOption{routeOptions, internalRouteOptions} {
 		for pattern, opts := range table {
 			o := modkit.Options(opts)
 			if o.AuditAction != "" && !actions[o.AuditAction] {
 				t.Errorf("%s records %q, which gwaudit.Actions does not declare", pattern, o.AuditAction)
-			}
-			if o.Event != "" && !events[o.Event] {
-				t.Errorf("%s emits %q, which gwaudit.Events does not declare", pattern, o.Event)
 			}
 		}
 	}

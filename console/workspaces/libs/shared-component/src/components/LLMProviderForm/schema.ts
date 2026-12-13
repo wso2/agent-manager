@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -24,7 +25,6 @@ export const LLM_PROVIDER_NAME_MAX_LENGTH = 120;
 export const LLM_PROVIDER_DESCRIPTION_MAX_LENGTH = 512;
 
 
-const VERSION_PATTERN = /^v\d+\.\d+$/;
 const DURATION_PATTERN = /^\d+(\.\d+)?(ms|s|m|h)$/;
 
 export const addLLMProviderSchema = z.object({
@@ -38,11 +38,6 @@ export const addLLMProviderSchema = z.object({
     .min(1, "Display name is required")
     .min(2, "Display name must be at least 2 characters")
     .max(LLM_PROVIDER_NAME_MAX_LENGTH, `Display name must be at most ${LLM_PROVIDER_NAME_MAX_LENGTH} characters`),
-  version: z
-    .string()
-    .trim()
-    .min(1, "Version is required")
-    .regex(VERSION_PATTERN, "Version must match v<major>.<minor> (e.g., v1.0)"),
   description: z
     .string()
     .trim()
@@ -83,6 +78,7 @@ export const addLLMProviderSchema = z.object({
     .refine((v) => !v || DURATION_PATTERN.test(v), "Enter a duration like 5s, 500ms, or 1m")
     .optional()
     .or(z.literal("")),
+  // Gateway handles (metadata.name), sent as spec.gateways.
   gatewayIds: z.array(z.string()).optional(),
 });
 

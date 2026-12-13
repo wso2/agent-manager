@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -18,7 +19,6 @@
 import type {
   CreateMCPProxyPathParams,
   DeleteMCPProxyPathParams,
-  FetchMCPProxyServerInfoPathParams,
   GetMCPProxyPathParams,
   GetProjectMCPProxyPathParams,
   ListAvailableMCPPoliciesPathParams,
@@ -28,17 +28,19 @@ import type {
   MCPProxy,
   MCPProxyDocument,
   MCPProxyDocumentList,
+  MCPProxyEndpoint,
+  MCPProxyEndpointSpec,
+  MCPGatewayPlacement,
   MCPProxyListResponse,
   MCPProxySpec,
   MCPProxyUpdateSpec,
-  MCPServerInfoFetchRequest,
-  MCPServerInfoFetchResponse,
+  MCPServer,
   ProjectMCPProxy,
   UpdateMCPProxyPathParams,
 } from "@agent-management-platform/types";
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
-const PROXIES = `${GATEWAY_BASE}/mcp-proxies`;
+const PROXIES = `${SERVICE_BASE}/mcp-proxies`;
 const API_VERSION = "ai-control-plane.choreolabs.com/v1";
 const KIND = "McpProxy";
 
@@ -120,7 +122,7 @@ export async function getProjectMCPProxy(
   const token = getToken ? await getToken() : undefined;
 
   const res = await httpGET(
-    `${GATEWAY_BASE}/orgs/${org}/projects/${proj}/mcp-proxies/${proxyId}`,
+    `${SERVICE_BASE}/orgs/${org}/projects/${proj}/mcp-proxies/${proxyId}`,
     { token },
   );
   if (!res.ok) throw await res.json();
@@ -151,23 +153,19 @@ export async function deleteMCPProxy(
   if (!res.ok) throw await res.json();
 }
 
-export async function fetchMCPProxyServerInfo(
-  _params: FetchMCPProxyServerInfoPathParams,
-  body: MCPServerInfoFetchRequest,
-  getToken?: () => Promise<string>,
-  signal?: AbortSignal,
-): Promise<MCPServerInfoFetchResponse> {
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPOST(`${PROXIES}/fetch-server-info`, body, { token, signal });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
 // The UI works on a flat proxy; these convert it to and from the document the API serves.
+
+/** The UI's endpoint: the document's endpoint with where it is placed, from status.gateways. */
+function endpointFromDocument(
+  endpoint: MCPProxyEndpointSpec,
+  placed: MCPGatewayPlacement[],
+): MCPProxyEndpoint {
+  return { ...endpoint, placements: placed.filter((p) => p.endpoint === endpoint.id) };
+}
 
 export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
   const { metadata, spec } = doc;
+  const placed = doc.status?.gateways ?? [];
   return {
     id: metadata.name,
     name: spec.displayName,
@@ -175,14 +173,14 @@ export function proxyFromDocument(doc: MCPProxyDocument): MCPProxy {
     description: spec.description,
     context: spec.context,
     vhost: spec.vhost,
-    mcpSpecVersion: spec.mcpSpecVersion,
+    mcpServer: spec.mcpServer,
     inCatalog: spec.inCatalog,
-    endpoints: spec.endpoints,
+    endpoints: spec.endpoints?.map((endpoint) => endpointFromDocument(endpoint, placed)),
     subscriptionPlans: spec.subscriptionPlans,
     projectName: spec.projectName,
-    createdBy: metadata.createdBy,
+    createdBy: doc.status?.createdBy,
     createdAt: metadata.creationTimestamp,
-    updatedAt: metadata.updateTimestamp,
+    updatedAt: doc.status?.updateTimestamp,
   };
 }
 
@@ -196,7 +194,7 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
       version: proxy.version,
       description: proxy.description,
       context: proxy.context,
-      mcpSpecVersion: proxy.mcpSpecVersion,
+      mcpServer: proxy.mcpServer,
       projectName: proxy.projectName,
       createdBy: proxy.createdBy,
       createdAt: proxy.createdAt,
@@ -214,6 +212,19 @@ export function proxyListFromDocuments(list: MCPProxyDocumentList): MCPProxyList
   };
 }
 
+/** The endpoint as the document carries it: its read-only environments and placements dropped. */
+// The server's upstream, capabilities and versions ride on an endpoint read only: the proxy
+// takes them from its MCP server.
+function endpointSpec(endpoint: MCPProxyEndpoint): MCPProxyEndpointSpec {
+  const spec: MCPProxyEndpoint = { ...endpoint };
+  delete spec.environments;
+  delete spec.placements;
+  delete spec.upstream;
+  delete spec.capabilities;
+  delete spec.mcpSpecVersions;
+  return spec;
+}
+
 export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
   // Spelled out rather than spread: the record fields move to metadata, and a key that never
   // reaches the spec must be a decision here, not a leftover. The round-trip test holds it.
@@ -223,13 +234,17 @@ export function documentFromProxy(body: MCPProxy): MCPProxyDocument {
     description: body.description,
     context: body.context,
     vhost: body.vhost,
-    mcpSpecVersion: body.mcpSpecVersion,
+    mcpServer: body.mcpServer,
     inCatalog: body.inCatalog,
     projectName: body.projectName,
   };
   // An absent endpoints key leaves the stored endpoints alone; an empty one clears them. The
   // offered plans work the same way: absent keeps them, [] offers none.
-  if (body.endpoints !== undefined) spec.endpoints = body.endpoints;
+  // The environments and placements on an endpoint are read only: the document names gateways
+  // (by handle).
+  if (body.endpoints !== undefined) {
+    spec.endpoints = body.endpoints.map(endpointSpec);
+  }
   if (body.subscriptionPlans !== undefined) spec.subscriptionPlans = body.subscriptionPlans;
   return { apiVersion: API_VERSION, kind: KIND, metadata: { name: body.id }, spec };
 }
@@ -243,4 +258,26 @@ export function updateDocumentFromProxy(
   body: MCPProxy,
 ): MCPProxyDocument<MCPProxyUpdateSpec> {
   return { ...documentFromProxy(body), metadata: { name: handle } };
+}
+
+/**
+ * Copies the MCP server's upstream, capabilities and MCP versions onto each endpoint of the
+ * proxy that fronts it, so the proxy's pages show what the gateway serves. Read only: the
+ * proxy's documents never send them back.
+ */
+export function hydrateProxyFromServer(proxy: MCPProxy, server: MCPServer | undefined): MCPProxy {
+  if (!server || !proxy.endpoints) return proxy;
+  return {
+    ...proxy,
+    endpoints: proxy.endpoints.map((endpoint) => ({
+      ...endpoint,
+      upstream: { main: { url: server.upstream.url, auth: server.upstream.auth } },
+      capabilities: {
+        tools: server.tools ?? [],
+        resources: server.resources ?? [],
+        prompts: server.prompts ?? [],
+      },
+      mcpSpecVersions: server.mcpSpecVersions,
+    })),
+  };
 }

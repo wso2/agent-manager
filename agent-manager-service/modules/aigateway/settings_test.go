@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -16,10 +16,17 @@
 package aigateway
 
 import (
+	"context"
+	"io/fs"
+	"os"
+	"path/filepath"
 	"sort"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwinit"
@@ -53,4 +60,34 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	sort.Strings(stale)
 	assert.Empty(t, missing, "settings the module reads but does not document")
 	assert.Empty(t, stale, "documented settings the module does not read")
+}
+
+// TestGatewayInitWritesOnlySecrets: "amp init ai-gateway" writes only what
+// Agent Manager connects the gateway with, the registration token; the
+// gateway's own configuration, keys, certificate and admin password are the
+// deployment's (deployments/compose/gateway), and so are its settings.
+func TestGatewayInitWritesOnlySecrets(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, module{}.Init(context.Background(), modkit.InitRequest{
+		Dir: dir, Config: func(string) string { return "" },
+	}))
+	var files []string
+	require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err == nil && !d.IsDir() {
+			rel, _ := filepath.Rel(dir, path)
+			files = append(files, rel)
+		}
+		return err
+	}))
+	assert.Equal(t, []string{gwinit.RegistrationTokenFile}, files)
+	info, err := os.Stat(filepath.Join(dir, gwinit.RegistrationTokenFile))
+	require.NoError(t, err)
+	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
+
+	for _, s := range (module{}).Manifest().Settings {
+		assert.NotContains(t, []string{
+			"CONTROLPLANE_HOST", "ADMIN_PASSWORD", "AMP_JWKS_URL", "THUNDER_ISSUER",
+			"THUNDER_JWKS_URL", "HOST", "LISTENER_PORT", "FILE_OWNER",
+		}, s.Key, "a setting of the gateway's own")
+	}
 }

@@ -30,10 +30,12 @@ export class RegisterAgentPage {
 }
 
 export class AgentOverviewPage {
-  readonly setUp: Locator;
+  // Reopens the setup drawer (?setup=true): in the setup checklist's title row while
+  // nothing is configured, then in the agent map's header.
+  readonly viewApiKey: Locator;
 
   constructor(readonly page: Page) {
-    this.setUp = page.getByRole('button', { name: 'Set up agent' });
+    this.viewApiKey = page.getByRole('button', { name: 'View API key' });
   }
 
   async goto(project: string, agent: string): Promise<void> {

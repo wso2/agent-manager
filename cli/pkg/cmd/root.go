@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -22,9 +22,12 @@ import (
 
 	"github.com/wso2/agent-manager/cli/pkg/cmd/agent"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/api"
+	amapply "github.com/wso2/agent-manager/cli/pkg/cmd/apply"
 	amcontext "github.com/wso2/agent-manager/cli/pkg/cmd/context"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/gateway"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/llmprovider"
+	"github.com/wso2/agent-manager/cli/pkg/cmd/mcpproxy"
+	"github.com/wso2/agent-manager/cli/pkg/cmd/mcpserver"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/project"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/skills"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
@@ -51,7 +54,11 @@ func NewRootCmd(f *cmdutil.Factory) (*cobra.Command, error) {
 	cmd.AddCommand(amcontext.NewContextCmd(f))
 	cmd.AddCommand(gateway.NewGatewayCmd(f))
 	cmd.AddCommand(llmprovider.NewLLMProviderCmd(f))
+	cmd.AddCommand(mcpserver.NewMCPServerCmd(f))
+	cmd.AddCommand(mcpproxy.NewMCPProxyCmd(f))
 	cmd.AddCommand(project.NewProjectCmd(f))
+	cmd.AddCommand(amapply.NewApplyCmd(f))
+	cmd.AddCommand(amapply.NewDeleteCmd(f))
 	cmd.AddCommand(NewVersionCmd())
 	cmd.AddCommand(skills.NewSkillsCmd(f))
 

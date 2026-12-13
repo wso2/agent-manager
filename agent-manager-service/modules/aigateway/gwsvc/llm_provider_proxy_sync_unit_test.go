@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -78,7 +78,7 @@ func newProxySyncFixture(t *testing.T) *proxySyncFixture {
 	stored := *f.proxy
 
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return f.provider, nil },
+		GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return f.provider, nil },
 	}
 	f.proxyRepo = &gwrepomocks.LLMProxyRepositoryMock{
 		GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) {
@@ -111,7 +111,7 @@ func newProxySyncFixture(t *testing.T) *proxySyncFixture {
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 
 	apiKeySvc := NewLLMProviderAPIKeyService(providerRepo, gatewayRepo, NewGatewayEventsService(&stubEventHub{}), apiKeyRepo)
-	f.svc = NewLLMProviderService(nil, providerRepo, nil, nil, f.proxyRepo, nil, gatewayRepo, f.deployRepo,
+	f.svc = NewLLMProviderService(nil, providerRepo, f.proxyRepo, nil, gatewayRepo, f.deployRepo,
 		nil, apiKeySvc)
 	f.proxySvc = NewLLMProxyService(f.proxyRepo, providerRepo)
 	f.deploySvc = NewLLMProxyDeploymentService(nil, f.deployRepo, f.proxyRepo, providerRepo, gatewayRepo, nil, core, kind)

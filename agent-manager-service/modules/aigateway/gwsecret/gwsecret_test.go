@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -52,7 +52,7 @@ func TestSealStoresTheValueAndLeavesItsPath(t *testing.T) {
 
 func TestSealDeletesTheValueOfARowWithoutCredential(t *testing.T) {
 	ctx, secrets := context.Background(), gwtest.NewSecrets()
-	path := gwsecret.LLMProvider(uuid.New())
+	path := gwsecret.LLMProxy(uuid.New())
 	require.NoError(t, secrets.Put(ctx, "org-1", path, "old"))
 
 	require.NoError(t, gwsecret.Seal(ctx, secrets, "org-1", path, &gwmodels.UpstreamAuth{}))
@@ -77,12 +77,6 @@ func TestStoreRefusesUntilActivated(t *testing.T) {
 	got, err := st.Get(context.Background(), "org-1", "a")
 	require.NoError(t, err)
 	assert.Equal(t, "v", got)
-}
-
-func TestMCPEndpointPathsDifferByHandle(t *testing.T) {
-	id := uuid.New()
-	assert.NotEqual(t, gwsecret.MCPEndpoint(id, "a"), gwsecret.MCPEndpoint(id, "b"))
-	assert.NotContains(t, gwsecret.MCPEndpoint(id, "a/../b"), "..", "free-text handles are hashed")
 }
 
 // stagingSecrets records what Prepare was asked to stage and refuses empty values, as an external vault does.

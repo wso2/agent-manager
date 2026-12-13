@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -53,9 +53,6 @@ type DefaultGateway struct {
 	Vhost       string
 	// FunctionalityType is INGRESS, EGRESS or BOTH.
 	FunctionalityType string
-	// OrgOUID is the Thunder OU of the organization the gateway belongs to,
-	// the core's default organization unless set.
-	OrgOUID string
 	// Token is the registration token the gateway connects with, read from TokenFile when empty.
 	Token     string
 	TokenFile string
@@ -133,7 +130,6 @@ func Load(get func(key string) string) (Settings, error) {
 			DisplayName:       r.str("DEFAULT_GATEWAY_DISPLAY_NAME", "Default AI Gateway"),
 			Vhost:             r.str("DEFAULT_GATEWAY_VHOST", ""),
 			FunctionalityType: r.str("DEFAULT_GATEWAY_TYPE", "BOTH"),
-			OrgOUID:           r.str("DEFAULT_GATEWAY_ORG_OU_ID", "00000000-0000-0000-0000-000000000001"),
 			Token:             strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
 			TokenFile:         r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
 		},

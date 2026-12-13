@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -18,6 +18,7 @@
 
 import type {
   CreateLLMProviderRequest,
+  LLMProviderGatewayConfig,
   LLMProviderTemplateResponse,
   UpstreamAuthType,
 } from "@agent-management-platform/types";
@@ -55,9 +56,9 @@ export function mapLLMProviderTemplatesToCards(
   );
 }
 
+/** The core provider: its name, template and connection. */
 export function buildCreateLLMProviderRequest(
   values: AddLLMProviderFormValues,
-  guardrails: GuardrailSelection[],
   templates: TemplateCard[],
 ): CreateLLMProviderRequest {
   const normalizedDisplayName = values.displayName?.trim() || "";
@@ -65,6 +66,47 @@ export function buildCreateLLMProviderRequest(
   const selectedTemplate = templates.find((tpl) => tpl.id === values.templateId);
   const templateHandle =
     selectedTemplate?.handle || selectedTemplate?.name || values.templateId;
+
+  const authType: UpstreamAuthType =
+    (selectedTemplate?.authType as UpstreamAuthType) ?? "api-key";
+  const authHeader = selectedTemplate?.authHeader ?? "Authorization";
+  const apiKey = values.apiKey?.trim() ?? "";
+  const authValue = apiKey
+    ? selectedTemplate?.authValuePrefix
+      ? `${selectedTemplate.authValuePrefix}${apiKey}`
+      : apiKey
+    : "";
+
+  return {
+    id: providerId,
+    name: normalizedDisplayName || providerId,
+    template: templateHandle,
+    upstream: {
+      main: {
+        url: values.upstreamUrl?.trim(),
+        auth: values.apiKey
+          ? {
+              type: authType,
+              header: authHeader,
+              value: authValue,
+            }
+          : undefined,
+      },
+    },
+    description: values.description?.trim() || undefined,
+  };
+}
+
+/**
+ * The AI Gateway's settings the form chose, for PUT /llm-providers/{id}/gateway-config.
+ * Undefined when no gateway was chosen: the provider is then left undeployed, as amctl
+ * does without --gateways. The PUT replaces the whole config, so this is the full config.
+ */
+export function buildLLMProviderGatewayConfig(
+  values: AddLLMProviderFormValues,
+  guardrails: GuardrailSelection[],
+): LLMProviderGatewayConfig | undefined {
+  if (!values.gatewayIds || values.gatewayIds.length === 0) return undefined;
 
   const policies =
     guardrails.length > 0
@@ -81,44 +123,15 @@ export function buildCreateLLMProviderRequest(
         }))
       : undefined;
 
-  const contextPath = values.context?.trim() || ``;
-
-  const authType: UpstreamAuthType =
-    (selectedTemplate?.authType as UpstreamAuthType) ?? "api-key";
-  const authHeader = selectedTemplate?.authHeader ?? "Authorization";
-  const apiKey = values.apiKey?.trim() ?? "";
-  const authValue = apiKey
-    ? selectedTemplate?.authValuePrefix
-      ? `${selectedTemplate.authValuePrefix}${apiKey}`
-      : apiKey
-    : "";
+  const timeout = values.resilienceTimeout?.trim();
+  const idleTimeout = values.resilienceIdleTimeout?.trim();
 
   return {
-    id: providerId,
-    name: normalizedDisplayName || providerId,
-    version: values.version.trim(),
-    context: contextPath,
-    template: templateHandle,
-    upstream: {
-      main: {
-        url: values.upstreamUrl?.trim(),
-        auth: values.apiKey
-          ? {
-              type: authType,
-              header: authHeader,
-              value: authValue,
-            }
-          : undefined,
-      },
-    },
+    context: values.context?.trim() || undefined,
     resilience:
-      values.resilienceTimeout?.trim() || values.resilienceIdleTimeout?.trim()
-        ? {
-            timeout: values.resilienceTimeout?.trim() || undefined,
-            idleTimeout: values.resilienceIdleTimeout?.trim() || undefined,
-          }
+      timeout || idleTimeout
+        ? { timeout: timeout || undefined, idleTimeout: idleTimeout || undefined }
         : undefined,
-    description: values.description?.trim() || undefined,
     security: values.apiKey
       ? {
           enabled: true,
@@ -132,13 +145,10 @@ export function buildCreateLLMProviderRequest(
         }
       : undefined,
     policies,
-    gateways:
-      values.gatewayIds && values.gatewayIds.length > 0
-        ? values.gatewayIds
-        : undefined,
     accessControl: {
       exceptions: [],
       mode: "allow_all",
     },
+    gateways: values.gatewayIds,
   };
 }

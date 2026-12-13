@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -48,21 +49,25 @@ type LLMProxyKind struct {
 }
 
 // NewLLMProxyKind reads proxies and their providers through the request's transaction when there is one.
-func NewLLMProxyKind(db *gorm.DB, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository) *LLMProxyKind {
+func NewLLMProxyKind(
+	db *gorm.DB, core modkit.CoreAPI, gatewayRepo gwrepo.GatewayRepository, deploymentRepo gwrepo.DeploymentRepository,
+) *LLMProxyKind {
 	return &LLMProxyKind{
 		db: db, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, vhostOf: proxyEventVhost,
 		load: func(ctx context.Context, a gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
-			return loadLLMProxy(ctx, gwtx.Or(ctx, db), a)
+			return loadLLMProxy(ctx, gwtx.Or(ctx, db), core, a)
 		},
 	}
 }
 
-func loadLLMProxy(ctx context.Context, tx *gorm.DB, artifact gwmodels.ArtifactRef) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
+func loadLLMProxy(
+	ctx context.Context, tx *gorm.DB, core modkit.CoreAPI, artifact gwmodels.ArtifactRef,
+) (*gwmodels.LLMProxy, *gwmodels.LLMProvider, error) {
 	proxy, err := gwrepo.NewLLMProxyRepo(tx, nil).GetByIDCtx(ctx, artifact.Handle, artifact.OUID)
 	if err != nil {
 		return nil, nil, err
 	}
-	provider, err := gwrepo.NewLLMProviderRepo(tx, nil).GetByUUID(proxy.Configuration.Provider, artifact.OUID)
+	provider, err := gwrepo.NewLLMProviderRepo(tx, core).GetByUUID(ctx, proxy.Configuration.Provider, artifact.OUID)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, nil, reconcile.Permanent(gwerr.ErrLLMProviderNotFound)
 	}
@@ -148,7 +153,7 @@ func (k *LLMProxyKind) vhost(ref reconcile.EventRef) string {
 }
 
 // UnplacedRecords are the agents' proxies with no row yet, in environments with a gateway of the kind's role.
-// Evaluation monitors are not part of Lite, so their proxies are never placed here.
+// Evaluation monitors are not part of AMP 2.x, so their proxies are never placed here.
 func (k *LLMProxyKind) UnplacedRecords(
 	ctx context.Context, ouID string, env *uuid.UUID, afterKey string, limit int,
 ) ([]reconcile.Record, error) {

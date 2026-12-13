@@ -1,0 +1,11 @@
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: McpProxyScope
+metadata:
+  name: read
+spec: {}
+---
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: McpProxyScope
+metadata:
+  name: write
+spec: {}

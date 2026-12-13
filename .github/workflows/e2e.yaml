@@ -33,7 +33,7 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
-      # Docker Compose stack (deployments/standalone), built from this checkout.
+      # Docker Compose stack (deployments/compose), built from this checkout.
       - name: Install platform
         id: install-platform
         uses: ./.github/actions/amp-dev-stack
@@ -63,7 +63,7 @@ jobs:
         continue-on-error: true
         run: |
           mkdir -p /tmp/route-coverage
-          (cd deployments/standalone && docker compose logs --no-color --no-log-prefix amp-api) \
+          (cd deployments/compose && docker compose logs --no-color --no-log-prefix amp-api) \
             > /tmp/route-coverage/amp-api.log
           python3 scripts/coverage/route_coverage.py /tmp/route-coverage/amp-api.log \
             --exemptions test/e2e/route-exemptions.yaml \
@@ -82,7 +82,7 @@ jobs:
 
       - name: Dump service logs on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           mkdir -p /tmp/service-logs
           docker compose ps -a > /tmp/service-logs/services.txt 2>&1 || true

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -152,13 +152,14 @@ func (r *agentEnvConfigVariableRepository) DeleteByConfigAndEnv(ctx context.Cont
 // LockAndListByAgent takes the agent lock before any configuration row lock. A
 // separate read after acquisition sees names committed by a competing rename.
 func (r *agentEnvConfigVariableRepository) LockAndListByAgent(ctx context.Context, tx *gorm.DB, ouID, projectName, agentID string) ([]gwmodels.AgentEnvConfigVariable, error) {
-	if err := lockAgent(ctx, r.core, tx, ouID, projectName, agentID); err != nil {
+	id, err := lockAgent(ctx, r.core, tx, ouID, projectName, agentID)
+	if err != nil {
 		return nil, fmt.Errorf("lock agent variable names: %w", err)
 	}
 	var variables []gwmodels.AgentEnvConfigVariable
-	err := tx.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_vars v").Select("v.*").
+	err = tx.WithContext(ctx).Table("mod_ai_gateway_agent_model_config_vars v").Select("v.*").
 		Joins("JOIN mod_ai_gateway_agent_model_configs c ON c.id = v.config_id").
-		Where("c.org_id = ? AND c.agent_id IN (?)", ouID, gwmodels.AgentIDQuery(tx, ouID, projectName, agentID)).
+		Where("c.org_id = ? AND c.agent_id = ?", ouID, id).
 		Find(&variables).Error
 	return variables, err
 }

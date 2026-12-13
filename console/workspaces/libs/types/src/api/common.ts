@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -213,12 +213,66 @@ export interface DocumentMetadata {
   name: string;
   uid?: string;
   creationTimestamp?: string;
-  updateTimestamp?: string;
-  createdBy?: string;
+  /**
+   * Free-form key-value pairs. A kind inside a project names it in AMP_PROJECT_ANNOTATION; a kind
+   * under an agent also names the agent in AMP_AGENT_ANNOTATION.
+   */
+  annotations?: Record<string, string>;
 }
 
-/** Metadata of a kind that lives inside a project. */
-export interface ProjectScopedDocumentMetadata extends DocumentMetadata {
-  /** Handle of the project the resource belongs to. */
-  project: string;
+/** Names the project a project-scoped document lives in; the value is the project's handle. */
+export const AMP_PROJECT_ANNOTATION = "ai-control-plane.choreolabs.com/project-id";
+
+/** The annotations that place a document in a project. */
+export const projectAnnotations = (project: string): Record<string, string> => ({
+  [AMP_PROJECT_ANNOTATION]: project,
+});
+
+/**
+ * Names the agent an agent-scoped document (AgentModelConfig, AgentMcpConfig) belongs to; the value
+ * is the agent's handle (agentName in the request path, not its display name) and must match it.
+ */
+export const AMP_AGENT_ANNOTATION = "ai-control-plane.choreolabs.com/agent";
+
+/** The annotations that place a document in a project under an agent. */
+export const agentAnnotations = (project: string, agent: string): Record<string, string> => ({
+  [AMP_PROJECT_ANNOTATION]: project,
+  [AMP_AGENT_ANNOTATION]: agent,
+});
+
+/** The project a document's metadata names, or "" when it names none. */
+export const projectOf = (metadata: DocumentMetadata): string =>
+  metadata.annotations?.[AMP_PROJECT_ANNOTATION] ?? "";
+
+/**
+ * Present on a resource a module manages, keeping it in sync with an outside system such as a
+ * gateway: only the editable fields may change, it cannot be deleted, and an administrator may
+ * release it.
+ */
+export interface ManagedStatus {
+  /** The managing module, e.g. "ai-gateway". */
+  manager: string;
+  managerDisplayName: string;
+  /** Whether the managing module is on; the resource stays locked while it is off. */
+  managerActive: boolean;
+  /** Where the module got the resource, e.g. a gateway's name. */
+  sourceLabel: string;
+  /** The spec fields users may change, e.g. "description". */
+  editableFields: string[];
 }
+
+/** The status of a document a module can manage. */
+export interface ManagedDocumentStatus extends DocumentAudit {
+  managed?: ManagedStatus;
+}
+
+/** Server-written facts every document's status may carry. Read only. */
+export interface DocumentAudit {
+  /** Who created the resource. */
+  createdBy?: string;
+  /** When the resource last changed. */
+  updateTimestamp?: string;
+}
+
+/** The status of a kind that has nothing else to report. */
+export type DocumentStatus = DocumentAudit;

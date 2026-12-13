@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -30,9 +30,7 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
-	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/config"
@@ -125,24 +123,18 @@ func newTestIO(jsonMode bool) (*iostreams.IOStreams, *bytes.Buffer, *bytes.Buffe
 	return ios, out, errOut
 }
 
-func testCreateCmd(t *testing.T, ios *iostreams.IOStreams, clientFn func(context.Context) (*amsvc.ClientWithResponses, error), observerURL string) *cobra.Command {
+func testCreateCmd(t *testing.T, ios *iostreams.IOStreams, clientFn func(context.Context) (*amsvc.ClientWithResponses, error)) *cobra.Command {
 	t.Helper()
 	f := &cmdutil.Factory{
 		IOStreams:    ios,
 		AgentManager: clientFn,
 		// The gateway's routes are served by the same test router.
-		AIGateway: func(ctx context.Context) (*aigateway.ClientWithResponses, error) {
+		AIGateway: func(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 			core, err := clientFn(ctx)
 			if err != nil {
 				return nil, err
 			}
-			return aigateway.NewClientWithResponses(core.ClientInterface.(*amsvc.Client).Server)
-		},
-		Observer: func(context.Context) (*observersvc.Client, error) {
-			if observerURL == "" {
-				return nil, nil
-			}
-			return observersvc.NewClient(observerURL)
+			return amsvc.NewClientWithResponses(core.ClientInterface.(*amsvc.Client).Server)
 		},
 		Config: func() (*config.Config, error) {
 			return &config.Config{
@@ -179,7 +171,7 @@ func decodeEnvelope(t *testing.T, raw string) map[string]any {
 }
 
 func agentResponse() amsvc.AgentDocument {
-	return testAgentDoc("my-agent", "My Agent", "test", amsvc.AgentType{Type: "agent-api"}, amsvc.ProvisioningTypeInternal)
+	return testAgentDoc("my-agent", "My Agent", "test", amsvc.AgentType{Type: "agent-api"}, amsvc.Internal)
 }
 
 func buildpackArgs() []string {
@@ -219,7 +211,7 @@ func TestCreate_Buildpack_JSON(t *testing.T) {
 	clientFn, captured, cleanup := newTestClient(t, 202, agentResponse())
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs(buildpackArgs())
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -236,8 +228,8 @@ func TestCreate_Buildpack_JSON(t *testing.T) {
 	if err := json.Unmarshal(captured.body, &reqBody); err != nil {
 		t.Fatalf("decode request: %v", err)
 	}
-	if reqBody.Kind != amsvc.AgentDocumentKindAgent || reqBody.Metadata.Name != "my-agent" || reqBody.Metadata.Project != "triage" {
-		t.Errorf("request envelope = %s/%s/%s", reqBody.Kind, reqBody.Metadata.Name, reqBody.Metadata.Project)
+	if reqBody.Kind != amsvc.AgentDocumentKindAgent || reqBody.Metadata.Name != "my-agent" || cmdutil.ProjectOf(reqBody.Metadata.Annotations) != "triage" {
+		t.Errorf("request envelope = %s/%s/%s", reqBody.Kind, reqBody.Metadata.Name, cmdutil.ProjectOf(reqBody.Metadata.Annotations))
 	}
 	if reqBody.Spec.AgentType.Type != "agent-api" {
 		t.Errorf("request spec.agentType.type = %q, want agent-api (derived from internal provisioning)", reqBody.Spec.AgentType.Type)
@@ -261,7 +253,7 @@ func TestCreate_Docker_JSON(t *testing.T) {
 	clientFn, captured, cleanup := newTestClient(t, 202, agentResponse())
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs(dockerArgs())
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -282,7 +274,7 @@ func TestCreate_TextMode(t *testing.T) {
 	clientFn, _, cleanup := newTestClient(t, 202, agentResponse())
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs(buildpackArgs())
 	if err := cmd.Execute(); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -302,7 +294,7 @@ func TestCreate_ChatAPI_RequestBody(t *testing.T) {
 	clientFn, captured, cleanup := newTestClient(t, 202, agentResponse())
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "chat-bot",
 		"--project", "triage",
@@ -345,7 +337,7 @@ func TestCreate_400Error(t *testing.T) {
 	clientFn, _, cleanup := newTestClient(t, 400, errBody)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs(buildpackArgs())
 	err := cmd.Execute()
 	if err == nil {
@@ -368,7 +360,7 @@ func TestCreate_409Conflict(t *testing.T) {
 	clientFn, _, cleanup := newTestClient(t, 409, errBody)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs(buildpackArgs())
 	err := cmd.Execute()
 	if err == nil {
@@ -391,7 +383,7 @@ func TestCreate_500Error(t *testing.T) {
 	clientFn, _, cleanup := newTestClient(t, 500, errBody)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs(buildpackArgs())
 	err := cmd.Execute()
 	if err == nil {
@@ -407,7 +399,7 @@ func TestCreate_500Error(t *testing.T) {
 
 func TestCreate_ValidationError_JSON(t *testing.T) {
 	ios, out, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "--project", "triage"})
 	err := cmd.Execute()
 	if err == nil {
@@ -431,7 +423,7 @@ func TestCreate_ValidationError_JSON(t *testing.T) {
 
 func TestCreate_ValidationError_Text(t *testing.T) {
 	ios, _, errOut := newTestIO(false)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "--project", "triage"})
 	err := cmd.Execute()
 	if err == nil {
@@ -449,7 +441,7 @@ func TestCreate_ValidationError_Text(t *testing.T) {
 
 func TestCreate_UnknownProvisioning(t *testing.T) {
 	ios, out, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{
 		"agent", "create", "foo",
 		"--project", "triage",
@@ -478,7 +470,7 @@ func TestCreate_UnknownProvisioning(t *testing.T) {
 
 func TestCreate_MissingName_BatchedError(t *testing.T) {
 	ios, out, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "--project", "triage"})
 	err := cmd.Execute()
 	if err == nil {
@@ -528,13 +520,13 @@ func TestCreate_External_Text(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "dssdf", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "dssdf", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, captured, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing",
 		"--project", "triage",
@@ -576,9 +568,8 @@ func TestCreate_External_Text(t *testing.T) {
 	for _, sub := range []string{
 		"Created agent testing",
 		"Provisioning: external",
-		`export AMP_OTEL_ENDPOINT="https://otel.example/v1/traces"`,
-		`export AMP_AGENT_API_KEY="tok-abc"`,
-		"amp-instrument <your_existing_start_command>",
+		"Agent API key (shown once)",
+		"tok-abc",
 	} {
 		if !strings.Contains(out, sub) {
 			t.Errorf("output missing %q\n---\n%s", sub, out)
@@ -595,13 +586,13 @@ func TestCreate_External_JSON(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, _, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing",
 		"--project", "triage",
@@ -620,74 +611,6 @@ func TestCreate_External_JSON(t *testing.T) {
 	if data["token"] != "tok-abc" {
 		t.Errorf("data.token = %v, want tok-abc", data["token"])
 	}
-	if data["otelEndpoint"] != "https://otel.example/v1/traces" {
-		t.Errorf("data.otelEndpoint = %v", data["otelEndpoint"])
-	}
-	if _, ok := data["instrumentationInstructions"].(string); !ok {
-		t.Errorf("data.instrumentationInstructions missing or not a string: %v", data["instrumentationInstructions"])
-	}
-}
-
-// A server with no trace service still issues the agent's key; only the
-// tracing setup is left out.
-func TestCreate_External_NoTraceService(t *testing.T) {
-	routes := map[string]routeResponse{
-		"/agents/testing/token": {
-			Status: 200,
-			Body:   amsvc.TokenResponse{Token: "tok-abc", ExpiresAt: 1700000000, IssuedAt: 1690000000, TokenType: "Bearer"},
-		},
-		"/agents": {
-			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
-		},
-	}
-	args := []string{
-		"agent", "create", "testing",
-		"--project", "triage",
-		"--display-name", "Testing",
-		"--provisioning", "external",
-	}
-
-	t.Run("json", func(t *testing.T) {
-		ios, out, _ := newTestIO(true)
-		clientFn, _, cleanup := newTestRouter(t, routes)
-		defer cleanup()
-		cmd := testCreateCmd(t, ios, clientFn, "")
-		cmd.SetArgs(args)
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		data, ok := decodeEnvelope(t, out.String())["data"].(map[string]any)
-		if !ok {
-			t.Fatalf("missing data: %s", out.String())
-		}
-		if data["token"] != "tok-abc" {
-			t.Errorf("data.token = %v, want tok-abc", data["token"])
-		}
-		for _, k := range []string{"otelEndpoint", "instrumentationInstructions"} {
-			if _, ok := data[k]; ok {
-				t.Errorf("data.%s should be absent without a trace service, got %v", k, data[k])
-			}
-		}
-	})
-
-	t.Run("text", func(t *testing.T) {
-		ios, _, errOut := newTestIO(false)
-		clientFn, _, cleanup := newTestRouter(t, routes)
-		defer cleanup()
-		cmd := testCreateCmd(t, ios, clientFn, "")
-		cmd.SetArgs(args)
-		if err := cmd.Execute(); err != nil {
-			t.Fatalf("unexpected error: %v", err)
-		}
-		out := errOut.String()
-		if !strings.Contains(out, "tok-abc") {
-			t.Errorf("output missing the key\n---\n%s", out)
-		}
-		if strings.Contains(out, "AMP_OTEL_ENDPOINT") {
-			t.Errorf("output should carry no tracing setup\n---\n%s", out)
-		}
-	})
 }
 
 // External agent creation mints the token without an environment.
@@ -700,13 +623,13 @@ func TestCreate_External_TokenWithoutEnvironment(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, captured, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing",
 		"--project", "triage",
@@ -737,13 +660,13 @@ func TestCreate_External_TokenFailure_WarnsAndSucceeds(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, _, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing",
 		"--project", "triage",
@@ -784,13 +707,13 @@ func TestCreate_External_TokenFailure_TextMode(t *testing.T) {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 	clientFn, _, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing",
 		"--project", "triage",
@@ -808,8 +731,8 @@ func TestCreate_External_TokenFailure_TextMode(t *testing.T) {
 	if !strings.Contains(stderr, "warning:") {
 		t.Errorf("stderr missing warning prefix: %q", stderr)
 	}
-	if strings.Contains(stderr, "amp-instrument") {
-		t.Errorf("stderr should not contain instrumentation block when token mint failed: %q", stderr)
+	if strings.Contains(stderr, "Agent API key") {
+		t.Errorf("stderr should not show a key when token mint failed: %q", stderr)
 	}
 }
 
@@ -821,7 +744,7 @@ func externalA2AAgentRoutes() map[string]routeResponse {
 		},
 		"/agents": {
 			Status: 202,
-			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.ProvisioningTypeExternal),
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
 		},
 	}
 }
@@ -834,7 +757,7 @@ func TestCreate_External_SendsNoSubtype(t *testing.T) {
 	clientFn, captured, cleanup := newTestRouter(t, externalA2AAgentRoutes())
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing", "--project", "triage", "--display-name", "Testing",
 		"--provisioning", "external",
@@ -863,7 +786,7 @@ func TestCreate_External_CardURL_JSON(t *testing.T) {
 	clientFn, captured, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing", "--project", "triage", "--display-name", "Testing",
 		"--provisioning", "external", "--card-url", testCardURL, "--json",
@@ -900,7 +823,7 @@ func TestCreate_External_CardURLFailure_JSON(t *testing.T) {
 	clientFn, _, cleanup := newTestRouter(t, cardFailureRoutes())
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing", "--project", "triage", "--display-name", "Testing",
 		"--provisioning", "external", "--card-url", testCardURL, "--json",
@@ -923,7 +846,7 @@ func TestCreate_External_CardURLFailure_Text(t *testing.T) {
 	clientFn, _, cleanup := newTestRouter(t, cardFailureRoutes())
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing", "--project", "triage", "--display-name", "Testing",
 		"--provisioning", "external", "--card-url", testCardURL,
@@ -941,7 +864,7 @@ func TestCreate_External_CardURLFailure_Text(t *testing.T) {
 
 func TestCreate_FileMode_RejectsCardURL(t *testing.T) {
 	ios, _, _ := newTestIO(true)
-	cmd := testCreateCmd(t, ios, nil, "")
+	cmd := testCreateCmd(t, ios, nil)
 	cmd.SetArgs([]string{"agent", "create", "-f", "x.yaml", "--project", "triage", "--card-url", testCardURL})
 	details := mustFlagDetails(t, cmd.Execute())
 	assertContains(t, details, "--card-url is not allowed with --file")
@@ -956,7 +879,7 @@ func TestCreate_External_CardURL_TokenFailure_JSON(t *testing.T) {
 	clientFn, _, cleanup := newTestRouter(t, routes)
 	defer cleanup()
 
-	cmd := testCreateCmd(t, ios, clientFn, "https://otel.example")
+	cmd := testCreateCmd(t, ios, clientFn)
 	cmd.SetArgs([]string{
 		"agent", "create", "testing", "--project", "triage", "--display-name", "Testing",
 		"--provisioning", "external", "--card-url", testCardURL, "--json",
@@ -979,7 +902,7 @@ func testAgentDoc(name, displayName, description string, agentType amsvc.AgentTy
 	doc := amsvc.AgentDocument{
 		ApiVersion: amsvc.AgentDocumentApiVersionAiControlPlaneChoreolabsComv1,
 		Kind:       amsvc.AgentDocumentKindAgent,
-		Metadata:   amsvc.ProjectScopedDocumentMetadata{Name: name, Project: "triage", CreationTimestamp: &created},
+		Metadata:   amsvc.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage"), CreationTimestamp: &created},
 		Spec: amsvc.AgentSpec{
 			DisplayName:  displayName,
 			AgentType:    agentType,

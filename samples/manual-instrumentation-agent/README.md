@@ -2,13 +2,13 @@
 
 A runnable agent that instruments itself by hand. Instead of relying on the
 Traceloop SDK's auto-instrumentation, it emits OpenTelemetry GenAI spans directly,
-against WSO2 Agent Manager's **manual instrumentation contract**.
+against Choreo Agent Manager's **manual instrumentation contract**.
 
 > [!NOTE]
-> AMP Lite does not store traces and has no traces page. To see the traces
-> this sample emits, run your own OpenTelemetry backend and point
-> `AMP_OTEL_ENDPOINT` at its OTLP/HTTP endpoint. See the
-> [user guide](../../docs/user-guide.md).
+> AMP 2.x stores traces when its observability data plane runs
+> (`COMPOSE_PROFILES=observability make up`, see [Traces](../../docs/platform/observability.md)).
+> Without it, run your own OpenTelemetry backend and point `AMP_OTEL_ENDPOINT`
+> at its OTLP/HTTP endpoint.
 
 ## What this demonstrates
 
@@ -25,8 +25,8 @@ same shape as auto-instrumented ones.
 
 It emits a span for every kind in the contract, with every attribute, so it
 doubles as an executable reference. For the full supported schema, see
-[the contract](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract)
-in the WSO2 Agent Manager documentation.
+[the contract](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract)
+in the Choreo Agent Manager documentation.
 
 ## How it works
 
@@ -74,22 +74,23 @@ standardized yet.
 | any span | `evaluation_baggage` | W3C baggage `task_id` / `trial_id`, which correlates the trace to an evaluation trial |
 
 This table is a quick map. The authoritative reference, with every attribute and
-whether it's required, is [the contract](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract).
+whether it's required, is [the contract](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract).
 
 ## Prerequisites
 
 - Python 3.10 to 3.13.
 - An OpenAI API key. The LLM and embedding spans make real OpenAI calls.
-- Agent Manager running. From the repository root, `make up` starts it (see
-  [`deployments/standalone`](../../deployments/standalone/README.md)).
+- Agent Manager running. From the repository root, `COMPOSE_PROFILES=observability make up`
+  starts it with the observability data plane (see
+  [`deployments/compose`](../../deployments/compose/README.md)).
 
 ## Register it in Agent Manager
 
 You run the agent yourself; Agent Manager registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin`; the password
-   is `AMP_ADMIN_PASSWORD` in the same file.
+   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
+   `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.
@@ -102,17 +103,19 @@ You run the agent yourself; Agent Manager registers it and issues its API key.
 ## Run it
 
 Set the two AMP environment variables yourself and run the agent.
-`AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL of your own OpenTelemetry
-collector, without `/v1/traces`. The exporter sends `AMP_AGENT_API_KEY` to it
-in the `x-amp-api-key` header, so use a collector you control, and an
-`https://` URL when it is remote:
+`AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL without `/v1/traces`: with
+`COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which
+the **Setup Agent** panel shows; otherwise your own OpenTelemetry collector.
+The exporter sends `AMP_AGENT_API_KEY` as `Authorization: Bearer` and as
+`x-amp-api-key`, so use a collector you control, and an `https://` URL when it
+is remote:
 
 ```bash
 cd samples/manual-instrumentation-agent
 python3 -m venv .venv && . .venv/bin/activate
 pip install -r requirements.txt
 
-export AMP_OTEL_ENDPOINT="http://localhost:4318"   # your own OpenTelemetry collector
+export AMP_OTEL_ENDPOINT="http://localhost:4318"   # the observability data plane's collector, or your own
 export AMP_AGENT_API_KEY="<key-from-the-console>"
 export OPENAI_API_KEY="<your-openai-key>"
 
@@ -136,10 +139,10 @@ curl -X POST http://localhost:8000/chat \
 The response is the agent's answer, and behind it one full trace was
 emitted.
 
-The bundled knowledge base is a handful of facts about WSO2 Agent Manager, so ask
+The bundled knowledge base is a handful of facts about Choreo Agent Manager, so ask
 it questions it can actually answer:
 
-- `What is WSO2 Agent Manager?`
+- `What is Choreo Agent Manager?`
 - `How does AMP handle observability?`
 - `How are Python agents auto-instrumented?`
 - `When should I use manual instrumentation instead of auto-instrumentation?`
@@ -154,8 +157,9 @@ span, and the trace shows an error.
 
 ## Observe the traces
 
-Open them in the backend behind your collector; AMP Lite does not store them. A
-`/chat` call produces one trace. Its spans carry the span kind, the model and
+With `COMPOSE_PROFILES=observability make up`, open the agent in the console and choose
+**Traces**, or run `amctl agent traces <agent>`; otherwise open them in the
+backend behind your collector. A `/chat` call produces one trace. Its spans carry the span kind, the model and
 token usage, the input and output, and an error status on a failed run.
 
 ## File guide

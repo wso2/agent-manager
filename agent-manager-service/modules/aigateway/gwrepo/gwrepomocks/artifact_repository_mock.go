@@ -37,8 +37,8 @@ import (
 //			GetByUUIDFunc: func(artifactUUID string, orgUUID string) (*gwmodels.Artifact, error) {
 //				panic("mock out the GetByUUID method")
 //			},
-//			ListByHandlePrefixFunc: func(ctx context.Context, kinds []string, handlePrefix string, orgUUID string) ([]*gwmodels.Artifact, error) {
-//				panic("mock out the ListByHandlePrefix method")
+//			ListByAgentFunc: func(ctx context.Context, kinds []string, agentID uuid.UUID, orgUUID string) ([]*gwmodels.Artifact, error) {
+//				panic("mock out the ListByAgent method")
 //			},
 //			ListExistingFunc: func(ctx context.Context, ouID string, uuids []uuid.UUID, llmProxyHandles []string) ([]gwmodels.ArtifactRef, error) {
 //				panic("mock out the ListExisting method")
@@ -77,8 +77,8 @@ type ArtifactRepositoryMock struct {
 	// GetByUUIDFunc mocks the GetByUUID method.
 	GetByUUIDFunc func(artifactUUID string, orgUUID string) (*gwmodels.Artifact, error)
 
-	// ListByHandlePrefixFunc mocks the ListByHandlePrefix method.
-	ListByHandlePrefixFunc func(ctx context.Context, kinds []string, handlePrefix string, orgUUID string) ([]*gwmodels.Artifact, error)
+	// ListByAgentFunc mocks the ListByAgent method.
+	ListByAgentFunc func(ctx context.Context, kinds []string, agentID uuid.UUID, orgUUID string) ([]*gwmodels.Artifact, error)
 
 	// ListExistingFunc mocks the ListExisting method.
 	ListExistingFunc func(ctx context.Context, ouID string, uuids []uuid.UUID, llmProxyHandles []string) ([]gwmodels.ArtifactRef, error)
@@ -138,14 +138,14 @@ type ArtifactRepositoryMock struct {
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
 		}
-		// ListByHandlePrefix holds details about calls to the ListByHandlePrefix method.
-		ListByHandlePrefix []struct {
+		// ListByAgent holds details about calls to the ListByAgent method.
+		ListByAgent []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// Kinds is the kinds argument value.
 			Kinds []string
-			// HandlePrefix is the handlePrefix argument value.
-			HandlePrefix string
+			// AgentID is the agentID argument value.
+			AgentID uuid.UUID
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
 		}
@@ -190,7 +190,7 @@ type ArtifactRepositoryMock struct {
 	lockExists              sync.RWMutex
 	lockGetByHandle         sync.RWMutex
 	lockGetByUUID           sync.RWMutex
-	lockListByHandlePrefix  sync.RWMutex
+	lockListByAgent         sync.RWMutex
 	lockListExisting        sync.RWMutex
 	lockUpdate              sync.RWMutex
 	lockUpdateCatalogStatus sync.RWMutex
@@ -417,47 +417,47 @@ func (mock *ArtifactRepositoryMock) GetByUUIDCalls() []struct {
 	return calls
 }
 
-// ListByHandlePrefix calls ListByHandlePrefixFunc.
-func (mock *ArtifactRepositoryMock) ListByHandlePrefix(ctx context.Context, kinds []string, handlePrefix string, orgUUID string) ([]*gwmodels.Artifact, error) {
-	if mock.ListByHandlePrefixFunc == nil {
-		panic("ArtifactRepositoryMock.ListByHandlePrefixFunc: method is nil but ArtifactRepository.ListByHandlePrefix was just called")
+// ListByAgent calls ListByAgentFunc.
+func (mock *ArtifactRepositoryMock) ListByAgent(ctx context.Context, kinds []string, agentID uuid.UUID, orgUUID string) ([]*gwmodels.Artifact, error) {
+	if mock.ListByAgentFunc == nil {
+		panic("ArtifactRepositoryMock.ListByAgentFunc: method is nil but ArtifactRepository.ListByAgent was just called")
 	}
 	callInfo := struct {
-		Ctx          context.Context
-		Kinds        []string
-		HandlePrefix string
-		OrgUUID      string
+		Ctx     context.Context
+		Kinds   []string
+		AgentID uuid.UUID
+		OrgUUID string
 	}{
-		Ctx:          ctx,
-		Kinds:        kinds,
-		HandlePrefix: handlePrefix,
-		OrgUUID:      orgUUID,
+		Ctx:     ctx,
+		Kinds:   kinds,
+		AgentID: agentID,
+		OrgUUID: orgUUID,
 	}
-	mock.lockListByHandlePrefix.Lock()
-	mock.calls.ListByHandlePrefix = append(mock.calls.ListByHandlePrefix, callInfo)
-	mock.lockListByHandlePrefix.Unlock()
-	return mock.ListByHandlePrefixFunc(ctx, kinds, handlePrefix, orgUUID)
+	mock.lockListByAgent.Lock()
+	mock.calls.ListByAgent = append(mock.calls.ListByAgent, callInfo)
+	mock.lockListByAgent.Unlock()
+	return mock.ListByAgentFunc(ctx, kinds, agentID, orgUUID)
 }
 
-// ListByHandlePrefixCalls gets all the calls that were made to ListByHandlePrefix.
+// ListByAgentCalls gets all the calls that were made to ListByAgent.
 // Check the length with:
 //
-//	len(mockedArtifactRepository.ListByHandlePrefixCalls())
-func (mock *ArtifactRepositoryMock) ListByHandlePrefixCalls() []struct {
-	Ctx          context.Context
-	Kinds        []string
-	HandlePrefix string
-	OrgUUID      string
+//	len(mockedArtifactRepository.ListByAgentCalls())
+func (mock *ArtifactRepositoryMock) ListByAgentCalls() []struct {
+	Ctx     context.Context
+	Kinds   []string
+	AgentID uuid.UUID
+	OrgUUID string
 } {
 	var calls []struct {
-		Ctx          context.Context
-		Kinds        []string
-		HandlePrefix string
-		OrgUUID      string
+		Ctx     context.Context
+		Kinds   []string
+		AgentID uuid.UUID
+		OrgUUID string
 	}
-	mock.lockListByHandlePrefix.RLock()
-	calls = mock.calls.ListByHandlePrefix
-	mock.lockListByHandlePrefix.RUnlock()
+	mock.lockListByAgent.RLock()
+	calls = mock.calls.ListByAgent
+	mock.lockListByAgent.RUnlock()
 	return calls
 }
 

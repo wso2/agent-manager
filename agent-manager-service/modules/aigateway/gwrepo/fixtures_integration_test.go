@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -154,10 +154,7 @@ func envWithID(t *testing.T, ou string, id uuid.UUID, name string) {
 func seedLLMProxy(t *testing.T, ou string) (string, uuid.UUID) {
 	t.Helper()
 	gdb := db.GetDB()
-	providerID := newArtifact(t, ou, gwmodels.KindLLMProvider, "provider-"+uuid.NewString()[:8])
-	require.NoError(t, gdb.Create(&gwmodels.LLMProvider{
-		UUID: providerID, OrgID: ou, TemplateHandle: "openai", Status: "CREATED",
-	}).Error)
+	providerID := gwtest.LLMProvider(t, gdb, ou, "provider-"+uuid.NewString()[:8])
 	ensureAgent(t, ou, "checkout", "proxy-owner")
 	var project models.Project
 	require.NoError(t, gdb.Where("org_id = ? AND name = ?", ou, "checkout").Take(&project).Error)

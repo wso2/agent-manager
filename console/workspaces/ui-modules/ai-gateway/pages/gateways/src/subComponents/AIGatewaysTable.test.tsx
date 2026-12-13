@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -36,8 +37,7 @@ const gateway = (uuid: string, hosting: "MANAGED" | "SELF_HOSTED") => ({
 });
 
 const hoisted = vi.hoisted(() => ({
-  deleteManaged: vi.fn(),
-  deleteSelfHosted: vi.fn(),
+  deleteGateway: vi.fn(),
   addConfirmation: vi.fn(),
   gateways: [] as ReturnType<typeof gateway>[],
 }));
@@ -51,8 +51,7 @@ vi.mock("@agent-management-platform/api-client", () => {
       refetch: vi.fn(),
     }),
     useListEnvironments: () => ({ data: [], isLoading: false, error: null }),
-    useDeleteGateway: () => ({ mutateAsync: hoisted.deleteManaged }),
-    useDeleteSelfHostedGateway: () => ({ mutateAsync: hoisted.deleteSelfHosted }),
+    useDeleteGateway: () => ({ mutateAsync: hoisted.deleteGateway }),
     useTrack: () => ({ track: vi.fn() }),
     ConsoleAction: {},
   };
@@ -103,71 +102,39 @@ afterEach(() => {
   featureFlags = {};
 });
 
-describe("AIGatewaysTable self-hosted gating", () => {
-  it("shows an existing self-hosted gateway's hosting but hides Add Gateway when disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
+describe("AIGatewaysTable hosting", () => {
+  it("shows whether each gateway is managed or self-hosted", () => {
     renderTable();
 
-    expect(screen.queryByText(/add gateway/i)).not.toBeInTheDocument();
     expect(screen.getByText("Hosting")).toBeInTheDocument();
     expect(screen.getByText("Self-hosted")).toBeInTheDocument();
     expect(screen.getByText("Managed")).toBeInTheDocument();
   });
 
-  it("shows no hosting with only managed gateways when disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
+  it("shows hosting with only managed gateways", () => {
     hoisted.gateways = [gateway("managed-1", "MANAGED"), gateway("managed-2", "MANAGED")];
     renderTable();
 
-    expect(screen.queryByText(/add gateway/i)).not.toBeInTheDocument();
-    expect(screen.queryByText("Hosting")).not.toBeInTheDocument();
+    expect(screen.getByText("Hosting")).toBeInTheDocument();
     expect(screen.queryByText("Self-hosted")).not.toBeInTheDocument();
-    expect(screen.queryByText("Managed")).not.toBeInTheDocument();
   });
 
-  it("offers Add Gateway in the empty state when enabled", () => {
-    featureFlags = { enableSelfHostedGateways: true };
+  it("offers Add Gateway in the empty state", () => {
     hoisted.gateways = [];
     renderTable();
 
     expect(screen.getByText(/add gateway/i)).toBeInTheDocument();
   });
 
-  it("shows hosting chips when enabled", () => {
-    featureFlags = { enableSelfHostedGateways: true };
+  it("offers Delete on self-hosted rows only: a managed gateway is read-only", async () => {
     renderTable();
 
-    expect(screen.getByText("Self-hosted")).toBeInTheDocument();
-    expect(screen.getByText("Managed")).toBeInTheDocument();
-  });
-
-  describe.each([true, false])("row actions with enableSelfHostedGateways=%s", (enabled) => {
-    it("lets managed rows delete through the managed hooks", async () => {
-      featureFlags = { enableSelfHostedGateways: enabled };
-      renderTable();
-
-      fireEvent.click(screen.getAllByRole("button", { name: "Delete", hidden: true })[0]);
-      await hoisted.addConfirmation.mock.calls[0][0].onConfirm();
-      expect(hoisted.deleteManaged).toHaveBeenCalledWith({ orgName: "", gatewayId: "managed-1" });
-      expect(hoisted.deleteSelfHosted).not.toHaveBeenCalled();
-    });
-  });
-
-  it("lets self-hosted rows delete through the self-hosted hooks", async () => {
-    featureFlags = { enableSelfHostedGateways: true };
-    renderTable();
-
-    fireEvent.click(screen.getAllByRole("button", { name: "Delete", hidden: true })[1]);
+    const buttons = screen.getAllByRole("button", { name: "Delete", hidden: true });
+    expect(buttons).toHaveLength(1);
+    fireEvent.click(buttons[0]);
     await hoisted.addConfirmation.mock.calls[0][0].onConfirm();
     await waitFor(() =>
-      expect(hoisted.deleteSelfHosted).toHaveBeenCalledWith({ orgName: "", gatewayId: "self-1" }),
+      expect(hoisted.deleteGateway).toHaveBeenCalledWith({ orgName: "", gatewayId: "self-1" }),
     );
-    expect(hoisted.deleteManaged).not.toHaveBeenCalled();
-  });
-
-  it("shows Delete on every row when disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
-    renderTable();
-    expect(screen.getAllByRole("button", { name: "Delete", hidden: true })).toHaveLength(2);
   });
 });

@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -28,15 +28,17 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
@@ -90,13 +92,13 @@ func TestCreateExternalAgent(t *testing.T) {
 		require.NoError(t, err)
 		t.Logf("response body: %s", string(b))
 
-		var payload spec.AgentDocument
+		var payload apiv1.AgentDocument
 		require.NoError(t, json.Unmarshal(b, &payload))
 
 		// Validate response fields
 		require.Equal(t, testExternalAgentNameOne, payload.Metadata.Name)
 		require.Equal(t, "Test External Agent Description", payload.Spec.GetDescription())
-		require.Equal(t, testExternalProjName, payload.Metadata.Project)
+		require.Equal(t, testExternalProjName, modkit.ProjectOf(payload.Metadata.Annotations))
 		require.Equal(t, "external", payload.Spec.Provisioning.Type)
 		require.NotZero(t, payload.Metadata.GetCreationTimestamp())
 	})
@@ -327,7 +329,7 @@ func TestCreateExternalAgent(t *testing.T) {
 				require.Contains(t, bodyStr, tt.wantErrMsg)
 			} else if tt.wantStatus == 202 {
 				// For success responses, validate the response structure
-				var payload spec.AgentDocument
+				var payload apiv1.AgentDocument
 				require.NoError(t, json.Unmarshal(body, &payload))
 				require.Equal(t, "external", payload.Spec.Provisioning.Type)
 			}

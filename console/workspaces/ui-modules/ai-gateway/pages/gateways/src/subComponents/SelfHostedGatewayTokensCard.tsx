@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -41,6 +42,7 @@ import {
 } from "@agent-management-platform/shared-component";
 import { useGatewayFeatures } from "@agent-management-platform/feature-management";
 import { activeTokens } from "./selfHostedSetup";
+import { forgetRevokedGatewayToken } from "./newGatewayToken";
 
 const MAX_ACTIVE_TOKENS = 2;
 
@@ -86,6 +88,9 @@ export function SelfHostedGatewayTokensCard({
       confirmButtonIcon: <Trash size={16} />,
       onConfirm: async () => {
         await revokeToken({ ...params, tokenId });
+        // If the setup steps still show this token, their command would now copy a
+        // credential that cannot connect: drop it, so they offer Reconfigure.
+        forgetRevokedGatewayToken(gatewayId, tokenId);
       },
     });
 
@@ -151,8 +156,15 @@ export function SelfHostedGatewayTokensCard({
             spacing={2}
             sx={{ px: 2, py: 1, border: "1px solid", borderColor: "divider", borderRadius: 1 }}
           >
-            <Typography variant="body2" sx={{ fontFamily: "monospace", flex: 1 }}>
-              {token.id}
+            {/* Only the token's start is known after creation; the mask makes that
+                plain, so the entry is not mistaken for the whole token. */}
+            <Typography
+              variant="body2"
+              sx={{ fontFamily: "monospace", flex: 1 }}
+              title="Only the start of the token is shown"
+            >
+              {/* A service that predates the prefix field sends none. */}
+              {token.prefix ? `${token.prefix}-••••••••` : "••••••••"}
             </Typography>
             <Typography variant="caption" color="text.secondary">
               Created {formatDistanceToNow(new Date(token.createdAt), { addSuffix: true })}

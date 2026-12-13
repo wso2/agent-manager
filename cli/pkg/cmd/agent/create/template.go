@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -22,7 +22,7 @@ package create
 // it in lockstep with the generated request types.
 const agentTemplate = `# Agent manifest for: amctl agent create -f <file>
 # Replace <placeholders>. Commented blocks document optional fields and variants.
-apiVersion: agent-manager.wso2.com/v1alpha1
+apiVersion: agent-manager.choreolabs.com/v1alpha1
 kind: Agent
 spec:
   name: <agent-name>            # unique resource name
@@ -73,13 +73,4 @@ spec:
   #     type: TCP
   #   startup:
   #     enabled: false                  # turns a check off
-  # extensions:
-  #   ai-gateway:                       # needs the AI Gateway module
-  #     modelConfig:                    # attach a configured LLM provider
-  #       - providerName: <provider-handle>
-  #         environmentVariables:
-  #           - key: url
-  #             name: <ENV_VAR_FOR_URL>
-  #           - key: apikey
-  #             name: <ENV_VAR_FOR_API_KEY>
 `

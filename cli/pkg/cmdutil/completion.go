@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -27,7 +27,6 @@ import (
 
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
@@ -130,7 +129,7 @@ func CompleteProjects(cmd *cobra.Command, f *Factory) []string {
 // IsRuntimeManaged returns true if the platform runs the agent, that is, the
 // agent is internally provisioned.
 func IsRuntimeManaged(agent amsvc.AgentDocument) bool {
-	return string(agent.Spec.Provisioning.Type) == string(amsvc.ProvisioningTypeInternal)
+	return string(agent.Spec.Provisioning.Type) == string(amsvc.Internal)
 }
 
 // CompleteAgents returns sorted agent names in the resolved (org, project).
@@ -187,7 +186,7 @@ func CompleteLLMProviders(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
 	}
-	resp, err := client.ListLLMProvidersWithResponse(ctx, &aigateway.ListLLMProvidersParams{})
+	resp, err := client.ListLLMProvidersWithResponse(ctx, &amsvc.ListLLMProvidersParams{})
 	if err != nil {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
@@ -223,7 +222,7 @@ func CompleteLLMProviderTemplates(cmd *cobra.Command, f *Factory) []string {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
 	}
-	resp, err := client.ListLLMProviderTemplatesWithResponse(ctx, &aigateway.ListLLMProviderTemplatesParams{})
+	resp, err := client.ListLLMProviderTemplatesWithResponse(ctx, &amsvc.ListLLMProviderTemplatesParams{})
 	if err != nil {
 		logCompletionErr(op, map[string]string{"org": org}, err)
 		return nil
@@ -275,7 +274,11 @@ func CompleteGateways(cmd *cobra.Command, f *Factory) []string {
 	}
 	out := make([]string, 0, len(gateways))
 	for _, g := range gateways {
-		out = append(out, fmt.Sprintf("%s\t%s (%s)", g.Name, g.Uuid, g.GatewayType))
+		gwType := ""
+		if g.Spec.Type != nil {
+			gwType = string(*g.Spec.Type)
+		}
+		out = append(out, fmt.Sprintf("%s\t%s (%s)", g.Metadata.Name, g.Spec.DisplayName, gwType))
 	}
 	sort.Strings(out)
 	return out

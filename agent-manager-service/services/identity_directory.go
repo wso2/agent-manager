@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -26,7 +26,7 @@ import (
 )
 
 // NewIdentityDirectory is the core's identity.directory/v1: each environment's own Thunder, reached through
-// resolver (in Lite, the platform ThunderID for the default environment).
+// resolver (in AMP 2.x, the platform ThunderID for the default environment).
 func NewIdentityDirectory(
 	resolver thundersvc.EnvThunderResolver, bindings repositories.AgentThunderClientRepository,
 ) identityv1.Directory {

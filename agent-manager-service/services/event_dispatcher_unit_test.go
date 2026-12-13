@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -647,7 +647,7 @@ func TestEventDispatcher_EndToEndOverNATS(t *testing.T) {
 	require.Len(t, received, 1, "one delivery: two matching subscriptions share the destination")
 	req, body := received[0], bodies[0]
 	assert.Equal(t, evt.ID, req.Header.Get(webhook.HeaderID))
-	assert.Equal(t, "com.wso2.agentmanager."+moduleAgentEvent, req.Header.Get(webhook.HeaderEventType))
+	assert.Equal(t, "com.choreo.agentmanager."+moduleAgentEvent, req.Header.Get(webhook.HeaderEventType))
 	assert.Equal(t, events.MediaType, req.Header.Get("Content-Type"))
 	ts, _ := strconv.ParseInt(req.Header.Get(webhook.HeaderTimestamp), 10, 64)
 	want, err := webhook.Sign(secret, evt.ID, time.Unix(ts, 0), body)

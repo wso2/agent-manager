@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -20,7 +20,17 @@ import { useLocation, type Location } from "react-router-dom";
 
 export interface ReturnToState {
     from?: string;
+    /**
+     * Set by an opener that exists to switch to a resource (the top bar's project
+     * switcher): once created, the create page opens the new resource instead of
+     * returning to `from`. Cancel and Back still return to `from`.
+     */
+    openCreated?: boolean;
 }
+
+/** Whether the page that opened this create page asked for the new resource to be opened. */
+export const useOpenCreated = (): boolean =>
+    (useLocation().state as ReturnToState | null)?.openCreated === true;
 
 /** Router state for links into a create/edit page so it can return to the current page. */
 export const returnToState = (location: Location): ReturnToState => ({

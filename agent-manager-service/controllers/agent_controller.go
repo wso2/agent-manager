@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -32,10 +32,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -264,7 +264,7 @@ func (c *agentController) CreateAgent(w http.ResponseWriter, r *http.Request) {
 		writeDocumentError(w, err)
 		return
 	}
-	projName := doc.Metadata.Project
+	projName := modkit.ProjectOf(doc.Metadata.Annotations)
 	events.SetProject(ctx, projName)
 
 	// Hosted agents need an agent runtime; refuse them before validating the
@@ -379,7 +379,7 @@ func (c *agentController) GenerateName(w http.ResponseWriter, r *http.Request) {
 	// Extract path parameters
 	ouID := middleware.OUIDFromRequest(r)
 	// Parse and validate request body
-	var payload spec.ResourceNameRequest
+	var payload apiv1.ResourceNameRequest
 	if err := json.NewDecoder(r.Body).Decode(&payload); err != nil {
 		log.Error("GenerateName: failed to decode request body", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -400,7 +400,7 @@ func (c *agentController) GenerateName(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	response := &spec.ResourceNameResponse{
+	response := &apiv1.ResourceNameResponse{
 		Name:         candidateName,
 		DisplayName:  payload.DisplayName,
 		ResourceType: payload.ResourceType,

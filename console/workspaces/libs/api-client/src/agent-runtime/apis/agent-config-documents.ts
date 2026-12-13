@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,16 +16,18 @@
  * under the License.
  */
 
-import type {
-  AgentConfigDocument,
-  AgentConfigDocumentList,
-  AgentConfigKind,
-  AgentModelConfigListResponse,
-  AgentModelConfigResponse,
-  CreateAgentModelConfigRequest,
-  EnvModelConfigRequest,
-  ProviderConfig,
-  UpdateAgentModelConfigRequest,
+import {
+  type AgentConfigDocument,
+  type AgentConfigDocumentList,
+  type AgentConfigKind,
+  type AgentModelConfigListResponse,
+  type AgentModelConfigResponse,
+  type CreateAgentModelConfigRequest,
+  type EnvModelConfigRequest,
+  type ProviderConfig,
+  type UpdateAgentModelConfigRequest,
+  agentAnnotations,
+  projectOf,
 } from "@agent-management-platform/types";
 
 // The only environment a binding lives in.
@@ -54,16 +56,18 @@ function withTarget(kind: AgentConfigKind, target: string | undefined) {
 }
 
 // agentConfigDocumentFromCreateRequest turns a create request into the document a POST takes.
+// It names the project and the agent, which must match the ones in the route.
 export function agentConfigDocumentFromCreateRequest(
   kind: AgentConfigKind,
   project: string,
+  agent: string,
   body: CreateAgentModelConfigRequest,
 ): AgentConfigDocument {
   const mapping = defaultMapping(body.envMappings);
   return {
     apiVersion: API_VERSION,
     kind,
-    metadata: { name: body.name, project },
+    metadata: { name: body.name, annotations: agentAnnotations(project, agent) },
     spec: {
       description: body.description,
       ...withTarget(kind, targetOf(mapping)),
@@ -74,9 +78,11 @@ export function agentConfigDocumentFromCreateRequest(
 }
 
 // agentConfigDocumentFromUpdateRequest applies an update request to the current document.
+// It names the project and the agent, which must match the ones in the route.
 export function agentConfigDocumentFromUpdateRequest(
   kind: AgentConfigKind,
   project: string,
+  agent: string,
   body: UpdateAgentModelConfigRequest,
   current: AgentConfigDocument,
 ): AgentConfigDocument {
@@ -94,7 +100,10 @@ export function agentConfigDocumentFromUpdateRequest(
   return {
     apiVersion: API_VERSION,
     kind,
-    metadata: { name: body.name ?? current.metadata.name, project },
+    metadata: {
+      name: body.name ?? current.metadata.name,
+      annotations: agentAnnotations(project, agent),
+    },
     spec,
   };
 }
@@ -127,14 +136,45 @@ export function agentConfigFromDocument(
     agentId: agentName,
     type: mcp ? "mcp" : "llm",
     organizationName: "",
-    projectName: doc.metadata.project,
-    // A binding with nothing in the default environment has no mapping.
-    envMappings: target || status
+    projectName: projectOf(doc.metadata),
+    // A binding with nothing in the default environment has no mapping; a status that only
+    // carries updateTimestamp is not a binding.
+    envMappings: target || status?.providerUuid || status?.proxyUuid || status?.proxyName
       ? { [DEFAULT_ENVIRONMENT]: { environmentName: DEFAULT_ENVIRONMENT, configuration } }
       : {},
     environmentVariables: doc.spec.environmentVariables ?? [],
     createdAt: doc.metadata.creationTimestamp ?? "",
-    updatedAt: doc.metadata.updateTimestamp ?? "",
+    updatedAt: doc.status?.updateTimestamp ?? "",
+  };
+}
+
+// The list endpoints' largest page (gwutil.MaxLimit).
+const CONFIG_PAGE_SIZE = 100;
+
+// listAllConfigDocuments fetches every page of an agent's config documents. The response
+// carries no total (pagination.count is the page's own size), so it reads pages until one
+// comes back short.
+export async function listAllConfigDocuments<P>(
+  listPage: (
+    params: P,
+    query: { limit: number; offset: number },
+    getToken?: () => Promise<string>,
+  ) => Promise<AgentConfigDocumentList>,
+  params: P,
+  getToken?: () => Promise<string>,
+): Promise<AgentConfigDocumentList> {
+  const docs: AgentConfigDocument[] = [];
+  let first: AgentConfigDocumentList | undefined;
+  for (;;) {
+    const page = await listPage(params, { limit: CONFIG_PAGE_SIZE, offset: docs.length }, getToken);
+    first ??= page;
+    docs.push(...page.list);
+    if (page.list.length < CONFIG_PAGE_SIZE) break;
+  }
+  return {
+    count: docs.length,
+    list: docs,
+    pagination: { ...first.pagination, count: docs.length, limit: docs.length, offset: 0 },
   };
 }
 
@@ -156,6 +196,7 @@ export function agentConfigListFromDocuments(
         projectName: c.projectName,
         createdAt: c.createdAt,
         updatedAt: c.updatedAt,
+        envMappings: c.envMappings,
       };
     }),
     pagination: page.pagination,

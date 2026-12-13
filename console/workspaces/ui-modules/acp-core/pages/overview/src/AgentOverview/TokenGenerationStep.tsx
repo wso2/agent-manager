@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -19,11 +19,10 @@
 import { useState, useEffect, useRef } from "react";
 import { Box, Typography, Button, CircularProgress } from "@wso2/oxygen-ui";
 import { KeyRound } from "@wso2/oxygen-ui-icons-react";
-import { CodeBlock, useConfirmationDialog } from "@agent-management-platform/shared-component";
+import { CodeBlock, StepNumberBadge, useConfirmationDialog } from "@agent-management-platform/shared-component";
 import { TokenExpirySelector, DEFAULT_TOKEN_EXPIRY } from "@agent-management-platform/views";
 import { useGenerateAgentToken } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
-import { StepNumberBadge } from "./StepNumberBadge";
 
 interface TokenGenerationStepProps {
   stepNumber: number;

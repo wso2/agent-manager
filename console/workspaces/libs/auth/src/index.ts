@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -60,6 +60,9 @@ export const authMode: AuthMode = (() => {
 
 /** True when sign-in is a credential form this console renders itself. */
 export const isFileAuthMode = authMode === 'file';
+
+/** True when an identity provider signs users in; it holds users, groups, roles and profiles. */
+export const hasIdentityProvider = authMode === 'thunder';
 
 const providers = {
   file: FileAuthProvider,

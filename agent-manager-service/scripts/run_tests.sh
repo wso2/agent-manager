@@ -1,14 +1,16 @@
 #!/bin/bash
 
-export ENV_FILE_PATH=$(pwd)/.env
+# Export the local .env, when there is one, for the test processes.
+. scripts/dotenv.sh
+if [ -f .env ]; then
+    load_dotenv .env
+fi
 
 # Generate RSA keys if they don't exist
 echo "Checking for RSA keys..."
 bash scripts/gen_keys.sh
 
 echo "Running tests"
-
-echo "Using ENV_FILE_PATH: $ENV_FILE_PATH"
 
 # Create localdata directory if it doesn't exist
 mkdir -p localdata

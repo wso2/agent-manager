@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -37,6 +37,6 @@ func TestMockTokenCarriesModuleScopes(t *testing.T) {
 	}))
 	h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/orgs/acme/gateways", nil))
 	scopes := strings.Fields(scope)
-	require.Contains(t, scopes, "amp:ai-gateway:gateways.read")
+	require.Contains(t, scopes, "amp:ai_gateway:gateway:read")
 	require.Contains(t, scopes, "amp:agent:read")
 }

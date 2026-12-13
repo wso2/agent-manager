@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -65,7 +65,7 @@ type Method = keyof typeof http;
 
 /** Every call: the helper it uses, the path it builds, and the options it passes. */
 type Row = [string, Method, () => Promise<unknown>, string, Record<string, unknown>, unknown?];
-const doc = { apiVersion: "v", kind: "Agent", metadata: { name: "a", project: P }, spec: {} } as never;
+const doc = { apiVersion: "v", kind: "Agent", metadata: { name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": P } }, spec: {} } as never;
 const calls: Row[] = [
   ["getAgent", "httpGET", () => getAgent(params, getToken), AGENT, { searchParams: { project: P } }],
   ["createAgent", "httpPOST", () => createAgent(params, doc, getToken), "/api/v1/agents", {}, doc],
@@ -147,7 +147,7 @@ describe("listAgents", () => {
 
 describe("listOrgAgents", () => {
   const agentDoc = (name: string, project: string) =>
-    ({ metadata: { name, project }, spec: { displayName: name.toUpperCase() } });
+    ({ metadata: { name, annotations: { "ai-control-plane.choreolabs.com/project-id": project } }, spec: { displayName: name.toUpperCase() } });
 
   it("reads every page of the org-wide list and names each agent's project", async () => {
     type Opts = { searchParams: [string, string][] };
@@ -183,7 +183,7 @@ describe("listOrgAgents", () => {
 describe("createAgent / updateAgent", () => {
   it("sends a copy of the body, never the caller's object", async () => {
     http.httpPOST.mockResolvedValue(json({}));
-    const body = { metadata: { name: "a" }, spec: { extensions: { nested: true } } };
+    const body = { metadata: { name: "a" }, spec: { labels: { team: "a" } } };
     await createAgent({} as never, body as never);
     const sent = http.httpPOST.mock.calls[0][1];
     expect(sent).toEqual(body);
@@ -254,10 +254,9 @@ describe("document conversions", () => {
     kind: "Agent",
     metadata: {
       name: "support",
-      project: "apps",
+      annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" },
       uid: "u-1",
       creationTimestamp: "2026-01-02T03:04:05Z",
-      createdBy: "user-1",
     },
     spec: {
       displayName: "Support",
@@ -265,9 +264,8 @@ describe("document conversions", () => {
       provisioning: { type: "external" },
       agentType: { type: "external-agent-api", subType: "a2a-agent" },
       labels: { team: "care" },
-      extensions: { "ai-gateway": { modelConfig: [] } },
     },
-    status: { state: "Active" },
+    status: { state: "Active", createdBy: "user-1" },
   };
 
   it("carries every field the UI reads off the document", () => {
@@ -294,10 +292,9 @@ describe("document conversions", () => {
       provisioning: { type: "external" },
       agentType: { type: "external-agent-api", subType: "a2a-agent" },
       labels: { team: "care" },
-      extensions: { "ai-gateway": { modelConfig: [] } },
     };
     const created = agentDocumentFromCreateRequest("apps", body);
-    expect(created.metadata).toEqual({ name: "support", project: "apps" });
+    expect(created.metadata).toEqual({ name: "support", annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" } });
     for (const key of Object.keys(full.spec) as (keyof typeof full.spec)[]) {
       expect(created.spec[key], key).toEqual(full.spec[key]);
     }
@@ -318,7 +315,7 @@ describe("document conversions", () => {
 
     const cleared = agentDocumentFromUpdateRequest("apps", "a", { displayName: "A", labels: {} });
     expect(JSON.parse(JSON.stringify(cleared)).spec.labels).toEqual({});
-    expect(cleared.metadata).toEqual({ name: "a", project: "apps" });
+    expect(cleared.metadata).toEqual({ name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": "apps" } });
   });
 
   it("unwraps a list page into the flat envelope", () => {

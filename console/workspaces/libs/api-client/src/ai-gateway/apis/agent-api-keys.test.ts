@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -39,7 +39,7 @@ const mocks = {
 } as unknown as HttpMocks;
 
 const env = { orgName: "acme corp", projName: "p/1", agentName: "my bot", envId: "dev" };
-const KEYS = "/m/ai-gateway/agents/my%20bot/api-keys";
+const KEYS = "/api/v1/agents/my%20bot/api-keys";
 const IN_PROJECT = { project: "p/1" };
 
 describeHttpCases("agent API key API", mocks, [

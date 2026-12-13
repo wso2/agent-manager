@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -74,6 +74,14 @@ func NewMockMiddleware(t *testing.T) Middleware {
 // specific OU ID — e.g. an organization the platform repository mock reports as missing.
 func NewMockMiddlewareWithOUID(t *testing.T, ouID string) Middleware {
 	t.Helper()
+	return NewMockMiddlewareWithScopes(t, ouID, mockScopes())
+}
+
+// NewMockMiddlewareWithScopes is NewMockMiddlewareWithOUID with the token's
+// scopes given (space separated), for tests of what a caller short of a
+// permission gets.
+func NewMockMiddlewareWithScopes(t *testing.T, ouID, scopes string) Middleware {
+	t.Helper()
 
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -89,7 +97,7 @@ func NewMockMiddlewareWithOUID(t *testing.T, ouID string) Middleware {
 			// OuId is a distinct identifier, as in a real token. Handlers scope by
 			// OuId, so tests assert against this value, not the path org.
 			tokenClaims := &TokenClaims{
-				Scope:    mockScopes(),
+				Scope:    scopes,
 				OuId:     ouID,
 				OuHandle: orgName,
 				RegisteredClaims: jwt.RegisteredClaims{

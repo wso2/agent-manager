@@ -1,96 +1,99 @@
-# AMP Lite user guide
+# AMP 2.x user guide
 
-How to install and run AMP Lite and register your agents. AMP Lite is a development preview of WSO2 Agent Manager without OpenChoreo, and it is not production-ready. To work on AMP itself, see the [developer guide](developer-guide.md).
+How to install and run AMP 2.x and register your agents. AMP 2.x is a development preview of Choreo Agent Manager without OpenChoreo, and it is not production-ready. To work on AMP itself, see the [developer guide](developer-guide.md).
 
 ## What you get
 
-AMP Lite runs as one Docker Compose stack. There is no Kubernetes or Helm.
-
-| Service | What it does | Default address |
+| Part | What it does | Default address |
 |---|---|---|
-| Agent Manager | Console, REST API and MCP server | http://localhost:9000 |
-| ThunderID | Sign-in and agent identities | http://thunder.amp.localhost:8080 |
-| AI Gateway | Agent traffic, LLM and MCP calls | http://default-default.gateway.localhost:19080 |
+| Agent Manager (`amp`) | Console, REST API and MCP server | http://localhost:9000 |
+| AI Gateway | Agent traffic, LLM and MCP calls | port 19080 |
+| ThunderID | Sign-in through an identity provider, and agent identities | http://thunder.amp.localhost:8080 |
 
-Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. This preview stores no traces; tracing will return as an optional module.
+Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`; with `AMP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](platform/observability.md).
 
-![AMP Lite architecture](amp-lite/architecture.png)
-
-## Requirements
-
-- Docker with Compose v2: Docker Desktop, Colima or Docker Engine on Linux.
-- About 1 GB of free memory for the stack.
-- Free host ports: 8080, 9000, 9243 and 19080. Change them in `.env` if any are taken.
+![AMP 2.x architecture](platform/architecture.png)
 
 ## Install
 
-Each release attaches a Compose bundle pinned to that release's images. Replace `<version>` with the release you want:
+AMP 2.x runs on Docker, on Linux, macOS and Windows: everything, including `amp`, runs in containers from one Compose bundle.
+
+Requirements:
+
+- Docker with Compose v2: Docker Engine on Linux, Docker Desktop or Colima on macOS, Docker Desktop on Windows.
+- About 1 GB of free memory for the stack.
+- Free host ports 8080, 9000, 9243 and 19080, or change them in `.env`.
+
+Each release attaches a Compose bundle pinned to that release's images, as a `.tar.gz` and a `.zip`. Replace `<version>` with the release you want.
+
+Linux and macOS:
 
 ```bash
-curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/wso2-agent-manager-standalone-<version>.tar.gz
-tar xzf wso2-agent-manager-standalone-<version>.tar.gz && cd standalone
+curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-<version>.tar.gz
+tar xzf choreo-agent-manager-<version>.tar.gz && cd compose
 cp .env.example .env
-```
-
-On macOS with Colima, unpack it inside your home folder. Colima shares only your home folder with its VM, so the stack can't read its files from anywhere else, such as `/tmp`.
-
-Edit `.env` before the first start. The defaults are for local development only. Change these for anything shared:
-
-| Setting | What to set |
-|---|---|
-| `AMP_ADMIN_PASSWORD` | The console admin password |
-| `AMP_API_CLIENT_SECRET`, `AMP_CONSOLE_CLIENT_SECRET`, `AMP_SYSTEM_CLIENT_SECRET` | Random strings |
-| `AMP_ENCRYPTION_KEY` | 64 hex characters, from `openssl rand -hex 32`. It encrypts stored secrets; keep it safe, because data encrypted with it can't be read without it |
-| `GATEWAY_ADMIN_PASSWORD` | A strong password |
-| `AMP_DEFAULT_USERS` | Optional extra console users, as `username:password[:admin]` entries separated by commas |
-
-Then start it:
-
-```bash
 docker compose up -d --wait
 ```
 
-The first start takes a few minutes while images download and ThunderID is set up. Later starts take under a minute.
+Windows, in PowerShell:
+
+```powershell
+Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-<version>.zip -OutFile choreo-agent-manager-<version>.zip
+Expand-Archive choreo-agent-manager-<version>.zip -DestinationPath .
+Set-Location compose
+Copy-Item .env.example .env
+docker compose up -d --wait
+```
+
+In Windows PowerShell, `curl` is another name for `Invoke-WebRequest`; to run the `curl` commands in this guide, type `curl.exe`. To see which ports are taken, run `Get-NetTCPConnection -State Listen -LocalPort 8080,9000,9243,19080`.
+
+On macOS with Colima, unpack it inside your home folder. Colima shares only your home folder with its VM, so the stack can't read its files from anywhere else, such as `/tmp`.
+
+The first start takes a few minutes while images download and ThunderID is set up. Later starts take under a minute. `.env` pins the release's images, so keep the copy step. If you change a port in `.env`, the API and ThunderID ports also appear in `amp.yaml`, so change them in both. [deployments/compose](../deployments/compose/README.md) covers the stack in detail.
+
+### Use your own images
+
+Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` and `THUNDER_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `compose/image`; [its README](../deployments/compose/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
+
+## Settings
+
+AMP's settings are in one file, `amp.yaml`, in the `compose` folder, including each module's. The [configuration reference](platform/configuration.md) lists every key, and says what goes elsewhere: ThunderID, the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. After changing `amp.yaml`, restart AMP: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `AMP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `amp-init` writes into ThunderID, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
+
+The admin password defaults to `admin`; other passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
+
+## Run amp commands
+
+`amp` has commands for secrets and modules (`amp secret show admin-password`, `amp module health ai-gateway`, …). Run them in the API container, from the `compose` folder: `docker compose exec amp-api amp <command>`.
 
 ## Choose a database
 
-AMP stores its data in SQLite by default, in the `amp-data` volume. To use PostgreSQL instead, uncomment these two lines in `.env` before the first start:
+AMP stores its data in SQLite by default, and the API creates and migrates its tables on every start.
 
-```bash
-COMPOSE_PROFILES=postgres
-AMP_DB_DRIVER=postgres
-```
+To use PostgreSQL, bring your own server: the bundle doesn't include one. Before the first start, create the tables from `compose/db/postgres/schema.sql` as the database's owner, give AMP a login that only reads and writes data, and set the `db:` block in `amp.yaml` to that login. [The PostgreSQL README](../deployments/compose/db/postgres/README.md) has the steps and the privileges. AMP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its release.
 
-The API creates and migrates its tables on every start. Switching databases later does not copy data across.
+Switching databases later does not copy data across.
 
 ## Sign in
 
-Open http://localhost:9000 and sign in as `admin` with the `AMP_ADMIN_PASSWORD` from `.env`.
+Open the console (http://localhost:9000 by default) and sign in as `admin` with the password `admin`, unless you set `amp.admin_password` in `amp.yaml` before the first start.
 
 A new install has no projects. Create one with **Add project** before you register an agent.
 
 ### How sign-in works
 
-`AUTH_MODE` in `.env` decides it, and the stack ships with `file`.
+`auth.mode` in `amp.yaml` decides it, and the bundle starts with `file`.
 
-**`file` (the default).** The API checks the password against a user file and
-issues its own tokens, so no identity provider is involved. `amp-init` writes
-that file on every start, from `AMP_ADMIN_PASSWORD` and `AMP_DEFAULT_USERS`, into
-a volume the API reads at `/amp/fileauth/users.yaml`. It is generated, not edited:
-change the accounts in `.env` and restart, because anything written into the file
-by hand is overwritten. Passwords are stored as bcrypt hashes; the file holds
-every operator's hash, so treat it as a secret.
+**`file` (the default).** The API checks the password against a users file and issues its own tokens, so no identity provider is involved. The file is generated from the admin password and `amp.default_users`: by `amp-init` on every start. It is generated, not edited: change the accounts in `amp.yaml`, because anything written into the file by hand is overwritten. Passwords are stored as bcrypt hashes; the file holds every operator's hash, so treat it as a secret.
 
-A session lasts 8 hours (`FILE_AUTH_TOKEN_TTL`). There is no refresh token, so
-the console returns to the sign-in page when it ends rather than renewing.
+A session lasts 8 hours (`FILE_AUTH_TOKEN_TTL`). There is no refresh token, so the console returns to the sign-in page when it ends rather than renewing.
 
 #### Adding users
 
-`AMP_DEFAULT_USERS` holds the accounts besides `admin`, comma separated, as
-`username:password` or `username:password:admin`. The suffix picks the role:
+`amp.default_users` holds the accounts besides `admin`, comma separated, as `username:password` or `username:password:admin`. The suffix picks the role:
 
-```
-AMP_DEFAULT_USERS=dev:dev-password, lead:lead-password:admin
+```yaml
+amp:
+  default_users: "dev:dev-password, lead:lead-password:admin"
 ```
 
 | Entry | Role |
@@ -98,39 +101,23 @@ AMP_DEFAULT_USERS=dev:dev-password, lead:lead-password:admin
 | `dev:dev-password` | Developer |
 | `lead:lead-password:admin` | Agent Manager Admin |
 
-Developer covers day-to-day work: full control of projects, agents and LLM
-proxies. It can read and
-connect to MCP servers and LLM providers but not create them, and it cannot
-touch organization settings, identity providers, gateways, roles or groups.
-Admin holds everything.
+Developer covers day-to-day work: full control of projects, agents and LLM proxies. It can read LLM providers, MCP servers and MCP proxies and connect agents to them, but not create them, and it cannot touch organization settings, identity providers, gateways, roles or groups. Admin holds everything.
 
-Restart after editing, because the user file is written at start-up:
+Apply the change by regenerating the users file: `docker compose up -d --force-recreate amp-init amp-api`.
 
-```
-docker compose up -d --force-recreate amp-init amp-api
-```
+Neither username nor password may contain a comma or a colon. The other two roles the platform defines, AI Lead and Platform Engineer, aren't reachable in file mode, which has no role management; they need `idp`, where you assign them in the console after the user first signs in.
 
-Neither username nor password may contain a comma or a colon. The other two
-roles the platform defines, AI Lead and Platform Engineer, aren't reachable from
-`.env`; assign those in the console after the user first signs in.
+**`idp`.** Sign-in goes to an identity provider, which is what a shared or production deployment should use: accounts, sessions and password policy are then the identity provider's rather than a file on the host. File mode is aimed at local and single-operator installs.
 
-**`idp`.** Sign-in goes to ThunderID, which is what a shared or production
-deployment should use: accounts, sessions and password policy are then the
-identity provider's rather than a file on the host. File mode is aimed at local
-and single-operator installs.
+Set `auth.mode: idp` to sign in through the bundled ThunderID; the key set the API checks tokens against follows the mode. The MCP endpoints sign in through the identity provider, so they need `idp`. `amctl` works in both modes: in file mode it signs in with a username and password instead of a browser.
 
-Switching takes two settings, because the key-set URL defaults to the API's
-own and does not follow `AUTH_MODE`:
-
-```
-AUTH_MODE=idp
-KEY_MANAGER_JWKS_URL=http://thunder:${THUNDER_PORT}/oauth2/jwks
+```bash
+amctl login --url http://localhost:9000 --name local --username admin
 ```
 
-Set `AUTH_MODE` alone and every token is refused with a bare `401`.
+It asks for the password; in scripts, pipe it in with `--password-stdin`. File-based login issues no refresh token, so when the session ends (8 hours by default) run `amctl login` again; it remembers the instance and the username.
 
-ThunderID runs in both modes: agent identity uses it either way. `amctl` and the
-MCP endpoints also sign in through ThunderID, so they need `AUTH_MODE=idp`.
+To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/compose/README.md#connecting-another-identity-provider).
 
 ## Register an agent
 
@@ -139,27 +126,31 @@ MCP endpoints also sign in through ThunderID, so they need `AUTH_MODE=idp`.
 
 You can also get a key with `POST /api/v1/agents/{agent}/token?project={project}`, or with the `create_external_agent` tool on the MCP server, which registers the agent and returns its key in one step.
 
-The [samples](../samples) folder has ready-to-run agents. Their tracing steps need a trace store, which this preview does not run.
+The [samples](../samples) folder has ready-to-run agents. Their traces need the observability module's data plane; see [Traces](platform/observability.md).
 
 ## Route LLM and MCP calls through the gateway
 
-Add LLM providers and MCP servers in the console, then attach them to an agent. The agent calls them through the AI Gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the provider keys out of your agent.
+Add LLM providers and MCP servers in the console, deploy them through the AI Gateway, then attach them to an agent. A provider is deployed by placing it on gateways (its **Deployment** tab, or `amctl llm-provider deploy`); an MCP server is fronted by an MCP proxy, which is placed on gateways. The agent calls them through the gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the upstream keys out of your agent.
 
-Providers and servers you pick while registering an agent are attached in the background, so the agent appears before they are ready. The agent's **Configure** page says while they are being set up, and shows the error if setting one up fails; the gateway keeps retrying. Over the API, send them in the Agent document you `POST` to `/api/v1/agents` as `spec.extensions.ai-gateway.modelConfig` and `spec.extensions.ai-gateway.mcpConfig`, and read each one's state (`pending`, `ready` or `failed`) from `GET /m/ai-gateway/agents/{agent}/configurations?project={project}`. Deleting an agent also removes its gateway keys and routes in the background; until that is done, a new agent with the same name in the project is refused.
+Attach them on the agent's **Configure** page once the agent is registered. Over the API, `POST` them to `/api/v1/agents/{agent}/model-configs?project={project}` and `/api/v1/agents/{agent}/mcp-configs?project={project}`. Deleting an agent also removes its gateway keys and routes in the background.
 
-The gateway is the `ai-gateway` module. Its API is at `/m/ai-gateway/...` (for example `GET /m/ai-gateway/llm-providers`, which takes the org from the token), beside the core's `/api/v1`, and its permissions are the `amp:ai-gateway:<resource>.<action>` scopes, such as `amp:ai-gateway:llm-providers.read`.
+The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core's (for example `GET /api/v1/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider_gateway:read`. LLM providers (`/api/v1/llm-providers`, `amp:llm_provider:*`) and MCP servers (`/api/v1/mcp-servers`, `amp:mcp_server:*`) are the core's and work with the gateway off; a provider's gateway settings (`/api/v1/llm-providers/{providerId}/gateway-config`) and MCP proxies (`/api/v1/mcp-proxies`) are the gateway's. A change to a provider's or server's upstream redeploys it wherever the gateway serves it, and neither can be deleted while a gateway proxy uses it.
 
 ### Turn the gateway off
 
-The gateway is installed when the stack first starts, and you can switch it off and on without a restart:
+The gateway is on by default. To turn it off, set the modules you want on in `.env`, leaving `ai-gateway` out, leave the bundled gateway out too, and restart:
 
 ```bash
-docker compose exec amp-api /go/bin/amp module disable ai-gateway
-docker compose exec amp-api /go/bin/amp module enable ai-gateway
-docker compose exec amp-api /go/bin/amp module health ai-gateway
+AMP_MODULES=none   # or, for example, observability
+BUNDLED_GATEWAY=0
 ```
 
-While it is off, its console pages, API and scopes are gone, an agent registered with LLM providers or MCP servers is refused, and its data is kept; your choice survives restarts. `docker compose exec amp-api /go/bin/amp module uninstall ai-gateway --purge` deletes its data. In this preview the bundled `gateway-controller` container restarts in a loop while the gateway is off, and the gateway runtime keeps serving its last configuration; after `enable` it connects again on its next restart. `amp module health ai-gateway` lists each gateway and whether it is connected.
+```bash
+docker compose up -d --wait        # also stops the bundled gateway's containers
+docker compose exec amp-api amp module health ai-gateway
+```
+
+While it is off, its operations (gateways, a provider's gateway settings, MCP proxies, an agent's LLM and MCP configurations) answer `501 module_disabled`, its console pages show locked, and its data is kept. LLM providers and MCP servers are the core's and still work, and one a gateway proxy uses still can't be deleted. Its scopes stay registered, so roles keep them. To turn it back on, remove both lines from `.env` (or list `ai-gateway` in `AMP_MODULES` and set `BUNDLED_GATEWAY=1`) and run `docker compose up -d --wait`: the bundled gateway starts again, connects and receives its configuration. Without `BUNDLED_GATEWAY=0` the bundled gateway's controller restarts in a loop while the module is off, and the runtime keeps serving its last configuration. `amp module health ai-gateway` lists each gateway and whether it is connected.
 
 ## Command line
 
@@ -167,7 +158,7 @@ While it is off, its console pages, API and scopes are gone, an agent registered
 
 ## Everyday operations
 
-Run these from the `standalone` folder:
+Run these from the `compose` folder:
 
 | Task | Command |
 |---|---|
@@ -175,38 +166,46 @@ Run these from the `standalone` folder:
 | Start again | `docker compose up -d --wait` |
 | Follow logs | `docker compose logs -f` (or name a service, such as `amp-api`) |
 | See what's running | `docker compose ps` |
-| Delete everything, including users and data | `docker compose --profile postgres down -v` |
+| Delete everything, including users and data | `docker compose down -v` (your own PostgreSQL is not touched) |
 
 ### Upgrade
 
-Download and unpack the new bundle in a new folder, then copy your `.env` into it. Check the new `.env.example` for added settings, then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes. The API migrates the database on start.
-
-Releases that stored traces also ran OpenSearch. Its data volume, `<COMPOSE_PROJECT_NAME>_opensearch-data` (by default `amp-lite_opensearch-data`), is no longer part of the stack, so `docker compose down -v` leaves it behind. Back it up if you want the old traces, then remove it with `docker volume rm amp-lite_opensearch-data`.
-
-When the generated ThunderID settings change, ThunderID's setup runs again. It keeps your users and data, but it resets the admin password to `AMP_ADMIN_PASSWORD`.
+Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL, apply the schema changes the release notes list before starting the new stack.
 
 ### Rotate the encryption key
 
-1. Generate a new key with `openssl rand -hex 32`.
-2. In `.env`, move the current `AMP_ENCRYPTION_KEY` value into `AMP_ENCRYPTION_KEY_PREVIOUS` (comma-separate it from any older keys already there), and set `AMP_ENCRYPTION_KEY` to the new key.
-3. Restart the stack with `docker compose up -d`.
+Stored secrets are sealed with the encryption key, generated on the first start.
 
-New secrets are sealed with the new key, and each existing one is resealed the next time it is updated. Keep the old keys in `AMP_ENCRYPTION_KEY_PREVIOUS`: a secret sealed with a key that is no longer listed can't be read.
+1. Find where the key in use comes from. Environment variables on the `amp-api` container win over `amp.yaml`, and a `_FILE` setting names a file that holds the value:
+   - **The key in use:** `ENCRYPTION_KEY` or `ENCRYPTION_KEY_FILE` if the container sets one; otherwise `encryption.key` or `encryption.key_file` in `amp.yaml`; otherwise the generated key, shown by `docker compose exec amp-api amp secret show encryption-key` (this command shows only the generated key, never one you set).
+   - **Earlier keys:** `ENCRYPTION_KEY_PREVIOUS` or `ENCRYPTION_KEY_PREVIOUS_FILE` if the container sets one; otherwise `encryption.key_previous` or `encryption.key_previous_file` in `amp.yaml`.
+
+   Generate a new key with `openssl rand -hex 32`, or in PowerShell 7 on Windows with `[Convert]::ToHexString([Security.Cryptography.RandomNumberGenerator]::GetBytes(32)).ToLower()`.
+2. Put the new key where the key in use comes from (for the generated key, in `amp.yaml`). Where the earlier keys come from, list the key that was in use first, then every key already listed there, comma-separated. With both in `amp.yaml`:
+
+   ```yaml
+   encryption:
+     key: <new key>
+     key_previous: <key that was in use>,<keys already listed>
+   ```
+
+3. Restart AMP: `docker compose restart amp-api`, or `docker compose up -d amp-api` if you changed its environment, which a restart doesn't pick up.
+
+New secrets are sealed with the new key, and each existing one is resealed the next time it is updated. Keep the old keys in `encryption.key_previous`: a secret sealed with a key that is no longer listed can't be read.
 
 ### Back up
 
-The data lives in Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp-lite`): the AMP database (SQLite or PostgreSQL), ThunderID's database, the gateway's state. Stop the stack before copying them. Also keep your `.env`, especially `AMP_ENCRYPTION_KEY`.
+Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite or PostgreSQL), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`.
 
 ## Troubleshooting
 
-- **A port is already in use:** change the matching `*_PORT` setting in `.env` and start again.
-- **`thunder-setup` fails with `can't open '/amp/thunder/entrypoint.sh'`:** Docker can't see the bundle's folder. On macOS with Colima, move the `standalone` folder inside your home folder.
+- **A port is already in use:** change the matching `*_PORT` setting in `.env` (and in `amp.yaml` for the API and ThunderID ports).
+- **`thunder-setup` fails with `can't open '/amp/thunder/entrypoint.sh'`:** Docker can't see the bundle's folder. On macOS with Colima, move the `compose` folder inside your home folder.
 - **`thunder.amp.localhost` or `*.gateway.localhost` doesn't resolve:** browsers resolve `*.localhost` to 127.0.0.1 themselves, but some command-line tools and agent runtimes don't. Add the names to `/etc/hosts`, or call `localhost:19080` with a `Host: default-default.gateway.localhost` header.
-- **Sign-in fails after an upgrade:** the admin password was reset to `AMP_ADMIN_PASSWORD` in `.env`.
 
 ## Limits of this preview
 
-- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of Lite and has no API routes. No traces are stored.
+- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of AMP 2.x and has no API routes. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
 - It is not production-ready: there is no high availability, and TLS is up to you.
-- Sign-in is file-based by default, which suits local and single-operator installs. Use `AUTH_MODE=idp` for anything shared; see [How sign-in works](#how-sign-in-works).
+- Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

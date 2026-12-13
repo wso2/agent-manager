@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -116,6 +116,26 @@ describe("useApiQuery", () => {
   it("does not show a snackbar for a 404, which callers treat as absent", async () => {
     await failingQuery(httpError(404));
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("treats an operation of a module that is off as no data, so pages show their empty state", async () => {
+    const hook = await renderHook(() =>
+      useApiQuery({
+        queryKey: ["gateways"],
+        queryFn: () => Promise.reject(httpError(501, { body: { code: "module_disabled", module: "ai-gateway" } })),
+      }),
+    );
+    rendered = hook;
+    await waitFor(() => !hook.result.current.isPending);
+    expect(hook.result.current.isError).toBe(false);
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.data).toBeUndefined();
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("still shows one for any other 501", async () => {
+    await failingQuery(httpError(501));
+    expect(ui.pushSnackBar).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a silent query quiet", async () => {
@@ -322,6 +342,11 @@ describe("useApiMutation errors", () => {
     ui.isAuthenticated = false;
     expect(await failWith(httpError(500))).toEqual([]);
     expect(ui.track).not.toHaveBeenCalled();
+  });
+
+  it("still handles an expired session when the caller shows errors itself", async () => {
+    expect(await failWith(httpError(401), { showError: false })).toEqual([]);
+    expect(ui.markSessionExpired).toHaveBeenCalledTimes(1);
   });
 });
 

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -21,12 +21,14 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 const (
-	provisioningInternal = string(amsvc.ProvisioningTypeInternal)
-	provisioningExternal = string(amsvc.ProvisioningTypeExternal)
+	provisioningInternal = string(amsvc.Internal)
+	provisioningExternal = string(amsvc.External)
 
 	buildTypeBuildpack = string(amsvc.Buildpack)
 	buildTypeDocker    = string(amsvc.Docker)
@@ -95,7 +97,6 @@ func Build(opts *CreateOptions) (amsvc.CreateAgentRequest, []string) {
 	v = append(v, bv...)
 	req.Build = b
 	req.InputInterface = buildInterface(opts)
-	req.Extensions = buildGatewayExtension(opts)
 
 	return req, append(v, droppedInternalFlags(opts)...)
 }
@@ -110,7 +111,7 @@ func ensureLeadingSlash(s string) string {
 func buildProvisioning(opts *CreateOptions) amsvc.Provisioning {
 	switch opts.Provisioning {
 	case provisioningExternal:
-		return amsvc.Provisioning{Type: amsvc.ProvisioningTypeExternal}
+		return amsvc.Provisioning{Type: amsvc.External}
 	case provisioningInternal, "":
 		repo := &amsvc.RepositoryConfig{
 			Url:     opts.RepoURL,
@@ -121,7 +122,7 @@ func buildProvisioning(opts *CreateOptions) amsvc.Provisioning {
 			repo.SecretRef = &opts.RepoSecret
 		}
 		return amsvc.Provisioning{
-			Type:       amsvc.ProvisioningTypeInternal,
+			Type:       amsvc.Internal,
 			Repository: repo,
 		}
 	default:
@@ -196,30 +197,9 @@ func buildInterface(opts *CreateOptions) *amsvc.InputInterface {
 	return iface
 }
 
-// buildGatewayExtension attaches the LLM provider through the AI Gateway
-// module's extension block (extensions.ai-gateway.modelConfig).
-func buildGatewayExtension(opts *CreateOptions) *amsvc.Extensions {
-	if opts.LLMProvider == "" {
-		return nil
-	}
-	mc := map[string]any{"providerName": opts.LLMProvider}
-	var evs []map[string]string
-	if opts.LLMURLEnv != "" {
-		evs = append(evs, map[string]string{"key": "url", "name": opts.LLMURLEnv})
-	}
-	if opts.LLMAPIKeyEnv != "" {
-		evs = append(evs, map[string]string{"key": "apikey", "name": opts.LLMAPIKeyEnv})
-	}
-	if len(evs) > 0 {
-		mc["environmentVariables"] = evs
-	}
-	return &amsvc.Extensions{"ai-gateway": {"modelConfig": []any{mc}}}
-}
-
 // droppedInternalFlags reports internal-mode flag input the builder dropped:
-// chat-api never carries base-path/openapi-spec (and the port is fixed), the
-// build union holds exactly one variant's fields, and LLM env names without a
-// provider never reach the extension block.
+// chat-api never carries base-path/openapi-spec (and the port is fixed), and
+// the build union holds exactly one variant's fields.
 func droppedInternalFlags(opts *CreateOptions) []string {
 	var v []string
 
@@ -256,10 +236,6 @@ func droppedInternalFlags(opts *CreateOptions) []string {
 		}
 	}
 
-	if (opts.LLMURLEnv != "" || opts.LLMAPIKeyEnv != "") && opts.LLMProvider == "" {
-		v = append(v, "--llm-url-env/--llm-api-key-env require --llm-provider")
-	}
-
 	return v
 }
 
@@ -289,9 +265,6 @@ func droppedExternalFlags(opts *CreateOptions) []string {
 	disallow("--port", opts.PortSet)
 	disallow("--base-path", opts.BasePath != "")
 	disallow("--openapi-spec", opts.OpenAPISpec != "")
-	disallow("--llm-provider", opts.LLMProvider != "")
-	disallow("--llm-url-env", opts.LLMURLEnv != "")
-	disallow("--llm-api-key-env", opts.LLMAPIKeyEnv != "")
 
 	return v
 }
@@ -301,13 +274,12 @@ func agentDocument(project string, req amsvc.CreateAgentRequest) amsvc.AgentDocu
 	doc := amsvc.AgentDocument{
 		ApiVersion: amsvc.AgentDocumentApiVersionAiControlPlaneChoreolabsComv1,
 		Kind:       amsvc.AgentDocumentKindAgent,
-		Metadata:   amsvc.ProjectScopedDocumentMetadata{Name: req.Name, Project: project},
+		Metadata:   amsvc.DocumentMetadata{Name: req.Name, Annotations: cmdutil.ProjectAnnotations(project)},
 		Spec: amsvc.AgentSpec{
 			DisplayName:  req.DisplayName,
 			Description:  req.Description,
 			Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(req.Provisioning.Type)},
 			Labels:       req.Labels,
-			Extensions:   req.Extensions,
 		},
 	}
 	if req.AgentType != nil {

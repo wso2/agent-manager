@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -17,13 +17,15 @@
  */
 
 export * from "./apis/gateways";
-export * from "./apis/llm-providers";
+export * from "./apis/llm-provider-gateway";
+export * from "./apis/llm-proxies";
 export * from "./apis/mcp-proxies";
 export * from "./apis/mcp-proxy-scopes";
 export * from "./apis/agent-mcp-proxies";
 export * from "./apis/agent-api-keys";
 export * from "./hooks/gateways";
-export * from "./hooks/llm-providers";
+export * from "./hooks/llm-provider-gateway";
+export * from "./hooks/llm-proxies";
 export * from "./hooks/mcp-proxies";
 export * from "./hooks/mcp-proxy-scopes";
 export * from "./hooks/agent-mcp-proxies";

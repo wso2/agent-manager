@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -35,7 +35,7 @@ func CreateScope(ctx context.Context, g Gomega, client *framework.AMPClient, pro
 		Metadata:   framework.DocumentMetadata{Name: action},
 		Spec:       spec,
 	}
-	path := fmt.Sprintf("/m/ai-gateway/mcp-proxies/%s/scopes", proxyID)
+	path := fmt.Sprintf("/api/v1/mcp-proxies/%s/scopes", proxyID)
 	response, err := client.PostWithContext(ctx, path, doc)
 	g.Expect(err).NotTo(HaveOccurred(), "create MCP scope request failed")
 	defer response.Body.Close()

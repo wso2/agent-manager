@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -25,7 +25,7 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -36,7 +36,7 @@ import (
 type UnsetOptions struct {
 	IO           *iostreams.IOStreams
 	Prompter     prompter.Prompter
-	Client       func(context.Context) (*aigateway.ClientWithResponses, error)
+	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(org, proj, agent string) render.Scope
 	ResolveAgent func([]string) (string, []string, error)
@@ -121,8 +121,8 @@ func runUnset(ctx context.Context, o *UnsetOptions) error {
 	return runUnsetDelete(ctx, o, client, id)
 }
 
-func runUnsetDelete(ctx context.Context, o *UnsetOptions, client *aigateway.ClientWithResponses, id openapi_types.UUID) error {
-	resp, err := client.DeleteAgentModelConfigWithResponse(ctx, o.AgentName, id, &aigateway.DeleteAgentModelConfigParams{Project: o.Proj})
+func runUnsetDelete(ctx context.Context, o *UnsetOptions, client *amsvc.ClientWithResponses, id openapi_types.UUID) error {
+	resp, err := client.DeleteAgentModelConfigWithResponse(ctx, o.AgentName, id, &amsvc.DeleteAgentModelConfigParams{Project: o.Proj})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
 	}

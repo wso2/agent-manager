@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -31,7 +31,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-func newTraceTestClient(t *testing.T, status int, body any) (func(context.Context) (*observersvc.Client, error), func()) {
+func newTraceTestClient(t *testing.T, status int, body any) (func(context.Context, string, string) (*observersvc.Client, error), func()) {
 	t.Helper()
 	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		w.Header().Set("Content-Type", "application/json")
@@ -42,12 +42,12 @@ func newTraceTestClient(t *testing.T, status int, body any) (func(context.Contex
 			}
 		}
 	}))
-	client, err := observersvc.NewClient(server.URL)
+	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
 	if err != nil {
 		server.Close()
 		t.Fatalf("new client: %v", err)
 	}
-	return func(context.Context) (*observersvc.Client, error) { return client, nil }, server.Close
+	return func(context.Context, string, string) (*observersvc.Client, error) { return client, nil }, server.Close
 }
 
 func traceBaseScope() render.Scope {

@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -60,8 +60,8 @@ type kvServer struct {
 }
 
 var (
-	openBaoServer = kvServer{flavor: kvv2.OpenBao, policy: "../vault/openbao/policy.hcl", bundled: "../../deployments/standalone/openbao-policy.hcl"}
-	hcVaultServer = kvServer{flavor: kvv2.HashiCorpVault, policy: "../vault/hashicorp/policy.hcl", bundled: "../../deployments/standalone/hcvault-policy.hcl"}
+	openBaoServer = kvServer{flavor: kvv2.OpenBao, policy: "../vault/openbao/policy.hcl", bundled: "../../deployments/compose/openbao-policy.hcl"}
+	hcVaultServer = kvServer{flavor: kvv2.HashiCorpVault, policy: "../vault/hashicorp/policy.hcl", bundled: "../../deployments/compose/hcvault-policy.hcl"}
 )
 
 // env reads the server's setting with suffix, such as OPENBAO_ADDR.
@@ -267,7 +267,7 @@ func (k kvServer) tokenWithDocumentedPolicy(t *testing.T) string {
 	t.Helper()
 	policy, err := os.ReadFile(k.policy)
 	require.NoError(t, err)
-	docs, err := os.ReadFile("../../docs/amp-lite/database-schema.md")
+	docs, err := os.ReadFile("../../docs/platform/database-schema.md")
 	require.NoError(t, err)
 	require.Contains(t, string(docs), "```hcl\n"+string(policy)+"```", "the documented %s policy must match %s", k.flavor.Product, k.policy)
 	bundled, err := os.ReadFile(k.bundled)

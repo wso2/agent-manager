@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -41,11 +41,12 @@ import (
 
 var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("mcp-proxy", "external-agent"), Ordered, func() {
 	var (
-		suffix      string
-		agentName   string
-		proxyID     string
-		gatewayUUID string
-		envUUID     string
+		suffix        string
+		agentName     string
+		proxyID       string
+		serverID      string
+		gatewayHandle string
+		envUUID       string
 
 		proxyURL    string
 		proxyAPIKey string
@@ -76,17 +77,23 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 		// Agent names are capped at 25 chars; keep the prefix short.
 		agentName = "e2e-mcp-agent-" + suffix
 		proxyID = "e2e-mcp-inv-proxy-" + suffix
+		serverID = framework.E2EMCPServerPrefix + "inv-" + suffix
+		// The proxy goes first: a server can't be deleted while a proxy fronts it.
+		DeferCleanup(func(ctx SpecContext) {
+			mcpproxyop.DeleteMCPProxyBestEffort(ctx, Client, proxyID)
+			mcpproxyop.DeleteMCPServerBestEffort(ctx, Client, serverID)
+		})
 		createReq = framework.NewExternalAgentRequest(agentName, "External agent for MCP proxy invocation test")
 	})
 
 	It("should have a running AI gateway", func() {
-		gatewayUUID, envUUID = gateway.WaitForActiveGatewayForEnvWithEnvUUID(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
-		Expect(gatewayUUID).NotTo(BeEmpty())
+		_, gatewayHandle, envUUID = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		Expect(gatewayHandle).NotTo(BeEmpty())
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 	})
 
-	It("should create an MCP proxy with api-key security deployed to the gateway", func() {
-		upstreamURL := framework.TestMCPServerURL
+	It("should create an MCP proxy over a registered server, with api-key security, deployed to the gateway", func() {
+		mcpproxyop.CreateTestMCPServer(Default, Client, serverID)
 		ctx := "/" + proxyID
 
 		proxy := mcpproxyop.CreateMCPProxy(Default, Client, proxyID,
@@ -94,13 +101,13 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 				DisplayName: "E2E MCP Inv Proxy " + suffix,
 				Version:     "v1.0",
 				Context:     &ctx,
+				McpServer:   serverID,
 				// The api-key security policy lives on the endpoint; the proxy deploys the
 				// endpoint's artifact to the env's gateway, and per-agent inbound keys are
 				// minted against it.
 				Endpoints: []framework.MCPProxyEndpoint{
 					{
-						ID:       "primary",
-						Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{URL: &upstreamURL}},
+						ID: "primary",
 						Security: &framework.SecurityConfig{
 							Enabled: true,
 							APIKey: &framework.SecurityAPIKey{
@@ -109,9 +116,7 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 								In:      "header",
 							},
 						},
-						Environments: []framework.MCPEndpointEnvironment{
-							{EnvironmentUUID: envUUID},
-						},
+						Gateways: []string{gatewayHandle},
 					},
 				},
 			})
@@ -132,7 +137,7 @@ var _ = Describe("MCP Proxy with External Agent and Policy Enforcement", Label("
 		// MCP proxies attach via the dedicated mcp-configs endpoint; the server
 		// forces type "mcp", so we don't set it on the request.
 		config := configuration.CreateAgentMCPConfig(Default, Client, framework.E2ESharedProjectName, agentName,
-			framework.NewMCPConfigDocument(framework.E2ESharedProjectName, "e2e-mcp-cfg-"+suffix, proxyID))
+			framework.NewMCPConfigDocument(framework.E2ESharedProjectName, agentName, "e2e-mcp-cfg-"+suffix, proxyID))
 		Expect(config.Metadata.UID).NotTo(BeEmpty())
 		configID = config.Metadata.UID
 

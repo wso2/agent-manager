@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -45,10 +45,6 @@ import type {
   StartMonitorPathParams,
   StopMonitorPathParams,
   BatchTimeSeriesResponse,
-  TraceScoresPathParams,
-  TraceScoresResponse,
-  AgentTraceScoresParams,
-  AgentTraceScoresResponse,
   UpdateMonitorPathParams,
   UpdateMonitorRequest,
 } from "@agent-management-platform/types";
@@ -360,51 +356,6 @@ export async function getGroupedScores(
   const res = await httpGET(
     `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/monitors/${monitor}/scores/breakdown`,
     { searchParams, token }
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function getTraceScores(
-  params: TraceScoresPathParams,
-  getToken?: () => Promise<string>
-): Promise<TraceScoresResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const trace = encodeRequired(params.traceId, "traceId");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/traces/${trace}/scores`,
-    { token }
-  );
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function getAgentTraceScores(
-  params: AgentTraceScoresParams,
-  getToken?: () => Promise<string>
-): Promise<AgentTraceScoresResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
-  const project = encodeRequired(params.projName, "projName");
-  const agent = encodeRequired(params.agentName, "agentName");
-  const token = getToken ? await getToken() : undefined;
-
-  const searchParams: Record<string, string> = {};
-  if (params.startTime) searchParams.startTime = params.startTime;
-  if (params.endTime) searchParams.endTime = params.endTime;
-  if (params.limit !== undefined) searchParams.limit = params.limit.toString();
-  if (params.offset !== undefined) searchParams.offset = params.offset.toString();
-  if (params.sortOrder) searchParams.sortOrder = params.sortOrder;
-
-  const res = await httpGET(
-    `${SERVICE_BASE}/orgs/${org}/projects/${project}/agents/${agent}/scores`,
-    {
-      searchParams: Object.keys(searchParams).length > 0 ? searchParams : undefined,
-      token,
-    }
   );
   if (!res.ok) throw await res.json();
   return res.json();

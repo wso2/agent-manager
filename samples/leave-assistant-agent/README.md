@@ -28,13 +28,13 @@ Two employees are seeded in memory so you can exercise both the happy path and t
 
 - [Ballerina](https://ballerina.io/downloads/) `2201.13.4`, the distribution `Ballerina.toml` declares.
 - An **OpenAI API key** for model inference (the agent uses `gpt-4o`).
-- Agent Manager running. From the repository root, `make up` starts it (see [`deployments/standalone`](../../deployments/standalone/README.md)).
+- Agent Manager running. From the repository root, `make up` starts it (see [`deployments/compose`](../../deployments/compose/README.md)).
 
 ## Register it in Agent Manager
 
 You run the agent yourself; Agent Manager registers it and issues its API key.
 
-1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/standalone/.env`) as `admin`; the password is `AMP_ADMIN_PASSWORD` in the same file.
+1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password `admin`.
 2. A new install has no projects, so create one first: click **Add project** (**Create project** on the organization overview), enter a **Name** and click **Create**.
 3. Open the project, click **New agent**, enter the name `Leave Assistant` and click **Register**.
 4. The **Setup Agent** panel opens with an API key already generated. Copy it as `BAL_CONFIG_VAR_BALLERINAX_AMP_APIKEY`; it is shown only once. To change how long it is valid, pick another **Token Duration** and click **Regenerate**.
@@ -53,7 +53,7 @@ export BAL_CONFIG_VAR_BALLERINAX_AMP_APIKEY="<key-from-the-console>"
 bal run    # serves on http://localhost:8000
 ```
 
-AMP Lite does not store traces, so the trace endpoint is an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md). The Python samples in this repository read a plain `OPENAI_API_KEY` instead. You can also put the values in a git-ignored `Config.toml`; never commit real credentials to it.
+AMP 2.x does not store traces, so the trace endpoint is an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md). The Python samples in this repository read a plain `OPENAI_API_KEY` instead. You can also put the values in a git-ignored `Config.toml`; never commit real credentials to it.
 
 ## Try it
 
@@ -115,7 +115,7 @@ Approve the pending 5-day leave request for E-3001
 
 ### Observe the traces
 
-AMP Lite does not store traces, so open them in the backend behind your collector. Open a trace to see which tools were called for each message. `getCurrentDate` should appear before `requestLeave` whenever the message uses a relative date like "tomorrow" or "next Monday"
+AMP 2.x does not store traces, so open them in the backend behind your collector. Open a trace to see which tools were called for each message. `getCurrentDate` should appear before `requestLeave` whenever the message uses a relative date like "tomorrow" or "next Monday"
 
 ## Notes
 

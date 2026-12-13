@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -35,8 +35,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
@@ -115,7 +115,7 @@ func NewAgentIdentityController(
 func (c *agentIdentityController) resolveScopeEnvironment(w http.ResponseWriter, r *http.Request) (uuid.UUID, bool) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(r.Context())
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 	envID, err := c.rsIdentifiers.EnvironmentUUIDByName(ctx, ouID, envName)
 	if err != nil {
 		logger.GetLogger(ctx).Error("agent-identity: resolve environment failed", "env", envName, "error", err)
@@ -130,7 +130,7 @@ func (c *agentIdentityController) resolveScopeEnvironment(w http.ResponseWriter,
 func (c *agentIdentityController) ensureGroupResourceServer(w http.ResponseWriter, r *http.Request, client identityv1.Client, envID uuid.UUID, g *proxyScopeGroup) (string, bool) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(r.Context())
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 	rsID, err := c.rsIdentifiers.EnsureResourceServer(ctx, ouID, envID, client, g.proxy, g.actions)
 	if err != nil {
 		if errors.Is(err, gwsvc.ErrMCPProxyNotDeployedToEnvironment) {
@@ -152,7 +152,7 @@ func (c *agentIdentityController) ensureGroupResourceServer(w http.ResponseWrite
 // retry once the environment's Thunder is available, rather than a generic 500.
 func (c *agentIdentityController) envClient(w http.ResponseWriter, r *http.Request) (identityv1.Client, bool) {
 	ouID := modkit.OrgID(r.Context())
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 	client, err := c.directory.For(r.Context(), ouID, envName)
 	if err != nil {
 		logger.GetLogger(r.Context()).Error("agent-identity: env-thunder resolve failed", "ouID", ouID, "env", envName, "error", err)
@@ -223,7 +223,7 @@ func (c *agentIdentityController) CreateGroup(w http.ResponseWriter, r *http.Req
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 
-	var body gwspec.AgentIdentityGroupRequest
+	var body apiv1.AgentIdentityGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -279,7 +279,7 @@ func (c *agentIdentityController) UpdateGroup(w http.ResponseWriter, r *http.Req
 	log := logger.GetLogger(ctx)
 	groupID := r.PathValue(gwutil.PathParamGroupID)
 
-	var body gwspec.AgentIdentityGroupRequest
+	var body apiv1.AgentIdentityGroupRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -368,7 +368,7 @@ func (c *agentIdentityController) AddGroupMembers(w http.ResponseWriter, r *http
 	log := logger.GetLogger(ctx)
 	groupID := r.PathValue(gwutil.PathParamGroupID)
 
-	var body gwspec.AgentIdentityMembersRequest
+	var body apiv1.AgentIdentityMembersRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -403,7 +403,7 @@ func (c *agentIdentityController) RemoveGroupMembers(w http.ResponseWriter, r *h
 	log := logger.GetLogger(ctx)
 	groupID := r.PathValue(gwutil.PathParamGroupID)
 
-	var body gwspec.AgentIdentityMembersRequest
+	var body apiv1.AgentIdentityMembersRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -490,7 +490,7 @@ func (c *agentIdentityController) CreateRole(w http.ResponseWriter, r *http.Requ
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
 
-	var body gwspec.AgentIdentityRoleRequest
+	var body apiv1.AgentIdentityRoleRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -624,7 +624,7 @@ func (c *agentIdentityController) UpdateRole(w http.ResponseWriter, r *http.Requ
 	log := logger.GetLogger(ctx)
 	roleID := r.PathValue(gwutil.PathParamRoleID)
 
-	var body gwspec.AgentIdentityRoleRequest
+	var body apiv1.AgentIdentityRoleRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -847,7 +847,7 @@ func (c *agentIdentityController) ListAgents(w http.ResponseWriter, r *http.Requ
 	// provider, so the picker is environment specific.
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
-	envName := r.PathValue("envName")
+	envName := gwmodels.DefaultEnvironmentName
 	ouID := modkit.OrgID(r.Context())
 
 	rows, err := c.directory.ListProvisionedAgents(ctx, ouID, envName)
@@ -895,7 +895,7 @@ func agentMemberEntries(agentIDs []string) []identityv1.Member {
 // decodeAgentIdentityAssignments converts the request payload into the Thunder
 // assignments shape, accepting only agent and group assignee types.
 func decodeAgentIdentityAssignments(r *http.Request) ([]identityv1.Member, error) {
-	var body gwspec.AgentIdentityAssignmentsRequest
+	var body apiv1.AgentIdentityAssignmentsRequest
 	if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
 		return nil, errors.New("invalid request body")
 	}

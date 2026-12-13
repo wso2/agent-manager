@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -39,7 +39,7 @@ type recordedRequest struct {
 	Path, Auth, Accept string
 }
 
-// fakePlatform serves the API (/api/v1, /m/ai-gateway), a token endpoint and
+// fakePlatform serves the API (/api/v1, modules included), a token endpoint and
 // the discovery documents on one host.
 type fakePlatform struct {
 	*httptest.Server
@@ -50,14 +50,12 @@ type fakePlatform struct {
 	// tokenStatus != 0 turns it into an OAuth error instead.
 	tokenResp   map[string]any
 	tokenStatus int
-	configBody  string
 }
 
 func newFakePlatform(t *testing.T) *fakePlatform {
 	t.Helper()
 	p := &fakePlatform{
-		tokenResp:  map[string]any{"access_token": "fresh", "refresh_token": "rotated", "token_type": "Bearer", "expires_in": 3600},
-		configBody: `{}`,
+		tokenResp: map[string]any{"access_token": "fresh", "refresh_token": "rotated", "token_type": "Bearer", "expires_in": 3600},
 	}
 	mux := http.NewServeMux()
 	mux.HandleFunc("/.well-known/oauth-protected-resource", func(w http.ResponseWriter, _ *http.Request) {
@@ -89,13 +87,11 @@ func newFakePlatform(t *testing.T) *fakePlatform {
 		p.mu.Unlock()
 		w.Header().Set("Content-Type", "application/json")
 		switch r.URL.Path {
-		case "/api/v1/config":
-			_, _ = w.Write([]byte(p.configBody))
 		case "/api/v1/organizations":
 			_, _ = w.Write([]byte(`{"organizations":[{"name":"acme","createdAt":"2026-01-01T00:00:00Z"}],"limit":20,"offset":0,"total":1}`))
-		case "/m/ai-gateway/llm-providers":
+		case "/api/v1/llm-providers":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"zeta"}},{"metadata":{"name":"alpha"}}]}`))
-		case "/m/ai-gateway/llm-provider-templates":
+		case "/api/v1/llm-provider-templates":
 			_, _ = w.Write([]byte(`{"list":[{"metadata":{"name":"openai"}},{"metadata":{"name":"anthropic"}}]}`))
 		default:
 			w.WriteHeader(http.StatusNotFound)
@@ -173,11 +169,8 @@ func TestNewFactory_AIGatewayUsesModulePath(t *testing.T) {
 	if err != nil || resp.JSON200 == nil {
 		t.Fatalf("err=%v resp=%v", err, resp)
 	}
-	if got := p.lastRequest(t); got.Path != "/m/ai-gateway/llm-providers" || got.Auth != "Bearer tok" {
+	if got := p.lastRequest(t); got.Path != "/api/v1/llm-providers" || got.Auth != "Bearer tok" {
 		t.Errorf("request = %+v", got)
-	}
-	if ModuleBase("x") != "/m/x" {
-		t.Errorf("ModuleBase = %q", ModuleBase("x"))
 	}
 }
 
@@ -188,7 +181,6 @@ func TestNewFactory_NoInstanceAndConfigErrors(t *testing.T) {
 		"agent manager": func() error { _, err := f.AgentManager(context.Background()); return err },
 		"ai gateway":    func() error { _, err := f.AIGateway(context.Background()); return err },
 		"token":         func() error { _, err := f.Token(context.Background()); return err },
-		"observer":      func() error { _, err := f.Observer(context.Background()); return err },
 	} {
 		t.Run(name, func(t *testing.T) {
 			var ce clierr.CLIError
@@ -344,90 +336,5 @@ func TestToken_RefreshTokenGrant_PersistsRotatedToken(t *testing.T) {
 	}
 	if got := cfg.Instances["work"].Auth.RefreshToken; got != "rotated" {
 		t.Errorf("refresh token dropped when IdP omitted it: %q", got)
-	}
-}
-
-func TestObserver_DiscoversURLFromServerConfig(t *testing.T) {
-	p := newFakePlatform(t)
-	p.configBody = `{"observerBaseUrl":"http://host.docker.internal:9098/"}`
-	f, _ := factoryFor(t, p, config.AuthConfig{AccessToken: "tok"})
-
-	obs, err := f.Observer(context.Background())
-	if err != nil || obs == nil {
-		t.Fatalf("obs=%v err=%v", obs, err)
-	}
-	// Second call reuses the discovery result instead of asking again.
-	n := len(p.requests)
-	if _, err := f.Observer(context.Background()); err != nil {
-		t.Fatal(err)
-	}
-	if len(p.requests) != n {
-		t.Errorf("observer URL rediscovered: %d -> %d requests", n, len(p.requests))
-	}
-	if f.observerURL != "http://localhost:9098/" {
-		t.Errorf("observerURL = %q, want docker host rewritten", f.observerURL)
-	}
-}
-
-func TestObserver_DiscoveryFailures(t *testing.T) {
-	cases := []struct {
-		name     string
-		body     string
-		wantCode string
-	}{
-		{"server has no trace service", `{}`, clierr.FeatureUnavailable},
-		{"unparseable observer field", `{"observerBaseUrl": 5}`, clierr.ServerInvalid},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			p := newFakePlatform(t)
-			p.configBody = tc.body
-			f, _ := factoryFor(t, p, config.AuthConfig{AccessToken: "tok"})
-			_, err := f.Observer(context.Background())
-			var ce clierr.CLIError
-			if !errors.As(err, &ce) || ce.Code != tc.wantCode {
-				t.Fatalf("err = %v, want %s", err, tc.wantCode)
-			}
-		})
-	}
-
-	t.Run("config endpoint rejects the token", func(t *testing.T) {
-		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusUnauthorized) }))
-		defer srv.Close()
-		io, _, _, _ := iostreams.Test()
-		f := NewFactory(&config.Config{CurrentInstance: "w", Instances: map[string]config.Instance{
-			"w": {URL: srv.URL, Auth: config.AuthConfig{AccessToken: "t"}}}}, io)
-		_, err := f.Observer(context.Background())
-		var ce clierr.CLIError
-		if !errors.As(err, &ce) || ce.Code != clierr.Unauthorized || ce.Status != 401 {
-			t.Fatalf("err = %v", err)
-		}
-	})
-	t.Run("server unreachable", func(t *testing.T) {
-		srv := httptest.NewServer(http.NotFoundHandler())
-		srv.Close()
-		io, _, _, _ := iostreams.Test()
-		f := NewFactory(&config.Config{CurrentInstance: "w", Instances: map[string]config.Instance{
-			"w": {URL: srv.URL, Auth: config.AuthConfig{AccessToken: "t"}}}}, io)
-		_, err := f.Observer(context.Background())
-		var ce clierr.CLIError
-		if !errors.As(err, &ce) || ce.Code != clierr.Transport {
-			t.Fatalf("err = %v", err)
-		}
-	})
-}
-
-func TestRewriteDockerHost(t *testing.T) {
-	for in, want := range map[string]string{
-		"http://host.docker.internal:9098":      "http://localhost:9098",
-		"https://host.docker.internal/obs":      "https://localhost/obs",
-		"http://observer.example.com:9098":      "http://observer.example.com:9098",
-		"://bad url":                            "://bad url",
-		"host.docker.internal:9098":             "host.docker.internal:9098", // no scheme/host: left alone
-		"http://host.docker.internal.evil.com/": "http://host.docker.internal.evil.com/",
-	} {
-		if got := rewriteDockerHost(in); got != want {
-			t.Errorf("rewriteDockerHost(%q) = %q, want %q", in, got, want)
-		}
 	}
 }

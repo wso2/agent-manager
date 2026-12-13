@@ -1,9 +1,10 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
@@ -72,7 +73,7 @@ const GATEWAY_ONLY_MCP_POLICIES: {
       description:
         "Checks that the caller holds an active subscription to this MCP server " +
         "(the Subscription-Key header) and records its plan for the rate-limit policies after it.",
-      provider: "WSO2",
+      provider: "Choreo Labs",
       categories: ["MCP", "Subscription"],
       isLatest: true,
     },
@@ -83,7 +84,7 @@ const GATEWAY_ONLY_MCP_POLICIES: {
     definition: {
       displayName: "Subscription Tool Rate Limit",
       description: "Limits tool calls to the tool-call limits of the caller's subscription plan.",
-      provider: "WSO2",
+      provider: "Choreo Labs",
       categories: ["MCP", "Subscription"],
       isLatest: true,
     },

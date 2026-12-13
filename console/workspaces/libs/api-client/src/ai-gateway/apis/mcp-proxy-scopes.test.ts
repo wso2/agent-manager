@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -39,7 +39,7 @@ const mocks = {
   DELETE: vi.mocked(httpDELETE),
 } as unknown as HttpMocks;
 
-const SCOPES = "/m/ai-gateway/mcp-proxies/orders%2Fv1/scopes";
+const SCOPES = "/api/v1/mcp-proxies/orders%2Fv1/scopes";
 const proxy = { orgName: "acme corp", proxyId: "orders/v1" };
 const scope = { ...proxy, scopeAction: "read:orders" };
 const createDoc = documentFromScopeRequest({ action: "read:orders", tools: ["list"] } as never);

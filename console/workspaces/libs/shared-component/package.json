@@ -39,6 +39,7 @@
   "description": "A page component for Agent View",
   "dependencies": {
     "clsx": "2.1.1",
+    "@xyflow/react": "12.12.1",
     "react-dom": "19.2.3",
     "react-router-dom": "6.30.6",
     "@mui/material": "7.0.0",

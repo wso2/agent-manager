@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -84,7 +84,7 @@ const env = { environment: "dev" };
 const agentDoc = (name: string) => ({
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "Agent",
-  metadata: { name, project: "p" },
+  metadata: { name, annotations: { "ai-control-plane.choreolabs.com/project-id": "p" } },
   spec: { displayName: name.toUpperCase(), provisioning: { type: "external" }, agentType: { type: "t" } },
 });
 const flatAgent = (name: string) => ({
@@ -302,13 +302,13 @@ const mutations: MutationRow[] = [
     { params: p, body: { name: "a", displayName: "A", provisioning: { type: "external" }, agentType: { type: "t" } } },
     "createAgent",
     [p, {
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Agent", metadata: { name: "a", project: "p" },
+      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Agent", metadata: { name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" } },
       spec: { displayName: "A", provisioning: { type: "external" }, agentType: { type: "t" } },
     }],
     "Agent created successfully", [["agents", {}], ["org-agents", {}]], agentDoc("a")],
   ["useUpdateAgent", hooks.useUpdateAgent, { params: p, body: { displayName: "A", description: "d" } }, "updateAgent",
     [p, {
-      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Agent", metadata: { name: "a", project: "p" },
+      apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Agent", metadata: { name: "a", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" } },
       spec: { displayName: "A", description: "d" },
     }],
     "Agent updated successfully",

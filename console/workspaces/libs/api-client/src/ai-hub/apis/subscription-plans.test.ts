@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -34,7 +34,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const PLANS = "/m/ai-hub/subscription-plans";
+const PLANS = "/api/v1/subscription-plans";
 const getToken = async () => "jwt";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
 const DOC = { apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "SubscriptionPlan" };
@@ -81,12 +81,9 @@ describe("subscription plans API", () => {
         ...doc(
           "a b",
           { displayName: "A B", status: "INACTIVE", conditions: [{ id: "requests", type: "request-count", params: {} }] },
-          { deprecated: false, usage: { inUse: true, mcpProxies: 1, subscriptions: 2 } },
+          { createdBy: "alice", updateTimestamp: "t2", origin: "ai-control-plane", deprecated: false, usage: { inUse: true, mcpProxies: 1, subscriptions: 2 } },
         ),
-        metadata: {
-          name: "a b", uid: "u-1", createdBy: "alice", creationTimestamp: "t1", updateTimestamp: "t2",
-          origin: "ai-control-plane",
-        },
+        metadata: { name: "a b", uid: "u-1", creationTimestamp: "t1" },
       }),
     );
     await expect(getSubscriptionPlan({ orgName: "acme", planId: "a b" }, getToken)).resolves.toEqual({

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -22,12 +22,12 @@ import (
 	"strings"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 func TestGet_SuccessJSON(t *testing.T) {
 	io, out, _ := newTestIO()
-	gw := sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeBOTH, "default")
+	gw := sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH)
 	clientFn, captured, closeFn := newTestClient(t, http.StatusOK, gw)
 	defer closeFn()
 
@@ -37,12 +37,12 @@ func TestGet_SuccessJSON(t *testing.T) {
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	if captured.path != "/orgs/acme/gateways/edge" {
-		t.Errorf("path = %q, want /orgs/acme/gateways/edge", captured.path)
+	if captured.path != "/gateways/edge" {
+		t.Errorf("path = %q, want /gateways/edge", captured.path)
 	}
 	env := decodeEnvelope(t, out.String())
-	if env["data"].(map[string]any)["uuid"] != "11111111-1111-1111-1111-111111111111" {
-		t.Errorf("uuid = %v", env["data"].(map[string]any)["uuid"])
+	if uid := env["data"].(map[string]any)["metadata"].(map[string]any)["uid"]; uid != "11111111-1111-1111-1111-111111111111" {
+		t.Errorf("uid = %v", uid)
 	}
 }
 
@@ -52,7 +52,7 @@ func TestGet_AcceptsUUIDAndName(t *testing.T) {
 	for _, identifier := range []string{"edge", "11111111-1111-1111-1111-111111111111"} {
 		io, _, _ := newTestIO()
 		clientFn, captured, closeFn := newTestClient(t, http.StatusOK,
-			sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeBOTH))
+			sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH))
 
 		err := runGet(context.Background(), &GetOptions{
 			IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), Gateway: identifier,
@@ -61,7 +61,7 @@ func TestGet_AcceptsUUIDAndName(t *testing.T) {
 		if err != nil {
 			t.Fatalf("runGet(%q): %v", identifier, err)
 		}
-		if want := "/orgs/acme/gateways/" + identifier; captured.path != want {
+		if want := "/gateways/" + identifier; captured.path != want {
 			t.Errorf("path = %q, want %q", captured.path, want)
 		}
 	}
@@ -70,7 +70,7 @@ func TestGet_AcceptsUUIDAndName(t *testing.T) {
 func TestGet_TextOutputShowsUUIDAndType(t *testing.T) {
 	io, out, _ := newTextTestIO(true)
 	clientFn, _, closeFn := newTestClient(t, http.StatusOK,
-		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeEGRESS, "default"))
+		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeEGRESS))
 	defer closeFn()
 
 	if err := runGet(context.Background(), &GetOptions{
@@ -78,7 +78,7 @@ func TestGet_TextOutputShowsUUIDAndType(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
-	for _, want := range []string{"11111111-1111-1111-1111-111111111111", "EGRESS", "edge.example.com"} {
+	for _, want := range []string{"11111111-1111-1111-1111-111111111111", "EGRESS", "MANAGED", "edge.example.com"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output missing %q; got:\n%s", want, out.String())
 		}

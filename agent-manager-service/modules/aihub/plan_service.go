@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -24,13 +24,10 @@ import (
 	"log/slog"
 	"regexp"
 	"strings"
-	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
-	"golang.org/x/text/cases"
-	"golang.org/x/text/unicode/norm"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
@@ -151,9 +148,9 @@ type planService struct {
 	publish func(ctx context.Context, tx *gorm.DB, data planChanged) error
 	// usage counts what offers or uses a plan: the MCP proxies that offer it and the subscriptions on it.
 	usage func(ctx context.Context, tx *gorm.DB, orgID, handle string) (usage, error)
-	// offers counts the MCP proxies that offer a plan, as the AI Gateway reports them
-	// (subplanv1.Source.CountOffersWith); nil without a gateway.
-	offers atomic.Pointer[subplanv1.OfferCounter]
+	// offers finds the AI Gateway's count of the MCP proxies that offer a plan (subplanv1.Offers); ok is false,
+	// or offers nil, while the gateway is off.
+	offers func() (subplanv1.OfferCounter, bool)
 	log    *slog.Logger
 	now    func() time.Time
 }
@@ -180,15 +177,11 @@ type conditionRow struct {
 	PlanID        string
 	ConditionID   string
 	ConditionType string
-	Params        string
+	Params        []byte
 }
 
 const planColumns = `id, org_id, handle, display_name, description, status, expiry_time, created_by, updated_by, ` +
 	`created_at, updated_at, source_changed_at, origin, deprecated_at`
-
-// foldName is how names are compared in a search: Unicode case-folded, in one normal form. It is stored with each
-// plan (display_name_folded), since SQLite's LOWER folds ASCII only.
-func foldName(s string) string { return cases.Fold().String(norm.NFC.String(s)) }
 
 // listOptions pages and filters a plan list (GET /subscription-plans).
 type listOptions struct {
@@ -198,16 +191,17 @@ type listOptions struct {
 	Status string // "" for any
 }
 
-// searchClause matches the name or handle, case-insensitively, with LIKE wildcards in the search taken literally.
+// searchClause matches the name or handle, case-insensitively, with LIKE wildcards in the search taken literally,
+// as the other control planes' lists do. The database lowers both the stored values and the search, so they are
+// lowered alike: SQLite's LOWER folds ASCII only, and a name is still found in the case it is stored in.
 func searchClause(search string) (string, []any) {
 	s := strings.TrimSpace(search)
 	if s == "" {
 		return "", nil
 	}
-	escape := strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace
-	// A handle is ASCII, so LOWER folds it on every database.
-	return ` AND (display_name_folded LIKE ? ESCAPE '\' OR LOWER(handle) LIKE ? ESCAPE '\')`,
-		[]any{"%" + escape(foldName(s)) + "%", "%" + escape(strings.ToLower(s)) + "%"}
+	pattern := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(s) + "%"
+	return ` AND (LOWER(display_name) LIKE LOWER(?) ESCAPE '\' OR LOWER(handle) LIKE LOWER(?) ESCAPE '\')`,
+		[]any{pattern, pattern}
 }
 
 func listFilter(orgID string, opts listOptions) (string, []any) {
@@ -342,7 +336,7 @@ func (s *planService) withConditions(tx *gorm.DB, orgID string, rows []planRow) 
 	}
 	byPlan := map[string][]Condition{}
 	for _, c := range conds {
-		byPlan[c.PlanID] = append(byPlan[c.PlanID], Condition{ID: c.ConditionID, Type: c.ConditionType, Params: []byte(c.Params)})
+		byPlan[c.PlanID] = append(byPlan[c.PlanID], Condition{ID: c.ConditionID, Type: c.ConditionType, Params: c.Params})
 	}
 	for _, r := range rows {
 		out = append(out, s.planFrom(r, byPlan[r.ID]))
@@ -427,10 +421,10 @@ func (s *planService) create(ctx context.Context, orgID, actor string, p *plan) 
 		// Only a taken handle is a conflict; any other error is returned as it is. The insert runs in a
 		// savepoint, since a failed statement aborts the transaction on PostgreSQL.
 		err := tx.Transaction(func(sp *gorm.DB) error {
-			return sp.Exec(`INSERT INTO mod_ai_hub_subscription_plans (`+planColumns+`, display_name_folded) `+
-				`VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+			return sp.Exec(`INSERT INTO mod_ai_hub_subscription_plans (`+planColumns+`) `+
+				`VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				id.String(), orgID, p.Handle, p.Name, nullable(p.Description), p.Status, p.ExpiryTime,
-				nullable(actor), nullable(actor), createdAt, now, p.SourceChangedAt, p.Origin, nil, foldName(p.Name)).Error
+				nullable(actor), nullable(actor), createdAt, now, p.SourceChangedAt, p.Origin, nil).Error
 		})
 		if dberr.IsDuplicateKey(err) {
 			return errPlanExists
@@ -480,11 +474,12 @@ func (s *planService) update(ctx context.Context, orgID, handle, actor string, u
 			return err
 		}
 		if !u.FromWebhook && changesLockedValues(existing, u, conditions) {
-			use, err := s.usage(ctx, tx, orgID, existing.Handle)
+			// Only subscriptions lock a plan, so this doesn't ask the gateway for its offers.
+			subs, err := countOnPlan(tx, orgID, existing.Handle)
 			if err != nil {
 				return err
 			}
-			if use.inUse() {
+			if (usage{Subscriptions: subs}).inUse() {
 				return planEditInUse(existing.Name)
 			}
 		}
@@ -516,10 +511,10 @@ func (s *planService) update(ctx context.Context, orgID, handle, actor string, u
 			}
 		}
 		now := s.now().UTC()
-		if err := tx.Exec(`UPDATE mod_ai_hub_subscription_plans SET display_name = ?, display_name_folded = ?, `+
+		if err := tx.Exec(`UPDATE mod_ai_hub_subscription_plans SET display_name = ?, `+
 			`description = ?, status = ?, expiry_time = ?, updated_by = ?, updated_at = ?, source_changed_at = ? `+
 			`WHERE org_id = ? AND id = ?`,
-			existing.Name, foldName(existing.Name), nullable(existing.Description), existing.Status, existing.ExpiryTime,
+			existing.Name, nullable(existing.Description), existing.Status, existing.ExpiryTime,
 			nullable(actor), now, existing.SourceChangedAt, orgID, existing.UUID).Error; err != nil {
 			return fmt.Errorf("update plan %s: %w", handle, err)
 		}
@@ -670,7 +665,7 @@ func checkDescription(description string) error {
 func insertConditions(tx *gorm.DB, orgID, planID string, conditions []Condition) error {
 	for i, c := range conditions {
 		if err := tx.Exec(`INSERT INTO mod_ai_hub_subscription_plan_conditions (org_id, plan_id, condition_id, condition_type, `+
-			`params, sort_order) VALUES (?, ?, ?, ?, ?, ?)`, orgID, planID, c.ID, c.Type, string(c.Params), i).Error; err != nil {
+			`params, sort_order) VALUES (?, ?, ?, ?, ?, ?)`, orgID, planID, c.ID, c.Type, []byte(c.Params), i).Error; err != nil {
 			return fmt.Errorf("insert condition %s: %w", c.ID, err)
 		}
 	}
@@ -684,20 +679,26 @@ func nullable(s string) *string {
 	return &s
 }
 
-// proxyUsage counts what uses a plan: the subscriptions on it, and the MCP proxies that offer it, with the
-// counter the AI Gateway handed over (without one, nothing offers plans).
+// proxyUsage counts what uses a plan: the subscriptions on it, and the MCP proxies that offer it, with the AI
+// Gateway's counter (without the gateway, nothing offers plans). The offers are only shown, so a count that
+// fails is logged and shown as none.
 func (s *planService) proxyUsage(ctx context.Context, tx *gorm.DB, orgID, handle string) (usage, error) {
 	subs, err := countOnPlan(tx, orgID, handle)
 	if err != nil {
 		return usage{}, err
 	}
-	count := s.offers.Load()
-	if count == nil || *count == nil {
+	var count subplanv1.OfferCounter
+	if s.offers != nil {
+		count, _ = s.offers()
+	}
+	if count == nil {
 		return usage{Subscriptions: subs}, nil
 	}
-	n, err := (*count)(ctx, orgID, handle)
+	n, err := count(ctx, orgID, handle)
 	if err != nil {
-		return usage{}, fmt.Errorf("count MCP proxies offering plan %s: %w", handle, err)
+		s.log.Warn("could not count the MCP proxies offering a subscription plan", "orgId", orgID, "plan", handle,
+			"error", err)
+		return usage{Subscriptions: subs}, nil
 	}
 	return usage{MCPProxies: n, Subscriptions: subs}, nil
 }

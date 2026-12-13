@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -26,20 +26,20 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
 
 // toSpecIdentityProvider maps a mirror row to the API representation.
-func toSpecIdentityProvider(p gwmodels.GatewayIdentityProvider) gwspec.IdentityProvider {
+func toSpecIdentityProvider(p gwmodels.GatewayIdentityProvider) apiv1.IdentityProvider {
 	issuer := p.Issuer
 	jwksURI := p.JWKSUri
 	skip := p.JWKSSkipTLSVerify
 	providerType := p.Type
-	out := gwspec.IdentityProvider{
+	out := apiv1.IdentityProvider{
 		Name:          p.Name,
 		Issuer:        &issuer,
 		JwksUri:       &jwksURI,
@@ -54,8 +54,8 @@ func toSpecIdentityProvider(p gwmodels.GatewayIdentityProvider) gwspec.IdentityP
 }
 
 // identityProviderListResponse wraps a slice of providers in the list envelope.
-func identityProviderListResponse(providers []gwspec.IdentityProvider) gwspec.IdentityProviderListResponse {
-	return gwspec.IdentityProviderListResponse{
+func identityProviderListResponse(providers []apiv1.IdentityProvider) apiv1.IdentityProviderListResponse {
+	return apiv1.IdentityProviderListResponse{
 		Count: int32(len(providers)),
 		List:  providers,
 	}
@@ -87,7 +87,7 @@ func (c *gatewayController) ListIdentityProviders(w http.ResponseWriter, r *http
 		log.Warn("ListIdentityProviders: failed to list environments", "error", envErr)
 	}
 
-	providers := make([]gwspec.IdentityProvider, 0, len(rows))
+	providers := make([]apiv1.IdentityProvider, 0, len(rows))
 	for _, row := range rows {
 		providers = append(providers, enrichSpecIdentityProvider(row, envNames))
 	}
@@ -95,7 +95,7 @@ func (c *gatewayController) ListIdentityProviders(w http.ResponseWriter, r *http
 }
 
 // enrichSpecIdentityProvider maps an org-wide row, attaching gateway/env context.
-func enrichSpecIdentityProvider(row gwrepo.IdentityProviderWithContext, envNames map[string]string) gwspec.IdentityProvider {
+func enrichSpecIdentityProvider(row gwrepo.IdentityProviderWithContext, envNames map[string]string) apiv1.IdentityProvider {
 	out := toSpecIdentityProvider(row.GatewayIdentityProvider)
 	gatewayID := row.GatewayUUID.String()
 	out.GatewayId = &gatewayID
@@ -124,7 +124,7 @@ func (c *gatewayController) ListGatewayIdentityProviders(w http.ResponseWriter, 
 		return
 	}
 
-	specProviders := make([]gwspec.IdentityProvider, 0, len(providers))
+	specProviders := make([]apiv1.IdentityProvider, 0, len(providers))
 	for _, p := range providers {
 		specProviders = append(specProviders, toSpecIdentityProvider(p))
 	}
@@ -132,10 +132,11 @@ func (c *gatewayController) ListGatewayIdentityProviders(w http.ResponseWriter, 
 }
 
 // UpsertGatewayIdentityProvider creates or updates an identity provider mirror row.
-// This touches only the AMS mirror, not the gateway ConfigMap (the runtime source of
-// truth). Writing here without patching the gateway lets the two diverge: agent OAuth
-// deploy-time validation checks the mirror, so a mirror-only issuer passes validation
-// while the gateway rejects its tokens at runtime. Use manage-identity-provider.sh.
+// Only the mirror is written: a self-hosted gateway's owner edits its config.toml. A
+// custom provider on a managed gateway (mode UNSUPPORTED) is refused with 409, since
+// nothing would apply it. Agent OAuth deploy-time validation checks the mirror, so an
+// issuer missing from the gateway's config passes validation while the gateway
+// rejects its tokens at runtime.
 func (c *gatewayController) UpsertGatewayIdentityProvider(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -143,7 +144,7 @@ func (c *gatewayController) UpsertGatewayIdentityProvider(w http.ResponseWriter,
 	gatewayID := strings.TrimSpace(r.PathValue("gatewayID"))
 	name := strings.TrimSpace(r.PathValue("name"))
 
-	var req gwspec.UpsertIdentityProviderRequest
+	var req apiv1.UpsertIdentityProviderRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		log.Error("UpsertGatewayIdentityProvider: failed to decode request", "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -175,10 +176,8 @@ func (c *gatewayController) UpsertGatewayIdentityProvider(w http.ResponseWriter,
 }
 
 // DeleteGatewayIdentityProvider removes an identity provider mirror row. System
-// providers cannot be deleted. Like the upsert, this touches only the AMS mirror, not
-// the gateway ConfigMap (the runtime source of truth); deleting here alone leaves the
-// issuer trusted by the gateway at runtime. Use manage-identity-provider.sh to keep
-// the mirror and the gateway runtime in sync.
+// providers cannot be deleted. Only the mirror is removed, for any gateway: until the
+// key manager is also removed from the gateway's own config, the issuer stays trusted.
 func (c *gatewayController) DeleteGatewayIdentityProvider(w http.ResponseWriter, r *http.Request) {
 	log := logger.GetLogger(r.Context())
 	ouID := modkit.OrgID(r.Context())
@@ -195,35 +194,6 @@ func (c *gatewayController) DeleteGatewayIdentityProvider(w http.ResponseWriter,
 		return
 	}
 	httpx.WriteSuccessResponse(w, http.StatusNoContent, struct{}{})
-}
-
-// ListEnvironmentIdentityProviders lists the identity providers available in an
-// environment (union over the environment's gateways) — the agent OAuth options.
-func (c *gatewayController) ListEnvironmentIdentityProviders(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-	environmentID := strings.TrimSpace(r.PathValue("environmentId"))
-
-	envUUID, err := c.resolveEnvironmentUUID(ctx, ouID, environmentID)
-	if err != nil {
-		log.Error("ListEnvironmentIdentityProviders: failed to resolve environment", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusNotFound, "Environment not found")
-		return
-	}
-
-	providers, err := c.gatewayService.ListIdentityProvidersByEnvironment(envUUID)
-	if err != nil {
-		log.Error("ListEnvironmentIdentityProviders: failed to list", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to list environment identity providers")
-		return
-	}
-
-	specProviders := make([]gwspec.IdentityProvider, 0, len(providers))
-	for _, p := range providers {
-		specProviders = append(specProviders, toSpecIdentityProvider(p))
-	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, identityProviderListResponse(specProviders))
 }
 
 // DiscoverOidcConfiguration fetches an OpenID Connect discovery document for the
@@ -250,7 +220,7 @@ func (c *gatewayController) DiscoverOidcConfiguration(w http.ResponseWriter, r *
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to discover OIDC configuration")
 		return
 	}
-	httpx.WriteSuccessResponse(w, http.StatusOK, gwspec.OidcDiscoveryResponse{Issuer: issuer, JwksUri: jwksURI})
+	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.OidcDiscoveryResponse{Issuer: issuer, JwksUri: jwksURI})
 }
 
 func derefString(s *string) string {

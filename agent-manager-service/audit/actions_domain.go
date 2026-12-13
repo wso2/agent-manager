@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -41,6 +41,24 @@ const (
 	ActionWorkloadCredentialRevoke Action = "workload-credential:revoke"
 	ActionWorkloadTokenExchange    Action = "workload-token:exchange"
 
+	// A module read the credential of an LLM provider's endpoint through the
+	// core, to call the provider with it.
+	ActionLLMProviderCredentialRead Action = "llm_provider:credential_read"
+	// A module read the credential of an MCP server through the core, to call
+	// the server with it.
+	ActionMCPServerCredentialRead Action = "mcp_server:credential_read"
+
+	// A module wrote a core resource it manages (CoreAPI.Managed). The actions are the ones the REST routes
+	// derive, so a query finds a user's writes and a module's alike; the details say which module and source.
+	ActionLLMProviderTemplateCreate Action = "llm_provider_template:create"
+	ActionLLMProviderTemplateUpdate Action = "llm_provider_template:update"
+	ActionLLMProviderCreate         Action = "llm_provider:create"
+	ActionLLMProviderUpdate         Action = "llm_provider:update"
+	ActionMCPServerCreate           Action = "mcp_server:create"
+	ActionMCPServerUpdate           Action = "mcp_server:update"
+	// A module, or an administrator, ended a module's management of a core resource; the row stays.
+	ActionManagedResourceRelease Action = "managed_resource:release"
+
 	ActionAgentIdentityProvision         Action = "agent-identity:provision"
 	ActionAgentIdentityRegenerateSecret  Action = "agent-identity:regenerate-secret"
 	ActionAgentIdentityRevokeSecret      Action = "agent-identity:revoke-secret"
@@ -80,6 +98,8 @@ const (
 	ActionAgentRead       Action = "agent:read"
 	ActionProjectRead     Action = "project:read"
 	ActionEnvironmentRead Action = "environment:read"
+	ActionLLMProviderRead Action = "llm_provider:read"
+	ActionMCPServerRead   Action = "mcp_server:read"
 
 	// Binding a model or MCP config to an agent; the REST routes are gated by
 	// agent:update alone, so that is the action they derive.
@@ -110,17 +130,20 @@ const (
 // Resource type names used in records. Kept as constants so a query written
 // against one emit site matches every other.
 const (
-	ResourceAPIKey            = "api-key"
-	ResourceGateway           = "gateway"
-	ResourceGatewayToken      = "gateway-token"
-	ResourceAgent             = "agent"
-	ResourceRole              = "role"
-	ResourceGroup             = "group"
-	ResourceUser              = "user"
-	ResourceAgentIdentity     = "agent-identity"
-	ResourceEnvironment       = "environment"
-	ResourceEventDestination  = "event-destination"
-	ResourceEventSubscription = "event-subscription"
+	ResourceAPIKey              = "api-key"
+	ResourceGateway             = "gateway"
+	ResourceGatewayToken        = "gateway-token"
+	ResourceAgent               = "agent"
+	ResourceRole                = "role"
+	ResourceGroup               = "group"
+	ResourceUser                = "user"
+	ResourceAgentIdentity       = "agent-identity"
+	ResourceEnvironment         = "environment"
+	ResourceEventDestination    = "event-destination"
+	ResourceEventSubscription   = "event-subscription"
+	ResourceLLMProvider         = "llm-provider"
+	ResourceMCPServer           = "mcp-server"
+	ResourceLLMProviderTemplate = "llm-provider-template"
 )
 
 // class, severity and permitted detail keys next to the action itself keeps the
@@ -128,6 +151,18 @@ const (
 //
 //nolint:gochecknoinits // The registry is package state; declaring each action's
 func init() {
+	// Managed writes keep the class their action's name derives, as the routes' records do; only their details
+	// are declared here.
+	managed := map[string]FieldKind{"module": KindName, "managed": KindFlag, "sourceLabel": KindName}
+	for _, a := range []Action{
+		ActionLLMProviderTemplateCreate, ActionLLMProviderTemplateUpdate, ActionLLMProviderCreate,
+		ActionLLMProviderUpdate, ActionMCPServerCreate, ActionMCPServerUpdate,
+	} {
+		RegisterDetailSchema(a, managed)
+	}
+	Register(ActionManagedResourceRelease, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionManagedResourceRelease, map[string]FieldKind{"module": KindName, "kind": KindEnum})
+
 	// Credential lifecycle. All critical: these grant or withdraw access.
 	// Credential class: a successful login hands back a bearer token carrying
 	// the full scope set of the user's roles.
@@ -165,6 +200,15 @@ func init() {
 		"credentialId": KindIdentifier,
 		"expiresIn":    KindCount,
 		"reason":       KindEnum,
+	})
+
+	registerCredential(ActionLLMProviderCredentialRead, map[string]FieldKind{
+		"module":   KindName,
+		"upstream": KindEnum,
+	})
+
+	registerCredential(ActionMCPServerCredentialRead, map[string]FieldKind{
+		"module": KindName,
 	})
 
 	registerCredential(ActionAgentIdentityProvision, map[string]FieldKind{
@@ -294,6 +338,10 @@ func init() {
 	RegisterDetailSchema(ActionProjectRead, nil)
 	Register(ActionEnvironmentRead, ClassRead, SeverityInfo)
 	RegisterDetailSchema(ActionEnvironmentRead, nil)
+	Register(ActionLLMProviderRead, ClassRead, SeverityInfo)
+	RegisterDetailSchema(ActionLLMProviderRead, nil)
+	Register(ActionMCPServerRead, ClassRead, SeverityInfo)
+	RegisterDetailSchema(ActionMCPServerRead, nil)
 
 	Register(ActionAgentCreate, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionAgentCreate, map[string]FieldKind{

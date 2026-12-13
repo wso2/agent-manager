@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -184,7 +184,7 @@ func shouldAudit(method, path string) bool {
 // nonMutatingWritePaths are POST routes that change no state. They are excluded
 // to keep the trail signal-dense.
 //
-// Deliberately narrow: mcp-proxies/fetch-server-info is also technically a
+// Deliberately narrow: mcp-servers/fetch-server-info is also technically a
 // read, but it makes outbound calls with caller-supplied credentials, so it
 // stays audited.
 var nonMutatingWritePaths = map[string]bool{
@@ -228,7 +228,7 @@ var sensitiveReadPaths = map[string]bool{
 // and says exactly what happened. Overrides exist for three recurring cases:
 //
 //  1. One permission gates several distinct operations. Every API-key route is
-//     gated by "*:api-key-manage", so create, rotate and revoke would otherwise
+//     gated by "*:api_key_manage", so create, rotate and revoke would otherwise
 //     be indistinguishable — precisely the distinction an auditor needs.
 //  2. The permission names a different resource than the operation acts on.
 //  3. The permission is narrower or broader than the effect.
@@ -236,6 +236,10 @@ var sensitiveReadPaths = map[string]bool{
 // Keys are matched against the path with the method prefix stripped, so the
 // same path under different methods maps through methodActionOverrides first.
 var actionOverrides = map[string]Action{
+	// Releasing a managed resource is gated by the resource's delete permission.
+	"POST /llm-provider-templates/{templateId}/release": ActionManagedResourceRelease,
+	"POST /llm-providers/{providerId}/release":          ActionManagedResourceRelease,
+	"POST /mcp-servers/{mcpServerId}/release":           ActionManagedResourceRelease,
 	// Event destinations and subscriptions are gated by the permission of
 	// the scope they belong to (events, project or agent), which says nothing
 	// about the operation.
@@ -272,12 +276,16 @@ var actionOverrides = map[string]Action{
 	"POST /identities/groups/{groupID}/members/add":      "group:add-member",
 	"POST /identities/groups/{groupID}/members/remove":   "group:remove-member",
 
-	// Org membership. Gated by org:invite-member / org:remove-member, which
+	// Org membership. Gated by org:invite_member / org:remove_member, which
 	// describe the grant rather than the operation.
 	"POST /identities/users/invite":     "user:invite",
 	"POST /identities/users":            "user:create",
 	"PUT /identities/users/{userID}":    "user:update",
 	"DELETE /identities/users/{userID}": "user:delete",
+
+	// An outbound probe with the caller's credential, gated by mcp_server:create
+	// because it is the first step of registering a server.
+	"POST /mcp-servers/fetch-server-info": "mcp_server:fetch_server_info",
 
 	// Sensitive reads.
 	"GET /agents/{agentName}/identities":         "agent-identity:read",

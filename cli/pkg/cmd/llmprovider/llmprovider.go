@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,7 +23,7 @@ import (
 )
 
 // NewLLMProviderCmd builds the `llm-provider` command group. The server takes the org from
-// the token, so --org only picks the org that create looks up --gateways names in.
+// the token, so --org is ignored.
 func NewLLMProviderCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd := &cobra.Command{
 		Use:     "llm-provider",
@@ -32,6 +32,9 @@ func NewLLMProviderCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 	cmd.AddCommand(NewListCmd(f))
 	cmd.AddCommand(NewCreateCmd(f))
+	cmd.AddCommand(NewDeployCmd(f))
 	cmd.AddCommand(NewDeleteCmd(f))
+	cmd.AddCommand(NewInitCmd(f))
+	cmd.AddCommand(NewExportCmd(f))
 	return cmd
 }

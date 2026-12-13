@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -21,7 +21,6 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
-	"flag"
 	"fmt"
 	"io"
 	"io/fs"
@@ -52,36 +51,31 @@ var errUsage = errors.New("usage")
 
 const usage = `Usage: %[1]s [--config amp.yaml] <command>
 
-  %[1]s serve [--migrate] [--wait-for-migrations]   run the API server
-  %[1]s migrate                                      apply the core's and every compiled-in module's migrations
+  %[1]s serve                                        run the API server; on SQLite it first migrates the database
   %[1]s init <component> <dir> [<component> <dir>...]
                                                      write a component's configuration into dir and exit;
                                                      components: secrets, thunder, fileauth, and those
                                                      of the compiled-in modules (ai-gateway)
-  %[1]s module list                                  list the modules compiled into this binary
-  %[1]s module install <name> [--with-deps]          install a module (and the providers it needs)
-  %[1]s module enable <name>
-  %[1]s module disable <name>
-  %[1]s module uninstall <name> [--purge]            deactivate a module; its data is kept, or with
-                                                     --purge emptied (tables, secrets, workload credentials)
+  %[1]s module list                                  list the compiled-in modules and whether amp.yaml
+                                                     (or AMP_MODULES) turns each on
   %[1]s module credential <name> <workload> [--subject S] [--out FILE]
                                                      mint a credential for a module's service workload; it is
                                                      printed once, or written to FILE (kept if FILE exists)
   %[1]s module health [<name>]                       report ok, degraded or inactive, with connected workloads
   %[1]s secret list                                  list the generated secrets (names only)
   %[1]s secret show <name>                           print a generated secret, such as admin-password
+  %[1]s health [--url URL] [--timeout 5s]          exit 0 when the running server's /healthz answers 200
   %[1]s version
 
-Module changes take effect on running servers within seconds, without a restart.
 Settings come from the environment and, for anything it leaves unset, from the
 configuration file: --config, else $AMP_CONFIG, else ./amp.yaml if present.
-A modules: list there (or $AMP_MODULES) is applied by the server at boot.
-The flags of earlier releases (-migrate, -server=false, -init-thunder=DIR, ...) still work.
+The modules that are on are its modules: list (or $AMP_MODULES); the server
+reads it at boot, so a change takes a restart.
 `
 
 // Main runs the command line. distribution names the binary; defaultModules
-// are its modules the server installs at boot when no modules list is
-// declared, unless they were installed before.
+// are the modules that are on when amp.yaml and AMP_MODULES declare no
+// modules list.
 func Main(distribution string, defaultModules ...string) {
 	defaults = defaultModules
 	err := run(distribution, os.Args[1:])
@@ -100,43 +94,40 @@ func run(distribution string, args []string) error {
 	if err != nil {
 		return err
 	}
+	if len(args) > 0 && strings.HasPrefix(args[0], "-") {
+		return errUsage
+	}
 	// Settings: the environment, then the configuration file, then defaults.
 	// amp init runs before the server's settings are complete.
 	// So does amp serve, which generates what is missing before checking.
 	loadConfig := config.Load
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") || args[0] == "init" || args[0] == "serve" || args[0] == "secret" {
+	if len(args) == 0 || args[0] == "init" || args[0] == "serve" || args[0] == "secret" || args[0] == "health" {
 		loadConfig = config.LoadUnchecked
 	}
 	if err := loadConfig(path); err != nil {
 		return err
 	}
-	if len(args) == 0 || strings.HasPrefix(args[0], "-") {
-		return legacy(args, path)
+	if len(args) == 0 {
+		return serve(nil, path)
 	}
 	switch args[0] {
 	case "serve":
 		return serve(args[1:], path)
-	case "migrate":
-		if len(args) > 1 {
-			return errUsage
-		}
-		runApp(app.Options{Migrate: true})
-		return nil
 	case "init":
 		return initCmd(args[1:])
 	case "module", "modules":
 		return moduleCmd(args[1:])
 	case "secret", "secrets":
 		return secretCmd(args[1:], os.Stdout)
+	case "health":
+		return healthCmd(args[1:])
 	case "version":
 		fmt.Printf("%s %s, core API v%d, modules:", distribution, config.Version, modkit.CoreAPIVersion)
 		for _, m := range modkit.Registered() {
-			fmt.Printf(" %s@%s", m.Manifest().Name, m.Manifest().Version)
+			fmt.Printf(" %s", m.Manifest().Name)
 		}
 		fmt.Println()
 		return nil
-	case "help", "-h", "--help":
-		return errUsage
 	default:
 		return errUsage
 	}
@@ -161,43 +152,14 @@ func configFlag(args []string) ([]string, string, error) {
 	return args, "", nil
 }
 
-// legacy keeps the flags of earlier releases working: no subcommand serves.
-func legacy(args []string, configPath string) error {
-	fs := flag.NewFlagSet("amp", flag.ContinueOnError)
-	serverFlag := fs.Bool("server", true, "start the http Server")
-	migrateFlag := fs.Bool("migrate", false, "migrate the database")
-	waitFlag := fs.Bool("wait-for-migrations", false, "wait until the database migrations are applied")
-	initThunderDir := fs.String("init-thunder", "", "write ThunderID's configuration into this directory and exit")
-	initGatewayDir := fs.String("init-gateway", "", "write the AI Gateway's configuration into this directory and exit")
-	initFileAuthDir := fs.String("init-fileauth", "", "write the file-based sign-in user file into this directory and exit")
-	if err := fs.Parse(args); err != nil {
-		return errUsage
-	}
-	if *initThunderDir != "" || *initGatewayDir != "" || *initFileAuthDir != "" {
-		others := map[string]string{}
-		if *initGatewayDir != "" {
-			others["ai-gateway"] = *initGatewayDir
-		}
-		return writeConfig("", *initThunderDir, *initFileAuthDir, others)
-	}
-	if err := prepareServer(configPath); err != nil {
-		return err
-	}
-	runApp(app.Options{Server: *serverFlag, Migrate: *migrateFlag, WaitForMigrations: *waitFlag})
-	return nil
-}
-
 func serve(args []string, configPath string) error {
-	fs := flag.NewFlagSet("serve", flag.ContinueOnError)
-	migrate := fs.Bool("migrate", false, "apply pending core and module migrations before serving")
-	wait := fs.Bool("wait-for-migrations", false, "wait until another process has applied this build's migrations")
-	if err := fs.Parse(args); err != nil || fs.NArg() > 0 {
+	if len(args) > 0 {
 		return errUsage
 	}
 	if err := prepareServer(configPath); err != nil {
 		return err
 	}
-	runApp(app.Options{Server: true, Migrate: *migrate, WaitForMigrations: *wait})
+	runApp(app.Options{Server: true})
 	return nil
 }
 
@@ -210,8 +172,9 @@ func prepareServer(configPath string) error {
 	return config.Load(configPath)
 }
 
-// databaseHasData reports whether the configured database already holds an
-// install. A SQLite file that does not exist yet holds none.
+// databaseHasData reports whether the configured database already holds data
+// a new encryption key would make unreadable. A SQLite file that does not
+// exist yet holds none.
 func databaseHasData(ctx context.Context) (bool, error) {
 	cfg := config.Unchecked()
 	if cfg.Database.Driver == config.DBDriverSQLite {
@@ -226,7 +189,7 @@ func databaseHasData(ctx context.Context) (bool, error) {
 	if sqlDB, err := conn.DB(); err == nil {
 		defer func() { _ = sqlDB.Close() }()
 	}
-	return dbmigrations.HasHistory(ctx, conn)
+	return dbmigrations.HasData(ctx, conn)
 }
 
 // defaults are the distribution's default modules.
@@ -288,11 +251,9 @@ func writeConfig(secretsDir, thunderDir, fileAuthDir string, others map[string]s
 // moduleArgs are the arguments of a module command: positional ones, and
 // the flags each command takes.
 type moduleArgs struct {
-	pos      []string
-	withDeps bool
-	purge    bool
-	subject  string
-	out      string
+	pos     []string
+	subject string
+	out     string
 }
 
 func parseModuleArgs(cmd string, args []string) (moduleArgs, error) {
@@ -312,10 +273,6 @@ func parseModuleArgs(cmd string, args []string) (moduleArgs, error) {
 		}
 		var err error
 		switch {
-		case (name == "--with-deps" || name == "-with-deps") && !hasValue && cmd == "install":
-			a.withDeps = true
-		case (name == "--purge" || name == "-purge") && !hasValue && cmd == "uninstall":
-			a.purge = true
 		case name == "--subject" && cmd == "credential":
 			a.subject, err = takeValue()
 		case name == "--out" && cmd == "credential":
@@ -332,7 +289,7 @@ func parseModuleArgs(cmd string, args []string) (moduleArgs, error) {
 	want := map[string][2]int{"list": {0, 0}, "health": {0, 1}, "credential": {2, 2}}
 	n, ok := want[cmd]
 	if !ok {
-		n = [2]int{1, 1}
+		return a, errUsage
 	}
 	if len(a.pos) < n[0] || len(a.pos) > n[1] {
 		return a, errUsage
@@ -350,37 +307,22 @@ func moduleCmd(args []string) error {
 	}
 	pos := a.pos
 
-	// Lifecycle progress is printed below; keep the host's own logs to warnings.
+	// Keep the host's own logs to warnings.
 	slog.SetDefault(slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: slog.LevelWarn})))
 	ctx := context.Background()
 	h := modhost.New(db.GetDB(), config.GetConfig().Database.Driver, slog.Default())
-	// The servers run the modules; this process only changes their state.
+	// The servers run the modules; this process only reads which are on.
 	h.Passive = true
-	if err := h.CheckSchema(ctx); err != nil {
+	on, err := config.ModulesOn(defaults, h.Modules())
+	if err != nil {
 		return err
 	}
-	if err := h.Reload(ctx); err != nil {
+	if err := h.Boot(ctx, on); err != nil {
 		return err
 	}
 	switch args[0] {
 	case "list":
 		return list(os.Stdout, h.List())
-	case "install":
-		steps, err := h.Install(ctx, pos[0], a.withDeps)
-		// A failed catch-up still installs: report the steps, then the error.
-		for _, s := range steps {
-			fmt.Printf("%sed %s\n", strings.TrimSuffix(s.Action, "e"), s.Module)
-		}
-		return err
-	case "enable":
-		return report(h.Enable(ctx, pos[0]), "enabled", pos[0])
-	case "disable":
-		return report(h.Disable(ctx, pos[0]), "disabled", pos[0])
-	case "uninstall":
-		if a.purge {
-			return report(h.Uninstall(ctx, pos[0], true), "uninstalled and purged", pos[0])
-		}
-		return report(h.Uninstall(ctx, pos[0], false), "uninstalled", pos[0])
 	case "credential":
 		return credential(ctx, h, pos[0], pos[1], a)
 	case "health":
@@ -391,11 +333,16 @@ func moduleCmd(args []string) error {
 }
 
 // credential mints a workload credential and prints it once, or writes it
-// to --out. An --out file that already holds a credential is kept, so a
-// bootstrap step can run on every start.
+// to --out. An --out file whose credential the database still holds for the
+// workload is kept, so a bootstrap step can run on every start; any other is
+// replaced.
 func credential(ctx context.Context, h *modhost.Host, module, workload string, a moduleArgs) error {
 	if a.out != "" {
-		if st, err := os.Stat(a.out); err == nil && st.Size() > 0 {
+		kept, err := keptCredential(ctx, h, module, workload, a.out)
+		if err != nil {
+			return err
+		}
+		if kept {
 			fmt.Fprintf(os.Stderr, "kept the credential already in %s\n", a.out)
 			return nil
 		}
@@ -428,6 +375,31 @@ func credential(ctx context.Context, h *modhost.Host, module, workload string, a
 	return nil
 }
 
+// keptCredential reports whether the file at path holds a credential the
+// database still holds for the module's workload. A missing or empty file
+// holds none.
+func keptCredential(ctx context.Context, h *modhost.Host, module, workload, path string) (bool, error) {
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if errors.Is(err, fs.ErrNotExist) {
+		return false, nil
+	}
+	if err != nil {
+		return false, err
+	}
+	presented := strings.TrimSpace(string(b))
+	if presented == "" {
+		return false, nil
+	}
+	held, err := h.HoldsCredential(ctx, module, workload, presented)
+	if err != nil {
+		return false, err
+	}
+	if !held {
+		fmt.Fprintf(os.Stderr, "the credential in %s is unknown, revoked or another workload's; writing a new one\n", path)
+	}
+	return held, nil
+}
+
 // writeSecret writes a file only its owner can read, atomically.
 func writeSecret(path, data string) error {
 	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
@@ -449,11 +421,11 @@ func writeSecret(path, data string) error {
 	return os.Rename(tmp.Name(), path)
 }
 
-// health prints the health of one module, or of every installed one.
+// health prints the health of one module, or of every module that is on.
 func health(ctx context.Context, w io.Writer, h *modhost.Host, names []string) error {
 	if len(names) == 0 {
 		for _, m := range h.List() {
-			if m.State != modhost.StateAvailable {
+			if m.On {
 				names = append(names, m.Name)
 			}
 		}
@@ -501,23 +473,22 @@ func health(ctx context.Context, w io.Writer, h *modhost.Host, names []string) e
 	return nil
 }
 
-func report(err error, done, name string) error {
-	if err != nil {
-		return err
-	}
-	fmt.Println(done, name)
-	return nil
-}
-
 func list(w io.Writer, mods []modhost.ModuleInfo) error {
 	tw := tabwriter.NewWriter(w, 0, 0, 2, ' ', 0)
 	// Errors surface from Flush: the tabwriter buffers every line until then.
-	_, _ = fmt.Fprintln(tw, "NAME\tVERSION\tSTATE\tPROVIDES\tREQUIRES")
+	_, _ = fmt.Fprintln(tw, "NAME\tON\tDESCRIPTION")
 	for _, m := range mods {
-		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s\t%s\n", m.Name, m.Version, m.State,
-			dash(strings.Join(m.Provides, ",")), dash(strings.Join(m.Requires, ",")))
+		state := "off"
+		if m.On {
+			state = "on"
+		}
+		_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\n", m.Name, state, dash(m.Description))
 	}
-	return tw.Flush()
+	if err := tw.Flush(); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintln(w, "\nRead from amp.yaml (or AMP_MODULES) by this process; a running server may differ until it restarts.")
+	return err
 }
 
 func dash(s string) string {

@@ -1,3 +1,21 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
 import {
   useMutation,
   useQuery,
@@ -11,7 +29,7 @@ import { useSnackBar } from "@agent-management-platform/views";
 import { stripBasePath } from "@agent-management-platform/types";
 import { useEffect, useRef, useCallback} from "react";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import { isRequestTooLargeError } from "./utils";
+import { isModuleDisabledError, isRequestTooLargeError } from "./utils";
 import { ConsoleAction, markSessionExpired, useTrack } from "../acp-core/hooks/telemetry";
 
 type MutationAction =
@@ -23,6 +41,7 @@ type MutationAction =
   | "generate"
   | "promote"
   | "publish"
+  | "release"
   | "remove"
   | "restore"
   | "rerun"
@@ -65,6 +84,7 @@ const SUCCESS_VERB_MAP: Record<MutationAction, string> = {
   remove: "removed",
   restore: "restored",
   rerun: "triggered",
+  release: "released",
   revoke: "revoked",
   rotate: "rotated",
   start: "started",
@@ -270,7 +290,9 @@ export function useApiQuery<
       return;
     }
 
-    if (silent) {
+    // An operation of a module that is off: the page shows the feature as
+    // off, so there is no error to report.
+    if (silent || isModuleDisabledError(query.error)) {
       lastErrorMessageRef.current = null;
       return;
     }
@@ -334,6 +356,20 @@ export function useApiQuery<
     silent,
   ]);
 
+  // An operation of a module that is off (501 module_disabled) is not an error
+  // to the page: it gets no data and shows its empty state, as it would for a
+  // module with nothing in it. Only a tab open across a restart that turned the
+  // module off meets this; a reload shows the module's pages locked.
+  if (query.isError && isModuleDisabledError(query.error)) {
+    return {
+      ...query,
+      data: undefined,
+      error: null,
+      isError: false,
+      isSuccess: true,
+      status: "success",
+    } as unknown as UseQueryResult<TData, TError>;
+  }
   return query;
 }
 
@@ -398,13 +434,14 @@ export function useApiMutation<
       onSuccess?.(data, variables, onMutateResult, context);
     },
     onError: (error, variables, onMutateResult, context) => {
-      if (
-        showError &&
+      // An expired session is handled even when the caller shows errors itself
+      // (showError: false): that only turns off the toast.
+      const handled =
         // A mutation is only aborted by its caller, on purpose: not an error to show.
-        !isAbortError(error) &&
-        isAuthenticated &&
-        !handleAuthAndExpectedErrors(error, logout, reportSessionExpired)
-      ) {
+        isAbortError(error) ||
+        !isAuthenticated ||
+        handleAuthAndExpectedErrors(error, logout, reportSessionExpired);
+      if (showError && !handled) {
         // Surface an explicit error message when available, preferring a
         // caller-supplied resolver, then the server-provided message (e.g. a
         // CONFLICT explaining a failed delete), then a friendly generic fallback.

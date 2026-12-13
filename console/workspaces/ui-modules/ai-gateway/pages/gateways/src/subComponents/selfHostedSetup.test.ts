@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -146,8 +147,8 @@ describe("isGatewayBaseUrl", () => {
 
 describe("activeTokens", () => {
   it("keeps only active tokens", () => {
-    const active = { id: "a", status: "active" as const, createdAt: "" };
-    const revoked = { id: "r", status: "revoked" as const, createdAt: "" };
+    const active = { id: "a", prefix: "a", status: "active" as const, createdAt: "" };
+    const revoked = { id: "r", prefix: "r", status: "revoked" as const, createdAt: "" };
     expect(activeTokens([active, revoked])).toEqual([active]);
   });
 });

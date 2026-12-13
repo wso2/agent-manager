@@ -11,8 +11,7 @@ reviews:
       - "feature/*"
   # Skip generated code: it is rebuilt from the OpenAPI specs and interfaces, which are reviewed instead.
   path_filters:
-    - "!agent-manager-service/spec/**"
-    - "!agent-manager-service/modules/aigateway/gwspec/**"
+    - "!agent-manager-service/pkg/apiv1/**"
     - "!**/wire_gen.go"
     - "!**/*.gen.go"
     - "!**/*_mock.go"

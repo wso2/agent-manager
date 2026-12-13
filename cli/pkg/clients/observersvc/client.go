@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -32,8 +32,11 @@ type RequestEditorFn func(ctx context.Context, req *http.Request) error
 
 type Client struct {
 	baseURL    string
+	apiPrefix  string
 	httpClient *http.Client
 	editor     RequestEditorFn
+	projectID  string
+	agentID    string
 }
 
 type Option func(*Client)
@@ -52,6 +55,18 @@ func WithRequestEditor(fn RequestEditorFn) Option {
 	return func(c *Client) { c.editor = fn }
 }
 
+// WithAPIPrefix sets the path every request starts with: /api/v1 (the
+// default) on the observer, empty on observability-query.
+func WithAPIPrefix(prefix string) Option {
+	return func(c *Client) { c.apiPrefix = strings.TrimRight(prefix, "/") }
+}
+
+// WithAgent names the project and agent every request reads, by ID, as
+// observability-query needs.
+func WithAgent(projectID, agentID string) Option {
+	return func(c *Client) { c.projectID, c.agentID = projectID, agentID }
+}
+
 // NewClient returns a Client for the observer at baseURL.
 func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	if baseURL == "" {
@@ -59,6 +74,7 @@ func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	}
 	c := &Client{
 		baseURL:    strings.TrimRight(baseURL, "/"),
+		apiPrefix:  "/api/v1",
 		httpClient: http.DefaultClient,
 	}
 	for _, o := range opts {
@@ -72,7 +88,14 @@ func (c *Client) URL() string { return c.baseURL }
 
 // do sends a request and decodes the JSON response into out.
 func (c *Client) do(ctx context.Context, method, path string, q url.Values, out any) error {
-	u := c.baseURL + path
+	if c.agentID != "" {
+		if q == nil {
+			q = url.Values{}
+		}
+		q.Set("projectId", c.projectID)
+		q.Set("agentId", c.agentID)
+	}
+	u := c.baseURL + c.apiPrefix + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
 	}
@@ -113,17 +136,8 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, out 
 	return nil
 }
 
-// setCommonParams sets the scope, paging and filter params ListTraces and ExportTraces share.
+// setCommonParams sets the window, paging and filter params ListTraces and ExportTraces share.
 func setCommonParams(q url.Values, p *ListTracesParams) {
-	if p.Organization != "" {
-		q.Set("organization", p.Organization)
-	}
-	if p.Project != "" {
-		q.Set("project", p.Project)
-	}
-	if p.Agent != "" {
-		q.Set("agent", p.Agent)
-	}
 	setTimeRange(q, p.StartTime, p.EndTime)
 	if p.Limit != nil {
 		q.Set("limit", strconv.Itoa(*p.Limit))
@@ -178,69 +192,79 @@ func setTimeRange(q url.Values, start, end time.Time) {
 func (c *Client) ListTraces(ctx context.Context, p *ListTracesParams) (*TraceOverviewResponse, error) {
 	q := url.Values{}
 	setCommonParams(q, p)
-	if include := includeValues(p); len(include) > 0 {
-		q.Set("include", strings.Join(include, ","))
-	}
 	if p.Cursor != "" {
 		q.Set("cursor", p.Cursor)
 	}
-	var out TraceOverviewResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/traces", q, &out); err != nil {
+	var out struct {
+		TraceOverviewResponse
+		Pagination *queryPaging `json:"pagination"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/traces", q, &out); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if pg := out.Pagination; pg != nil {
+		out.TotalCount, out.NextCursor = pg.totalCount(len(out.Traces)), pg.NextCursor
+	}
+	return &out.TraceOverviewResponse, nil
 }
 
-// includeValues lists the include values p asks for.
-func includeValues(p *ListTracesParams) []string {
-	var include []string
-	if p.IncludeModels {
-		include = append(include, "models")
+// queryPaging is the pagination object observability-query sends in place of
+// the observer's top-level paging fields.
+type queryPaging struct {
+	Total      *int   `json:"total"`
+	NextCursor string `json:"nextCursor"`
+}
+
+// totalCount is the total sent, or the page's count when the server doesn't know it.
+func (p *queryPaging) totalCount(page int) int {
+	if p.Total == nil {
+		return page
 	}
-	if p.IncludeTools {
-		include = append(include, "tools")
-	}
-	if p.IncludeMCPServers {
-		include = append(include, "mcpServers")
-	}
-	return include
+	return *p.Total
 }
 
 // ExportTraces exports full traces for p.
 func (c *Client) ExportTraces(ctx context.Context, p *ExportTracesParams) (*TraceExportResponse, error) {
 	q := url.Values{}
 	setCommonParams(q, p)
-	var out TraceExportResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/traces/export", q, &out); err != nil {
+	var out struct {
+		TraceExportResponse
+		Pagination *queryPaging `json:"pagination"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/traces/export", q, &out); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if pg := out.Pagination; pg != nil {
+		out.TotalCount = pg.totalCount(len(out.Traces))
+	}
+	return &out.TraceExportResponse, nil
 }
 
 // GetTraceSpans lists a trace's spans.
 func (c *Client) GetTraceSpans(ctx context.Context, traceID string, p *GetTraceSpansParams) (*SpanListResponse, error) {
 	q := url.Values{}
-	if p.Organization != "" {
-		q.Set("organization", p.Organization)
-	}
-	setOptionalString(q, "project", p.Project)
-	setOptionalString(q, "agent", p.Agent)
 	setTimeRange(q, p.StartTime, p.EndTime)
 	if p.Limit != nil {
 		q.Set("limit", strconv.Itoa(*p.Limit))
 	}
 	setOptionalString(q, "sortOrder", p.SortOrder)
-	var out SpanListResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/traces/"+url.PathEscape(traceID)+"/spans", q, &out); err != nil {
+	var out struct {
+		SpanListResponse
+		Pagination *queryPaging `json:"pagination"`
+	}
+	if err := c.do(ctx, http.MethodGet, "/traces/"+url.PathEscape(traceID)+"/spans", q, &out); err != nil {
 		return nil, err
 	}
-	return &out, nil
+	if pg := out.Pagination; pg != nil {
+		out.TotalCount = pg.totalCount(len(out.Spans))
+	}
+	return &out.SpanListResponse, nil
 }
 
 // GetSpanDetail returns one span of a trace.
 func (c *Client) GetSpanDetail(ctx context.Context, traceID, spanID string) (*Span, error) {
 	var out Span
-	path := "/api/v1/traces/" + url.PathEscape(traceID) + "/spans/" + url.PathEscape(spanID)
+	path := "/traces/" + url.PathEscape(traceID) + "/spans/" + url.PathEscape(spanID)
 	if err := c.do(ctx, http.MethodGet, path, nil, &out); err != nil {
 		return nil, err
 	}
@@ -252,66 +276,4 @@ func setOptionalString(q url.Values, key string, val *string) {
 	if val != nil && *val != "" {
 		q.Set(key, *val)
 	}
-}
-
-// GetRuntimeLogs returns an agent's runtime logs.
-func (c *Client) GetRuntimeLogs(ctx context.Context, p RuntimeLogsParams) (*LogsResponse, error) {
-	q := url.Values{}
-	q.Set("organization", p.Organization)
-	q.Set("project", p.Project)
-	q.Set("agent", p.Agent)
-	if p.StartTime != "" {
-		q.Set("startTime", p.StartTime)
-	}
-	if p.EndTime != "" {
-		q.Set("endTime", p.EndTime)
-	}
-	if p.SearchPhrase != "" {
-		q.Set("searchPhrase", p.SearchPhrase)
-	}
-	if len(p.LogLevels) > 0 {
-		q.Set("logLevels", strings.Join(p.LogLevels, ","))
-	}
-	if p.Limit != nil {
-		q.Set("limit", strconv.Itoa(*p.Limit))
-	}
-	if p.SortOrder != "" {
-		q.Set("sortOrder", p.SortOrder)
-	}
-	var out LogsResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/logs", q, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetBuildLogs returns a build's logs.
-func (c *Client) GetBuildLogs(ctx context.Context, p BuildLogsParams) (*LogsResponse, error) {
-	q := url.Values{}
-	q.Set("organization", p.Organization)
-	q.Set("buildName", p.BuildName)
-	var out LogsResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/build-logs", q, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetMetrics returns an agent's resource metrics.
-func (c *Client) GetMetrics(ctx context.Context, p MetricsParams) (*MetricsResponse, error) {
-	q := url.Values{}
-	q.Set("organization", p.Organization)
-	q.Set("project", p.Project)
-	q.Set("agent", p.Agent)
-	if p.StartTime != "" {
-		q.Set("startTime", p.StartTime)
-	}
-	if p.EndTime != "" {
-		q.Set("endTime", p.EndTime)
-	}
-	var out MetricsResponse
-	if err := c.do(ctx, http.MethodGet, "/api/v1/metrics", q, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

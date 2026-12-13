@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,16 +18,20 @@ package gateway
 
 import (
 	"fmt"
+	"net/http"
+	"net/url"
+	"strings"
 	"time"
 
 	"github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
 	"github.com/wso2/agent-manager/test/e2e/framework"
+	"github.com/wso2/agent-manager/test/e2e/operations/environment"
 )
 
-// WaitForActiveGatewayForEnv polls the gateways API until the gateway associated
-// with the given environment reports status ACTIVE. A freshly created environment's
+// WaitForActiveGatewayForEnv polls the gateways API until a gateway serving the
+// given environment reports status ACTIVE. A freshly created environment's
 // gateway takes time to program its routes/auth, so callers should gate any
 // invocation through that environment on this readiness check. Returns the
 // gateway UUID.
@@ -37,22 +41,29 @@ func WaitForActiveGatewayForEnv(client *framework.AMPClient, orgName, envName st
 }
 
 // WaitForActiveGatewayForEnvWithEnvUUID behaves like WaitForActiveGatewayForEnv but also
-// returns the environment UUID for the matched gateway. Callers that key resources by
-// environment UUID (e.g. MCP proxy per-environment blueprints) need both values, and the
-// gateways list already carries the environment id alongside its name.
+// returns the environment UUID. Callers that key resources by environment UUID
+// (e.g. MCP proxy per-environment blueprints) need both values. Every gateway
+// serves the organization's one environment, so any ACTIVE gateway will do.
 func WaitForActiveGatewayForEnvWithEnvUUID(client *framework.AMPClient, orgName, envName string, timeout time.Duration) (string, string) {
+	gatewayUUID, _, envUUID := WaitForActiveGatewayRef(client, orgName, envName, timeout)
+	return gatewayUUID, envUUID
+}
+
+// WaitForActiveGatewayRef behaves like WaitForActiveGatewayForEnvWithEnvUUID and also returns the gateway's handle
+// (metadata.name). A resource's spec.gateways names gateways by handle, while status.gateways[].gatewayId and the
+// deployment routes' gatewayId carry the UUID, so a spec that places a resource and then checks it needs both.
+func WaitForActiveGatewayRef(client *framework.AMPClient, orgName, envName string, timeout time.Duration) (gatewayUUID, gatewayHandle, envUUID string) {
 	if timeout == 0 {
 		timeout = 3 * time.Minute
 	}
 
-	path := fmt.Sprintf("/m/ai-gateway/orgs/%s/gateways", orgName)
+	envUUID = environment.GetEnvironment(Default, client, orgName, envName).ID
+	path := framework.AIGW("/gateways")
 	scope := fmt.Sprintf("org=%s env=%s", orgName, envName)
 
 	var lastDiag string
 	framework.AttachOnFailure("env-gateway: last poll result", func() string { return lastDiag })
 
-	var gatewayUUID string
-	var envUUID string
 	Eventually(func(g Gomega) {
 		resp, err := client.Get(path)
 		g.Expect(err).NotTo(HaveOccurred(), "list gateways request failed (%s)", scope)
@@ -67,79 +78,31 @@ func WaitForActiveGatewayForEnvWithEnvUUID(client *framework.AMPClient, orgName,
 
 		gateways := framework.ExpectStatusAndDecode[framework.GatewayListResponse](g, resp, 200)
 
-		// Other gateways (a self-hosted one a spec registered, say) may be mapped
-		// to the same environment and not be connected; any active one will do.
-		var found bool
+		// A self-hosted gateway a spec registered may not be connected; any active one will do.
 		var seen []string
-		for _, gw := range gateways.Gateways {
-			for _, env := range gw.Environments {
-				if env.Name != envName {
-					continue
-				}
-				seen = append(seen, gw.Name+"="+gw.Status)
-				if gw.Status == "ACTIVE" && !found {
-					ginkgo.GinkgoWriter.Printf("Gateway for env %q: %s (UUID: %s)\n", envName, gw.Name, gw.UUID)
-					gatewayUUID = gw.UUID
-					envUUID = env.ID
-					found = true
-				}
+		gatewayUUID, gatewayHandle = "", ""
+		for _, gw := range gateways.List {
+			seen = append(seen, gw.Metadata.Name+"="+gw.Status.State)
+			if gw.Status.State == "ACTIVE" && gatewayUUID == "" {
+				ginkgo.GinkgoWriter.Printf("Gateway for env %q: %s (UUID: %s)\n", envName, gw.Metadata.Name, gw.Metadata.UID)
+				gatewayUUID, gatewayHandle = gw.Metadata.UID, gw.Metadata.Name
 			}
 		}
-		lastDiag = fmt.Sprintf("%s | gateways mapped to env: %v", scope, seen)
-		g.Expect(found).To(BeTrue(), "no ACTIVE gateway for environment %q (mapped: %v)", envName, seen)
+		lastDiag = fmt.Sprintf("%s | gateways: %v", scope, seen)
+		g.Expect(gatewayUUID).NotTo(BeEmpty(), "no ACTIVE gateway for environment %q (gateways: %v)", envName, seen)
 	}).WithTimeout(timeout).WithPolling(10 * time.Second).Should(Succeed())
 
-	return gatewayUUID, envUUID
+	return gatewayUUID, gatewayHandle, envUUID
 }
 
-// WaitForActiveGatewaysForEnv polls the gateways API until expectedCount
-// gateways are associated with the given environment and every one of them
-// reports status ACTIVE, then returns all of them. Unlike
-// WaitForActiveGatewayForEnv (which returns the first match), this is for
-// split topologies where an environment has more than one gateway (one
-// INGRESS, one EGRESS) and callers need to assert on the full set. Polling
-// on the count matters: the gateways register with the control plane
-// independently, so a subset can be ACTIVE before the rest have registered.
-func WaitForActiveGatewaysForEnv(client *framework.AMPClient, orgName, envName string, expectedCount int, timeout time.Duration) []framework.GatewayResponse {
-	if timeout == 0 {
-		timeout = 3 * time.Minute
+// BaseURL is the address a gateway serves its APIs on: its endpoint, https when the endpoint names a host only.
+// A provider or proxy deployed to it answers at BaseURL + its context.
+func BaseURL(g Gomega, client *framework.AMPClient, handle string) string {
+	doc := framework.CallObj(g, client, http.MethodGet, framework.AIGW("/gateways/%s", url.PathEscape(handle)), nil, http.StatusOK)
+	endpoint := framework.Str(doc, "spec", "endpoint")
+	g.Expect(endpoint).NotTo(BeEmpty(), "gateway %s has no endpoint", handle)
+	if !strings.Contains(endpoint, "://") {
+		endpoint = "https://" + endpoint
 	}
-
-	path := fmt.Sprintf("/m/ai-gateway/orgs/%s/gateways", orgName)
-	scope := fmt.Sprintf("org=%s env=%s", orgName, envName)
-
-	var lastDiag string
-	framework.AttachOnFailure("env-gateways: last poll result", func() string { return lastDiag })
-
-	var matched []framework.GatewayResponse
-	Eventually(func(g Gomega) {
-		resp, err := client.Get(path)
-		g.Expect(err).NotTo(HaveOccurred(), "list gateways request failed (%s)", scope)
-		defer resp.Body.Close()
-
-		if resp.StatusCode >= 400 && resp.StatusCode < 500 {
-			lastDiag = fmt.Sprintf("%s | list gateways returned %d (non-retryable)", scope, resp.StatusCode)
-			StopTrying(fmt.Sprintf("list gateways returned %d (%s)", resp.StatusCode, scope)).Now()
-		}
-
-		gateways := framework.ExpectStatusAndDecode[framework.GatewayListResponse](g, resp, 200)
-
-		matched = nil
-		for _, gw := range gateways.Gateways {
-			for _, env := range gw.Environments {
-				if env.Name == envName {
-					matched = append(matched, gw)
-					break
-				}
-			}
-		}
-
-		lastDiag = fmt.Sprintf("%s | matched %d gateway(s) among %d, want %d", scope, len(matched), len(gateways.Gateways), expectedCount)
-		g.Expect(matched).To(HaveLen(expectedCount), "expected %d gateway(s) for environment %q among %d gateway(s)", expectedCount, envName, len(gateways.Gateways))
-		for _, gw := range matched {
-			g.Expect(gw.Status).To(Equal("ACTIVE"), "gateway %q for env %q exists but is not ACTIVE yet (status=%s)", gw.Name, envName, gw.Status)
-		}
-	}).WithTimeout(timeout).WithPolling(10 * time.Second).Should(Succeed())
-
-	return matched
+	return strings.TrimRight(endpoint, "/")
 }

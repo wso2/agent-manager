@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,14 +23,16 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The search matches names case-insensitively beyond ASCII, as stored in display_name_folded, and takes LIKE
-// wildcards literally.
-func TestSearchFoldsUnicodeAndEscapesWildcards(t *testing.T) {
-	assert.Equal(t, foldName("équipe"), foldName("ÉQUIPE"))
-	assert.Equal(t, foldName("équipe"), foldName("équipe"), "one normal form")
-	clause, args := searchClause(" ÉQUIPE_1% ")
-	assert.Contains(t, clause, "display_name_folded LIKE ?")
-	assert.Equal(t, []any{"%équipe\\_1\\%%", "%équipe\\_1\\%%"}, args)
+// The search matches the name or handle case-insensitively, with the database lowering the stored values and the
+// search alike, and takes LIKE wildcards literally.
+func TestSearchLowersAndEscapesWildcards(t *testing.T) {
+	clause, args := searchClause(" GOLD_1% ")
+	assert.Contains(t, clause, "LOWER(display_name) LIKE LOWER(?)")
+	assert.Contains(t, clause, "LOWER(handle) LIKE LOWER(?)")
+	assert.Equal(t, []any{"%GOLD\\_1\\%%", "%GOLD\\_1\\%%"}, args)
+	clause, args = searchClause("  ")
+	assert.Empty(t, clause)
+	assert.Nil(t, args)
 }
 
 // A plan in use keeps its expiry: setting another one or clearing it is a change, sending the same one back is not.

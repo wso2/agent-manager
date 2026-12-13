@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -20,15 +21,12 @@ import { useAuthHooks } from "@agent-management-platform/auth";
 import type {
   CreateMCPProxyPathParams,
   DeleteMCPProxyPathParams,
-  FetchMCPProxyServerInfoPathParams,
   GetMCPProxyPathParams,
   GetProjectMCPProxyPathParams,
   ListMCPProxiesPathParams,
   ListMCPProxiesQuery,
   MCPProxy,
   MCPProxyListResponse,
-  MCPServerInfoFetchRequest,
-  MCPServerInfoFetchResponse,
   ProjectMCPProxy,
   UpdateMCPProxyPathParams,
 } from "@agent-management-platform/types";
@@ -36,15 +34,16 @@ import {
   createMCPProxy,
   deleteMCPProxy,
   documentFromProxy,
-  fetchMCPProxyServerInfo,
   getMCPProxy,
   getProjectMCPProxy,
+  hydrateProxyFromServer,
   listMCPProxies,
   proxyFromDocument,
   proxyListFromDocuments,
   updateDocumentFromProxy,
   updateMCPProxy,
 } from "../apis/mcp-proxies";
+import { getMCPServer, mcpServerFromDocument } from "../../acp-core/apis/mcp-servers";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 
@@ -69,7 +68,7 @@ export function useCreateMCPProxy() {
     unknown,
     { params: CreateMCPProxyPathParams; body: MCPProxy }
   >({
-    action: { verb: "create", target: "mcp server" },
+    action: { verb: "create", target: "mcp proxy" },
     mutationFn: ({ params, body }) =>
       createMCPProxy(params, documentFromProxy(body), getToken).then(proxyFromDocument),
     onSuccess: () => {
@@ -78,12 +77,30 @@ export function useCreateMCPProxy() {
   });
 }
 
+/**
+ * The proxy, each endpoint carrying (read only) the upstream, capabilities and MCP versions of
+ * the MCP server it fronts.
+ */
 export function useGetMCPProxy(params: GetMCPProxyPathParams) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
   const { getToken } = useAuthHooks();
   return useApiQuery<MCPProxy>({
     queryKey: ["mcp-proxy", params],
-    queryFn: () => getMCPProxy(params, getToken).then(proxyFromDocument),
+    queryFn: async () => {
+      const proxy = proxyFromDocument(await getMCPProxy(params, getToken));
+      if (!proxy.mcpServer) return proxy;
+      // The proxy is readable without its server (mcp_proxy:read alone, or a transient
+      // failure): serve it as it is, and say its server could not be read.
+      try {
+        const server = await getMCPServer(
+          { orgName: params.orgName, mcpServerId: proxy.mcpServer },
+          getToken,
+        );
+        return hydrateProxyFromServer(proxy, mcpServerFromDocument(server));
+      } catch {
+        return { ...proxy, mcpServerUnreadable: true };
+      }
+    },
     enabled: gatewayPresent && !!params.orgName && !!params.proxyId,
   });
 }
@@ -107,7 +124,7 @@ export function useUpdateMCPProxy() {
     unknown,
     { params: UpdateMCPProxyPathParams; body: MCPProxy }
   >({
-    action: { verb: "update", target: "mcp server" },
+    action: { verb: "update", target: "mcp proxy" },
     mutationFn: ({ params, body }) =>
       updateMCPProxy(params, updateDocumentFromProxy(params.proxyId, body), getToken)
         .then(proxyFromDocument),
@@ -122,28 +139,10 @@ export function useDeleteMCPProxy() {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useApiMutation<void, unknown, DeleteMCPProxyPathParams>({
-    action: { verb: "delete", target: "mcp server" },
+    action: { verb: "delete", target: "mcp proxy" },
     mutationFn: (params) => deleteMCPProxy(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxies"] });
     },
-  });
-}
-
-export function useFetchMCPProxyServerInfo() {
-  const { getToken } = useAuthHooks();
-  return useApiMutation<
-    MCPServerInfoFetchResponse,
-    unknown,
-    {
-      params: FetchMCPProxyServerInfoPathParams;
-      body: MCPServerInfoFetchRequest;
-      // Aborts the probe, so a superseded one frees its server-side slot.
-      signal?: AbortSignal;
-    }
-  >({
-    mutationFn: ({ params, body, signal }) =>
-      fetchMCPProxyServerInfo(params, body, getToken, signal),
-    showSuccess: false,
   });
 }

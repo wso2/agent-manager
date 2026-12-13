@@ -5,8 +5,8 @@
 # with this fixed id, or the id mismatch causes a conflict.
 resource_type: layout
 id: "0e0dc039-bae9-4563-82b9-ee4e76f9a58c"
-handle: "wso2-agent-manager-console"
-displayName: "WSO2 Agent Manager Console Layout"
+handle: "choreo-agent-manager-console"
+displayName: "Choreo Agent Manager Console Layout"
 layout:
   head:
     stylesheets:
@@ -17,8 +17,8 @@ layout:
         body::before { display: none; }
         @media (min-width: 900px) {
           body { grid-template-columns: minmax(380px, 1fr) minmax(420px, 1fr) !important; }
-          body::before { content: ""; display: block; background-color: #0a0a0e; background-image: radial-gradient(800px 400px at 0% 0%, rgba(250,123,63,0.18), transparent 60%), url("https://wso2.cachefly.net/wso2/sites/all/image_resources/wso2-agent-manager-auth-marketing-dark.svg"); background-position: top left, center center; background-repeat: no-repeat, no-repeat; background-size: auto, min(540px, calc(100% - 96px)) auto; }
-          [data-color-scheme="light"] body::before { background-color: #f3f4f6; background-image: radial-gradient(800px 400px at 0% 0%, rgba(250,123,63,0.10), transparent 60%), url("https://wso2.cachefly.net/wso2/sites/all/image_resources/wso2-agent-manager-auth-marketing-light.svg"); }
+          body::before { content: ""; display: block; background-color: #0a0a0e; background-image: radial-gradient(800px 400px at 0% 0%, rgba(250,123,63,0.18), transparent 60%), url("https://choreolabs.com/themes/wso2theme/images/choreo/cl/assets/brand/final/export/svg/choreo-labs-centred-white-screen.svg"); background-position: top left, center center; background-repeat: no-repeat, no-repeat; background-size: auto, min(540px, calc(100% - 96px)) auto; }
+          [data-color-scheme="light"] body::before { background-color: #f3f4f6; background-image: radial-gradient(800px 400px at 0% 0%, rgba(250,123,63,0.10), transparent 60%), url("https://choreolabs.com/themes/wso2theme/images/choreo/cl/assets/brand/final/export/svg/choreo-labs-centred-navy.svg"); }
         }
         .MuiPaper-root { max-width: 420px !important; width: 100% !important; margin: auto !important; padding: 40px 36px !important; border-radius: 16px !important; background-color: #ffffff !important; box-shadow: 0 1px 2px rgba(15,23,42,0.04), 0 12px 40px rgba(15,23,42,0.08) !important; border: 1px solid rgba(15,23,42,0.06) !important; }
         [data-color-scheme="dark"] .MuiPaper-root { background-color: #14141a !important; box-shadow: 0 1px 2px rgba(0,0,0,0.4), 0 16px 48px rgba(0,0,0,0.55) !important; border-color: rgba(255,255,255,0.08) !important; }
@@ -49,7 +49,7 @@ layout:
         [data-color-scheme="dark"] .MuiPaper-root .ThunderIDFlow--richText:last-child { border-top-color: rgba(255,255,255,0.08) !important; color: rgba(255,255,255,0.45) !important; }
         [data-color-scheme="dark"] .MuiPaper-root .ThunderIDFlow--richText:last-child a { color: rgba(255,255,255,0.65) !important; }
         [data-color-scheme="dark"] .MuiPaper-root .ThunderIDFlow--richText:last-child a:hover { color: #fa7b3f !important; }
-      id: wso2-agent-manager-console-overrides
+      id: choreo-agent-manager-console-overrides
       type: inline
   screens:
     common:
@@ -59,4 +59,4 @@ layout:
       title: Sign In
     signup:
       layout: split
-      title: Create your WSO2 Cloud account
+      title: Create your Choreo Cloud account

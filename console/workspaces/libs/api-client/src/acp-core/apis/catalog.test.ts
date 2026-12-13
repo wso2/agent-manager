@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -39,7 +39,7 @@ afterEach(() => vi.resetAllMocks());
 
 describe("listCatalogLLMProviders", () => {
   it("asks the AI Gateway catalog for LLM providers with every filter given", async () => {
-    http.httpGET.mockResolvedValue(json({ entries: [{ id: "p1" }] }));
+    http.httpGET.mockResolvedValue(json({ count: 1, list: [{ id: "p1" }], pagination: { limit: 10, offset: 5, total: 7 } }));
 
     await expect(
       listCatalogLLMProviders(
@@ -47,9 +47,9 @@ describe("listCatalogLLMProviders", () => {
         { limit: 10, offset: 0, environmentId: "env-1", gatewayHosting: "self-hosted" } as never,
         getToken,
       ),
-    ).resolves.toEqual({ entries: [{ id: "p1" }] });
+    ).resolves.toEqual({ entries: [{ id: "p1" }], total: 7, limit: 10, offset: 5 });
 
-    expect(http.httpGET).toHaveBeenCalledWith("/m/ai-gateway/orgs/my%20org/catalog", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog", {
       token: "tok",
       searchParams: {
         kind: "LlmProvider",
@@ -64,17 +64,10 @@ describe("listCatalogLLMProviders", () => {
   it("sends only the kind without filters", async () => {
     http.httpGET.mockResolvedValue(json({}));
     await listCatalogLLMProviders({ orgName: "o" });
-    expect(http.httpGET).toHaveBeenCalledWith("/m/ai-gateway/orgs/o/catalog", {
+    expect(http.httpGET).toHaveBeenCalledWith("/api/v1/catalog", {
       token: undefined,
       searchParams: { kind: "LlmProvider" },
     });
-  });
-
-  it("refuses without an org", async () => {
-    await expect(listCatalogLLMProviders({} as never)).rejects.toThrow(
-      "Missing required parameter: orgName",
-    );
-    expect(http.httpGET).not.toHaveBeenCalled();
   });
 
   it("throws the server's error body on a non-OK response", async () => {

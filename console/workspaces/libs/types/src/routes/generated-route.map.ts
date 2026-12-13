@@ -11,6 +11,66 @@ export const generatedRouteMap =  {
       "path": "/org/:orgId",
       "wildPath": "/org/:orgId/*",
       "children": {
+        "home": {
+          "path": "/org/:orgId/home",
+          "wildPath": "/org/:orgId/home/*",
+          "children": {}
+        },
+        "models": {
+          "path": "/org/:orgId/models",
+          "wildPath": "/org/:orgId/models/*",
+          "children": {}
+        },
+        "catalog": {
+          "path": "/org/:orgId/catalog",
+          "wildPath": "/org/:orgId/catalog/*",
+          "children": {}
+        },
+        "credentials": {
+          "path": "/org/:orgId/credentials",
+          "wildPath": "/org/:orgId/credentials/*",
+          "children": {}
+        },
+        "analytics": {
+          "path": "/org/:orgId/analytics",
+          "wildPath": "/org/:orgId/analytics/*",
+          "children": {}
+        },
+        "traces": {
+          "path": "/org/:orgId/traces",
+          "wildPath": "/org/:orgId/traces/*",
+          "children": {}
+        },
+        "logs": {
+          "path": "/org/:orgId/logs",
+          "wildPath": "/org/:orgId/logs/*",
+          "children": {}
+        },
+        "metrics": {
+          "path": "/org/:orgId/metrics",
+          "wildPath": "/org/:orgId/metrics/*",
+          "children": {}
+        },
+        "monitors": {
+          "path": "/org/:orgId/monitors",
+          "wildPath": "/org/:orgId/monitors/*",
+          "children": {}
+        },
+        "tokenIdpConfigs": {
+          "path": "/org/:orgId/token-idp-configs",
+          "wildPath": "/org/:orgId/token-idp-configs/*",
+          "children": {}
+        },
+        "budgets": {
+          "path": "/org/:orgId/budgets",
+          "wildPath": "/org/:orgId/budgets/*",
+          "children": {}
+        },
+        "priceCatalog": {
+          "path": "/org/:orgId/price-catalog",
+          "wildPath": "/org/:orgId/price-catalog/*",
+          "children": {}
+        },
         "profile": {
           "path": "/org/:orgId/profile",
           "wildPath": "/org/:orgId/profile/*",
@@ -69,6 +129,16 @@ export const generatedRouteMap =  {
           "path": "/org/:orgId/gateways",
           "wildPath": "/org/:orgId/gateways/*",
           "children": {
+            "add": {
+              "path": "/org/:orgId/gateways/add",
+              "wildPath": "/org/:orgId/gateways/add/*",
+              "children": {}
+            },
+            "setup": {
+              "path": "/org/:orgId/gateways/setup/:gatewayId",
+              "wildPath": "/org/:orgId/gateways/setup/:gatewayId/*",
+              "children": {}
+            },
             "view": {
               "path": "/org/:orgId/gateways/view/:gatewayId",
               "wildPath": "/org/:orgId/gateways/view/:gatewayId/*",
@@ -169,6 +239,49 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "mcpServers": {
+          "path": "/org/:orgId/mcp-servers",
+          "wildPath": "/org/:orgId/mcp-servers/*",
+          "children": {
+            "add": {
+              "path": "/org/:orgId/mcp-servers/add",
+              "wildPath": "/org/:orgId/mcp-servers/add/*",
+              "children": {}
+            },
+            "view": {
+              "path": "/org/:orgId/mcp-servers/view/:mcpServerId",
+              "wildPath": "/org/:orgId/mcp-servers/view/:mcpServerId/*",
+              "children": {
+                "edit": {
+                  "path": "/org/:orgId/mcp-servers/view/:mcpServerId/edit",
+                  "wildPath": "/org/:orgId/mcp-servers/view/:mcpServerId/edit/*",
+                  "children": {}
+                }
+              }
+            }
+          }
+        },
+        "apiPortals": {
+          "path": "/org/:orgId/api-portals",
+          "wildPath": "/org/:orgId/api-portals/*",
+          "children": {
+            "create": {
+              "path": "/org/:orgId/api-portals/create",
+              "wildPath": "/org/:orgId/api-portals/create/*",
+              "children": {}
+            },
+            "view": {
+              "path": "/org/:orgId/api-portals/:portalHandle",
+              "wildPath": "/org/:orgId/api-portals/:portalHandle/*",
+              "children": {}
+            },
+            "edit": {
+              "path": "/org/:orgId/api-portals/:portalHandle/edit",
+              "wildPath": "/org/:orgId/api-portals/:portalHandle/edit/*",
+              "children": {}
+            }
+          }
+        },
         "mcpProxies": {
           "path": "/org/:orgId/mcp-proxies",
           "wildPath": "/org/:orgId/mcp-proxies/*",
@@ -220,6 +333,11 @@ export const generatedRouteMap =  {
         "newProject": {
           "path": "/org/:orgId/newProject",
           "wildPath": "/org/:orgId/newProject/*",
+          "children": {}
+        },
+        "orgAgents": {
+          "path": "/org/:orgId/agents",
+          "wildPath": "/org/:orgId/agents/*",
           "children": {}
         },
         "projectListing": {

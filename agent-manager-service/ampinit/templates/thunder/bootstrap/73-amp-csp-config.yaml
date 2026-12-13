@@ -1,7 +1,7 @@
 # Content Security Policy (CSP) server_config resource for ThunderID 1.0.0 GA.
 # ThunderID 1.0.0 enforces a deny-first CSP policy with img-src 'self' data: by default.
 # This bootstrap document relaxes img-src and font-src for /gate/ and /console/ paths
-# to allow external branding assets (e.g. wso2.cachefly.net, gstatic, wikimedia).
+# to allow external branding assets (e.g. choreolabs.com, gstatic, wikimedia).
 resource_type: server_config
 name: csp
 value:
@@ -18,7 +18,7 @@ value:
         img-src:
           - "'self'"
           - "data:"
-          - "https://wso2.cachefly.net"
+          - "https://choreolabs.com"
           - "https://www.gstatic.com"
           - "https://upload.wikimedia.org"
         font-src:
@@ -36,7 +36,7 @@ value:
         img-src:
           - "'self'"
           - "data:"
-          - "https://wso2.cachefly.net"
+          - "https://choreolabs.com"
           - "https://www.gstatic.com"
           - "https://upload.wikimedia.org"
         font-src:

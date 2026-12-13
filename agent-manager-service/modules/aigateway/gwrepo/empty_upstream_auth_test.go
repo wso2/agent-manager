@@ -23,11 +23,9 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
-	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
@@ -50,48 +48,7 @@ func requireNoCredential(t *testing.T, auth *gwmodels.UpstreamAuth) {
 	require.Nil(t, auth.SecretRef, "no reference is left dangling")
 }
 
-// An explicitly empty upstream value means no credential: an external vault
-// that refuses unstaged writes must accept the create and the update, and an
-// update that clears a credential deletes it.
-func TestLLMProviderRepo_EmptyUpstreamAuth(t *testing.T) {
-	gdb := db.GetDB()
-	secrets := gwtest.NewStagingSecrets()
-	repo := NewLLMProviderRepo(gdb, secrets)
-	ctx := context.Background()
-	org := newOrg(t)
-	provider := func(auth *gwmodels.UpstreamAuth) *gwmodels.LLMProvider {
-		return &gwmodels.LLMProvider{
-			TemplateHandle: "openai", Status: "CREATED",
-			Configuration: gwmodels.LLMProviderConfig{
-				Name: "Empty Auth", Handle: "empty-auth", Version: "v1.0", Template: "openai",
-				Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://api.example.com", Auth: auth}},
-			},
-		}
-	}
-
-	p := provider(emptyAuth())
-	ctx, err := repo.PrepareCreate(ctx, p, org)
-	require.NoError(t, err)
-	require.NoError(t, gdb.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return repo.Create(tx, p, "empty-auth", "Empty Auth", "v1.0", org)
-	}))
-	stored, err := repo.GetByUUID(p.UUID.String(), org)
-	require.NoError(t, err)
-	requireNoCredential(t, stored.Configuration.Upstream.Main.Auth)
-	require.Zero(t, secrets.Len())
-
-	require.NoError(t, repo.Update(context.Background(), provider(valueAuth("sk-1")), p.UUID.String(), org))
-	require.Equal(t, 1, secrets.Len())
-
-	require.NoError(t, repo.Update(context.Background(), provider(emptyAuth()), p.UUID.String(), org))
-	stored, err = repo.GetByUUID(p.UUID.String(), org)
-	require.NoError(t, err)
-	requireNoCredential(t, stored.Configuration.Upstream.Main.Auth)
-	require.Zero(t, secrets.Len(), "the explicit clear deletes the old credential")
-	_, err = secrets.Get(context.Background(), org, gwsecret.LLMProvider(p.UUID))
-	require.Error(t, err)
-}
-
+// An explicitly empty upstream value clears the proxy credential without staging a new value.
 func TestLLMProxyRepo_EmptyUpstreamAuth(t *testing.T) {
 	gdb := db.GetDB()
 	secrets := gwtest.NewStagingSecrets()

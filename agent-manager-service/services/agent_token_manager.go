@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -39,17 +39,17 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // AgentTokenManagerService defines the interface for agent token operations
 type AgentTokenManagerService interface {
 	// GenerateToken creates a signed JWT token for an agent
-	GenerateToken(ctx context.Context, req GenerateTokenRequest) (*spec.TokenResponse, error)
+	GenerateToken(ctx context.Context, req GenerateTokenRequest) (*apiv1.TokenResponse, error)
 	// GetJWKS returns the JSON Web Key Set for token verification
-	GetJWKS(ctx context.Context) (*spec.JWKS, error)
+	GetJWKS(ctx context.Context) (*apiv1.JWKS, error)
 }
 
 // GenerateTokenRequest contains the parameters for token generation
@@ -251,7 +251,7 @@ func (s *agentTokenManagerService) loadPublicKey(path string) (*rsa.PublicKey, e
 }
 
 // GenerateToken creates a signed JWT token for an agent
-func (s *agentTokenManagerService) GenerateToken(ctx context.Context, req GenerateTokenRequest) (*spec.TokenResponse, error) {
+func (s *agentTokenManagerService) GenerateToken(ctx context.Context, req GenerateTokenRequest) (*apiv1.TokenResponse, error) {
 	s.logger.Info(
 		"Generating token for agent",
 		"agentName", req.AgentName,
@@ -378,7 +378,7 @@ func (s *agentTokenManagerService) GenerateToken(ctx context.Context, req Genera
 		return nil, err
 	}
 
-	return &spec.TokenResponse{
+	return &apiv1.TokenResponse{
 		Token:     signedToken,
 		ExpiresAt: expiresAt.Unix(),
 		IssuedAt:  now.Unix(),
@@ -417,14 +417,14 @@ func (s *agentTokenManagerService) parseExpiryDuration(expiresIn string) (time.D
 }
 
 // GetJWKS returns the JSON Web Key Set containing all public keys
-func (s *agentTokenManagerService) GetJWKS(ctx context.Context) (*spec.JWKS, error) {
+func (s *agentTokenManagerService) GetJWKS(ctx context.Context) (*apiv1.JWKS, error) {
 	s.keyPairMutex.RLock()
 	defer s.keyPairMutex.RUnlock()
 
-	keys := make([]spec.JWK, 0, len(s.keyPairs))
+	keys := make([]apiv1.JWK, 0, len(s.keyPairs))
 
 	for keyID, keyPair := range s.keyPairs {
-		jwk := spec.JWK{
+		jwk := apiv1.JWK{
 			Kty: "RSA",
 			Alg: keyPair.Algorithm,
 			Use: "sig",
@@ -435,7 +435,7 @@ func (s *agentTokenManagerService) GetJWKS(ctx context.Context) (*spec.JWKS, err
 		keys = append(keys, jwk)
 	}
 
-	return &spec.JWKS{
+	return &apiv1.JWKS{
 		Keys: keys,
 	}, nil
 }

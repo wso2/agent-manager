@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -36,6 +36,8 @@ import (
 
 // GatewayInternalAPIService handles internal gateway API operations
 type GatewayInternalAPIService struct {
+	// db finds the MCP server an MCP proxy's artifact fronts.
+	db               *gorm.DB
 	providerRepo     gwrepo.LLMProviderRepository
 	proxyRepo        gwrepo.LLMProxyRepository
 	deploymentRepo   gwrepo.DeploymentRepository
@@ -67,6 +69,7 @@ type DeploymentMetadata struct {
 
 // NewGatewayInternalAPIService creates a new gateway internal API service
 func NewGatewayInternalAPIService(
+	db *gorm.DB,
 	providerRepo gwrepo.LLMProviderRepository,
 	proxyRepo gwrepo.LLMProxyRepository,
 	deploymentRepo gwrepo.DeploymentRepository,
@@ -77,6 +80,7 @@ func NewGatewayInternalAPIService(
 	artifacts GatewayArtifacts,
 ) *GatewayInternalAPIService {
 	return &GatewayInternalAPIService{
+		db:               db,
 		artifacts:        artifacts,
 		providerRepo:     providerRepo,
 		proxyRepo:        proxyRepo,
@@ -122,7 +126,7 @@ func (s *GatewayInternalAPIService) getActiveArtifactDeploymentByGateway(
 		return nil, notFound
 	}
 
-	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gatewayKind, string(deployment.Content))
+	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gatewayKind, artifactUUID, string(deployment.Content))
 	if err != nil {
 		slog.Error("GatewayInternalAPIService: failed to resolve secrets in "+gatewayKind+" YAML",
 			"artifactID", artifactID, "error", err)
@@ -142,7 +146,7 @@ func (s *GatewayInternalAPIService) GetActiveLLMProviderDeploymentByGateway(ctx 
 	if _, err := uuid.Parse(providerID); err != nil {
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
-	provider, err := s.providerRepo.GetByUUID(providerID, ouID)
+	provider, err := s.providerRepo.GetByUUID(ctx, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderNotFound
@@ -164,7 +168,7 @@ func (s *GatewayInternalAPIService) GetActiveLLMProviderDeploymentByGateway(ctx 
 	providerYaml := string(deployment.Content)
 
 	// Resolve secret references in the YAML
-	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gwmodels.KindLLMProvider, providerYaml)
+	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gwmodels.KindLLMProvider, provider.UUID, providerYaml)
 	if err != nil {
 		slog.Error("GatewayInternalAPIService: failed to resolve secrets in provider YAML",
 			"providerID", providerID, "error", err)
@@ -201,7 +205,7 @@ func (s *GatewayInternalAPIService) GetActiveLLMProxyDeploymentByGateway(ctx con
 	proxyYaml := string(deployment.Content)
 
 	// Resolve secret references in the YAML
-	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gwmodels.KindLLMProxy, proxyYaml)
+	resolvedYaml, err := s.resolveSecretsFor(ctx, ouID, gwmodels.KindLLMProxy, proxy.UUID, proxyYaml)
 	if err != nil {
 		slog.Error("GatewayInternalAPIService: failed to resolve secrets in proxy YAML",
 			"proxyID", proxyID, "error", err)

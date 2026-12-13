@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -139,7 +139,7 @@ func TestDeleteProject(t *testing.T) {
 	}{
 		{
 			name:           "return 404 on organization not found",
-			authMiddleware: jwtassertion.NewMockMiddlewareWithOUID(t, "nonexistent-org"),
+			authMiddleware: jwtassertion.NewMockMiddlewareWithOUID(t, apitestutils.NonexistentOrgOUID),
 			wantStatus:     404,
 			wantErrMsg:     "Organization not found",
 			url:            "/api/v1/projects/" + testDeleteProjectProjName,

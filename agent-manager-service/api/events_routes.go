@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -24,8 +24,8 @@ import (
 )
 
 func registerEventsRoutes(rr *middleware.RouteRegistrar, controller controllers.EventsController) {
-	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/event-types"), rbac.OrgView, controller.ListEventTypes)
-	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/destination-kinds"), rbac.OrgView, controller.ListDestinationKinds)
+	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/event-types"), rbac.OrgRead, controller.ListEventTypes)
+	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/destination-kinds"), rbac.OrgRead, controller.ListDestinationKinds)
 
 	// Destinations are an org admin setting: only the org registers them.
 	rr.HandleFuncWithValidationAndAuthz(route("GET", "/events/destinations"), rbac.EventsRead, controller.ListDestinations)

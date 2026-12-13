@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -48,7 +48,7 @@ const (
 )
 
 // AgentThunderClient is one agent's AgentID binding in one environment. Services name the agent and environment;
-// the hooks translate them to the stored ids. Lite agents are all external and environments have no promotion
+// the hooks translate them to the stored ids. AMP 2.x agents are all external and environments have no promotion
 // pipeline, so the provisioning type, secret reference and promotion fields are not stored.
 type AgentThunderClient struct {
 	ID               uuid.UUID             `gorm:"column:id;primaryKey"`
@@ -91,7 +91,7 @@ func (c *AgentThunderClient) BeforeCreate(tx *gorm.DB) error {
 	return c.ref().resolve(tx)
 }
 
-// AfterFind fills the names and the Lite defaults of the fields that are not stored.
+// AfterFind fills the names and the AMP 2.x defaults of the fields that are not stored.
 func (c *AgentThunderClient) AfterFind(tx *gorm.DB) error {
 	c.ProvisioningType = AgentProvisioningTypeExternal
 	return c.ref().fill(tx)

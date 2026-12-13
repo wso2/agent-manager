@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -78,24 +78,24 @@ describe("FeatureManagementProvider", () => {
 
   it("reads flags, defaulting to off", () => {
     const { result } = renderHook(() => ({
-      selfHosted: useFeatureFlag("enableSelfHostedGateways"),
+      externallyManaged: useFeatureFlag("externallyManagedGateway"),
       agentId: useFeatureFlag("enableAgentIdentity"),
     }), {
-      wrapper: withProvider({ featureFlags: { enableSelfHostedGateways: true } }),
+      wrapper: withProvider({ featureFlags: { externallyManagedGateway: true } }),
     });
-    expect(result.current).toEqual({ selfHosted: true, agentId: false });
+    expect(result.current).toEqual({ externallyManaged: true, agentId: false });
   });
 
   it("treats only a real true as on", () => {
     // A hand-written config.js may carry strings; they must not turn a flag on.
-    const looseFlags = { enableAgentIdentity: "false", enableUserManagement: "$FLAG" };
+    const looseFlags = { enableAgentIdentity: "false", externallyManagedGateway: "$FLAG" };
     const { result } = renderHook(() => ({
       agentId: useFeatureFlag("enableAgentIdentity"),
-      users: useFeatureFlag("enableUserManagement"),
+      externallyManaged: useFeatureFlag("externallyManagedGateway"),
     }), {
       wrapper: withProvider({ featureFlags: looseFlags as unknown as Record<string, boolean> }),
     });
-    expect(result.current).toEqual({ agentId: false, users: false });
+    expect(result.current).toEqual({ agentId: false, externallyManaged: false });
   });
 
   it("keeps gateway token access separate from gateway write", () => {

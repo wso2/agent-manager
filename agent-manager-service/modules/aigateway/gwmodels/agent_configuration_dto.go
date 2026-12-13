@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -27,13 +27,6 @@ type CreateAgentModelConfigRequest struct {
 	Type                 string                           `json:"type" binding:"required,oneof=llm mcp other"`
 	EnvMappings          map[string]EnvModelConfigRequest `json:"envMappings" binding:"required,min=1"`
 	EnvironmentVariables []EnvironmentVariableConfig      `json:"environmentVariables,omitempty"`
-
-	// DeferUnbindableMCPEnvs lets an MCP create record a non-entry environment as
-	// configured-but-unbound when its gateway lookup fails, instead of failing the create.
-	// Server-internal (json:"-"), so API clients cannot set it: only agent creation, which
-	// configures every pipeline environment at once, opts in. A direct create names the
-	// environments it wants and must hear about a gateway it cannot use.
-	DeferUnbindableMCPEnvs bool `json:"-"`
 }
 
 // EnvModelConfigRequest represents per-environment configuration

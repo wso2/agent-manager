@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -17,7 +17,9 @@
 package llmprovider
 
 import (
+	"cmp"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"regexp"
@@ -26,10 +28,9 @@ import (
 	"unicode"
 
 	"github.com/google/uuid"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 	"github.com/spf13/cobra"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
@@ -37,9 +38,6 @@ import (
 )
 
 const (
-	// defaultVersion must satisfy the spec's `^v\d+\.\d+$` pattern. "v1" does not,
-	// and was accepted only because the server did not validate it.
-	defaultVersion = "v1.0"
 	defaultContext = "/"
 	// defaultAuthType matches the auth scheme of the built-in templates that
 	// require a credential (openai, anthropic, mistralai, …). It is only sent
@@ -57,25 +55,15 @@ var validAuthTypes = []string{"api-key", "none"}
 // validAccessModes are the access control modes accepted by the service.
 var validAccessModes = []string{"allow_all", "deny_all"}
 
-// versionRegex mirrors the spec's `version` pattern.
-var versionRegex = regexp.MustCompile(`^v\d+\.\d+$`)
-
 type CreateOptions struct {
-	IO *iostreams.IOStreams
-	// Client resolves --gateways names; gateways are still a v1 resource.
-	Client         func(context.Context) (*aigateway.ClientWithResponses, error)
-	ProviderClient func(context.Context) (*aigateway.ClientWithResponses, error)
-	ResolveScope   func(*cobra.Command, bool, bool) (string, string, error)
+	IO             *iostreams.IOStreams
+	ProviderClient func(context.Context) (*amsvc.ClientWithResponses, error)
 	MakeScope      func(org, proj string) render.Scope
 
-	// Org is resolved only to look up --gateways names; providers take the org from the token.
-	Org   string
 	Scope render.Scope
 
 	ID          string
 	DisplayName string
-	Version     string
-	Context     string
 	Template    string
 	Description string
 
@@ -90,8 +78,12 @@ type CreateOptions struct {
 	APIKey      string
 	APIKeyStdin bool
 
-	AccessMode string
-	Gateways   []string
+	// Gateway settings, sent with the second call and so only with Gateways.
+	Context       string
+	ContextSet    bool
+	AccessMode    string
+	AccessModeSet bool
+	Gateways      []string
 }
 
 // keyRequested reports whether the user asked to attach a credential, without
@@ -123,17 +115,24 @@ func validateCreate(opts *CreateOptions) error {
 	if opts.Template == "" {
 		v = append(v, "--template is required")
 	}
-	if msg := contextViolation(opts.Context); msg != "" {
-		v = append(v, msg)
-	}
-	if !versionRegex.MatchString(opts.Version) {
-		v = append(v, fmt.Sprintf("--version must match %s, e.g. %s", versionRegex, defaultVersion))
+	if opts.Context != "" {
+		if msg := contextViolation(opts.Context); msg != "" {
+			v = append(v, msg)
+		}
 	}
 	if !isValidAuthType(opts.AuthType) {
 		v = append(v, fmt.Sprintf("--auth-type must be one of: %s", strings.Join(validAuthTypes, ", ")))
 	}
 	if !slices.Contains(validAccessModes, opts.accessMode()) {
 		v = append(v, fmt.Sprintf("--access-mode must be one of: %s", strings.Join(validAccessModes, ", ")))
+	}
+	if len(opts.Gateways) == 0 {
+		if opts.ContextSet {
+			v = append(v, "--context applies to the gateway deployment, so it needs --gateways")
+		}
+		if opts.AccessModeSet {
+			v = append(v, "--access-mode applies to the gateway deployment, so it needs --gateways")
+		}
 	}
 	if opts.APIKey != "" && opts.APIKeyStdin {
 		v = append(v, "--api-key and --api-key-stdin are mutually exclusive")
@@ -164,23 +163,21 @@ func isValidAuthType(t string) bool {
 // gatewayNameMaxLen mirrors the spec's maxLength on GatewayResponse.name.
 const gatewayNameMaxLen = 64
 
-// gatewayViolation returns a validation message when value can be neither a gateway
-// UUID nor a gateway name, or "" when it could be either. Rejecting the impossible
-// shapes here keeps them from costing a paginated walk of every gateway in the org
-// before resolution fails.
+// gatewayViolation returns a validation message when value cannot be a gateway handle, or "" when it could be one.
+// spec.gateways names gateways by handle (the gateway's name) and a gateway name is never UUID-shaped, so a UUID is
+// refused here, with a pointer to 'amctl gateway list', before any request is sent.
 //
-// It stops short of the spec's `^[a-z0-9-]+$` name pattern on purpose: a plausible
-// name still has to be resolved against the server, so mirroring the pattern buys
-// nothing beyond these checks and makes the CLI reject valid input the day the server
-// relaxes the rule. The checks kept are the ones cmdutil.ValidatePathParam already
-// applies to the gateway passed to `amctl gateway get`, plus the length bound.
+// It stops short of the spec's `^[a-z0-9-]+$` name pattern on purpose: whether a handle exists is the server's to
+// say, and mirroring the pattern would make the CLI reject valid input the day the server relaxes the rule. The
+// checks kept are the ones cmdutil.ValidatePathParam already applies to the gateway passed to `amctl gateway get`,
+// plus the length bound.
 func gatewayViolation(value string) string {
 	trimmed := strings.TrimSpace(value)
 	if trimmed == "" {
 		return "--gateways must not contain a blank value"
 	}
 	if _, err := uuid.Parse(trimmed); err == nil {
-		return ""
+		return fmt.Sprintf("--gateways value %q is a UUID; pass the gateway's name, as 'amctl gateway list' shows it", trimmed)
 	}
 	if strings.Contains(trimmed, "/") {
 		return fmt.Sprintf("--gateways value %q must not contain '/'", trimmed)
@@ -226,68 +223,23 @@ func contextViolation(ctx string) string {
 	return ""
 }
 
-// gatewayNames returns the --gateways values that are not UUIDs, in order and
-// deduplicated. Kept separate so a UUID-only --gateways can skip the lookup that
-// resolving names would otherwise cost.
-func gatewayNames(raw []string) []string {
-	names := []string{}
+// gatewayHandles returns the --gateways values trimmed and without repeats, in the caller's order: a gateway named
+// twice is one placement, and the server refuses a list that names one twice.
+func gatewayHandles(raw []string) []string {
+	handles := make([]string, 0, len(raw))
 	for _, g := range raw {
 		trimmed := strings.TrimSpace(g)
-		if trimmed == "" {
-			continue
-		}
-		if _, err := uuid.Parse(trimmed); err == nil {
-			continue
-		}
-		if !slices.Contains(names, trimmed) {
-			names = append(names, trimmed)
+		if trimmed != "" && !slices.Contains(handles, trimmed) {
+			handles = append(handles, trimmed)
 		}
 	}
-	return names
-}
-
-// parseGateways converts the raw --gateways values into typed UUIDs, resolving any
-// that are names through nameToUUID. A nil nameToUUID rejects every name, which is
-// what a UUID-only --gateways gets: resolveGatewayNames skips the lookup entirely.
-//
-// Duplicates are dropped after resolution, keeping the first occurrence and the
-// caller's order: a gateway named twice — or named once by name and once by UUID —
-// is one placement, and sending it twice draws a confusing rejection from the
-// server's "no two gateways may share an environment" check.
-func parseGateways(raw []string, nameToUUID map[string]openapi_types.UUID) ([]openapi_types.UUID, error) {
-	if len(raw) == 0 {
-		return nil, nil
-	}
-	out := make([]openapi_types.UUID, 0, len(raw))
-	seen := make(map[openapi_types.UUID]struct{}, len(raw))
-	for _, g := range raw {
-		trimmed := strings.TrimSpace(g)
-		if trimmed == "" {
-			return nil, fmt.Errorf("--gateways must not contain a blank value")
-		}
-		id, err := uuid.Parse(trimmed)
-		if err != nil {
-			resolved, ok := nameToUUID[trimmed]
-			if !ok {
-				return nil, fmt.Errorf("unknown gateway %q: pass a gateway name or UUID from 'amctl gateway list'", trimmed)
-			}
-			id = resolved
-		}
-		if _, duplicate := seen[id]; duplicate {
-			continue
-		}
-		seen[id] = struct{}{}
-		out = append(out, id)
-	}
-	return out, nil
+	return handles
 }
 
 func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &CreateOptions{
 		IO:             f.IOStreams,
-		Client:         f.AIGateway,
 		ProviderClient: f.AIGateway,
-		ResolveScope:   f.ResolveOrgProject,
 		MakeScope:      f.Scope,
 	}
 	cmd := &cobra.Command{
@@ -297,6 +249,8 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 			"The endpoint URL and auth scheme are inherited from the chosen --template; " +
 			"override them with --upstream-url/--auth-type/--auth-header only when needed. " +
 			"Supply the provider credential with --api-key-stdin (recommended) or --api-key.\n\n" +
+			"With --gateways the provider is also deployed, in a second call. If that call fails the provider " +
+			"exists and is not deployed; retry with 'amctl llm-provider deploy'.\n\n" +
 			"Built-in --template handles: anthropic, awsbedrock, azure-openai, azureai-foundry, " +
 			"gemini, mistralai, openai. Shell completion on --template lists the live set " +
 			"(built-in plus any custom templates) for your org.",
@@ -307,26 +261,20 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 			}
 			opts.AuthTypeSet = cmd.Flags().Changed("auth-type")
 			opts.AuthHeaderSet = cmd.Flags().Changed("auth-header")
+			opts.ContextSet = cmd.Flags().Changed("context")
+			opts.AccessModeSet = cmd.Flags().Changed("access-mode")
 
 			if err := validateCreate(opts); err != nil {
 				return render.Error(opts.IO, render.Scope{}, err)
 			}
 			opts.Scope = opts.MakeScope("", "")
-			if len(gatewayNames(opts.Gateways)) > 0 {
-				org, _, err := opts.ResolveScope(cmd, true, false)
-				if err != nil {
-					return render.Error(opts.IO, opts.Scope, err)
-				}
-				opts.Org = org
-			}
 			return runCreate(cmd.Context(), opts)
 		},
 	}
 
 	cmd.Flags().StringVar(&opts.DisplayName, "display-name", "", "Human-readable display name (required)")
 	cmd.Flags().StringVar(&opts.Template, "template", "", "Provider template handle, e.g. openai, anthropic, mistralai (required)")
-	cmd.Flags().StringVar(&opts.Version, "version", defaultVersion, "Provider version")
-	cmd.Flags().StringVar(&opts.Context, "context", defaultContext, "API context path (must start with /, no trailing slash)")
+	cmd.Flags().StringVar(&opts.Context, "context", defaultContext, "API context path on the gateways (must start with /, no trailing slash; needs --gateways)")
 	cmd.Flags().StringVar(&opts.Description, "description", "", "Provider description")
 	cmd.Flags().StringVar(&opts.UpstreamURL, "upstream-url", "", "Override the template's upstream endpoint URL")
 	cmd.Flags().StringVar(&opts.AuthType, "auth-type", defaultAuthType, "Upstream auth type: api-key, basic, bearer, or none")
@@ -334,8 +282,8 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.Flags().StringVar(&opts.APIKey, "api-key", "", "Provider API key (leaks into shell history; prefer --api-key-stdin)")
 	cmd.Flags().BoolVar(&opts.APIKeyStdin, "api-key-stdin", false, "Read the provider API key from stdin")
 	cmd.Flags().StringVar(&opts.AccessMode, "access-mode", defaultAccessMode,
-		fmt.Sprintf("Route access control for the deployed proxy: %s", strings.Join(validAccessModes, " or ")))
-	cmd.Flags().StringSliceVar(&opts.Gateways, "gateways", nil, "Gateway names or UUIDs to deploy the provider to (repeatable)")
+		fmt.Sprintf("Route access control on the gateways: %s (needs --gateways)", strings.Join(validAccessModes, " or ")))
+	cmd.Flags().StringSliceVar(&opts.Gateways, "gateways", nil, "Names of the gateways to deploy the provider to, as 'amctl gateway list' shows them; makes a second call (repeatable)")
 
 	_ = cmd.RegisterFlagCompletionFunc("auth-type", func(*cobra.Command, []string, string) ([]string, cobra.ShellCompDirective) {
 		return validAuthTypes, cobra.ShellCompDirectiveNoFileComp
@@ -366,15 +314,7 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 		}
 	}
 
-	gatewayUUIDs, err := resolveGatewayNames(ctx, o.Client, o.Org, o.Gateways)
-	if err != nil {
-		return render.Error(o.IO, o.Scope, err)
-	}
-
-	req, err := buildCreateRequest(o, key, gatewayUUIDs)
-	if err != nil {
-		return render.Error(o.IO, o.Scope, err)
-	}
+	req := buildCreateRequest(o, key)
 
 	providers, err := o.ProviderClient(ctx)
 	if err != nil {
@@ -388,64 +328,81 @@ func runCreate(ctx context.Context, o *CreateOptions) error {
 		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse, cmdutil.FirstNonNil(resp.JSON400, resp.JSON401, resp.JSON409, resp.JSON500)))
 	}
 
+	var config *amsvc.LlmProviderGatewayConfig
+	if handles := gatewayHandles(o.Gateways); len(handles) > 0 {
+		cfg := amsvc.LlmProviderGatewayConfig{
+			AccessControl: &amsvc.LLMAccessControl{Mode: amsvc.LLMAccessControlMode(o.accessMode())},
+			Gateways:      &handles,
+		}
+		if o.Context != "" {
+			cfg.Context = &o.Context
+		}
+		saved, err := putGatewayConfig(ctx, providers, o.ID, cfg)
+		if err != nil {
+			return render.Error(o.IO, o.Scope, notDeployedError(o.ID, handles, o, err))
+		}
+		config = saved
+	}
+
 	if o.IO.JSON {
-		return render.JSONSuccess(o.IO, o.Scope, resp.JSON201)
+		return render.JSONSuccess(o.IO, o.Scope, CreateResult{LlmProviderDocument: resp.JSON201, GatewayConfig: config})
 	}
 
 	printProviderSummary(o.IO, resp.JSON201)
+	if config != nil {
+		printGatewayConfigSummary(o.IO, config)
+	}
 	return nil
 }
 
-// resolveGatewayNames maps any non-UUID --gateways values to their UUIDs by listing
-// the org's gateways. Returns nil without building a client when every value is
-// already a UUID, so the common scripted case costs no extra request.
-func resolveGatewayNames(
-	ctx context.Context, newClient func(context.Context) (*aigateway.ClientWithResponses, error),
-	org string, raw []string,
-) (map[string]openapi_types.UUID, error) {
-	names := gatewayNames(raw)
-	if len(names) == 0 {
-		return nil, nil
-	}
-	client, err := newClient(ctx)
-	if err != nil {
-		return nil, err
-	}
+// CreateResult is the JSON data of a create: the provider document, with the saved gateway config when --gateways
+// made the second call.
+type CreateResult struct {
+	*amsvc.LlmProviderDocument
+	GatewayConfig *amsvc.LlmProviderGatewayConfig `json:"gatewayConfig,omitempty"`
+}
 
-	gateways, err := cmdutil.ListAllGateways(ctx, client, org)
-	if err != nil {
-		return nil, err
+// shellQuote returns v as one shell word: unchanged when it has only characters a shell leaves alone, else in single
+// quotes with each embedded ' written as '\”.
+func shellQuote(v string) string {
+	if v != "" && !strings.ContainsFunc(v, func(r rune) bool {
+		safe := r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z' || r >= '0' && r <= '9' || strings.ContainsRune("_./:,=@-", r)
+		return !safe
+	}) {
+		return v
 	}
+	return "'" + strings.ReplaceAll(v, "'", `'\''`) + "'"
+}
 
-	byName := make(map[string]openapi_types.UUID, len(gateways))
-	for _, g := range gateways {
-		id, err := uuid.Parse(g.Uuid)
-		if err != nil {
-			// Skipping the entry would report the gateway as unknown, blaming the
-			// user's input for a malformed UUID the server sent.
-			return nil, clierr.Newf(clierr.Internal,
-				"server returned gateway %q with an unparseable uuid %q", g.Name, g.Uuid)
+// notDeployedError tells the user the provider was created and is not deployed, and the command that retries it.
+// It keeps the server's code and status so a script can still tell why the second call failed.
+func notDeployedError(id string, handles []string, o *CreateOptions, cause error) clierr.CLIError {
+	retry := "amctl llm-provider deploy " + shellQuote(id) + " --gateways " + shellQuote(strings.Join(handles, ","))
+	retry += " --context " + shellQuote(cmp.Or(o.Context, defaultContext)) + " --access-mode " + shellQuote(o.accessMode())
+	out := clierr.CLIError{Code: clierr.ServerError, AdditionalData: map[string]any{"provider": id, "created": true, "deployed": false}}
+	reason := cause.Error()
+	var ce clierr.CLIError
+	if errors.As(cause, &ce) {
+		out.Status, out.Code, reason = ce.Status, ce.Code, ce.Message
+		if ce.Reason != nil {
+			out.Reason = ce.Reason
 		}
-		byName[g.Name] = id
 	}
-	return byName, nil
+	out.Message = fmt.Sprintf("LLM provider %s exists and is not deployed: %s. Retry with: %s", id, reason, retry)
+	return out
 }
 
 // buildCreateRequest maps the resolved options into the provider document. The
 // upstream block is attached only when the user supplies a URL or an auth input,
 // so a bare `create <id> --display-name --template` defers entirely to the template.
-func buildCreateRequest(
-	o *CreateOptions, key string, gatewayUUIDs map[string]openapi_types.UUID,
-) (aigateway.LlmProviderDocument, error) {
-	doc := aigateway.LlmProviderDocument{
-		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
-		Metadata:   aigateway.DocumentMetadata{Name: o.ID},
+func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument {
+	doc := amsvc.LlmProviderDocument{
+		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
+		Kind:       amsvc.LlmProvider,
+		Metadata:   amsvc.DocumentMetadata{Name: o.ID},
 	}
 	req := &doc.Spec
 	req.DisplayName = o.DisplayName
-	req.Version = o.Version
-	req.Context = o.Context
 	req.Template = o.Template
 	if o.Description != "" {
 		req.Description = &o.Description
@@ -454,12 +411,12 @@ func buildCreateRequest(
 	keyProvided := key != ""
 	attachAuth := keyProvided || o.AuthTypeSet || o.AuthHeaderSet
 	if attachAuth || o.UpstreamURL != "" {
-		main := &aigateway.UpstreamEndpoint{}
+		main := &amsvc.UpstreamEndpoint{}
 		if o.UpstreamURL != "" {
 			main.Url = &o.UpstreamURL
 		}
 		if attachAuth {
-			auth := &aigateway.UpstreamAuth{Type: aigateway.UpstreamAuthType(o.AuthType)}
+			auth := &amsvc.UpstreamAuth{Type: amsvc.UpstreamAuthType(o.AuthType)}
 			if o.AuthHeader != "" {
 				auth.Header = &o.AuthHeader
 			}
@@ -468,31 +425,14 @@ func buildCreateRequest(
 			}
 			main.Auth = auth
 		}
-		req.Upstream = aigateway.UpstreamConfig{Main: main}
+		req.Upstream = amsvc.UpstreamConfig{Main: main}
 	}
-
-	gws, err := parseGateways(o.Gateways, gatewayUUIDs)
-	if err != nil {
-		return doc, cmdutil.FlagErrors([]string{err.Error()})
-	}
-	if len(gws) > 0 {
-		req.Gateways = &gws
-	}
-
-	// Sent unconditionally: a deployed proxy defaults to deny_all server-side, so a
-	// provider created without an access control block is unreachable.
-	req.AccessControl = &aigateway.LLMAccessControl{
-		Mode:       aigateway.LLMAccessControlMode(o.accessMode()),
-		Exceptions: &[]aigateway.RouteException{},
-	}
-
-	return doc, nil
+	return doc
 }
 
-func printProviderSummary(ios *iostreams.IOStreams, p *aigateway.LlmProviderDocument) {
+func printProviderSummary(ios *iostreams.IOStreams, p *amsvc.LlmProviderDocument) {
 	cs := ios.StderrColorScheme()
 	fmt.Fprintf(ios.ErrOut, "%s Created LLM provider %s\n\n", cs.SuccessIcon(), p.Metadata.Name)
 	fmt.Fprintf(ios.ErrOut, "  Name:     %s\n", p.Spec.DisplayName)
 	fmt.Fprintf(ios.ErrOut, "  Template: %s\n", p.Spec.Template)
-	fmt.Fprintf(ios.ErrOut, "  Gateways: %s\n", placement(p.Status))
 }

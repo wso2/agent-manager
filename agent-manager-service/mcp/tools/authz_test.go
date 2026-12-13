@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -327,7 +327,7 @@ func TestAuthzMiddlewareRequiresAllPermissions(t *testing.T) {
 	if nextCalled {
 		t.Fatal("next handler ran with only one of two required scopes")
 	}
-	if got, want := denialText(t, result), "insufficient permissions: this tool requires the amp:agent:token-manage scope"; got != want {
+	if got, want := denialText(t, result), "insufficient permissions: this tool requires the amp:agent:token_manage scope"; got != want {
 		t.Fatalf("denial text = %q, want %q", got, want)
 	}
 }

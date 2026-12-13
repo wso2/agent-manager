@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,7 +20,7 @@ import (
 	"reflect"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 func Test_BuildEnvVars(t *testing.T) {
@@ -28,13 +28,13 @@ func Test_BuildEnvVars(t *testing.T) {
 		name      string
 		urlEnv    string
 		apiKeyEnv string
-		want      *[]aigateway.EnvironmentVariableConfig
+		want      *[]amsvc.EnvironmentVariableConfig
 	}{
 		{
 			name:      "both",
 			urlEnv:    "LLM_URL",
 			apiKeyEnv: "LLM_KEY",
-			want: &[]aigateway.EnvironmentVariableConfig{
+			want: &[]amsvc.EnvironmentVariableConfig{
 				{Key: "url", Name: "LLM_URL"},
 				{Key: "apikey", Name: "LLM_KEY"},
 			},
@@ -42,12 +42,12 @@ func Test_BuildEnvVars(t *testing.T) {
 		{
 			name:   "url only",
 			urlEnv: "LLM_URL",
-			want:   &[]aigateway.EnvironmentVariableConfig{{Key: "url", Name: "LLM_URL"}},
+			want:   &[]amsvc.EnvironmentVariableConfig{{Key: "url", Name: "LLM_URL"}},
 		},
 		{
 			name:      "apikey only",
 			apiKeyEnv: "LLM_KEY",
-			want:      &[]aigateway.EnvironmentVariableConfig{{Key: "apikey", Name: "LLM_KEY"}},
+			want:      &[]amsvc.EnvironmentVariableConfig{{Key: "apikey", Name: "LLM_KEY"}},
 		},
 		{
 			name: "none",

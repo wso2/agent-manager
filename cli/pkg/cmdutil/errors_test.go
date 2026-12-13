@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,8 +18,11 @@ package cmdutil
 
 import (
 	"errors"
+	"net/http"
+	"strings"
 	"testing"
 
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
@@ -64,5 +67,14 @@ func TestFlagErrors(t *testing.T) {
 	}
 	if details[0] != violations[0] || details[1] != violations[1] {
 		t.Errorf("details = %v, want %v", details, violations)
+	}
+}
+
+// An operation of a module that is off answers 501 module_disabled: a feature
+// this deployment doesn't have, not a server fault.
+func TestErrorFromServerExplainsAModuleThatIsOff(t *testing.T) {
+	err := ErrorFromServer[amsvc.ErrorResponse](&http.Response{StatusCode: http.StatusNotImplemented}, nil)
+	if err.Code != clierr.FeatureUnavailable || !strings.Contains(err.Message, "not on in this deployment") {
+		t.Errorf("err = %s %q, want %s about a module that is not on", err.Code, err.Message, clierr.FeatureUnavailable)
 	}
 }

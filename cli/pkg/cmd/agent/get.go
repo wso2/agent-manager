@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -119,7 +119,7 @@ func runGet(ctx context.Context, o *GetOptions) error {
 		status = *a.Status.State
 	}
 	fmt.Fprintf(w, "status:        %s\n", status)
-	fmt.Fprintf(w, "project:       %s\n", a.Metadata.Project)
+	fmt.Fprintf(w, "project:       %s\n", cmdutil.ProjectOf(a.Metadata.Annotations))
 	created := "-"
 	if a.Metadata.CreationTimestamp != nil {
 		created = a.Metadata.CreationTimestamp.Format("2006-01-02T15:04:05Z07:00")

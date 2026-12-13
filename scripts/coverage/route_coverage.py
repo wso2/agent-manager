@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
-# Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 #
-# WSO2 LLC. licenses this file to you under the Apache License,
+# Choreo Labs LLC licenses this file to you under the Apache License,
 # Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License.
 # You may obtain a copy of the License at
@@ -25,7 +25,7 @@ the exempted routes, and prints a markdown report: the coverage, then the
 routes no request reached, grouped.
 
 A route is named by its pattern, e.g. "POST /projects" (core,
-below /api/v1) or "GET /m/ai-gateway/orgs/{orgName}/gateways" (a module's).
+below /api/v1) or "GET /api/v1/orgs/{orgName}/gateways" (a module's).
 Routes of the internal surface are below /api/internal/v1 and are named with
 that prefix. A request that matched no route is not logged, so it counts
 nowhere.

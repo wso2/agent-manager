@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -35,6 +35,7 @@ import {
   agentConfigDocumentFromUpdateRequest,
   agentConfigFromDocument,
   agentConfigListFromDocuments,
+  listAllConfigDocuments,
 } from "../apis/agent-config-documents";
 import type {
   AgentMCPConfigListResponse,
@@ -75,6 +76,20 @@ export function useListAgentMCPConfigs(
   });
 }
 
+/** Every config of the agent, every page: for views that must show all of them. */
+export function useListAllAgentMCPConfigs(params: ListAgentMCPConfigsPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentMCPConfigListResponse>({
+    queryKey: [QUERY_KEY, "list-all", params],
+    queryFn: async () =>
+      agentConfigListFromDocuments(
+        await listAllConfigDocuments(listAgentMCPConfigs, params, getToken),
+        params.agentName ?? "",
+      ),
+    enabled: !!params.orgName && !!params.projName && !!params.agentName,
+  });
+}
+
 export function useGetAgentMCPConfig(params: AgentMCPConfigPathParams) {
   const { getToken } = useAuthHooks();
   return useApiQuery<AgentMCPConfigResponse>({
@@ -106,7 +121,7 @@ export function useCreateAgentMCPConfig() {
     action: { verb: "create", target: "agent MCP config" },
     mutationFn: async ({ params, body }) => {
       const doc = agentConfigDocumentFromCreateRequest(
-        "AgentMcpConfig", params.projName ?? "", body as CreateAgentModelConfigRequest);
+        "AgentMcpConfig", params.projName ?? "", params.agentName ?? "", body as CreateAgentModelConfigRequest);
       return agentConfigFromDocument(await createAgentMCPConfig(params, doc, getToken), params.agentName ?? "");
     },
     onSuccess: (_data, variables) => {
@@ -140,7 +155,7 @@ export function useUpdateAgentMCPConfig() {
     mutationFn: async ({ params, body }) => {
       const current = await getAgentMCPConfig(params, getToken);
       const doc = agentConfigDocumentFromUpdateRequest(
-        "AgentMcpConfig", params.projName ?? "", body as UpdateAgentModelConfigRequest, current);
+        "AgentMcpConfig", params.projName ?? "", params.agentName ?? "", body as UpdateAgentModelConfigRequest, current);
       return agentConfigFromDocument(await updateAgentMCPConfig(params, doc, getToken), params.agentName ?? "");
     },
     onSuccess: (_data, variables) => {
