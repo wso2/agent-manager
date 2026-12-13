@@ -17,21 +17,31 @@
  */
 
 import { createRef } from "react";
-import { fireEvent, render, screen, within } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ConfigurationResponse } from "@agent-management-platform/types";
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: vi.fn(),
+  useListIdentityProviders: vi.fn(),
 }));
 
-import { useGetAgent } from "@agent-management-platform/api-client";
+import { useGetAgent, useListIdentityProviders } from "@agent-management-platform/api-client";
+import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
 import { SecurityConfigSections, type SecurityConfigHandle } from "./SecurityConfigSections";
 
 const mockAgent = (type: string, subType?: string) =>
   vi.mocked(useGetAgent).mockReturnValue({
     data: { agentType: { type, subType } },
   } as unknown as ReturnType<typeof useGetAgent>);
+
+/** The organization's identity providers as [display name, issuer] pairs; "" is no issuer. */
+const mockIdentityProviders = (idps: Array<[string, string]>) =>
+  vi.mocked(useListIdentityProviders).mockReturnValue({
+    data: {
+      list: idps.map(([displayName, issuer]) => ({ displayName, issuer: issuer || undefined })),
+    },
+  } as unknown as ReturnType<typeof useListIdentityProviders>);
 
 const baseConfig = (overrides: Partial<ConfigurationResponse> = {}): ConfigurationResponse => ({
   projectName: "proj",
@@ -74,6 +84,7 @@ const addChip = (placeholder: string, value: string) => {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  mockIdentityProviders([]);
   mockAgent("agent-api", "chat-api");
 });
 
@@ -110,12 +121,125 @@ describe("SecurityConfigSections", () => {
   });
 
   describe("endpoint authentication", () => {
-    it("disables OAuth until the environment has an identity provider", () => {
+    it("disables OAuth until an identity provider has an issuer", () => {
+      mockIdentityProviders([["No issuer", ""]]);
       renderSections(baseConfig());
       openSection(/Endpoint Authentication/);
       expect(
-        screen.getByRole("radio", { name: "OAuth — configure an identity provider first" }),
+        screen.getByRole("radio", { name: "OAuth — add an identity provider with an issuer first" }),
       ).toBeDisabled();
+      expect(useListIdentityProviders).toHaveBeenLastCalledWith(
+        { orgName: "org" },
+        { enabled: true, silent: true },
+      );
+    });
+
+    it("reads no identity providers for an agent without gateway policies or a user who can't", () => {
+      mockAgent("internal-agent");
+      renderSections(baseConfig());
+      expect(useListIdentityProviders).toHaveBeenLastCalledWith(
+        { orgName: "org" },
+        { enabled: false, silent: true },
+      );
+
+      mockAgent("agent-api", "chat-api");
+      vi.mocked(useListIdentityProviders).mockClear();
+      render(
+        <FeatureManagementProvider featureAccess={{ identity_provider_read: false }}>
+          <SecurityConfigSections
+            orgName="org"
+            projName="proj"
+            agentName="agent"
+            environment="dev"
+            open
+            configurations={baseConfig()}
+          />
+        </FeatureManagementProvider>,
+      );
+      expect(useListIdentityProviders).toHaveBeenLastCalledWith(
+        { orgName: "org" },
+        { enabled: false, silent: true },
+      );
+    });
+
+    it("offers the identity providers with an issuer, pre-fills them and sends their issuers", () => {
+      mockIdentityProviders([
+        ["Corporate", "https://corp.example.com"],
+        ["No issuer", ""],
+        ["Partner", "https://partner.example.com"],
+      ]);
+      const onValidityChange = vi.fn();
+      const { ref } = renderSections(baseConfig({ enableApiKeySecurity: true }), {
+        onValidityChange,
+      });
+      openSection(/Endpoint Authentication/);
+      fireEvent.click(screen.getByRole("radio", { name: "OAuth" }));
+
+      // Shown by name; sent by issuer.
+      expect(screen.getByRole("button", { name: "Corporate" })).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Partner" })).toBeInTheDocument();
+      addChip("Add accepted audience (aud) values", "api://amp");
+      fireEvent.change(screen.getByPlaceholderText("Bearer"), { target: { value: "Token" } });
+
+      expect(ref.current?.validate()).toBe(true);
+      expect(ref.current?.buildBody()).toMatchObject({
+        enableApiKeySecurity: false,
+        enableOAuthSecurity: true,
+        oauthConfig: {
+          issuers: ["https://corp.example.com", "https://partner.example.com"],
+          audiences: ["api://amp"],
+          headerName: "Authorization",
+          authHeaderPrefix: "Token",
+          forwardToken: true,
+        },
+      });
+      expect(onValidityChange).toHaveBeenLastCalledWith(true);
+    });
+
+    it("offers only the identity providers, not typed text", () => {
+      mockIdentityProviders([["Corporate", "https://corp.example.com"]]);
+      renderSections(baseConfig({ enableOAuthSecurity: true, oauthConfig: { issuers: [] } }));
+      openSection(/Endpoint Authentication/);
+      const input = () =>
+        within(
+          screen.getByText("Identity Providers").closest(".MuiFormControl-root") as HTMLElement,
+        ).getByRole("combobox");
+      // Focused, as a user's typing is: MUI clears the text of an unfocused picker.
+      input().focus();
+      fireEvent.change(input(), { target: { value: "Corp" } });
+      expect(screen.getAllByRole("option").map((o) => o.textContent)).toEqual([
+        "Corporatehttps://corp.example.com",
+      ]);
+      fireEvent.change(input(), { target: { value: "https://typed.example.com" } });
+      expect(screen.queryAllByRole("option")).toHaveLength(0);
+      expect(screen.getByText("No options")).toBeInTheDocument();
+    });
+
+    it("shows an issuer no identity provider has any more as itself", () => {
+      mockIdentityProviders([["Corporate", "https://corp.example.com"]]);
+      renderSections(
+        baseConfig({ enableOAuthSecurity: true, oauthConfig: { issuers: ["https://gone.example.com"] } }),
+      );
+      openSection(/Endpoint Authentication/);
+      expect(screen.getByRole("button", { name: "https://gone.example.com" })).toBeInTheDocument();
+    });
+
+    it("is invalid in OAuth mode without an identity provider", async () => {
+      mockIdentityProviders([["Corporate", "https://corp.example.com"]]);
+      const onValidityChange = vi.fn();
+      const { ref } = renderSections(
+        baseConfig({ enableOAuthSecurity: true, oauthConfig: { issuers: ["https://corp.example.com"] } }),
+        { onValidityChange },
+      );
+      openSection(/Endpoint Authentication/);
+
+      // Remove the only issuer chip.
+      const chip = screen.getByRole("button", { name: "Corporate" });
+      fireEvent.click(within(chip).getByTestId("CancelIcon"));
+
+      expect(screen.getByText("Select at least one identity provider.")).toBeInTheDocument();
+      expect(ref.current?.validate()).toBe(false);
+      await waitFor(() => expect(onValidityChange).toHaveBeenLastCalledWith(false));
     });
 
     it("switches back to no authentication", () => {
