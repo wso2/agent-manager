@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -198,7 +198,7 @@ func TestRequireEnvTier_DenialIsAudited(t *testing.T) {
 	_, err := svc.requireEnvTier(ctx, tierOUID, tierProdEnv)
 	require.ErrorIs(t, err, httpx.ErrForbidden)
 
-	event := record("ai-gateway:deploy.non-production")
+	event := record("ai_gateway:deploy:non_production")
 	require.Equal(t, "missing-environment-tier-scope", event.Details["reason"])
 	require.Equal(t, gwperm.Scope(gwperm.DeployProduction), event.Details["missingScope"])
 }

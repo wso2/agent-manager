@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -26,7 +26,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 	"github.com/stretchr/testify/assert"
-	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
@@ -74,31 +73,13 @@ func bodyOrgTestRequest(method, target, body string) (*http.Request, context.Con
 func assertBodyOrgDenied(t *testing.T, w *httptest.ResponseRecorder, ctx context.Context, requestedOrg string) {
 	t.Helper()
 	assert.Equal(t, http.StatusForbidden, w.Code, "response body: %s", w.Body.String())
-	denial := audit.BuildEvent(ctx, "ai-gateway:gateways.create")
+	denial := audit.BuildEvent(ctx, "ai_gateway:gateway:create")
 	assert.Equal(t, "body-org-mismatch", denial.Details["reason"])
 	assert.Equal(t, requestedOrg, denial.Details["requestedOrgId"])
 }
 
-func TestRegisterGateway_BodyOrgID(t *testing.T) {
-	for _, tt := range bodyOrgCases {
-		t.Run(tt.name, func(t *testing.T) {
-			h := newRegisterHarness()
-			body := withBodyOrg(`"name":"gw-1","displayName":"Gateway","gatewayType":"BOTH","vhost":"gw.example.com"`, tt.orgID)
-			req, recorder := bodyOrgTestRequest(http.MethodPost, "/orgs/o1/gateways", body)
-			w := httptest.NewRecorder()
-			h.ctrl.RegisterGateway(w, req)
-
-			if tt.wantForbidden {
-				assertBodyOrgDenied(t, w, recorder, tt.orgID)
-				assert.Nil(t, h.created, "no gateway may be stored")
-				return
-			}
-			require.Equal(t, http.StatusCreated, w.Code, "response body: %s", w.Body.String())
-			require.NotNil(t, h.created)
-			assert.Equal(t, bodyOrgTestCallerOUID, h.created.OUID)
-		})
-	}
-}
+// bodyOrgTestGatewayUUID is the gateway the rotation names; the token routes resolve a UUID by UUID.
+const bodyOrgTestGatewayUUID = "0b8f3f5e-6a51-4c1e-9d7e-2f4a8c6b1d3e"
 
 func TestRotateGatewayToken_BodyOrgID(t *testing.T) {
 	for _, tt := range bodyOrgCases {
@@ -113,8 +94,8 @@ func TestRotateGatewayToken_BodyOrgID(t *testing.T) {
 			}
 			ctrl := NewGatewayController(gwsvc.NewPlatformGatewayService(gatewayRepo), nil, nil)
 
-			req, recorder := bodyOrgTestRequest(http.MethodPost, "/orgs/o1/gateways/gw-uuid/tokens", withBodyOrg("", tt.orgID))
-			req.SetPathValue("gatewayID", "gw-uuid")
+			req, recorder := bodyOrgTestRequest(http.MethodPost, "/gateways/"+bodyOrgTestGatewayUUID+"/tokens", withBodyOrg("", tt.orgID))
+			req.SetPathValue("gatewayID", bodyOrgTestGatewayUUID)
 			w := httptest.NewRecorder()
 			ctrl.RotateGatewayToken(w, req)
 

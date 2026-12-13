@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { httpDELETE, httpGET, httpPOST, httpPUT, moduleBase } from "../../shared/utils";
+import { httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 import {
   SUBSCRIPTION_PLAN_API_VERSION,
   SUBSCRIPTION_PLAN_KIND,
@@ -34,7 +34,7 @@ import {
 
 // The backend `ai-hub` module's routes. The organization comes from the caller's token, so
 // the path has none.
-const PLANS_BASE = `${moduleBase("ai-hub")}/subscription-plans`;
+const PLANS_BASE = `${SERVICE_BASE}/subscription-plans`;
 
 // The API serves each plan as a document; the UI works on a flat plan. These convert between them.
 
@@ -48,11 +48,11 @@ export function planFromDocument(doc: SubscriptionPlanDocument): SubscriptionPla
     conditions: spec.conditions ?? [],
     expiryTime: spec.expiryTime ?? undefined,
     status: spec.status ?? "ACTIVE",
-    createdBy: metadata.createdBy,
+    createdBy: status?.createdBy,
     createdAt: metadata.creationTimestamp,
-    updatedAt: metadata.updateTimestamp,
+    updatedAt: status?.updateTimestamp,
     usage: status?.usage,
-    origin: metadata.origin,
+    origin: status?.origin,
     deprecated: status?.deprecated === true,
     deprecatedAt: status?.deprecationTimestamp,
   };

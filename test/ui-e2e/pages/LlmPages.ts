@@ -24,11 +24,14 @@ export class AddLlmProviderPage {
 }
 
 export class ConfigureAgentPage {
-  readonly heading: Locator;
+  // Configure is one of the agent's tabs; the page's heading is the agent's name.
+  readonly tab: Locator;
   readonly addConfig: Locator;
 
   constructor(readonly page: Page) {
-    this.heading = page.getByRole('heading', { name: 'Configure Agent' });
+    this.tab = page
+      .getByRole('tablist', { name: 'Agent pages' })
+      .getByRole('tab', { name: 'Configure', selected: true });
     this.addConfig = page.getByRole('button', { name: 'Add LLM configuration' })
       .or(page.getByRole('link', { name: 'Add LLM configuration' })).first();
   }

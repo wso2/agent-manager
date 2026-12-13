@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -45,9 +45,9 @@ export interface MarketplaceListing {
 }
 
 const MOCK_LISTINGS: Record<string, MarketplaceListing> = {
-  "acp-core": { icon: BoxIcon, category: "Platform", publisher: "WSO2", version: "1.0.0" },
-  "ai-gateway": { icon: Network, category: "Gateway", publisher: "WSO2", version: "1.0.0" },
-  "agent-identity": { icon: IdCard, category: "Security", publisher: "WSO2", version: "1.0.0" },
+  "acp-core": { icon: BoxIcon, category: "Platform", publisher: "Choreo Labs", version: "1.0.0" },
+  "ai-gateway": { icon: Network, category: "Gateway", publisher: "Choreo Labs", version: "1.0.0" },
+  "agent-identity": { icon: IdCard, category: "Security", publisher: "Choreo Labs", version: "1.0.0" },
 };
 
 const FALLBACK_LISTING: MarketplaceListing = {
@@ -74,7 +74,7 @@ export type MarketplaceState =
 
 export function marketplaceState(module: UIModuleStatus): MarketplaceState {
   if (module.core) return "built-in";
-  // Left out by the server (its UI manifest): the AI module manager must not
+  // Its server module is off: the AI module manager must not
   // switch it back on.
   if (!module.enabled) return "turned-off";
   if (module.installPhase === "installing") return "installing";

@@ -1,7 +1,7 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "$id": "https://wso2.com/schemas/agent-evaluation/dataset/v1.0",
-  "title": "WSO2 Agent Evaluation Dataset Schema",
+  "$id": "https://choreolabs.com/schemas/agent-evaluation/dataset/v1.0",
+  "title": "Choreo Agent Evaluation Dataset Schema",
   "description": "Schema for defining evaluation datasets for AI agents. Supports both simple Q&A tasks and complex multi-step agent evaluations with trajectories, outcomes, and constraints.",
   "type": "object",
   "required": ["name", "tasks"],

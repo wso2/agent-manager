@@ -1,7 +1,7 @@
 {
   "name": "@agent-management-platform/ui-module-acp-core",
   "version": "1.0.0",
-  "description": "ACP Core UI module: Overview, project and agent listings, create flows, settings and events.",
+  "description": "ACP Core UI module: Overview, project and agent listings, create flows, LLM providers, MCP servers, settings and events.",
   "type": "module",
   "types": "dist/index.d.ts",
   "exports": {
@@ -26,7 +26,9 @@
     "@agent-management-platform/add-new-project": "workspace:*",
     "@agent-management-platform/add-new-agent": "workspace:*",
     "@agent-management-platform/settings": "workspace:*",
-    "@agent-management-platform/external-agent": "workspace:*"
+    "@agent-management-platform/external-agent": "workspace:*",
+    "@agent-management-platform/llm-providers": "workspace:*",
+    "@agent-management-platform/mcp-servers": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.6.0",

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,18 +23,16 @@ import (
 	"strings"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 )
 
-func sampleProviderResponse() aigateway.LlmProviderDocument {
-	return aigateway.LlmProviderDocument{
-		ApiVersion: aigateway.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       aigateway.LlmProviderDocumentKindLlmProvider,
-		Metadata:   aigateway.DocumentMetadata{Name: "openai"},
-		Spec: aigateway.LlmProviderSpec{
-			DisplayName: "OpenAI", Version: "v1.0", Context: "/", Template: "openai",
-		},
+func sampleProviderResponse() amsvc.LlmProviderDocument {
+	return amsvc.LlmProviderDocument{
+		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
+		Kind:       amsvc.LlmProvider,
+		Metadata:   amsvc.DocumentMetadata{Name: "openai"},
+		Spec:       amsvc.LlmProviderSpec{DisplayName: "OpenAI", Template: "openai"},
 	}
 }
 
@@ -77,8 +75,8 @@ func TestCreate_SuccessWithAPIKey(t *testing.T) {
 	defer closeFn()
 
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: clientFn, Org: "acme", Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		IO: io, ProviderClient: clientFn, Scope: baseScope(),
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key", APIKey: "sk-test",
 	})
 	if err != nil {
@@ -108,8 +106,8 @@ func TestCreate_MinimalDefersToTemplate(t *testing.T) {
 	// No key, no upstream overrides, no explicit auth flags: the request must
 	// not carry an upstream auth block — the template supplies it.
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: clientFn, Org: "acme", Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		IO: io, ProviderClient: clientFn, Scope: baseScope(),
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key",
 	})
 	if err != nil {
@@ -126,8 +124,8 @@ func TestCreate_APIKeyStdin(t *testing.T) {
 	defer closeFn()
 
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: clientFn, Org: "acme", Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		IO: io, ProviderClient: clientFn, Scope: baseScope(),
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key", APIKeyStdin: true,
 	})
 	if err != nil {
@@ -141,8 +139,8 @@ func TestCreate_APIKeyStdin(t *testing.T) {
 func TestCreate_EmptyStdinKey(t *testing.T) {
 	io, out, _ := newTestIOWithStdin(true, "   \n")
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: unreachableClient, Org: "acme", Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		IO: io, ProviderClient: unreachableClient, Scope: baseScope(),
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key", APIKeyStdin: true,
 	})
 	if err == nil {
@@ -157,15 +155,15 @@ func TestCreate_EmptyStdinKey(t *testing.T) {
 
 func TestCreate_Conflict(t *testing.T) {
 	io, out, _ := newTestIO(true)
-	clientFn, _, closeFn := newTestClient(t, http.StatusConflict, aigateway.ErrorResponse{
+	clientFn, _, closeFn := newTestClient(t, http.StatusConflict, amsvc.ErrorResponse{
 		Code:    "LLM_PROVIDER_ALREADY_EXISTS",
 		Message: "provider 'openai' already exists",
 	})
 	defer closeFn()
 
 	err := runCreate(context.Background(), &CreateOptions{
-		IO: io, Client: unreachableClient, ProviderClient: clientFn, Org: "acme", Scope: baseScope(),
-		ID: "openai", DisplayName: "OpenAI", Version: "v1", Context: "/",
+		IO: io, ProviderClient: clientFn, Scope: baseScope(),
+		ID: "openai", DisplayName: "OpenAI",
 		Template: "openai", AuthType: "api-key", APIKey: "sk-test",
 	})
 	if err == nil {
@@ -241,7 +239,7 @@ func TestCreate_ContextTrailingSlash(t *testing.T) {
 func TestValidateCreate_RootContextOK(t *testing.T) {
 	err := validateCreate(&CreateOptions{
 		ID: "openai", DisplayName: "OpenAI", Template: "openai",
-		Context: "/", AuthType: "api-key", Version: defaultVersion,
+		Context: "/", AuthType: "api-key",
 	})
 	if err != nil {
 		t.Fatalf("expected valid options, got %v", err)
@@ -273,17 +271,16 @@ func TestCreate_BlankGateway(t *testing.T) {
 		"--gateways must not contain a blank value")
 }
 
-// A value that can be neither a UUID nor a gateway name is rejected here rather
-// than after resolveGatewayNames has paged through every gateway in the org. The
-// command tree is built with a nil client factory, so reaching the server at all
-// would fail differently than a flag violation.
-func TestCreate_MalformedGatewayFailsBeforeTheLookup(t *testing.T) {
+// A value that cannot be a gateway handle is rejected before the create is sent. The command tree is built with a
+// nil client factory, so reaching the server at all would fail differently than a flag violation.
+func TestCreate_MalformedGatewayFailsBeforeTheCreate(t *testing.T) {
 	base := []string{"llm-provider", "create", "p", "--display-name", "X", "--template", "openai"}
 	for _, tc := range []struct {
 		name  string
 		value string
 		want  string
 	}{
+		{"uuid", "22222222-2222-2222-2222-222222222222", "is a UUID; pass the gateway's name"},
 		{"slash", "acme/edge", "must not contain '/'"},
 		{"whitespace", "ai gateway", "must not contain whitespace"},
 		{"too long", strings.Repeat("g", gatewayNameMaxLen+1), "longer than a gateway name can be"},
@@ -294,23 +291,17 @@ func TestCreate_MalformedGatewayFailsBeforeTheLookup(t *testing.T) {
 	}
 }
 
-// The shape gate must not take over resolution: a value that looks like a gateway
-// name is still the server's to accept or reject, because only the server knows
-// which names exist.
+// The shape gate must not take over from the server: a value that looks like a gateway name is still the server's
+// to accept or reject, because only the server knows which names exist.
 func TestValidateCreate_PlausibleGatewayNameIsNotRejectedLocally(t *testing.T) {
 	err := validateCreate(&CreateOptions{
 		ID: "openai", DisplayName: "OpenAI", Template: "openai",
-		Context: "/", AuthType: "api-key", Version: defaultVersion,
-		Gateways: []string{"not-a-uuid-or-a-name", "22222222-2222-2222-2222-222222222222"},
+		Context: "/", AuthType: "api-key",
+		Gateways: []string{"edge", "not-a-registered-gateway"},
 	})
 	if err != nil {
 		t.Fatalf("expected valid options, got %v", err)
 	}
-}
-
-func TestCreate_BadVersion(t *testing.T) {
-	runTreeExpectViolation(t, []string{"llm-provider", "create", "p", "--display-name", "X", "--template", "openai", "--version", "v1"},
-		"--version must match")
 }
 
 func TestCreate_BadAccessMode(t *testing.T) {

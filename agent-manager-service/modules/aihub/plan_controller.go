@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -33,7 +33,7 @@ import (
 )
 
 // The subscription plans API (GET/POST /subscription-plans, GET/PUT/DELETE
-// /subscription-plans/{subscriptionPlanId}), served by the module at /api/v1/m/ai-hub/subscription-plans.
+// /subscription-plans/{subscriptionPlanId}), served by the module at /api/v1/subscription-plans.
 // A plan is a document, as Kubernetes resources are: apiVersion, kind, metadata (name is the plan's handle),
 // spec (what the caller declares) and status (what the server observes, ignored on input). Bodies are JSON,
 // or YAML (plan_document.go). Pricing (paid plans) is not supported.
@@ -43,7 +43,7 @@ const (
 	defaultPageLimit = 20
 	minPageLimit     = 1
 	maxPageLimit     = 100
-	basePath         = "/api/v1/m/" + Name + "/subscription-plans"
+	basePath         = "/api/v1/subscription-plans"
 )
 
 // Error codes.

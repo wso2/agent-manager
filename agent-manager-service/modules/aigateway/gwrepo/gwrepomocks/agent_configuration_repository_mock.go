@@ -39,9 +39,6 @@ import (
 //			ExistsFunc: func(ctx context.Context, configUUID uuid.UUID, ouID string) (bool, error) {
 //				panic("mock out the Exists method")
 //			},
-//			GetByAgentIDFunc: func(ctx context.Context, agentID string, ouID string) (*gwmodels.AgentConfiguration, error) {
-//				panic("mock out the GetByAgentID method")
-//			},
 //			GetByUUIDFunc: func(ctx context.Context, configUUID uuid.UUID, ouID string) (*gwmodels.AgentConfiguration, error) {
 //				panic("mock out the GetByUUID method")
 //			},
@@ -96,9 +93,6 @@ type AgentConfigurationRepositoryMock struct {
 
 	// ExistsFunc mocks the Exists method.
 	ExistsFunc func(ctx context.Context, configUUID uuid.UUID, ouID string) (bool, error)
-
-	// GetByAgentIDFunc mocks the GetByAgentID method.
-	GetByAgentIDFunc func(ctx context.Context, agentID string, ouID string) (*gwmodels.AgentConfiguration, error)
 
 	// GetByUUIDFunc mocks the GetByUUID method.
 	GetByUUIDFunc func(ctx context.Context, configUUID uuid.UUID, ouID string) (*gwmodels.AgentConfiguration, error)
@@ -195,15 +189,6 @@ type AgentConfigurationRepositoryMock struct {
 			Ctx context.Context
 			// ConfigUUID is the configUUID argument value.
 			ConfigUUID uuid.UUID
-			// OuID is the ouID argument value.
-			OuID string
-		}
-		// GetByAgentID holds details about calls to the GetByAgentID method.
-		GetByAgentID []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// AgentID is the agentID argument value.
-			AgentID string
 			// OuID is the ouID argument value.
 			OuID string
 		}
@@ -320,7 +305,6 @@ type AgentConfigurationRepositoryMock struct {
 	lockCreate                sync.RWMutex
 	lockDelete                sync.RWMutex
 	lockExists                sync.RWMutex
-	lockGetByAgentID          sync.RWMutex
 	lockGetByUUID             sync.RWMutex
 	lockList                  sync.RWMutex
 	lockListByAgent           sync.RWMutex
@@ -621,46 +605,6 @@ func (mock *AgentConfigurationRepositoryMock) ExistsCalls() []struct {
 	mock.lockExists.RLock()
 	calls = mock.calls.Exists
 	mock.lockExists.RUnlock()
-	return calls
-}
-
-// GetByAgentID calls GetByAgentIDFunc.
-func (mock *AgentConfigurationRepositoryMock) GetByAgentID(ctx context.Context, agentID string, ouID string) (*gwmodels.AgentConfiguration, error) {
-	if mock.GetByAgentIDFunc == nil {
-		panic("AgentConfigurationRepositoryMock.GetByAgentIDFunc: method is nil but AgentConfigurationRepository.GetByAgentID was just called")
-	}
-	callInfo := struct {
-		Ctx     context.Context
-		AgentID string
-		OuID    string
-	}{
-		Ctx:     ctx,
-		AgentID: agentID,
-		OuID:    ouID,
-	}
-	mock.lockGetByAgentID.Lock()
-	mock.calls.GetByAgentID = append(mock.calls.GetByAgentID, callInfo)
-	mock.lockGetByAgentID.Unlock()
-	return mock.GetByAgentIDFunc(ctx, agentID, ouID)
-}
-
-// GetByAgentIDCalls gets all the calls that were made to GetByAgentID.
-// Check the length with:
-//
-//	len(mockedAgentConfigurationRepository.GetByAgentIDCalls())
-func (mock *AgentConfigurationRepositoryMock) GetByAgentIDCalls() []struct {
-	Ctx     context.Context
-	AgentID string
-	OuID    string
-} {
-	var calls []struct {
-		Ctx     context.Context
-		AgentID string
-		OuID    string
-	}
-	mock.lockGetByAgentID.RLock()
-	calls = mock.calls.GetByAgentID
-	mock.lockGetByAgentID.RUnlock()
 	return calls
 }
 

@@ -1,0 +1,112 @@
+name: API Spec Breaking Changes
+
+on:
+  pull_request:
+    branches: ["main", "amp-2.x"]
+    # labeled/unlabeled re-run the check so adding or removing the
+    # api-breaking-change label updates the result without a new push.
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+    paths:
+      - "agent-manager-service/docs/api_v1_openapi.yaml"
+      - "tools.mk"
+      - ".github/workflows/api-spec-breaking-changes.yaml"
+
+# Default token scope is read-only; jobs that publish, push or deploy
+# request the extra scopes they need at job level.
+permissions:
+  contents: read
+
+jobs:
+  breaking-changes:
+    name: Compare the spec with the base branch
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    env:
+      SPEC: agent-manager-service/docs/api_v1_openapi.yaml
+      BASE_REF: ${{ github.event.pull_request.base.ref }}
+      DELIBERATE: ${{ contains(github.event.pull_request.labels.*.name, 'api-breaking-change') }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          # The checkout is the PR merge commit; its first parent is the base
+          # the PR was merged onto, so a moving base branch cannot change the result.
+          fetch-depth: 2
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Install pinned oasdiff (tools.mk)
+        run: make tools-api-check
+
+      # Only the pull request's spec must be valid: a broken spec on the base
+      # must not block the pull request that fixes it. The label does not
+      # override this step.
+      - name: Validate the spec
+        run: |
+          status=0
+          oasdiff validate "$SPEC" --fail-on ERR > "$RUNNER_TEMP/validate.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/validate.txt"
+          if [ "$status" -ne 0 ]; then
+            {
+              echo "### $SPEC is not a valid OpenAPI spec"
+              echo
+              echo '```'
+              cat "$RUNNER_TEMP/validate.txt"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "::error::$SPEC is not a valid OpenAPI spec (oasdiff validate exited $status). The api-breaking-change label does not override this."
+            exit "$status"
+          fi
+
+      - name: Read the spec on the base
+        id: base
+        run: |
+          # Fails the job if the checkout has no first parent.
+          git rev-parse --verify --quiet HEAD^1 > /dev/null
+          if ! git cat-file -e "HEAD^1:$SPEC"; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "$BASE_REF has no $SPEC, so there is nothing to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          git show "HEAD^1:$SPEC" > "$RUNNER_TEMP/base-openapi.yaml"
+          # A base spec that does not load (oasdiff exits other than 0 or 1)
+          # is skipped, so it cannot block the pull request that repairs it.
+          # Findings (exit 1) still leave a spec that can be compared.
+          status=0
+          oasdiff validate "$RUNNER_TEMP/base-openapi.yaml" --fail-on ERR > /dev/null 2>&1 || status=$?
+          if [ "$status" -gt 1 ]; then
+            echo "found=false" >> "$GITHUB_OUTPUT"
+            echo "The $SPEC on $BASE_REF does not load (oasdiff validate exited $status), so there is nothing to compare against." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          echo "found=true" >> "$GITHUB_OUTPUT"
+
+      - name: Check for breaking changes
+        if: steps.base.outputs.found == 'true'
+        run: |
+          status=0
+          oasdiff breaking "$RUNNER_TEMP/base-openapi.yaml" "$SPEC" --fail-on ERR > "$RUNNER_TEMP/breaking.txt" 2>&1 || status=$?
+          cat "$RUNNER_TEMP/breaking.txt"
+          {
+            echo "### API spec breaking changes against \`$BASE_REF\`"
+            echo
+            echo '```'
+            cat "$RUNNER_TEMP/breaking.txt"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+          if [ "$status" -eq 0 ]; then
+            exit 0
+          fi
+          # oasdiff exits 1 for breaking changes; any other status (102: a spec
+          # failed to load) is a failure the label must not override.
+          if [ "$status" -ne 1 ]; then
+            echo "::error::oasdiff breaking exited $status, which is not a breaking-change result. The api-breaking-change label does not override this."
+            exit "$status"
+          fi
+          if [ "$DELIBERATE" = "true" ]; then
+            echo "::notice::Breaking changes found; the api-breaking-change label marks them as deliberate."
+            exit 0
+          fi
+          echo "::error::The spec breaks its API against $BASE_REF. If that is deliberate, add the api-breaking-change label to the pull request."
+          exit "$status"

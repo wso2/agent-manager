@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -355,7 +356,7 @@ export function MCPProxyRewriteTab({
   onUpdate,
   isUpdating,
 }: MCPProxyRewriteTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   const lastSavedRef = useRef<{
     enabled: boolean;
     state: RewriteState;
@@ -567,7 +568,7 @@ export function MCPProxyRewriteTab({
           No Capabilities Available
         </Typography>
         <Typography variant="body2" color="text.secondary">
-          This MCP Server has no tools, resources, or prompts to rewrite.
+          This MCP proxy&apos;s server has no tools, resources, or prompts to rewrite.
         </Typography>
       </Stack>
     );
@@ -589,7 +590,7 @@ export function MCPProxyRewriteTab({
           </Typography>
           <Typography variant="body2" color="text.secondary">
             Rewrite the user-facing names of tools, resources, and prompts
-            exposed by this MCP Server.
+            exposed by this MCP proxy.
           </Typography>
         </Stack>
         <Stack direction="row" alignItems="center" spacing={1}>

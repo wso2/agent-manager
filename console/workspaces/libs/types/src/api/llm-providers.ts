@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentMetadata, OrgPathParams, OrgProjPathParams } from "./common";
+import type { DocumentAudit, DocumentMetadata, ManagedDocumentStatus, ManagedStatus, OrgPathParams } from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -53,14 +53,10 @@ export interface LLMProviderTemplateResponse {
   description?: string;
   createdBy?: string;
   metadata?: LLMProviderTemplateMetadata;
-  promptTokens?: ExtractionIdentifier;
-  completionTokens?: ExtractionIdentifier;
-  totalTokens?: ExtractionIdentifier;
-  remainingTokens?: ExtractionIdentifier;
-  requestModel?: ExtractionIdentifier;
-  responseModel?: ExtractionIdentifier;
   createdAt: string;
   updatedAt: string;
+  /** Set when a module manages the template. */
+  managed?: ManagedStatus;
 }
 
 export interface LLMProviderTemplateListResponse {
@@ -75,20 +71,20 @@ export interface CreateLLMProviderTemplateRequest {
   name: string;
   description?: string;
   metadata?: LLMProviderTemplateMetadata;
-  promptTokens?: ExtractionIdentifier;
-  completionTokens?: ExtractionIdentifier;
-  totalTokens?: ExtractionIdentifier;
-  remainingTokens?: ExtractionIdentifier;
-  requestModel?: ExtractionIdentifier;
-  responseModel?: ExtractionIdentifier;
 }
-
 
 /** The spec of an LLM provider template document; displayName is the flat body's `name`. */
 export interface LLMProviderTemplateSpec {
   displayName: string;
   description?: string;
   metadata?: LLMProviderTemplateMetadata;
+}
+
+/**
+ * Where the AI Gateway finds token counts and model names in the traffic of providers on a
+ * template (GET|PUT /llm-provider-templates/{templateId}/gateway-config).
+ */
+export interface LLMProviderTemplateGatewayConfig {
   promptTokens?: ExtractionIdentifier;
   completionTokens?: ExtractionIdentifier;
   totalTokens?: ExtractionIdentifier;
@@ -102,6 +98,7 @@ export interface LLMProviderTemplateDocument {
   kind: "LlmProviderTemplate";
   metadata: DocumentMetadata;
   spec: LLMProviderTemplateSpec;
+  status?: ManagedDocumentStatus;
 }
 
 export interface LLMProviderTemplateDocumentList {
@@ -292,63 +289,33 @@ export interface SecurityConfig {
   identity?: IdentitySecurity;
 }
 
-/**
- * @deprecated Use the flat fields on CreateLLMProviderRequest / LLMProviderResponse instead.
- * Kept for backward compatibility with form state in UI components.
- */
-export interface LLMProviderConfig {
-  name?: string;
-  version?: string;
-  context?: string;
-  vhost?: string;
-  template?: string;
-  upstream?: UpstreamConfig;
-  resilience?: Resilience;
-  accessControl?: LLMAccessControl;
-  rateLimiting?: LLMRateLimitingConfig;
-  policies?: LLMPolicy[];
-  security?: SecurityConfig;
-}
-
 // -----------------------------------------------------------------------------
-// LLM providers (Create/Update/List/Response)
+// LLM providers (Create/Update/List/Response): a core resource
 // -----------------------------------------------------------------------------
 
 export interface CreateLLMProviderRequest {
   id: string;
   name: string;
-  version: string;
-  context: string;
   template: string;
   upstream: UpstreamConfig;
-  resilience?: Resilience;
   description?: string;
-  accessControl?: LLMAccessControl;
-  policies?: LLMPolicy[];
   openapi?: string;
   modelProviders?: LLMModelProvider[];
-  rateLimiting?: LLMRateLimitingConfig;
-  security?: SecurityConfig;
-  gateways?: string[];
 }
 
+/**
+ * A PUT replaces the provider's spec. An endpoint's credential is kept when its auth.value is
+ * left out or sent back redacted, and removed with the endpoint's auth block.
+ */
 export interface UpdateLLMProviderRequest {
   /** The provider's handle, sent as the document's metadata.name. */
   id?: string;
   name?: string;
   description?: string;
-  version?: string;
-  context?: string;
   template?: string;
   upstream?: UpstreamConfig;
-  resilience?: Resilience;
-  accessControl?: LLMAccessControl;
-  policies?: LLMPolicy[];
   openapi?: string;
   modelProviders?: LLMModelProvider[];
-  rateLimiting?: LLMRateLimitingConfig;
-  security?: SecurityConfig;
-  gateways?: string[];
 }
 
 export interface LLMProviderListItem {
@@ -356,35 +323,28 @@ export interface LLMProviderListItem {
   id: string;
   name: string;
   template: string;
-  status?: "pending" | "deployed" | "failed";
+  description?: string;
   createdBy?: string;
-  gateways?: string[];
   createdAt?: string;
   updatedAt?: string;
+  /** Set when a module manages the provider. */
+  managed?: ManagedStatus;
 }
 
 export interface LLMProviderResponse {
   uuid: string;
   id: string;
   name: string;
-  version: string;
-  context: string;
   template: string;
   upstream: UpstreamConfig;
-  resilience?: Resilience;
-  status?: "pending" | "deployed" | "failed";
   description?: string;
   createdBy?: string;
-  accessControl?: LLMAccessControl;
-  policies?: LLMPolicy[];
   openapi?: string;
   modelProviders?: LLMModelProvider[];
-  rateLimiting?: LLMRateLimitingConfig;
-  security?: SecurityConfig;
-  gateways?: string[];
-  inCatalog?: boolean;
   createdAt?: string;
   updatedAt?: string;
+  /** Set when a module manages the provider. */
+  managed?: ManagedStatus;
 }
 
 export interface LLMProviderListResponse {
@@ -395,16 +355,12 @@ export interface LLMProviderListResponse {
 }
 
 // -----------------------------------------------------------------------------
-// LLM provider documents — the wire format at /m/ai-gateway/llm-providers
+// LLM provider documents — the wire format at /api/v1/llm-providers
 // -----------------------------------------------------------------------------
 
 export interface LLMProviderSpec extends Omit<CreateLLMProviderRequest, "id" | "name"> {
   displayName: string;
-  inCatalog?: boolean;
 }
-
-/** A PUT keeps any spec field it leaves out, so only displayName is required. */
-export type LLMProviderUpdateSpec = Partial<LLMProviderSpec> & { displayName: string };
 
 export interface GatewayPlacement {
   gatewayId: string;
@@ -414,12 +370,12 @@ export interface GatewayPlacement {
   vhost?: string;
 }
 
-export interface LLMProviderDocument<S = LLMProviderSpec> {
+export interface LLMProviderDocument {
   apiVersion: "ai-control-plane.choreolabs.com/v1";
   kind: "LlmProvider";
   metadata: DocumentMetadata;
-  spec: S;
-  status?: { gateways?: GatewayPlacement[] };
+  spec: LLMProviderSpec;
+  status?: ManagedDocumentStatus;
 }
 
 export interface LLMProviderDocumentList {
@@ -427,6 +383,34 @@ export interface LLMProviderDocumentList {
   list: LLMProviderDocument[];
   pagination?: { limit?: number; offset?: number; total?: number };
 }
+
+// -----------------------------------------------------------------------------
+// An LLM provider's gateway settings (the AI Gateway module)
+// -----------------------------------------------------------------------------
+
+/**
+ * The AI Gateway's settings of a provider (GET|PUT /llm-providers/{providerId}/gateway-config).
+ * A PUT replaces them: a setting left out or null returns to its default (context /, inCatalog
+ * true, the others unset). `gateways` is the exception: left out it keeps the placement, and an
+ * empty list undeploys the provider everywhere.
+ */
+export interface LLMProviderGatewayConfig {
+  context?: string;
+  vhost?: string;
+  resilience?: Resilience;
+  accessControl?: LLMAccessControl;
+  rateLimiting?: LLMRateLimitingConfig;
+  policies?: LLMPolicy[];
+  security?: SecurityConfig;
+  inCatalog?: boolean;
+  /** Handles (metadata.name) of the gateways the provider is placed on; a UUID is refused. */
+  gateways?: string[];
+  /** Read only: the gateways a PUT failed to deploy the provider to or remove it from. */
+  warnings?: string[];
+}
+
+/** A provider with its gateway settings, as the gateway's tabs work on it. */
+export type LLMProviderWithGatewayConfig = LLMProviderResponse & LLMProviderGatewayConfig;
 
 export type ListLLMProvidersPathParams = OrgPathParams;
 export type CreateLLMProviderPathParams = OrgPathParams;
@@ -441,58 +425,61 @@ export interface LLMProviderPathParams extends OrgPathParams {
 export type GetLLMProviderPathParams = LLMProviderPathParams;
 export type UpdateLLMProviderPathParams = LLMProviderPathParams;
 export type DeleteLLMProviderPathParams = LLMProviderPathParams;
+export type LLMProviderGatewayConfigPathParams = LLMProviderPathParams;
 
 // -----------------------------------------------------------------------------
 // LLM proxies
 // -----------------------------------------------------------------------------
 
-export interface LLMProxyConfig {
-  name?: string;
-  version?: string;
+/** One deployment of a proxy on a gateway, as the document's status reports it. */
+export interface LlmProxyGatewayStatus {
+  gatewayId: string;
+  gatewayName?: string;
+  status: string;
+  deployedAt?: string;
+  vhost?: string;
+}
+
+export interface LlmProxySpec {
+  description?: string;
+  /** Handle of the LLM provider the proxy fronts. */
+  provider: string;
+  version: string;
   context?: string;
   vhost?: string;
-  provider?: string;
+  openapi?: string;
   resilience?: Resilience;
   policies?: LLMPolicy[];
   security?: SecurityConfig;
+  /**
+   * Handles (metadata.name) of the gateways the proxy is placed on; the API refuses a UUID.
+   * Absent on a PUT leaves the placement alone.
+   */
+  gateways?: string[];
 }
 
-export interface CreateLLMProxyRequest {
-  description?: string;
-  providerUuid: string;
-  openapi?: string;
-  configuration: LLMProxyConfig;
-}
-
-export interface UpdateLLMProxyRequest {
-  description?: string;
-  providerUuid?: string;
-  openapi?: string;
-  configuration?: LLMProxyConfig;
-}
-
-export interface LLMProxyResponse {
-  uuid: string;
-  projectId: string;
-  providerUuid: string;
-  status: string;
-  description?: string;
-  createdBy?: string;
-  openapi?: string;
-  configuration: LLMProxyConfig;
+export interface LlmProxyDocument {
+  apiVersion: string;
+  kind: "LlmProxy";
+  metadata: DocumentMetadata;
+  spec: LlmProxySpec;
+  status?: DocumentAudit & { gateways?: LlmProxyGatewayStatus[]; warnings?: string[] };
 }
 
 export interface LLMProxyListResponse {
-  proxies: LLMProxyResponse[];
-  total: number;
-  limit: number;
-  offset: number;
+  count?: number;
+  list: LlmProxyDocument[];
+  pagination?: { limit?: number; offset?: number; total?: number };
 }
 
-export type ListLLMProxiesPathParams = OrgProjPathParams;
-export type CreateLLMProxyPathParams = OrgProjPathParams;
+/** A proxy route names its project in the query, not the path. */
+export interface LLMProxyProjectParams {
+  projName: string | undefined;
+}
 
-export interface LLMProxyPathParams extends OrgProjPathParams {
+export type ListLLMProxiesPathParams = LLMProxyProjectParams;
+
+export interface LLMProxyPathParams extends LLMProxyProjectParams {
   proxyId: string | undefined;
 }
 

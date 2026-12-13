@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -14,8 +14,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package gwapi registers the AI Gateway's routes: its public API at
-// /m/ai-gateway and the controller-facing routes below /api/internal/v1.
+// Package gwapi registers the AI Gateway's routes: its operations under
+// /api/v1 and the controller-facing routes below /api/internal/v1.
 package gwapi
 
 import (
@@ -29,7 +29,7 @@ import (
 func RegisterRoutes(rr Router, gw *gwwire.Gateway) {
 	RegisterGatewayRoutes(rr, gw.GatewayController)
 	RegisterPlatformGatewayHealthRoutes(rr, gw.GatewayController)
-	registerAgentGatewayRoutes(rr, gw.AgentGatewayController, gw.EnvironmentGatewayController)
+	registerAgentGatewayRoutes(rr, gw.AgentGatewayController)
 	registerCatalogRoutes(rr, gw.CatalogController)
 	RegisterLLMRoutes(rr, gw.LLMController)
 	RegisterLLMDeploymentRoutes(rr, gw.LLMDeploymentController)

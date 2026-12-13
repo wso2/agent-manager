@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -111,7 +111,7 @@ func (s *Schema) exists(ctx context.Context, table string) (bool, error) {
 }
 
 // checkTable refuses a span table without the scope columns, such as one the
-// collector's exporter created before amp migrate ran: IF NOT EXISTS keeps it.
+// collector's exporter created before amp-observability migrate ran: IF NOT EXISTS keeps it.
 func (s *Schema) checkTable(ctx context.Context) error {
 	n := 0
 	err := s.server.query(ctx, "SELECT count() AS n FROM system.columns WHERE database = {db:String} AND table = {t:String} AND name IN ('org_id', 'project_id', 'agent_id')",

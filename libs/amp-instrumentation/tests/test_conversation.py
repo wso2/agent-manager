@@ -1,6 +1,6 @@
-# Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 #
-# WSO2 LLC. licenses this file to you under the Apache License,
+# Choreo Labs LLC licenses this file to you under the Apache License,
 # Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License.
 # You may obtain a copy of the License at
@@ -40,8 +40,8 @@ from amp_instrumentation.conversation import (
 KEY = "gen_ai.conversation.id"
 THREAD_ID = "traceloop.association.properties.thread_id"
 
-# The observer's order (conversationIDKeys in agent-manager-observer/opensearch/process.go).
-OBSERVER_KEYS = [
+# Agent Manager's order (ConversationIDKeys in agent-manager-service/modules/observability/store/attrs.go).
+AMP_KEYS = [
     "gen_ai.conversation.id",
     "session.id",
     "langfuse.session.id",
@@ -138,16 +138,16 @@ class TestCopy:
 
         assert exported(span_exporter, "root")[KEY] == "adk-1"
 
-    @pytest.mark.parametrize("index", range(len(OBSERVER_KEYS)))
-    def test_keys_are_read_in_observer_order(self, tracer, span_exporter, index):
+    @pytest.mark.parametrize("index", range(len(AMP_KEYS)))
+    def test_keys_are_read_in_amp_order(self, tracer, span_exporter, index):
         root = tracer.start_span("root")
         child = child_of(tracer, root)
-        for key in OBSERVER_KEYS[index:]:
+        for key in AMP_KEYS[index:]:
             child.set_attribute(key, "from-" + key)
         child.end()
         root.end()
 
-        assert exported(span_exporter, "root")[KEY] == "from-" + OBSERVER_KEYS[index]
+        assert exported(span_exporter, "root")[KEY] == "from-" + AMP_KEYS[index]
 
     def test_empty_string_falls_through_to_the_next_key(self, tracer, span_exporter):
         root = tracer.start_span("root")
@@ -184,7 +184,7 @@ class TestCopy:
         finish_child(tracer, root, {"some.other": "x"})
         root.end()
 
-        assert not any(k in exported(span_exporter, "root") for k in OBSERVER_KEYS)
+        assert not any(k in exported(span_exporter, "root") for k in AMP_KEYS)
 
     def test_first_id_found_wins(self, tracer, span_exporter):
         root = tracer.start_span("root")
@@ -206,7 +206,7 @@ class TestRootLeftAlone:
 
         assert exported(span_exporter, "root")[KEY] == "root-id"
 
-    @pytest.mark.parametrize("key", OBSERVER_KEYS[1:])
+    @pytest.mark.parametrize("key", AMP_KEYS[1:])
     def test_any_other_root_key_blocks_the_copy(self, tracer, span_exporter, key):
         root = tracer.start_span("root")
         root.set_attribute(key, "root-id")

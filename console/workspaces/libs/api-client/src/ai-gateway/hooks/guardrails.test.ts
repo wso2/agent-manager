@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -29,11 +29,11 @@ vi.mock("@agent-management-platform/auth", () => ({
 vi.mock("../../acp-core/hooks/telemetry", () => ({
   ConsoleAction: {}, markSessionExpired: vi.fn(), useTrack: () => ({ track: vi.fn() }),
 }));
-vi.mock("../apis/llm-providers", () => ({ listAvailableLLMPolicies: vi.fn() }));
+vi.mock("../apis/llm-provider-gateway", () => ({ listAvailableLLMPolicies: vi.fn() }));
 
 import { globalConfig } from "@agent-management-platform/types";
 import type { UseQueryResult } from "@tanstack/react-query";
-import { listAvailableLLMPolicies } from "../apis/llm-providers";
+import { listAvailableLLMPolicies } from "../apis/llm-provider-gateway";
 import { cleanupHooks, flush, renderHook } from "../../test-utils/query-hooks";
 import {
   filterGuardrailPolicies,

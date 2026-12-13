@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -30,7 +30,7 @@ import {
   type ResourceSummaryState,
 } from "@agent-management-platform/types";
 import { generatePath, useParams } from "react-router-dom";
-import { Shield, Users } from "@wso2/oxygen-ui-icons-react";
+import { IdCard, Shield, Users } from "@wso2/oxygen-ui-icons-react";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
@@ -69,6 +69,11 @@ export const agentIdentityPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   // No feature-flag check here: the Agent Identity module's install detection
   // (enableAgentIdentity) already keeps these pages off until it is installed.
+  // While they are off, the menu keeps the three items below locked and tells the user
+  // what to turn on: the server's AI Gateway module, which serves these pages.
+  // TODO(docs): add `docsPath` once the docs site has a page on turning the module on;
+  // until then "How to enable" opens the docs home.
+  requires: { type: "config-module", module: "AI Gateway" },
   contributions: [
     {
       // Organization overview: the Agent Identity Groups and Roles cards.
@@ -120,6 +125,17 @@ export const agentIdentityPlugin: PluginManifest = {
     },
     {
       type: "nav-item",
+      id: "agent-identities-nav",
+      level: "org",
+      section: "agent-identities",
+      order: 5,
+      label: "Agent identities",
+      icon: IdCard,
+      route: thunderInstances.children.agents,
+      useActivation: useAgentIdentitiesNav,
+    },
+    {
+      type: "nav-item",
       id: "groups-nav",
       level: "org",
       section: "agent-identities",
@@ -141,10 +157,9 @@ export const agentIdentityPlugin: PluginManifest = {
       useActivation: useAgentIdentitiesNav,
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "agent-id-nav",
-      level: "agent",
-      section: "security",
+      group: "security",
       // Before Credentials (10).
       order: 0,
       label: "Agent ID",

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -28,7 +28,7 @@ import (
 func TestDiscoverUsesAPIProtectedResourceScopes(t *testing.T) {
 	wantScopes := []string{
 		"amp:agent:create",
-		"amp:agent:token-manage",
+		"amp:agent:token_manage",
 		"amp:deployment-pipeline:read",
 	}
 

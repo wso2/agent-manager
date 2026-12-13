@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,9 +20,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
 
-// The short names the routes use are the manifest's permissions.
+// The short names the routes use are the manifest's permissions: the plans' and publishing's.
 func TestPermissionNamesMatchManifest(t *testing.T) {
 	mf := Module().Manifest()
 	var names []string
@@ -30,12 +32,29 @@ func TestPermissionNamesMatchManifest(t *testing.T) {
 		names = append(names, p.Name)
 	}
 	assert.Equal(t, Name, mf.Name)
-	assert.ElementsMatch(t, []string{PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete}, names)
+	want := []string{
+		PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
+		PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
+	}
+	for _, a := range portalperm.Actions {
+		want = append(want, a.Name)
+	}
+	assert.ElementsMatch(t, want, names)
 }
 
-// The module ships no UI of its own (the console builds it in) and its migrations from schema/.
+// As in Platform API, platform engineers manage AI Hubs with admins (its operator role); AI leads and developers see them.
+func TestPortalRoleGrants(t *testing.T) {
+	grants := Module().Manifest().RoleGrants
+	manage := []string{"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete"}
+	assert.Subset(t, grants[portalperm.RoleAdmin], manage)
+	assert.Subset(t, grants[portalperm.RolePlatformEngineer], manage)
+	assert.Contains(t, grants[portalperm.RoleAILead], "api_portal:read")
+	assert.NotContains(t, grants[portalperm.RoleAILead], "api_portal:create")
+	assert.Contains(t, grants[portalperm.RoleDeveloper], "api_portal:read")
+	assert.NotContains(t, grants[portalperm.RoleDeveloper], "api_portal:create")
+}
+
+// The module ships its migrations, rendered from schema/.
 func TestModuleFiles(t *testing.T) {
-	m := Module()
-	assert.Nil(t, m.UI())
-	assert.NotNil(t, m.Migrations())
+	assert.NotNil(t, Module().Migrations())
 }

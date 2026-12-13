@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -22,7 +22,7 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -45,7 +45,7 @@ func withA2AVersionHeader(cfg resolvedCORSConfig) resolvedCORSConfig {
 
 // resolveCardCORSOverride picks the card CORS override to persist: the
 // request's when it carries one (inherit clearing it), otherwise the stored one.
-func resolveCardCORSOverride(existing *gwmodels.AgentConfig, req *gwspec.AgentCardCORSConfig) *gwmodels.CardCORS {
+func resolveCardCORSOverride(existing *gwmodels.AgentConfig, req *apiv1.AgentCardCORSConfig) *gwmodels.CardCORS {
 	if req == nil {
 		return existing.CardCORSOverride()
 	}
@@ -63,7 +63,7 @@ func resolveCardCORSOverride(existing *gwmodels.AgentConfig, req *gwspec.AgentCa
 // validateCardCORS checks the request shape first (agentCardCorsConfig is
 // A2A-only, and enabled is required unless inheriting), then the resolved
 // override (an enabled card needs origins, and cannot pair credentials with "*").
-func validateCardCORS(isA2A bool, req *gwspec.AgentCardCORSConfig, override *gwmodels.CardCORS) error {
+func validateCardCORS(isA2A bool, req *apiv1.AgentCardCORSConfig, override *gwmodels.CardCORS) error {
 	if req != nil && !isA2A {
 		return fmt.Errorf("%w: agentCardCorsConfig applies only to A2A agents", httpx.ErrInvalidInput)
 	}

@@ -13,7 +13,7 @@ on:
       - 'console/**'
       - 'agent-manager-service/**'
       - 'test/ui-e2e/**'
-      - 'deployments/standalone/**'
+      - 'deployments/compose/**'
       - '.github/workflows/ui-e2e.yaml'
       - '.github/actions/amp-dev-stack/**'
       - '!**/*.md'
@@ -69,7 +69,7 @@ jobs:
           npm ci
           npx playwright install chromium
 
-      # amp-dev-stack fixes the admin password (standalone-ci-settings.sh).
+      # amp-dev-stack fixes the admin password (compose-ci-settings.sh).
       - name: Run the journeys
         working-directory: test/ui-e2e
         env:
@@ -79,7 +79,7 @@ jobs:
 
       - name: Stack logs on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: docker compose logs --no-color --tail 300 amp-api
 
       - name: Upload the Playwright report

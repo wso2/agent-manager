@@ -51,7 +51,7 @@ does not replace an HTTPS endpoint the AI Gateway can reach.
    **Agent ID → Roles**, create `policy-reader`, add
    that scope, and assign the external agent's identity. Apply the configuration.
    Unscoped tools default to permitted for authenticated callers: map every tool
-   you intend to restrict. The [authorization guide](https://wso2.com/agent-platform/docs/cloud/guides/authorize-agent-access-to-mcp-tools/)
+   you intend to restrict. The [authorization guide](https://choreolabs.com/agent-platform/docs/cloud/guides/authorize-agent-access-to-mcp-tools/)
    provides scope/role/assignment API requests if your console differs.
 4. On the external agent, open **Configure → Tool Configurations → Add Tool
    Configuration**, select the insurance proxy, and save. Open **Connect to MCP

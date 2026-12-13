@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,108 +20,90 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 )
 
-// routeOptions are what the gateway's public routes record and emit besides
-// their permission, keyed by their pattern relative to /m/ai-gateway: the
-// audit action of every route the trail records, and the webhook event of the
-// routes that raise one. A route not listed records under its permission (a
+// routeOptions are what the gateway's public routes record besides their
+// permission, keyed by their pattern relative to /api/v1: the audit action of
+// every route the trail records. The webhook event a route raises is declared
+// on its operation in the API spec (x-amp-event). A route not listed records under its permission (a
 // change) or not at all (a read). Routes that mint, rotate or revoke
 // credentials, or change what a gateway trusts, are fail-closed: their effect
 // lands outside the database, so they refuse to run unrecorded. The routes a
 // deployment's control plane drives on a tenant's behalf allow an org
 // override.
 var routeOptions = map[string][]modkit.RouteOption{
-	"GET /orgs/{orgName}/gateways": {modkit.AllowOrgOverride()},
+	"GET /gateways":                                          {modkit.AllowOrgOverride()},
+	"POST /gateways":                                         {modkit.Audit("gateway:create")},
+	"PUT /gateways/{gatewayID}":                              {modkit.Audit("gateway:update")},
+	"DELETE /gateways/{gatewayID}":                           {modkit.Audit("gateway:delete"), modkit.AuditFailClosed()},
+	"GET /gateways/{gatewayID}/tokens":                       {modkit.Audit("gateway_token:list")},
+	"POST /gateways/{gatewayID}/tokens":                      {modkit.Audit("gateway_token:rotate"), modkit.AuditFailClosed()},
+	"DELETE /gateways/{gatewayID}/tokens/{tokenID}":          {modkit.Audit("gateway_token:revoke"), modkit.AuditFailClosed()},
+	"GET /gateways/{gatewayID}/identity-providers":           {modkit.Audit("gateway:list_identity_providers")},
+	"PUT /gateways/{gatewayID}/identity-providers/{name}":    {modkit.Audit("gateway:set_identity_provider"), modkit.AuditFailClosed(), modkit.AllowOrgOverride()},
+	"DELETE /gateways/{gatewayID}/identity-providers/{name}": {modkit.Audit("gateway:remove_identity_provider"), modkit.AuditFailClosed()},
 
-	// Document routes keep v1's audit actions and webhook events, so reports don't split across the migration.
-	"POST /llm-providers":                {modkit.Audit("llm-providers.create"), modkit.Emits(gwaudit.LLMProviderCreated)},
-	"PUT /llm-providers/{providerId}":    {modkit.Audit("llm-providers.update"), modkit.Emits(gwaudit.LLMProviderUpdated)},
-	"DELETE /llm-providers/{providerId}": {modkit.Audit("llm-providers.delete"), modkit.Emits(gwaudit.LLMProviderDeleted)},
+	// A template's gateway settings are a part of a core resource the gateway keeps.
+	"PUT /llm-provider-templates/{templateId}/gateway-config": {modkit.Audit("llm_provider_gateway:update_template")},
+	"PUT /llm-providers/{providerId}/gateway-config":          {modkit.Audit("llm_provider_gateway:update")},
 
-	"POST /mcp-proxies":                                  {modkit.Audit("mcp-servers.create"), modkit.Emits(gwaudit.MCPServerCreated)},
-	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp-servers.update"), modkit.Emits(gwaudit.MCPServerUpdated)},
-	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp-servers.delete"), modkit.Emits(gwaudit.MCPServerDeleted)},
-	"POST /mcp-proxies/fetch-server-info":                {modkit.Audit("mcp-servers.fetch-server-info")},
-	"POST /mcp-proxies/{proxyId}/scopes":                 {modkit.Audit("scopes.create")},
-	"PUT /mcp-proxies/{proxyId}/scopes/{scopeAction}":    {modkit.Audit("scopes.update")},
-	"DELETE /mcp-proxies/{proxyId}/scopes/{scopeAction}": {modkit.Audit("scopes.delete")},
+	"POST /mcp-proxies":                                  {modkit.Audit("mcp_proxy:create")},
+	"PUT /mcp-proxies/{proxyId}":                         {modkit.Audit("mcp_proxy:update")},
+	"DELETE /mcp-proxies/{proxyId}":                      {modkit.Audit("mcp_proxy:delete")},
+	"POST /mcp-proxies/{proxyId}/scopes":                 {modkit.Audit("scope:create")},
+	"PUT /mcp-proxies/{proxyId}/scopes/{scopeAction}":    {modkit.Audit("scope:update")},
+	"DELETE /mcp-proxies/{proxyId}/scopes/{scopeAction}": {modkit.Audit("scope:delete")},
 
-	"DELETE /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}":                {modkit.Audit("agent-identities.delete")},
-	"DELETE /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}":                  {modkit.Audit("agent-identities.delete")},
-	"DELETE /orgs/{orgName}/gateways/{gatewayID}":                                                    {modkit.Audit("gateways.delete"), modkit.Emits(gwaudit.GatewayDeleted), modkit.AuditFailClosed()},
-	"DELETE /orgs/{orgName}/gateways/{gatewayID}/environments/{envID}":                               {modkit.Audit("gateways.unassign-environment")},
-	"DELETE /orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}":                          {modkit.Audit("gateways.remove-identity-provider"), modkit.AuditFailClosed()},
-	"DELETE /orgs/{orgName}/gateways/{gatewayID}/tokens/{tokenID}":                                   {modkit.Audit("gateway-tokens.revoke"), modkit.AuditFailClosed()},
-	"DELETE /llm-provider-templates/{templateId}":                                                    {modkit.Audit("llm-provider-templates.delete")},
-	"DELETE /llm-providers/{providerId}/api-keys/{keyName}":                                          {modkit.Audit("api-keys.revoke"), modkit.AuditFailClosed()},
-	"DELETE /agents/{agentName}/a2a-proxy":                                                           {modkit.Audit("agents.remove-a2a-proxy"), modkit.AuditFailClosed()},
-	"DELETE /agents/{agentName}/agent-card/source":                                                   {modkit.Audit("agents.remove-card-source"), modkit.AuditFailClosed()},
-	"DELETE /agents/{agentName}/api-keys/{keyName}":                                                  {modkit.Audit("api-keys.revoke"), modkit.Emits(gwaudit.AgentAPIKeyRevoked), modkit.AuditFailClosed()},
-	"DELETE /agents/{agentName}/mcp-configs/{configId}":                                              {modkit.Audit("agent-configs.delete")},
-	"DELETE /agents/{agentName}/mcp-configs/{configId}/api-keys/{keyName}":                           {modkit.Audit("api-keys.revoke"), modkit.AuditFailClosed()},
-	"DELETE /agents/{agentName}/model-configs/{configId}":                                            {modkit.Audit("agent-configs.delete")},
-	"DELETE /agents/{agentName}/model-configs/{configId}/api-keys/{keyName}":                         {modkit.Audit("api-keys.revoke"), modkit.AuditFailClosed()},
-	"DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}":                 {modkit.Audit("api-keys.revoke"), modkit.AuditFailClosed()},
-	"DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/{deploymentId}":         {modkit.Audit("llm-proxies.delete-deployment")},
-	"DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}":                               {modkit.Audit("llm-proxies.delete")},
-	"DELETE /orgs/{orgName}/self-hosted-gateways/{gatewayID}":                                        {modkit.Audit("gateways.delete"), modkit.AuditFailClosed()},
-	"DELETE /orgs/{orgName}/self-hosted-gateways/{gatewayID}/tokens/{tokenID}":                       {modkit.Audit("gateway-tokens.revoke"), modkit.AuditFailClosed()},
-	"GET /orgs/{orgName}/environments/{environmentId}/identity-providers":                            {modkit.Audit("environments.list-identity-providers")},
-	"GET /orgs/{orgName}/gateways/{gatewayID}/identity-providers":                                    {modkit.Audit("gateways.list-identity-providers")},
-	"GET /orgs/{orgName}/gateways/{gatewayID}/tokens":                                                {modkit.Audit("gateway-tokens.list")},
-	"GET /llm-providers/{providerId}/api-keys":                                                       {modkit.Audit("api-keys.list")},
-	"GET /agents/{agentName}/api-keys":                                                               {modkit.Audit("api-keys.list")},
-	"GET /agents/{agentName}/mcp-configs/{configId}/api-keys":                                        {modkit.Audit("api-keys.list")},
-	"GET /agents/{agentName}/model-configs/{configId}/api-keys":                                      {modkit.Audit("api-keys.list")},
-	"GET /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys":                              {modkit.Audit("api-keys.list")},
-	"GET /orgs/{orgName}/self-hosted-gateways/{gatewayID}/tokens":                                    {modkit.Audit("gateway-tokens.list")},
-	"GET /platform/gateways/failure-summary":                                                         {modkit.Audit("gateways.read"), modkit.AuditCoalesce(syncWindow)},
-	"POST /orgs/{orgName}/environments/{envName}/agent-identities/groups":                            {modkit.Audit("agent-identities.create")},
-	"POST /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/add":      {modkit.Audit("agent-identities.add-group-member")},
-	"POST /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/remove":   {modkit.Audit("agent-identities.remove-group-member")},
-	"POST /orgs/{orgName}/environments/{envName}/agent-identities/roles":                             {modkit.Audit("agent-identities.create")},
-	"POST /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments/add":    {modkit.Audit("agent-identities.assign-role")},
-	"POST /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}/assignments/remove": {modkit.Audit("agent-identities.unassign-role")},
-	"POST /orgs/{orgName}/gateways":                                                                  {modkit.Audit("gateways.create"), modkit.EmitsWithoutData(gwaudit.GatewayCreated)},
-	"POST /orgs/{orgName}/gateways/{gatewayID}/environments/{envID}":                                 {modkit.Audit("gateways.assign-environment")},
-	"POST /orgs/{orgName}/gateways/{gatewayID}/tokens":                                               {modkit.Audit("gateway-tokens.rotate"), modkit.AuditFailClosed()},
-	"POST /llm-provider-templates":                                                                   {modkit.Audit("llm-provider-templates.create")},
-	"POST /llm-providers/{providerId}/api-keys":                                                      {modkit.Audit("api-keys.create"), modkit.AuditFailClosed()},
-	"POST /llm-providers/{providerId}/deployments/restore":                                           {modkit.Audit("llm-providers.restore")},
-	"POST /agents/{agentName}/a2a-proxy/refresh":                                                     {modkit.Audit("agents.refresh-a2a-proxy")},
-	"POST /agents/{agentName}/agent-card/refresh":                                                    {modkit.Audit("agents.refresh-card")},
-	"POST /agents/{agentName}/api-keys":                                                              {modkit.Audit("api-keys.create"), modkit.EmitsWithoutData(gwaudit.AgentAPIKeyCreated), modkit.AuditFailClosed()},
-	"POST /agents/{agentName}/api-keys/test":                                                         {modkit.Audit("api-keys.issue-test")},
-	"POST /agents/{agentName}/mcp-configs":                                                           {modkit.Audit("agent-configs.update")},
-	"POST /agents/{agentName}/mcp-configs/{configId}/api-keys":                                       {modkit.Audit("api-keys.create"), modkit.AuditFailClosed()},
-	"POST /agents/{agentName}/model-configs":                                                         {modkit.Audit("agent-configs.update")},
-	"POST /agents/{agentName}/model-configs/{configId}/api-keys":                                     {modkit.Audit("api-keys.create"), modkit.AuditFailClosed()},
-	"POST /orgs/{orgName}/projects/{projName}/llm-proxies":                                           {modkit.Audit("llm-proxies.create")},
-	"POST /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys":                             {modkit.Audit("api-keys.create"), modkit.AuditFailClosed()},
-	"POST /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments":                          {modkit.Audit("llm-proxies.deploy")},
-	"POST /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/restore":                  {modkit.Audit("llm-proxies.restore")},
-	"POST /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/deployments/undeploy":                 {modkit.Audit("llm-proxies.undeploy")},
-	"POST /orgs/{orgName}/self-hosted-gateways":                                                      {modkit.Audit("gateways.create")},
-	"POST /orgs/{orgName}/self-hosted-gateways/{gatewayID}/tokens":                                   {modkit.Audit("gateway-tokens.rotate"), modkit.AuditFailClosed()},
-	"PUT /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}":                   {modkit.Audit("agent-identities.update")},
-	"PUT /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}":                     {modkit.Audit("agent-identities.update")},
-	"PUT /orgs/{orgName}/gateways/{gatewayID}":                                                       {modkit.Audit("gateways.update"), modkit.Emits(gwaudit.GatewayUpdated)},
-	"PUT /orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}":                             {modkit.Audit("gateways.set-identity-provider"), modkit.AuditFailClosed(), modkit.AllowOrgOverride()},
-	"PUT /llm-provider-templates/{templateId}":                                                       {modkit.Audit("llm-provider-templates.update")},
-	"PUT /llm-providers/{providerId}/api-keys/{keyName}":                                             {modkit.Audit("api-keys.rotate"), modkit.AuditFailClosed()},
-	"PUT /agents/{agentName}/deploy-settings":                                                        {modkit.Audit("agents.update-deploy-settings"), modkit.Emits(gwaudit.AgentConfigurationSet)},
-	"PUT /agents/{agentName}/a2a-proxy":                                                              {modkit.Audit("agents.set-a2a-proxy"), modkit.AuditFailClosed()},
-	"PUT /agents/{agentName}/agent-card/source":                                                      {modkit.Audit("agents.set-card-source")},
-	"PUT /agents/{agentName}/api-keys/{keyName}":                                                     {modkit.Audit("api-keys.rotate"), modkit.EmitsWithoutData(gwaudit.AgentAPIKeyRotated), modkit.AuditFailClosed()},
-	"PUT /agents/{agentName}/mcp-configs/{configId}":                                                 {modkit.Audit("agent-configs.update")},
-	"PUT /agents/{agentName}/mcp-configs/{configId}/api-keys/{keyName}":                              {modkit.Audit("api-keys.rotate"), modkit.AuditFailClosed()},
-	"PUT /agents/{agentName}/model-configs/{configId}":                                               {modkit.Audit("agent-configs.update")},
-	"PUT /agents/{agentName}/model-configs/{configId}/api-keys/{keyName}":                            {modkit.Audit("api-keys.rotate"), modkit.AuditFailClosed()},
-	"PUT /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}":                    {modkit.Audit("api-keys.rotate"), modkit.AuditFailClosed()},
-	"PUT /orgs/{orgName}/projects/{projName}/llm-proxies/{proxyId}":                                  {modkit.Audit("llm-proxies.update")},
-	"PUT /orgs/{orgName}/self-hosted-gateways/{gatewayID}":                                           {modkit.Audit("gateways.update")},
+	"DELETE /agent-identities/groups/{groupID}":                              {modkit.Audit("agent_identity:delete")},
+	"DELETE /agent-identities/roles/{roleID}":                                {modkit.Audit("agent_identity:delete")},
+	"DELETE /llm-providers/{providerId}/api-keys/{keyName}":                  {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
+	"DELETE /agents/{agentName}/a2a-proxy":                                   {modkit.Audit("agent:remove_a2a_proxy"), modkit.AuditFailClosed()},
+	"DELETE /agents/{agentName}/agent-card/source":                           {modkit.Audit("agent:remove_card_source"), modkit.AuditFailClosed()},
+	"DELETE /agents/{agentName}/api-keys/{keyName}":                          {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
+	"DELETE /agents/{agentName}/mcp-configs/{configId}":                      {modkit.Audit("agent_config:delete")},
+	"DELETE /agents/{agentName}/mcp-configs/{configId}/api-keys/{keyName}":   {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
+	"DELETE /agents/{agentName}/model-configs/{configId}":                    {modkit.Audit("agent_config:delete")},
+	"DELETE /agents/{agentName}/model-configs/{configId}/api-keys/{keyName}": {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
+	"DELETE /llm-proxies/{proxyId}/api-keys/{keyName}":                       {modkit.Audit("api_key:revoke"), modkit.AuditFailClosed()},
+	"DELETE /llm-proxies/{proxyId}":                                          {modkit.Audit("llm_proxy:delete")},
+	"GET /llm-providers/{providerId}/api-keys":                               {modkit.Audit("api_key:list")},
+	"GET /agents/{agentName}/api-keys":                                       {modkit.Audit("api_key:list")},
+	"GET /agents/{agentName}/mcp-configs/{configId}/api-keys":                {modkit.Audit("api_key:list")},
+	"GET /agents/{agentName}/model-configs/{configId}/api-keys":              {modkit.Audit("api_key:list")},
+	"GET /llm-proxies/{proxyId}/api-keys":                                    {modkit.Audit("api_key:list")},
+	"GET /platform/gateways/failure-summary":                                 {modkit.Audit("gateway:read"), modkit.AuditCoalesce(syncWindow)},
+	"POST /agent-identities/groups":                                          {modkit.Audit("agent_identity:create")},
+	"POST /agent-identities/groups/{groupID}/members/add":                    {modkit.Audit("agent_identity:add_group_member")},
+	"POST /agent-identities/groups/{groupID}/members/remove":                 {modkit.Audit("agent_identity:remove_group_member")},
+	"POST /agent-identities/roles":                                           {modkit.Audit("agent_identity:create")},
+	"POST /agent-identities/roles/{roleID}/assignments/add":                  {modkit.Audit("agent_identity:assign_role")},
+	"POST /agent-identities/roles/{roleID}/assignments/remove":               {modkit.Audit("agent_identity:unassign_role")},
+	"POST /llm-providers/{providerId}/api-keys":                              {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
+	"POST /llm-providers/{providerId}/deployments/restore":                   {modkit.Audit("llm_provider_gateway:restore")},
+	"POST /agents/{agentName}/a2a-proxy/refresh":                             {modkit.Audit("agent:refresh_a2a_proxy")},
+	"POST /agents/{agentName}/agent-card/refresh":                            {modkit.Audit("agent:refresh_card")},
+	"POST /agents/{agentName}/api-keys":                                      {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
+	"POST /agents/{agentName}/api-keys/test":                                 {modkit.Audit("api_key:issue_test")},
+	"POST /agents/{agentName}/mcp-configs":                                   {modkit.Audit("agent_config:update")},
+	"POST /agents/{agentName}/mcp-configs/{configId}/api-keys":               {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
+	"POST /agents/{agentName}/model-configs":                                 {modkit.Audit("agent_config:update")},
+	"POST /agents/{agentName}/model-configs/{configId}/api-keys":             {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
+	"POST /llm-proxies":                                                      {modkit.Audit("llm_proxy:create")},
+	"POST /llm-proxies/{proxyId}/api-keys":                                   {modkit.Audit("api_key:create"), modkit.AuditFailClosed()},
+	"POST /llm-proxies/{proxyId}/deployments/restore":                        {modkit.Audit("llm_proxy:restore")},
+	"PUT /agent-identities/groups/{groupID}":                                 {modkit.Audit("agent_identity:update")},
+	"PUT /agent-identities/roles/{roleID}":                                   {modkit.Audit("agent_identity:update")},
+	"PUT /llm-providers/{providerId}/api-keys/{keyName}":                     {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
+	"PUT /agents/{agentName}/deploy-settings":                                {modkit.Audit("agent:update_deploy_settings")},
+	"PUT /agents/{agentName}/a2a-proxy":                                      {modkit.Audit("agent:set_a2a_proxy"), modkit.AuditFailClosed()},
+	"PUT /agents/{agentName}/agent-card/source":                              {modkit.Audit("agent:set_card_source")},
+	"PUT /agents/{agentName}/api-keys/{keyName}":                             {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
+	"PUT /agents/{agentName}/mcp-configs/{configId}":                         {modkit.Audit("agent_config:update")},
+	"PUT /agents/{agentName}/mcp-configs/{configId}/api-keys/{keyName}":      {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
+	"PUT /agents/{agentName}/model-configs/{configId}":                       {modkit.Audit("agent_config:update")},
+	"PUT /agents/{agentName}/model-configs/{configId}/api-keys/{keyName}":    {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
+	"PUT /llm-proxies/{proxyId}/api-keys/{keyName}":                          {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
+	"PUT /llm-proxies/{proxyId}":                                             {modkit.Audit("llm_proxy:update")},
 }
 
 // syncWindow bounds how often a polled route is recorded per caller. Gateways
@@ -133,10 +115,10 @@ const syncWindow = 5 * time.Minute
 // internalRouteOptions are the audit actions of the controller-facing routes
 // below /api/internal/v1. Reads not listed are not recorded.
 var internalRouteOptions = map[string][]modkit.RouteOption{
-	"GET /llm-providers/api-keys":         {modkit.Audit("api-keys.sync"), modkit.AuditCoalesce(syncWindow)},
-	"GET /llm-proxies/api-keys":           {modkit.Audit("api-keys.sync"), modkit.AuditCoalesce(syncWindow)},
-	"GET /apis/api-keys":                  {modkit.Audit("api-keys.sync"), modkit.AuditCoalesce(syncWindow)},
-	"POST /deployments/fetch-batch":       {modkit.Audit("deployments.sync")},
-	"POST /artifacts/exists":              {modkit.Audit("artifacts.check-exists")},
-	"POST /gateways/{gatewayId}/manifest": {modkit.Audit("gateways.push-manifest")},
+	"GET /llm-providers/api-keys":         {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /llm-proxies/api-keys":           {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"GET /apis/api-keys":                  {modkit.Audit("api_key:sync"), modkit.AuditCoalesce(syncWindow)},
+	"POST /deployments/fetch-batch":       {modkit.Audit("deployment:sync")},
+	"POST /artifacts/exists":              {modkit.Audit("artifact:check_exists")},
+	"POST /gateways/{gatewayId}/manifest": {modkit.Audit("gateway:push_manifest")},
 }

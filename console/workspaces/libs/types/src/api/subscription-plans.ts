@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -17,10 +17,12 @@
  */
 
 // Subscription plans, served by the backend `ai-hub` module at
-// /m/ai-hub/subscription-plans (GET/POST /subscription-plans, GET/PUT/DELETE
+// /api/v1/subscription-plans (GET/POST /subscription-plans, GET/PUT/DELETE
 // /subscription-plans/{subscriptionPlanId}; DELETE deprecates the plan, a soft delete). The
 // API serves each plan as a document (SubscriptionPlanDocument); the UI works on the flat
 // SubscriptionPlan, and the API client converts between them.
+
+import type { DocumentAudit } from "./common";
 
 export type SubscriptionPlanStatus = "ACTIVE" | "INACTIVE";
 
@@ -77,7 +79,7 @@ export interface SubscriptionPlan {
   /** Only in GET of one plan (status.usage). */
   usage?: SubscriptionPlanUsage;
   /**
-   * Where the plan was made (metadata.origin): "ai-control-plane", or the developer portal
+   * Where the plan was made (status.origin): "ai-control-plane", or the developer portal
    * that copied it in.
    */
   origin?: string;
@@ -98,10 +100,6 @@ export interface SubscriptionPlanDocumentMetadata {
   name: string;
   uid?: string;
   creationTimestamp?: string;
-  updateTimestamp?: string;
-  createdBy?: string;
-  /** Where the plan was made; set by the server. */
-  origin?: string;
 }
 
 export interface SubscriptionPlanSpec {
@@ -120,7 +118,9 @@ export interface SubscriptionPlanDocument {
   metadata: SubscriptionPlanDocumentMetadata;
   spec: SubscriptionPlanSpec;
   /** Observed by the server, ignored on input. */
-  status?: {
+  status?: DocumentAudit & {
+    /** Where the plan was made; set by the server. */
+    origin?: string;
     deprecated?: boolean;
     deprecationTimestamp?: string;
     usage?: SubscriptionPlanUsage;

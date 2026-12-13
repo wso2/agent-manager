@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -26,9 +26,9 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// The committed migrations must match lite.yaml, and be the only ones. On failure, run `make schema`.
+// The committed migrations must match 001_baseline.yaml, and be the only ones. On failure, run `make schema`.
 func TestBaselinesAreGenerated(t *testing.T) {
-	s, err := Lite()
+	s, err := Core()
 	require.NoError(t, err)
 	for _, dialect := range Dialects {
 		var want []string
@@ -47,7 +47,7 @@ func TestBaselinesAreGenerated(t *testing.T) {
 		for _, f := range files {
 			have = append(have, filepath.Base(f))
 		}
-		assert.Equal(t, want, have, "%s has a migration lite.yaml does not render", dialect)
+		assert.Equal(t, want, have, "%s has a migration 001_baseline.yaml does not render", dialect)
 	}
 }
 
@@ -159,7 +159,7 @@ func TestConstraintNamesStayShort(t *testing.T) {
 }
 
 func TestNullableColumnsRender(t *testing.T) {
-	s, err := Lite()
+	s, err := Core()
 	require.NoError(t, err)
 	ddl, err := s.Render(DialectPostgres)
 	require.NoError(t, err)

@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -38,6 +39,7 @@ import type {
 } from "@agent-management-platform/types";
 import {
   ManageIdentityProviderDialog,
+  type IdentityProviderConfigMode,
   type ManageIdentityProviderMode,
 } from "./ManageIdentityProviderDialog";
 import { useGatewayFeatures } from "@agent-management-platform/feature-management";
@@ -47,6 +49,8 @@ interface GatewayIdentityProvidersCardProps {
   gatewayId: string;
   gatewayName: string;
   environments: GatewayEnvironmentResponse[];
+  /** How a change reaches this gateway's config; see identityProviderConfigMode. */
+  configMode: IdentityProviderConfigMode;
 }
 
 export function GatewayIdentityProvidersCard({
@@ -54,9 +58,16 @@ export function GatewayIdentityProvidersCard({
   gatewayId,
   gatewayName,
   environments,
+  configMode,
 }: GatewayIdentityProvidersCardProps) {
   const [hoveredKey, setHoveredKey] = useState<string | null>(null);
   const { canWrite } = useGatewayFeatures();
+  // A custom issuer only takes effect where the gateway's config can change: its
+  // owner edits it, or the service patches it. Where neither happens an issuer added
+  // here would never reach the gateway, so adding is hidden, while removing an
+  // existing custom issuer stays possible.
+  const acceptsCustomIssuers = configMode !== "fixed";
+  const canAdd = canWrite && acceptsCustomIssuers;
   const [dialogMode, setDialogMode] =
     useState<ManageIdentityProviderMode>("upsert");
   const [dialogProvider, setDialogProvider] = useState<IdentityProvider | null>(
@@ -98,7 +109,7 @@ export function GatewayIdentityProvidersCard({
     [gatewayId, gatewayName, environments],
   );
 
-  const addButton = canWrite ? (
+  const addButton = canAdd ? (
     <Button
       variant="contained"
       color="primary"
@@ -118,6 +129,7 @@ export function GatewayIdentityProvidersCard({
       mode={dialogMode}
       provider={dialogProvider}
       lockedGateway={lockedGateway}
+      configMode={configMode}
     />
   );
 
@@ -170,7 +182,13 @@ export function GatewayIdentityProvidersCard({
           <ListingTable.EmptyState
             illustration={<KeyRound size={48} />}
             title="No identity providers configured"
-            description="Add an identity provider (token issuer) so agents on this gateway can authenticate callers with OAuth."
+            description={
+              !acceptsCustomIssuers
+                ? "No identity providers are recorded for this gateway. Issuer changes can't be applied to it from here."
+                : canAdd
+                  ? "Add an identity provider (token issuer) so agents on this gateway can authenticate callers with OAuth."
+                  : "No custom token issuers have been added to this gateway."
+            }
             action={addButton}
           />
         </ListingTable.Container>

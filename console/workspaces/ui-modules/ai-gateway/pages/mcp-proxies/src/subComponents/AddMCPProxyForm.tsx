@@ -1,25 +1,27 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
 
-import { useCallback, useState } from "react";
+import { useCallback, useMemo, useState } from "react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
   useCreateMCPProxy,
   useListEnvironments,
+  useListMCPServers,
 } from "@agent-management-platform/api-client";
 import {
   absoluteRouteMap,
@@ -30,9 +32,13 @@ import {
   Button,
   CircularProgress,
   Form,
+  FormControl,
+  FormLabel,
   Grid,
   IconButton,
   InputAdornment,
+  MenuItem,
+  Select,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
@@ -74,6 +80,11 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   const { data: environments = [] } = useListEnvironments({
     orgName: orgId ?? "",
   });
+  // The proxy fronts a registered MCP server (a core resource), which gives it its upstream,
+  // credential and tools.
+  const { data: serversData } = useListMCPServers({ orgName: orgId ?? "" }, { limit: 100 });
+  const servers = useMemo(() => serversData?.servers ?? [], [serversData]);
+  const [mcpServer, setMcpServer] = useState("");
 
   const [proxyName, setProxyName] = useState("");
   const [proxyVersion, setProxyVersion] = useState(DEFAULT_PROXY_VERSION);
@@ -105,6 +116,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     Boolean(proxyDescription) ||
     Boolean(proxyContext) ||
     Boolean(handle) ||
+    Boolean(mcpServer) ||
     endpoints.length > 0;
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
@@ -135,41 +147,41 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     setHandle(toHandle(value));
   }, []);
 
-  // Convenience: seed the proxy name/version/context from the first fetched
-  // server when the user hasn't typed them yet. They remain fully editable.
-  const handleEndpointAdded = useCallback(
-    (draft: Omit<EndpointDraft, "id">) => {
-      if (!proxyName && draft.serverName) {
-        setProxyName(draft.serverName);
+  // Convenience: seed the proxy name/context/handle from the chosen server when the user
+  // hasn't typed them yet. They remain fully editable.
+  const handleServerChange = useCallback(
+    (serverHandle: string) => {
+      setMcpServer(serverHandle);
+      const server = servers.find((s) => s.id === serverHandle);
+      if (!proxyName && server) {
+        setProxyName(server.name);
         if (!proxyContext) {
-          setProxyContext(`/default/${toHandle(draft.serverName)}`);
+          setProxyContext(`/default/${toHandle(server.name)}`);
         }
         if (!handleEdited) {
-          setHandle(toHandle(draft.serverName));
+          setHandle(toHandle(server.name));
         }
       }
-      if (proxyVersion === DEFAULT_PROXY_VERSION && draft.serverVersion) {
-        handleVersionChange(draft.serverVersion);
-      }
     },
-    [proxyContext, proxyName, proxyVersion, handleEdited, handleVersionChange],
+    [proxyContext, proxyName, handleEdited, servers],
   );
 
   const handleCreate = useCallback(async () => {
-    if (!orgId || endpoints.length === 0) return;
+    if (!orgId || !mcpServer || endpoints.length === 0) return;
     if (!validateForm({ version: proxyVersion })) return;
 
     const name = proxyName.trim();
 
-    // Each endpoint carries its own upstream, fetched capabilities and default security,
-    // and is bound to one or more environments. The org-level proxy is a grouping and
-    // deploys nothing itself.
+    // The MCP server gives the proxy its upstream and tools; each endpoint carries its
+    // gateway settings and is bound to one or more environments. The org-level proxy is a
+    // grouping and deploys nothing itself.
     const body: MCPProxy = {
       id: toHandle(handle || name),
       name,
       version: proxyVersion.trim(),
       description: proxyDescription.trim() || undefined,
       context: proxyContext.trim() || undefined,
+      mcpServer,
       endpoints: (() => {
         const usedHandles = new Set<string>();
         return endpoints.map((endpoint, index) =>
@@ -178,12 +190,15 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
       })(),
     };
 
-    await createMCPProxy.mutateAsync({ params: { orgName: orgId }, body });
+    const created = await createMCPProxy.mutateAsync({ params: { orgName: orgId }, body });
+    // Land inside the server that was just registered, not back on the listing.
+    const proxyId = created?.id ?? body.id;
+    const mcpProxies = absoluteRouteMap.children.org.children.mcpProxies;
     allowNavigation(() =>
       navigate(
-        generatePath(absoluteRouteMap.children.org.children.mcpProxies.path, {
-          orgId,
-        }),
+        proxyId
+          ? generatePath(mcpProxies.children.view.path, { orgId, proxyId })
+          : generatePath(mcpProxies.path, { orgId }),
       ),
     );
   }, [
@@ -195,6 +210,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     proxyContext,
     proxyDescription,
     handle,
+    mcpServer,
     proxyName,
     proxyVersion,
     validateForm,
@@ -206,6 +222,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     Boolean(proxyVersion.trim()) &&
     !errors.version &&
     !handleLengthError &&
+    Boolean(mcpServer) &&
     endpoints.length > 0 &&
     !isCreating;
 
@@ -213,10 +230,41 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     <Stack spacing={3}>
       <Form.Stack spacing={3}>
         <Grid container spacing={2}>
+          <Grid size={{ xs: 12, md: 12, xl: 8 }}>
+            <FormControl fullWidth>
+              <FormLabel id="mcp-server-label">MCP server</FormLabel>
+              <Select
+                size="small"
+                labelId="mcp-server-label"
+                value={mcpServer}
+                displayEmpty
+                onChange={(e) => handleServerChange(e.target.value as string)}
+                renderValue={(v) => {
+                  if (!v) return "Select a registered MCP server";
+                  return servers.find((s) => s.id === v)?.name ?? (v as string);
+                }}
+              >
+                {servers.map((server) => (
+                  <MenuItem key={server.id} value={server.id}>
+                    {server.name}
+                  </MenuItem>
+                ))}
+              </Select>
+              {serversData && servers.length === 0 && (
+                <Typography variant="caption" color="text.secondary" sx={{ mt: 0.5 }}>
+                  No MCP servers are registered yet. Register one under MCP servers first.
+                </Typography>
+              )}
+            </FormControl>
+          </Grid>
+          <Grid
+            size={{ xs: 12, xl: 4 }}
+            sx={{ display: { xs: "none", xl: "block" } }}
+          />
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
             <TextInput
               label="Name"
-              placeholder="e.g. GitHub MCP Server"
+              placeholder="e.g. GitHub MCP Proxy"
               maxLength={INPUT_LIMITS.NAME}
               hideCharacterCount={proxyName.length < INPUT_LIMITS.NAME}
               value={proxyName}
@@ -226,7 +274,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
             <TextInput
               label="Handle"
-              placeholder="e.g. github-mcp-server"
+              placeholder="e.g. github-mcp-proxy"
               maxLength={MAX_HANDLE_LENGTH}
               hideCharacterCount={!isHandleEditable || handle.length < MAX_HANDLE_LENGTH}
               value={handle}
@@ -296,7 +344,7 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
               minRows={3}
               value={proxyDescription}
               onChange={(event) => setProxyDescription(event.target.value)}
-              placeholder="What tools does this server provide?"
+              placeholder="What is this proxy for?"
             />
           </Grid>
         </Grid>
@@ -305,8 +353,8 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
           <Typography variant="subtitle1">Endpoints</Typography>
           <Typography variant="body2" color="text.secondary">
             {environments.length > 1
-              ? "Add a backend endpoint and assign it to one or more environments. Environments without an endpoint are simply left unconfigured."
-              : "Add a backend endpoint for this MCP Server."}
+              ? "Add an endpoint and assign it to one or more environments: where the gateway serves the MCP server. Environments without an endpoint are simply left unconfigured."
+              : "Add an endpoint: where the gateway serves the MCP server."}
           </Typography>
 
           <EndpointsEditorSection
@@ -319,7 +367,6 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
             editingId={editingId}
             onEditingIdChange={setEditingId}
             emptyStateText="No endpoints added yet."
-            onEndpointAdded={handleEndpointAdded}
           />
         </Stack>
       </Form.Stack>

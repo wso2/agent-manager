@@ -1,4 +1,20 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
 // Licensed under the Apache License, Version 2.0.
 package cmdutil
@@ -11,12 +27,12 @@ import (
 	"strconv"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
 // pagedGatewayServer serves `total` synthetic gateways, honouring the limit and
 // offset the client asks for, and records each offset it was called with.
-func pagedGatewayServer(t *testing.T, total int) (*aigateway.ClientWithResponses, *[]string) {
+func pagedGatewayServer(t *testing.T, total int) (*amsvc.ClientWithResponses, *[]string) {
 	t.Helper()
 	var offsets []string
 
@@ -26,24 +42,23 @@ func pagedGatewayServer(t *testing.T, total int) (*aigateway.ClientWithResponses
 		offset, _ := strconv.Atoi(query.Get("offset"))
 		limit, _ := strconv.Atoi(query.Get("limit"))
 
-		page := []aigateway.GatewayResponse{}
+		page := []amsvc.GatewayDocument{}
 		for i := offset; i < offset+limit && i < total; i++ {
-			page = append(page, aigateway.GatewayResponse{
-				Name: "gw-" + strconv.Itoa(i),
-				Uuid: "id-" + strconv.Itoa(i),
+			page = append(page, amsvc.GatewayDocument{
+				Metadata: amsvc.GatewayDocumentMetadata{Name: "gw-" + strconv.Itoa(i)},
 			})
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(aigateway.GatewayListResponse{
-			Gateways: page,
-			Total:    int32(total),
-			Limit:    int32(limit),
-			Offset:   int32(offset),
+		n, all, l, o := int32(len(page)), int32(total), int32(limit), int32(offset)
+		_ = json.NewEncoder(w).Encode(amsvc.GatewayListResponse{
+			Count:      &n,
+			List:       page,
+			Pagination: &amsvc.Pagination{Total: &all, Limit: &l, Offset: &o},
 		})
 	}))
 	t.Cleanup(srv.Close)
 
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClientWithResponses: %v", err)
 	}
@@ -53,7 +68,7 @@ func pagedGatewayServer(t *testing.T, total int) (*aigateway.ClientWithResponses
 // A single unpaginated request stopped at the server's page size, so a gateway past
 // that boundary was invisible to both name resolution and completion.
 func TestListAllGateways_FollowsEveryPage(t *testing.T) {
-	const total = 450 // more than two pages at gatewayPageLimit
+	const total = 250 // more than two pages at gatewayPageLimit
 	client, offsets := pagedGatewayServer(t, total)
 
 	got, err := ListAllGateways(context.Background(), client, "acme")
@@ -63,10 +78,10 @@ func TestListAllGateways_FollowsEveryPage(t *testing.T) {
 	if len(got) != total {
 		t.Fatalf("len = %d, want %d", len(got), total)
 	}
-	if got[0].Name != "gw-0" || got[total-1].Name != "gw-"+strconv.Itoa(total-1) {
-		t.Errorf("bounds = %q..%q, want gw-0..gw-%d", got[0].Name, got[total-1].Name, total-1)
+	if got[0].Metadata.Name != "gw-0" || got[total-1].Metadata.Name != "gw-"+strconv.Itoa(total-1) {
+		t.Errorf("bounds = %q..%q, want gw-0..gw-%d", got[0].Metadata.Name, got[total-1].Metadata.Name, total-1)
 	}
-	want := []string{"0", "200", "400"}
+	want := []string{"0", "100", "200"}
 	if len(*offsets) != len(want) {
 		t.Fatalf("offsets = %v, want %v", *offsets, want)
 	}
@@ -114,14 +129,15 @@ func TestListAllGateways_StopsOnEmptyPageDespiteOverstatedTotal(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 		calls++
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(aigateway.GatewayListResponse{
-			Gateways: []aigateway.GatewayResponse{},
-			Total:    99,
+		total := int32(99)
+		_ = json.NewEncoder(w).Encode(amsvc.GatewayListResponse{
+			List:       []amsvc.GatewayDocument{},
+			Pagination: &amsvc.Pagination{Total: &total},
 		})
 	}))
 	defer srv.Close()
 
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClientWithResponses: %v", err)
 	}
@@ -149,19 +165,20 @@ func TestListAllGateways_ReturnsPagesGatheredBeforeAFailure(t *testing.T) {
 			w.WriteHeader(http.StatusInternalServerError)
 			return
 		}
-		page := make([]aigateway.GatewayResponse, 0, int(gatewayPageLimit))
+		page := make([]amsvc.GatewayDocument, 0, int(gatewayPageLimit))
 		for i := range int(gatewayPageLimit) {
-			page = append(page, aigateway.GatewayResponse{Name: "gw-" + strconv.Itoa(i)})
+			page = append(page, amsvc.GatewayDocument{Metadata: amsvc.GatewayDocumentMetadata{Name: "gw-" + strconv.Itoa(i)}})
 		}
 		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(aigateway.GatewayListResponse{
-			Gateways: page,
-			Total:    gatewayPageLimit * 2,
+		total := gatewayPageLimit * 2
+		_ = json.NewEncoder(w).Encode(amsvc.GatewayListResponse{
+			List:       page,
+			Pagination: &amsvc.Pagination{Total: &total},
 		})
 	}))
 	defer srv.Close()
 
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClientWithResponses: %v", err)
 	}
@@ -183,7 +200,7 @@ func TestListAllGateways_ServerErrorIsSurfaced(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	client, err := aigateway.NewClientWithResponses(srv.URL)
+	client, err := amsvc.NewClientWithResponses(srv.URL)
 	if err != nil {
 		t.Fatalf("NewClientWithResponses: %v", err)
 	}

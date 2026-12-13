@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -90,8 +90,9 @@ func (m *MockToolsetHandler) ListLLMProviders(
 ) ([]*gwmodels.LLMProvider, int, error) {
 	m.recordCall("ListLLMProviders", ouID, limit, offset)
 	p := &gwmodels.LLMProvider{
-		TemplateHandle: testTemplateID, Status: "deployed", InCatalog: true,
-		Artifact: &gwmodels.Artifact{Handle: testProviderID, Name: "Test Provider"},
+		TemplateHandle: testTemplateID, InCatalog: true,
+		Configuration: gwmodels.LLMProviderConfig{Handle: testProviderID, Name: "Test Provider"},
+		Artifact:      &gwmodels.Artifact{Handle: testProviderID, Name: testProviderID},
 	}
 	return []*gwmodels.LLMProvider{p}, 1, nil
 }
@@ -139,9 +140,10 @@ func (m *MockToolsetHandler) GetLLMProvider(
 func testLLMProvider(providerID string) *gwmodels.LLMProvider {
 	authType, header, value := "api-key", "Authorization", testSecret
 	return &gwmodels.LLMProvider{
-		TemplateHandle: testTemplateID, Status: "deployed", InCatalog: true,
-		Artifact: &gwmodels.Artifact{Handle: providerID, Name: "Test Provider"},
+		TemplateHandle: testTemplateID, InCatalog: true,
+		Artifact: &gwmodels.Artifact{Handle: providerID, Name: providerID},
 		Configuration: gwmodels.LLMProviderConfig{
+			Handle: providerID, Name: "Test Provider",
 			Version: "v1.0",
 			Upstream: &gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
 				URL:  "https://api.openai.com/v1",
@@ -195,17 +197,11 @@ func (m *MockToolsetHandler) GetMCPProxy(
 	ctx context.Context, ouID string, proxyID string,
 ) (*gwmodels.MCPProxyDTO, error) {
 	m.recordCall("GetMCPProxy", ouID, proxyID)
-	authType, header, value := "api-key", "Authorization", testSecret
-	tools := []map[string]interface{}{{"name": "search"}}
+	server := "search-server"
 	return &gwmodels.MCPProxyDTO{
-		ID: proxyID, Name: "Test Proxy", Version: "1.0.0",
+		ID: proxyID, Name: "Test Proxy", Version: "1.0.0", McpServer: &server,
 		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
-			ID: "default",
-			Upstream: gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
-				URL:  "https://mcp.example.com/mcp",
-				Auth: &gwmodels.UpstreamAuth{Type: &authType, Header: &header, Value: &value},
-			}},
-			Capabilities: &gwmodels.MCPProxyCapabilities{Tools: &tools},
+			ID:           "default",
 			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: testEnvUUID, DeploymentStatus: "Deployed"}},
 		}},
 	}, nil
@@ -270,9 +266,11 @@ func (s *testSession) MCPTool(tool modkit.MCPTool, perm string, h modkit.MCPTool
 }
 
 func (s *testSession) can(_ context.Context, perm string) bool {
+	// As the module host resolves it: a core permission as it is, any other
+	// name one of the module's own.
 	full := rbac.Permission(perm)
-	if !strings.Contains(perm, ":") {
-		full = rbac.Permission(gwperm.Module + ":" + perm)
+	if !slices.Contains(rbac.CorePermissions, full) {
+		full = rbac.Permission(gwperm.Namespace + ":" + perm)
 	}
 	for _, sc := range s.scopes {
 		if sc == full.Scope() {

@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -222,7 +222,8 @@ func ensureFakeRecordsTable(t *testing.T) {
 		idType = "UUID"
 	}
 	fakeRecordsTable.Do(func() {
-		require.NoError(t, db.GetDB().Exec(`CREATE TABLE IF NOT EXISTS reconcile_fake_records (
+		// A table the server's login could not create: made as the admin.
+		require.NoError(t, dbtest.AdminDB(t).Exec(`CREATE TABLE IF NOT EXISTS reconcile_fake_records (
 			record_key TEXT PRIMARY KEY,
 			ou_id VARCHAR(255) NOT NULL,
 			artifact_uuid `+idType+` NOT NULL,
@@ -1060,7 +1061,12 @@ func TestAfterLive(t *testing.T) {
 		assert.True(t, ack(t, core, p, first, gwmodels.DeploymentAckStatusSuccess))
 		assert.False(t, ack(t, core, p, first, gwmodels.DeploymentAckStatusSuccess))
 		second := deploy(t, core, p).DeploymentID
-		_, err := gwrepo.NewDeploymentRepo(db.GetDB()).FailStaleTransitional(context.Background(), time.Now().Add(time.Hour))
+		// The sweep is not scoped to this test, and other packages' tests share the database: age this row past
+		// a cutoff in the past instead of sweeping with a future cutoff, which would fail their in-flight rows.
+		require.NoError(t, db.GetDB().Model(&gwmodels.DeploymentStatusRecord{}).
+			Where("artifact_id = ? AND org_id = ? AND gateway_id = ?", p.ArtifactUUID, p.OUID, p.GatewayUUID).
+			Update("performed_at", statusRow(t, p).PerformedAt.Add(-10*time.Minute)).Error)
+		_, err := gwrepo.NewDeploymentRepo(db.GetDB()).FailStaleTransitional(context.Background(), time.Now().Add(-5*time.Minute))
 		require.NoError(t, err)
 		require.Equal(t, gwmodels.DeploymentStatusFailed, statusRow(t, p).Status, "timed out")
 		assert.True(t, ack(t, core, p, second, gwmodels.DeploymentAckStatusSuccess), "the late ack lands")

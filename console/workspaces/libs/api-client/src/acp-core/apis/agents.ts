@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -19,45 +19,47 @@
 import { cloneDeep } from "lodash";
 import { httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 import { listProjects } from "./projects";
-import type {
-  AgentDocument,
-  AgentDocumentList,
-  AgentListResponse,
-  AgentResponse,
-  AgentSummaryListResponse,
-  AgentUpdateSpec,
-  CreateAgentPathParams,
-  DeleteAgentPathParams,
-  GetAgentPathParams,
-  ListAgentDocumentsQuery,
-  ListAgentsPathParams,
-  ListAgentsQuery,
-  ListOrgAgentsPathParams,
-  CreateAgentRequest,
-  UpdateAgentPathParams,
-  UpdateAgentRequest,
-  GenerateAgentTokenPathParams,
-  GenerateAgentTokenQuery,
-  TokenRequest,
-  TokenResponse,
-  GetAgentRolesPathParams,
-  GetAgentRolesQuery,
-  AgentRolesResponse,
-  GetAgentGroupsPathParams,
-  GetAgentGroupsQuery,
-  AgentGroupsResponse,
-  GetAgentIdentityPathParams,
-  GetAgentIdentityQuery,
-  AgentIdentityEnvironmentView,
-  ProvisionAgentIdentityPathParams,
-  ProvisionAgentIdentityQuery,
-  RegenerateAgentIdentitySecretPathParams,
-  RetryAgentIdentityProvisioningPathParams,
-  AgentIdentityActionRequest,
-  AgentRegenerateSecretResponse,
-  RevokeAgentIdentitySecretPathParams,
-  RevokeAgentIdentitySecretQuery,
-  AgentRevokeSecretResponse,
+import {
+  type AgentDocument,
+  type AgentDocumentList,
+  type AgentListResponse,
+  type AgentResponse,
+  type AgentSummaryListResponse,
+  type AgentUpdateSpec,
+  type CreateAgentPathParams,
+  type DeleteAgentPathParams,
+  type GetAgentPathParams,
+  type ListAgentDocumentsQuery,
+  type ListAgentsPathParams,
+  type ListAgentsQuery,
+  type ListOrgAgentsPathParams,
+  type CreateAgentRequest,
+  type UpdateAgentPathParams,
+  type UpdateAgentRequest,
+  type GenerateAgentTokenPathParams,
+  type GenerateAgentTokenQuery,
+  type TokenRequest,
+  type TokenResponse,
+  type GetAgentRolesPathParams,
+  type GetAgentRolesQuery,
+  type AgentRolesResponse,
+  type GetAgentGroupsPathParams,
+  type GetAgentGroupsQuery,
+  type AgentGroupsResponse,
+  type GetAgentIdentityPathParams,
+  type GetAgentIdentityQuery,
+  type AgentIdentityEnvironmentView,
+  type ProvisionAgentIdentityPathParams,
+  type ProvisionAgentIdentityQuery,
+  type RegenerateAgentIdentitySecretPathParams,
+  type RetryAgentIdentityProvisioningPathParams,
+  type AgentIdentityActionRequest,
+  type AgentRegenerateSecretResponse,
+  type RevokeAgentIdentitySecretPathParams,
+  type RevokeAgentIdentitySecretQuery,
+  type AgentRevokeSecretResponse,
+  projectAnnotations,
+  projectOf,
 } from "@agent-management-platform/types";
 
 const AGENTS = `${SERVICE_BASE}/agents`;
@@ -133,8 +135,8 @@ export async function listOrgAgents(
     agents: agents.map((doc) => ({
       name: doc.metadata.name,
       displayName: doc.spec.displayName,
-      projectName: doc.metadata.project,
-      projectDisplayName: projectNames.get(doc.metadata.project) ?? doc.metadata.project,
+      projectName: projectOf(doc.metadata),
+      projectDisplayName: projectNames.get(projectOf(doc.metadata)) ?? projectOf(doc.metadata),
     })),
   };
 }
@@ -233,12 +235,12 @@ export function agentFromDocument(doc: AgentDocument): AgentResponse {
     displayName: spec.displayName,
     description: spec.description ?? "",
     createdAt: metadata.creationTimestamp ?? "",
-    projectName: metadata.project,
+    projectName: projectOf(metadata),
     status: doc.status?.state,
     provisioning: { type: spec.provisioning.type },
     agentType: spec.agentType,
     labels: spec.labels,
-    createdBy: metadata.createdBy ? { id: metadata.createdBy } : undefined,
+    createdBy: doc.status?.createdBy ? { id: doc.status.createdBy } : undefined,
   };
 }
 
@@ -256,18 +258,17 @@ export function agentDocumentFromCreateRequest(
   project: string,
   body: CreateAgentRequest,
 ): AgentDocument {
-  const { name, displayName, description, provisioning, agentType, labels, extensions } = body;
+  const { name, displayName, description, provisioning, agentType, labels } = body;
   return {
     apiVersion: API_VERSION,
     kind: KIND,
-    metadata: { name, project },
+    metadata: { name, annotations: projectAnnotations(project) },
     spec: {
       displayName,
       description,
       provisioning: { type: provisioning.type },
       agentType: agentType ?? { type: "" },
       labels,
-      extensions,
     },
   };
 }
@@ -281,7 +282,7 @@ export function agentDocumentFromUpdateRequest(
   return {
     apiVersion: API_VERSION,
     kind: KIND,
-    metadata: { name: agentName, project },
+    metadata: { name: agentName, annotations: projectAnnotations(project) },
     spec: {
       displayName: body.displayName,
       description: body.description,

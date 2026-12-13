@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -27,25 +27,25 @@ import (
 // TestEnvironmentTierScopes pins the two scopes the environment-tier axis is
 // built on, as ThunderID issues them.
 func TestEnvironmentTierScopes(t *testing.T) {
-	if got, want := Scope(DeployNonProduction), "amp:ai-gateway:deploy.non-production"; got != want {
+	if got, want := Scope(DeployNonProduction), "amp:ai_gateway:deploy:non_production"; got != want {
 		t.Errorf("Scope(DeployNonProduction) = %q, want %q", got, want)
 	}
-	if got, want := Scope(DeployProduction), "amp:ai-gateway:deploy.production"; got != want {
+	if got, want := Scope(DeployProduction), "amp:ai_gateway:deploy:production"; got != want {
 		t.Errorf("Scope(DeployProduction) = %q, want %q", got, want)
 	}
 }
 
-// TestActions checks the module's 42 permissions: <resource>.<action>, unique,
+// TestActions checks the module's 36 permissions: <resource>:<action> in snake_case, unique,
 // and every role grant names one of them.
 func TestActions(t *testing.T) {
-	if len(Actions) != 42 {
-		t.Errorf("%d permissions, want 42", len(Actions))
+	if len(Actions) != 36 {
+		t.Errorf("%d permissions, want 36", len(Actions))
 	}
-	name := regexp.MustCompile(`^[a-z][a-z0-9-]*\.[a-z][a-z0-9-]*$`)
+	name := regexp.MustCompile(`^[a-z][a-z0-9_]*:[a-z][a-z0-9_]*$`)
 	var names []string
 	for _, a := range Actions {
 		if !name.MatchString(a.Name) {
-			t.Errorf("permission %q is not <resource>.<action>", a.Name)
+			t.Errorf("permission %q is not <resource>:<action>", a.Name)
 		}
 		if slices.Contains(names, a.Name) {
 			t.Errorf("permission %q is declared twice", a.Name)
@@ -72,8 +72,18 @@ func TestActions(t *testing.T) {
 // could act on nothing at all.
 func TestEveryTierGrantSitsAboveTheFloor(t *testing.T) {
 	for role, granted := range RoleGrants {
-		if slices.Contains(granted, "deploy.production") && !slices.Contains(granted, "deploy.non-production") {
-			t.Errorf("role %q holds deploy.production without deploy.non-production", role)
+		if slices.Contains(granted, "deploy:production") && !slices.Contains(granted, "deploy:non_production") {
+			t.Errorf("role %q holds deploy:production without deploy:non_production", role)
+		}
+	}
+}
+
+// TestEveryRoleReadsTheGatewayPartsOfProviders keeps the read every predefined
+// role held of providers in the gateway, now that providers are the core's.
+func TestEveryRoleReadsTheGatewayPartsOfProviders(t *testing.T) {
+	for _, role := range []string{RoleAdmin, RoleDeveloper, RoleAILead, RolePlatformEngineer} {
+		if !slices.Contains(RoleGrants[role], "llm_provider_gateway:read") {
+			t.Errorf("%s does not hold llm_provider_gateway:read", role)
 		}
 	}
 }

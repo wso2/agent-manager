@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -44,6 +44,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		suffix    string
 
 		gatewayUUID   string
+		gatewayHandle string
 		providerID    string
 		providerUUID  string
 		proxyUUID     string
@@ -69,7 +70,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 	})
 
 	It("finds an active AI gateway for the default environment", func() {
-		gatewayUUID = gateway.WaitForActiveGatewayForEnv(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		gatewayUUID, gatewayHandle, _ = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 	})
 
 	It("creates an OpenAI-backed LLM provider from the built-in template", func() {
@@ -97,8 +98,6 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		prov := llmproviderop.CreateLLMProvider(Default, Client, providerID,
 			framework.LLMProviderSpec{
 				DisplayName: "E2E OpenAI Provider " + suffix,
-				Version:     "v1.0",
-				Context:     "/" + providerID,
 				Template:    "openai",
 				Upstream: framework.UpstreamConfig{
 					Main: &framework.UpstreamEndpoint{
@@ -110,20 +109,24 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 						},
 					},
 				},
-				Security: &framework.SecurityConfig{
-					Enabled: true,
-					APIKey: &framework.SecurityAPIKey{
-						Enabled: true,
-						Key:     "X-API-Key",
-						In:      "header",
-					},
-				},
-				AccessControl: &framework.LLMAccessControl{
-					Mode:       "allow_all",
-					Exceptions: []string{},
-				},
-				Gateways: []string{gatewayUUID},
 			})
+		By("Deploying it to the gateway through its gateway config")
+		llmproviderop.PutGatewayConfig(Default, Client, providerID, framework.LLMProviderGatewayConfig{
+			Context: "/" + providerID,
+			Security: &framework.SecurityConfig{
+				Enabled: true,
+				APIKey: &framework.SecurityAPIKey{
+					Enabled: true,
+					Key:     "X-API-Key",
+					In:      "header",
+				},
+			},
+			AccessControl: &framework.LLMAccessControl{
+				Mode:       "allow_all",
+				Exceptions: []string{},
+			},
+			Gateways: []string{gatewayHandle},
+		})
 		providerUUID = prov.Metadata.UID
 		Expect(providerUUID).NotTo(BeEmpty())
 		GinkgoWriter.Printf("LLM provider created and deployed: %s (UUID: %s, gateway: %s)\n", providerID, providerUUID, gatewayUUID)
@@ -145,7 +148,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 	It("creates a model config and returns the LLM proxy credentials", func() {
 		By("Creating model config — this auto-creates the LLM proxy and returns credentials")
 		config := configuration.CreateAgentModelConfig(Default, Client, framework.E2ESharedProjectName, agentName,
-			framework.NewModelConfigDocument(framework.E2ESharedProjectName, "e2e-test-llmprov-config-"+suffix, providerID))
+			framework.NewModelConfigDocument(framework.E2ESharedProjectName, agentName, "e2e-test-llmprov-config-"+suffix, providerID))
 		Expect(config.Metadata.UID).NotTo(BeEmpty())
 		modelConfigID = config.Metadata.UID
 
@@ -315,7 +318,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		doc := llmproviderop.GetLLMProvider(Default, Client, providerID)
 		rotated := "Bearer " + Cfg.OpenAIAPIKey
 		doc.Spec.Upstream.Main.Auth.Value = &rotated
-		framework.Call(Default, Client, http.MethodPut, "/m/ai-gateway/llm-providers/"+providerUUID, doc, http.StatusOK)
+		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerID, doc, http.StatusOK)
 
 		By("Calling the model through the agent's unchanged proxy key")
 		body := `{"model":"gpt-5-mini","messages":[{"role":"user","content":"Say hello in one word"}]}`

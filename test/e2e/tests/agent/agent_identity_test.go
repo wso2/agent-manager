@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -42,7 +42,7 @@ var _ = Describe("Agent identity:", Label("agent", "agent-identity"), Ordered, f
 	)
 	proj := framework.E2ESharedProjectName
 	ai := func(f string, a ...any) string {
-		return framework.GW(Cfg, "/environments/%s/agent-identities"+f, append([]any{Cfg.DefaultEnv}, a...)...)
+		return framework.AIGW("/agent-identities"+f, a...)
 	}
 	// agentPath takes a sub-path that already carries a query and adds the project to it.
 	agentPath := func(f string) string { return "/api/v1/agents/" + agentName + f + "&project=" + proj }

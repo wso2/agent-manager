@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -67,6 +67,10 @@ describe("agentIdentityPlugin", () => {
       const { result } = renderHook(() => useActivation());
       expect(result.current).toBe(true);
     }
+  });
+
+  it("names the module to turn on for its locked menu items", () => {
+    expect(agentIdentityPlugin.requires).toEqual({ type: "config-module", module: "AI Gateway" });
   });
 
   it("mounts the org pages under thunder-instances and the agent page at agent-id", () => {

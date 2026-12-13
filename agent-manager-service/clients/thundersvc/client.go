@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -98,9 +98,9 @@ const httpClientTimeout = 30 * time.Second
 
 // SystemResourceIdentifier returns the System resource server identifier ("<issuer>/mcp")
 // for a Thunder instance reachable at the given public/issuer URL. This mirrors the
-// identifier set by the bootstrap resource (deployments/.../70-fix-thunder-system-rs-identifier.yaml
-// and add-environment-thunder.sh's render_system_rs_identifier_fix), both of which use
-// "<publicUrl>/mcp".
+// identifier set by the bootstrap resource (deployments/compose/thunder/bootstrap/
+// 70-thunder-system-rs-identifier.yaml) and add-environment-thunder.sh's
+// render_system_rs_identifier_fix, both of which use "<publicUrl>/mcp".
 func SystemResourceIdentifier(issuerURL string) string {
 	return strings.TrimRight(issuerURL, "/") + "/mcp"
 }

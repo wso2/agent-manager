@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -34,7 +35,6 @@ import {
   absoluteRouteMap,
   isSelfHostedGateway,
   stripBasePath,
-  type Environment,
   type MCPEndpointConfig,
   type MCPProxyEndpoint,
 } from "@agent-management-platform/types";
@@ -70,7 +70,6 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
-  environmentLabel,
   normalizeVersion,
   uniqueEnvironments,
 } from "@agent-management-platform/shared-component";
@@ -86,7 +85,7 @@ import { MCPProxyPoliciesTab } from "./MCPProxyPoliciesTab";
 import { MCPProxyRewriteTab } from "./MCPProxyRewriteTab";
 import { MCPProxySecurityTab } from "./MCPProxySecurityTab";
 import { MCPProxySubscriptionPlansTab } from "./MCPProxySubscriptionPlansTab";
-import { getCapabilityId } from "./mcpEndpoints";
+import { getCapabilityId, placementStatusLabel } from "./mcpEndpoints";
 import { useCopyWithFeedback } from "./useCopyWithFeedback";
 
 // slug is a URL-safe stand-in for each tab, so the selected tab (and
@@ -268,7 +267,7 @@ export function ViewMCPProxy() {
     orgName: orgId ?? "",
   });
   const updateMCPProxy = useUpdateMCPProxy();
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
 
   const endpoints = useMemo<MCPProxyEndpoint[]>(
     () => proxy?.endpoints ?? [],
@@ -300,12 +299,11 @@ export function ViewMCPProxy() {
     [endpoints, selectedEndpointId],
   );
 
-  // The selected endpoint's own MCP versions; an endpoint saved without them uses the proxy's
-  // mcpSpecVersion, as the gateway does.
-  const selectedEndpointSpecVersions = useMemo<string[]>(() => {
-    if (selectedEndpoint?.mcpSpecVersions?.length) return selectedEndpoint.mcpSpecVersions;
-    return proxy?.mcpSpecVersion ? [proxy.mcpSpecVersion] : [];
-  }, [selectedEndpoint, proxy?.mcpSpecVersion]);
+  // The MCP versions the proxy's server supports (copied onto each endpoint when read).
+  const selectedEndpointSpecVersions = useMemo<string[]>(
+    () => selectedEndpoint?.mcpSpecVersions ?? [],
+    [selectedEndpoint],
+  );
 
   // Tools of the proxy's other endpoints. A scope covers the tools of every endpoint, so the
   // security tab needs them to keep them when it saves the selected endpoint's assignments.
@@ -325,50 +323,36 @@ export function ViewMCPProxy() {
   // bindings and per-env deployment status are surfaced separately as chips.
   const selectedConfig: MCPEndpointConfig | undefined = selectedEndpoint;
 
-  // Joins the selected endpoint's environment bindings against the org's full
-  // environment list once — chips and the resolved Environment objects below
-  // both derive from this instead of each re-doing the same lookup.
-  const selectedEnvironmentBindings = useMemo(() => {
-    return (selectedEndpoint?.environments ?? []).map((binding) => ({
-      binding,
-      env: environments.find((item) => item.id === binding.environmentUuid),
-    }));
-  }, [selectedEndpoint, environments]);
-
-  // Chips describing each environment the selected endpoint is bound to, with its
-  // per-environment deployment status.
+  // One chip per gateway the selected endpoint is placed on, with the state the server
+  // reports there (Deploying, Deployed, Failed, ...). Read straight from the document's
+  // status, so it needs no gateway list and shows a failed deploy as failed.
   const selectedEnvChips = useMemo(
     () =>
-      selectedEnvironmentBindings.map(({ binding, env }) => ({
-        id: binding.environmentUuid,
-        label: environmentLabel(env) || binding.environmentUuid,
-        status: binding.deploymentStatus,
+      (selectedEndpoint?.placements ?? []).map((placement) => ({
+        id: placement.gatewayId,
+        label: placement.gatewayName || placement.gatewayId,
+        status: placementStatusLabel(placement.status),
       })),
-    [selectedEnvironmentBindings],
+    [selectedEndpoint],
   );
 
-  // The full Environment objects (name/displayName) the selected endpoint is
-  // bound to — used by the Security tab's Create Scope panel to offer roles
-  // from every environment this MCP Server is actually reachable from.
-  const selectedEnvironments = useMemo(
-    () =>
-      uniqueEnvironments(
-        selectedEnvironmentBindings
-          .filter(({ binding }) => binding.deploymentStatus === "Deployed")
-          .map(({ env }) => env)
-          .filter((env): env is Environment => !!env),
-      ),
-    [selectedEnvironmentBindings],
-  );
+  // The environments the selected endpoint is reachable from — used by the Security
+  // tab's Create Scope panel to offer roles. Every gateway serves the organization's
+  // environment, so a deployed endpoint is reachable from it.
+  const selectedEnvironments = useMemo(() => {
+    const deployed = (selectedEndpoint?.placements ?? []).some(
+      (placement) => placement.status === "DEPLOYED",
+    );
+    return deployed ? uniqueEnvironments(environments) : [];
+  }, [selectedEndpoint, environments]);
 
   const { data: gatewaysData } = useListGateways({ orgName: orgId ?? "" });
   const isOnSelfHostedGateway = useMemo(() => {
-    const selfHostedIds = new Set(
-      (gatewaysData?.gateways ?? []).filter(isSelfHostedGateway).map((gw) => gw.uuid),
+    // The endpoint names gateways by handle (metadata.name).
+    const selfHostedHandles = new Set(
+      (gatewaysData?.gateways ?? []).filter(isSelfHostedGateway).map((gw) => gw.name),
     );
-    return (selectedEndpoint?.environments ?? []).some(
-      (binding) => !!binding.gatewayId && selfHostedIds.has(binding.gatewayId),
-    );
+    return (selectedEndpoint?.gateways ?? []).some((handle) => selfHostedHandles.has(handle));
   }, [gatewaysData, selectedEndpoint]);
 
   // Merge-and-save callback used by every config tab. It merges a partial into the
@@ -406,7 +390,7 @@ export function ViewMCPProxy() {
     [orgId, proxy, updateMCPProxy],
   );
 
-  const displayName = proxy?.name ?? proxy?.id ?? proxyId ?? "MCP Server";
+  const displayName = proxy?.name ?? proxy?.id ?? proxyId ?? "MCP Proxy";
   const hasEndpoints = endpoints.length > 0;
   // The proxy fetch's own isLoading flips to false as soon as `proxy` arrives,
   // but selecting the first endpoint (when the URL doesn't already name one)
@@ -428,7 +412,7 @@ export function ViewMCPProxy() {
       <PageLayout
         title={displayName}
         backHref={backHref}
-        backLabel="Back to MCP servers"
+        backLabel="Back to MCP proxies"
         isLoading={isLoading}
         titleTail={
           proxy?.version ? (
@@ -466,7 +450,7 @@ export function ViewMCPProxy() {
                 )
               }
             >
-              Edit MCP server
+              Edit MCP proxy
             </Button>
           ) : undefined
         }
@@ -482,7 +466,7 @@ export function ViewMCPProxy() {
           <Alert severity="error" icon={<AlertTriangle size={18} />}>
             {error instanceof Error
               ? error.message
-              : "Failed to load MCP Server. Please try again."}
+              : "Failed to load the MCP proxy. Please try again."}
           </Alert>
         ) : null}
 
@@ -622,6 +606,8 @@ export function ViewMCPProxy() {
                   {activeTabSlug === "connection" && (
                     <MCPProxyConnectionTab
                       config={selectedConfig}
+                      mcpServer={proxy?.mcpServer}
+                      mcpServerUnreadable={proxy?.mcpServerUnreadable}
                       selectedEndpointId={selectedEndpointId}
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
@@ -685,7 +671,7 @@ export function ViewMCPProxy() {
             ) : (
               <Card variant="outlined" sx={{ p: 3 }}>
                 <Alert severity="info">
-                  This MCP Server has no endpoints configured. Use &quot;Edit MCP
+                  This MCP proxy has no endpoints configured. Use &quot;Edit MCP
                   Server&quot; above to add one.
                 </Alert>
               </Card>

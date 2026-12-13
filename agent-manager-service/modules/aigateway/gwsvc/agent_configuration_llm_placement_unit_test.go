@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -80,7 +80,7 @@ func newLLMPlacementFixture(t *testing.T, envNames ...string) *llmPlacementFixtu
 		},
 	}
 	providerRepo := &gwrepomocks.LLMProviderRepositoryMock{
-		GetByHandleFunc: func(handle, _ string) (*gwmodels.LLMProvider, error) {
+		GetByHandleFunc: func(_ context.Context, handle, _ string) (*gwmodels.LLMProvider, error) {
 			if p, ok := f.providers[handle]; ok {
 				return p, nil
 			}
@@ -366,7 +366,7 @@ func TestLLMConfig_ExternalAgentNewEnvOnSelfHostedProvider(t *testing.T) {
 			},
 		})
 		f.svc.llmProxyService = &LLMProxyService{providerRepo: &gwrepomocks.LLMProviderRepositoryMock{
-			GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return nil, errReachedProxyWrite },
+			GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) { return nil, errReachedProxyWrite },
 		}}
 		return f
 	}
@@ -430,7 +430,9 @@ func TestExternalAgentLLMURL_AddsSchemeToBareVhost(t *testing.T) {
 		GetByIDFunc: func(string, string) (*gwmodels.LLMProxy, error) { return proxy, nil },
 	}
 	f.svc.llmProviderRepo = &gwrepomocks.LLMProviderRepositoryMock{
-		GetByUUIDFunc: func(string, string) (*gwmodels.LLMProvider, error) { return nil, gorm.ErrRecordNotFound },
+		GetByUUIDFunc: func(context.Context, string, string) (*gwmodels.LLMProvider, error) {
+			return nil, gorm.ErrRecordNotFound
+		},
 	}
 	f.svc.logger = slog.Default()
 	config := &gwmodels.AgentConfiguration{

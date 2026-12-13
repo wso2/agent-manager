@@ -12,7 +12,8 @@ description: Agent Manager platform permissions
 #
 # A urn: (not http:) URI on purpose: resource-server identifiers must be unique,
 # and Thunder's own built-in System resource server already claims this
-# deployment's http origin (70-fix-thunder-system-rs-identifier.yaml below).
+# deployment's http origin (deployments/compose/thunder/bootstrap/
+# 70-thunder-system-rs-identifier.yaml, applied by thunder-setup).
 # A urn is also deployment-independent, so it needs no per-environment host
 # templating.
 #
@@ -42,20 +43,20 @@ resources:
     parent: amp
     description: Organizational unit management
     actions:
-      - { name: View, handle: view, description: "View organizational details" }
-      - { name: Modify Settings, handle: modify-settings, description: "Modify organizational settings" }
-      - { name: Invite Member, handle: invite-member, description: "Invite members to the organization" }
-      - { name: Remove Member, handle: remove-member, description: "Remove members from the organization" }
-      - { name: Assign Role, handle: assign-role, description: "Assign or revoke roles" }
-      - { name: Manage IDP, handle: manage-idp, description: "Configure Identity Provider" }
-      - { name: Manage Service Account, handle: manage-service-account, description: "Manage service accounts" }
+      - { name: Read, handle: read, description: "View organizational details" }
+      - { name: Modify Settings, handle: modify_settings, description: "Modify organizational settings" }
+      - { name: Invite Member, handle: invite_member, description: "Invite members to the organization" }
+      - { name: Remove Member, handle: remove_member, description: "Remove members from the organization" }
+      - { name: Assign Role, handle: assign_role, description: "Assign or revoke roles" }
+      - { name: Manage IDP, handle: manage_idp, description: "Configure Identity Provider" }
+      - { name: Manage Service Account, handle: manage_service_account, description: "Manage service accounts" }
   - name: Profile
     handle: profile
     parent: amp
     description: User profile management
     actions:
       - { name: Read, handle: read, description: "View user profile information" }
-      - { name: Update Attributes, handle: update-attributes, description: "Update user attributes" }
+      - { name: Update Attributes, handle: update_attributes, description: "Update user attributes" }
   - name: Project
     handle: project
     parent: amp
@@ -85,7 +86,34 @@ resources:
       - { name: Delete, handle: delete, description: "Delete an agent" }
       - { name: Build, handle: build, description: "Trigger an agent build" }
       - { name: Suspend, handle: suspend, description: "Suspend or stop an agent deployment" }
-      - { name: Manage Token, handle: token-manage, description: "Generate agent tokens" }
+      - { name: Manage Token, handle: token_manage, description: "Generate agent tokens" }
+  - name: LLM Provider Template
+    handle: llm_provider_template
+    parent: amp
+    description: LLM provider templates
+    actions:
+      - { name: Create, handle: create, description: "Create an LLM provider template" }
+      - { name: Read, handle: read, description: "View LLM provider templates" }
+      - { name: Update, handle: update, description: "Update an LLM provider template" }
+      - { name: Delete, handle: delete, description: "Delete an LLM provider template" }
+  - name: LLM Provider
+    handle: llm_provider
+    parent: amp
+    description: LLM providers
+    actions:
+      - { name: Create, handle: create, description: "Create an LLM provider" }
+      - { name: Read, handle: read, description: "View LLM providers" }
+      - { name: Update, handle: update, description: "Update an LLM provider and its upstream credentials" }
+      - { name: Delete, handle: delete, description: "Delete an LLM provider" }
+  - name: MCP Server
+    handle: mcp_server
+    parent: amp
+    description: MCP servers
+    actions:
+      - { name: Create, handle: create, description: "Register an MCP server, and fetch an MCP server's tools to do so" }
+      - { name: Read, handle: read, description: "View MCP servers" }
+      - { name: Update, handle: update, description: "Update an MCP server and its upstream credential" }
+      - { name: Delete, handle: delete, description: "Delete an MCP server" }
   - name: Events
     handle: events
     parent: amp

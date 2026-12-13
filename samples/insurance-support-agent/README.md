@@ -1,6 +1,6 @@
 # Insurance Support Agent
 
-An end-to-end sample: a Strands agent registered with WSO2 Agent Manager as an
+An end-to-end sample: a Strands agent registered with Choreo Agent Manager as an
 external agent, plus a browser UI that chats with it and can log a
 customer in with OAuth2.
 
@@ -47,15 +47,15 @@ and hosting the server, not custom server or client code.
 - An OpenAI API key
 - Python 3.11+
 - Agent Manager running. From the repository root, `make up` starts it (see
-  [`deployments/standalone`](../../deployments/standalone/README.md)).
+  [`deployments/compose`](../../deployments/compose/README.md)).
 
 ## Register it in Agent Manager
 
 You run the agent yourself; Agent Manager registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin`; the password
-   is `AMP_ADMIN_PASSWORD` in the same file.
+   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
+   `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.
@@ -84,7 +84,7 @@ Set the `AMP_*` values as shell variables, not in `.env`, so `amp-instrument`
 can read them. To run it without tracing, leave out `amp-instrument` and the two
 `AMP_*` variables.
 
-AMP Lite does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base
+AMP 2.x does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base
 URL (without `/v1/traces`) of an OpenTelemetry collector you run; see the
 [user guide](../../docs/user-guide.md).
 
@@ -146,7 +146,7 @@ Run the agent under `amp-instrument`. It installs a global OpenTelemetry tracer
 provider, and the Strands agent emits its agent, event-loop and tool spans into
 it — so this sample needs no tracing code and does not install
 `strands-agents[otel]`. Each chat turn produces a trace in the backend behind
-your collector; AMP Lite stores no traces and has no traces page.
+your collector; AMP 2.x stores no traces and has no traces page.
 
 Two details matter if you adapt this sample:
 

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -38,11 +38,10 @@ key_manager:
   audience: [a, b]
 console:
   auth_client_id: my-console
-  feature_flag_enable_user_management: true
+  guardrail_cap_aws_bedrock: true
 modules:
   - gateway
   - name: widgets
-    enabled: false
     config:
       color: blue
       limits: {max: 3}
@@ -54,21 +53,21 @@ func TestParseConfigFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"SERVER_PORT":            "9090",
-		"SERVER_PUBLIC_URL":      "http://amp.example",
-		"DB_DRIVER":              "postgres",
-		"DB_HOST":                "db",
-		"CORS_ALLOWED_ORIGIN":    "http://localhost:3000",
-		"KEY_MANAGER_AUDIENCE":   "a,b",
-		"CONSOLE_AUTH_CLIENT_ID": "my-console",
-		"CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT": "true",
-		"MODULE_WIDGETS_COLOR":                        "blue",
-		"MODULE_WIDGETS_LIMITS_MAX":                   "3",
+		"SERVER_PORT":                       "9090",
+		"SERVER_PUBLIC_URL":                 "http://amp.example",
+		"DB_DRIVER":                         "postgres",
+		"DB_HOST":                           "db",
+		"CORS_ALLOWED_ORIGIN":               "http://localhost:3000",
+		"KEY_MANAGER_AUDIENCE":              "a,b",
+		"CONSOLE_AUTH_CLIENT_ID":            "my-console",
+		"CONSOLE_GUARDRAIL_CAP_AWS_BEDROCK": "true",
+		"MODULE_WIDGETS_COLOR":              "blue",
+		"MODULE_WIDGETS_LIMITS_MAX":         "3",
 	}
 	if !reflect.DeepEqual(vars, want) {
 		t.Fatalf("vars:\n got %v\nwant %v", vars, want)
 	}
-	wantMods := Modules{Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}, {Name: "widgets", Enabled: false}}}
+	wantMods := Modules{Declared: true, Names: []string{"gateway", "widgets"}}
 	if !reflect.DeepEqual(mods, wantMods) {
 		t.Fatalf("modules: got %+v", mods)
 	}
@@ -135,12 +134,12 @@ func TestLoadPrecedence(t *testing.T) {
 	assert.Equal(t, 10, GetConfig().ReadTimeoutSeconds)
 	mods, err := GetModules()
 	require.NoError(t, err)
-	assert.Equal(t, Modules{Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}}}, mods)
+	assert.Equal(t, Modules{Declared: true, Names: []string{"gateway"}}, mods)
 
-	t.Setenv(ModulesEnv, "gateway=off, widgets")
+	t.Setenv(ModulesEnv, "gateway, widgets")
 	mods, err = GetModules()
 	require.NoError(t, err)
-	assert.Equal(t, Modules{Declared: true, List: []ModuleSpec{{Name: "gateway"}, {Name: "widgets", Enabled: true}}}, mods)
+	assert.Equal(t, Modules{Declared: true, Names: []string{"gateway", "widgets"}}, mods)
 	t.Setenv(ModulesEnv, "gateway=maybe")
 	_, err = GetModules()
 	assert.Error(t, err)
@@ -170,7 +169,7 @@ func TestModulesListDeclaration(t *testing.T) {
 		"modules:\n  # - gateway\n": {},
 		"modules: [\"\"]":           {},
 		"modules: []":               {Declared: true},
-		"modules: [gateway]":        {Declared: true, List: []ModuleSpec{{Name: "gateway", Enabled: true}}},
+		"modules: [gateway]":        {Declared: true, Names: []string{"gateway"}},
 		"other: 1":                  {},
 	} {
 		_, got, err := parseConfigFile([]byte(doc))
@@ -201,7 +200,6 @@ func reloadAfter(t *testing.T) {
 
 func loadWith(t *testing.T, yaml string) error {
 	t.Helper()
-	t.Setenv("ENV_FILE_PATH", "")
 	t.Setenv(FileEnv, "")
 	t.Setenv(ModulesEnv, "")
 	p := filepath.Join(t.TempDir(), "amp.yaml")
@@ -281,4 +279,15 @@ func TestFileSuffixMissingFileForRegisteredKey(t *testing.T) {
 	err := loadWith(t, "log_level: INFO\n")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "AMP_TEST_REGISTERED_PORT_FILE")
+}
+
+func TestEnvFilePathIsNotRead(t *testing.T) {
+	reloadAfter(t)
+	p := filepath.Join(t.TempDir(), "dev.env")
+	require.NoError(t, os.WriteFile(p, []byte("LOG_LEVEL=DEBUG\n"), 0o600))
+	t.Setenv("ENV_FILE_PATH", p)
+	t.Setenv("LOG_LEVEL", "")
+	require.NoError(t, os.Unsetenv("LOG_LEVEL"))
+	require.NoError(t, loadWith(t, "{}\n"))
+	assert.Equal(t, "INFO", GetConfig().LogLevel)
 }

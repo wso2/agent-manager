@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,30 +16,8 @@
  * under the License.
  */
 
-import { type AgentPathParams, type Build, type ListQuery, type OrgPathParams, type OrgProjPathParams, type PaginationMeta, type ProjectScopedDocumentMetadata, type RepositoryConfig } from './common';
-import type { EnvProviderConfiguration, EnvironmentVariableConfig } from './agent-model-configs';
+import { type AgentPathParams, type Build, type ListQuery, type OrgPathParams, type OrgProjPathParams, type PaginationMeta, type DocumentAudit, type DocumentMetadata, type RepositoryConfig } from './common';
 import type { ThunderGroup, ThunderRole } from './identities';
-
-export interface ModelConfigRequest {
-  providerName: string;
-  configuration?: EnvProviderConfiguration;
-  environmentVariables?: EnvironmentVariableConfig[];
-}
-
-export interface MCPConfigRequest {
-  proxyName: string;
-  environmentVariables?: EnvironmentVariableConfig[];
-}
-
-/** The extensions.ai-gateway block of an agent create request. */
-export interface AgentGatewayExtension {
-  modelConfig?: ModelConfigRequest[];
-  mcpConfig?: MCPConfigRequest[];
-}
-
-export interface AgentExtensions {
-  'ai-gateway'?: AgentGatewayExtension;
-}
 
 // Requests
 interface AgentRequestBase {
@@ -52,8 +30,6 @@ interface AgentRequestBase {
   inputInterface?: InputInterface;
   /** Health checks for the agent's builds. Omitted checks use the defaults. */
   healthChecks?: HealthChecks;
-  /** Module blocks keyed by module name; see AgentGatewayExtension. */
-  extensions?: AgentExtensions;
   labels?: Record<string, string>;
   /** Optional GitHub App source binding. Omitted by the built-in PAT flow. */
   githubApp?: GitHubAppSource;
@@ -181,7 +157,6 @@ export interface AgentSpec {
   /** Fixed at creation. */
   agentType: AgentType;
   labels?: Record<string, string>;
-  extensions?: AgentExtensions;
 }
 
 /** A PUT may leave out the fields fixed at creation; an absent field keeps its stored value. */
@@ -191,9 +166,9 @@ export type AgentUpdateSpec = Omit<AgentSpec, 'provisioning' | 'agentType'> &
 export interface AgentDocument<S = AgentSpec> {
   apiVersion: string;
   kind: 'Agent';
-  metadata: ProjectScopedDocumentMetadata;
+  metadata: DocumentMetadata;
   spec: S;
-  status?: { state?: string };
+  status?: DocumentAudit & { state?: string };
 }
 
 export interface AgentDocumentList {

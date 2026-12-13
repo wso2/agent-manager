@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -53,7 +53,6 @@ type Config struct {
 	IsLocalDevEnv bool
 
 	// Default Chat API configuration
-	DefaultChatAPI DefaultChatAPIConfig
 	// DefaultOrg is the organization created at startup, so a fresh install
 	// lists one before anything has been written to it.
 	DefaultOrg DefaultOrgConfig
@@ -93,9 +92,6 @@ type Config struct {
 	// IDP OAuth2 client credentials for service-to-service auth
 	IDP IDPConfig
 
-	// GitHub configuration for repository API access
-	GitHub GitHubConfig
-
 	// OrgNamespace names the org the ThunderID instances are addressed by
 	// (release name, namespace, host). The deployment runs a single one.
 	OrgNamespace string
@@ -117,12 +113,8 @@ type Config struct {
 	// Thunder admin API configuration for provisioning OAuth apps
 	Thunder ThunderConfig
 
-	// RootOUHandle identifies the root/admin Organization Unit in Thunder.
-	// Client-credentials tokens issued to this OU are allowed to access any
-	// org's gateway-registration route (see RequireOrgMatchAllowRootOU /
-	// RequirePermissionAllowRootOU in middleware/authorization.go), since
-	// system clients always carry the root OU rather than a specific tenant's OU.
-	RootOUHandle string
+	// IdentityProvider is the identity provider operators sign in through.
+	IdentityProvider IdentityProviderConfig
 
 	// PlatformAdminOUID is the Thunder OU ID (claims.ouId) of the single
 	// organization allowed to call the cross-organization platform routes —
@@ -131,15 +123,11 @@ type Config struct {
 	// these routes read every tenant's data and the check below is the only
 	// thing standing in front of them.
 	//
-	// Matched on the OU ID rather than the handle (unlike RootOUHandle above)
-	// because a handle is a renameable, re-claimable label: if an org handle is
-	// ever released and re-registered, a handle-based allowlist would silently
-	// hand platform-admin access to whoever claims it next. The OU ID does not
-	// move.
+	// Matched on the OU ID rather than the handle because a handle is a
+	// renameable, re-claimable label: if an org handle is ever released and
+	// re-registered, a handle-based allowlist would silently hand
+	// platform-admin access to whoever claims it next. The OU ID does not move.
 	PlatformAdminOUID string
-
-	// TLS Configurations
-	TLSConfig TLSConfig
 
 	// Audit configures the audit trail.
 	Audit AuditConfig
@@ -211,11 +199,6 @@ type AuditConfig struct {
 	FlushIntervalMs int
 }
 
-type TLSConfig struct {
-	// EnableTLS indicates whether TLS is enabled for the server
-	EnableTLS bool
-}
-
 // SecretManagerConfig holds secret manager client configuration
 type SecretManagerConfig struct {
 	// Provider is the secret store provider name (e.g., "inhouse")
@@ -231,15 +214,7 @@ type SecretManagerConfig struct {
 	VaultBindLocalRows bool
 }
 
-// GitHubConfig holds GitHub API configuration
-type GitHubConfig struct {
-	// Token is a GitHub Personal Access Token for API authentication (optional but recommended)
-	// Without a token, rate limit is 60 requests/hour; with token, 5000 requests/hour
-	Token string `json:"-"`
-}
-
 type IDPConfig struct {
-	TokenURL     string
 	ClientID     string
 	ClientSecret string `json:"-"`
 }
@@ -248,6 +223,23 @@ type KeyManagerConfigurations struct {
 	Issuer   []string
 	Audience []string
 	JWKSUrl  string
+	// DiscoveryIssuer is the identity provider whose OpenID Connect discovery
+	// document names the key set, used when JWKSUrl is empty: the key set URL
+	// is looked up on the first token to check, not at startup, so the API
+	// starts while the identity provider is still coming up.
+	DiscoveryIssuer string
+}
+
+// IdentityProviderConfig is the identity provider operators sign in through
+// when AuthMode is idp.
+type IdentityProviderConfig struct {
+	// Issuer is the identity provider's issuer URL (IDP_ISSUER, else the
+	// bundled ThunderID's THUNDER_BASE_URL). The token check, the console's
+	// sign-in and the MCP authorization server default from it.
+	Issuer string
+	// Bundled reports that the identity provider is the ThunderID AMP sets
+	// up itself, whose clients, organization unit and key set path AMP knows.
+	Bundled bool
 }
 
 // Authentication modes for AuthMode.
@@ -287,7 +279,7 @@ type FileAuthConfig struct {
 //     how a deployment reports to its own Moesif account or proxy.
 //   - MoesifApplicationID empty: events go to a collector proxy that accepts
 //     the caller's own bearer JWT (the one already on the tracked request) and
-//     injects the Application ID server-side, as WSO2 Cloud's proxy does.
+//     injects the Application ID server-side, as Choreo Cloud's proxy does.
 type GrowthAnalyticsConfig struct {
 	// Enabled is the operational on/off switch for telemetry export, held
 	// separately from MoesifCollectorBaseURL so reporting can be turned off
@@ -382,11 +374,6 @@ type DbConfigs struct {
 	MaxIdleTimeSeconds *int64
 }
 
-type DefaultChatAPIConfig struct {
-	DefaultHTTPPort int32
-	DefaultBasePath string
-}
-
 // JWTSigningConfig holds configuration for JWT token generation
 type JWTSigningConfig struct {
 	// PrivateKeyPath is the path to the RSA private key file (PEM format)
@@ -459,13 +446,16 @@ type ThunderConfig struct {
 	ResolveToHost string
 	// UseDefaultResourceServer omits the RFC 8707 resource parameter from system-token
 	// requests, allowing Thunder to resolve the deployment's configured default resource
-	// server. This is intended for deployments such as WSO2 Cloud where the platform
+	// server. This is intended for deployments such as Choreo Cloud where the platform
 	// Thunder does not register its own <issuer>/mcp System resource server.
 	UseDefaultResourceServer bool
 	// SystemResourceIdentifier overrides the System resource server identifier used for
 	// administrative token requests. When empty and UseDefaultResourceServer is false,
 	// the identifier defaults to <BaseURL>/mcp for backward compatibility.
 	SystemResourceIdentifier string
+	// JWKSURL is ThunderID's key set as this server dials it (ResolveToHost,
+	// else BaseURL); empty without a BaseURL.
+	JWKSURL string
 }
 
 // ResolvedSystemResourceIdentifier returns the RFC 8707 resource parameter for

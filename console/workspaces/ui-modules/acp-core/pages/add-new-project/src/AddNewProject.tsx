@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -22,6 +22,7 @@ import {
   PageLayout,
   useFormValidation,
   useDirtyState,
+  useOpenCreated,
   useReturnTo,
 } from '@agent-management-platform/views';
 import { useUnsavedChangesGuard } from '@agent-management-platform/shared-component';
@@ -65,6 +66,13 @@ export const AddNewProject: React.FC = () => {
     { orgId: orgId ?? '' }
   ));
 
+  const createdReturnTo = useReturnTo(generatePath(
+    absoluteRouteMap.children.org.children.home.path,
+    { orgId: orgId ?? '' }
+  ));
+
+  const openCreated = useOpenCreated();
+
   const handleCancel = useCallback(() => {
     allowNavigation(() => navigate(returnTo));
   }, [allowNavigation, navigate, returnTo]);
@@ -89,13 +97,15 @@ export const AddNewProject: React.FC = () => {
       onSuccess: () => {
         resetDirty();
         clearErrors();
-        allowNavigation(() => navigate(generatePath(
-          absoluteRouteMap.children.org.children.projects.path,
-          {
-            orgId: params.orgName ?? '',
-            projectId: formData.name,
-          }
-        )));
+        // Back to the page the form was opened from; Home when it was opened directly,
+        // where the new project is ready for its first agent. An opener that switches
+        // projects (the top bar) gets the new project opened instead.
+        allowNavigation(() => navigate(openCreated
+          ? generatePath(absoluteRouteMap.children.org.children.projects.path, {
+              orgId: orgId ?? '',
+              projectId: formData.name,
+            })
+          : createdReturnTo));
       },
       onError: (e: unknown) => {
         // eslint-disable-next-line no-console
@@ -103,7 +113,7 @@ export const AddNewProject: React.FC = () => {
       }
     });
   }, [formData, validateForm, createProject,
-    navigate, allowNavigation, params.orgName,
+    navigate, allowNavigation, createdReturnTo, openCreated, orgId,
     resetDirty, clearErrors, errors]);
 
   if (!canWrite) {

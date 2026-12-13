@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -59,7 +59,7 @@ func (s *LLMProviderAPIKeyService) ListAPIKeys(
 	ctx context.Context,
 	orgID, providerID string,
 ) (*gwmodels.ListAPIKeysResponse, error) {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return nil, err
@@ -82,7 +82,7 @@ func (s *LLMProviderAPIKeyService) CreateAPIKey(
 	orgID, providerID string,
 	req *gwmodels.CreateAPIKeyRequest,
 ) (*gwmodels.CreateAPIKeyResponse, error) {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return nil, err
@@ -107,7 +107,7 @@ func (s *LLMProviderAPIKeyService) RevokeAPIKey(
 	ctx context.Context,
 	orgID, providerID, keyName string,
 ) error {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return err
@@ -133,7 +133,7 @@ func (s *LLMProviderAPIKeyService) RevokeAllUserManagedKeys(
 	ctx context.Context,
 	orgID, providerID string,
 ) error {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return err
@@ -163,7 +163,7 @@ func (s *LLMProviderAPIKeyService) RotateAPIKey(
 	orgID, providerID, keyName string,
 	req *gwmodels.RotateAPIKeyRequest,
 ) (*gwmodels.CreateAPIKeyResponse, error) {
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, orgID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, orgID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return nil, err

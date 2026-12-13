@@ -3,17 +3,9 @@ kind: LlmProvider
 metadata:
     name: acme-openai
 spec:
-    displayName: Acme OpenAI
     version: v1.0
     context: /openai
     vhost: api.example.com
-    template: openai
-    upstream:
-        url: https://api.openai.com/v1
-        auth:
-            type: api-key
-            header: Authorization
-            secretRef: openai-key
     resilience:
         timeout: 30s
     accessControl:

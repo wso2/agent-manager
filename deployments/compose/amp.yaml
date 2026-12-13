@@ -1,0 +1,135 @@
+# Agent Manager's settings for the Compose stack, read by amp-init and
+# amp-api. Every setting lives here; an environment variable of the same
+# name overrides it (for secrets). The configuration reference lists every
+# key.
+#
+# What Compose runs (the optional modules in COMPOSE_PROFILES, and the bundled
+# gateway and ClickHouse), images, host ports and ThunderID's own settings are
+# in .env (optional); the observability data plane's settings are in
+# observability.yaml. What amp-api needs of .env, docker-compose.yml passes as
+# STACK_* variables, read below as ${env:STACK_...:-default}.
+# server.public_url repeats AMP_API_PORT: change them together.
+#
+# Secrets other than the admin password (admin unless set below) are
+# generated on first start and kept in the amp-secrets volume.
+# Read one with: docker compose exec amp-api amp secret show <name>
+# To bring your own, set it here, for example as a reference:
+#   idp: {client_secret: "${file:/run/secrets/amp-api-client-secret}"}
+
+server:
+  # Where browsers reach the API and the console (AMP_API_PORT in .env).
+  public_url: http://localhost:9000
+
+internal:
+  # Where gateways and module workloads connect, inside the amp-api
+  # container. docker-compose.yml publishes it as AMP_INTERNAL_PORT and
+  # names it as amp-api:9243 (gateway-config, observability-init).
+  server_port: 9243
+
+db:
+  # sqlite (in the amp-data volume). For PostgreSQL, create its tables first
+  # (db/postgres/README.md), then replace this block:
+  #   driver: postgres
+  #   host: db.example.internal
+  #   port: 5432
+  #   name: agent_manager
+  #   user: amp_app
+  #   password: "${file:/run/secrets/amp-db-password}"
+  #   ssl_mode: verify-full
+  driver: sqlite
+
+auth:
+  # How operators sign in to the console: file (accounts below, the API
+  # issues tokens) or idp (ThunderID, or the identity provider idp.issuer
+  # names; see the README). ThunderID runs either way.
+  mode: file
+
+# idp:
+#   issuer: https://idp.example.com
+#   audience: amp
+
+thunder:
+  # ThunderID as browsers see it, and the issuer of its tokens:
+  # THUNDER_PUBLIC_URL in .env (default http://THUNDER_HOST:THUNDER_PORT), the
+  # URL ThunderID and the gateway use too.
+  base_url: ${env:STACK_THUNDER_PUBLIC_URL:-http://thunder.amp.localhost:8080}
+  # Where amp-api dials it: the thunder service on THUNDER_PORT.
+  resolve_to_host: ${env:STACK_THUNDER_DIAL:-thunder:8080}
+
+amp:
+  # The console admin signs in as admin / admin unless you set these before
+  # the first start. A changed username applies to file sign-in only; the
+  # bundled ThunderID's admin stays "admin".
+  #admin_username: admin
+  #admin_password: admin
+  # Console users besides admin: name:password[:admin], comma-separated.
+  default_users: ""
+
+file:
+  # The file sign-in accounts amp-init writes (the fileauth-config volume).
+  auth_users_path: /amp/fileauth/users.yaml
+
+cors:
+  # The dev console (`make console`, on CONSOLE_PORT) may call the API.
+  allowed_origin: ${env:STACK_CONSOLE_ORIGIN:-http://localhost:3000}
+
+events:
+  mode: embedded
+
+log:
+  level: INFO
+
+# Stored secrets are sealed into the database with ENCRYPTION_KEY. To keep
+# them in a standalone OpenBao KV v2 server instead, put an AppRole secret ID
+# in secrets/openbao-secret-id next to this file (mode 0600, never
+# world-readable), then uncomment and fill in
+# (README: Store secrets in OpenBao):
+# secret:
+#   vault_provider: openbao
+# openbao:
+#   addr: https://openbao.example.com:8200
+#   auth_method: approle
+#   approle_role_id: YOUR_ROLE_ID
+#   approle_secret_id_file: /run/secrets/openbao-secret-id
+#   kv_mount: secret
+
+console:
+  docs_url: https://choreolabs.com/agent-platform/docs/next
+  # The internal server (AMP_INTERNAL_PORT) as self-hosted gateways and API
+  # portals reach it, for the console's setup instructions.
+  gateway_control_plane_url: ${env:STACK_INTERNAL_URL:-https://localhost:9243}
+  portal_control_plane_url: ${env:STACK_INTERNAL_URL:-https://localhost:9243}
+
+# Each module's settings. In Compose, COMPOSE_PROFILES in .env decides which
+# modules are on (the AI Gateway always is) and replaces this list; run
+# without Compose, the list itself decides. Changing either takes a restart.
+# A module that is off keeps its settings unused, and a binary without a
+# module (amp-core) skips it.
+modules:
+  - name: ai-gateway
+    config:
+      # The bundled gateway, registered at startup in default.org_ou_id with
+      # the token amp-init writes (none yet while amp-init runs the first
+      # time), at the host agents reach it on (GATEWAY_HOST and GATEWAY_PORT).
+      # Empty registers none: with BUNDLED_GATEWAY=0 in .env, once your own
+      # gateways connect.
+      default_gateway_name: default
+      default_gateway_vhost: ${env:STACK_GATEWAY_VHOST:-http://default-default.gateway.localhost:19080}
+      default_gateway_token: ${file:/amp/gw/registration-token:-}
+      # Agent card fetches dial the gateway's service.
+      a2a_card_fetch_dial_addr: gateway-runtime:19080
+  # Traces: agents send spans to the OTel collector and the console reads
+  # them from observability-query (AMP_OTLP_PORT and AMP_QUERY_PORT). The
+  # data plane's own settings are in observability.yaml.
+  - name: observability
+    config:
+      otlp-endpoint: ${env:STACK_OTLP_URL:-http://localhost:4318}
+      query-url: ${env:STACK_QUERY_URL:-http://localhost:9098}
+  # Subscription plans and the API portals they are published to. It runs no
+  # containers: portals are added in the console, and send their webhooks to
+  # the internal server.
+  - name: ai-hub
+    # An API portal on your own network or behind a private CA:
+    #config:
+    #  allow_private_addresses: true
+    #  ca_cert_path: /etc/amp/portal-ca.pem   # mounted into amp-api

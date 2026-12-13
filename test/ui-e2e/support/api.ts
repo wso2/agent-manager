@@ -1,5 +1,5 @@
 import { APIRequestContext, expect, request } from '@playwright/test';
-import { adminPassword, adminUser, authMode, baseURL, orgName } from './env';
+import { adminPassword, adminUser, authMode, baseURL } from './env';
 import { idpToken } from './idp';
 
 // A thin API client the specs use to set up their own resources and to read
@@ -32,8 +32,9 @@ export class AmpApi {
     return `/api/v1/agents/${encodeURIComponent(name)}?project=${encodeURIComponent(project)}`;
   }
 
-  get gw(): string {
-    return `/m/ai-gateway/orgs/${orgName}`;
+  /** Path of one AI Gateway gateway, by name or UUID. */
+  gatewayPath(ref: string): string {
+    return `/api/v1/gateways/${encodeURIComponent(ref)}`;
   }
 
   async createProject(name: string, displayName = name): Promise<void> {
@@ -88,7 +89,10 @@ export class AmpApi {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'Agent',
-        metadata: { name, project },
+        metadata: {
+          name,
+          annotations: { 'ai-control-plane.choreolabs.com/project-id': project },
+        },
         spec: {
           displayName,
           provisioning: { type: 'external' },
@@ -125,7 +129,7 @@ export class AmpApi {
   }
 
   /** Subscription plans (the AI Hub module): served while the module is installed. */
-  readonly plans = '/m/ai-hub/subscription-plans';
+  readonly plans = '/api/v1/subscription-plans';
 
   /** Creates a plan through the API, as a document; metadata.name is its handle. */
   async createPlan(handle: string, spec: Record<string, unknown>): Promise<void> {
@@ -139,26 +143,41 @@ export class AmpApi {
   }
 
   /**
-   * An active gateway serving the environment, with the environment's UUID, or undefined when none
-   * does. A proxy names the gateway, since an environment may have more than one.
+   * An active gateway with the environment's UUID, or undefined when there is no such environment
+   * or no active gateway. Every gateway serves the organization's one environment; a proxy names the
+   * gateway. Any other API failure fails the caller.
    */
-  async activeGateway(envName = 'default'): Promise<{ envUuid: string; gatewayId: string } | undefined> {
-    const { body } = await this.get(`${this.gw}/gateways`);
-    for (const gw of body?.gateways ?? []) {
-      if (gw.status !== 'ACTIVE') continue;
-      const env = (gw.environments ?? []).find((e: any) => e.name === envName);
-      if (env) return { envUuid: env.id, gatewayId: gw.uuid };
-    }
-    return undefined;
+  async activeGateway(envName = 'default'): Promise<{ envUuid: string; gatewayId: string; gatewayHandle: string } | undefined> {
+    const env = await this.get(`/api/v1/environments/${encodeURIComponent(envName)}`);
+    if (env.status === 404) return undefined;
+    expect(env.status, JSON.stringify(env.body)).toBe(200);
+    const gateways = await this.get('/api/v1/gateways');
+    expect(gateways.status, JSON.stringify(gateways.body)).toBe(200);
+    const gw = (gateways.body?.list ?? []).find((g: any) => g.status?.state === 'ACTIVE');
+    return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid, gatewayHandle: gw.metadata.name } : undefined;
   }
 
-  /** Creates an org MCP proxy with one endpoint on the gateway, offering the plans. */
+  /**
+   * Registers a core MCP server under the handle and creates an org MCP proxy of the same handle in front of it,
+   * with one endpoint on the gateway, offering the plans. Delete the proxy before the server.
+   */
   async createMcpProxy(
     handle: string,
-    target: { envUuid: string; gatewayId: string },
+    target: { envUuid: string; gatewayHandle: string },
     plans: string[],
   ): Promise<void> {
-    const res = await this.post('/m/ai-gateway/mcp-proxies', {
+    const server = await this.post('/api/v1/mcp-servers', {
+      apiVersion: 'ai-control-plane.choreolabs.com/v1',
+      kind: 'McpServer',
+      metadata: { name: handle },
+      spec: {
+        displayName: `UI e2e ${handle}`,
+        // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
+        upstream: { url: 'https://1.1.1.1/mcp' },
+      },
+    });
+    expect(server.status, JSON.stringify(server.body)).toBe(201);
+    const res = await this.post('/api/v1/mcp-proxies', {
       apiVersion: 'ai-control-plane.choreolabs.com/v1',
       kind: 'McpProxy',
       metadata: { name: handle },
@@ -166,11 +185,11 @@ export class AmpApi {
         displayName: `UI e2e ${handle}`,
         version: 'v1.0',
         context: `/${handle}`,
+        mcpServer: handle,
         endpoints: [{
           id: 'primary',
-          // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
-          upstream: { main: { url: 'https://1.1.1.1/mcp' } },
-          environments: [{ environmentUuid: target.envUuid, gatewayId: target.gatewayId }],
+          // spec.endpoints[].gateways names gateways by handle (metadata.name).
+          gateways: [target.gatewayHandle],
         }],
         subscriptionPlans: plans,
       },

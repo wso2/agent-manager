@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -51,6 +51,20 @@ func IsForeignKeyViolation(err error) bool {
 	}
 	if code, ok := sqliteCode(err); ok {
 		return code == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
+	}
+	return false
+}
+
+// IsLockConflict reports a failure caused by another transaction holding a lock: a deadlock, a serialization
+// failure or a lock wait that gave up on PostgreSQL, and a busy or locked database on SQLite. Re-running the whole
+// transaction may succeed; re-running one statement inside it does not.
+func IsLockConflict(err error) bool {
+	if code, ok := postgresCode(err); ok {
+		return code == "40P01" || code == "40001" || code == "55P03"
+	}
+	if code, ok := sqliteCode(err); ok {
+		primary := code & 0xff
+		return primary == sqlite3.SQLITE_BUSY || primary == sqlite3.SQLITE_LOCKED
 	}
 	return false
 }

@@ -4,7 +4,7 @@
 
 - `cli/pkg/cmd/<group>/<command>_test.go`, same package as the command.
 - Build `*XxxOptions` by hand and call `runX(ctx, opts)`; never go through cobra's `RunE`. Capture output with `iostreams.Test()`. Copy `cli/pkg/cmd/agent/get_test.go` or `delete_test.go`.
-- If the service or a module's OpenAPI document changed, run `make amctl-gen-client` and commit the result; `cli-codegen-check.yaml` fails otherwise.
+- If the API spec changed (module operations included), run `make amctl-gen-client` and commit the result; `cli-codegen-check.yaml` fails otherwise.
 - Run: `cd cli && go test -race ./pkg/cmd/<group>/...`. CI: `amctl-pr-checks.yaml`.
 
 ## Console (`console/`)
@@ -26,6 +26,6 @@ CI: `amp-console-package-pr-checks.yaml` (lint, build, test) on PRs that touch `
 ## Python
 
 - `libs/amp-instrumentation`: `tests/`, pytest, ruff and mypy (`libs/amp-instrumentation/AGENTS.md`). CI on PRs that touch the library.
-- `libs/amp-evaluation`: `tests/`, pytest; an evaluator → the `add-evaluator` skill. CI is manual only while evaluation is out of AMP Lite.
+- `libs/amp-evaluation`: `tests/`, pytest; an evaluator → the `add-evaluator` skill. CI is manual only while evaluation is out of AMP 2.x.
 - Instrumentation matrix: a new framework or provider version is a cell — `test/instrumentation-matrix/RUNBOOK.md`.
 - Samples: a local smoke in `test/sample-smoke/<sample>/test_*.py` and, for samples that have one, a platform smoke (`platform_smoke.py`) that needs the stack in ThunderID sign-in mode — `test/sample-smoke/README.md`.

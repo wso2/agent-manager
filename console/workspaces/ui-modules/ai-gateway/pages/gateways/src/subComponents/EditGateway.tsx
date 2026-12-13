@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -35,7 +36,6 @@ import {
 } from "@agent-management-platform/views";
 import {
   useGetGateway,
-  useUpdateGateway,
   useUpdateSelfHostedGateway,
 } from "@agent-management-platform/api-client";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
@@ -43,7 +43,7 @@ import {
   absoluteRouteMap,
   type GatewayResponse,
   isSelfHostedGateway,
-  type UpdateGatewayRequest,
+  type SelfHostedGatewayUpdateRequest,
 } from "@agent-management-platform/types";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { editGatewaySchema, type EditGatewayFormValues, GATEWAY_DISPLAY_NAME_MAX_LENGTH } from "../form/schema";
@@ -68,15 +68,11 @@ function EditGatewayForm({ gateway, orgId, viewHref }: EditGatewayFormProps) {
   const [lastSubmittedValidationErrors, setLastSubmittedValidationErrors] =
     useState<Partial<Record<keyof EditGatewayFormValues, string>>>({});
 
-  const isSelfHosted = isSelfHostedGateway(gateway);
-
-  const managedUpdate = useUpdateGateway();
-  const selfHostedUpdate = useUpdateSelfHostedGateway();
   const {
     mutateAsync: updateGateway,
     isPending: isUpdating,
     error: updateError,
-  } = isSelfHosted ? selfHostedUpdate : managedUpdate;
+  } = useUpdateSelfHostedGateway();
 
   const isPending = isUpdating;
 
@@ -122,7 +118,7 @@ function EditGatewayForm({ gateway, orgId, viewHref }: EditGatewayFormProps) {
       }
       setLastSubmittedValidationErrors({});
 
-      const payload: UpdateGatewayRequest = {
+      const payload: SelfHostedGatewayUpdateRequest = {
         displayName: formData.displayName.trim(),
         isCritical: formData.isCritical,
       };
@@ -134,7 +130,7 @@ function EditGatewayForm({ gateway, orgId, viewHref }: EditGatewayFormProps) {
         });
         allowNavigation(() => navigate(viewHref));
       } catch {
-        // Error is handled by updateError from useUpdateGateway
+        // Error is handled by updateError from useUpdateSelfHostedGateway
       }
     },
     [
@@ -241,6 +237,10 @@ export function EditGateway() {
           backHref={generatePath(absoluteRouteMap.children.org.children.gateways.path, { orgId })}
           backLabel="Back to gateways"
         />
+      ) : !isSelfHostedGateway(gateway) ? (
+        <Alert severity="info">
+          This gateway is managed by the platform and can&apos;t be edited.
+        </Alert>
       ) : (
         <EditGatewayForm gateway={gateway} orgId={orgId} viewHref={viewHref} />
       )}

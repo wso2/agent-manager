@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -66,6 +66,10 @@ func countPostgresOnly(t *testing.T, root string) map[string]int {
 		}
 		// The numbered historical migrations are PostgreSQL-only by design; new schema changes are SQL files.
 		if dir, name := filepath.Split(rel); dir == "db_migrations/" && name[0] >= '0' && name[0] <= '9' {
+			return nil
+		}
+		// pgschema writes the PostgreSQL schema file, so its SQL is PostgreSQL's.
+		if strings.HasPrefix(rel, "internal/pgschema/") {
 			return nil
 		}
 		body, err := os.ReadFile(path)

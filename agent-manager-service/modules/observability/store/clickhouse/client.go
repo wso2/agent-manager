@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -44,17 +44,41 @@ type client struct {
 // validDatabase is a database name safe to put in SQL unquoted.
 var validDatabase = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
+// serverDatabases are ClickHouse's own databases, which the data plane's
+// logins are never granted.
+var serverDatabases = []string{"default", "system", "information_schema"}
+
+// CheckDatabase refuses a database name that is not safe in SQL unquoted, or
+// that is one of ClickHouse's own.
+func CheckDatabase(name string) error {
+	if !validDatabase.MatchString(name) {
+		return fmt.Errorf("clickhouse: database %q must match %s (MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE)", name, validDatabase)
+	}
+	for _, d := range serverDatabases {
+		if strings.EqualFold(name, d) {
+			return fmt.Errorf("clickhouse: database %q is ClickHouse's own; name one for the data plane (MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE)", name)
+		}
+	}
+	return nil
+}
+
 // newClient returns a client of database, or of no database when it is "".
 func newClient(rawURL, database, user, password string) (*client, error) {
 	u, err := url.Parse(rawURL)
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, errors.New("clickhouse: url must be http(s)://host:port (MODULE_OBSERVABILITY_CLICKHOUSE_URL)")
 	}
+	// Checked first, so no URL holding a query or fragment is printed below.
+	if u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		return nil, errors.New("clickhouse: url must not have a query or fragment (MODULE_OBSERVABILITY_CLICKHOUSE_URL)")
+	}
 	if u.User != nil {
 		return nil, fmt.Errorf("clickhouse: url %s must not hold a login; set the user and password settings instead (MODULE_OBSERVABILITY_CLICKHOUSE_URL)", u.Redacted())
 	}
-	if database != "" && !validDatabase.MatchString(database) {
-		return nil, fmt.Errorf("clickhouse: database %q must match %s (MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE)", database, validDatabase)
+	if database != "" {
+		if err := CheckDatabase(database); err != nil {
+			return nil, err
+		}
 	}
 	return &client{
 		url:      strings.TrimRight(rawURL, "/") + "/",

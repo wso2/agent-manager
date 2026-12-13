@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -32,7 +32,7 @@ const ResourceServer = "amp"
 // finds no match and every permission list comes back empty.
 const ResourceServerIdentifier = "urn:wso2:amp"
 
-// Scope returns the OAuth2 scope string for this permission as Thunder issues it (e.g. "amp:org:view").
+// Scope returns the OAuth2 scope string for this permission as Thunder issues it (e.g. "amp:org:read").
 // Thunder builds permissions as <resource-server-handle>:<resource>:<action>.
 func (p Permission) Scope() string {
 	return ResourceServer + ":" + string(p)
@@ -52,6 +52,8 @@ func MainMCPScopes() []string {
 		AgentSuspend,
 		AgentUpdate,
 		EnvironmentRead,
+		LLMProviderRead,
+		MCPServerRead,
 	}
 	scopes := make([]string, 0, len(permissions))
 	for _, permission := range permissions {
@@ -62,13 +64,13 @@ func MainMCPScopes() []string {
 
 // Org permissions
 const (
-	OrgView                 Permission = "org:view"
-	OrgModifySettings       Permission = "org:modify-settings"
-	OrgInviteMember         Permission = "org:invite-member"
-	OrgRemoveMember         Permission = "org:remove-member"
-	OrgAssignRole           Permission = "org:assign-role"
-	OrgManageIDP            Permission = "org:manage-idp"
-	OrgManageServiceAccount Permission = "org:manage-service-account"
+	OrgRead                 Permission = "org:read"
+	OrgModifySettings       Permission = "org:modify_settings"
+	OrgInviteMember         Permission = "org:invite_member"
+	OrgRemoveMember         Permission = "org:remove_member"
+	OrgAssignRole           Permission = "org:assign_role"
+	OrgManageIDP            Permission = "org:manage_idp"
+	OrgManageServiceAccount Permission = "org:manage_service_account"
 )
 
 // Project permissions
@@ -95,7 +97,25 @@ const (
 	AgentDelete      Permission = "agent:delete"
 	AgentBuild       Permission = "agent:build"
 	AgentSuspend     Permission = "agent:suspend"
-	AgentTokenManage Permission = "agent:token-manage"
+	AgentTokenManage Permission = "agent:token_manage"
+)
+
+// LLM provider template permissions
+const (
+	LLMProviderTemplateCreate Permission = "llm_provider_template:create"
+	LLMProviderTemplateRead   Permission = "llm_provider_template:read"
+	LLMProviderTemplateUpdate Permission = "llm_provider_template:update"
+	LLMProviderTemplateDelete Permission = "llm_provider_template:delete"
+
+	LLMProviderCreate Permission = "llm_provider:create"
+	LLMProviderRead   Permission = "llm_provider:read"
+	LLMProviderUpdate Permission = "llm_provider:update"
+	LLMProviderDelete Permission = "llm_provider:delete"
+
+	MCPServerCreate Permission = "mcp_server:create"
+	MCPServerRead   Permission = "mcp_server:read"
+	MCPServerUpdate Permission = "mcp_server:update"
+	MCPServerDelete Permission = "mcp_server:delete"
 )
 
 // Events permissions — event destinations, org subscriptions and the org's
@@ -125,5 +145,5 @@ const (
 // Profile permissions
 const (
 	ProfileRead             Permission = "profile:read"
-	ProfileUpdateAttributes Permission = "profile:update-attributes"
+	ProfileUpdateAttributes Permission = "profile:update_attributes"
 )

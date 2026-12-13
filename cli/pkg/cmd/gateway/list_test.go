@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,43 +23,47 @@ import (
 	"testing"
 	"time"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	"github.com/google/uuid"
+
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
-func sampleGateway(name, uuid string, gwType aigateway.GatewayType, envs ...string) aigateway.GatewayResponse {
-	g := aigateway.GatewayResponse{
-		Name:        name,
-		DisplayName: strings.ToUpper(name),
-		Uuid:        uuid,
-		GatewayType: gwType,
-		Status:      aigateway.GatewayStatus("ACTIVE"),
-		Vhost:       name + ".example.com",
-		CreatedAt:   time.Unix(0, 0).UTC(),
-		UpdatedAt:   time.Unix(0, 0).UTC(),
+func sampleGateway(name, uid string, gwType amsvc.GatewayType) amsvc.GatewayDocument {
+	id := uuid.MustParse(uid)
+	created := time.Unix(0, 0).UTC()
+	hosting := amsvc.MANAGED
+	endpoint := name + ".example.com"
+	state := amsvc.GatewayStatus("ACTIVE")
+	return amsvc.GatewayDocument{
+		ApiVersion: "ai-control-plane.choreolabs.com/v1",
+		Kind:       "Gateway",
+		Metadata:   amsvc.GatewayDocumentMetadata{Name: name, Uid: &id, CreationTimestamp: &created},
+		Spec: amsvc.GatewaySpec{
+			DisplayName: strings.ToUpper(name),
+			Type:        &gwType,
+			Hosting:     &hosting,
+			Endpoint:    &endpoint,
+		},
+		Status: &amsvc.GatewayDocumentStatus{State: &state},
 	}
-	if len(envs) > 0 {
-		bindings := make([]aigateway.GatewayEnvironmentResponse, 0, len(envs))
-		for _, env := range envs {
-			bindings = append(bindings, aigateway.GatewayEnvironmentResponse{Name: env})
-		}
-		g.Environments = &bindings
-	}
-	return g
 }
 
-func sampleListResponse(gateways ...aigateway.GatewayResponse) aigateway.GatewayListResponse {
-	return aigateway.GatewayListResponse{
-		Gateways: gateways,
-		Total:    int32(len(gateways)),
-		Limit:    100,
-		Offset:   0,
+func sampleListResponse(gateways ...amsvc.GatewayDocument) amsvc.GatewayListResponse {
+	count, total := int32(len(gateways)), int32(len(gateways))
+	if gateways == nil {
+		gateways = []amsvc.GatewayDocument{}
+	}
+	return amsvc.GatewayListResponse{
+		Count:      &count,
+		List:       gateways,
+		Pagination: &amsvc.Pagination{Total: &total},
 	}
 }
 
 func TestList_SuccessJSON(t *testing.T) {
 	io, out, _ := newTestIO()
 	clientFn, captured, closeFn := newTestClient(t, http.StatusOK, sampleListResponse(
-		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeBOTH, "default"),
+		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH),
 	))
 	defer closeFn()
 
@@ -72,16 +76,16 @@ func TestList_SuccessJSON(t *testing.T) {
 	if captured.method != "GET" {
 		t.Errorf("method = %q, want GET", captured.method)
 	}
-	if captured.path != "/orgs/acme/gateways" {
-		t.Errorf("path = %q, want /orgs/acme/gateways", captured.path)
+	if captured.path != "/gateways" {
+		t.Errorf("path = %q, want /gateways", captured.path)
 	}
 	env := decodeEnvelope(t, out.String())
-	gateways := env["data"].(map[string]any)["gateways"].([]any)
+	gateways := env["data"].(map[string]any)["list"].([]any)
 	if len(gateways) != 1 {
 		t.Fatalf("gateways len = %d, want 1", len(gateways))
 	}
-	if gateways[0].(map[string]any)["uuid"] != "11111111-1111-1111-1111-111111111111" {
-		t.Errorf("uuid = %v", gateways[0].(map[string]any)["uuid"])
+	if uid := gateways[0].(map[string]any)["metadata"].(map[string]any)["uid"]; uid != "11111111-1111-1111-1111-111111111111" {
+		t.Errorf("uid = %v", uid)
 	}
 }
 
@@ -202,11 +206,11 @@ func TestList_EmptyStaysSilentWhenPiped(t *testing.T) {
 	}
 }
 
-func TestList_TableShowsUUID(t *testing.T) {
+func TestList_TableShowsNameTypeAndHosting(t *testing.T) {
 	io, out, _ := newTextTestIO(true)
 	clientFn, _, closeFn := newTestClient(t, http.StatusOK, sampleListResponse(
-		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", aigateway.GatewayTypeBOTH, "prod", "default"),
-		sampleGateway("inbound", "22222222-2222-2222-2222-222222222222", aigateway.GatewayTypeINGRESS),
+		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH),
+		sampleGateway("inbound", "22222222-2222-2222-2222-222222222222", amsvc.GatewayTypeINGRESS),
 	))
 	defer closeFn()
 
@@ -216,7 +220,7 @@ func TestList_TableShowsUUID(t *testing.T) {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	rendered := out.String()
-	for _, want := range []string{"UUID", "11111111-1111-1111-1111-111111111111", "BOTH", "INGRESS"} {
+	for _, want := range []string{"HOSTING", "edge", "inbound", "BOTH", "INGRESS", "MANAGED", "edge.example.com"} {
 		if !strings.Contains(rendered, want) {
 			t.Errorf("table missing %q; got:\n%s", want, rendered)
 		}
@@ -284,13 +288,13 @@ func TestListCmd_RejectsOutOfRangePagination(t *testing.T) {
 func TestNormalizeGatewayType(t *testing.T) {
 	for _, tc := range []struct {
 		in      string
-		want    aigateway.GatewayTypeInput
+		want    amsvc.GatewayTypeInput
 		wantErr bool
 	}{
-		{in: "EGRESS", want: aigateway.GatewayTypeInputEGRESS},
-		{in: "egress", want: aigateway.GatewayTypeInputEGRESS},
-		{in: " both ", want: aigateway.GatewayTypeInputBOTH},
-		{in: "INGRESS", want: aigateway.GatewayTypeInputINGRESS},
+		{in: "EGRESS", want: amsvc.GatewayTypeInputEGRESS},
+		{in: "egress", want: amsvc.GatewayTypeInputEGRESS},
+		{in: " both ", want: amsvc.GatewayTypeInputBOTH},
+		{in: "INGRESS", want: amsvc.GatewayTypeInputINGRESS},
 		// Deprecated server-side aliases are deliberately not advertised.
 		{in: "REGULAR", wantErr: true},
 		{in: "AI", wantErr: true},

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -16,7 +16,7 @@
 
 // Package sqlitedialect is a GORM dialector for SQLite over modernc.org/sqlite, the pure-Go SQLite driver, so the
 // service builds without cgo. The schema is created by SQL migrations, so the migrator only answers the questions
-// gormigrate and the tests ask; it does not alter tables.
+// the migration runner and the tests ask; it does not alter tables.
 package sqlitedialect
 
 import (

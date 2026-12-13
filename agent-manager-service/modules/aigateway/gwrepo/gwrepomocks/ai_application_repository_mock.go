@@ -7,6 +7,7 @@ import (
 	"context"
 	"sync"
 
+	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"gorm.io/gorm"
 )
@@ -20,7 +21,7 @@ import (
 //			CreateFunc: func(ctx context.Context, tx *gorm.DB, app *gwmodels.AIApplication) (bool, error) {
 //				panic("mock out the Create method")
 //			},
-//			DeleteByAgentFunc: func(ctx context.Context, ouID string, projectName string, agentID string) error {
+//			DeleteByAgentFunc: func(ctx context.Context, ouID string, agentID uuid.UUID) error {
 //				panic("mock out the DeleteByAgent method")
 //			},
 //			DeleteByAgentEnvFunc: func(ctx context.Context, tx *gorm.DB, ouID string, projectName string, agentID string, envName string) error {
@@ -29,7 +30,7 @@ import (
 //			GetByAgentEnvFunc: func(ctx context.Context, ouID string, projectName string, agentID string, envName string) (*gwmodels.AIApplication, error) {
 //				panic("mock out the GetByAgentEnv method")
 //			},
-//			ListByAgentFunc: func(ctx context.Context, ouID string, projectName string, agentID string) ([]gwmodels.AIApplication, error) {
+//			ListByAgentFunc: func(ctx context.Context, ouID string, agentID uuid.UUID) ([]gwmodels.AIApplication, error) {
 //				panic("mock out the ListByAgent method")
 //			},
 //			ListByOrgFunc: func(ctx context.Context, ouID string) ([]gwmodels.AIApplication, error) {
@@ -46,7 +47,7 @@ type AIApplicationRepositoryMock struct {
 	CreateFunc func(ctx context.Context, tx *gorm.DB, app *gwmodels.AIApplication) (bool, error)
 
 	// DeleteByAgentFunc mocks the DeleteByAgent method.
-	DeleteByAgentFunc func(ctx context.Context, ouID string, projectName string, agentID string) error
+	DeleteByAgentFunc func(ctx context.Context, ouID string, agentID uuid.UUID) error
 
 	// DeleteByAgentEnvFunc mocks the DeleteByAgentEnv method.
 	DeleteByAgentEnvFunc func(ctx context.Context, tx *gorm.DB, ouID string, projectName string, agentID string, envName string) error
@@ -55,7 +56,7 @@ type AIApplicationRepositoryMock struct {
 	GetByAgentEnvFunc func(ctx context.Context, ouID string, projectName string, agentID string, envName string) (*gwmodels.AIApplication, error)
 
 	// ListByAgentFunc mocks the ListByAgent method.
-	ListByAgentFunc func(ctx context.Context, ouID string, projectName string, agentID string) ([]gwmodels.AIApplication, error)
+	ListByAgentFunc func(ctx context.Context, ouID string, agentID uuid.UUID) ([]gwmodels.AIApplication, error)
 
 	// ListByOrgFunc mocks the ListByOrg method.
 	ListByOrgFunc func(ctx context.Context, ouID string) ([]gwmodels.AIApplication, error)
@@ -77,10 +78,8 @@ type AIApplicationRepositoryMock struct {
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
-			// ProjectName is the projectName argument value.
-			ProjectName string
 			// AgentID is the agentID argument value.
-			AgentID string
+			AgentID uuid.UUID
 		}
 		// DeleteByAgentEnv holds details about calls to the DeleteByAgentEnv method.
 		DeleteByAgentEnv []struct {
@@ -116,10 +115,8 @@ type AIApplicationRepositoryMock struct {
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
-			// ProjectName is the projectName argument value.
-			ProjectName string
 			// AgentID is the agentID argument value.
-			AgentID string
+			AgentID uuid.UUID
 		}
 		// ListByOrg holds details about calls to the ListByOrg method.
 		ListByOrg []struct {
@@ -178,25 +175,23 @@ func (mock *AIApplicationRepositoryMock) CreateCalls() []struct {
 }
 
 // DeleteByAgent calls DeleteByAgentFunc.
-func (mock *AIApplicationRepositoryMock) DeleteByAgent(ctx context.Context, ouID string, projectName string, agentID string) error {
+func (mock *AIApplicationRepositoryMock) DeleteByAgent(ctx context.Context, ouID string, agentID uuid.UUID) error {
 	if mock.DeleteByAgentFunc == nil {
 		panic("AIApplicationRepositoryMock.DeleteByAgentFunc: method is nil but AIApplicationRepository.DeleteByAgent was just called")
 	}
 	callInfo := struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentID     string
+		Ctx     context.Context
+		OuID    string
+		AgentID uuid.UUID
 	}{
-		Ctx:         ctx,
-		OuID:        ouID,
-		ProjectName: projectName,
-		AgentID:     agentID,
+		Ctx:     ctx,
+		OuID:    ouID,
+		AgentID: agentID,
 	}
 	mock.lockDeleteByAgent.Lock()
 	mock.calls.DeleteByAgent = append(mock.calls.DeleteByAgent, callInfo)
 	mock.lockDeleteByAgent.Unlock()
-	return mock.DeleteByAgentFunc(ctx, ouID, projectName, agentID)
+	return mock.DeleteByAgentFunc(ctx, ouID, agentID)
 }
 
 // DeleteByAgentCalls gets all the calls that were made to DeleteByAgent.
@@ -204,16 +199,14 @@ func (mock *AIApplicationRepositoryMock) DeleteByAgent(ctx context.Context, ouID
 //
 //	len(mockedAIApplicationRepository.DeleteByAgentCalls())
 func (mock *AIApplicationRepositoryMock) DeleteByAgentCalls() []struct {
-	Ctx         context.Context
-	OuID        string
-	ProjectName string
-	AgentID     string
+	Ctx     context.Context
+	OuID    string
+	AgentID uuid.UUID
 } {
 	var calls []struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentID     string
+		Ctx     context.Context
+		OuID    string
+		AgentID uuid.UUID
 	}
 	mock.lockDeleteByAgent.RLock()
 	calls = mock.calls.DeleteByAgent
@@ -322,25 +315,23 @@ func (mock *AIApplicationRepositoryMock) GetByAgentEnvCalls() []struct {
 }
 
 // ListByAgent calls ListByAgentFunc.
-func (mock *AIApplicationRepositoryMock) ListByAgent(ctx context.Context, ouID string, projectName string, agentID string) ([]gwmodels.AIApplication, error) {
+func (mock *AIApplicationRepositoryMock) ListByAgent(ctx context.Context, ouID string, agentID uuid.UUID) ([]gwmodels.AIApplication, error) {
 	if mock.ListByAgentFunc == nil {
 		panic("AIApplicationRepositoryMock.ListByAgentFunc: method is nil but AIApplicationRepository.ListByAgent was just called")
 	}
 	callInfo := struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentID     string
+		Ctx     context.Context
+		OuID    string
+		AgentID uuid.UUID
 	}{
-		Ctx:         ctx,
-		OuID:        ouID,
-		ProjectName: projectName,
-		AgentID:     agentID,
+		Ctx:     ctx,
+		OuID:    ouID,
+		AgentID: agentID,
 	}
 	mock.lockListByAgent.Lock()
 	mock.calls.ListByAgent = append(mock.calls.ListByAgent, callInfo)
 	mock.lockListByAgent.Unlock()
-	return mock.ListByAgentFunc(ctx, ouID, projectName, agentID)
+	return mock.ListByAgentFunc(ctx, ouID, agentID)
 }
 
 // ListByAgentCalls gets all the calls that were made to ListByAgent.
@@ -348,16 +339,14 @@ func (mock *AIApplicationRepositoryMock) ListByAgent(ctx context.Context, ouID s
 //
 //	len(mockedAIApplicationRepository.ListByAgentCalls())
 func (mock *AIApplicationRepositoryMock) ListByAgentCalls() []struct {
-	Ctx         context.Context
-	OuID        string
-	ProjectName string
-	AgentID     string
+	Ctx     context.Context
+	OuID    string
+	AgentID uuid.UUID
 } {
 	var calls []struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentID     string
+		Ctx     context.Context
+		OuID    string
+		AgentID uuid.UUID
 	}
 	mock.lockListByAgent.RLock()
 	calls = mock.calls.ListByAgent

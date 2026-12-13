@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -314,13 +314,6 @@ func TestMCPConfig_RefusesSelfHostedProxy(t *testing.T) {
 			gwmodels.CreateAgentModelConfigRequest{Name: "cfg1", Type: "mcp", EnvMappings: mappings}, "user", platformAgentPolicy)
 		require.ErrorIs(t, err, httpx.ErrInvalidInput)
 		require.ErrorContains(t, err, "self-hosted gateway in environment dev")
-	})
-
-	t.Run("create with unbindable environments deferred still refuses", func(t *testing.T) {
-		svc, f := selfHostedMCPConfigService(t)
-		_, err := svc.createMCPConfig(context.Background(), f.ouID, "proj1", "agent1",
-			gwmodels.CreateAgentModelConfigRequest{Name: "cfg1", Type: "mcp", EnvMappings: mappings, DeferUnbindableMCPEnvs: true}, "user", platformAgentPolicy)
-		require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	})
 
 	t.Run("update", func(t *testing.T) {

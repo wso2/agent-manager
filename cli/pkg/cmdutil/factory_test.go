@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -27,6 +27,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wso2/agent-manager/cli/pkg/auth"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/config"
 )
@@ -151,5 +152,60 @@ func TestEnsureFreshToken_MissingRefreshTokenAsksToLogIn(t *testing.T) {
 	var cliErr clierr.CLIError
 	if !errors.As(err, &cliErr) || cliErr.Code != clierr.AuthTokenExpired {
 		t.Fatalf("err = %v, want %s", err, clierr.AuthTokenExpired)
+	}
+}
+
+// A password session cannot be renewed, so its token is used until it actually
+// expires rather than given up refreshBuffer early.
+func TestEnsureFreshToken_PasswordLoginUsesTokenUntilExpiry(t *testing.T) {
+	cases := []struct {
+		name      string
+		expiresIn time.Duration
+		wantToken bool
+	}{
+		{"inside the refresh buffer", refreshBuffer - time.Minute, true},
+		{"just before expiry", 2 * time.Second, true},
+		{"just after expiry", -time.Second, false},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg, inst := expiredSessionConfig(t, "https://amp.example.com/auth/login")
+			inst.Auth.GrantType = auth.GrantPassword
+			inst.Auth.RefreshToken = ""
+			inst.Auth.ClientID = ""
+			inst.Auth.AccessToken = "live"
+			inst.Auth.ExpiresAt = time.Now().Add(tc.expiresIn)
+
+			token, err := (&Factory{}).ensureFreshToken(context.Background(), cfg, inst)
+
+			if tc.wantToken {
+				if err != nil || token != "live" {
+					t.Fatalf("token, err = %q, %v; want the stored token", token, err)
+				}
+				return
+			}
+			var cliErr clierr.CLIError
+			if !errors.As(err, &cliErr) || cliErr.Code != clierr.AuthTokenExpired {
+				t.Fatalf("err = %v, want %s", err, clierr.AuthTokenExpired)
+			}
+		})
+	}
+}
+
+func TestEnsureFreshToken_ExpiredPasswordLoginAsksToLogIn(t *testing.T) {
+	cfg, inst := expiredSessionConfig(t, "https://amp.example.com/auth/login")
+	inst.Auth.GrantType = auth.GrantPassword
+	inst.Auth.RefreshToken = ""
+	inst.Auth.ClientID = ""
+	f := &Factory{}
+
+	_, err := f.ensureFreshToken(context.Background(), cfg, inst)
+
+	var cliErr clierr.CLIError
+	if !errors.As(err, &cliErr) || cliErr.Code != clierr.AuthTokenExpired {
+		t.Fatalf("err = %v, want %s", err, clierr.AuthTokenExpired)
+	}
+	if !strings.Contains(cliErr.Message, "amctl login") {
+		t.Errorf("message %q should say to run amctl login", cliErr.Message)
 	}
 }

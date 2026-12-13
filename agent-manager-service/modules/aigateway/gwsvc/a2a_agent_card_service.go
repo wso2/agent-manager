@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -232,7 +232,7 @@ func isExternalProvisioned(agent *modkit.Agent) bool {
 	return agent.Provisioning == string(gwutil.ExternalAgent)
 }
 
-// a2aCapable is true for every external agent, which serves A2A wherever it registers a card URL. Lite has no
+// a2aCapable is true for every external agent, which serves A2A wherever it registers a card URL. AMP 2.x has no
 // platform-hosted agents.
 func a2aCapable(agent *modkit.Agent) bool {
 	return isExternalProvisioned(agent)

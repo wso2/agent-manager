@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -25,7 +25,6 @@ import (
 // Config holds all configuration for the e2e test suite.
 type Config struct {
 	AMPBaseURL                string
-	ObserverBaseURL           string
 	IDPTokenURL               string
 	IDPClientID               string
 	IDPClientSecret           string
@@ -46,7 +45,7 @@ type Config struct {
 }
 
 // LoadConfig reads configuration from environment variables with sensible defaults
-// matching the deployments/standalone compose stack.
+// matching the deployments/compose compose stack.
 func LoadConfig() *Config {
 	defaultOrg := envOrDefault("DEFAULT_ORG", "default")
 	defaultEnv := envOrDefault("DEFAULT_ENV", "default")
@@ -54,7 +53,6 @@ func LoadConfig() *Config {
 
 	return &Config{
 		AMPBaseURL:                envOrDefault("AMP_API_BASE_URL", "http://localhost:9000"),
-		ObserverBaseURL:           envOrDefault("AM_OBSERVER_BASE_URL", ""),
 		IDPTokenURL:               envOrDefault("IDP_TOKEN_URL", "http://thunder.amp.localhost:8080/oauth2/token"),
 		IDPClientID:               envOrDefault("IDP_CLIENT_ID", "amp-api-client"),
 		IDPClientSecret:           envOrDefault("IDP_CLIENT_SECRET", "amp-api-client-secret"),

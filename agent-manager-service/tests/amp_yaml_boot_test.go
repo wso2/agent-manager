@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -65,7 +65,7 @@ func TestServeFromAmpYAMLAlone(t *testing.T) {
 		logs, err := os.Create(logPath)
 		require.NoError(t, err)
 		t.Cleanup(func() { _ = logs.Close() })
-		cmd := exec.Command(bin, "serve", "--migrate")
+		cmd := exec.Command(bin, "serve")
 		cmd.Dir = dir
 		cmd.Env = []string{"AMP_CONFIG=" + cfg, "PATH=" + os.Getenv("PATH"), "HOME=" + dir}
 		cmd.Stdout, cmd.Stderr = logs, logs
@@ -106,7 +106,7 @@ func TestServeFromAmpYAMLAlone(t *testing.T) {
 		}
 		require.NoError(t, json.NewDecoder(resp.Body).Decode(&tok))
 		require.NotEmpty(t, tok.AccessToken)
-		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/api/v1/ui-manifest", nil)
+		req, _ := http.NewRequestWithContext(context.Background(), http.MethodGet, base+"/api/v1/projects", nil)
 		req.Header.Set("Authorization", "Bearer "+tok.AccessToken)
 		got, err := http.DefaultClient.Do(req)
 		require.NoError(t, err)

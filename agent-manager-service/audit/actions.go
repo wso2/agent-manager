@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -66,11 +66,6 @@ const (
 	// escalation is the single most important thing a security reviewer looks
 	// for, and it is invisible today.
 	ActionAuthzDeny Action = "authz:deny"
-	// ActionAuthzRootOUBypass records a request admitted through the root-OU
-	// bypass, which accepts a token regardless of the scopes it carries. It is
-	// the one path to a protected route that does not require its permission,
-	// so it is recorded even though the request succeeded.
-	ActionAuthzRootOUBypass Action = "authz:root-ou-bypass"
 	// ActionAuthzOrgOverride records a request whose organization was switched
 	// from its token's to the one named in X-Impersonate-Org, as permitted by
 	// the deployment's OrgOverrideResolver. The handler then reads and writes
@@ -97,7 +92,6 @@ type actionMeta struct {
 var registry = map[Action]actionMeta{
 	ActionAuthnFailure:       {class: ClassAuthn, severity: SeverityWarning},
 	ActionAuthzDeny:          {class: ClassAuthz, severity: SeverityWarning},
-	ActionAuthzRootOUBypass:  {class: ClassAuthz, severity: SeverityCritical},
 	ActionAuthzOrgOverride:   {class: ClassAuthz, severity: SeverityCritical},
 	ActionSystemStartup:      {class: ClassSystem, severity: SeverityNotice},
 	ActionSystemAuditDropped: {class: ClassSystem, severity: SeverityCritical},
@@ -177,10 +171,12 @@ func (a Action) Resource() string {
 	return string(a)
 }
 
-// Verb returns the trailing "<verb>" segment of the action. A module's
-// action reads "<module>:<resource>.<verb>"; its verb is the last segment.
+// Verb returns the trailing "<verb>" segment of the action: the text after
+// the last colon, and after the last dot when one follows it. A permission
+// reads "<resource>:<verb>" or "<namespace>:<resource>:<verb>"; a module's
+// declared audit action reads "<module>:<resource>.<verb>".
 func (a Action) Verb() string {
-	if idx := strings.Index(string(a), ":"); idx != -1 {
+	if idx := strings.LastIndex(string(a), ":"); idx != -1 {
 		verb := string(a)[idx+1:]
 		if dot := strings.LastIndex(verb, "."); dot != -1 {
 			return verb[dot+1:]
@@ -221,13 +217,12 @@ var deploymentVerbs = map[string]bool{
 }
 
 // credentialVerbs mark credential handling wherever it appears — an
-// "agent:token-manage" is a credential event even though "agent" is not a
+// "agent:token_manage" is a credential event even though "agent" is not a
 // credential resource.
 var credentialVerbs = map[string]bool{
-	"api-key-manage": true, "token-manage": true, "rotate": true,
-	"revoke": true, "regenerate": true, "regenerate-secret": true,
-	"revoke-secret": true, "provision": true, "manage-service-account": true,
-	"mint": true, "issue-test": true,
+	"api_key_manage": true, "token_manage": true, "manage_service_account": true,
+	"rotate": true, "revoke": true, "regenerate": true, "regenerate-secret": true,
+	"revoke-secret": true, "provision": true, "mint": true, "issue-test": true,
 }
 
 // readVerbs name actions that disclose rather than change. They are checked
@@ -235,7 +230,7 @@ var credentialVerbs = map[string]bool{
 // ranked as loudly as rotating one — both are recorded, but only one is a change.
 var readVerbs = map[string]bool{
 	"read": true, "view": true, "list": true,
-	"list-assignments": true, "list-identity-providers": true, "fetch-server-info": true,
+	"list-assignments": true, "list-identity-providers": true, "fetch_server_info": true,
 }
 
 // classify derives a class and severity for an action that was not explicitly

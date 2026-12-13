@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -327,6 +328,10 @@ export type MCPProxySubscriptionPlansTabProps = {
 
 type AttachPrompt = { plan: string; policies: MCPProxyPolicy[] } | null;
 
+// Will enable attaching once the API supports attaching policies to endpoints. Until then, the
+// attach popup and the missing-policies warning are hidden, and the user attaches them manually.
+const ATTACH_POLICIES_ENABLED = false;
+
 /** The plans an MCP proxy offers, for every endpoint. Shown only with the AI Hub module. */
 export function MCPProxySubscriptionPlansTab({
   proxy,
@@ -334,7 +339,7 @@ export function MCPProxySubscriptionPlansTab({
   onSave,
   isSaving,
 }: MCPProxySubscriptionPlansTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   const canReadPlans = useFeatureAccess("subscription_plan_read");
   const offered = useMemo(() => proxy.subscriptionPlans ?? [], [proxy.subscriptionPlans]);
   const savedEndpoints = useMemo(() => proxy.endpoints ?? [], [proxy.endpoints]);
@@ -372,7 +377,9 @@ export function MCPProxySubscriptionPlansTab({
     if (next.length < selected.length) return;
     // A newly picked plan offers the policies it needs that some endpoint still lacks.
     const needed = missingPolicies(requiredPolicies(plansOf([option.id])), endpoints);
-    if (needed.length > 0) setPrompt({ plan: option.displayName, policies: needed });
+    if (ATTACH_POLICIES_ENABLED && needed.length > 0) {
+      setPrompt({ plan: option.displayName, policies: needed });
+    }
   };
 
   const discard = () => {
@@ -399,11 +406,11 @@ export function MCPProxySubscriptionPlansTab({
   return (
     <Stack spacing={2.5} data-testid="mcp-proxy-subscription-plans">
       <Typography variant="body2">
-        Plans agents can subscribe to on this MCP server, across all its endpoints.
+        Plans agents can subscribe to on this MCP proxy, across all its endpoints.
       </Typography>
 
       {/* Hidden while the attach dialog is open; shown once it is skipped. */}
-      {missing.length > 0 && prompt === null && (
+      {ATTACH_POLICIES_ENABLED && missing.length > 0 && prompt === null && (
         <Alert
           severity="warning"
           action={
@@ -443,8 +450,8 @@ export function MCPProxySubscriptionPlansTab({
           title={editable ? "No active subscription plans" : "No plans offered"}
           description={
             editable
-              ? "Create a plan, then come back to offer it on this MCP server."
-              : "This MCP server doesn't offer any subscription plans."
+              ? "Create a plan, then come back to offer it on this MCP proxy."
+              : "This MCP proxy doesn't offer any subscription plans."
           }
           actions={
             editable && plansHref ? (
@@ -517,7 +524,7 @@ export function MCPProxySubscriptionPlansTab({
               <Box component="strong" sx={{ color: "text.primary", fontWeight: 600 }}>
                 {prompt?.plan}
               </Box>{" "}
-              needs these policies, which some endpoints of this MCP server don&apos;t have yet.
+              needs these policies, which some endpoints of this MCP proxy don&apos;t have yet.
             </DialogContentText>
             {prompt && <PolicyRows policies={prompt.policies} />}
             <Alert severity="info" variant="outlined">

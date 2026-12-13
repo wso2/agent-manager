@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -22,7 +22,6 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 
 	"github.com/google/uuid"
@@ -63,7 +62,6 @@ type LLMProxyRepository interface {
 type LLMProxyRepo struct {
 	db           *gorm.DB
 	artifactRepo ArtifactRepository
-	providerRepo LLMProviderRepository
 	secrets      modkit.Secrets
 }
 
@@ -73,7 +71,6 @@ func NewLLMProxyRepo(db *gorm.DB, secrets modkit.Secrets) LLMProxyRepository {
 	return &LLMProxyRepo{
 		db:           db,
 		artifactRepo: NewArtifactRepo(db, nil),
-		providerRepo: NewLLMProviderRepo(db, nil),
 		secrets:      secrets,
 	}
 }
@@ -129,13 +126,8 @@ func (r *LLMProxyRepo) getProxyUUIDByHandle(tx *gorm.DB, handle string, ouID str
 	return artifact.UUID, nil
 }
 
-// Create inserts a new LLM proxy. The provider's deleting status is locked and
-// rechecked inside this same transaction (see IsDeletingForUpdate) so it is
-// consistent with LLMProviderService.Delete's MarkDeleting row-locking UPDATE: a
-// concurrent Delete either commits its claim before this transaction starts (and
-// this insert is rejected) or starts after this transaction commits (and is then
-// caught by Delete's own HasAssociatedProxies check). There is no interleaving
-// where the proxy is inserted without either side observing the other.
+// Create inserts a new LLM proxy. Its provider is the core's: the provider's delete hooks refuse while proxies use
+// it.
 func (r *LLMProxyRepo) Create(ctx context.Context, p *gwmodels.LLMProxy, handle, name, version string, ouID string) error {
 	if p.UUID == uuid.Nil {
 		p.UUID = uuid.Must(uuid.NewV7())
@@ -145,14 +137,6 @@ func (r *LLMProxyRepo) Create(ctx context.Context, p *gwmodels.LLMProxy, handle,
 		return err
 	}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		deleting, err := r.providerRepo.IsDeletingForUpdate(ctx, tx, p.ProviderUUID)
-		if err != nil {
-			return fmt.Errorf("failed to check provider deleting status: %w", err)
-		}
-		if deleting {
-			return gwerr.ErrLLMProviderBeingDeleted
-		}
-
 		p.OrgID = ouID
 		if p.Status == "" {
 			p.Status = gwmodels.StatusCreated
@@ -392,7 +376,7 @@ func (r *LLMProxyRepo) Exists(proxyID, ouID string) (bool, error) {
 }
 
 // IsAgentOrMonitorProxy reports whether an agent LLM configuration references the proxy. Evaluation monitors are
-// not part of Lite, so none can.
+// not part of AMP 2.x, so none can.
 func (r *LLMProxyRepo) IsAgentOrMonitorProxy(ctx context.Context, proxyHandle, ouID string) (bool, error) {
 	var n int64
 	err := r.db.WithContext(ctx).Table("mod_ai_gateway_artifacts a").

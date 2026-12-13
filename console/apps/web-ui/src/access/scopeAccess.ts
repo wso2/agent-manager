@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -28,8 +28,8 @@ const resource = (name: string) => ({
   write: { anyOf: crud(name) },
 });
 
-/** A resource of the AI Gateway module, whose scopes are amp:ai-gateway:<resource>.<action>. */
-const gatewayScope = (name: string, action: string) => `amp:ai-gateway:${name}.${action}`;
+/** A resource of the AI Gateway module, whose scopes are amp:ai_gateway:<resource>:<action>. */
+const gatewayScope = (name: string, action: string) => `amp:ai_gateway:${name}:${action}`;
 const gatewayResource = (name: string) => ({
   read: { anyOf: [gatewayScope(name, 'read')] },
   write: { anyOf: ['create', 'update', 'delete'].map((action) => gatewayScope(name, action)) },
@@ -37,15 +37,23 @@ const gatewayResource = (name: string) => ({
 
 const project = resource('project');
 const agent = resource('agent');
-const agentIdentity = gatewayResource('agent-identities');
-const gateway = gatewayResource('gateways');
-const llmProvider = gatewayResource('llm-providers');
-const llmProviderTemplate = gatewayResource('llm-provider-templates');
-const llmProxy = gatewayResource('llm-proxies');
-const mcpServer = gatewayResource('mcp-servers');
+const agentIdentity = gatewayResource('agent_identity');
+const gateway = gatewayResource('gateway');
+const llmProvider = resource('llm_provider');
+const llmProviderTemplate = resource('llm_provider_template');
+const llmProxy = gatewayResource('llm_proxy');
+const mcpServer = resource('mcp_server');
+const mcpProxy = gatewayResource('mcp_proxy');
+const portalScope = (name: string, action: string) => `amp:ai_hub:${name}:${action}`;
+const apiPortal = {
+  read: { anyOf: [portalScope('api_portal', 'read')] },
+  create: { anyOf: [portalScope('api_portal', 'create')] },
+  update: { anyOf: [portalScope('api_portal', 'update')] },
+  delete: { anyOf: [portalScope('api_portal', 'delete')] },
+};
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
-const members = ['amp:org:invite-member', 'amp:org:remove-member'];
+const members = ['amp:org:invite_member', 'amp:org:remove_member'];
 const roleScopes = ['amp:role:read', ...crud('role')];
 const groupScopes = ['amp:group:read', ...crud('group')];
 
@@ -61,22 +69,44 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   agent_identity_write: agentIdentity.write,
   gateway_read: gateway.read,
   gateway_write: gateway.write,
-  gateway_token_write: { anyOf: [gatewayScope('gateways', 'token-manage')] },
+  gateway_token_write: { anyOf: [gatewayScope('gateway', 'token_manage')] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
-  llm_provider_api_key_manage: { anyOf: [gatewayScope('llm-providers', 'api-key-manage')] },
+  llm_provider_delete: { anyOf: ['amp:llm_provider:delete'] },
+  llm_provider_gateway_read: { anyOf: [gatewayScope('llm_provider_gateway', 'read')] },
+  llm_provider_gateway_write: { anyOf: [gatewayScope('llm_provider_gateway', 'update')] },
+  llm_provider_gateway_deploy: { anyOf: [gatewayScope('llm_provider_gateway', 'deploy')] },
+  llm_provider_gateway_guardrail_write: {
+    anyOf: [gatewayScope('llm_provider_gateway', 'configure_guardrail')],
+  },
+  llm_provider_api_key_manage: { anyOf: [gatewayScope('llm_provider_gateway', 'api_key_manage')] },
   llm_provider_template_read: llmProviderTemplate.read,
   llm_provider_template_write: llmProviderTemplate.write,
   llm_proxy_read: llmProxy.read,
   llm_proxy_write: llmProxy.write,
   mcp_server_read: mcpServer.read,
   mcp_server_write: mcpServer.write,
+  mcp_server_create: { anyOf: ['amp:mcp_server:create'] },
+  mcp_server_update: { anyOf: ['amp:mcp_server:update'] },
+  mcp_server_delete: { anyOf: ['amp:mcp_server:delete'] },
+  mcp_proxy_read: mcpProxy.read,
+  mcp_proxy_write: mcpProxy.write,
   // Subscription plans (the installable AI Hub module). Each action has its own scope, so a role
   // that may only deprecate plans doesn't get the edit page or the status switch.
-  subscription_plan_read: { anyOf: ['amp:ai-hub:plan-read'] },
-  subscription_plan_create: { anyOf: ['amp:ai-hub:plan-create'] },
-  subscription_plan_update: { anyOf: ['amp:ai-hub:plan-update'] },
-  subscription_plan_delete: { anyOf: ['amp:ai-hub:plan-delete'] },
+  subscription_plan_read: { anyOf: ['amp:ai_hub:plan:read'] },
+  subscription_plan_create: { anyOf: ['amp:ai_hub:plan:create'] },
+  subscription_plan_update: { anyOf: ['amp:ai_hub:plan:update'] },
+  subscription_plan_delete: { anyOf: ['amp:ai_hub:plan:delete'] },
+  api_portal_read: apiPortal.read,
+  // Each portal action is its own route permission, so a custom role may hold only some.
+  api_portal_create: apiPortal.create,
+  api_portal_update: apiPortal.update,
+  api_portal_delete: apiPortal.delete,
+  // Webhook secrets: the AI Hub's own scopes (amp:ai_hub:webhook_secret:<action>).
+  webhook_secret_read: { anyOf: ['amp:ai_hub:webhook_secret:read'] },
+  webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },
+  webhook_secret_rotate: { anyOf: ['amp:ai_hub:webhook_secret:rotate'] },
+  webhook_secret_delete: { anyOf: ['amp:ai_hub:webhook_secret:delete'] },
   evaluator_read: evaluator.read,
   evaluator_write: evaluator.write,
   monitor_read: monitor.read,
@@ -84,15 +114,15 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   monitor_execute: { anyOf: ['amp:monitor:execute'] },
   // The Users page has no read scope of its own; either member scope opens it.
   member_read: { anyOf: members },
-  member_invite: { anyOf: ['amp:org:invite-member'] },
-  member_remove: { anyOf: ['amp:org:remove-member'] },
+  member_invite: { anyOf: ['amp:org:invite_member'] },
+  member_remove: { anyOf: ['amp:org:remove_member'] },
   // Any role or group scope opens its page, as the nav did before.
   role_read: { anyOf: roleScopes },
   role_write: { anyOf: crud('role') },
   group_read: { anyOf: groupScopes },
   group_write: { anyOf: crud('group') },
-  agent_api_key_manage: { anyOf: [gatewayScope('agent-api-keys', 'manage')] },
-  agent_token_manage: { anyOf: ['amp:agent:token-manage'] },
+  agent_api_key_manage: { anyOf: [gatewayScope('agent_api_key', 'manage')] },
+  agent_token_manage: { anyOf: ['amp:agent:token_manage'] },
 };
 
 export function accessFromScopes(scopes: ReadonlySet<string>): FeatureAccessConfig {

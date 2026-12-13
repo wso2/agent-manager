@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -29,7 +29,7 @@ import (
 )
 
 // Router takes the gateway's public routes. NewModuleRouter mounts them on the
-// module runtime at /m/ai-gateway.
+// module runtime, under /api/v1.
 type Router interface {
 	HandleFuncWithValidationAndAuthz(pattern string, perm string, handler http.HandlerFunc)
 	HandleFuncWithValidationAndAllAuthz(pattern string, handler http.HandlerFunc, perms ...string)
@@ -45,7 +45,7 @@ type InternalRouter interface {
 	HandleFuncWithValidation(pattern string, handler http.HandlerFunc)
 }
 
-// NewModuleRouter mounts routes with rt.Handle, relative to /m/ai-gateway,
+// NewModuleRouter mounts routes with rt.Handle, relative to /api/v1,
 // with the audit actions and webhook events routeOptions declares.
 func NewModuleRouter(rt modkit.Runtime) Router { return moduleRouter{rt} }
 
@@ -122,7 +122,7 @@ const internalBase = "/api/internal/v1"
 // short is a permission's name as the module runtime takes it: the module's
 // own without its prefix, a core one as it is.
 func short(p string) string {
-	return strings.TrimPrefix(string(p), gwperm.Module+":")
+	return strings.TrimPrefix(string(p), gwperm.Namespace+":")
 }
 
 // requirePathParams answers 400 when a path parameter of the route is blank.

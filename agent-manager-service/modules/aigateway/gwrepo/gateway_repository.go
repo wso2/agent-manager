@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -573,9 +573,11 @@ func (r *GatewayRepo) UpsertIdentityProvider(provider *gwmodels.GatewayIdentityP
 // DeleteIdentityProvider removes an identity provider mirror row by gateway and
 // name. System providers (and the reserved internal provider) cannot be deleted.
 func (r *GatewayRepo) DeleteIdentityProvider(gatewayID, name string) error {
-	if name == gwmodels.ReservedIdentityProviderName || gwmodels.IsSystemIdentityProvider(name) {
+	if name == gwmodels.ReservedIdentityProviderName || gwmodels.IsWellKnownSystemIdentityProvider(name) {
 		return httpx.ErrInvalidInput
 	}
+	// Any other provider is protected by its recorded type, not its name, so one a
+	// caller recorded as custom stays removable whatever it is called.
 	var existing gwmodels.GatewayIdentityProvider
 	err := r.db.Where("gateway_id = ? AND name = ?", gatewayID, name).First(&existing).Error
 	if err != nil {

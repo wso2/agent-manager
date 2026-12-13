@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,7 +18,6 @@ package apitestutils
 
 import (
 	"context"
-	"encoding/json"
 	"strings"
 	"time"
 
@@ -36,6 +35,10 @@ import (
 // environment; a test that creates an API agent seeds an ingress gateway under it.
 const DefaultEnvironmentUUID = "6f1c2f64-3f7e-4a52-9c1d-0b7a8e2d4c11"
 
+// NonexistentOrgOUID is an organization the mock platform repository reports as
+// missing. A UUID, as the ouId of any token is.
+const NonexistentOrgOUID = "01900000-0000-7000-8000-00000000dead"
+
 // CreateMockPlatformRepository creates a platform repository mock with default
 // behavior for testing.
 func CreateMockPlatformRepository() *repomocks.PlatformRepositoryMock {
@@ -45,7 +48,7 @@ func CreateMockPlatformRepository() *repomocks.PlatformRepositoryMock {
 			return []*models.OrganizationResponse{{Name: "default", Handle: "default"}}, nil
 		},
 		GetOrganizationFunc: func(_ context.Context, ouID string) (*models.OrganizationResponse, error) {
-			if ouID == "nonexistent-org" {
+			if ouID == NonexistentOrgOUID {
 				return nil, utils.ErrOrganizationNotFound
 			}
 			return &models.OrganizationResponse{Name: ouID, DisplayName: ouID, Handle: ouID}, nil
@@ -81,7 +84,7 @@ func CreateMockPlatformRepository() *repomocks.PlatformRepositoryMock {
 				Provisioning: models.Provisioning{Type: "external"},
 			}, nil
 		},
-		UpdateAgentBasicInfoFunc: func(context.Context, string, string, string, string, string, *map[string]string, map[string]json.RawMessage) error {
+		UpdateAgentBasicInfoFunc: func(context.Context, string, string, string, string, string, *map[string]string) error {
 			return nil
 		},
 		CheckDeleteAgentFunc: func(context.Context, string, string, string) error { return nil },

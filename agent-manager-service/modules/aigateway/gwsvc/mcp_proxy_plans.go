@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -67,7 +67,7 @@ func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requ
 			// Only removals, which need no plan: allowed while the plans module is off.
 			return handles, nil
 		}
-		return nil, fmt.Errorf("%w: subscription plans are not available, as the AI Hub module is not installed",
+		return nil, fmt.Errorf("%w: subscription plans are not available, as the AI Hub module is not on",
 			httpx.ErrInvalidInput)
 	}
 	plans, err := source.ListPlans(ctx, orgUUID)
@@ -122,8 +122,8 @@ func offeredPlansDTO(handles []string) *[]string {
 	return &out
 }
 
-// PlanOffers counts the MCP proxies that offer a plan. The AI Gateway hands it to the module that owns plans
-// (subplanv1.Source.CountOffersWith), which reports it as the plan's usage.
+// PlanOffers counts the MCP proxies that offer a plan. The AI Gateway provides it as subplanv1.Offers, and the
+// module that owns plans reports it as the plan's usage.
 type PlanOffers struct{ db *gorm.DB }
 
 // NewPlanOffers returns the counter over the module's MCP proxy table.

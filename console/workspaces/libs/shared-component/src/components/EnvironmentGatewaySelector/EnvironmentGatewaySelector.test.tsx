@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -60,16 +60,18 @@ const makeEnvironment = (id: string, name: string): Environment => ({
 });
 
 // A gateway belongs to exactly one environment; the wire shape is an array.
+// The selector keys gateways by handle (name), so the UUID deliberately differs:
+// a selector that emitted or matched UUIDs would fail these tests.
 const makeGateway = (
-  uuid: string,
+  name: string,
   envId: string,
   gatewayType: GatewayType = "EGRESS",
   hosting: GatewayHosting = "MANAGED",
 ): GatewayResponse => ({
-  uuid,
+  uuid: `uuid-of-${name}`,
   organizationName: "org",
-  name: uuid,
-  displayName: `Gateway ${uuid}`,
+  name,
+  displayName: `Gateway ${name}`,
   gatewayType,
   hosting,
   vhost: "example.com",
@@ -215,7 +217,7 @@ describe("EnvironmentGatewaySelectorView", () => {
     expect(
       screen.getByText("Select an egress gateway for this environment."),
     ).toBeInTheDocument();
-    chooseOption("Egress gateway for Alpha", "Gateway gw-2");
+    chooseOption("Egress gateway for Alpha", "Gateway gw-2 Managed");
     expect(onChangeSpy).toHaveBeenLastCalledWith(["gw-2"]);
     expect(onValidityChange).toHaveBeenLastCalledWith(true);
   });
@@ -444,7 +446,7 @@ describe("EnvironmentGatewaySelectorView", () => {
       />,
     );
     fireEvent.click(getCheckbox("Alpha"));
-    chooseOption("Egress gateway for Alpha", "Gateway gw-1");
+    chooseOption("Egress gateway for Alpha", "Gateway gw-1 Managed");
     expect(onChangeSpy).toHaveBeenLastCalledWith(["gw-1"]);
 
     // A gateway in a different environment coexists.
@@ -452,7 +454,7 @@ describe("EnvironmentGatewaySelectorView", () => {
     expect(onChangeSpy).toHaveBeenLastCalledWith(["gw-1", "gw-3"]);
 
     // Switching Alpha's candidate replaces gw-1 rather than joining it.
-    chooseOption("Egress gateway for Alpha", "Gateway gw-2");
+    chooseOption("Egress gateway for Alpha", "Gateway gw-2 Managed");
     expect(onChangeSpy).toHaveBeenLastCalledWith(["gw-3", "gw-2"]);
   });
 
@@ -548,7 +550,7 @@ interface Fixture {
   gateways: GatewayResponse[];
   lockedGatewayIds: string[];
   initialValue: string[];
-  envIdByUuid: Record<string, string | undefined>;
+  envIdByHandle: Record<string, string | undefined>;
 }
 
 const generateFixture = (rand: () => number): Fixture => {
@@ -564,28 +566,28 @@ const generateFixture = (rand: () => number): Fixture => {
     ),
   );
 
-  const envIdByUuid: Record<string, string | undefined> = {};
+  const envIdByHandle: Record<string, string | undefined> = {};
   gateways.forEach((gateway) => {
-    envIdByUuid[gateway.uuid] = gateway.environments?.[0]?.id;
+    envIdByHandle[gateway.name] = gateway.environments?.[0]?.id;
   });
 
   const lockedGatewayIds: string[] = [];
   const lockedEnvIds = new Set<string>();
   gateways.forEach((gateway) => {
     if (rand() >= 0.35) return;
-    const envId = envIdByUuid[gateway.uuid];
+    const envId = envIdByHandle[gateway.name];
     if (!envId || lockedEnvIds.has(envId)) return;
-    lockedGatewayIds.push(gateway.uuid);
+    lockedGatewayIds.push(gateway.name);
     lockedEnvIds.add(envId);
   });
 
   const initialValue = [...lockedGatewayIds];
   if (rand() < 0.3) {
     initialValue.push("ghost-gw");
-    envIdByUuid["ghost-gw"] = undefined;
+    envIdByHandle["ghost-gw"] = undefined;
   }
 
-  return { environments, gateways, lockedGatewayIds, initialValue, envIdByUuid };
+  return { environments, gateways, lockedGatewayIds, initialValue, envIdByHandle };
 };
 
 const performRandomAction = (rand: () => number) => {
@@ -634,8 +636,8 @@ describe("EnvironmentGatewaySelectorView placement invariant", () => {
         for (; verified < emissions.length; verified += 1) {
           const emitted = emissions[verified];
           const coveredEnvIds = new Set<string>();
-          emitted.forEach((uuid) => {
-            const envId = fixture.envIdByUuid[uuid];
+          emitted.forEach((handle) => {
+            const envId = fixture.envIdByHandle[handle];
             if (!envId) return;
             if (coveredEnvIds.has(envId)) {
               throw new Error(
@@ -754,8 +756,7 @@ describe("EnvironmentGatewaySelectorView hosting", () => {
     expect(onValidityChange).toHaveBeenLastCalledWith(false);
   });
 
-  it("shows a hosting chip per option when self-hosted gateways are enabled", () => {
-    featureFlags = { enableSelfHostedGateways: true };
+  it("shows a hosting chip per option", () => {
     renderWithTheme(
       <ControlledSelector
         environments={environments}
@@ -776,7 +777,6 @@ describe("EnvironmentGatewaySelectorView hosting", () => {
   });
 
   it("shows the hosting chip on a deployed row with several candidates", () => {
-    featureFlags = { enableSelfHostedGateways: true };
     renderWithTheme(
       <ControlledSelector
         environments={environments}
@@ -792,46 +792,7 @@ describe("EnvironmentGatewaySelectorView hosting", () => {
     expect(screen.getByText("Self-hosted")).toBeTruthy();
   });
 
-  it("shows an existing self-hosted gateway's chip when self-hosted gateways are disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
-    renderWithTheme(
-      <ControlledSelector
-        environments={environments}
-        gateways={[
-          makeGateway("managed", "env-a", "BOTH", "MANAGED"),
-          makeGateway("own", "env-a", "EGRESS", "SELF_HOSTED"),
-        ]}
-      />,
-    );
-    fireEvent.click(getCheckbox("Alpha"));
-    fireEvent.mouseDown(
-      screen.getByRole("combobox", { name: "Egress gateway for Alpha", hidden: true }),
-    );
-    const listboxes = screen.getAllByRole("listbox", { hidden: true });
-    const listbox = listboxes[listboxes.length - 1];
-    const options = within(listbox).getAllByRole("option", { hidden: true });
-    expect(options[1]).toHaveTextContent("Gateway ownSelf-hosted");
-  });
-
-  it("shows the hosting chip on a deployed self-hosted row when self-hosted gateways are disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
-    renderWithTheme(
-      <ControlledSelector
-        environments={environments}
-        gateways={[
-          makeGateway("managed", "env-a", "BOTH", "MANAGED"),
-          makeGateway("own", "env-a", "EGRESS", "SELF_HOSTED"),
-        ]}
-        initialValue={["own"]}
-        lockedGatewayIds={["own"]}
-      />,
-    );
-    expect(screen.getByText("Deployed")).toBeTruthy();
-    expect(screen.getByText("Self-hosted")).toBeTruthy();
-  });
-
-  it("shows no hosting chip with only managed gateways when self-hosted gateways are disabled", () => {
-    featureFlags = { enableSelfHostedGateways: false };
+  it("shows the hosting chip with only managed gateways", () => {
     renderWithTheme(
       <ControlledSelector
         environments={environments}
@@ -844,7 +805,7 @@ describe("EnvironmentGatewaySelectorView hosting", () => {
       />,
     );
     expect(screen.getByText("Deployed")).toBeTruthy();
-    expect(screen.queryByText("Managed")).toBeNull();
+    expect(screen.getByText("Managed")).toBeTruthy();
     expect(screen.queryByText("Self-hosted")).toBeNull();
   });
 });

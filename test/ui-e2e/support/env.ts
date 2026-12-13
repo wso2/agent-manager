@@ -1,23 +1,23 @@
 import { execFileSync } from 'node:child_process';
 
 // Where the stack serves the API and the console. AMP_BASE_URL wins; else
-// AMP_API_PORT, the same setting deployments/standalone/.env uses.
+// AMP_API_PORT, the same setting deployments/compose/.env uses.
 export const baseURL =
   process.env.AMP_BASE_URL ?? `http://localhost:${process.env.AMP_API_PORT ?? '9000'}`;
 
 export const orgName = process.env.AMP_ORG ?? 'default';
 
-// How the stack signs people in: file (the standalone default) or idp. Users,
+// How the stack signs people in: file (the Compose stack's default) or idp. Users,
 // groups and roles live in the identity provider, so their journeys need idp.
 export const authMode = process.env.AMP_AUTH_MODE ?? 'file';
 export const adminUser = process.env.AMP_ADMIN_USER ?? 'admin';
 
 // The admin password: AMP_ADMIN_PASSWORD if set, else the one amp-init
 // generated, read from the running amp-api container the way
-// deployments/standalone/scripts/smoke.sh does.
+// deployments/compose/scripts/smoke.sh does.
 export function resolveAdminPassword(): string {
   if (process.env.AMP_ADMIN_PASSWORD) return process.env.AMP_ADMIN_PASSWORD;
-  const projects = [process.env.COMPOSE_PROJECT_NAME, 'amp-lite'].filter(Boolean) as string[];
+  const projects = [process.env.COMPOSE_PROJECT_NAME, 'amp'].filter(Boolean) as string[];
   for (const project of projects) {
     try {
       const id = execFileSync('docker', [
@@ -45,7 +45,7 @@ export function adminPassword(): string {
 
 // ThunderID as the browser and the suite reach it, and the API's machine
 // client, for idp mode. The defaults are the CI settings
-// (.github/scripts/standalone-ci-settings.sh) and the Go e2e suite's.
+// (.github/scripts/compose-ci-settings.sh) and the Go e2e suite's.
 export const thunderURL = process.env.AMP_THUNDER_URL ?? 'http://thunder.amp.localhost:8080';
 export const idpClientId = process.env.AMP_IDP_CLIENT_ID ?? 'amp-api-client';
 export const idpClientSecret = process.env.AMP_IDP_CLIENT_SECRET ?? 'amp-api-client-secret';

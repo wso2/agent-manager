@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -201,20 +201,6 @@ func GenerateHandle(displayName string) (string, error) {
 	return handle, nil
 }
 
-// ValidateTemplateHandle validates the format and length of a template handle
-func ValidateTemplateHandle(handle string) error {
-	if len(handle) == 0 {
-		return errors.New("template handle cannot be empty")
-	}
-	if len(handle) > 255 {
-		return errors.New("template handle length must not exceed 255 characters")
-	}
-	if !templateHandleRegex.MatchString(handle) {
-		return errors.New("template handle contains invalid characters (only alphanumeric, hyphens, and underscores allowed)")
-	}
-	return nil
-}
-
 // ValidateConfigName validates the format and length of a configuration name
 func ValidateConfigName(name string) error {
 	if len(name) == 0 {
@@ -294,9 +280,6 @@ const (
 	// APIKeyLength is the length of the generated API key in bytes
 	APIKeyLength = 32
 )
-
-// templateHandleRegex allows alphanumeric characters, hyphens, and underscores
-var templateHandleRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)
 
 // envVarNameRegex validates environment variable name format (must start with letter or underscore, followed by alphanumeric or underscores)
 var envVarNameRegex = regexp.MustCompile(`^[a-zA-Z_][a-zA-Z0-9_]*$`)

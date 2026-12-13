@@ -28,10 +28,5 @@ export DB_NAME="${DB_NAME:-unit}"
 export ENCRYPTION_KEY="${ENCRYPTION_KEY:-0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef}"
 export SERVER_PORT="${SERVER_PORT:-8080}"
 
-if [ -n "${ENV_FILE_PATH:-}" ] && [ ! -f "${ENV_FILE_PATH}" ]; then
-    echo "ENV_FILE_PATH points to a missing file (${ENV_FILE_PATH}); unsetting for this run."
-    unset ENV_FILE_PATH
-fi
-
 echo "Running tests matching '${RUN_PATTERN}' in ${PKG}"
 go test -run "$RUN_PATTERN" -v "$PKG"

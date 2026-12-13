@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -35,6 +35,7 @@ import {
   agentConfigDocumentFromUpdateRequest,
   agentConfigFromDocument,
   agentConfigListFromDocuments,
+  listAllConfigDocuments,
 } from "../apis/agent-config-documents";
 import type {
   AgentModelConfigListResponse,
@@ -74,6 +75,20 @@ export function useListAgentModelConfigs(
   });
 }
 
+/** Every config of the agent, every page: for views that must show all of them. */
+export function useListAllAgentModelConfigs(params: ListAgentModelConfigsPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentModelConfigListResponse>({
+    queryKey: [QUERY_KEY, "list-all", params],
+    queryFn: async () =>
+      agentConfigListFromDocuments(
+        await listAllConfigDocuments(listAgentModelConfigs, params, getToken),
+        params.agentName ?? "",
+      ),
+    enabled: !!params.orgName && !!params.projName && !!params.agentName,
+  });
+}
+
 export function useGetAgentModelConfig(params: AgentModelConfigPathParams) {
   const { getToken } = useAuthHooks();
   return useApiQuery<AgentModelConfigResponse>({
@@ -105,7 +120,7 @@ export function useCreateAgentModelConfig() {
     action: { verb: 'create', target: 'agent model config' },
     mutationFn: async ({ params, body }) => {
       const doc = agentConfigDocumentFromCreateRequest(
-        "AgentModelConfig", params.projName ?? "", body as CreateAgentModelConfigRequest);
+        "AgentModelConfig", params.projName ?? "", params.agentName ?? "", body as CreateAgentModelConfigRequest);
       return agentConfigFromDocument(await createAgentModelConfig(params, doc, getToken), params.agentName ?? "");
     },
     onSuccess: () => {
@@ -129,7 +144,7 @@ export function useUpdateAgentModelConfig() {
     mutationFn: async ({ params, body }) => {
       const current = await getAgentModelConfig(params, getToken);
       const doc = agentConfigDocumentFromUpdateRequest(
-        "AgentModelConfig", params.projName ?? "", body as UpdateAgentModelConfigRequest, current);
+        "AgentModelConfig", params.projName ?? "", params.agentName ?? "", body as UpdateAgentModelConfigRequest, current);
       return agentConfigFromDocument(await updateAgentModelConfig(params, doc, getToken), params.agentName ?? "");
     },
     onSuccess: () => {

@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -29,10 +29,8 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { useFeatureFlag } from "@agent-management-platform/feature-management";
 import {
   inferredEgressGateway,
-  showGatewayHosting,
   type Environment,
   type GatewayDeploymentStatus,
   type GatewayResponse,
@@ -46,13 +44,16 @@ import { GatewayHostingChip } from "../GatewayHostingChip";
 
 export interface EnvironmentGatewaySelectorProps {
   orgId: string;
-  /** Gateway UUIDs currently selected (controlled). */
+  /**
+   * Gateway handles (metadata.name) currently selected (controlled) — the form
+   * the placement fields (spec.gateways, spec.endpoints[].gateways) take.
+   */
   value: string[];
-  onChange: (gatewayIds: string[]) => void;
-  /** Gateway UUIDs already deployed — rendered locked. Omit in create form. */
+  onChange: (gatewayHandles: string[]) => void;
+  /** Gateway handles already deployed — rendered locked. Omit in create form. */
   lockedGatewayIds?: string[];
   /**
-   * Each gateway's current deploy status, by UUID. A locked gateway whose
+   * Each gateway's current deploy status, by gateway handle. A locked gateway whose
    * status isn't DEPLOYED is not locked, and a row whose gateway is deploying,
    * undeploying or failed shows that status instead of "Deployed".
    */
@@ -147,8 +148,6 @@ export const EnvironmentGatewaySelectorView: React.FC<
   onSingleChoiceChange,
   disabled,
 }) => {
-  const selfHostedEnabled = useFeatureFlag("enableSelfHostedGateways");
-  const showHosting = showGatewayHosting(selfHostedEnabled, gateways);
   const [pendingEnvIds, setPendingEnvIds] = useState<Set<string>>(new Set());
 
   const valueSet = useMemo(() => new Set(value), [value]);
@@ -157,15 +156,15 @@ export const EnvironmentGatewaySelectorView: React.FC<
   const lockedSet = useMemo(
     () =>
       new Set(
-        lockedGatewayIds.filter((uuid) => {
-          const status = gatewayStatuses?.get(uuid)?.status;
+        lockedGatewayIds.filter((handle) => {
+          const status = gatewayStatuses?.get(handle)?.status;
           return status === undefined || status === "DEPLOYED";
         }),
       ),
     [lockedGatewayIds, gatewayStatuses],
   );
-  const gatewayByUuid = useMemo(
-    () => new Map(gateways.map((gateway) => [gateway.uuid, gateway])),
+  const gatewayByHandle = useMemo(
+    () => new Map(gateways.map((gateway) => [gateway.name, gateway])),
     [gateways],
   );
 
@@ -194,13 +193,13 @@ export const EnvironmentGatewaySelectorView: React.FC<
         const candidates = gatewaysByEnv[env.id] ?? [];
         const defaultGateway = inferredEgressGateway(candidates);
         const lockedGateway = candidates.find((candidate) =>
-          lockedSet.has(candidate.uuid),
+          lockedSet.has(candidate.name),
         );
         const resolvedGateway = candidates.find((candidate) =>
-          valueSet.has(candidate.uuid),
+          valueSet.has(candidate.name),
         );
         const checked = lockedGateway
-          ? valueSet.has(lockedGateway.uuid)
+          ? valueSet.has(lockedGateway.name)
           : resolvedGateway != null || pendingEnvIds.has(env.id);
         // A sole candidate is named inline even while unchecked, so its
         // status still reads as belonging to it.
@@ -209,7 +208,7 @@ export const EnvironmentGatewaySelectorView: React.FC<
           resolvedGateway ??
           soleCandidateOf(candidates) ??
           defaultGateway;
-        const status = statusGateway && gatewayStatuses?.get(statusGateway.uuid);
+        const status = statusGateway && gatewayStatuses?.get(statusGateway.name);
         const chip = status && statusChipFor(status);
         return [
           {
@@ -234,17 +233,17 @@ export const EnvironmentGatewaySelectorView: React.FC<
     ],
   );
 
-  const unmappedSelectedUuids = useMemo(() => {
-    const candidateUuids = new Set(
-      rows.flatMap((row) => row.candidates.map((candidate) => candidate.uuid)),
+  const unmappedSelectedHandles = useMemo(() => {
+    const candidateHandles = new Set(
+      rows.flatMap((row) => row.candidates.map((candidate) => candidate.name)),
     );
-    return value.filter((uuid) => !candidateUuids.has(uuid));
+    return value.filter((handle) => !candidateHandles.has(handle));
   }, [rows, value]);
 
   const isValid =
     rows.every(
       (row) => !(row.checked && !row.lockedGateway && !row.resolvedGateway),
-    ) && unmappedSelectedUuids.length === 0;
+    ) && unmappedSelectedHandles.length === 0;
 
   useEffect(() => {
     onValidityChange?.(isValid);
@@ -262,7 +261,7 @@ export const EnvironmentGatewaySelectorView: React.FC<
   const isSingleChoice = Boolean(
     !isLoading &&
       singleRow &&
-      unmappedSelectedUuids.length === 0 &&
+      unmappedSelectedHandles.length === 0 &&
       (singleRow.lockedGateway ||
         (singleRow.candidates.length === 1 && singleRow.defaultGateway)),
   );
@@ -284,21 +283,21 @@ export const EnvironmentGatewaySelectorView: React.FC<
     });
   };
 
-  const emitRemove = (uuid: string) => {
-    onChange(value.filter((selected) => selected !== uuid));
+  const emitRemove = (handle: string) => {
+    onChange(value.filter((selected) => selected !== handle));
   };
 
   // Evicting any same-environment gateway before adding keeps the emitted
   // array inside the server's one-gateway-per-environment placement rule.
   const emitAdd = (gateway: GatewayResponse) => {
     const envId = environmentIdOf(gateway);
-    const next = value.filter((uuid) => {
-      if (uuid === gateway.uuid) return false;
-      const other = gatewayByUuid.get(uuid);
+    const next = value.filter((handle) => {
+      if (handle === gateway.name) return false;
+      const other = gatewayByHandle.get(handle);
       if (!other || envId === undefined) return true;
       return environmentIdOf(other) !== envId;
     });
-    onChange([...next, gateway.uuid]);
+    onChange([...next, gateway.name]);
   };
 
   // Nothing for the user to decide, so commit the sole answer on their behalf
@@ -317,13 +316,13 @@ export const EnvironmentGatewaySelectorView: React.FC<
       // A sole candidate offers no undeploy affordance (see isUndeployable) —
       // its checkbox is disabled, so this only guards against a stray event.
       if (row.candidates.length <= 1) return;
-      if (row.checked) emitRemove(row.lockedGateway.uuid);
+      if (row.checked) emitRemove(row.lockedGateway.name);
       else emitAdd(row.lockedGateway);
       return;
     }
     if (row.checked) {
       setPending(row.envId, false);
-      if (row.resolvedGateway) emitRemove(row.resolvedGateway.uuid);
+      if (row.resolvedGateway) emitRemove(row.resolvedGateway.name);
       return;
     }
     // Checking a row whose only gateway is shown inline picks that gateway.
@@ -332,8 +331,8 @@ export const EnvironmentGatewaySelectorView: React.FC<
     else setPending(row.envId, true);
   };
 
-  const handleSelect = (row: EnvironmentRow, uuid: string) => {
-    const gateway = gatewayByUuid.get(uuid);
+  const handleSelect = (row: EnvironmentRow, handle: string) => {
+    const gateway = gatewayByHandle.get(handle);
     if (!gateway) return;
     setPending(row.envId, false);
     emitAdd(gateway);
@@ -354,7 +353,7 @@ export const EnvironmentGatewaySelectorView: React.FC<
   if (hidesSingleChoice) return null;
 
   const selectedCount = rows.filter((row) =>
-    row.candidates.some((candidate) => valueSet.has(candidate.uuid)),
+    row.candidates.some((candidate) => valueSet.has(candidate.name)),
   ).length;
 
   // Shown next to the environment label: the gateway's name when there's
@@ -368,8 +367,9 @@ export const EnvironmentGatewaySelectorView: React.FC<
     return undefined;
   };
 
-  const renderHostingChip = (gateway: GatewayResponse) =>
-    showHosting && <GatewayHostingChip gateway={gateway} />;
+  const renderHostingChip = (gateway: GatewayResponse) => (
+    <GatewayHostingChip gateway={gateway} />
+  );
 
   const renderRowContent = (row: EnvironmentRow) => {
     if (row.candidates.length === 0) {
@@ -403,13 +403,13 @@ export const EnvironmentGatewaySelectorView: React.FC<
         <FormControl fullWidth>
           <Select
             size="small"
-            value={row.resolvedGateway?.uuid ?? ""}
+            value={row.resolvedGateway?.name ?? ""}
             disabled={disabled}
             onChange={(event) => handleSelect(row, event.target.value)}
             displayEmpty
             renderValue={(selected) =>
               selected
-                ? gatewayLabel(gatewayByUuid.get(selected as string)!)
+                ? gatewayLabel(gatewayByHandle.get(selected as string)!)
                 : "Select a gateway"
             }
             SelectDisplayProps={{
@@ -417,7 +417,7 @@ export const EnvironmentGatewaySelectorView: React.FC<
             }}
           >
             {row.candidates.map((candidate) => (
-              <MenuItem key={candidate.uuid} value={candidate.uuid}>
+              <MenuItem key={candidate.name} value={candidate.name}>
                 <Stack direction="row" spacing={1} alignItems="center">
                   <span>{gatewayLabel(candidate)}</span>
                   {renderHostingChip(candidate)}
@@ -504,12 +504,12 @@ export const EnvironmentGatewaySelectorView: React.FC<
           </Stack>
         );
       })}
-      {unmappedSelectedUuids.map((uuid) => {
-        const gateway = gatewayByUuid.get(uuid);
-        const label = gateway ? gatewayLabel(gateway) : uuid;
+      {unmappedSelectedHandles.map((handle) => {
+        const gateway = gatewayByHandle.get(handle);
+        const label = gateway ? gatewayLabel(gateway) : handle;
         return (
           <Stack
-            key={uuid}
+            key={handle}
             direction="row"
             spacing={1}
             alignItems="flex-start"
@@ -518,7 +518,7 @@ export const EnvironmentGatewaySelectorView: React.FC<
               size="small"
               checked
               disabled={disabled}
-              onChange={() => emitRemove(uuid)}
+              onChange={() => emitRemove(handle)}
               inputProps={{ "aria-label": label }}
               sx={{ p: 0.5 }}
             />

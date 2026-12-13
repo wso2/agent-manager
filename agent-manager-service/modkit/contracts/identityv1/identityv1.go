@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -15,22 +15,25 @@
 // under the License.
 
 // Package identityv1 is the identity.directory/v1 capability: the agent-identity directory of an organization's
-// environment, where the roles and groups agents hold live. The core provides it; a module reaches it with
-// modkit.Lookup and needs no identity-provider client of its own.
+// environment, where the roles and groups agents hold live. The core provides it, so a module could later take it
+// over without changing its consumers; a module reaches it with modkit.Lookup(rt, identityv1.ID) and needs no
+// identity-provider client of its own.
 //
-// It offers only what the AI Gateway's agent-identity pages use today. In Lite the directory is the platform
+// It offers only what the AI Gateway's agent-identity pages use today. In AMP 2.x the directory is the platform
 // ThunderID, reached for the default environment; For answers ErrNotProvisioned for any other.
 package identityv1
 
 import (
 	"context"
 	"errors"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg identitymocks -out identitymocks/identity_mock.go . Directory:DirectoryMock Client:ClientMock
 
-// ID is the capability id.
-const ID = "identity.directory/v1"
+// ID is the capability.
+var ID = modkit.Cap[Directory]("identity.directory/v1")
 
 var (
 	// ErrNotProvisioned means the environment has no directory.

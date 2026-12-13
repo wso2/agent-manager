@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,19 +16,21 @@
  * under the License.
  */
 
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import type { AgentConfigDocumentList } from "@agent-management-platform/types";
 import {
   agentConfigDocumentFromCreateRequest,
   agentConfigDocumentFromUpdateRequest,
   agentConfigFromDocument,
   agentConfigListFromDocuments,
+  listAllConfigDocuments,
 } from "./agent-config-documents";
 
 const policies = [{ name: "retry", version: "v1", paths: [] }];
 const modelDoc = {
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "AgentModelConfig" as const,
-  metadata: { name: "chat", project: "p1", uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
+  metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1" }, uid: "u1", creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: [{ key: "url", name: "URL" }] },
   status: {
     url: "https://gw/x", proxyUuid: "px", proxyName: "chat-proxy", providerUuid: "pv",
@@ -38,14 +40,14 @@ const modelDoc = {
 
 describe("agentConfigDocumentFromCreateRequest", () => {
   it("binds the default environment's provider", () => {
-    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", {
+    const doc = agentConfigDocumentFromCreateRequest("AgentModelConfig", "p1", "bot", {
       name: "chat", type: "llm", description: "d",
       envMappings: { dev: { providerName: "other", configuration: {} }, default: { providerName: "openai", configuration: { policies } } },
     } as never);
     expect(doc).toEqual({
       apiVersion: "ai-control-plane.choreolabs.com/v1",
       kind: "AgentModelConfig",
-      metadata: { name: "chat", project: "p1" },
+      metadata: { name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1", "ai-control-plane.choreolabs.com/agent": "bot" } },
       spec: { description: "d", providerName: "openai", configuration: { policies }, environmentVariables: undefined },
     });
   });
@@ -53,7 +55,7 @@ describe("agentConfigDocumentFromCreateRequest", () => {
   it.each([
     [{ proxyName: "a" }], [{ proxyId: "a" }], [{ mcpProxyName: "a" }], [{ mcpProxyId: "a" }], [{ providerName: "a" }],
   ])("names an MCP config's proxy from %j", (mapping) => {
-    const doc = agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p1", {
+    const doc = agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p1", "bot", {
       name: "tools", type: "mcp", envMappings: { only: { ...mapping, configuration: {} } },
     } as never);
     expect(doc.spec.proxyName).toBe("a");
@@ -63,14 +65,14 @@ describe("agentConfigDocumentFromCreateRequest", () => {
 
 describe("agentConfigDocumentFromUpdateRequest", () => {
   it("keeps what the update omits", () => {
-    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", { description: "new" }, modelDoc);
-    expect(doc.metadata).toEqual({ name: "chat", project: "p1" });
+    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", { description: "new" }, modelDoc);
+    expect(doc.metadata).toEqual({ name: "chat", annotations: { "ai-control-plane.choreolabs.com/project-id": "p1", "ai-control-plane.choreolabs.com/agent": "bot" } });
     expect(doc.spec).toEqual({ ...modelDoc.spec, description: "new" });
     expect(doc).not.toHaveProperty("status");
   });
 
   it("renames and re-points the provider", () => {
-    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", {
+    const doc = agentConfigDocumentFromUpdateRequest("AgentModelConfig", "p1", "bot", {
       name: "chat2", envMappings: { default: { providerName: "anthropic", configuration: {} } },
     } as never, modelDoc);
     expect(doc.metadata.name).toBe("chat2");
@@ -97,9 +99,57 @@ describe("agentConfigFromDocument", () => {
     });
   });
 
+  it("has no mapping when status carries only an update timestamp", () => {
+    const unbound = { ...modelDoc, spec: { ...modelDoc.spec, providerName: "" }, status: { updateTimestamp: "2026-01-01T00:00:00Z" } };
+    const c = agentConfigFromDocument(unbound, "bot");
+    expect(c.envMappings).toEqual({});
+    expect(c.updatedAt).toBe("2026-01-01T00:00:00Z");
+  });
+
   it("renders a page as list items", () => {
     const page = agentConfigListFromDocuments({ count: 1, list: [modelDoc], pagination: { count: 1, offset: 0, limit: 20 } }, "bot");
     expect(page.pagination).toEqual({ count: 1, offset: 0, limit: 20 });
     expect(page.configs).toEqual([expect.objectContaining({ uuid: "u1", name: "chat", type: "llm", agentId: "bot" })]);
+  });
+});
+
+describe("listAllConfigDocuments", () => {
+  const doc = (i: number) => ({
+    apiVersion: "v1",
+    kind: "AgentModelConfig" as const,
+    metadata: { name: `c${i}`, uid: `u${i}` },
+    spec: {},
+  });
+  // A server holding `total` configs that answers pages of up to `limit`.
+  const server = (total: number) =>
+    vi.fn(async (_params: unknown, { limit, offset }: { limit: number; offset: number }) => {
+      const list = Array.from({ length: Math.max(0, Math.min(limit, total - offset)) }, (_, i) =>
+        doc(offset + i),
+      );
+      return {
+        count: list.length,
+        list,
+        pagination: { count: list.length, limit, offset },
+      } as AgentConfigDocumentList;
+    });
+
+  it("reads pages of 100 until a short one, so nothing past the first page is lost", async () => {
+    const listPage = server(250);
+    const all = await listAllConfigDocuments(listPage, {});
+    expect(all.list).toHaveLength(250);
+    expect(all.list[249].metadata.name).toBe("c249");
+    expect(listPage.mock.calls.map(([, q]) => q.offset)).toEqual([0, 100, 200]);
+  });
+
+  it("makes one request when everything fits", async () => {
+    const listPage = server(7);
+    expect((await listAllConfigDocuments(listPage, {})).list).toHaveLength(7);
+    expect(listPage).toHaveBeenCalledTimes(1);
+  });
+
+  it("stops at an empty page after an exact multiple of the page size", async () => {
+    const listPage = server(200);
+    expect((await listAllConfigDocuments(listPage, {})).list).toHaveLength(200);
+    expect(listPage).toHaveBeenCalledTimes(3);
   });
 });

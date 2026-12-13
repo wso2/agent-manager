@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -38,18 +38,10 @@ func seedCatalogProvider(t *testing.T) (gwmodels.Placement, uuid.UUID) {
 	t.Helper()
 	gdb := db.GetDB()
 	p := seedPlacement(t, gwmodels.KindLLMProvider)
-	provider := &gwmodels.LLMProvider{
-		TemplateHandle: "openai",
-		Configuration: gwmodels.LLMProviderConfig{
-			Name: "Catalog " + p.Handle, Handle: p.Handle + "-provider", Version: "v1.0", Template: "openai",
-		},
-		Status: "CREATED",
-	}
-	require.NoError(t, NewLLMProviderRepo(gdb, gwtest.NewSecrets()).Create(gdb, provider, provider.Configuration.Handle,
-		provider.Configuration.Name, "v1.0", p.OUID))
-	require.NoError(t, NewArtifactRepo(gdb, gwtest.NewSecrets()).UpdateCatalogStatus(gdb, provider.UUID.String(), p.OUID, true))
+	handle := p.Handle + "-provider"
+	id := gwtest.LLMProvider(t, gdb, p.OUID, handle)
 	env := dbtest.Environment(t, gdb, p.OUID) // the gateway is mapped to it
-	p.ArtifactUUID, p.Handle = provider.UUID, provider.Configuration.Handle
+	p.ArtifactUUID, p.Handle = id, handle
 	return p, env
 }
 

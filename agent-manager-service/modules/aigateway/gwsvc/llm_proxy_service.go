@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -77,7 +77,7 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 		return nil, httpx.ErrInvalidInput
 	}
 	// Validate provider exists
-	providerModel, err := s.providerRepo.GetByUUID(provider, ouID)
+	providerModel, err := s.providerRepo.GetByUUID(ctx, provider, ouID)
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
 			return nil, gwerr.ErrLLMProviderNotFound
@@ -87,12 +87,6 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 	if providerModel == nil {
 		return nil, gwerr.ErrLLMProviderNotFound
 	}
-	// Whether the provider is mid-delete is deliberately NOT checked here: reading
-	// providerModel.Status now and inserting later would itself be a TOCTOU race
-	// against LLMProviderService.Delete's MarkDeleting. Instead proxyRepo.Create
-	// locks and rechecks the provider's status inside the same transaction as the
-	// insert (see LLMProxyRepo.Create / IsDeletingForUpdate), returning
-	// gwerr.ErrLLMProviderBeingDeleted atomically with the insert decision.
 
 	// Check if proxy already exists
 	exists, err := s.proxyRepo.Exists(handle, ouID)
@@ -117,9 +111,6 @@ func (s *LLMProxyService) Create(ctx context.Context, ouID, createdBy string, pr
 
 	// Create proxy; the repository stores an upstream auth value in the secret store.
 	if err := s.proxyRepo.Create(ctx, proxy, handle, name, version, ouID); err != nil {
-		if errors.Is(err, gwerr.ErrLLMProviderBeingDeleted) {
-			return nil, gwerr.ErrLLMProviderBeingDeleted
-		}
 		return nil, fmt.Errorf("failed to create proxy: %w", err)
 	}
 
@@ -184,7 +175,7 @@ func (s *LLMProxyService) Get(proxyID, ouID string) (*gwmodels.LLMProxy, error) 
 }
 
 // Update updates an existing LLM proxy
-func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProxy) (*gwmodels.LLMProxy, error) {
+func (s *LLMProxyService) Update(ctx context.Context, proxyID, ouID string, updates *gwmodels.LLMProxy) (*gwmodels.LLMProxy, error) {
 	if proxyID == "" || updates == nil {
 		return nil, httpx.ErrInvalidInput
 	}
@@ -204,7 +195,7 @@ func (s *LLMProxyService) Update(proxyID, ouID string, updates *gwmodels.LLMProx
 	// Validate provider if specified
 	provider := updates.Configuration.Provider
 	if provider != "" {
-		providerModel, err := s.providerRepo.GetByUUID(provider, ouID)
+		providerModel, err := s.providerRepo.GetByUUID(ctx, provider, ouID)
 		if err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
 				return nil, gwerr.ErrLLMProviderNotFound
@@ -281,6 +272,9 @@ func preserveUpstreamAuthCredential(existing, updated *gwmodels.UpstreamAuth) *g
 // gatewayDeletionTimeout bounds post-commit cleanup independently of request cancellation.
 const gatewayDeletionTimeout = 10 * time.Second
 
+// GatewayDeletionTimeout is the bound a caller gives post-commit cleanup that must outlive its request.
+const GatewayDeletionTimeout = gatewayDeletionTimeout
+
 // Delete is used by internal cleanup paths that already own the proxy handle.
 func (s *LLMProxyService) Delete(ctx context.Context, proxyID, ouID string, deploymentService *LLMProxyDeploymentService) error {
 	return s.deleteProxy(ctx, proxyID, ouID, "", deploymentService)
@@ -340,13 +334,13 @@ func proxyDeleteError(err error) error {
 }
 
 // ListByProvider lists all proxies for a specific provider
-func (s *LLMProxyService) ListByProvider(ouID, providerID string, limit, offset int) ([]*gwmodels.LLMProxy, int, error) {
+func (s *LLMProxyService) ListByProvider(ctx context.Context, ouID, providerID string, limit, offset int) ([]*gwmodels.LLMProxy, int, error) {
 	if providerID == "" {
 		return nil, 0, httpx.ErrInvalidInput
 	}
 
 	// Get provider to get its UUID
-	provider, err := lookupLLMProvider(s.providerRepo, providerID, ouID)
+	provider, err := lookupLLMProvider(ctx, s.providerRepo, providerID, ouID)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrLLMProviderNotFound) {
 			return nil, 0, err

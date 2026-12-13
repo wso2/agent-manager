@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -27,6 +27,7 @@ import (
 
 	_ "github.com/wso2/agent-manager/agent-manager-service/ampinit" // registers amp init's settings
 	"github.com/wso2/agent-manager/agent-manager-service/config"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all"
 	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao" // registers the OpenBao vault's settings
 )
@@ -48,7 +49,7 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	}
 	var missing, stale []string
 	for _, k := range known {
-		if !documented[k] && !strings.HasPrefix(k, config.ModulePrefix) && !config.IsOldName(k) {
+		if !documented[k] && !strings.HasPrefix(k, config.ModulePrefix) {
 			missing = append(missing, k)
 		}
 	}
@@ -62,10 +63,59 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	assert.Empty(t, stale, "config.Settings rows no setting reads")
 }
 
-// TestReferenceIsCurrent: docs/amp-lite/configuration.md is what Render
+// TestReferenceIsCurrent: docs/platform/configuration.md is what Render
 // writes; run `make config-docs` after changing a setting.
 func TestReferenceIsCurrent(t *testing.T) {
-	want, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "amp-lite", "configuration.md"))
+	want, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "platform", "configuration.md"))
 	require.NoError(t, err)
 	assert.Equal(t, string(want), Render(), "run make config-docs")
+}
+
+// TestReferenceSaysWhatGoesWhere: the reference tells the reader which
+// workloads' settings are not in amp.yaml, and where they are.
+func TestReferenceSaysWhatGoesWhere(t *testing.T) {
+	got := Render()
+	_, section, ok := strings.Cut(got, "## What goes in amp.yaml, and what doesn't")
+	require.True(t, ok, "no \"What goes in amp.yaml, and what doesn't\" section")
+	section, _, _ = strings.Cut(section, "\n## ")
+	for _, want := range []string{
+		"ThunderID", "THUNDER_PUBLIC_URL", "thunder/entrypoint.sh",
+		"bundled gateway", "GATEWAY_", "gateway/render.sh", "config.toml",
+		"observability data plane", "observability.yaml", "otlp-endpoint", "query-url",
+		"COMPOSE_PROFILES", "BUNDLED_GATEWAY", "BUNDLED_CLICKHOUSE",
+		"AMP_CONFIG", "AMP_DATA_DIR", "AMP_MODULES", "STACK_",
+	} {
+		assert.Contains(t, section, want)
+	}
+}
+
+// TestAdvancedSettingsAreMarked: a row is marked Advanced when its
+// setting is, and only then.
+func TestAdvancedSettingsAreMarked(t *testing.T) {
+	rows := map[string]string{}
+	for _, line := range strings.Split(Render(), "\n") {
+		if strings.HasPrefix(line, "| `") {
+			cell, _, _ := strings.Cut(strings.TrimPrefix(line, "| `"), "`")
+			rows[cell] = line
+		}
+	}
+	marked := func(line string) bool { return strings.Contains(line, "**Advanced.**") }
+	advanced := 0
+	for _, s := range config.Settings {
+		line, ok := rows[s.Key]
+		require.True(t, ok, s.Key)
+		assert.Equal(t, s.Advanced, marked(line), s.Key)
+		if s.Advanced {
+			advanced++
+		}
+	}
+	assert.NotZero(t, advanced)
+	for _, m := range modkit.Registered() {
+		man := m.Manifest()
+		for _, s := range man.Settings {
+			line, ok := rows[strings.ToLower(s.Key)]
+			require.True(t, ok, s.Key)
+			assert.Equal(t, s.Advanced, marked(line), man.Name+" "+s.Key)
+		}
+	}
 }

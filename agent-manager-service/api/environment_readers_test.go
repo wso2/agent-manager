@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -33,7 +33,7 @@ func TestGatewayReadersReadEnvironments(t *testing.T) {
 	prev := rbac.Current()
 	rbac.SetCurrent(reg)
 	t.Cleanup(func() { rbac.SetCurrent(prev) })
-	readers := []rbac.Permission{gwperm.LLMProviderRead, gwperm.LLMProxyRead, gwperm.Read}
+	readers := []rbac.Permission{gwperm.LLMProviderGatewayRead, gwperm.LLMProxyRead, gwperm.Read}
 	for role := range rbac.PredefinedRolePermissions {
 		held := rbac.RoleGrants(role)
 		if !slices.ContainsFunc(readers, func(p rbac.Permission) bool { return slices.Contains(held, p) }) {

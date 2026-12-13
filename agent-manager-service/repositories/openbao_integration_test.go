@@ -223,10 +223,10 @@ func tokenWithDocumentedPolicy(t *testing.T) string {
 	t.Helper()
 	policy, err := os.ReadFile("../vault/openbao/policy.hcl")
 	require.NoError(t, err)
-	docs, err := os.ReadFile("../../docs/amp-lite/database-schema.md")
+	docs, err := os.ReadFile("../../docs/platform/database-schema.md")
 	require.NoError(t, err)
 	require.Contains(t, string(docs), "```hcl\n"+string(policy)+"```", "the documented OpenBao policy must match vault/openbao/policy.hcl")
-	bundled, err := os.ReadFile("../../deployments/standalone/openbao-policy.hcl")
+	bundled, err := os.ReadFile("../../deployments/compose/openbao-policy.hcl")
 	require.NoError(t, err)
 	require.Equal(t, string(policy), string(bundled), "the standalone bundle's openbao-policy.hcl must match vault/openbao/policy.hcl")
 	if mount := os.Getenv("OPENBAO_KV_MOUNT"); mount != "" && mount != "secret" {

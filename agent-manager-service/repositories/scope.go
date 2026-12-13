@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -63,25 +63,19 @@ func EnsureOrg(ctx context.Context, db *gorm.DB, ouID string) (uuid.UUID, error)
 	}
 	// The default environment is the only one an organization gets, and it
 	// comes with the organization, possibly on a read: it cannot be refused,
-	// so environment hooks get only the apply phase, in a savepoint. A module
-	// that fails there is logged and its writes undone; the environment is
-	// created all the same.
+	// so its event is recorded in a savepoint. If that fails it is logged;
+	// the environment is created all the same.
 	op := coreext.Begin(ctx, modkit.ResourceEnvironment)
-	envReq := modkit.HookRequest{Action: modkit.ActionCreate, OrgID: orgID.String()}
 	txErr := db.Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(&env).Error; err != nil {
 			return err
 		}
-		object := environmentObject(&env)
-		hookErr := tx.Transaction(func(sp *gorm.DB) error {
-			if err := op.Run(ctx, sp, modkit.Apply, withObject(envReq, env.ID.String(), object), nil); err != nil {
-				return err
-			}
-			return emit(ctx, op, sp, modkit.EventEnvironmentCreated, orgID.String(), env.Name, object)
+		emitErr := tx.Transaction(func(sp *gorm.DB) error {
+			return emit(ctx, op, sp, modkit.EventEnvironmentCreated, orgID.String(), env.Name, environmentObject(&env))
 		})
-		if hookErr != nil {
-			slog.ErrorContext(ctx, "module hooks failed on a new organization's default environment; created without them",
-				"orgId", orgID.String(), "error", hookErr)
+		if emitErr != nil {
+			slog.ErrorContext(ctx, "recording a new organization's default environment event failed; created without it",
+				"orgId", orgID.String(), "error", emitErr)
 		}
 		return nil
 	})
@@ -180,7 +174,7 @@ func agentScopeFor(ctx context.Context, db *gorm.DB, ouID, projectName, agentNam
 	return agentScope{OrgID: orgID, ProjectID: row.ProjectID, AgentID: row.ID, EnvironmentID: envID}, nil
 }
 
-// defaultEnvironmentID is the org's only environment: Lite never addresses another (environment names are ignored).
+// defaultEnvironmentID is the org's only environment: AMP 2.x never addresses another (environment names are ignored).
 func defaultEnvironmentID(ctx context.Context, db *gorm.DB, orgID uuid.UUID) (uuid.UUID, error) {
 	var env models.Environment
 	err := db.WithContext(ctx).Select("id").Where("org_id = ? AND name = ?", orgID, models.DefaultEnvironmentName).First(&env).Error

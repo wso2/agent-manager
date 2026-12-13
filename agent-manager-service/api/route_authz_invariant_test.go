@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/ampinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // the full distribution's routes
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"         // the full distribution's routes
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // the full distribution's routes
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -54,7 +56,6 @@ import (
 // authenticated caller.
 var authzBearingRegistrars = map[string]bool{
 	"HandleFuncWithValidationAndAuthz":               true,
-	"HandleFuncWithValidationAndAuthzAllowRootOU":    true,
 	"HandleFuncWithValidationAndAuthzAndOrgOverride": true,
 	"HandleFuncWithValidationAndAnyAuthz":            true,
 	"HandleFuncWithValidationAndAllAuthz":            true,
@@ -92,8 +93,13 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"AI Gateway and authenticates the gateway with an api-key header verified in the handler (gatewayService.VerifyToken), not a user JWT.",
 	{"handle", "Handle", "method"}: "the AI Gateway's adapter onto modkit.Runtime.Handle: the module host registers each route through " +
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
-	{"Activate", "Handle", "http.MethodGet"}: "the observability module's routes, mounted with modkit.Runtime.Handle: the module host registers each " +
-		"route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
+		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
+		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
+	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
+		"and read nothing.",
+	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}:          "observability-query's liveness check, outside amp: it says only that the server answers.",
 	{"registerJWKSRoute", "HandleFunc", "GET /auth/external/jwks.json"}: "publishes public signing keys and must be unauthenticated.",
 	{"registerFileAuthRoutes", "Handle", "POST /auth/login"}: "file-mode sign-in: this is where a caller goes to obtain a token, so it cannot " +
 		"require one. It verifies a bcrypt password against the configured user file and answers 404 when file mode is off; both outcomes are " +
@@ -104,20 +110,21 @@ var unguardedRouteAllowlist = map[routeKey]string{
 	{"registerTelemetryRoutes", "HandleFuncWithValidation", "POST /telemetry/console-actions"}: "lets an authenticated user report their own console UI activity under their own " +
 		"identity; any permission gating it would have to be granted to every role that can open the console, and the payload is " +
 		"validated against a server-side action allowlist rather than by RBAC.",
-	{"registerUIManifestRoute", "HandleFuncWithValidation", "GET /ui-manifest"}: "read-only: lists the console UI every signed-in user " +
-		"may use, and filters each entry by the permission it names.",
 	{"registerWellKnownRoutes", "HandleFunc", "GET /.well-known/oauth-protected-resource"}: "GET /.well-known/oauth-protected-resource is RFC 9728 resource metadata and must be " +
 		"unauthenticated so clients can discover how to authenticate.",
 	{"registerWellKnownRoutes", "HandleFunc", "GET /.well-known/oauth-protected-resource/mcp"}: "path-specific RFC 9728 metadata for the MCP resource must be unauthenticated " +
 		"so MCP clients can discover how to authenticate.",
 	{"registerConfigRoutes", "Handle", "/api/v1/config"}: "public console/CLI discovery endpoint; exposes only deployment feature switches.",
 	{"MakeHTTPHandlerWithModules", "Handle", "/"}: "the console's static files and config.js (public settings only); paths under " +
-		"/api/, /m/, /auth/ and /mcp are refused there, so it never answers for an API route.",
+		"/api/, /auth/ and /mcp are refused there, so it never answers for an API route.",
 	{"MakeHTTPHandlerWithModules", "Handle", "/api/v1/"}:                  "mount point for the JWT-authenticated API sub-router, not a leaf endpoint.",
 	{"MakeInternalHTTPHandlerWithModules", "HandleFunc", "/health"}:       "internal-listener liveness probe.",
 	{"MakeInternalHTTPHandlerWithModules", "Handle", "/api/internal/v1/"}: "mount point for the separately exposed internal API sub-router.",
-	{"MakeHTTPHandlerWithModules", "Handle", "/m/"}: "mount point for module routes; the module host registers each one through " +
-		"RouteRegistrar.HandleModuleRoute, which applies the permission check.",
+	{"MakeHTTPHandlerWithModules", "Handle", "pattern"}: "a started module's route on the /api/v1 sub-router: the handler is the " +
+		"module's own mux, where the module host registered the route through RouteRegistrar.HandleModuleRoute, which applies the " +
+		"permission check.",
+	{"registerModuleDisabled", "HandleFunc", "op.Method op.Path"}: "the 501 answer for an operation of a module that is off: " +
+		"behind sign-in only, by design, as nothing of the module runs; TestOffModuleOperationAnswers501 checks it.",
 	{"MakeInternalHTTPHandlerWithModules", "Handle", "/m/"}: "mount point for module workload routes and webhooks; the module host " +
 		"requires a workload token issued for that module and carrying the route's scope on its workload routes " +
 		"(/m/<module>/internal/...), while a webhook (/m/<module>/webhooks/..., Runtime.HandleWebhook) authenticates " +
@@ -203,21 +210,20 @@ var declaredButUnenforcedPermissions = map[string]string{
 		"once the target environment's IsProduction flag is known.",
 	"OrgAssignRole": "NOT ENFORCED: role assignment goes through " +
 		"POST /identities/roles/{roleID}/assignees/add, which requires RoleUpdate instead",
-	"OrgManageIDP":                         "NOT ENFORCED: no route consults it",
-	"OrgModifySettings":                    "NOT ENFORCED: no route consults it",
-	"gwperm.LLMProviderConfigureGuardrail": "NOT ENFORCED: guardrail config routes require LLMProviderUpdate instead",
-	"gwperm.LLMProviderConnect":            "NOT ENFORCED: no route consults it",
-	"gwperm.MCPServerConfigureGuardrail":   "NOT ENFORCED: no route consults it",
-	"gwperm.MCPServerAPIKeyManage":         "NOT ENFORCED: no route consults it",
+	"OrgManageIDP":      "NOT ENFORCED: no route consults it",
+	"OrgModifySettings": "NOT ENFORCED: no route consults it",
+	"gwperm.LLMProviderGatewayConfigureGuardrail": "NOT ENFORCED: the guardrail tools require LLMProviderGatewayUpdate instead",
+	"gwperm.LLMProviderGatewayConnect":            "NOT ENFORCED: no route consults it",
+	"gwperm.MCPProxyConfigureGuardrail":           "NOT ENFORCED: no route consults it",
+	"gwperm.MCPProxyConnect":                      "NOT ENFORCED: no route consults it since probing an MCP server moved to the core's fetch-server-info",
+	"gwperm.MCPProxyAPIKeyManage":                 "NOT ENFORCED: no route consults it",
 
-	// --- ENFORCED BY THE MODULE HOST ---------------------------------------
-	// Routes mounted with modkit.Runtime.Handle name their permission there;
-	// the walk above cannot see it.
-	"observability.TracesRead": "ENFORCED BY THE MODULE HOST: each trace route passes PermTracesRead to " +
-		"modkit.Runtime.Handle, and TestObservabilityRoutesAreAuthorized checks the mounted routes require it.",
+	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
+	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +
+		"TestUserTracesScope checks the scope is this permission's.",
 
 	// --- NOT SERVED --------------------------------------------------------
-	// Lite does not serve these features; their placeholder routes are gone.
+	// AMP 2.x does not serve these features; their placeholder routes are gone.
 	"AgentBuild":              notServed,
 	"AgentSuspend":            notServed,
 	"EnvironmentCreate":       notServed,
@@ -226,7 +232,7 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"OrgManageServiceAccount": notServed,
 }
 
-const notServed = "NOT SERVED: Lite has no route for this feature; both distributions answer 404"
+const notServed = "NOT SERVED: AMP 2.x has no route for this feature; both distributions answer 404"
 
 // TestSecurityInvariantEveryPermissionIsEnforced fails when a declared
 // rbac.Permission gates no route and is not accounted for above — and equally
@@ -395,10 +401,10 @@ func TestSecurityInvariantNamingConventionHolds(t *testing.T) {
 }
 
 // orgScopedPackages are the packages whose handlers must never take the org
-// from the URL. Relative to this package's directory.
+// from the URL. Relative to this package's directory. The walk recurses, so
+// "modules" covers every module's handlers, including a module added later.
 var orgScopedPackages = []string{
-	".", filepath.Join("..", "controllers"),
-	filepath.Join("..", "modules", "aigateway", "gwapi"), filepath.Join("..", "modules", "aigateway", "gwctl"),
+	".", filepath.Join("..", "controllers"), filepath.Join("..", "modules"),
 }
 
 // TestSecurityInvariantHandlersNeverReadOrgFromPath enforces the token-trust model: the org a
@@ -417,8 +423,9 @@ var orgScopedPackages = []string{
 // arrival. This test is the thing standing between those two states, and it
 // costs one AST walk.
 //
-// The invariant is currently clean: zero handlers read the path org, and all
-// 20 controllers use OUIDFromRequest / OrgHandleFromRequest.
+// The invariant is currently clean: zero handlers read the path org. The core
+// controllers use OUIDFromRequest / OrgHandleFromRequest and module handlers
+// use modkit.OrgID.
 func TestSecurityInvariantHandlersNeverReadOrgFromPath(t *testing.T) {
 	var violations []string
 	pathValueCalls := 0
@@ -555,7 +562,7 @@ func registrarPermissions(call *ast.CallExpr) []string {
 
 	var args []ast.Expr
 	switch sel.Sel.Name {
-	case "HandleFuncWithValidationAndAuthz", "HandleFuncWithValidationAndAuthzAllowRootOU":
+	case "HandleFuncWithValidationAndAuthz":
 		if len(call.Args) > 1 {
 			args = call.Args[1:2]
 		}
@@ -693,7 +700,10 @@ func isPermissionType(e ast.Expr) bool {
 }
 
 // isPermissionValue is true when every value of spec is a string literal
-// naming a permission.
+// naming a permission by its full name: a module's
+// "<namespace>:<resource>:<action>", or a core "<resource>:<action>". A
+// module's short name ("trace:read") is not one; it differs from a core name
+// in naming a resource the core does not.
 func isPermissionValue(spec *ast.ValueSpec) bool {
 	if len(spec.Values) == 0 {
 		return false
@@ -705,6 +715,9 @@ func isPermissionValue(spec *ast.ValueSpec) bool {
 		}
 		value, err := strconv.Unquote(lit.Value)
 		if err != nil || !strings.Contains(value, ":") || strings.Contains(value, " ") {
+			return false
+		}
+		if resource, _, _ := strings.Cut(value, ":"); strings.Count(value, ":") == 1 && !slices.Contains(rbac.ReservedResources(), resource) {
 			return false
 		}
 	}
@@ -854,7 +867,7 @@ func predefinedRoleScopesByHandle(t *testing.T) map[string]map[string]bool {
 	return roles
 }
 
-// thunderBootstrap renders the ThunderID bootstrap resources the standalone
+// thunderBootstrap renders the ThunderID bootstrap resources the Compose
 // install generates.
 func thunderBootstrap(t *testing.T) map[string][]byte {
 	t.Helper()

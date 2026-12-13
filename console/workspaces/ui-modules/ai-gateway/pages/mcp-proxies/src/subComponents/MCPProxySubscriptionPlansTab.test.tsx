@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -197,46 +198,18 @@ describe("MCPProxySubscriptionPlansTab", () => {
     expect(screen.queryByText(/is deprecated\. Remove it/)).not.toBeInTheDocument();
   });
 
-  it("warns when an offered plan's policies are not attached", () => {
+  it("doesn't warn while attaching is off, even when an offered plan's policies are missing", () => {
     renderTab(proxy(["gold"]));
-    expect(
-      screen.getByText(/not yet attached the following required policies/),
-    ).toBeInTheDocument();
-    expect(screen.getByText("subscription-validation v2")).toBeInTheDocument();
-    expect(screen.getByText("subscription-tool-ratelimit v1")).toBeInTheDocument();
+    expect(screen.queryByText(/not yet attached/)).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Attach" })).not.toBeInTheDocument();
   });
 
-  it("picking a plan offers its policies; attaching saves them on every endpoint", async () => {
+  it("picking a plan opens no popup while attaching is off, and saves no policy change", async () => {
     const onSave = vi.fn().mockResolvedValue(undefined);
     renderTab(proxy([]), onSave);
     fireEvent.click(screen.getByRole("checkbox", { name: "Silver" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText("Attach required policies?")).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Attach policies" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(screen.queryByText(/not yet attached/)).not.toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Save" }));
-    await waitFor(() => expect(onSave).toHaveBeenCalled());
-    const [plans, endpoints] = onSave.mock.calls[0];
-    expect(plans).toEqual(["silver"]);
-    for (const ep of endpoints) {
-      expect(ep.policies.map((p: MCPProxyPolicy) => `${p.name} ${p.version}`)).toEqual([
-        "subscription-validation v2",
-        "subscription-tool-ratelimit v1",
-      ]);
-    }
-  });
-
-  it("the warning is hidden while the dialog is open and shows after skip", async () => {
-    const onSave = vi.fn().mockResolvedValue(undefined);
-    renderTab(proxy([]), onSave);
-    fireEvent.click(screen.getByRole("checkbox", { name: "Silver" }));
-    await screen.findByRole("dialog");
-    // No warning behind the dialog while it is open.
-    expect(screen.queryByText(/not yet attached/)).not.toBeInTheDocument();
-    fireEvent.click(await screen.findByRole("button", { name: "Skip" }));
-    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
-    expect(screen.getByText(/not yet attached/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     await waitFor(() => expect(onSave).toHaveBeenCalledWith(["silver"], undefined));
   });
@@ -283,7 +256,7 @@ describe("MCPProxySubscriptionPlansTab", () => {
     renderTab(proxy([]));
     expect(screen.getByText("No plans offered")).toBeInTheDocument();
     expect(
-      screen.getByText("This MCP server doesn't offer any subscription plans."),
+      screen.getByText("This MCP proxy doesn't offer any subscription plans."),
     ).toBeInTheDocument();
   });
 

@@ -1,8 +1,8 @@
 //go:build wireinject
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/controllers"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/fileauth"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/managed"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -66,6 +67,7 @@ var clientProviderSet = wire.NewSet(
 	services.NewPlatformThunderSecretReader,
 	services.NewPlatformThunderURLReader,
 	ProvideEnvThunderResolverWithEndpoints,
+	services.NewMCPServerProbe,
 )
 
 var serviceProviderSet = wire.NewSet(
@@ -88,6 +90,13 @@ var serviceProviderSet = wire.NewSet(
 	wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)),
 	wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)),
 	services.NewEventDispatcherService,
+	services.NewLLMProviderTemplateService,
+	services.NewLLMProviderService,
+	services.NewMCPServerService,
+	managed.NewService,
+	managed.NewLookup,
+	wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)),
+	wire.Bind(new(services.ManagedReleaser), new(*managed.Service)),
 )
 
 var controllerProviderSet = wire.NewSet(
@@ -97,6 +106,9 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewEnvironmentController,
 	controllers.NewIdentityController,
 	controllers.NewEventsController,
+	controllers.NewLLMProviderTemplateController,
+	controllers.NewLLMProviderController,
+	controllers.NewMCPServerController,
 )
 
 var testClientProviderSet = wire.NewSet(
@@ -109,6 +121,7 @@ var testClientProviderSet = wire.NewSet(
 	services.NewPlatformThunderSecretReader,
 	services.NewPlatformThunderURLReader,
 	ProvideEnvThunderResolver,
+	ProvideTestMCPServerProbe,
 )
 
 // thunderProvisioningTestSet builds the provisioning service for
@@ -158,6 +171,9 @@ var loggerProviderSet = wire.NewSet(
 var repositoryProviderSet = wire.NewSet(
 	ProvideAgentThunderClientRepository,
 	repositories.NewEventRepository,
+	repositories.NewLLMProviderTemplateRepo,
+	repositories.NewLLMProviderRepo,
+	repositories.NewMCPServerRepo,
 )
 
 // Test client providers
@@ -260,6 +276,14 @@ func ProvideTestOUHandleLookup(testClients TestClients, client thundersvc.Identi
 		return testClients.OUHandleLookup
 	}
 	return ProvideOUHandleLookup(client)
+}
+
+// ProvideTestMCPServerProbe uses the test's MCP server probe when it supplies one, and the server's otherwise.
+func ProvideTestMCPServerProbe(testClients TestClients) *services.MCPServerProbe {
+	if testClients.MCPServerProbe != nil {
+		return testClients.MCPServerProbe
+	}
+	return services.NewMCPServerProbe()
 }
 
 // ProvideOrgResolver creates the org resolver backed by Thunder, with a per-org OU ID cache.

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -28,6 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/managed"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
@@ -62,8 +63,14 @@ type AppParams struct {
 	EnvironmentController   controllers.EnvironmentController
 	IdentityController      controllers.IdentityController
 	EventsController        controllers.EventsController
-	AgentThunderReconciler  services.AgentThunderReconcilerService
-	SecretJobWorker         services.SecretJobWorker
+	// LLMProviderTemplateController serves the LLM provider templates.
+	LLMProviderTemplateController controllers.LLMProviderTemplateController
+	// LLMProviderController serves the LLM providers.
+	LLMProviderController controllers.LLMProviderController
+	// MCPServerController serves the MCP servers.
+	MCPServerController    controllers.MCPServerController
+	AgentThunderReconciler services.AgentThunderReconcilerService
+	SecretJobWorker        services.SecretJobWorker
 
 	// Services
 	InfraResourceManager     services.InfraResourceManager
@@ -71,6 +78,13 @@ type AppParams struct {
 	AgentTokenManagerService services.AgentTokenManagerService
 	EnvironmentService       services.EnvironmentService
 	EventDispatcher          services.EventDispatcherService
+	// LLMProviderService and MCPServerService back the core's MCP tools on providers and servers.
+	LLMProviderService services.LLMProviderService
+	MCPServerService   services.MCPServerService
+	// ManagedResources writes the core resources modules manage (CoreAPI.Managed).
+	ManagedResources *managed.Service
+	// ManagedLookup reports which rows modules manage; StartModules gives it the module host.
+	ManagedLookup *managed.Lookup
 
 	// FileAuthService backs the file-based login endpoint. It is always
 	// constructed; it reports itself disabled unless AUTH_MODE=file.
@@ -104,6 +118,9 @@ type TestClients struct {
 	SecretMgmtClient   secretmanagersvc.SecretManagementClient
 	// OUHandleLookup replaces the Thunder-backed OU ID → handle lookup when set.
 	OUHandleLookup middleware.OUHandleLookup
+	// MCPServerProbe replaces the MCP server probe when set, for a test whose MCP server listens on a loopback
+	// address.
+	MCPServerProbe *services.MCPServerProbe
 }
 
 func ProvideConfigFromPtr(config *config.Config) config.Config {

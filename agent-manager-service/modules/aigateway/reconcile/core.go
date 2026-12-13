@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -338,11 +338,20 @@ func MergeDeleteEvents(all ...DeleteEvents) DeleteEvents {
 // still dropped everywhere, and a delete is a no-op on a gateway that never held it. The caller deletes, then
 // publishes them last in the same transaction, in gateway order.
 func (c *Core) PrepareDelete(ctx context.Context, tx *gorm.DB, ref gwmodels.ArtifactRef) (DeleteEvents, error) {
-	kind, err := c.kindOf(ref.Kind)
-	if err != nil {
+	if _, err := c.kindOf(ref.Kind); err != nil {
 		return DeleteEvents{}, err
 	}
 	gateways, err := c.repo.WithTx(tx).DeleteEventGateways(ctx, ref.OUID, ref.ArtifactUUID)
+	if err != nil {
+		return DeleteEvents{}, err
+	}
+	return c.DeleteEventsOn(ref, gateways)
+}
+
+// DeleteEventsOn builds the artifact's delete events for gateways (ids), for an artifact whose rows are already gone:
+// a teardown that recorded, when it deleted them, the gateways DeleteEventGateways named.
+func (c *Core) DeleteEventsOn(ref gwmodels.ArtifactRef, gateways []string) (DeleteEvents, error) {
+	kind, err := c.kindOf(ref.Kind)
 	if err != nil {
 		return DeleteEvents{}, err
 	}

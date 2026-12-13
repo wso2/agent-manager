@@ -1,20 +1,20 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
-
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { fireEvent, render, screen } from "@testing-library/react";
@@ -45,7 +45,13 @@ vi.mock("@agent-management-platform/shared-component", () => ({
 }));
 
 const CREATED = new Date(Date.now() - 2 * 24 * 60 * 60 * 1000).toISOString();
-const token = (id: string, status: "active" | "revoked") => ({ id, status, createdAt: CREATED });
+const token = (id: string, status: "active" | "revoked") => ({
+  id,
+  prefix: `${id}-pre`,
+  status,
+  createdAt: CREATED,
+});
+const masked = (id: string) => `${id}-pre-••••••••`;
 
 const renderCard = (canManageTokens = true) =>
   render(
@@ -66,10 +72,16 @@ beforeEach(() => {
 });
 
 describe("SelfHostedGatewayTokensCard", () => {
+  it("lists a token by its masked start, not by its record id", () => {
+    renderCard();
+    expect(screen.getByText(masked("tok-a"))).toBeInTheDocument();
+    expect(screen.queryByText("tok-a")).not.toBeInTheDocument();
+  });
+
   it("lists tokens with their status and age", () => {
     renderCard();
-    expect(screen.getByText("tok-a")).toBeInTheDocument();
-    expect(screen.getByText("tok-b")).toBeInTheDocument();
+    expect(screen.getByText(masked("tok-a"))).toBeInTheDocument();
+    expect(screen.getByText(masked("tok-b"))).toBeInTheDocument();
     expect(screen.getByText("Active")).toBeInTheDocument();
     expect(screen.getByText("Revoked")).toBeInTheDocument();
     expect(screen.getAllByText("Created 2 days ago")).toHaveLength(2);
@@ -129,7 +141,7 @@ describe("SelfHostedGatewayTokensCard", () => {
 
   it("is read-only without the token permission", () => {
     renderCard(false);
-    expect(screen.getByText("tok-a")).toBeInTheDocument();
+    expect(screen.getByText(masked("tok-a"))).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New token" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Revoke token" })).not.toBeInTheDocument();
   });

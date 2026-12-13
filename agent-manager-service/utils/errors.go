@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -37,6 +37,21 @@ var (
 	ErrEventDestinationNameTaken    = errors.New("an event destination with this name already exists")
 	ErrEventSubscriptionNotFound    = errors.New("event subscription not found")
 	ErrImmutableFieldChange         = errors.New("cannot change immutable field")
+	ErrLLMProviderTemplateNotFound  = errors.New("LLM provider template not found")
+	ErrLLMProviderTemplateExists    = errors.New("an LLM provider template with this handle already exists")
+	// ErrLLMProviderTemplateReadOnly: built-in templates ship with the server and cannot be changed, deleted or shadowed.
+	ErrLLMProviderTemplateReadOnly = errors.New("built-in LLM provider templates are read-only")
+	// ErrLLMProviderTemplateInUse: a template LLM providers use cannot be deleted.
+	ErrLLMProviderTemplateInUse = errors.New("the LLM provider template is in use")
+	ErrLLMProviderNotFound      = errors.New("LLM provider not found")
+	ErrLLMProviderExists        = errors.New("an LLM provider with this handle already exists")
+	ErrMCPServerNotFound        = errors.New("MCP server not found")
+	ErrMCPServerExists          = errors.New("an MCP server with this handle already exists")
+	// The answers of an MCP server probe that are the server's, or the probe limit's, not the caller's input.
+	ErrMCPServerUnreachable   = errors.New("MCP server URL is unreachable")
+	ErrMCPServerUnauthorized  = errors.New("MCP server unauthorized")
+	ErrMCPResponseTooLarge    = errors.New("MCP response body too large")
+	ErrTooManyMCPServerProbes = errors.New("too many MCP server probes in progress")
 
 	// ErrResourceBeingDeleted is returned when a create collides with a same-named
 	// resource that has been deleted but is still waiting on its cleanup finalizer.

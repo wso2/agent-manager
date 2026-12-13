@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -36,7 +37,6 @@ const hoisted = vi.hoisted(() => ({
     isPending: false,
     error: null as unknown,
   },
-  fetchInfo: { mutateAsync: vi.fn(), isPending: false },
   gateways: { data: { gateways: [] as unknown[] }, isLoading: false, error: null },
 }));
 
@@ -45,7 +45,6 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
   useGetMCPProxy: () => hoisted.proxy,
   useListEnvironments: () => hoisted.environments,
   useUpdateMCPProxy: () => hoisted.update,
-  useFetchMCPProxyServerInfo: () => hoisted.fetchInfo,
   useListGateways: () => hoisted.gateways,
 }));
 vi.mock("@agent-management-platform/feature-management", async (orig) => ({
@@ -93,6 +92,7 @@ const proxy = {
   version: "1.0.0",
   context: "/default/github",
   description: "Code tools",
+  mcpServer: "github",
   endpoints: [
     {
       id: "primary",
@@ -106,6 +106,7 @@ const proxy = {
       capabilities: { tools: [{ name: "search" }], resources: [], prompts: [] },
       policies: [aclPolicy],
       security: { enabled: true, identity: { enabled: true } },
+      gateways: ["dev-gw"],
       environments: [{ environmentUuid: "env-dev", gatewayId: "gw-dev" }],
     },
   ],
@@ -130,7 +131,6 @@ beforeEach(() => {
     isPending: false,
     error: null,
   };
-  hoisted.fetchInfo = { mutateAsync: vi.fn(), isPending: false };
   hoisted.gateways = {
     data: {
       gateways: [
@@ -163,7 +163,7 @@ describe("EditMCPProxy", () => {
     };
     renderPage();
 
-    expect(screen.getByText("Couldn't load this MCP server")).toBeInTheDocument();
+    expect(screen.getByText("Couldn't load this MCP proxy")).toBeInTheDocument();
     expect(screen.getByText("proxy not found")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(hoisted.proxy.refetch).toHaveBeenCalled();
@@ -173,7 +173,7 @@ describe("EditMCPProxy", () => {
     hoisted.proxy = { ...hoisted.proxy, data: undefined, isLoading: true };
     renderPage();
 
-    expect(screen.getByText("Edit MCP Server")).toBeInTheDocument();
+    expect(screen.getByText("Edit MCP Proxy")).toBeInTheDocument();
     expect(screen.queryByLabelText("Name")).not.toBeInTheDocument();
   });
 
@@ -187,7 +187,6 @@ describe("EditMCPProxy", () => {
     expect(screen.getByLabelText("Context (optional)")).toHaveValue("/default/github");
     expect(screen.getByText("Primary")).toBeInTheDocument();
     expect(screen.getByText("Development")).toBeInTheDocument();
-    expect(screen.getByText("https://mcp.example.com/mcp")).toBeInTheDocument();
     expect(screen.getByText("1 of 2 environments have an endpoint.")).toBeInTheDocument();
   });
 
@@ -200,7 +199,7 @@ describe("EditMCPProxy", () => {
     expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 
-  it("saves the edited fields and keeps the endpoint's policies and security", async () => {
+  it("saves the edited fields, keeps the server it fronts and the endpoint's policies and security", async () => {
     renderPage();
 
     fireEvent.change(screen.getByLabelText("Name"), {
@@ -220,21 +219,15 @@ describe("EditMCPProxy", () => {
       version: "1.0.0",
       context: "/default/github",
       description: undefined,
+      mcpServer: "github",
     });
     expect(call.body.endpoints).toHaveLength(1);
     expect(call.body.endpoints[0]).toMatchObject({
       id: "primary",
       name: "Primary",
-      // The stored credential is kept by omitting its value.
-      upstream: {
-        main: {
-          url: "https://mcp.example.com/mcp",
-          auth: { type: "api-key", header: "Authorization" },
-        },
-      },
       policies: [aclPolicy],
       security: { enabled: true, identity: { enabled: true } },
-      environments: [{ environmentUuid: "env-dev", gatewayId: "gw-dev" }],
+      gateways: ["dev-gw"],
     });
     expect(await screen.findByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies/view/github",
@@ -269,7 +262,7 @@ describe("EditMCPProxy", () => {
     expect(hoisted.update.mutateAsync.mock.calls[0][0].body.endpoints).toEqual([]);
   });
 
-  it("edits an endpoint in place with its stored credential masked", async () => {
+  it("edits an endpoint in place", async () => {
     renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit endpoint" }));
@@ -277,12 +270,7 @@ describe("EditMCPProxy", () => {
     // Page-level actions hide while the endpoint form is open.
     expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
     expect(screen.getByLabelText("Endpoint Name (optional)")).toHaveValue("Primary");
-    expect(screen.getByLabelText("MCP Server Endpoint URL")).toHaveValue(
-      "https://mcp.example.com/mcp",
-    );
-    expect(
-      screen.getByText("Leave unchanged to keep the stored value."),
-    ).toBeInTheDocument();
+    expect(screen.queryByLabelText("MCP Server Endpoint URL")).not.toBeInTheDocument();
     // Nothing changed yet, so Update stays disabled.
     expect(screen.getByRole("button", { name: "Update endpoint" })).toBeDisabled();
 
@@ -303,24 +291,30 @@ describe("EditMCPProxy", () => {
     });
   });
 
-  it("asks to re-enter the credential before re-fetching an edited URL", async () => {
+  it("edits an endpoint whose gateway the form cannot show, keeping that gateway", async () => {
+    // dev-gw is not in the organization's gateway list, so the form has no environment for it.
+    hoisted.gateways = {
+      ...hoisted.gateways,
+      data: { gateways: [] },
+    };
     renderPage();
 
     fireEvent.click(screen.getByRole("button", { name: "Edit endpoint" }));
-    fireEvent.change(screen.getByLabelText("MCP Server Endpoint URL"), {
-      target: { value: "https://mcp.example.com/v2" },
+    fireEvent.change(screen.getByLabelText("Endpoint Name (optional)"), {
+      target: { value: "Main" },
     });
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: "Update endpoint" })).toBeEnabled(),
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Update endpoint" }));
 
-    expect(
-      await screen.findByText(
-        "Re-enter the authentication value to re-fetch server info.",
-        undefined,
-        { timeout: 8000 },
-      ),
-    ).toBeInTheDocument();
-    expect(hoisted.fetchInfo.mutateAsync).not.toHaveBeenCalled();
-
-    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
-    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(await screen.findByText("Main")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.endpoints[0]).toMatchObject({
+      id: "primary",
+      name: "Main",
+      gateways: ["dev-gw"],
+    });
   });
 });

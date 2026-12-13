@@ -8,6 +8,8 @@ on:
       - "scripts/coverage/**"
       - ".github/actions/coverage-exception-label/**"
       - ".github/workflows/agent-manager-service-pr-checks.yaml"
+      - ".github/scripts/build-amp-archives.sh"
+      - ".github/scripts/test-build-amp-archives.sh"
 
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
@@ -15,6 +17,23 @@ permissions:
   contents: read
 
 jobs:
+  # Every platform a release ships amp for must still build (no console:
+  # the release builds that once).
+  cross-compile:
+    name: Cross-compile amp
+    runs-on:
+      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Build and check the release archives
+        run: ALL_TARGETS=1 bash .github/scripts/test-build-amp-archives.sh
+        shell: bash
+
   lint:
     name: Lint
     runs-on:
@@ -138,7 +157,7 @@ jobs:
             -e CLICKHOUSE_USER=admin \
             -e CLICKHOUSE_PASSWORD=admin \
             -e AMP_CLICKHOUSE_MIGRATOR_PASSWORD=migrator \
-            -e AMP_CLICKHOUSE_INGEST_PASSWORD=ingest \
+            -e AMP_CLICKHOUSE_WRITER_PASSWORD=writer \
             -e AMP_CLICKHOUSE_READER_PASSWORD=reader \
             -e AMP_CLICKHOUSE_CLEANER_PASSWORD=cleaner \
             -v "$PWD/agent-manager-service/modules/observability/store/clickhouse/users.xml:/etc/clickhouse-server/users.d/amp-observability.xml:ro" \
@@ -171,8 +190,9 @@ jobs:
           JWT_SIGNING_PUBLIC_KEYS_CONFIG=$(pwd)/keys/public-keys-config.json
           ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
           EOF
-          # The isolated test runner creates/drops its own DB (agentmanager_test)
-          # and runs migrations itself, so no separate migrate step is needed.
+          # The isolated test runner uses this superuser as the admin: it
+          # recreates agentmanager_test, applies schema.sql as an owner role
+          # and runs the tests as a role that can only read and write data.
           cp .env .env.test
           echo "DB_NAME=agentmanager_test" >> .env.test
 
@@ -201,7 +221,7 @@ jobs:
           CLICKHOUSE_TEST_ADMIN_USER: admin
           CLICKHOUSE_TEST_ADMIN_PASSWORD: admin
           AMP_CLICKHOUSE_MIGRATOR_PASSWORD: migrator
-          AMP_CLICKHOUSE_INGEST_PASSWORD: ingest
+          AMP_CLICKHOUSE_WRITER_PASSWORD: writer
           AMP_CLICKHOUSE_READER_PASSWORD: reader
           AMP_CLICKHOUSE_CLEANER_PASSWORD: cleaner
           OPENBAO_TOKEN: ci-root

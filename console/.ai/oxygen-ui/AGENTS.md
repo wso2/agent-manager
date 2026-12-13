@@ -1,6 +1,6 @@
 # Oxygen UI - AI Development Guide
 
-> WSO2's React component library built on Material-UI v7
+> Choreo Labs' React component library built on Material-UI v7
 
 ## Quick Start
 

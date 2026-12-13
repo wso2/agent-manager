@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -27,7 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 func mcpScope() gwmodels.MCPProxyScope {
@@ -43,14 +43,14 @@ func mcpScope() gwmodels.MCPProxyScope {
 }
 
 // scopeDocOf decodes a scope document from its JSON, as the handler does.
-func scopeDocOf(t *testing.T, apiVersion, kind, name string, spec map[string]any) gwspec.McpProxyScopeDocument {
+func scopeDocOf(t *testing.T, apiVersion, kind, name string, spec map[string]any) apiv1.McpProxyScopeDocument {
 	t.Helper()
 	raw, err := json.Marshal(map[string]any{
 		"apiVersion": apiVersion, "kind": kind,
 		"metadata": map[string]any{"name": name}, "spec": spec,
 	})
 	require.NoError(t, err)
-	var doc gwspec.McpProxyScopeDocument
+	var doc apiv1.McpProxyScopeDocument
 	require.NoError(t, json.Unmarshal(raw, &doc))
 	return doc
 }
@@ -71,7 +71,7 @@ func TestMCPProxyScopeDocument(t *testing.T) {
 	require.NotNil(t, doc.Metadata.Uid)
 	assert.Equal(t, "3f6b2c18-9a4d-4f21-8c7e-5d0a1b2c3d4e", *doc.Metadata.Uid)
 	require.NotNil(t, doc.Metadata.CreationTimestamp)
-	require.NotNil(t, doc.Metadata.UpdateTimestamp)
+	require.NotNil(t, doc.Status.UpdateTimestamp)
 }
 
 // A scope bound to no tool reads as an empty array, never null.

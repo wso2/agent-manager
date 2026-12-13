@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -41,10 +41,23 @@ const (
 	ErrCodeGatewayAlreadyExists    = "GATEWAY_ALREADY_EXISTS"
 	ErrCodeEnvironmentHasNoGateway = "ENVIRONMENT_HAS_NO_GATEWAY"
 	ErrCodeProviderAlreadyExists   = "PROVIDER_ALREADY_EXISTS"
-	ErrCodeDeploymentNotFound      = "DEPLOYMENT_NOT_FOUND"
-	ErrCodeAPINotFound             = "API_NOT_FOUND"
-	ErrCodeLLMProviderNotFound     = "LLM_PROVIDER_NOT_FOUND"
-	ErrCodeLLMProxyNotFound        = "LLM_PROXY_NOT_FOUND"
-	ErrCodeArtifactNotFound        = "ARTIFACT_NOT_FOUND"
-	ErrCodeAgentConfigNotFound     = "AGENT_CONFIG_NOT_FOUND"
+	// ErrCodeManagedFieldLocked: an update changes a field of a resource a module manages.
+	ErrCodeManagedFieldLocked = "MANAGED_FIELD_LOCKED"
+	// ErrCodeManagedByModule: a delete of a resource a module manages.
+	ErrCodeManagedByModule       = "MANAGED_BY_MODULE"
+	ErrCodeDeploymentNotFound    = "DEPLOYMENT_NOT_FOUND"
+	ErrCodeAPINotFound           = "API_NOT_FOUND"
+	ErrCodeLLMProviderNotFound   = "LLM_PROVIDER_NOT_FOUND"
+	ErrCodeLLMProxyNotFound      = "LLM_PROXY_NOT_FOUND"
+	ErrCodeArtifactNotFound      = "ARTIFACT_NOT_FOUND"
+	ErrCodeAgentConfigNotFound   = "AGENT_CONFIG_NOT_FOUND"
+	ErrCodeTemplateNotFound      = "LLM_PROVIDER_TEMPLATE_NOT_FOUND"
+	ErrCodeTemplateAlreadyExists = "LLM_PROVIDER_TEMPLATE_ALREADY_EXISTS"
+	// ErrCodeTemplateReadOnly: a built-in LLM provider template cannot be changed, deleted or shadowed.
+	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
+	// ErrCodeTemplateInUse: an LLM provider template providers use cannot be deleted.
+	ErrCodeTemplateInUse = "TEMPLATE_IN_USE"
+	// ErrCodeMCPServerNotFound and ErrCodeMCPServerAlreadyExists: no MCP server with the handle, or one already.
+	ErrCodeMCPServerNotFound      = "MCP_SERVER_NOT_FOUND"
+	ErrCodeMCPServerAlreadyExists = "MCP_SERVER_ALREADY_EXISTS"
 )

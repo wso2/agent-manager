@@ -50,11 +50,11 @@ GitHub credential into the agent.
 
 You run the agent yourself; Agent Manager registers it and issues its API key.
 Start Agent Manager with `make up` from the repository root
-(see [`deployments/standalone`](../../deployments/standalone/README.md)), then:
+(see [`deployments/compose`](../../deployments/compose/README.md)), then:
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin`; the password
-   is `AMP_ADMIN_PASSWORD` in the same file.
+   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
+   `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.
@@ -81,7 +81,7 @@ Set these as shell variables, not in a `.env` file, so `amp-instrument` can read
 them. To run it without tracing, leave out `amp-instrument` and the two `AMP_*`
 variables.
 
-AMP Lite does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base
+AMP 2.x does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base
 URL (without `/v1/traces`) of an OpenTelemetry collector you run; see the
 [user guide](../../docs/user-guide.md).
 
@@ -96,7 +96,7 @@ curl -s localhost:8000/chat -H 'Content-Type: application/json' -d '{
 }'
 ```
 
-Each chat turn produces a trace in the backend behind your collector; AMP Lite
+Each chat turn produces a trace in the backend behind your collector; AMP 2.x
 has no traces page.
 
 Reuse the same `session_id` across calls to continue a conversation. Omit it and

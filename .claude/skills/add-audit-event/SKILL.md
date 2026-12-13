@@ -5,7 +5,7 @@ description: Add a semantic audit event to agent-manager-service (the Go control
 
 # Add a semantic audit event (agent-manager-service)
 
-**Read first:** `agent-manager-service/AGENTS.md` → "Audit logging", and `agent-manager-service/docs/audit-logging.md` for the full design.
+**Read first:** `agent-manager-service/AGENTS.md` → "Audit logging", and `agent-manager-service/docs/audit-logging.md` for the full design. To name a module audit action (`<resource>:<action>` in snake_case, recorded under the module's namespace), see the `name-permissions-and-scopes` skill.
 
 ## First: do you need this at all?
 

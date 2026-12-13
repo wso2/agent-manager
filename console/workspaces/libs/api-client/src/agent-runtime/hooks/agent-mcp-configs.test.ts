@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -60,7 +60,7 @@ import {
 const m = vi.mocked(api);
 const doc = {
   apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "AgentMcpConfig" as const,
-  metadata: { name: "cfg", project: "p", uid: "c1" }, spec: { description: "d" },
+  metadata: { name: "cfg", annotations: { "ai-control-plane.choreolabs.com/project-id": "p" }, uid: "c1" }, spec: { description: "d" },
 };
 const docPage = { count: 1, list: [doc], pagination: { count: 1, offset: 0, limit: 20 } };
 
@@ -114,13 +114,13 @@ describeMutationHooks("agent MCP config mutations", SEEDED, [
   {
     name: "useCreateAgentMCPConfig", use: useCreateAgentMCPConfig, api: m.createAgentMCPConfig,
     variables: { params: agent, body },
-    args: [agent, agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p", body as never)],
+    args: [agent, agentConfigDocumentFromCreateRequest("AgentMcpConfig", "p", "a", body as never)],
     response: doc, expected: agentConfigFromDocument(doc, "a"), invalidates: ["configs", "proxies", "configurations"],
   },
   {
     name: "useUpdateAgentMCPConfig", use: useUpdating, api: m.updateAgentMCPConfig,
     variables: { params: config, body },
-    args: [config, agentConfigDocumentFromUpdateRequest("AgentMcpConfig", "p", body, doc)],
+    args: [config, agentConfigDocumentFromUpdateRequest("AgentMcpConfig", "p", "a", body, doc)],
     response: doc, expected: agentConfigFromDocument(doc, "a"), invalidates: ["configs", "proxies", "configurations"],
   },
   {

@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -24,8 +24,8 @@ import (
 )
 
 func registerInfraRoutes(rr *middleware.RouteRegistrar, ctrl controllers.InfraResourceController) {
-	rr.HandleFuncWithValidationAndAuthz("GET /organizations", rbac.OrgView, ctrl.ListOrganizations)
-	rr.HandleFuncWithValidationAndAuthz("GET /organizations/current", rbac.OrgView, ctrl.GetOrganization)
+	rr.HandleFuncWithValidationAndAuthz("GET /organizations", rbac.OrgRead, ctrl.ListOrganizations)
+	rr.HandleFuncWithValidationAndAuthz("GET /organizations/current", rbac.OrgRead, ctrl.GetOrganization)
 
 	rr.HandleFuncWithValidationAndAuthz("GET /projects", rbac.ProjectRead, ctrl.ListProjects)
 	rr.HandleFuncWithValidationAndAuthz("POST /projects", rbac.ProjectCreate,

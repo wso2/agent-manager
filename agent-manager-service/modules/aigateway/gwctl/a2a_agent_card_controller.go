@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -28,8 +28,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
@@ -79,7 +79,7 @@ func (c *a2aAgentCardController) RefreshAgentCard(w http.ResponseWriter, r *http
 func (c *a2aAgentCardController) SetAgentCardSource(w http.ResponseWriter, r *http.Request) {
 	ouID, projName, agentName, envName := agentCardPath(r)
 	r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
-	var req gwspec.SetAgentCardSourceRequest
+	var req apiv1.SetAgentCardSourceRequest
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
@@ -127,8 +127,8 @@ func writeAgentCardError(w http.ResponseWriter, r *http.Request, err error, fall
 	}
 }
 
-func toAgentCardResponse(card *gwmodels.A2AAgentCard) (*gwspec.AgentCardResponse, error) {
-	resp := gwspec.NewAgentCardResponse(string(card.Source), string(card.Status), card.SourceURL, card.LastError)
+func toAgentCardResponse(card *gwmodels.A2AAgentCard) (*apiv1.AgentCardResponse, error) {
+	resp := apiv1.NewAgentCardResponse(string(card.Source), string(card.Status), card.SourceURL, card.LastError)
 	if len(card.Card) > 0 {
 		dec := json.NewDecoder(bytes.NewReader(card.Card))
 		dec.UseNumber()

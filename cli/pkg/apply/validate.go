@@ -1,0 +1,152 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package apply
+
+import (
+	"errors"
+	"fmt"
+)
+
+// kindOrder lists kinds in apply order: referenced resources before the
+// resources that reference them. Delete walks it in reverse.
+var kindOrder = []string{
+	KindMcpServer,
+	KindLlmProvider,
+	KindMcpProxy,
+	KindMcpProxyScope,
+	KindLlmProviderGatewayConfig,
+	KindAgent,
+	KindAgentGatewaySettings,
+	KindAgentA2A,
+	KindAgentModelConfig,
+	KindAgentMcpConfig,
+	KindAgentModelConfigSet,
+	KindAgentMcpConfigSet,
+}
+
+// Order returns the apply position of kind, or -1 for an unknown kind. The
+// two agent config kinds share a rank, as do the two set kinds, because
+// neither of a pair depends on the other. The sets rank last so they prune
+// configs only after the declared ones exist, and first on delete.
+func Order(kind string) int {
+	switch kind {
+	case KindAgentMcpConfig:
+		kind = KindAgentModelConfig
+	case KindAgentMcpConfigSet:
+		kind = KindAgentModelConfigSet
+	}
+	for i, k := range kindOrder {
+		if k == kind {
+			return i
+		}
+	}
+	return -1
+}
+
+// Sort returns docs ordered by Order, keeping the given (file) order within a
+// kind, so dependencies exist before their dependents. The input is not changed.
+func Sort(docs []Doc) []Doc {
+	out := make([]Doc, 0, len(docs))
+	for rank := 0; rank < len(kindOrder); rank++ {
+		for _, d := range docs {
+			if Order(d.Kind) == rank {
+				out = append(out, d)
+			}
+		}
+	}
+	// Unknown kinds are rejected by Validate; keep them rather than drop them.
+	for _, d := range docs {
+		if Order(d.Kind) < 0 {
+			out = append(out, d)
+		}
+	}
+	return out
+}
+
+// Validate checks every document before any request is made, so a bad file
+// fails the whole apply instead of leaving a half-applied set. All problems
+// are reported together.
+func Validate(docs []Doc) error { return validateIdentity(docs, true) }
+
+// ValidateIdentity is Validate without the spec checks, for delete, which
+// reads only each document's kind, name and project.
+func ValidateIdentity(docs []Doc) error { return validateIdentity(docs, false) }
+
+// orgLevel reports whether kind is addressed by name alone, with no project:
+// two documents of such a kind with one name are the same resource whatever
+// project annotation they carry.
+func orgLevel(kind string) bool {
+	switch kind {
+	case KindLlmProvider, KindLlmProviderGatewayConfig, KindMcpServer, KindMcpProxy, KindMcpProxyScope:
+		return true
+	}
+	return false
+}
+
+func validateIdentity(docs []Doc, spec bool) error {
+	var errs []error
+	seen := map[string]Doc{}
+	for _, d := range docs {
+		if Order(d.Kind) < 0 {
+			errs = append(errs, fmt.Errorf("%s: unknown kind %q", d.File, d.Kind))
+			continue
+		}
+		if d.Name == "" {
+			errs = append(errs, fmt.Errorf("%s: %s has no metadata.name", d.File, d.Kind))
+			continue
+		}
+		if d.Kind == KindMcpProxy && d.Project != "" {
+			errs = append(errs, fmt.Errorf("%s: McpProxy %q has a project annotation; project-level MCP proxies are not supported", d.File, d.Name))
+		}
+		if spec && d.Kind == KindMcpProxy && emptyEndpoints(d) {
+			// The server refuses a proxy with no endpoints on create and update.
+			errs = append(errs, fmt.Errorf("%s: McpProxy %q: spec.endpoints needs at least one endpoint; to undeploy an endpoint, set its gateways to []", d.File, d.Name))
+		}
+		if d.Kind == KindAgent && d.Project == "" {
+			errs = append(errs, fmt.Errorf("%s: Agent %q has no project; add the project annotation or pass --project", d.File, d.Name))
+		}
+		if AgentOwned(d.Kind) && d.Project == "" {
+			errs = append(errs, fmt.Errorf("%s: %s %q has no project; add the project annotation or pass --project", d.File, d.Kind, d.Name))
+		}
+		if (d.Kind == KindAgentA2A || d.Kind == KindAgentGatewaySettings || d.Kind == KindAgentModelConfigSet || d.Kind == KindAgentMcpConfigSet) && d.Name != d.Owner {
+			errs = append(errs, fmt.Errorf("%s: %s name %q must equal its agent %q", d.File, d.Kind, d.Name, d.Owner))
+		}
+		owner := ""
+		if AgentOwned(d.Kind) || d.Kind == KindMcpProxyScope {
+			owner = d.Owner
+		}
+		project := d.Project
+		if orgLevel(d.Kind) {
+			project = ""
+		}
+		key := d.Kind + "\x00" + project + "\x00" + owner + "\x00" + d.Name
+		if prev, ok := seen[key]; ok {
+			errs = append(errs, fmt.Errorf("duplicate %s %q in %s and %s", d.Kind, d.Name, prev.File, d.File))
+			continue
+		}
+		seen[key] = d
+	}
+	return errors.Join(errs...)
+}
+
+// emptyEndpoints reports whether the document sets spec.endpoints to an
+// empty list (as opposed to leaving it out).
+func emptyEndpoints(d Doc) bool {
+	spec, _ := d.Body["spec"].(map[string]any)
+	list, ok := spec["endpoints"].([]any)
+	return ok && len(list) == 0
+}

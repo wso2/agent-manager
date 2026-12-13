@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -24,7 +24,7 @@ import (
 )
 
 // AgentConfig is an agent's gateway settings in one environment. Services name the agent and environment; the hooks
-// translate them to the stored ids. Lite hosts no agents, so the instrumentation fields are not stored.
+// translate them to the stored ids. AMP 2.x hosts no agents, so the instrumentation fields are not stored.
 type AgentConfig struct {
 	ID                        uuid.UUID  `gorm:"-"`
 	OUID                      string     `gorm:"column:org_id"`

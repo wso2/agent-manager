@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,7 +23,6 @@ import (
 	"errors"
 	"fmt"
 	"math"
-	"net/url"
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -42,13 +41,9 @@ type DeploymentToolsetHandler interface {
 }
 
 type LLMProviderToolsetHandler interface {
-	ListLLMProviders(ctx context.Context, ouID string, limit int, offset int) ([]*gwmodels.LLMProvider, int, error)
 	ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error)
 	// AddLLMProviderToCatalog puts a provider back in the catalog.
 	AddLLMProviderToCatalog(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error)
-	// GatewayEnvironmentIDs returns the UUIDs of the environments each gateway serves.
-	GatewayEnvironmentIDs(ctx context.Context, gatewayIDs []string) (map[string][]string, error)
-	GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, []*gwmodels.Deployment, error)
 	// UpdateLLMProviderGuardrails reads the provider once, saves change(its guardrails) and redeploys it. An
 	// error from change is returned as is, and nothing is saved.
 	UpdateLLMProviderGuardrails(ctx context.Context, ouID string, providerID string, change func([]gwmodels.LLMPolicy) ([]gwmodels.LLMPolicy, error)) (*gwmodels.LLMProvider, []gwmodels.GatewayDeploymentResult, error)
@@ -146,7 +141,7 @@ func addTool[T any](reg Registrar, def toolDef, action gwaudit.Action, h func(ct
 // short is a gateway permission or audit action without the module prefix,
 // as the Runtime takes it; a core permission is kept as is.
 func short[S ~string](s S) string {
-	return strings.TrimPrefix(string(s), gwperm.Module+":")
+	return strings.TrimPrefix(string(s), gwperm.Namespace+":")
 }
 
 func isRead[S ~string](action S) bool {
@@ -238,37 +233,4 @@ func wrapToolError(toolName string, err error) error {
 		}
 	}
 	return fmt.Errorf("%s: %w", toolName, err)
-}
-
-// credentialQueryHints are substrings of query parameter names that carry
-// secrets, such as key, api-key, access_token, client_secret or sig.
-var credentialQueryHints = []string{"key", "token", "secret", "pass", "auth", "sig", "credential"}
-
-// redactURL drops what in a URL could be a credential before it reaches a
-// model: userinfo, credential-named query parameters and the fragment. A URL
-// that does not parse is dropped whole, since it cannot be redacted safely.
-func redactURL(raw string) string {
-	if raw == "" {
-		return ""
-	}
-	u, err := url.Parse(raw)
-	if err != nil {
-		return ""
-	}
-	u.User = nil
-	u.Fragment, u.RawFragment = "", ""
-	if u.RawQuery != "" {
-		q := u.Query()
-		for name := range q {
-			lower := strings.ToLower(name)
-			for _, hint := range credentialQueryHints {
-				if strings.Contains(lower, hint) {
-					q.Del(name)
-					break
-				}
-			}
-		}
-		u.RawQuery = q.Encode()
-	}
-	return u.String()
 }

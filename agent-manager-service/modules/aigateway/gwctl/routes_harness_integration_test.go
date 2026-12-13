@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -51,7 +51,7 @@ import (
 // tests see only their own rows.
 
 // modulePrefix is where the module host serves the gateway's public routes.
-const modulePrefix = "/m/ai-gateway"
+const modulePrefix = "/api/v1"
 
 // scopesHeader carries the scopes a test's token holds; without it the token
 // holds every scope.
@@ -253,10 +253,10 @@ func unique(prefix string) string { return prefix + "-" + uuid.NewString()[:8] }
 func TestRouteHarnessServesTheGatewayForTheTokensOrg(t *testing.T) {
 	a := newRouteAPI(t)
 
-	list := expect(t, a.do(http.MethodGet, "/orgs/{org}/gateways", nil), http.StatusOK)
-	require.Contains(t, list, "gateways")
-	require.EqualValues(t, 0, list["total"], "a fresh organization has no gateways")
+	list := expect(t, a.do(http.MethodGet, "/gateways", nil), http.StatusOK)
+	require.Contains(t, list, "list")
+	require.EqualValues(t, 0, list["count"], "a fresh organization has no gateways")
 
-	rec := a.do(http.MethodGet, "/orgs/{org}/gateways", nil, withScopes(scope(gwperm.LLMProviderRead)))
+	rec := a.do(http.MethodGet, "/gateways", nil, withScopes(scope(gwperm.LLMProviderGatewayRead)))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }

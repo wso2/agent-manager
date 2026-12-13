@@ -7,6 +7,7 @@ Key routing rules:
 - Strategy/scope → invoke /plan-ceo-review
 - Architecture → invoke /plan-eng-review
 - REST endpoint/resource/operation changes in agent-manager-service → invoke /add-api-resource
+- Naming or renaming a permission, scope, module resource or module audit action → invoke /name-permissions-and-scopes
 - Choosing or writing tests for a change → invoke /add-tests
 - Design system/plan review → invoke /design-consultation or /plan-design-review
 - Full review pipeline → invoke /autoplan
@@ -21,6 +22,6 @@ Key routing rules:
 
 ## Oxygen UI
 
-For Oxygen UI component guidelines and patterns, see [.claude/oxygen-ui/](.claude/oxygen-ui/) (`components.md`, `patterns.md`, `theming.md`, `migration.md`).
+For Oxygen UI component guidelines and patterns, see [console/.ai/oxygen-ui/](console/.ai/oxygen-ui/) (`components.md`, `patterns.md`, `theming.md`, `migration.md`).
 
 For console UI/UX rules (page actions, create/edit pages, listings, empty states, forms), see [console/UX_GUIDELINES.md](console/UX_GUIDELINES.md).

@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -43,6 +43,9 @@ vi.mock("@agent-management-platform/auth", async (importOriginal) => ({
   get authMode() {
     return mocks.authMode;
   },
+  get hasIdentityProvider() {
+    return mocks.authMode === "thunder";
+  },
 }));
 
 vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
@@ -72,13 +75,12 @@ const runtimeConfig = (window as unknown as { __RUNTIME_CONFIG__: Record<string,
 
 function Probe() {
   const agentIdentity = useFeatureFlag("enableAgentIdentity");
-  const profiles = useFeatureFlag("enableProfileManagement");
   const gatewayWrite = useFeatureAccess("gateway_write");
   const builtin = useIsUIModuleInstalled("builtin");
   const extra = useIsUIModuleInstalled("extra");
   return (
     <div data-testid="probe">
-      {JSON.stringify({ agentIdentity, profiles, gatewayWrite, builtin, extra })}
+      {JSON.stringify({ agentIdentity, gatewayWrite, builtin, extra })}
     </div>
   );
 }
@@ -88,7 +90,7 @@ const probe = () => JSON.parse(screen.getByTestId("probe").textContent ?? "{}");
 beforeEach(() => {
   mocks.runtime = { data: { consoleAnalyticsEnabled: true }, isLoading: false, isError: false };
   mocks.analytics.length = 0;
-  runtimeConfig.featureFlags = { enableAgentIdentity: true, enableProfileManagement: true };
+  runtimeConfig.featureFlags = { enableAgentIdentity: true };
 });
 
 afterEach(() => {
@@ -97,17 +99,16 @@ afterEach(() => {
 });
 
 describe("GlobalProviders", () => {
-  // Users, groups, roles, profiles and agent identities live in the identity
-  // provider; with file sign-in there is none, so their pages stay off whatever
-  // the runtime config or props say.
+  // Agent identities live in the identity provider; with file sign-in there is
+  // none, so their pages stay off whatever the runtime config or props say.
   it.each(["file", "none"])("turns identity features off when sign-in is %s", (mode) => {
     mocks.authMode = mode;
     render(
-      <GlobalProviders featureFlags={{ enableAgentIdentity: true, enableProfileManagement: true }}>
+      <GlobalProviders featureFlags={{ enableAgentIdentity: true }}>
         <Probe />
       </GlobalProviders>,
     );
-    expect(probe()).toMatchObject({ agentIdentity: false, profiles: false });
+    expect(probe()).toMatchObject({ agentIdentity: false });
   });
 
   it("holds the app on a loader until runtime config discovery settles", () => {
@@ -151,7 +152,6 @@ describe("GlobalProviders", () => {
     );
     expect(probe()).toEqual({
       agentIdentity: false,
-      profiles: true,
       gatewayWrite: true,
       builtin: true,
       extra: false,

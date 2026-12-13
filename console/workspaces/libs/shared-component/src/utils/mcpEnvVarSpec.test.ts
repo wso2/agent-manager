@@ -1,9 +1,10 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
@@ -174,6 +175,28 @@ describe("resolveMCPEndpointForEnvironment", () => {
     expect(resolveMCPEndpointForEnvironment(null, "dev-uuid")).toBeUndefined();
     expect(resolveMCPEndpointForEnvironment(undefined, "dev-uuid")).toBeUndefined();
     expect(resolveMCPEndpointForEnvironment(proxyWith([]), "dev-uuid")).toBeUndefined();
+  });
+
+  // An org proxy's endpoints name gateways; every gateway serves the org's one
+  // environment, so the placed endpoint is the one serving it.
+  it("picks an org proxy's placed endpoint for the environment", () => {
+    const proxy = {
+      endpoints: [
+        { id: "idle", security: apiKey, gateways: [] },
+        { id: "live", security: identity, gateways: ["gw-1"] },
+      ],
+    } as unknown as Pick<MCPProxy, "endpoints">;
+    expect(resolveMCPEndpointForEnvironment(proxy, "default-uuid")?.id).toBe("live");
+  });
+
+  it("is undefined when more than one org proxy endpoint is placed", () => {
+    const proxy = {
+      endpoints: [
+        { id: "a", gateways: ["gw-1"] },
+        { id: "b", gateways: ["gw-2"] },
+      ],
+    } as unknown as Pick<MCPProxy, "endpoints">;
+    expect(resolveMCPEndpointForEnvironment(proxy, "default-uuid")).toBeUndefined();
   });
 
   // The reason this resolver returns the endpoint rather than its security: an

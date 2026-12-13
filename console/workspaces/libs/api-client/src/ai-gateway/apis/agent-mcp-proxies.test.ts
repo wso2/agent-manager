@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -32,7 +32,7 @@ const getToken = async () => "jwt";
 function mcpDoc(uid: string, name: string, spec: object, status?: object) {
   return {
     apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "AgentMcpConfig",
-    metadata: { name, project: "p", uid, creationTimestamp: "2026-11-01" }, spec, status,
+    metadata: { name, annotations: { "ai-control-plane.choreolabs.com/project-id": "p" }, uid, creationTimestamp: "2026-11-01" }, spec, status,
   };
 }
 
@@ -82,7 +82,7 @@ describe("addAgentMCPProxy", () => {
     expect(createAgentMCPConfig).toHaveBeenCalledWith(agent, {
       apiVersion: "ai-control-plane.choreolabs.com/v1",
       kind: "AgentMcpConfig",
-      metadata: { name: "orders-mcp", project: "p" },
+      metadata: { name: "orders-mcp", annotations: { "ai-control-plane.choreolabs.com/project-id": "p", "ai-control-plane.choreolabs.com/agent": "bot" } },
       spec: { description: undefined, proxyName: "orders-mcp", configuration: {}, environmentVariables: vars },
     }, getToken);
     expect(res).toMatchObject({ uuid: "new", type: "mcp" });

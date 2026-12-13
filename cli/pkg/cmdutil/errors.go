@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,9 +20,9 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"strings"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -75,10 +75,10 @@ func FlagErrorsHeader(header string, violations []string) error {
 	return &FlagError{inner: inner}
 }
 
-// ServerError is the error body of the core's API or of a module's: the
-// same schema, generated into each client.
+// ServerError is the error body of the API, the core's operations and every
+// module's alike.
 type ServerError interface {
-	amsvc.ErrorResponse | aigateway.ErrorResponse
+	amsvc.ErrorResponse
 }
 
 // ErrorFromServer converts an oapi-codegen response and decoded ErrorResponse
@@ -93,6 +93,15 @@ func ErrorFromServer[E ServerError](httpResp *http.Response, errBody *E) clierr.
 	status := 0
 	if httpResp != nil {
 		status = httpResp.StatusCode
+	}
+	if status == http.StatusNotImplemented {
+		// 501 module_disabled: the operation's module is off on this server.
+		return clierr.CLIError{
+			Status:         status,
+			Code:           clierr.FeatureUnavailable,
+			Message:        "the module serving this operation is not on in this deployment",
+			AdditionalData: map[string]any{},
+		}
 	}
 	if body == nil {
 		if status == http.StatusUnauthorized {
@@ -132,6 +141,28 @@ func FirstNonNil[E ServerError](errs ...*E) *E {
 		}
 	}
 	return nil
+}
+
+// TracesErrorFromResponse converts an error from observability-query into a
+// CLIError; a request that never reached it says it is not reachable.
+func TracesErrorFromResponse(err error) clierr.CLIError {
+	var herr *observersvc.HTTPError
+	if !errors.As(err, &herr) {
+		var uerr *url.Error
+		if errors.As(err, &uerr) {
+			return clierr.CLIError{
+				Code:           clierr.Transport,
+				Message:        fmt.Sprintf("observability-query is not reachable (is the observability data plane running?): %v", uerr.Err),
+				AdditionalData: map[string]any{},
+			}
+		}
+		return ObserverErrorFromResponse(err)
+	}
+	e := ObserverErrorFromResponse(err)
+	if herr.Body == nil || herr.Body.Message == "" {
+		e.Message = fmt.Sprintf("observability-query returned %d", herr.StatusCode)
+	}
+	return e
 }
 
 // ObserverErrorFromResponse converts an observersvc error into a CLIError.

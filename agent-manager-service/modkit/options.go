@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -25,8 +25,8 @@ import (
 )
 
 // RouteOption declares what a route or MCP tool does besides needing its
-// permission: how the audit trail records it and which webhook event it
-// emits.
+// permission: how the audit trail records it. The webhook event a route
+// emits is declared in the API spec (x-amp-event on its operation).
 type RouteOption func(*RouteOptions)
 
 // RouteOptions is what a route's options declare. The core reads it.
@@ -44,12 +44,6 @@ type RouteOptions struct {
 	// AuditFailClosed writes the route's audit record before the handler
 	// runs and refuses the request when it cannot be written.
 	AuditFailClosed bool
-	// Event is the webhook event the route emits after a 2xx response: one of
-	// the module's Events that has a Scope.
-	Event string
-	// EventWithoutData leaves the response body out of the event, for routes
-	// whose response carries a secret.
-	EventWithoutData bool
 	// AlsoRequires are permissions a caller needs besides the route's own.
 	AlsoRequires []string
 	// AnyPermission lets in a caller holding any of these permissions, on a
@@ -88,21 +82,6 @@ func AuditFailClosed() RouteOption {
 	return func(o *RouteOptions) { o.AuditFailClosed = true }
 }
 
-// Emits names the webhook event a route emits after a 2xx response, with the
-// response body as its data.
-func Emits(event string) RouteOption {
-	return func(o *RouteOptions) { o.Event = event }
-}
-
-// EmitsWithoutData is Emits for a route whose response must not reach a
-// webhook, such as one that returns a token.
-func EmitsWithoutData(event string) RouteOption {
-	return func(o *RouteOptions) {
-		o.Event = event
-		o.EventWithoutData = true
-	}
-}
-
 // AlsoRequires makes a route need perms besides its own permission, all of
 // them, such as an environment tier on top of the capability. Names are
 // resolved as the route's permission is.
@@ -123,10 +102,10 @@ func PlatformAdmin() RouteOption {
 	return func(o *RouteOptions) { o.PlatformAdmin = true }
 }
 
-// AllowOrgOverride lets a deployment's control plane drive an org-scoped
-// public route on a tenant's behalf: a request with the X-Impersonate-Org
-// header acts on that organization when the deployment's override resolver
-// allows it, and is refused with 403 otherwise. The path must name the
+// AllowOrgOverride lets a deployment's control plane drive a public route on
+// a tenant's behalf: a request with the X-Impersonate-Org header acts on that
+// organization when the deployment's override resolver allows it, and is
+// refused with 403 otherwise. A path that names {orgName} must name the
 // target organization, and OrgID returns it. Without a resolver installed, a
 // request with the header is refused and one without it is unaffected.
 func AllowOrgOverride() RouteOption {
@@ -145,12 +124,13 @@ func Options(opts []RouteOption) RouteOptions {
 }
 
 // AuditAction is an audit action a module declares for its routes and tools.
-// It is recorded as "<module>:<name>".
+// It is recorded as "<namespace>:<name>".
 type AuditAction struct {
 	// Name is an action ("archive") or a resource and an action
-	// ("widgets.archive"), each of lowercase letters, digits and dashes, or
-	// the name of one of the module's permissions, to classify the action
-	// that permission names.
+	// ("widget:archive"), each of lowercase letters, digits and underscores,
+	// the same form as a permission. It is recorded as
+	// "<namespace>:<name>"; naming one of the module's permissions
+	// classifies the action that permission names.
 	Name string `json:"name"`
 	// Class is "credential", "identity", "deployment", "config" or "read";
 	// empty means "config".
@@ -167,14 +147,11 @@ type AuditAction struct {
 	Details map[string]string `json:"details,omitempty"`
 }
 
-// EventType is an event type a module publishes, named "<module>.<event>".
+// EventType is an event type a module publishes for modules to handle
+// (Publish and Subscribe), named "<module>.<event>". The event types
+// organizations subscribe to are declared in the API spec instead.
 type EventType struct {
-	Name string `json:"name"`
-	// Scope makes the type a webhook event organizations can subscribe to,
-	// raised by the routes that declare it with Emits: "org", "project" or
-	// "agent", the narrowest resource it is about. Without a scope the event
-	// only reaches module subscribers (Publish and Subscribe).
-	Scope       string `json:"scope,omitempty"`
+	Name        string `json:"name"`
 	Description string `json:"description,omitempty"`
 }
 
@@ -227,12 +204,13 @@ type Secrets interface {
 	In(tx *gorm.DB) Secrets
 }
 
-// APIDescriber is implemented by modules that describe the routes they mount
-// with Runtime.Handle in an OpenAPI 3 document, usually embedded from
-// api/openapi.yaml. Its servers entry is /m/<name>, so paths are relative to
-// the module ("/tags" for /m/<name>/tags), and info carries
-// x-amp-module: <name>. The document is self-contained: it copies the common
-// schemas it needs rather than referring to the core's document.
-type APIDescriber interface {
-	OpenAPI() []byte
+// WithSecretTransaction runs a retry-safe transaction when the paths of its secret writes are resolved by SQL.
+// The host may roll back and replay fn after staging a credential outside the transaction.
+func WithSecretTransaction(ctx context.Context, db *gorm.DB, store Secrets, fn func(context.Context, *gorm.DB) error) error {
+	if host, ok := store.(interface {
+		WithCredentialTransaction(context.Context, *gorm.DB, func(context.Context, *gorm.DB) error) error
+	}); ok {
+		return host.WithCredentialTransaction(ctx, db, fn)
+	}
+	return db.WithContext(ctx).Transaction(func(tx *gorm.DB) error { return fn(ctx, tx) })
 }

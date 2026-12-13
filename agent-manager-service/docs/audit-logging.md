@@ -32,7 +32,7 @@ When a semantic event describes a successful request, the coverage tier stands d
 - **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. Read-only tools declare a read action and are not recorded.
 - **Reads only when they disclose credentials or security configuration** — API-key listings, gateway tokens, agent identities, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /utils/generate-name`, which suggests a name and persists nothing.
-- **Module routes and tools follow the same rules.** A module's mutating route (`/m/<module>/...`) is recorded under its permission, or under an action its manifest declares and the route names with `modkit.Audit`; the manifest gives that action its class and severity, and `modkit.Audit` on a read records the read. `api/module_routes_invariant_test.go` checks it for the test module and the AI Gateway.
+- **Module routes and tools follow the same rules.** A module's mutating route (under `/api/v1`, like the core's) is recorded under its permission, or under an action its manifest declares and the route names with `modkit.Audit`; the manifest gives that action its class and severity, and `modkit.Audit` on a read records the read. `api/module_routes_invariant_test.go` checks it for the test module and the AI Gateway.
 
 ### Record shape
 
@@ -43,7 +43,7 @@ When a semantic event describes a successful request, the coverage tier stands d
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-08-05T08:13:37Z",
-    "action": "ai-gateway:api-keys.create",
+    "action": "ai_gateway:api_key:create",
     "actionClass": "credential",
     "severity": 4,
     "actorType": "user",
@@ -56,7 +56,7 @@ When a semantic event describes a successful request, the coverage tier stands d
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-…",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -67,7 +67,7 @@ When a semantic event describes a successful request, the coverage tier stands d
     "outcome": "success",
     "statusCode": 201,
     "durationMs": 412,
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "envelope": true,
@@ -118,13 +118,13 @@ Every action may also carry the shared detail keys from `audit/schema.go`: `enve
 
 ### Action taxonomy
 
-Actions read as `<resource>:<verb>`. Most are the route's `rbac.Permission` verbatim; where a permission does not describe the effect, `audit/policy.go` maps the route explicitly. The three recurring cases:
+Actions read as `<resource>:<verb>`. Most are the route's `rbac.Permission` verbatim, so they follow the permission's name: when a permission is renamed (as `agent:token-manage` became `agent:token_manage`), the action recorded for its routes changes with it; where a permission does not describe the effect, `audit/policy.go` maps the route explicitly. The three recurring cases:
 
-- One permission gating several operations — every API-key route is gated by `*:api-key-manage`, so create, rotate and revoke would otherwise be indistinguishable.
-- A permission naming a different resource than the operation acts on — the user routes are gated by `org:invite-member` / `org:remove-member` but act on a user, so they record `user:invite`, `user:create`, `user:update` and `user:delete`.
+- One permission gating several operations — every API-key route is gated by an `*:api_key_manage` permission, so create, rotate and revoke would otherwise be indistinguishable.
+- A permission naming a different resource than the operation acts on — the user routes are gated by `org:invite_member` / `org:remove_member` but act on a user, so they record `user:invite`, `user:create`, `user:update` and `user:delete`.
 - A permission broader than the effect — event destinations and subscriptions are gated by the permission of the scope they belong to (`events:manage` for the organization's), which says nothing about whether one was created, rotated or deleted.
 
-A module's actions carry its name: `<module>:<name>`, where the name is the module's permission or a declared action, often `<resource>.<verb>`. The AI Gateway's read `ai-gateway:<resource>.<verb>` (`ai-gateway:api-keys.rotate`, `ai-gateway:gateways.set-identity-provider`); its routes declare them, and the manifest declares their detail keys (`modules/aigateway/gwaudit`). A module writes no records of its own: its handlers name what they acted on and add declared details to the route's record (`modkit.AuditResource`, `modkit.AuditDetail`), which also takes the project and environment from the route's path.
+A module's actions carry its namespace, the module name in snake_case. Every module action is named like a permission, `<namespace>:<resource>:<action>` in snake_case: an action named after one of the module's permissions is the permission's full name (`ai_hub:webhook_secret:create`), and a declared action takes the same form (`ai_hub:webhook_secret:version_delete`). The AI Gateway's read `ai_gateway:<resource>:<action>` (`ai_gateway:api_key:rotate`, `ai_gateway:gateway:set_identity_provider`); its routes declare them, and the manifest declares their detail keys (`modules/aigateway/gwaudit`). A module writes no records of its own: its handlers name what they acted on and add declared details to the route's record (`modkit.AuditResource`, `modkit.AuditDetail`), which also takes the project and environment from the route's path.
 
 `requestPath` holds the **route pattern** on every record a route produced (see the one `authn:failure` exception above). Queries on it are exact, which is what makes deriving the human-readable action safe.
 
@@ -132,7 +132,7 @@ A module's actions carry its name: `<module>:<name>`, where the name is the modu
 
 ### Severity 4 — the events worth alerting on
 
-`authz:root-ou-bypass`, `authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `ai-gateway:api-keys.create` / `:rotate` / `:revoke`, `ai-gateway:gateway-tokens.rotate` / `:revoke`, `ai-gateway:agents.set-a2a-proxy` / `:remove-a2a-proxy`, `ai-gateway:agent-identities.*`, `ai-gateway:scopes.*`, and `ai-gateway:gateways.set-identity-provider` / `:remove-identity-provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `ai-gateway:api-keys.issue-test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, `ai_gateway:scope:*`, and `ai_gateway:gateway:set_identity_provider` / `:remove_identity_provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -160,7 +160,7 @@ Records are newline-delimited JSON on stdout. These work with `jq` against a col
 Who issued this agent API key?
 
 ```bash
-jq 'select(.event.action=="ai-gateway:api-keys.create" and .event.details.keyName=="ci-key")
+jq 'select(.event.action=="ai_gateway:api_key:create" and .event.details.keyName=="ci-key")
    | {who: .event.actorId, when: .event.occurredAt, agent: .event.details.ownerName, env: .event.environment}'
 ```
 
@@ -251,7 +251,7 @@ Refusals are recorded on every surface, because a denied attempt is often more i
 
 Authorization is always enforced: every audited route carries the `requiredPermission` that was checked, so a record names the decision that was made rather than the one that might have been.
 
-Two ways past the ordinary check are recorded even when the request succeeds, alongside the route's own record: `authz:root-ou-bypass`, a token admitted through the root-OU bypass whatever scopes it carries, and `authz:org-override`, a request switched to another organization by `X-Impersonate-Org`. The second is filed under the target organization, with the caller's `clientId`, the token's `tokenOuID` and the `targetOuID`; it happens only on routes that allow it (`modkit.AllowOrgOverride`, today the AI Gateway's `GET /m/ai-gateway/orgs/{orgName}/gateways` and `PUT /m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}`) and only when the deployment installs an `OrgOverrideResolver` (`app.Options`). The stock binary installs none, so it never emits one.
+One way past the ordinary check is recorded even when the request succeeds, alongside the route's own record: `authz:org-override`, a request switched to another organization by `X-Impersonate-Org`. It is filed under the target organization, with the caller's `clientId`, the token's `tokenOuID` and the `targetOuID`; it happens only on routes that allow it (`modkit.AllowOrgOverride`, today the AI Gateway's `GET /api/v1/gateways` and `PUT /api/v1/gateways/{gatewayID}/identity-providers/{name}`) and only when the deployment installs an `OrgOverrideResolver` (`app.Options`). The stock binary installs none, so it never emits one.
 
 `system:startup` is recorded when the service starts, which bounds any gap in the trail to a restart — a reader can tell "nothing happened" apart from "the service was not running".
 
@@ -281,7 +281,7 @@ The buffer is flushed on shutdown **after both HTTP servers stop**, so in-flight
 | `AUDIT_BATCH_SIZE` | `200` | Events written per sink call. |
 | `AUDIT_FLUSH_INTERVAL_MS` | `1000` | Maximum time an event waits before being written. |
 
-Docker Compose: the stack (`deployments/standalone/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `amp-api` service.
+Docker Compose: the stack (`deployments/compose/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `amp-api` service.
 
 ## Adding a semantic event
 
@@ -324,12 +324,14 @@ The operations below emit a record describing what actually changed, not just th
 
 | Area | Actions | Mode |
 |---|---|---|
-| API keys | `ai-gateway:api-keys.create` / `:rotate` / `:revoke` (agent, LLM provider, LLM proxy) | Fail-closed |
-| API keys | `ai-gateway:api-keys.issue-test` (console Try-It) | Fail-open |
-| Gateway tokens | `ai-gateway:gateway-tokens.rotate` / `:revoke` | Fail-closed |
+| API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (agent, LLM provider, LLM proxy) | Fail-closed |
+| API keys | `ai_gateway:api_key:issue_test` (console Try-It) | Fail-open |
+| Gateway tokens | `ai_gateway:gateway_token:rotate` / `:revoke` | Fail-closed |
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
 | Agent tokens | `agent-token:mint` | Fail-closed |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
+| Module credential reads | `llm_provider:credential_read`, `mcp_server:credential_read` (a module reads an LLM provider's or MCP server's upstream credential through the core) | Fail-closed |
+| Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:release` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
 | Module workloads | `workload-credential:revoke` | Fail-open |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
 | Agent OAuth identity | `system:agent-identity-provisioned` / `system:agent-identity-exhausted` (reconciler, system actor) | Fail-open |
@@ -338,19 +340,21 @@ The operations below emit a record describing what actually changed, not just th
 | Users | `user:invite` / `:create` / `:delete` | Fail-closed |
 | Agent lifecycle | `agent:delete`, `project:delete` | Fail-closed |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
+| Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
+| AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
-| Gateways | `ai-gateway:gateways.delete`, `ai-gateway:gateways.set-identity-provider`, `ai-gateway:gateways.remove-identity-provider` | Fail-closed |
-| Gateways | `ai-gateway:gateways.create` / `:update` / `:assign-environment` / `:unassign-environment` | Fail-open |
-| Internal | `ai-gateway:gateways.push-manifest`, `ai-gateway:api-keys.sync` (bulk sync, coalesced per gateway) | Fail-open |
-| Agent config | `ai-gateway:agent-configs.update` / `:delete` | Fail-open |
-| A2A card source | `ai-gateway:agents.set-card-source` | Fail-open |
-| A2A card source | `ai-gateway:agents.remove-card-source` (it removes the proxy and its stored secret too) | Fail-closed |
-| A2A proxy | `ai-gateway:agents.set-a2a-proxy` / `ai-gateway:agents.remove-a2a-proxy` | Fail-closed |
-| Per-config API keys | `ai-gateway:api-keys.create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
+| Gateways | `ai_gateway:gateway:delete`, `ai_gateway:gateway:set_identity_provider`, `ai_gateway:gateway:remove_identity_provider` | Fail-closed |
+| Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |
+| Internal | `ai_gateway:gateway:push_manifest`, `ai_gateway:api_key:sync` (bulk sync, coalesced per gateway) | Fail-open |
+| Agent config | `ai_gateway:agent_config:update` / `:delete` | Fail-open |
+| A2A card source | `ai_gateway:agent:set_card_source` | Fail-open |
+| A2A card source | `ai_gateway:agent:remove_card_source` (it removes the proxy and its stored secret too) | Fail-closed |
+| A2A proxy | `ai_gateway:agent:set_a2a_proxy` / `ai_gateway:agent:remove_a2a_proxy` | Fail-closed |
+| Per-config API keys | `ai_gateway:api_key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
 
 Three of these carry detail worth calling out:
 
-- **Removing the card source of a proxied environment discards the stored upstream secret too**, so `ai-gateway:agents.remove-card-source` is fail-closed and carries the proxy's `upstreamAuthHeader` and `upstreamAuthChanged`.
+- **Removing the card source of a proxied environment discards the stored upstream secret too**, so `ai_gateway:agent:remove_card_source` is fail-closed and carries the proxy's `upstreamAuthHeader` and `upstreamAuthChanged`.
 - **AI Gateway fail-closed routes are marked on the route** (`modkit.AuditFailClosed`): the core writes the intent record before the handler runs and answers 503 when it cannot; the route's record is the outcome record.
 - **`role:grant-permission` records the granted scopes in full.** Scope strings are identifiers, not secrets, and "alice granted SRE deploy-production" is the question the event exists to answer.
 
@@ -358,7 +362,7 @@ Three of these carry detail worth calling out:
 
 Every explicitly registered action this build can record — the class and severity that drive alerting, and the detail keys each is **permitted** to carry beyond the shared ones. A key not listed is dropped before the record is written. A permitted key is not necessarily set: the [sample records](#sample-records) below show what each emit site actually writes. Coverage-tier actions derived from a route's permission and not listed here are classified by `classify` in `audit/actions.go`.
 
-The registries are the source of truth: `audit/actions.go` and `audit/actions_domain.go` for the core (`audit.RegisteredActions()` enumerates them), and the AI Gateway manifest's `gwaudit.Actions` for the module.
+The registries are the source of truth: `audit/actions.go` and `audit/actions_domain.go` for the core (`audit.RegisteredActions()` enumerates them), the AI Gateway manifest's `gwaudit.Actions`, and the AI Hub manifest's `AuditActions` (`modules/aihub/aihub.go`).
 
 Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared keys in `audit/schema.go`):
 
@@ -376,7 +380,6 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `authn:login` | credential | 4 critical | `expiresIn`, `reason`, `roles`, `username` |
 | `authz:deny` | authz | 3 warning | `grantedScopes`, `missingScope`, `reason`, `requestedOrgId` |
 | `authz:org-override` | authz | 4 critical | `clientId`, `targetOuID`, `tokenOuID` |
-| `authz:root-ou-bypass` | authz | 4 critical | `rootOUBypass` |
 | `environment:read` | read | 1 info | — |
 | `event-destination:create` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
 | `event-destination:delete` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
@@ -388,6 +391,12 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `event-subscription:update` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `group:add-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
 | `group:remove-member` | identity | 4 critical | `groupName`, `memberCount`, `memberTypes`, `members` |
+| `llm_provider:credential_read` | credential | 4 critical | `module`, `upstream` |
+| `llm_provider:read` | read | 1 info | — |
+| `mcp_server:credential_read` | credential | 4 critical | `module` |
+| `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` | as derived | as derived | `module`, `managed`, `sourceLabel` |
+| `managed_resource:release` | config | 2 notice | `module`, `kind` |
+| `mcp_server:read` | read | 1 info | — |
 | `project:create` | config | 2 notice | `projectName`, `tool` |
 | `project:delete` | config | 3 warning | `projectName` |
 | `project:read` | read | 1 info | — |
@@ -407,88 +416,90 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `workload-credential:revoke` | credential | 4 critical | `module` |
 | `workload-token:exchange` | credential | 4 critical | `module`, `workload`, `instance`, `credentialId`, `expiresIn`, `reason` |
 
-AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 66 the module's manifest declares. A dash means the action permits only the shared keys:
+AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 51 the module's manifest declares. A dash means the action permits only the shared keys:
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
-| `ai-gateway:agent-configs.delete` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount` |
-| `ai-gateway:agent-configs.update` | config | 1 info | `agentName`, `configName`, `configType`, `updatedFields` |
-| `ai-gateway:agent-identities.add-group-member` | credential | 4 critical | — |
-| `ai-gateway:agent-identities.assign-role` | credential | 4 critical | — |
-| `ai-gateway:agent-identities.create` | credential | 4 critical | — |
-| `ai-gateway:agent-identities.delete` | credential | 4 critical | — |
-| `ai-gateway:agent-identities.remove-group-member` | credential | 4 critical | — |
-| `ai-gateway:agent-identities.unassign-role` | credential | 4 critical | — |
-| `ai-gateway:agent-identities.update` | credential | 4 critical | — |
-| `ai-gateway:agents.refresh-a2a-proxy` | config | 1 info | — |
-| `ai-gateway:agents.refresh-card` | config | 1 info | — |
-| `ai-gateway:agents.remove-a2a-proxy` | credential | 4 critical | — |
-| `ai-gateway:agents.remove-card-source` | config | 2 notice | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
-| `ai-gateway:agents.set-a2a-proxy` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
-| `ai-gateway:agents.set-card-source` | config | 1 info | `agentName`, `sourceUrl` |
-| `ai-gateway:agents.update-deploy-settings` | config | 1 info | — |
-| `ai-gateway:api-keys.create` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
-| `ai-gateway:api-keys.issue-test` | credential | 2 notice | `expiresAt`, `keyName`, `ownerName`, `ownerType`, `rotated` |
-| `ai-gateway:api-keys.list` | read | 2 notice | — |
-| `ai-gateway:api-keys.revoke` | credential | 4 critical | `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
-| `ai-gateway:api-keys.rotate` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
-| `ai-gateway:api-keys.sync` | read | 2 notice | `keyCount` |
-| `ai-gateway:artifacts.check-exists` | read | 1 info | — |
-| `ai-gateway:deployments.read` | read | 1 info | — |
-| `ai-gateway:deployments.sync` | read | 2 notice | — |
-| `ai-gateway:environments.list-identity-providers` | read | 1 info | — |
-| `ai-gateway:gateway-tokens.list` | read | 2 notice | — |
-| `ai-gateway:gateway-tokens.revoke` | credential | 4 critical | `gatewayName`, `tokenId` |
-| `ai-gateway:gateway-tokens.rotate` | credential | 4 critical | `expiresAt`, `gatewayName`, `requestedOrgId`, `tokenId` |
-| `ai-gateway:gateways.assign-environment` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
-| `ai-gateway:gateways.create` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
-| `ai-gateway:gateways.delete` | config | 3 warning | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
-| `ai-gateway:gateways.list-identity-providers` | read | 1 info | — |
-| `ai-gateway:gateways.push-manifest` | config | 1 info | `policyCount` |
-| `ai-gateway:gateways.read` | read | 1 info | — |
-| `ai-gateway:gateways.remove-identity-provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
-| `ai-gateway:gateways.set-identity-provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
-| `ai-gateway:gateways.unassign-environment` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
-| `ai-gateway:gateways.update` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
-| `ai-gateway:llm-provider-templates.create` | config | 1 info | — |
-| `ai-gateway:llm-provider-templates.delete` | config | 2 notice | — |
-| `ai-gateway:llm-provider-templates.update` | config | 1 info | — |
-| `ai-gateway:llm-providers.create` | config | 1 info | — |
-| `ai-gateway:llm-providers.delete` | config | 2 notice | — |
-| `ai-gateway:llm-providers.read` | read | 1 info | — |
-| `ai-gateway:llm-providers.restore` | deployment | 2 notice | — |
-| `ai-gateway:llm-providers.update` | config | 1 info | — |
-| `ai-gateway:llm-providers.update-catalog` | config | 1 info | — |
-| `ai-gateway:llm-proxies.create` | config | 1 info | — |
-| `ai-gateway:llm-proxies.delete` | config | 2 notice | — |
-| `ai-gateway:llm-proxies.delete-deployment` | config | 1 info | — |
-| `ai-gateway:llm-proxies.deploy` | deployment | 2 notice | — |
-| `ai-gateway:llm-proxies.restore` | deployment | 2 notice | — |
-| `ai-gateway:llm-proxies.undeploy` | deployment | 2 notice | — |
-| `ai-gateway:llm-proxies.update` | config | 1 info | — |
-| `ai-gateway:mcp-servers.create` | config | 1 info | — |
-| `ai-gateway:mcp-servers.delete` | config | 2 notice | — |
-| `ai-gateway:mcp-servers.fetch-server-info` | read | 1 info | — |
-| `ai-gateway:mcp-servers.read` | read | 1 info | — |
-| `ai-gateway:mcp-servers.update` | config | 1 info | — |
-| `ai-gateway:scopes.create` | identity | 4 critical | — |
-| `ai-gateway:scopes.delete` | identity | 4 critical | — |
-| `ai-gateway:scopes.update` | identity | 4 critical | — |
+| `ai_gateway:agent_config:delete` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount` |
+| `ai_gateway:agent_config:update` | config | 1 info | `agentName`, `configName`, `configType`, `updatedFields` |
+| `ai_gateway:agent_identity:add_group_member` | credential | 4 critical | — |
+| `ai_gateway:agent_identity:assign_role` | credential | 4 critical | — |
+| `ai_gateway:agent_identity:create` | credential | 4 critical | — |
+| `ai_gateway:agent_identity:delete` | credential | 4 critical | — |
+| `ai_gateway:agent_identity:remove_group_member` | credential | 4 critical | — |
+| `ai_gateway:agent_identity:unassign_role` | credential | 4 critical | — |
+| `ai_gateway:agent_identity:update` | credential | 4 critical | — |
+| `ai_gateway:agent:refresh_a2a_proxy` | config | 1 info | — |
+| `ai_gateway:agent:refresh_card` | config | 1 info | — |
+| `ai_gateway:agent:remove_a2a_proxy` | credential | 4 critical | — |
+| `ai_gateway:agent:remove_card_source` | config | 2 notice | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
+| `ai_gateway:agent:set_a2a_proxy` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
+| `ai_gateway:agent:set_card_source` | config | 1 info | `agentName`, `sourceUrl` |
+| `ai_gateway:agent:update_deploy_settings` | config | 1 info | — |
+| `ai_gateway:api_key:create` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
+| `ai_gateway:api_key:issue_test` | credential | 2 notice | `expiresAt`, `keyName`, `ownerName`, `ownerType`, `rotated` |
+| `ai_gateway:api_key:list` | read | 2 notice | — |
+| `ai_gateway:api_key:revoke` | credential | 4 critical | `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
+| `ai_gateway:api_key:rotate` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
+| `ai_gateway:api_key:sync` | read | 2 notice | `keyCount` |
+| `ai_gateway:artifact:check_exists` | read | 1 info | — |
+| `ai_gateway:deployment:read` | read | 1 info | — |
+| `ai_gateway:deployment:sync` | read | 2 notice | — |
+| `ai_gateway:gateway_token:list` | read | 2 notice | — |
+| `ai_gateway:gateway_token:revoke` | credential | 4 critical | `gatewayName`, `tokenId` |
+| `ai_gateway:gateway_token:rotate` | credential | 4 critical | `expiresAt`, `gatewayName`, `requestedOrgId`, `tokenId` |
+| `ai_gateway:gateway:create` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
+| `ai_gateway:gateway:delete` | config | 3 warning | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
+| `ai_gateway:gateway:list_identity_providers` | read | 1 info | — |
+| `ai_gateway:gateway:push_manifest` | config | 1 info | `policyCount` |
+| `ai_gateway:gateway:read` | read | 1 info | — |
+| `ai_gateway:gateway:remove_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
+| `ai_gateway:gateway:set_identity_provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
+| `ai_gateway:gateway:update` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
+| `ai_gateway:llm_provider_gateway:read` | read | 1 info | — |
+| `ai_gateway:llm_provider_gateway:restore` | deployment | 2 notice | — |
+| `ai_gateway:llm_provider_gateway:update` | config | 1 info | `inCatalog` |
+| `ai_gateway:llm_provider_gateway:update_template` | config | 1 info | — |
+| `ai_gateway:llm_proxy:create` | config | 1 info | — |
+| `ai_gateway:llm_proxy:delete` | config | 2 notice | — |
+| `ai_gateway:llm_proxy:restore` | deployment | 2 notice | — |
+| `ai_gateway:llm_proxy:update` | config | 1 info | — |
+| `ai_gateway:mcp_proxy:create` | config | 1 info | — |
+| `ai_gateway:mcp_proxy:delete` | config | 2 notice | — |
+| `ai_gateway:mcp_proxy:read` | read | 1 info | — |
+| `ai_gateway:mcp_proxy:update` | config | 1 info | — |
+| `ai_gateway:scope:create` | identity | 4 critical | — |
+| `ai_gateway:scope:delete` | identity | 4 critical | — |
+| `ai_gateway:scope:update` | identity | 4 critical | — |
 
-Core read actions (`agent:read`, `project:read`, `environment:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded. An AI Gateway read action is recorded when a route names it with `modkit.Audit` — the API-key and gateway-token listings, the identity-provider listings, `gateways.read` on the platform failure summary and the gateway sync routes (`api-keys.sync`, `deployments.sync`, `artifacts.check-exists`). `deployments.read`, `llm-providers.read` and `mcp-servers.read` name MCP read tools and are not recorded.
+Core read actions (`agent:read`, `project:read`, `environment:read`, `llm_provider:read`, `mcp_server:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded. An AI Gateway read action is recorded when a route names it with `modkit.Audit` — the API-key and gateway-token listings, the identity-provider listings, `gateway:read` on the platform failure summary and the gateway sync routes (`api_key:sync`, `deployment:sync`, `artifact:check_exists`). `deployment:read`, `llm_provider_gateway:read` and `mcp_proxy:read` name MCP read tools and are not recorded.
+
+AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), all the module's manifest declares. A dash means the action permits only the shared keys:
+
+| Action | Class | Severity | Detail keys |
+|---|---|---|---|
+| `ai_hub:api_portal:check_connection` | config | 1 info | — |
+| `ai_hub:api_portal:create` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
+| `ai_hub:api_portal:delete` | credential | 4 critical | `url`, `publicUrl`, `status` |
+| `ai_hub:api_portal:update` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
+| `ai_hub:portal:sync` | config | 1 info | — |
+| `ai_hub:webhook_secret:create` | credential | 4 critical | `version` |
+| `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
+| `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |
+| `ai_hub:webhook_secret:version_delete` | credential | 4 critical | `version` |
 
 ### Sample records
 
 One record per action, produced by the audit emitter on `main` — `audit.Begin`/`Complete`, `Record`, `RecordSync`, `RecordAncillary`, the coverage envelope and `AuthFailureRecorder` — called with the same options, route pattern and permission as the production emit site named beside it, then serialized by the stdout sink's JSON handler. Each was checked for: class and severity matching the registry, no `_droppedKeys`, and for `Begin` actions an intent record with outcome `unknown` whose `eventId` the outcome record carries as `attemptEventId`. Only the outcome record is shown. Identifiers, names and timestamps are illustrative; every key and the shape of every value is real.
 
-The `ai-gateway:*` examples were captured before the gateway became a module. The records keep their keys, but they are now the route's own record: the handler or service named beside each adds the resource and details with `modkit.AuditResource` and `modkit.AuditDetail`, and for a fail-closed route the core writes the intent record before the handler runs. As the route's record, each also carries `statusCode`, `durationMs` and `details.envelope`, which the samples predate.
+The `ai_gateway:*` examples were captured before the gateway became a module. The records keep their keys, but they are now the route's own record: the handler or service named beside each adds the resource and details with `modkit.AuditResource` and `modkit.AuditDetail`, and for a fail-closed route the core writes the intent record before the handler runs. As the route's record, each also carries `statusCode`, `durationMs` and `details.envelope`, which the samples predate.
 
 Not shown: the three core read actions, which are never recorded; `system:audit-dropped`, which nothing emits yet; and the actions with no captured sample: `authn:login`, `authz:org-override`, `workload-credential:*`, `workload-token:exchange`, `event-destination:*`, `event-subscription:*`, and the AI Gateway actions not listed below. Their permitted detail keys are in the [action reference](#action-reference).
 
 Where two emit sites share an action, the sample shows the first listed; the others differ as noted.
 
 <details>
-<summary><code>ai-gateway:agent-configs.update</code> — Route record · `modules/aigateway/gwsvc/agent_configuration_service.go:2785`</summary>
+<summary><code>ai_gateway:agent_config:update</code> — Route record · `modules/aigateway/gwsvc/agent_configuration_service.go:2741`</summary>
 
 Model configs only; MCP-config updates produce the coverage envelope alone.
 
@@ -499,7 +510,7 @@ Model configs only; MCP-config updates produce the coverage envelope alone.
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:agent-configs.update",
+    "action": "ai_gateway:agent_config:update",
     "actionClass": "config",
     "severity": 1,
     "actorType": "user",
@@ -512,7 +523,7 @@ Model configs only; MCP-config updates produce the coverage envelope alone.
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "PUT",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/model-configs/{configId}",
+    "requestPath": "/api/v1/agents/{agentName}/model-configs/{configId}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "agent-config",
@@ -536,7 +547,7 @@ Model configs only; MCP-config updates produce the coverage envelope alone.
 </details>
 
 <details>
-<summary><code>ai-gateway:agent-configs.delete</code> — Route record · `modules/aigateway/gwsvc/agent_configuration_service.go:2957`</summary>
+<summary><code>ai_gateway:agent_config:delete</code> — Route record · `modules/aigateway/gwsvc/agent_configuration_service.go:2913`</summary>
 
 Model configs only; MCP-config deletes produce the coverage envelope alone.
 
@@ -547,7 +558,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:agent-configs.delete",
+    "action": "ai_gateway:agent_config:delete",
     "actionClass": "config",
     "severity": 2,
     "actorType": "user",
@@ -560,7 +571,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/model-configs/{configId}",
+    "requestPath": "/api/v1/agents/{agentName}/model-configs/{configId}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "agent-config",
@@ -581,7 +592,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
 </details>
 
 <details>
-<summary><code>agent-identity:provision</code> — Begin + Complete · `controllers/agent_controller.go:592`</summary>
+<summary><code>agent-identity:provision</code> — Begin + Complete · `controllers/agent_controller.go:595`</summary>
 
 ```json
 {
@@ -625,7 +636,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
 </details>
 
 <details>
-<summary><code>agent-identity:regenerate-secret</code> — Begin + Complete · `controllers/agent_controller.go:485`</summary>
+<summary><code>agent-identity:regenerate-secret</code> — Begin + Complete · `controllers/agent_controller.go:488`</summary>
 
 ```json
 {
@@ -669,7 +680,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
 </details>
 
 <details>
-<summary><code>agent-identity:retry-provisioning</code> — Begin + Complete · `controllers/agent_controller.go:658`</summary>
+<summary><code>agent-identity:retry-provisioning</code> — Begin + Complete · `controllers/agent_controller.go:661`</summary>
 
 ```json
 {
@@ -713,7 +724,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
 </details>
 
 <details>
-<summary><code>agent-identity:revoke-secret</code> — Begin + Complete · `controllers/agent_controller.go:537`</summary>
+<summary><code>agent-identity:revoke-secret</code> — Begin + Complete · `controllers/agent_controller.go:540`</summary>
 
 ```json
 {
@@ -788,7 +799,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
     "projectName": "payments",
     "environment": "development",
     "outcome": "success",
-    "requiredPermission": "amp:agent:token-manage",
+    "requiredPermission": "amp:agent:token_manage",
     "details": {
       "agentName": "checkout-agent",
       "expiresIn": 3600
@@ -800,7 +811,7 @@ Model configs only; MCP-config deletes produce the coverage envelope alone.
 </details>
 
 <details>
-<summary><code>agent:create</code> — Record · `mcp/tools/helpers.go:181`</summary>
+<summary><code>agent:create</code> — Record · `mcp/tools/helpers.go:185`</summary>
 
 MCP only (`create_external_agent`, `create_internal_agent_python`). REST agent creation is covered by the coverage envelope alone.
 
@@ -837,7 +848,7 @@ MCP only (`create_external_agent`, `create_internal_agent_python`). REST agent c
 </details>
 
 <details>
-<summary><code>agent:delete</code> — Begin + Complete · `services/agent_manager.go:513`</summary>
+<summary><code>agent:delete</code> — Begin + Complete · `services/agent_manager.go:468`</summary>
 
 ```json
 {
@@ -879,7 +890,7 @@ MCP only (`create_external_agent`, `create_internal_agent_python`). REST agent c
 </details>
 
 <details>
-<summary><code>ai-gateway:api-keys.create</code> — Fail-closed route record · `modules/aigateway/gwsvc/agent_apikey_service.go:187`</summary>
+<summary><code>ai_gateway:api_key:create</code> — Fail-closed route record · `modules/aigateway/gwsvc/agent_apikey_service.go:187`</summary>
 
 Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_configuration_controller.go`) use `ownerType` `model-config` / `mcp-config` and carry no `gatewayCount`; LLM-provider and LLM-proxy keys carry no project or environment.
 
@@ -890,7 +901,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:api-keys.create",
+    "action": "ai_gateway:api_key:create",
     "actionClass": "credential",
     "severity": 4,
     "actorType": "user",
@@ -903,7 +914,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -912,7 +923,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "projectName": "payments",
     "environment": "production",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "gatewayConnected": true,
@@ -928,7 +939,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
 </details>
 
 <details>
-<summary><code>ai-gateway:api-keys.issue-test</code> — Route record · `modules/aigateway/gwsvc/agent_apikey_service.go:349`</summary>
+<summary><code>ai_gateway:api_key:issue_test</code> — Route record · `modules/aigateway/gwsvc/agent_apikey_service.go:349`</summary>
 
 ```json
 {
@@ -937,7 +948,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:api-keys.issue-test",
+    "action": "ai_gateway:api_key:issue_test",
     "actionClass": "credential",
     "severity": 2,
     "actorType": "user",
@@ -950,7 +961,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys/test",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys/test",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -959,7 +970,7 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
     "projectName": "payments",
     "environment": "development",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "expiresAt": "2026-09-25T09:13:37Z",
       "keyName": "test-key-8c1f04b2",
@@ -974,9 +985,9 @@ Agent key. Model-config and MCP-config keys (`modules/aigateway/gwctl/agent_conf
 </details>
 
 <details>
-<summary><code>ai-gateway:api-keys.revoke</code> — Fail-closed route record · `modules/aigateway/gwsvc/agent_apikey_service.go:230`</summary>
+<summary><code>ai_gateway:api_key:revoke</code> — Fail-closed route record · `modules/aigateway/gwsvc/agent_apikey_service.go:230`</summary>
 
-Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
+Agent key; the other owners differ as for `ai_gateway:api_key:create`.
 
 ```json
 {
@@ -985,7 +996,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:api-keys.revoke",
+    "action": "ai_gateway:api_key:revoke",
     "actionClass": "credential",
     "severity": 4,
     "actorType": "user",
@@ -998,7 +1009,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys/{keyName}",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys/{keyName}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -1007,7 +1018,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
     "projectName": "payments",
     "environment": "production",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "gatewayCount": 2,
@@ -1022,9 +1033,9 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
 </details>
 
 <details>
-<summary><code>ai-gateway:api-keys.rotate</code> — Fail-closed route record · `modules/aigateway/gwsvc/agent_apikey_service.go:258`</summary>
+<summary><code>ai_gateway:api_key:rotate</code> — Fail-closed route record · `modules/aigateway/gwsvc/agent_apikey_service.go:258`</summary>
 
-Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
+Agent key; the other owners differ as for `ai_gateway:api_key:create`.
 
 ```json
 {
@@ -1033,7 +1044,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:api-keys.rotate",
+    "action": "ai_gateway:api_key:rotate",
     "actionClass": "credential",
     "severity": 4,
     "actorType": "user",
@@ -1046,7 +1057,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "PUT",
-    "requestPath": "/m/ai-gateway/agents/{agentName}/api-keys/{keyName}",
+    "requestPath": "/api/v1/agents/{agentName}/api-keys/{keyName}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "api-key",
@@ -1055,7 +1066,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
     "projectName": "payments",
     "environment": "production",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:agent-api-keys.manage",
+    "requiredPermission": "amp:ai_gateway:agent_api_key:manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "gatewayConnected": true,
@@ -1071,7 +1082,7 @@ Agent key; the other owners differ as for `ai-gateway:api-keys.create`.
 </details>
 
 <details>
-<summary><code>ai-gateway:api-keys.sync</code> — coverage envelope · `middleware/audit_route.go:131 (coverage envelope)`</summary>
+<summary><code>ai_gateway:api_key:sync</code> — coverage envelope · `middleware/audit_route.go:132 (coverage envelope)`</summary>
 
 No semantic emit: the coverage envelope for the gateway bulk-sync routes, coalesced to one record per gateway per window.
 
@@ -1083,7 +1094,7 @@ No semantic emit: the coverage envelope for the gateway bulk-sync routes, coales
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
     "durationMs": 42,
-    "action": "ai-gateway:api-keys.sync",
+    "action": "ai_gateway:api_key:sync",
     "actionClass": "read",
     "severity": 2,
     "actorType": "gateway",
@@ -1107,7 +1118,7 @@ No semantic emit: the coverage envelope for the gateway bulk-sync routes, coales
 </details>
 
 <details>
-<summary><code>authn:failure</code> — Record · `audit/authn.go:112`</summary>
+<summary><code>authn:failure</code> — Record · `audit/authn.go:152`</summary>
 
 REST edge. The internal gateway server records its own (`modules/aigateway/gwctl/gateway_internal_audit.go`) with surface `internal`, actor `gateway` and auth method `api-key`.
 
@@ -1142,7 +1153,7 @@ REST edge. The internal gateway server records its own (`modules/aigateway/gwctl
 </details>
 
 <details>
-<summary><code>authz:deny</code> — Record · `middleware/authorization.go:53`</summary>
+<summary><code>authz:deny</code> — Record · `middleware/authorization.go:55`</summary>
 
 REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grantedScopes`; a refused `X-Impersonate-Org` request carries a reason of `org-override-not-permitted`, `org-override-target-not-found` or `org-override-path-mismatch`. An AI Gateway environment-tier refusal is not an `authz:deny`: it is the route's own record, with outcome `deny`, reason `missing-environment-tier-scope` and the `missingScope`.
 
@@ -1184,7 +1195,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>authz:root-ou-bypass</code> — RecordAncillary · `middleware/authorization.go:179`</summary>
+<summary><code>ai_gateway:gateway_token:revoke</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_controller.go:455`</summary>
 
 ```json
 {
@@ -1193,44 +1204,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "authz:root-ou-bypass",
-    "actionClass": "authz",
-    "severity": 4,
-    "actorType": "user",
-    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
-    "actorOuId": "ou-9f2",
-    "authMethod": "jwt-bearer",
-    "actorTokenId": "jti-7c1e",
-    "surface": "api",
-    "sourceIp": "203.0.113.77",
-    "userAgent": "amctl/1.2.3",
-    "correlationId": "c0ffee-4d2a-9b1e",
-    "requestMethod": "POST",
-    "requestPath": "/identities/roles/{roleID}/permissions/add",
-    "ouId": "ou-9f2",
-    "orgHandle": "acme",
-    "outcome": "success",
-    "requiredPermission": "amp:role:update",
-    "details": {
-      "rootOUBypass": true
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><code>ai-gateway:gateway-tokens.revoke</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_controller.go:734`</summary>
-
-```json
-{
-  "log_type": "audit",
-  "event": {
-    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
-    "schemaVersion": 1,
-    "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateway-tokens.revoke",
+    "action": "ai_gateway:gateway_token:revoke",
     "actionClass": "credential",
     "severity": 4,
     "actorType": "user",
@@ -1243,13 +1217,13 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}/tokens/{tokenID}",
+    "requestPath": "/api/v1/gateways/{gatewayID}/tokens/{tokenID}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.token-manage",
+    "requiredPermission": "amp:ai_gateway:gateway:token_manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "tokenId": "tok-1f8b"
@@ -1261,7 +1235,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>ai-gateway:gateway-tokens.rotate</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_controller.go:702`</summary>
+<summary><code>ai_gateway:gateway_token:rotate</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_controller.go:409`</summary>
 
 ```json
 {
@@ -1270,7 +1244,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateway-tokens.rotate",
+    "action": "ai_gateway:gateway_token:rotate",
     "actionClass": "credential",
     "severity": 4,
     "actorType": "user",
@@ -1283,13 +1257,13 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}/tokens",
+    "requestPath": "/api/v1/gateways/{gatewayID}/tokens",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.token-manage",
+    "requiredPermission": "amp:ai_gateway:gateway:token_manage",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "tokenId": "tok-4a2d"
@@ -1301,7 +1275,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>ai-gateway:gateways.assign-environment</code> — Route record · `modules/aigateway/gwctl/gateway_controller.go:502`</summary>
+<summary><code>ai_gateway:gateway:create</code> — Route record · `modules/aigateway/gwctl/gateway_controller.go:179`</summary>
 
 ```json
 {
@@ -1310,7 +1284,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateways.assign-environment",
+    "action": "ai_gateway:gateway:create",
     "actionClass": "config",
     "severity": 2,
     "actorType": "user",
@@ -1323,54 +1297,14 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}/environments/{envID}",
-    "ouId": "ou-9f2",
-    "orgHandle": "acme",
-    "resourceType": "gateway",
-    "resourceId": "gw-3c9e",
-    "environment": "e7a1c3d2-4b5f-4e6a-9c8d-1f2e3a4b5c6d",
-    "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.update",
-    "details": {
-      "environment": "e7a1c3d2-4b5f-4e6a-9c8d-1f2e3a4b5c6d"
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><code>ai-gateway:gateways.create</code> — Route record · `modules/aigateway/gwctl/gateway_controller.go:286`</summary>
-
-```json
-{
-  "log_type": "audit",
-  "event": {
-    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
-    "schemaVersion": 1,
-    "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateways.create",
-    "actionClass": "config",
-    "severity": 2,
-    "actorType": "user",
-    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
-    "actorOuId": "ou-9f2",
-    "authMethod": "jwt-bearer",
-    "actorTokenId": "jti-7c1e",
-    "surface": "api",
-    "sourceIp": "203.0.113.77",
-    "userAgent": "amctl/1.2.3",
-    "correlationId": "c0ffee-4d2a-9b1e",
-    "requestMethod": "POST",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways",
+    "requestPath": "/api/v1/gateways",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "resourceName": "edge-eu",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.create",
+    "requiredPermission": "amp:ai_gateway:gateway:create",
     "details": {
       "gatewayName": "edge-eu",
       "gatewayType": "egress",
@@ -1383,7 +1317,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>ai-gateway:gateways.delete</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_controller.go:468`</summary>
+<summary><code>ai_gateway:gateway:delete</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_controller.go:309`</summary>
 
 ```json
 {
@@ -1392,7 +1326,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateways.delete",
+    "action": "ai_gateway:gateway:delete",
     "actionClass": "config",
     "severity": 3,
     "actorType": "user",
@@ -1405,13 +1339,13 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}",
+    "requestPath": "/api/v1/gateways/{gatewayID}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.delete",
+    "requiredPermission": "amp:ai_gateway:gateway:delete",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35"
     }
@@ -1422,7 +1356,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>ai-gateway:gateways.push-manifest</code> — Route record · `modules/aigateway/gwctl/gateway_internal_controller.go:565`</summary>
+<summary><code>ai_gateway:gateway:push_manifest</code> — Route record · `modules/aigateway/gwctl/gateway_internal_controller.go:614`</summary>
 
 ```json
 {
@@ -1431,7 +1365,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateways.push-manifest",
+    "action": "ai_gateway:gateway:push_manifest",
     "actionClass": "config",
     "severity": 1,
     "actorType": "gateway",
@@ -1457,7 +1391,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>ai-gateway:gateways.remove-identity-provider</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_identity_provider_controller.go:189`</summary>
+<summary><code>ai_gateway:gateway:remove_identity_provider</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_identity_provider_controller.go:181`</summary>
 
 ```json
 {
@@ -1466,7 +1400,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateways.remove-identity-provider",
+    "action": "ai_gateway:gateway:remove_identity_provider",
     "actionClass": "credential",
     "severity": 4,
     "actorType": "user",
@@ -1479,14 +1413,14 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}",
+    "requestPath": "/api/v1/gateways/{gatewayID}/identity-providers/{name}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "resourceName": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.update",
+    "requiredPermission": "amp:ai_gateway:gateway:update",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "identityProviderName": "corp-idp"
@@ -1498,7 +1432,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>ai-gateway:gateways.set-identity-provider</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_identity_provider_controller.go:159`</summary>
+<summary><code>ai_gateway:gateway:set_identity_provider</code> — Fail-closed route record · `modules/aigateway/gwctl/gateway_identity_provider_controller.go:140`</summary>
 
 `jwksUri` was supplied as `https://svc:s3cret@idp.example.com/oauth2/jwks?key=abc`; userinfo and query are stripped at write time.
 
@@ -1509,7 +1443,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateways.set-identity-provider",
+    "action": "ai_gateway:gateway:set_identity_provider",
     "actionClass": "credential",
     "severity": 4,
     "actorType": "user",
@@ -1522,14 +1456,14 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "PUT",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}",
+    "requestPath": "/api/v1/gateways/{gatewayID}/identity-providers/{name}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "resourceName": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.update",
+    "requiredPermission": "amp:ai_gateway:gateway:update",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "identityProviderName": "corp-idp",
@@ -1544,7 +1478,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>ai-gateway:gateways.unassign-environment</code> — Route record · `modules/aigateway/gwctl/gateway_controller.go:566`</summary>
+<summary><code>ai_gateway:gateway:update</code> — Route record · `modules/aigateway/gwctl/gateway_controller.go:272`</summary>
 
 ```json
 {
@@ -1553,47 +1487,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
     "schemaVersion": 1,
     "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateways.unassign-environment",
-    "actionClass": "config",
-    "severity": 2,
-    "actorType": "user",
-    "actorId": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
-    "actorOuId": "ou-9f2",
-    "authMethod": "jwt-bearer",
-    "actorTokenId": "jti-7c1e",
-    "surface": "api",
-    "sourceIp": "203.0.113.77",
-    "userAgent": "amctl/1.2.3",
-    "correlationId": "c0ffee-4d2a-9b1e",
-    "requestMethod": "DELETE",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}/environments/{envID}",
-    "ouId": "ou-9f2",
-    "orgHandle": "acme",
-    "resourceType": "gateway",
-    "resourceId": "gw-3c9e",
-    "environment": "e7a1c3d2-4b5f-4e6a-9c8d-1f2e3a4b5c6d",
-    "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.update",
-    "details": {
-      "environment": "e7a1c3d2-4b5f-4e6a-9c8d-1f2e3a4b5c6d"
-    }
-  }
-}
-```
-
-</details>
-
-<details>
-<summary><code>ai-gateway:gateways.update</code> — Route record · `modules/aigateway/gwctl/gateway_controller.go:448`</summary>
-
-```json
-{
-  "log_type": "audit",
-  "event": {
-    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
-    "schemaVersion": 1,
-    "occurredAt": "2026-09-25T08:13:37Z",
-    "action": "ai-gateway:gateways.update",
+    "action": "ai_gateway:gateway:update",
     "actionClass": "config",
     "severity": 2,
     "actorType": "user",
@@ -1606,13 +1500,13 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "userAgent": "amctl/1.2.3",
     "correlationId": "c0ffee-4d2a-9b1e",
     "requestMethod": "PUT",
-    "requestPath": "/m/ai-gateway/orgs/{orgName}/gateways/{gatewayID}",
+    "requestPath": "/api/v1/gateways/{gatewayID}",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
     "resourceType": "gateway",
     "resourceId": "gw-3c9e",
     "outcome": "success",
-    "requiredPermission": "amp:ai-gateway:gateways.update"
+    "requiredPermission": "amp:ai_gateway:gateway:update"
   }
 }
 ```
@@ -1620,7 +1514,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>group:add-member</code> — Begin + Complete · `controllers/identity_controller.go:717`</summary>
+<summary><code>group:add-member</code> — Begin + Complete · `controllers/identity_controller.go:721`</summary>
 
 ```json
 {
@@ -1665,7 +1559,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>group:remove-member</code> — Begin + Complete · `controllers/identity_controller.go:781`</summary>
+<summary><code>group:remove-member</code> — Begin + Complete · `controllers/identity_controller.go:785`</summary>
 
 ```json
 {
@@ -1710,7 +1604,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 </details>
 
 <details>
-<summary><code>project:create</code> — Record · `mcp/tools/helpers.go:181`</summary>
+<summary><code>project:create</code> — Record · `mcp/tools/helpers.go:185`</summary>
 
 MCP only (`create_project`). REST project creation is covered by the coverage envelope alone.
 
@@ -1789,7 +1683,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
 </details>
 
 <details>
-<summary><code>role:assign</code> — Begin + Complete · `controllers/identity_controller.go:1292`</summary>
+<summary><code>role:assign</code> — Begin + Complete · `controllers/identity_controller.go:1296`</summary>
 
 ```json
 {
@@ -1837,7 +1731,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
 </details>
 
 <details>
-<summary><code>role:grant-permission</code> — Begin + Complete · `controllers/identity_controller.go:1177`</summary>
+<summary><code>role:grant-permission</code> — Begin + Complete · `controllers/identity_controller.go:1181`</summary>
 
 ```json
 {
@@ -1871,7 +1765,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "permissionCount": 1,
       "permissions": [
-        "amp:ai-gateway:deploy.production"
+        "amp:ai_gateway:deploy:production"
       ],
       "resourceServerId": "rs-amp",
       "roleName": "sre"
@@ -1883,7 +1777,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
 </details>
 
 <details>
-<summary><code>role:revoke-permission</code> — Begin + Complete · `controllers/identity_controller.go:1236`</summary>
+<summary><code>role:revoke-permission</code> — Begin + Complete · `controllers/identity_controller.go:1240`</summary>
 
 ```json
 {
@@ -1917,7 +1811,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "permissionCount": 1,
       "permissions": [
-        "amp:ai-gateway:deploy.production"
+        "amp:ai_gateway:deploy:production"
       ],
       "resourceServerId": "rs-amp",
       "roleName": "sre"
@@ -1929,7 +1823,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
 </details>
 
 <details>
-<summary><code>role:unassign</code> — Begin + Complete · `controllers/identity_controller.go:1348`</summary>
+<summary><code>role:unassign</code> — Begin + Complete · `controllers/identity_controller.go:1352`</summary>
 
 ```json
 {
@@ -1977,7 +1871,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
 </details>
 
 <details>
-<summary><code>system:agent-identity-exhausted</code> — Record · `services/agent_thunder_provisioning_service.go:790`</summary>
+<summary><code>system:agent-identity-exhausted</code> — Record · `services/agent_thunder_provisioning_service.go:794`</summary>
 
 ```json
 {
@@ -2013,7 +1907,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
 </details>
 
 <details>
-<summary><code>system:agent-identity-provisioned</code> — Record · `services/agent_thunder_provisioning_service.go:733`</summary>
+<summary><code>system:agent-identity-provisioned</code> — Record · `services/agent_thunder_provisioning_service.go:737`</summary>
 
 ```json
 {
@@ -2049,7 +1943,7 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
 </details>
 
 <details>
-<summary><code>system:startup</code> — RecordAncillary · `app/app.go:436`</summary>
+<summary><code>system:startup</code> — RecordAncillary · `app/app.go:395`</summary>
 
 ```json
 {
@@ -2109,7 +2003,7 @@ The request's attribute map held `username`, `email`, `password` and `department
     "resourceId": "carol",
     "resourceName": "carol",
     "outcome": "success",
-    "requiredPermission": "amp:org:invite-member",
+    "requiredPermission": "amp:org:invite_member",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "attributeCount": 4,
@@ -2130,7 +2024,7 @@ The request's attribute map held `username`, `email`, `password` and `department
 </details>
 
 <details>
-<summary><code>user:delete</code> — Begin + Complete · `controllers/identity_controller.go:309`</summary>
+<summary><code>user:delete</code> — Begin + Complete · `controllers/identity_controller.go:313`</summary>
 
 ```json
 {
@@ -2159,7 +2053,7 @@ The request's attribute map held `username`, `email`, `password` and `department
     "resourceId": "2b7d9e41-0c3a-4f6e-8d1b-7a9c5e3f2d10",
     "resourceName": "carol",
     "outcome": "success",
-    "requiredPermission": "amp:org:remove-member",
+    "requiredPermission": "amp:org:remove_member",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "username": "carol"
@@ -2171,7 +2065,7 @@ The request's attribute map held `username`, `email`, `password` and `department
 </details>
 
 <details>
-<summary><code>user:invite</code> — Begin + Complete · `controllers/identity_controller.go:437`</summary>
+<summary><code>user:invite</code> — Begin + Complete · `controllers/identity_controller.go:441`</summary>
 
 ```json
 {
@@ -2200,7 +2094,7 @@ The request's attribute map held `username`, `email`, `password` and `department
     "resourceId": "dave@example.com",
     "resourceName": "dave@example.com",
     "outcome": "success",
-    "requiredPermission": "amp:org:invite-member",
+    "requiredPermission": "amp:org:invite_member",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35",
       "email": "dave@example.com"
@@ -2212,7 +2106,7 @@ The request's attribute map held `username`, `email`, `password` and `department
 </details>
 
 <details>
-<summary><code>user:update</code> — coverage envelope · `middleware/audit_route.go:131 (coverage envelope)`</summary>
+<summary><code>user:update</code> — coverage envelope · `middleware/audit_route.go:132 (coverage envelope)`</summary>
 
 No semantic emit: the coverage envelope for the route.
 
@@ -2242,7 +2136,7 @@ No semantic emit: the coverage envelope for the route.
     "orgHandle": "acme",
     "outcome": "success",
     "statusCode": 200,
-    "requiredPermission": "amp:org:invite-member",
+    "requiredPermission": "amp:org:invite_member",
     "details": {
       "envelope": true
     }

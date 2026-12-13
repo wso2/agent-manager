@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -23,7 +23,6 @@ import { ProfileDrawer } from "./ProfileDrawer";
 
 
 const mocks = vi.hoisted(() => ({
-  enabled: true,
   profile: undefined as unknown,
   update: vi.fn(),
   isPending: false,
@@ -35,11 +34,6 @@ vi.mock("@agent-management-platform/auth", async (importOriginal) => ({
   useAuthHooks: () => ({
     userInfo: { sub: "u1", username: "jdoe", givenName: "Jane", familyName: "Doe", email: "j@x.io" },
   }),
-}));
-
-vi.mock("@agent-management-platform/feature-management", async (importOriginal) => ({
-  ...(await importOriginal<object>()),
-  useFeatureFlag: () => mocks.enabled,
 }));
 
 vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
@@ -69,7 +63,6 @@ function renderDrawer() {
 const field = (label: RegExp) => screen.getByLabelText(label) as HTMLInputElement;
 
 beforeEach(() => {
-  mocks.enabled = true;
   mocks.profile = undefined;
   mocks.update.mockReset().mockResolvedValue({});
   mocks.isPending = false;
@@ -136,14 +129,6 @@ describe("ProfilePage", () => {
     mocks.error = "weird";
     renderDrawer();
     expect(screen.getByText("An error occurred")).toBeInTheDocument();
-  });
-
-  it("is read-only when profile management is off", () => {
-    mocks.enabled = false;
-    renderDrawer();
-    expect(field(/Username/)).toBeDisabled();
-    expect(screen.queryByRole("button", { name: "Save changes" })).not.toBeInTheDocument();
-    expect(screen.getByRole("tab", { name: "Change Password" })).toBeDisabled();
   });
 
   it("shows a saving state while the update runs", () => {

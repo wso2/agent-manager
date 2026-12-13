@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -52,7 +52,7 @@ vi.mock("@agent-management-platform/auth", async (importOriginal) => ({
 // Stable like a real query result: a new object per render would loop the
 // manifest effect in PluginActivators.
 const uiManifest = vi.hoisted(() => ({
-  data: { pages: [] as string[] },
+  data: { modules: [] as string[] },
   isError: false,
   isPending: false,
 }));
@@ -67,7 +67,7 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
     mocks.pageViews.push(pathname);
   },
   useSessionAnalytics: () => {},
-  useUIManifest: () => uiManifest,
+  useRuntimeConfig: () => uiManifest,
 }));
 
 // The real layout has its own tests; here it only has to render the page.

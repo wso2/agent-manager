@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -36,7 +36,6 @@ const hoisted = vi.hoisted(() => ({
   listArgs: [] as unknown[][],
   deleteUser: vi.fn(),
   addConfirmation: vi.fn(),
-  flagOn: true,
   access: { member_invite: true, member_remove: true } as Record<string, boolean>,
 }));
 
@@ -52,7 +51,6 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useConfirmationDialog: () => ({ addConfirmation: hoisted.addConfirmation }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
-  useFeatureFlag: () => hoisted.flagOn,
   useFeatureAccess: (key: string) => hoisted.access[key] ?? false,
 }));
 
@@ -74,7 +72,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.list = { data: undefined, isLoading: false, error: null };
   hoisted.listArgs = [];
-  hoisted.flagOn = true;
   hoisted.access = { member_invite: true, member_remove: true };
 });
 
@@ -119,15 +116,6 @@ describe("UsersPage", () => {
 
     fireEvent.click(screen.getByRole("button", { name: "Add user" }));
     expect(screen.getByText("at /org/acme/settings/identities/users/add")).toBeInTheDocument();
-  });
-
-  it("disables create buttons while user management is off", () => {
-    hoisted.flagOn = false;
-    hoisted.list.data = { users: [user("u1", "alice")], total: 1 };
-    renderPage();
-
-    expect(screen.getByRole("button", { name: "Add user" })).toBeDisabled();
-    expect(screen.getByRole("button", { name: "Invite user" })).toBeDisabled();
   });
 
   it("hides create and delete actions without member permissions", () => {

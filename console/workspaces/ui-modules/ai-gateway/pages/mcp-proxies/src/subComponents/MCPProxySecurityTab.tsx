@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -158,7 +159,7 @@ export function MCPProxySecurityTab({
   isUpdating,
   onDirtyChange,
 }: MCPProxySecurityTabProps) {
-  const { canWrite } = useResourceAccess("mcp_server");
+  const { canWrite } = useResourceAccess("mcp_proxy");
   // OAuth (AgentID) security issues tokens through Agent Identity. Only a
   // module known to be off blocks it; while it is still being detected the
   // option stays as it was.
@@ -608,7 +609,7 @@ export function MCPProxySecurityTab({
                 <ListingTable.EmptyState
                   illustration={<ShieldX size={64} />}
                   title="No Tools Available"
-                  description="This MCP Server has no tools to bind scopes to. Scopes can still be created and granted to roles."
+                  description="This MCP proxy's server has no tools to bind scopes to. Scopes can still be created and granted to roles."
                 />
               </ListingTable.Container>
             ) : (

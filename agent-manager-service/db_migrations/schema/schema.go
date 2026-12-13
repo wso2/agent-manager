@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package schema holds the AMP Lite database schema once, in logical types, and renders the baseline DDL for each
+// Package schema holds the AMP 2.x database schema once, in logical types, and renders the baseline DDL for each
 // supported database from it.
 package schema
 
@@ -30,8 +30,8 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-//go:embed lite.yaml
-var liteYAML []byte
+//go:embed 001_baseline.yaml
+var coreYAML []byte
 
 // Logical column types. Each database maps them to its own types (see the schema design's type table).
 const (
@@ -104,13 +104,13 @@ type ForeignKey struct {
 // Row is a seed row: column name to literal text value.
 type Row map[string]string
 
-// Lite loads the AMP Lite schema.
-func Lite() (*Schema, error) {
-	s, err := Parse(liteYAML)
+// Core loads the core's schema.
+func Core() (*Schema, error) {
+	s, err := Parse(coreYAML)
 	if err != nil {
 		return nil, err
 	}
-	s.source = "db_migrations/schema/lite.yaml"
+	s.source = "db_migrations/schema/001_baseline.yaml"
 	return s, nil
 }
 

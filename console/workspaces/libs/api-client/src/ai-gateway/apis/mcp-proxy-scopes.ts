@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 import type {
   MCPProxyScopeDocument,
   MCPProxyScopeDocumentList,
@@ -34,7 +34,7 @@ const KIND = "McpProxyScope";
 
 // Required: a missing proxy would request `/mcp-proxies/undefined/scopes`.
 const scopesBase = (proxyId: string | undefined) =>
-  `${GATEWAY_BASE}/mcp-proxies/${encodeRequired(proxyId, "proxyId")}/scopes`;
+  `${SERVICE_BASE}/mcp-proxies/${encodeRequired(proxyId, "proxyId")}/scopes`;
 
 /**
  * List an MCP proxy's scopes
@@ -102,7 +102,7 @@ export function scopeFromDocument(doc: MCPProxyScopeDocument): MCPProxyScopeResp
     description: spec.description,
     tools: spec.tools ?? [],
     createdAt: metadata.creationTimestamp,
-    updatedAt: metadata.updateTimestamp,
+    updatedAt: doc.status?.updateTimestamp,
   };
 }
 

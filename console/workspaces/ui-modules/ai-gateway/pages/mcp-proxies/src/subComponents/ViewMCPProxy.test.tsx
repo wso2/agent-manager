@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -145,23 +146,25 @@ const proxy = {
   version: "1.0.0",
   context: "/default/github",
   description: "Repository tools",
-  mcpSpecVersion: "2025-03-26",
+  mcpServer: "github",
   endpoints: [
     {
       id: "primary",
       name: "Primary",
       mcpSpecVersions: ["2025-06-18"],
       capabilities: { tools: [{ name: "search" }] },
-      environments: [
-        { environmentUuid: "env-dev", gatewayId: "gw-self", deploymentStatus: "Deployed" },
-        { environmentUuid: "env-gone", deploymentStatus: "Undeployed" },
+      gateways: ["self", "new"],
+      placements: [
+        { gatewayId: "gw-self", gatewayName: "self", status: "DEPLOYED", endpoint: "primary" },
+        { gatewayId: "gw-new", gatewayName: "new", status: "FAILED", endpoint: "primary" },
       ],
     },
     {
       id: "secondary",
       name: "Secondary",
       capabilities: { tools: [{ name: "create_issue" }] },
-      environments: [],
+      gateways: [],
+      placements: [],
     },
   ],
 };
@@ -212,11 +215,9 @@ describe("ViewMCPProxy", () => {
     renderPage();
 
     expect(
-      screen.getByText(/This MCP Server has no endpoints configured/),
+      screen.getByText(/This MCP proxy has no endpoints configured/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy Context" })).not.toBeInTheDocument();
-    // No endpoint of its own, so the proxy's spec version applies.
-    expect(screen.getByText("2025-03-26")).toBeInTheDocument();
   });
 
   it("shows the proxy details and the first endpoint's overview", async () => {
@@ -228,7 +229,7 @@ describe("ViewMCPProxy", () => {
     expect(await screen.findByText("2025-06-18")).toBeInTheDocument();
     expect(screen.getByText("Primary")).toBeInTheDocument();
     expect(
-      screen.getByText(/overview of primary: Development Deployed, env-gone Undeployed/),
+      screen.getByText(/overview of primary: self Deployed, new Failed/),
     ).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("endpoint=primary");
   });
@@ -241,8 +242,6 @@ describe("ViewMCPProxy", () => {
 
     expect(await screen.findByText(/overview of secondary/)).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("endpoint=secondary");
-    // Secondary reports no versions of its own, so the proxy's applies.
-    expect(screen.getByText("2025-03-26")).toBeInTheDocument();
   });
 
   it("opens the tab named in the URL and switches tabs", async () => {
@@ -313,7 +312,7 @@ describe("ViewMCPProxy", () => {
   it("opens the edit page", () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit MCP server" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit MCP proxy" }));
 
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies/view/github/edit",
@@ -325,7 +324,7 @@ describe("ViewMCPProxy", () => {
     renderPage();
 
     expect(
-      screen.queryByRole("button", { name: "Edit MCP server" }),
+      screen.queryByRole("button", { name: "Edit MCP proxy" }),
     ).not.toBeInTheDocument();
   });
 

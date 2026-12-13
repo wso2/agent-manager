@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -22,8 +22,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 type AgentHandler struct {
@@ -44,11 +44,11 @@ func (h *AgentHandler) GetAgent(ctx context.Context, ouID string, projectName st
 	return h.agentSvc.GetAgent(ctx, ouID, projectName, agentName)
 }
 
-func (h *AgentHandler) CreateAgent(ctx context.Context, ouID string, projectName string, req *spec.CreateAgentRequest) error {
+func (h *AgentHandler) CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error {
 	return h.agentSvc.CreateAgent(ctx, ouID, projectName, req)
 }
 
-func (h *AgentHandler) GenerateToken(ctx context.Context, ouID string, projectName string, agentName string, environment string, expiresIn string) (*spec.TokenResponse, error) {
+func (h *AgentHandler) GenerateToken(ctx context.Context, ouID string, projectName string, agentName string, environment string, expiresIn string) (*apiv1.TokenResponse, error) {
 	if h.tokenSvc == nil {
 		return nil, fmt.Errorf("token service not configured")
 	}

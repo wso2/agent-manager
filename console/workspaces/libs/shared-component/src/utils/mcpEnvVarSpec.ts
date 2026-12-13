@@ -1,9 +1,10 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
@@ -95,11 +96,23 @@ export function projectMCPProxyEndpoints(
   }));
 }
 
+/** True when an org proxy's endpoint is placed on at least one gateway. */
+export function isMCPEndpointPlaced(endpoint: MCPProxyEndpoint): boolean {
+  return (endpoint.gateways?.length ?? 0) > 0;
+}
+
 /**
- * The endpoint bound to `environmentUuid`, or undefined when the proxy has none.
+ * The endpoint serving `environmentUuid`, or undefined when the proxy has none.
  * Mirrors the server's per-environment resolution (`resolveMCPEndpointForEnv`),
  * which is the model the agent-creation flow follows because it targets exactly
  * one environment.
+ *
+ * A project proxy's endpoints carry their environment bindings and are matched on
+ * them. An org proxy's endpoints name gateways, not environments; every gateway
+ * serves the organization's one environment, which holds at most one endpoint of a
+ * proxy, so the endpoint that is placed is the one serving it. When that is not a
+ * single endpoint, the answer is undefined and callers fall back to the
+ * every-endpoint rule.
  *
  * Callers must branch on the *endpoint* rather than on its `security`, because a
  * bound endpoint with no security config means "unsecured", which is a different
@@ -110,11 +123,14 @@ export function resolveMCPEndpointForEnvironment(
   environmentUuid: string | undefined,
 ): MCPProxyEndpoint | undefined {
   if (!proxy?.endpoints?.length || !environmentUuid) return undefined;
-  return proxy.endpoints.find((candidate) =>
+  const bound = proxy.endpoints.find((candidate) =>
     (candidate.environments ?? []).some(
       (binding) => binding.environmentUuid === environmentUuid,
     ),
   );
+  if (bound) return bound;
+  const placed = proxy.endpoints.filter(isMCPEndpointPlaced);
+  return placed.length === 1 ? placed[0] : undefined;
 }
 
 /**

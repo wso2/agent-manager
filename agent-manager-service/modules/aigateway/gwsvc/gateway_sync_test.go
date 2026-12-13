@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -47,7 +47,7 @@ func newSyncFixture(t *testing.T) *syncFixture {
 	t.Helper()
 	f := &syncFixture{ouID: dbtest.Org(t, db.GetDB()), repo: gwrepo.NewDeploymentRepo(db.GetDB())}
 	f.gateway = f.seedGateway(t, f.ouID)
-	f.svc = NewGatewayInternalAPIService(nil, nil, f.repo, gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets()), nil, nil, nil,
+	f.svc = NewGatewayInternalAPIService(nil, nil, nil, f.repo, gwrepo.NewArtifactRepo(db.GetDB(), gwtest.NewSecrets()), nil, nil, nil,
 		gatewayKinds())
 	return f
 }

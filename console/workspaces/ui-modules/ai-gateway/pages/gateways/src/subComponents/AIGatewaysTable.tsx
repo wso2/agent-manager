@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -35,7 +36,6 @@ import {
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import {
   useDeleteGateway,
-  useDeleteSelfHostedGateway,
   useListEnvironments,
   useListGateways,
 } from "@agent-management-platform/api-client";
@@ -50,10 +50,9 @@ import {
 import {
   absoluteRouteMap,
   isSelfHostedGateway,
-  showGatewayHosting,
   type GatewayResponse,
 } from "@agent-management-platform/types";
-import { useFeatureFlag, useGatewayFeatures } from "@agent-management-platform/feature-management";
+import { useGatewayFeatures } from "@agent-management-platform/feature-management";
 
 interface AIGatewaysTableProps {
   onAddGateway?: () => void;
@@ -96,7 +95,6 @@ const matchesQuery = (gateway: GatewayResponse, query: string) => {
 export function AIGatewaysTable({ onAddGateway }: AIGatewaysTableProps) {
   // Read here so a caller can't forget it and show Delete to read-only users.
   const { canWrite: canDelete } = useGatewayFeatures();
-  const selfHostedEnabled = useFeatureFlag("enableSelfHostedGateways");
   const navigate = useNavigate();
   const { orgId } = useParams<{ orgId: string }>();
   const [searchQuery, setSearchQuery] = useState("");
@@ -118,18 +116,12 @@ export function AIGatewaysTable({ onAddGateway }: AIGatewaysTableProps) {
   const isLoading = gatewaysLoading || environmentsLoading;
   const error = gatewaysError || environmentsError;
 
-  const { mutateAsync: deleteManagedGateway } = useDeleteGateway();
-  const { mutateAsync: deleteSelfHostedGateway } = useDeleteSelfHostedGateway();
-  const deleteGateway = (gateway: GatewayResponse) => {
-    const params = { orgName: orgId ?? "", gatewayId: gateway.uuid };
-    return isSelfHostedGateway(gateway)
-      ? deleteSelfHostedGateway(params)
-      : deleteManagedGateway(params);
-  };
+  const { mutateAsync: deleteGatewayMutation } = useDeleteGateway();
+  const deleteGateway = (gateway: GatewayResponse) =>
+    deleteGatewayMutation({ orgName: orgId ?? "", gatewayId: gateway.uuid });
 
   const gateways = useMemo(() => gatewaysData?.gateways ?? [], [gatewaysData]);
-  const showHosting = showGatewayHosting(selfHostedEnabled, gateways);
-  const columnCount = showHosting ? 6 : 5;
+  const columnCount = 6;
 
   const filteredGateways = useMemo(() => {
     const query = searchQuery.trim().toLowerCase();
@@ -249,11 +241,9 @@ export function AIGatewaysTable({ onAddGateway }: AIGatewaysTableProps) {
           <GatewayTypeChip type={gateway.gatewayType} />
         </ListingTable.Cell>
 
-        {showHosting && (
-          <ListingTable.Cell align="left">
-            <GatewayHostingChip gateway={gateway} />
-          </ListingTable.Cell>
-        )}
+        <ListingTable.Cell align="left">
+          <GatewayHostingChip gateway={gateway} />
+        </ListingTable.Cell>
 
         <ListingTable.Cell align="center">
           <Chip
@@ -273,7 +263,8 @@ export function AIGatewaysTable({ onAddGateway }: AIGatewaysTableProps) {
             >
               {lastUpdated}
             </Typography>
-            {canDelete && (
+            {/* A managed gateway is run by the platform and read-only. */}
+            {canDelete && isSelfHostedGateway(gateway) && (
             <Box className="row-actions">
             <Button
                 variant="outlined"
@@ -332,7 +323,7 @@ export function AIGatewaysTable({ onAddGateway }: AIGatewaysTableProps) {
         description: "No gateways have been configured yet.",
         // The page header shows Add Gateway once there are gateways.
         action:
-          selfHostedEnabled && onAddGateway ? (
+          onAddGateway ? (
             <Button variant="contained" startIcon={<Plus size={16} />} onClick={onAddGateway}>
               Add gateway
             </Button>
@@ -351,11 +342,9 @@ export function AIGatewaysTable({ onAddGateway }: AIGatewaysTableProps) {
             <ListingTable.Cell align="left" width="120px">
               Type
             </ListingTable.Cell>
-            {showHosting && (
-              <ListingTable.Cell align="left" width="120px">
-                Hosting
-              </ListingTable.Cell>
-            )}
+            <ListingTable.Cell align="left" width="120px">
+              Hosting
+            </ListingTable.Cell>
             <ListingTable.Cell align="center" width="120px">
               Status
             </ListingTable.Cell>

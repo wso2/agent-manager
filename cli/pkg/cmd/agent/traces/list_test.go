@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -165,5 +165,23 @@ func TestRenderFilteredOverview_JSONShapeStableWhenEmpty(t *testing.T) {
 	}
 	if n, _ := count.(float64); n != 0 {
 		t.Errorf("totalCount = %v, want 0", count)
+	}
+}
+
+// A trace with no status or token usage shows "-" in those cells.
+func TestStatusAndTokens_DashWhenUnset(t *testing.T) {
+	for _, tc := range []struct {
+		got, want string
+	}{
+		{traceStatus(nil), "-"},
+		{traceStatus(&observersvc.TraceStatus{}), "ok"},
+		{traceStatus(&observersvc.TraceStatus{ErrorCount: 2}), "error"},
+		{tokenCount(nil), "-"},
+		{tokenCount(&observersvc.TokenUsage{}), "0"},
+		{tokenCount(&observersvc.TokenUsage{TotalTokens: 42}), "42"},
+	} {
+		if tc.got != tc.want {
+			t.Errorf("got %q, want %q", tc.got, tc.want)
+		}
 	}
 }

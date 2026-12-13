@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -35,9 +35,9 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
@@ -54,7 +54,7 @@ type coreWorld struct {
 
 // readerScopes are the read permissions of the core routes.
 var readerScopes = []rbac.Permission{
-	rbac.OrgView, rbac.ProjectRead, rbac.AgentRead, rbac.EventsRead, rbac.EnvironmentRead,
+	rbac.OrgRead, rbac.ProjectRead, rbac.AgentRead, rbac.EventsRead, rbac.EnvironmentRead,
 }
 
 func adminScopes() []rbac.Permission {
@@ -120,12 +120,12 @@ func projectsPath(format string, a ...any) string {
 }
 
 // projectDocument is a Project document body.
-func projectDocument(name, displayName string, description *string) spec.ProjectDocument {
-	return spec.ProjectDocument{
+func projectDocument(name, displayName string, description *string) apiv1.ProjectDocument {
+	return apiv1.ProjectDocument{
 		ApiVersion: "ai-control-plane.choreolabs.com/v1",
 		Kind:       "Project",
-		Metadata:   spec.DocumentMetadata{Name: name},
-		Spec:       spec.ProjectSpec{DisplayName: displayName, Description: description},
+		Metadata:   apiv1.DocumentMetadata{Name: name},
+		Spec:       apiv1.ProjectSpec{DisplayName: displayName, Description: description},
 	}
 }
 

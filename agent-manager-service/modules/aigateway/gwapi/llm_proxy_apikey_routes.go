@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,8 +23,8 @@ import (
 
 // RegisterLLMProxyAPIKeyRoutes registers API key routes for LLM proxies
 func RegisterLLMProxyAPIKeyRoutes(rr Router, ctrl gwctl.LLMProxyAPIKeyController) {
-	rr.HandleFuncWithValidationAndAuthz("GET /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys", gwperm.LLMProxyAPIKeyManage, ctrl.ListAPIKeys)
-	rr.HandleFuncWithValidationAndAuthz("POST /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys", gwperm.LLMProxyAPIKeyManage, ctrl.CreateAPIKey)
-	rr.HandleFuncWithValidationAndAuthz("DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}", gwperm.LLMProxyAPIKeyManage, ctrl.RevokeAPIKey)
-	rr.HandleFuncWithValidationAndAuthz("PUT /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}", gwperm.LLMProxyAPIKeyManage, ctrl.RotateAPIKey)
+	rr.HandleFuncWithValidationAndAuthz("GET /llm-proxies/{proxyId}/api-keys", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.ListAPIKeys))
+	rr.HandleFuncWithValidationAndAuthz("POST /llm-proxies/{proxyId}/api-keys", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.CreateAPIKey))
+	rr.HandleFuncWithValidationAndAuthz("DELETE /llm-proxies/{proxyId}/api-keys/{keyName}", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.RevokeAPIKey))
+	rr.HandleFuncWithValidationAndAuthz("PUT /llm-proxies/{proxyId}/api-keys/{keyName}", gwperm.LLMProxyAPIKeyManage, inProject(ctrl.RotateAPIKey))
 }

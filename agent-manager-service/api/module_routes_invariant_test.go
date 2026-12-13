@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,7 +20,6 @@ import (
 	"context"
 	"log/slog"
 	"net/http"
-	"os"
 	"path/filepath"
 	"reflect"
 	"slices"
@@ -36,8 +35,7 @@ import (
 	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
-	"github.com/wso2/agent-manager/agent-manager-service/events"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -48,7 +46,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/modules/testmod"
@@ -63,13 +61,12 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 	t.Cleanup(cancel)
 	t.Cleanup(func() {
 		rbac.SetCurrent(rbac.NewRegistry())
-		events.SetModuleTypes(nil)
 		audit.SetModuleActions(nil)
 	})
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
 	g, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
-	require.NoError(t, dbmigrations.MigrateBaseline(g, "sqlite"))
+	require.NoError(t, migrate.ApplyAll(context.Background(), g, "sqlite", []modkit.Module{m}))
 	host := modhost.NewWith(g, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{m})
 	// Every activation (the trial one included) mounts afresh, as the host
 	// does; the ledgers keep each pattern's last registration. The host's
@@ -96,11 +93,7 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 			}
 		},
 	})
-	_, err = host.Migrate(ctx)
-	require.NoError(t, err)
-	require.NoError(t, host.Boot(ctx))
-	_, err = host.Install(ctx, m.Manifest().Name, false)
-	require.NoError(t, err)
+	require.NoError(t, host.Boot(ctx, []string{m.Manifest().Name}))
 	require.Equal(t, []string{m.Manifest().Name}, host.Active())
 	values := func(m map[string]audit.RouteMeta) []audit.RouteMeta {
 		mu.Lock()
@@ -125,12 +118,12 @@ func TestModuleRoutesAreAudited(t *testing.T) {
 	for _, meta := range public {
 		byPattern[meta.Pattern] = meta
 	}
-	archive := byPattern["POST /m/testmod/widgets/{name}/archive"]
-	assert.Equal(t, audit.Action("testmod:widget-archive"), archive.Action, "Audit names the action instead of the permission")
-	read := byPattern["GET /m/testmod/secrets/{name}"]
+	archive := byPattern["POST /widgets/{name}/archive"]
+	assert.Equal(t, audit.Action("testmod:widget:archive"), archive.Action, "Audit names the action instead of the permission")
+	read := byPattern["GET /secrets/{name}"]
 	assert.True(t, read.Audited, "Audit on a read records it")
 	assert.Equal(t, audit.ClassCredential, read.Action.Class(), "the manifest classifies its actions")
-	assert.False(t, byPattern["GET /m/testmod/tags"].Audited, "other reads are not recorded")
+	assert.False(t, byPattern["GET /tags"].Audited, "other reads are not recorded")
 }
 
 // TestGatewayRoutesAreAudited holds the AI Gateway's routes to the same
@@ -146,7 +139,7 @@ func TestGatewayRoutesAreAudited(t *testing.T) {
 	checkModuleAudited(t, mf, public, internal)
 	require.NotEmpty(t, host.Routes(gwperm.Module))
 	for _, meta := range public {
-		assert.True(t, strings.HasPrefix(meta.Path, "/m/ai-gateway/"), "%s is outside /m/ai-gateway", meta.Pattern)
+		assert.Contains(t, specOperations(gwperm.Module), meta.Pattern, "%s is not an ai-gateway operation of the API spec", meta.Pattern)
 	}
 	for _, meta := range internal {
 		// Below /api/internal/v1, where the released controllers call them.
@@ -154,20 +147,26 @@ func TestGatewayRoutesAreAudited(t *testing.T) {
 	}
 }
 
-// TestAIHubRoutesAreAudited holds the AI Hub's routes to the same invariant: its plans API under /m/ai-hub,
-// and the developer portal's plan webhook on the internal server, recorded as ai-hub:portal-sync.
+// TestAIHubRoutesAreAudited holds the AI Hub's routes to the same invariant: its plans API under /api/v1,
+// and the developer portal's plan webhook on the internal server, recorded as ai_hub:portal:sync.
 func TestAIHubRoutesAreAudited(t *testing.T) {
 	m := aihub.Module()
 	_, public, internal := mountedModule(t, m)
 	checkModuleAudited(t, m.Manifest(), public, internal)
+	byPattern := map[string]audit.RouteMeta{}
 	for _, meta := range public {
-		assert.True(t, strings.HasPrefix(meta.Path, "/m/ai-hub/"), "%s is outside /m/ai-hub", meta.Pattern)
+		assert.Contains(t, specOperations(aihub.Name), meta.Pattern, "%s is not an ai-hub operation of the API spec", meta.Pattern)
+		byPattern[meta.Pattern] = meta
 	}
+	// A portal registration holds its portal access key.
+	create := byPattern["POST /api-portals"]
+	assert.Equal(t, audit.Action("ai_hub:api_portal:create"), create.Action)
+	assert.Equal(t, audit.ClassCredential, create.Action.Class())
 	require.Len(t, internal, 1)
 	// The webhook is the module's own (HandleWebhook), not one at a fixed core path.
 	assert.Equal(t, "POST "+aihub.WebhookRoutePath, internal[0].Pattern)
 	assert.Equal(t, "POST /m/ai-hub/webhooks/events", internal[0].Pattern)
-	assert.Equal(t, audit.Action("ai-hub:portal-sync"), internal[0].Action)
+	assert.Equal(t, audit.Action("ai_hub:portal:sync"), internal[0].Action)
 }
 
 // TestAIHubPermissionsGateRoutes checks that every plans route names one of the module's permissions and that
@@ -197,7 +196,7 @@ func checkModuleAudited(t *testing.T, mf modkit.Manifest, public, internal []aud
 		declared[audit.Action(mf.PermissionName(p.Name))] = true
 	}
 	for _, a := range mf.AuditActions {
-		declared[audit.Action(mf.Name+":"+a.Name)] = true
+		declared[audit.Action(mf.PermissionName(a.Name))] = true
 	}
 	require.NotEmpty(t, public)
 	require.NotEmpty(t, internal)
@@ -222,20 +221,37 @@ type moduleSpec struct {
 	Paths map[string]map[string]any `yaml:"paths"`
 }
 
-// checkModuleSpec checks that a module's own OpenAPI document describes
-// exactly the routes it mounts with Handle, relative to /m/<name>.
-func checkModuleSpec(t *testing.T, m modkit.Module, routes []modhost.Route) {
+// checkRoutesDocumented checks that the documented operations of a module
+// ("GET /tags") are exactly the routes it mounts with Handle.
+func checkRoutesDocumented(t *testing.T, name string, documented []string, routes []modhost.Route) {
 	t.Helper()
-	name := m.Manifest().Name
-	d, ok := m.(modkit.APIDescriber)
-	require.True(t, ok, "%s mounts routes but has no OpenAPI document", name)
-	var spec moduleSpec
-	require.NoError(t, yaml.Unmarshal(d.OpenAPI(), &spec))
-	assert.Equal(t, name, spec.Info.Module, "info.x-amp-module")
-	require.Len(t, spec.Servers, 1)
-	assert.Equal(t, "/m/"+name, spec.Servers[0].URL)
+	var mounted []string
+	for _, r := range routes {
+		mounted = append(mounted, r.Method+" "+r.Path)
+	}
+	sort.Strings(documented)
+	sort.Strings(mounted)
+	assert.Equal(t, mounted, documented, "the API spec must describe exactly the routes %s mounts", name)
+}
 
-	var documented, mounted []string
+// specOperations lists the API spec's operations tagged with module.
+func specOperations(module string) []string {
+	var out []string
+	for _, op := range apiv1.Operations {
+		if op.Module == module {
+			out = append(out, op.Method+" "+op.Path)
+		}
+	}
+	return out
+}
+
+// testmod is compiled only into tests, so its operations are described in its
+// own document, not the API spec.
+func TestModuleSpecMatchesRoutes(t *testing.T) {
+	var spec moduleSpec
+	require.NoError(t, yaml.Unmarshal(testmod.OpenAPI(), &spec))
+	assert.Equal(t, testmod.Name, spec.Info.Module, "info.x-amp-module")
+	var documented []string
 	for path, item := range spec.Paths {
 		for method := range item {
 			switch method {
@@ -244,79 +260,68 @@ func checkModuleSpec(t *testing.T, m modkit.Module, routes []modhost.Route) {
 			}
 		}
 	}
-	for _, r := range routes {
-		mounted = append(mounted, r.Method+" "+r.Path)
-	}
-	sort.Strings(documented)
-	sort.Strings(mounted)
-	assert.Equal(t, mounted, documented, "%s's OpenAPI document must describe exactly the routes it mounts", name)
-}
-
-func TestModuleSpecMatchesRoutes(t *testing.T) {
-	m := testmod.Module()
-	host, _, _ := mountedModule(t, m)
-	checkModuleSpec(t, m, host.Routes(testmod.Name))
+	host, _, _ := mountedModule(t, testmod.Module())
+	checkRoutesDocumented(t, testmod.Name, documented, host.Routes(testmod.Name))
 }
 
 func TestAIHubSpecMatchesRoutes(t *testing.T) {
-	m := aihub.Module()
-	host, _, _ := mountedModule(t, m)
-	checkModuleSpec(t, m, host.Routes(aihub.Name))
+	host, _, _ := mountedModule(t, aihub.Module())
+	checkRoutesDocumented(t, aihub.Name, specOperations(aihub.Name), host.Routes(aihub.Name))
 }
 
 func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	host, _, _ := mountedGateway(t)
-	for _, m := range modkit.Registered() {
-		if m.Manifest().Name == gwperm.Module {
-			checkModuleSpec(t, m, host.Routes(gwperm.Module))
-		}
-	}
+	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
-// TestObservabilityRoutesAreAuthorized checks that every observability route
-// is a read under /m/observability that requires traces-read.
+// TestObservabilityRoutesAreAuthorized: GET /observability/setup, the module's only
+// route for users, is for any signed-in user.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
-	host, public, internal := mountedModule(t, observability.New(memory.New()))
-	require.NotEmpty(t, host.Routes(observability.Name))
-	require.NotEmpty(t, public)
-	assert.Empty(t, internal)
+	_, public, _ := mountedModule(t, observability.New())
+	perms := map[string][]rbac.Permission{}
 	for _, meta := range public {
-		assert.Equal(t, http.MethodGet, meta.Method, meta.Pattern)
-		assert.True(t, strings.HasPrefix(meta.Path, "/m/observability/"), "%s is outside /m/observability", meta.Pattern)
-		assert.Equal(t, []rbac.Permission{observability.TracesRead}, meta.Perms, meta.Pattern)
+		perms[meta.Pattern] = meta.Perms
 	}
+	assert.Equal(t, map[string][]rbac.Permission{"GET /observability/setup": nil}, perms)
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {
-	m := observability.New(memory.New())
-	host, _, _ := mountedModule(t, m)
-	checkModuleSpec(t, m, host.Routes(observability.Name))
+	host, _, _ := mountedModule(t, observability.New())
+	checkRoutesDocumented(t, observability.Name, specOperations(observability.Name), host.Routes(observability.Name))
 }
 
-// TestCoreSpecHasNoModulePaths keeps module APIs out of the core's document:
-// each module describes its routes in its own.
-func TestCoreSpecHasNoModulePaths(t *testing.T) {
-	raw, err := os.ReadFile(filepath.Join("..", "docs", "api_v1_openapi.yaml"))
-	require.NoError(t, err)
-	var spec struct {
-		Info struct {
-			Module string `yaml:"x-amp-module"`
-		} `yaml:"info"`
-		Paths map[string]map[string]yaml.Node `yaml:"paths"`
+// TestObservabilityServesNoTraces keeps span content out of amp: the
+// observability module mounts no trace route; observability-query serves them.
+func TestObservabilityServesNoTraces(t *testing.T) {
+	_, public, internal := mountedModule(t, observability.New())
+	for _, meta := range slices.Concat(public, internal) {
+		assert.NotContains(t, meta.Path, "/traces", "%s serves traces in amp", meta.Pattern)
 	}
-	require.NoError(t, yaml.Unmarshal(raw, &spec))
-	require.NotEmpty(t, spec.Paths)
-	assert.Contains(t, []string{"", "core"}, spec.Info.Module)
-	for path, item := range spec.Paths {
-		assert.False(t, path == "/m" || strings.HasPrefix(path, "/m/"), "the core spec documents %s, a module path", path)
-		for method, op := range item {
-			var ext struct {
-				Module string `yaml:"x-amp-module"`
-			}
-			if op.Kind == yaml.MappingNode && op.Decode(&ext) == nil {
-				assert.Contains(t, []string{"", "core"}, ext.Module, "%s %s belongs to module %s", method, path, ext.Module)
-			}
+}
+
+// TestSpecTagsOnlyKnownModules: every x-amp-module in the API spec names a
+// module the server is built with.
+func TestSpecTagsOnlyKnownModules(t *testing.T) {
+	known := []string{"", aigateway.Name, aihub.Name, observability.Name}
+	require.NotEmpty(t, apiv1.Operations)
+	for _, op := range apiv1.Operations {
+		assert.Contains(t, known, op.Module, "%s %s", op.Method, op.Path)
+	}
+}
+
+// TestNoCoreRouteIsTagged: an operation the core serves itself is not tagged
+// with a module, or it would answer 501 while the module is off.
+func TestNoCoreRouteIsTagged(t *testing.T) {
+	tagged := map[string]string{}
+	for _, op := range apiv1.Operations {
+		if op.Module != "" {
+			tagged[op.Method+" "+op.Path] = op.Module
 		}
+	}
+	routes := registerAllRoutesForAudit(t).Routes()
+	require.NotEmpty(t, routes)
+	for _, r := range routes {
+		assert.NotContains(t, tagged, r.Pattern, "a core route is tagged x-amp-module: %s", tagged[r.Pattern])
 	}
 }
 

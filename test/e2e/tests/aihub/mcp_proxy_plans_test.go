@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -16,8 +16,8 @@
 
 // Validates that an MCP proxy offers subscription plans: it refuses a plan that doesn't exist, offers an
 // existing one, which counts the offer without locking the plan, and refuses to offer a deprecated plan, while
-// a proxy that already offers it keeps it. The proxies are deployed to the default environment, so the stack
-// needs its AI gateway.
+// a proxy that already offers it keeps it. The proxies front one core MCP server and are deployed to the default
+// environment, so the stack needs its AI gateway.
 
 package aihub
 
@@ -37,18 +37,15 @@ import (
 )
 
 var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "subscription-plans", "mcp-proxy"), Ordered, func() {
-	var planID, proxyID, otherProxyID, envUUID, gatewayID string
+	var planID, serverID, proxyID, otherProxyID, envUUID, gatewayHandle string
 
 	proxySpec := func(id string, plans ...string) framework.MCPProxySpec {
 		ctxPath := "/" + id
-		upstream := framework.TestMCPServerURL
 		return framework.MCPProxySpec{
-			DisplayName: "E2E Plans Proxy " + id[len(id)-8:], Version: "v1.0", Context: &ctxPath,
+			DisplayName: "E2E Plans Proxy " + id[len(id)-8:], Version: "v1.0", Context: &ctxPath, McpServer: serverID,
 			Endpoints: []framework.MCPProxyEndpoint{{
 				ID:       "primary",
-				Upstream: framework.UpstreamConfig{Main: &framework.UpstreamEndpoint{URL: &upstream}},
-				// Named, since an environment may have more than one egress gateway.
-				Environments: []framework.MCPEndpointEnvironment{{EnvironmentUUID: envUUID, GatewayID: gatewayID}},
+				Gateways: []string{gatewayHandle},
 			}},
 			SubscriptionPlans: plans,
 		}
@@ -62,12 +59,17 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 
 	BeforeAll(func() {
 		skipWithoutAIHub()
-		gatewayID, envUUID = gateway.WaitForActiveGatewayForEnvWithEnvUUID(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
+		_, gatewayHandle, envUUID = gateway.WaitForActiveGatewayRef(Client, Cfg.DefaultOrg, Cfg.DefaultEnv, 3*time.Minute)
 		Expect(envUUID).NotTo(BeEmpty(), "expected an environment UUID for %s", Cfg.DefaultEnv)
 		suffix := uuid.New().String()[:8]
 		planID = "e2e-test-offered-plan-" + suffix
 		proxyID = "e2e-test-plans-proxy-" + suffix
 		otherProxyID = "e2e-test-plans-proxy-b-" + suffix
+		serverID = framework.E2EMCPServerPrefix + "plans-" + suffix
+		mcpproxyop.CreateMCPServer(Default, Client, serverID, framework.MCPServerSpec{
+			DisplayName: "E2E Plans Server " + suffix,
+			Upstream:    framework.MCPServerUpstream{URL: framework.TestMCPServerURL},
+		})
 		aihubop.CreatePlan(Default, Client, framework.SubscriptionPlanRequest{ID: planID, DisplayName: "E2E Offered " + suffix})
 	})
 
@@ -77,13 +79,14 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 				mcpproxyop.DeleteMCPProxyBestEffort(context.Background(), Client, id)
 			}
 		}
+		mcpproxyop.DeleteMCPServerBestEffort(context.Background(), Client, serverID)
 		if planID != "" {
 			aihubop.DeprecatePlanBestEffort(Client, planID)
 		}
 	})
 
 	It("should refuse to offer a plan that doesn't exist", func() {
-		resp, err := Client.Post("/m/ai-gateway/mcp-proxies",
+		resp, err := Client.Post("/api/v1/mcp-proxies",
 			proxyDocument(proxyID, "e2e-test-no-such-plan-"+uuid.New().String()[:8]))
 		Expect(err).NotTo(HaveOccurred())
 		defer resp.Body.Close()
@@ -109,7 +112,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 		Expect(aihubop.DeprecatePlan(Default, Client, planID).Deprecated).To(BeTrue())
 		Expect(mcpproxyop.GetMCPProxy(Default, Client, proxyID).Spec.SubscriptionPlans).To(ConsistOf(planID))
 
-		resp, err := Client.Post("/m/ai-gateway/mcp-proxies", proxyDocument(otherProxyID, planID))
+		resp, err := Client.Post("/api/v1/mcp-proxies", proxyDocument(otherProxyID, planID))
 		Expect(err).NotTo(HaveOccurred())
 		defer resp.Body.Close()
 		Expect(resp.StatusCode).To(Equal(http.StatusBadRequest), "a deprecated plan can't be offered")

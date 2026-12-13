@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -88,10 +88,10 @@ var _ = Describe("SEC-AUTH-001: token rejection", Label("security"), func() {
 		},
 
 		// The headline case: escalate your own token by editing its scopes.
-		Entry("payload rewritten to add amp:org:assign-role", func(genuine string) (string, error) {
+		Entry("payload rewritten to add amp:org:assign_role", func(genuine string) (string, error) {
 			return framework.TamperClaims(genuine, func(claims map[string]any) {
 				existing, _ := claims["scope"].(string)
-				claims["scope"] = existing + " amp:org:assign-role"
+				claims["scope"] = existing + " amp:org:assign_role"
 			})
 		}),
 
