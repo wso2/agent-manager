@@ -28,17 +28,25 @@ type GatewaySpan struct {
 // KeptGatewaySpans is the parent check: the gateway spans whose parent is in
 // traceSpans or is another kept gateway span.
 func KeptGatewaySpans(traceSpans map[string]bool, gateway []GatewaySpan) map[string]bool {
+	children := map[string][]string{}
+	for _, g := range gateway {
+		if g.ParentSpanID != "" {
+			children[g.ParentSpanID] = append(children[g.ParentSpanID], g.SpanID)
+		}
+	}
 	kept := map[string]bool{}
-	for changed := true; changed; {
-		changed = false
-		for _, g := range gateway {
-			if kept[g.SpanID] || g.ParentSpanID == "" {
-				continue
-			}
-			if traceSpans[g.ParentSpanID] || kept[g.ParentSpanID] {
-				kept[g.SpanID] = true
-				changed = true
-			}
+	var next []string
+	for id, in := range traceSpans {
+		if in {
+			next = append(next, children[id]...)
+		}
+	}
+	for len(next) > 0 {
+		id := next[len(next)-1]
+		next = next[:len(next)-1]
+		if !kept[id] {
+			kept[id] = true
+			next = append(next, children[id]...)
 		}
 	}
 	return kept
