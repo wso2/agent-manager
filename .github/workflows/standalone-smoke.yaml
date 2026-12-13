@@ -5,9 +5,9 @@
 # The observability entry runs the observability data plane with the bundled
 # ClickHouse and scripts/smoke-observability.sh, the only check that the OTel
 # collector refuses bad agent keys and takes a span's identity from its key,
-# and that observability-query serves traces to read tokens alone.
+# and that observability-query serves traces to user tokens alone.
 # Weekly, and when run by hand with key_checks, it adds --key-checks (about
-# 9 minutes): the key refresher, amp-api down and a signing key rotation.
+# 3 minutes): the keys with amp-api down and through a signing key rotation.
 # GitHub runs the schedule from the default branch's copy of this file.
 name: Standalone smoke
 

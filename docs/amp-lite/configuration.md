@@ -14,13 +14,14 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 
 ## What goes in amp.yaml, and what doesn't
 
-`amp.yaml` configures Agent Manager's server and its modules. The workloads that run beside it keep their own settings:
+`amp.yaml` configures Agent Manager's server and its modules. In the Compose stack (`deployments/standalone`) the other files each configure one thing:
 
-- **ThunderID**: the `thunder` and `thunder-setup` services' environment in Compose (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `deployments/standalone/thunder/entrypoint.sh` renders into its configuration.
-- **The gateway controller and runtime**: the `gateway-config` service's environment (`GATEWAY_*`), which `deployments/standalone/gateway/render.sh` renders into the gateway's `config.toml`.
-- **The observability data plane** (collector, query service, store, ClickHouse): its own settings file, and `MODULE_OBSERVABILITY_*` on its services in `docker-compose.observability.yml`. Only `otlp-endpoint` and `query-url` of the observability module are in `amp.yaml`.
+- **`.env`** (optional): what Compose runs. `COMPOSE_PROFILES` names the optional modules (`observability`, `ai-hub`), which both starts their containers and turns them on; the AI Gateway is always on. `BUNDLED_GATEWAY=0` and `BUNDLED_CLICKHOUSE=0` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
+- **`observability.yaml`**: the observability data plane (collector, query service, trace store), read by `observability-init`. Only `otlp-endpoint` and `query-url` of the observability module are in `amp.yaml`.
+- **ThunderID**: the `thunder` and `thunder-setup` services' environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `thunder/entrypoint.sh` renders into its configuration.
+- **The bundled gateway**: the `gateway-config` service's environment (`GATEWAY_*`), which `gateway/render.sh` renders into its `config.toml` from `gateway/config.toml.tmpl`.
 
-An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that `amp.yaml` reads with `${env:...}`, so set everything else in `amp.yaml`.
+An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` (from `COMPOSE_PROFILES`) and the `STACK_*` values that `amp.yaml` reads with `${env:...}`, so set everything else in `amp.yaml`.
 
 Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile and failure intervals); most deployments keep their defaults.
 
@@ -130,7 +131,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `AMP_SHARED_SECRETS_DIR` | `amp.shared_secrets_dir` |  | amp init copies the secrets other containers read (the admin password) here, for a volume only those containers mount. |
 | `ENCRYPTION_KEY` | `encryption.key` | `generated on first start` | AES-256 key (64 hex characters) stored secrets are sealed with. Losing it makes them unreadable. **Secret.** |
 | `ENCRYPTION_KEY_PREVIOUS` | `encryption.key_previous` |  | Earlier keys, comma-separated, kept after a rotation so older secrets stay readable. **Secret.** |
-| `SECRET_MANAGER_PROVIDER` | `secret.manager_provider` | `inhouse` | Where agent credentials are kept: inhouse (the database) or unsupported (refuses writes). |
+| `SECRET_MANAGER_PROVIDER` | `secret.manager_provider` | `unsupported` | Where the credentials of agents Agent Manager hosts are kept: unsupported (refuses writes; Lite hosts no agents) or inhouse (the database). |
 | `SECRET_VAULT_PROVIDER` | `secret.vault_provider` | `local` | The vault that seals stored secrets. |
 | `SECRET_VAULT_READERS` | `secret.vault_readers` |  | Other vaults kept for reading and cleanup, comma-separated. |
 | `SECRET_VAULT_BIND_LOCAL_ROWS` | `secret.vault_bind_local_rows` | `false` | Bind each locally sealed secret to its row. |
@@ -175,6 +176,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_BASE_PATH` | `console.base_path` | `/` | Path the console is served under. |
 | `CONSOLE_DOCS_URL` | `console.docs_url` | `https://choreolabs.com/agent-platform/docs/next` | Documentation the console links to. |
 | `CONSOLE_GATEWAY_CONTROL_PLANE_URL` | `console.gateway_control_plane_url` |  | The internal server URL a gateway is told to connect to. |
+| `CONSOLE_PORTAL_CONTROL_PLANE_URL` | `console.portal_control_plane_url` |  | The base URL of the internal server as an API portal reaches it, without a path (e.g. https://amp.internal:9243); the console adds /m/ai-hub/webhooks/events to show the portal's webhook target. Unset shows a placeholder. |
 | `CONSOLE_GATEWAY_VERSION` | `console.gateway_version` |  | Gateway version shown in setup instructions. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_BASE_URL` | `console.agent_manager_internal_base_url` |  | The internal server, as the console shows it. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_CP_HOST` | `console.agent_manager_internal_cp_host` |  | The internal server host, as the console shows it. |
@@ -193,9 +195,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_GUARDRAIL_CAP_GRANITE_GUARDIAN` | `console.guardrail_cap_granite_guardian` |  | Offer the Granite Guardian guardrail. |
 | `CONSOLE_GUARDRAIL_CAP_NEMO_GUARD` | `console.guardrail_cap_nemo_guard` |  | Offer the NeMo guardrail. |
 | `CONSOLE_GUARDRAIL_CAP_SEMANTIC_GUARDRAILS` | `console.guardrail_cap_semantic_guardrails` |  | Offer the semantic guardrails. |
-| `CONSOLE_FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT` | `console.feature_flag_enable_profile_management` |  | Show profile management. |
-| `CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT` | `console.feature_flag_enable_user_management` |  | Show user management. |
-| `CONSOLE_FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS` | `console.feature_flag_enable_self_hosted_gateways` |  | Show self-hosted gateways. |
 | `CONSOLE_FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY` | `console.feature_flag_externally_managed_gateway` |  | Externally managed gateways. |
 
 ## amp init
@@ -291,6 +290,9 @@ modules:
 | `webhook_signature_tolerance` | `MODULE_AI_HUB_WEBHOOK_SIGNATURE_TOLERANCE` | `5m` | How far a delivery's signature time may be from the server's clock (replay protection). |
 | `webhook_max_body_size` | `MODULE_AI_HUB_WEBHOOK_MAX_BODY_SIZE` | `1048576` | The largest delivery body accepted, in bytes. |
 | `webhook_source_name` | `MODULE_AI_HUB_WEBHOOK_SOURCE_NAME` | `developer-portal` | The origin recorded on plans the developer portal copies in. |
+| `allow_private_addresses` | `MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES` | `false` | Let API portals resolve to private or loopback addresses (an on-premises portal on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a portal URL must reach a public address. |
+| `ca_cert_path` | `MODULE_AI_HUB_CA_CERT_PATH` |  | A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA). |
+| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `30` | How long each call to an API portal may take, in seconds (1 to 300). A connection check, with its retries, stops after 60 seconds. |
 
 ## Module: observability
 
@@ -306,4 +308,4 @@ modules:
 | Key | Variable | Default | Description |
 |---|---|---|---|
 | `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
-| `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with read tokens (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
+| `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. |

@@ -30,7 +30,7 @@ import (
 const kindLLMProviderTemplate = "LlmProviderTemplate"
 
 // llmProviderTemplateDocument renders a template as a document.
-func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse) apiv1.LlmProviderTemplateDocument {
+func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse, managed map[string]*models.ManagedStatus) apiv1.LlmProviderTemplateDocument {
 	doc := apiv1.LlmProviderTemplateDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindLLMProviderTemplate,
@@ -60,7 +60,7 @@ func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse) apiv1.Ll
 		doc.Spec.Metadata = meta
 	}
 	if !t.BuiltIn {
-		status := &apiv1.DocumentStatus{CreatedBy: optionalString(t.CreatedBy)}
+		status := &apiv1.ManagedDocumentStatus{CreatedBy: optionalString(t.CreatedBy), Managed: managedDocument(managed[t.UUID])}
 		if !t.UpdatedAt.IsZero() {
 			updated := t.UpdatedAt
 			status.UpdateTimestamp = &updated
@@ -71,10 +71,10 @@ func llmProviderTemplateDocument(t *models.LLMProviderTemplateResponse) apiv1.Ll
 }
 
 // llmProviderTemplateList renders one page of templates in the list envelope.
-func llmProviderTemplateList(templates []*models.LLMProviderTemplateResponse, limit, offset, total int32) apiv1.LLMProviderTemplateListResponse {
+func llmProviderTemplateList(templates []*models.LLMProviderTemplateResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv1.LLMProviderTemplateListResponse {
 	list := make([]apiv1.LlmProviderTemplateDocument, 0, len(templates))
 	for _, t := range templates {
-		list = append(list, llmProviderTemplateDocument(t))
+		list = append(list, llmProviderTemplateDocument(t, managed))
 	}
 	count := int32(len(list))
 	return apiv1.LLMProviderTemplateListResponse{

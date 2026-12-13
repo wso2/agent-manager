@@ -21,10 +21,10 @@ var _ MappedNullable = &LlmProviderDocument{}
 type LlmProviderDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
-	Kind     string           `json:"kind"`
-	Metadata DocumentMetadata `json:"metadata"`
-	Spec     LlmProviderSpec  `json:"spec"`
-	Status   *DocumentStatus  `json:"status,omitempty"`
+	Kind     string                 `json:"kind"`
+	Metadata DocumentMetadata       `json:"metadata"`
+	Spec     LlmProviderSpec        `json:"spec"`
+	Status   *ManagedDocumentStatus `json:"status,omitempty"`
 }
 
 // NewLlmProviderDocument instantiates a new LlmProviderDocument object
@@ -145,9 +145,9 @@ func (o *LlmProviderDocument) SetSpec(v LlmProviderSpec) {
 }
 
 // GetStatus returns the Status field value if set, zero value otherwise.
-func (o *LlmProviderDocument) GetStatus() DocumentStatus {
+func (o *LlmProviderDocument) GetStatus() ManagedDocumentStatus {
 	if o == nil || IsNil(o.Status) {
-		var ret DocumentStatus
+		var ret ManagedDocumentStatus
 		return ret
 	}
 	return *o.Status
@@ -155,7 +155,7 @@ func (o *LlmProviderDocument) GetStatus() DocumentStatus {
 
 // GetStatusOk returns a tuple with the Status field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *LlmProviderDocument) GetStatusOk() (*DocumentStatus, bool) {
+func (o *LlmProviderDocument) GetStatusOk() (*ManagedDocumentStatus, bool) {
 	if o == nil || IsNil(o.Status) {
 		return nil, false
 	}
@@ -171,8 +171,8 @@ func (o *LlmProviderDocument) HasStatus() bool {
 	return false
 }
 
-// SetStatus gets a reference to the given DocumentStatus and assigns it to the Status field.
-func (o *LlmProviderDocument) SetStatus(v DocumentStatus) {
+// SetStatus gets a reference to the given ManagedDocumentStatus and assigns it to the Status field.
+func (o *LlmProviderDocument) SetStatus(v ManagedDocumentStatus) {
 	o.Status = &v
 }
 

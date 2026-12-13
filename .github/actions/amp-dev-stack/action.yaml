@@ -45,17 +45,16 @@ inputs:
     default: "false"
   observability:
     description: >
-      Add the observability data plane with the bundled ClickHouse
-      (docker-compose.observability.yml, docker-compose.observability-build.yml
-      and docker-compose.observability-clickhouse.yml), as `make
-      up-observability` runs it, with the observability module on.
+      Add the observability data plane with the bundled ClickHouse (the
+      observability profile, COMPOSE_PROFILES=observability), with the
+      observability module on.
     required: false
     default: "false"
   modules:
     description: >
-      The modules that are on (AMP_MODULES), replacing amp.yaml's list:
-      comma-separated names, or "none". Empty keeps the distribution's
-      defaults, or ai-gateway,observability when `observability` is true.
+      The modules that are on (AMP_MODULES), replacing the list
+      COMPOSE_PROFILES gives amp-api: comma-separated names, or "none". Empty
+      keeps ai-gateway, and observability when `observability` is true.
     required: false
     default: ""
 runs:
@@ -107,17 +106,18 @@ runs:
           fi
         }
         if [ "$OBSERVABILITY" = "true" ]; then
-          COMPOSE_FILE="$COMPOSE_FILE:docker-compose.observability.yml:docker-compose.observability-build.yml:docker-compose.observability-clickhouse.yml"
+          # Starts the data plane and turns the module on.
           export COMPOSE_PROFILES=observability
-          MODULES="${MODULES:-ai-gateway,observability}"
         fi
-        # amp-api reads it once at boot (docker-compose.yml passes it through).
-        export AMP_MODULES="$MODULES"
+        # Replaces the list COMPOSE_PROFILES gives amp-api, which reads it
+        # once at boot (docker-compose.yml passes it through).
+        if [ -n "$MODULES" ]; then
+          export AMP_MODULES="$MODULES"
+        fi
         # The gateway's containers connect to the AI Gateway module and exit
         # when it is off, so a list without it leaves them out, as amp-core does.
         if [ -n "$MODULES" ] && ! printf ',%s,' "${MODULES// /}" | grep -q ',ai-gateway,'; then
-          printf 'services:\n  gateway-config:\n    profiles: [gateway]\n  gateway-controller:\n    profiles: [gateway]\n  gateway-runtime:\n    profiles: [gateway]\n' > ci-no-gateway.yml
-          COMPOSE_FILE="$COMPOSE_FILE:ci-no-gateway.yml"
+          export BUNDLED_GATEWAY=0
         fi
         # The images Compose would pull (none it builds), with retries: a
         # registry can rate limit a shared runner address or drop a pull.

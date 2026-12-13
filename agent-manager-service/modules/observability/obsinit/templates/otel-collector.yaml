@@ -13,8 +13,8 @@ extensions:
     providers:
       # Agent keys: the issuer must match exactly, expired keys are refused,
       # and the audience is not checked (agent keys name none). The keys are
-      # Agent Manager's public keys from the file the key refresher replaces
-      # every 5 minutes; the collector reloads it when it changes, keeps the
+      # Agent Manager's public keys from the file observability-query replaces
+      # when they change; the collector reloads it when it changes, keeps the
       # last good keys if it is bad, and never fetches keys itself, so a token
       # signed by any other key is refused at once. An agent key is accepted
       # until it expires.

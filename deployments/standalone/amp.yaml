@@ -3,9 +3,11 @@
 # name overrides it (for secrets). The configuration reference lists every
 # key.
 #
-# Images, host ports and ThunderID's and the gateway's own settings are
-# Compose's, in .env (optional). What amp-api needs of them, docker-compose.yml
-# passes as STACK_* variables, read below as ${env:STACK_...:-default}.
+# What Compose runs (the optional modules in COMPOSE_PROFILES, and the bundled
+# gateway and ClickHouse), images, host ports and ThunderID's own settings are
+# in .env (optional); the observability data plane's settings are in
+# observability.yaml. What amp-api needs of .env, docker-compose.yml passes as
+# STACK_* variables, read below as ${env:STACK_...:-default}.
 # server.public_url repeats AMP_API_PORT: change them together.
 #
 # Secrets other than the admin password (admin unless set below) are
@@ -71,11 +73,6 @@ cors:
   # The dev console (`make console`, on CONSOLE_PORT) may call the API.
   allowed_origin: ${env:STACK_CONSOLE_ORIGIN:-http://localhost:3000}
 
-secret:
-  # Lite answers 501 for internal agents, the only writers of agent
-  # credentials, so no secret manager is wired.
-  manager_provider: unsupported
-
 events:
   mode: embedded
 
@@ -84,36 +81,41 @@ log:
 
 console:
   docs_url: https://choreolabs.com/agent-platform/docs/next
-  # The internal server as a self-hosted gateway reaches it
-  # (AMP_INTERNAL_PORT), and the gateway version, for the console's gateway
-  # setup instructions.
-  gateway_control_plane_url: ${env:STACK_GATEWAY_CONTROL_PLANE_URL:-https://localhost:9243}
-  gateway_version: v2026.09.24
-  feature_flag_enable_profile_management: true
-  feature_flag_enable_user_management: true
-  feature_flag_enable_self_hosted_gateways: true
+  # The internal server (AMP_INTERNAL_PORT) as self-hosted gateways and API
+  # portals reach it, for the console's setup instructions.
+  gateway_control_plane_url: ${env:STACK_INTERNAL_URL:-https://localhost:9243}
+  portal_control_plane_url: ${env:STACK_INTERNAL_URL:-https://localhost:9243}
 
-# The modules that are on, each with its settings; changing the list takes a
-# restart. AMP_MODULES replaces the list ("none" for none), and in Compose it
-# decides: docker-compose.yml turns on ai-gateway, and
-# docker-compose.observability.yml adds observability (set AMP_MODULES in
-# .env to choose). A module that is off keeps its settings unused, and a
-# binary without a module (amp-core) skips it.
+# Each module's settings. In Compose, COMPOSE_PROFILES in .env decides which
+# modules are on (the AI Gateway always is) and replaces this list; run
+# without Compose, the list itself decides. Changing either takes a restart.
+# A module that is off keeps its settings unused, and a binary without a
+# module (amp-core) skips it.
 modules:
   - name: ai-gateway
     config:
-      # The bundled gateway, registered at startup with the token amp-init
-      # writes (none yet while amp-init runs the first time), at the host
-      # agents reach it on (GATEWAY_HOST and GATEWAY_PORT).
+      # The bundled gateway, registered at startup in default.org_ou_id with
+      # the token amp-init writes (none yet while amp-init runs the first
+      # time), at the host agents reach it on (GATEWAY_HOST and GATEWAY_PORT).
+      # Empty registers none: with BUNDLED_GATEWAY=0 in .env, once your own
+      # gateways connect.
       default_gateway_name: default
       default_gateway_vhost: ${env:STACK_GATEWAY_VHOST:-http://default-default.gateway.localhost:19080}
       default_gateway_token: ${file:/amp/gw/registration-token:-}
       # Agent card fetches dial the gateway's service.
       a2a_card_fetch_dial_addr: gateway-runtime:19080
-  # Traces, with the data plane in docker-compose.observability.yml: agents
-  # send spans to the OTel collector and the console reads them from
-  # observability-query (AMP_OTLP_PORT and AMP_QUERY_PORT).
+  # Traces: agents send spans to the OTel collector and the console reads
+  # them from observability-query (AMP_OTLP_PORT and AMP_QUERY_PORT). The
+  # data plane's own settings are in observability.yaml.
   - name: observability
     config:
       otlp-endpoint: ${env:STACK_OTLP_URL:-http://localhost:4318}
       query-url: ${env:STACK_QUERY_URL:-http://localhost:9098}
+  # Subscription plans and the API portals they are published to. It runs no
+  # containers: portals are added in the console, and send their webhooks to
+  # the internal server.
+  - name: ai-hub
+    # An API portal on your own network or behind a private CA:
+    #config:
+    #  allow_private_addresses: true
+    #  ca_cert_path: /etc/amp/portal-ca.pem   # mounted into amp-api

@@ -44,6 +44,13 @@ const llmProviderTemplate = resource('llm_provider_template');
 const llmProxy = gatewayResource('llm_proxy');
 const mcpServer = resource('mcp_server');
 const mcpProxy = gatewayResource('mcp_proxy');
+const portalScope = (name: string, action: string) => `amp:ai_hub:${name}:${action}`;
+const apiPortal = {
+  read: { anyOf: [portalScope('api_portal', 'read')] },
+  create: { anyOf: [portalScope('api_portal', 'create')] },
+  update: { anyOf: [portalScope('api_portal', 'update')] },
+  delete: { anyOf: [portalScope('api_portal', 'delete')] },
+};
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
 const members = ['amp:org:invite_member', 'amp:org:remove_member'];
@@ -65,6 +72,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   gateway_token_write: { anyOf: [gatewayScope('gateway', 'token_manage')] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
+  llm_provider_delete: { anyOf: ['amp:llm_provider:delete'] },
   llm_provider_gateway_read: { anyOf: [gatewayScope('llm_provider_gateway', 'read')] },
   llm_provider_gateway_write: { anyOf: [gatewayScope('llm_provider_gateway', 'update')] },
   llm_provider_gateway_deploy: { anyOf: [gatewayScope('llm_provider_gateway', 'deploy')] },
@@ -80,6 +88,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   mcp_server_write: mcpServer.write,
   mcp_server_create: { anyOf: ['amp:mcp_server:create'] },
   mcp_server_update: { anyOf: ['amp:mcp_server:update'] },
+  mcp_server_delete: { anyOf: ['amp:mcp_server:delete'] },
   mcp_proxy_read: mcpProxy.read,
   mcp_proxy_write: mcpProxy.write,
   // Subscription plans (the installable AI Hub module). Each action has its own scope, so a role
@@ -88,6 +97,16 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   subscription_plan_create: { anyOf: ['amp:ai_hub:plan:create'] },
   subscription_plan_update: { anyOf: ['amp:ai_hub:plan:update'] },
   subscription_plan_delete: { anyOf: ['amp:ai_hub:plan:delete'] },
+  api_portal_read: apiPortal.read,
+  // Each portal action is its own route permission, so a custom role may hold only some.
+  api_portal_create: apiPortal.create,
+  api_portal_update: apiPortal.update,
+  api_portal_delete: apiPortal.delete,
+  // Webhook secrets: the AI Hub's own scopes (amp:ai_hub:webhook_secret:<action>).
+  webhook_secret_read: { anyOf: ['amp:ai_hub:webhook_secret:read'] },
+  webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },
+  webhook_secret_rotate: { anyOf: ['amp:ai_hub:webhook_secret:rotate'] },
+  webhook_secret_delete: { anyOf: ['amp:ai_hub:webhook_secret:delete'] },
   evaluator_read: evaluator.read,
   evaluator_write: evaluator.write,
   monitor_read: monitor.read,

@@ -40,8 +40,7 @@ services:
       context: ../../agent-manager-service
       args: { CONSOLE: none }
 
-  # The credential step of docker-compose.observability.yml runs the amp
-  # CLI, which amp-api above doesn't have, so it uses amp-init's image.
+  # The observability credential step runs the amp CLI, which amp-api above
+  # doesn't have, so it uses amp-init's image.
   observability-credential:
     image: amp-init:dev
-    profiles: [observability]

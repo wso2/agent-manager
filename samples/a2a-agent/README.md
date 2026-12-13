@@ -91,7 +91,7 @@ can read them. To run it without tracing, leave out `amp-instrument` and the two
 `AMP_*` variables.
 
 `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`): with
-`make up-observability`, the OTel collector at `http://localhost:4318`, which
+`COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which
 the agent's **Setup Agent** panel shows; otherwise an OpenTelemetry collector
 you run. See [Traces](../../docs/amp-lite/observability.md).
 

@@ -148,22 +148,6 @@ func (c *AMPClient) DeleteWithContext(ctx context.Context, path string) (*http.R
 	return c.DoWithContext(ctx, http.MethodDelete, path, nil)
 }
 
-// DoRaw sends an authenticated request to an absolute URL (not relative to baseURL).
-// Useful for calling other services like agent-manager-observer.
-func (c *AMPClient) DoRaw(method, absoluteURL string) (*http.Response, error) {
-	return c.DoRawWithContext(context.Background(), method, absoluteURL)
-}
-
-// DoRawWithContext sends an authenticated absolute-URL request and propagates cancellation.
-func (c *AMPClient) DoRawWithContext(ctx context.Context, method, absoluteURL string) (*http.Response, error) {
-	req, err := http.NewRequestWithContext(ctx, method, absoluteURL, nil)
-	if err != nil {
-		return nil, fmt.Errorf("create request: %w", err)
-	}
-	req.Header.Set("Authorization", "Bearer "+c.token)
-	return c.httpClient.Do(req)
-}
-
 // GetUnauthenticated sends a GET request without the Authorization header.
 // Useful for health checks and public endpoints.
 func (c *AMPClient) GetUnauthenticated(path string) (*http.Response, error) {

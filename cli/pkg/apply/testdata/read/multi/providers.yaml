@@ -1,0 +1,11 @@
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: LlmProvider
+metadata:
+  name: openai-main
+spec: {}
+---
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: McpServer
+metadata:
+  name: github
+spec: {}

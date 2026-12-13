@@ -19,6 +19,7 @@
 import React, { useCallback, useMemo, useState } from "react";
 import {
   getErrorMessage,
+  ManagedBadge,
   useConfirmIfUnsaved,
 } from "@agent-management-platform/shared-component";
 import {
@@ -186,6 +187,7 @@ export const ViewLLMProvider: React.FC = () => {
       }
       titleTail={
         <Stack direction="row" spacing={1} alignItems="center" sx={{ ml: 1 }}>
+          {providerData?.managed && <ManagedBadge managed={providerData.managed} />}
           {templateDisplayName && (
             <Chip
               label={templateDisplayName}

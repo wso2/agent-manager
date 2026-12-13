@@ -21,10 +21,10 @@ var _ MappedNullable = &McpServerDocument{}
 type McpServerDocument struct {
 	ApiVersion string `json:"apiVersion"`
 	// Must match the route; never ignored.
-	Kind     string           `json:"kind"`
-	Metadata DocumentMetadata `json:"metadata"`
-	Spec     McpServerSpec    `json:"spec"`
-	Status   *DocumentStatus  `json:"status,omitempty"`
+	Kind     string                 `json:"kind"`
+	Metadata DocumentMetadata       `json:"metadata"`
+	Spec     McpServerSpec          `json:"spec"`
+	Status   *ManagedDocumentStatus `json:"status,omitempty"`
 }
 
 // NewMcpServerDocument instantiates a new McpServerDocument object
@@ -145,9 +145,9 @@ func (o *McpServerDocument) SetSpec(v McpServerSpec) {
 }
 
 // GetStatus returns the Status field value if set, zero value otherwise.
-func (o *McpServerDocument) GetStatus() DocumentStatus {
+func (o *McpServerDocument) GetStatus() ManagedDocumentStatus {
 	if o == nil || IsNil(o.Status) {
-		var ret DocumentStatus
+		var ret ManagedDocumentStatus
 		return ret
 	}
 	return *o.Status
@@ -155,7 +155,7 @@ func (o *McpServerDocument) GetStatus() DocumentStatus {
 
 // GetStatusOk returns a tuple with the Status field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *McpServerDocument) GetStatusOk() (*DocumentStatus, bool) {
+func (o *McpServerDocument) GetStatusOk() (*ManagedDocumentStatus, bool) {
 	if o == nil || IsNil(o.Status) {
 		return nil, false
 	}
@@ -171,8 +171,8 @@ func (o *McpServerDocument) HasStatus() bool {
 	return false
 }
 
-// SetStatus gets a reference to the given DocumentStatus and assigns it to the Status field.
-func (o *McpServerDocument) SetStatus(v DocumentStatus) {
+// SetStatus gets a reference to the given ManagedDocumentStatus and assigns it to the Status field.
+func (o *McpServerDocument) SetStatus(v ManagedDocumentStatus) {
 	o.Status = &v
 }
 

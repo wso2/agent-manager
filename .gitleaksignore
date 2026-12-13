@@ -21,3 +21,9 @@ f789e53ae813057ab0c8fa8bfa1b488ccafd9158:agent-manager-service/internal/cli/firs
 45de7d1f0a10951f7168b697473fb91750a5c4f2:console/workspaces/ui-modules/ai-gateway/pages/configure-agent/src/ViewMCPServer.Guide.test.tsx:curl-auth-header:323
 # Base64-encoded Choreo Labs SVG logo for the AMP Lite architecture diagram; the key name amapi_logo0 trips the rule, not a credential.
 56ea571b09bec8506a85775d1f1a5ed87a32cd4e:docs/amp-lite/src/logos.json:generic-api-key:2
+# Dummy "sk-live-..." value in an amctl apply test that checks substituted secrets are scrubbed from output, not a credential.
+92ff4dc6e1b68d6f8e91acc4bd8effd74d671551:cli/pkg/apply/engine_test.go:generic-api-key:345
+# The same kind of dummy value in an earlier version of that amctl apply scrubbing test, not a credential.
+1f580d5682250a29b07d25cb6a55e4f7f6a65a04:cli/pkg/apply/engine_test.go:generic-api-key:295
+# Truncated dummy PEM in an amctl --env-file test checking that non-CHOREO_AM_ multi-line values are skipped, not a credential.
+000fd1ae4e80175f827cdb0bbe95d03116d42b5d:cli/pkg/apply/envfile_test.go:private-key:103

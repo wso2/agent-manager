@@ -236,6 +236,10 @@ var sensitiveReadPaths = map[string]bool{
 // Keys are matched against the path with the method prefix stripped, so the
 // same path under different methods maps through methodActionOverrides first.
 var actionOverrides = map[string]Action{
+	// Releasing a managed resource is gated by the resource's delete permission.
+	"POST /llm-provider-templates/{templateId}/release": ActionManagedResourceRelease,
+	"POST /llm-providers/{providerId}/release":          ActionManagedResourceRelease,
+	"POST /mcp-servers/{mcpServerId}/release":           ActionManagedResourceRelease,
 	// Event destinations and subscriptions are gated by the permission of
 	// the scope they belong to (events, project or agent), which says nothing
 	// about the operation.

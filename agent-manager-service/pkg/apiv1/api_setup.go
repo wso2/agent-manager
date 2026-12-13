@@ -35,7 +35,7 @@ GetAgentSetup Where agents send traces, and where traces are read
 
 The OTLP/HTTP endpoint agents send their spans to, with their agent key as
 `Authorization: Bearer` (the module's `otlp-endpoint` setting), and the URL of
-observability-query, where traces are read with a read token (`query-url`). Any
+observability-query, where traces are read with a sign-in token (`query-url`). Any
 signed-in user of the organization may read it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().

@@ -10,7 +10,7 @@ An open control plane for enterprises to register, govern and observe AI agents.
 
 Choreo Agent Manager provides a platform for enterprise AI agent management. Organizations register the AI agents they run, govern how those agents reach models, tools and other agents, and trace what they do.
 
-This branch is **AMP Lite**, a development preview of Agent Manager without OpenChoreo. Lite connects external agents only: agents run wherever you host them and are registered in AMP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). Lite stores traces only with the observability module's data plane (`make up-observability`, see [Traces](docs/amp-lite/observability.md)) and runs no evaluations; evaluation is planned to return as a module. Lite is not production-ready.
+This branch is **AMP Lite**, a development preview of Agent Manager without OpenChoreo. Lite connects external agents only: agents run wherever you host them and are registered in AMP, which issues their identities and fronts their traffic through the AI Gateway. Each organization has one internal `default` environment that the console never shows. Hosted agents (builds and deployments) are deferred; their API routes are not served (404). Lite stores traces only with the observability module's data plane (`COMPOSE_PROFILES=observability`, see [Traces](docs/amp-lite/observability.md)) and runs no evaluations; evaluation is planned to return as a module. Lite is not production-ready.
 
 The API is one binary with a module host. It comes in two distributions built from the same image: `amp` (the core plus every first-party module: the AI Gateway, AI Hub and observability; the modules list in `amp.yaml`, or `AMP_MODULES`, chooses at boot which are on; with no list, the AI Gateway is) and `amp-core` (organizations, projects, agents and identities, with no modules).
 
@@ -35,14 +35,13 @@ The API is one binary with a module host. It comes in two distributions built fr
 |-----------|-------------|
 | **console** ([console](console)) | Web-based management console, built into and served by amp-api |
 | **amp-api** ([agent-manager-service](agent-manager-service)) | Backend API, MCP server and module host powering the control plane; built as `amp` or `amp-core` |
-| **amp-observer** ([agent-manager-observer](agent-manager-observer)) | API for querying trace data in OpenSearch; not part of the Lite stack, where the observability module's query service serves traces |
 | **amctl** ([cli](cli)) | Command-line client for the Agent Manager API |
 | **amp-instrumentation** ([libs/amp-instrumentation](libs/amp-instrumentation)) | Python auto-instrumentation package for AI frameworks |
 | **amp-evaluation** ([libs/amp-evaluation](libs/amp-evaluation)) | Python library for scoring agent traces; Lite does not run evaluations, and the library is not released from this branch |
 
 ## Deployment
 
-AMP Lite runs on Docker Compose, on Linux, macOS and Windows; there is no Kubernetes or Helm yet. [deployments/standalone](deployments/standalone) holds the stack: ThunderID, the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). The observability module's data plane, an OTel collector and a trace query service in front of ClickHouse, is an overlay: `make up-observability` adds it with a bundled ClickHouse for development. Each release attaches the same files as `choreo-agent-manager-standalone-<version>.tar.gz` and `.zip`, pinned to that release's images, and `amp` archives for Linux, macOS and Windows; [deployments/standalone/image](deployments/standalone/image) builds the `amp` image from those on a base image of your choice.
+AMP Lite runs on Docker Compose, on Linux, macOS and Windows; there is no Kubernetes or Helm yet. [deployments/standalone](deployments/standalone) holds the stack: ThunderID, the Agent Manager API (which also serves the console) and the AI Gateway (controller and runtime). The optional modules are switched on in `.env`: `COMPOSE_PROFILES=observability` adds the observability module's data plane, an OTel collector and a trace query service in front of a bundled ClickHouse (or your own), and `ai-hub` adds the AI Hub. Each release attaches the same files as `choreo-agent-manager-standalone-<version>.tar.gz` and `.zip`, pinned to that release's images, and `amp` archives for Linux, macOS and Windows; [deployments/standalone/image](deployments/standalone/image) builds the `amp` image from those on a base image of your choice.
 
 ## Getting Started
 

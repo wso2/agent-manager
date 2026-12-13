@@ -24,7 +24,7 @@ type LlmProviderTemplateDocument struct {
 	Kind     string                  `json:"kind"`
 	Metadata DocumentMetadata        `json:"metadata"`
 	Spec     LlmProviderTemplateSpec `json:"spec"`
-	Status   *DocumentStatus         `json:"status,omitempty"`
+	Status   *ManagedDocumentStatus  `json:"status,omitempty"`
 }
 
 // NewLlmProviderTemplateDocument instantiates a new LlmProviderTemplateDocument object
@@ -145,9 +145,9 @@ func (o *LlmProviderTemplateDocument) SetSpec(v LlmProviderTemplateSpec) {
 }
 
 // GetStatus returns the Status field value if set, zero value otherwise.
-func (o *LlmProviderTemplateDocument) GetStatus() DocumentStatus {
+func (o *LlmProviderTemplateDocument) GetStatus() ManagedDocumentStatus {
 	if o == nil || IsNil(o.Status) {
-		var ret DocumentStatus
+		var ret ManagedDocumentStatus
 		return ret
 	}
 	return *o.Status
@@ -155,7 +155,7 @@ func (o *LlmProviderTemplateDocument) GetStatus() DocumentStatus {
 
 // GetStatusOk returns a tuple with the Status field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *LlmProviderTemplateDocument) GetStatusOk() (*DocumentStatus, bool) {
+func (o *LlmProviderTemplateDocument) GetStatusOk() (*ManagedDocumentStatus, bool) {
 	if o == nil || IsNil(o.Status) {
 		return nil, false
 	}
@@ -171,8 +171,8 @@ func (o *LlmProviderTemplateDocument) HasStatus() bool {
 	return false
 }
 
-// SetStatus gets a reference to the given DocumentStatus and assigns it to the Status field.
-func (o *LlmProviderTemplateDocument) SetStatus(v DocumentStatus) {
+// SetStatus gets a reference to the given ManagedDocumentStatus and assigns it to the Status field.
+func (o *LlmProviderTemplateDocument) SetStatus(v ManagedDocumentStatus) {
 	o.Status = &v
 }
 

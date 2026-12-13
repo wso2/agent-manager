@@ -158,6 +158,22 @@ tables:
     primary_key: [id]
     unique: [[org_id, handle]]
 
+  # --- Managed resources -------------------------------------------------------------------
+
+  # Which module manages a core row it keeps in sync with an outside system: users may not change or delete the
+  # row's locked fields while it is managed. A row absent here was created in Agent Manager.
+  - name: managed_resources
+    columns:
+      - {name: kind, type: text, size: 64}
+      - {name: resource_id, type: id}
+      - {name: org_id, type: id}
+      - {name: manager, type: text, size: 24}
+      - {name: source_label, type: text, size: 255}
+      - {name: revision, type: bigint}
+      - {name: updated_at, type: time}
+    primary_key: [kind, resource_id]
+    indexes: [[org_id, kind, manager]]
+
   # --- Secrets ------------------------------------------------------------------------------
 
   - name: secrets

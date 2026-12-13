@@ -47,7 +47,6 @@ func clearSettings(t *testing.T) {
 func setClickHouse(t *testing.T) {
 	t.Helper()
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://clickhouse:8123")
-	t.Setenv("MODULE_OBSERVABILITY_REFRESHER_JWKS_URL", "http://amp-api:8080/auth/external/jwks.json")
 }
 
 func writeFile(t *testing.T, name, body string) string {
@@ -119,7 +118,6 @@ func TestSettingsErrorsHoldNoValue(t *testing.T) {
 // TestFlagsGoEitherSideOfTheDir: init takes --config before or after DIR.
 func TestFlagsGoEitherSideOfTheDir(t *testing.T) {
 	clearSettings(t)
-	t.Setenv("MODULE_OBSERVABILITY_REFRESHER_JWKS_URL", "http://amp-api:8080/auth/external/jwks.json")
 	file := writeFile(t, "settings.yaml", "clickhouse.url: http://clickhouse:8123\n")
 	for _, args := range [][]string{{"init", "--config", file, "DIR"}, {"init", "DIR", "--config", file}, {"init", "DIR", "--config=" + file}} {
 		dir := t.TempDir()
@@ -190,22 +188,6 @@ func TestInitWarnsOnceOfAnHTTPStore(t *testing.T) {
 			t.Fatal(err)
 		}
 		if n := strings.Count(warnings.String(), unencryptedStore); n != want {
-			t.Errorf("init with %s warned of it %d times, want %d:\n%s", url, n, want, warnings.String())
-		}
-	}
-}
-
-func TestInitWarnsOnceOfAnHTTPKeySet(t *testing.T) {
-	const unencryptedKeys = "observability: warning: the key set is fetched unencrypted (MODULE_OBSERVABILITY_REFRESHER_JWKS_URL is http); use https beyond a private network\n"
-	for url, want := range map[string]int{"http://amp-api:8080/auth/external/jwks.json": 1, "https://amp.example.com/auth/external/jwks.json": 0} {
-		clearSettings(t)
-		setClickHouse(t)
-		t.Setenv("MODULE_OBSERVABILITY_REFRESHER_JWKS_URL", url)
-		warnings := captureStderr(t)
-		if err := run(context.Background(), []string{"init", t.TempDir()}, &bytes.Buffer{}); err != nil {
-			t.Fatal(err)
-		}
-		if n := strings.Count(warnings.String(), unencryptedKeys); n != want {
 			t.Errorf("init with %s warned of it %d times, want %d:\n%s", url, n, want, warnings.String())
 		}
 	}
@@ -368,7 +350,7 @@ func oidcProvider(t *testing.T, c map[string]any) map[string]any {
 // TestInitRendersTheCollectorConfigFromSettings: the exporter writes to the
 // configured ClickHouse and database as the writer login, reading the password
 // init wrote for it, and the collector accepts the configured issuer's keys
-// from the refresher's file only.
+// from the keys file only.
 func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
@@ -389,10 +371,6 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	p := oidcProvider(t, c)
 	if p["issuer_url"] != "amp-staging" || p["public_keys_file"] != "/amp/keys/jwks.json" || p["jwks_url"] != nil {
 		t.Errorf("provider = %v, want the configured issuer and the keys file only", p)
-	}
-	script, err := os.ReadFile(filepath.Join(dir, "refresher", "refresh-keys.sh"))
-	if err != nil || !bytes.Contains(script, []byte("url='http://amp-api:8080/auth/external/jwks.json'")) {
-		t.Errorf("refresher script = %v; want it to fetch the configured URL", err)
 	}
 	conf, err := os.ReadFile(filepath.Join(dir, "collector", "config.yaml"))
 	if err != nil {
@@ -417,8 +395,8 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 
 // TestInitGivesEachReaderOnlyItsPasswords: observability-query's folder holds
 // the reader and cleaner passwords, the schema step's only the migrator's,
-// the collector's only the writer's, and the store's, the refresher's and the
-// keys folder none.
+// the collector's only the writer's, and the store's and the keys folder
+// none.
 func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
@@ -431,7 +409,6 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 		"migrate":   {"migrator-password"},
 		"collector": {"writer-password"},
 		"store":     nil,
-		"refresher": nil,
 		"keys":      nil,
 	} {
 		entries, err := os.ReadDir(filepath.Join(dir, folder))
@@ -451,16 +428,12 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 }
 
 // TestInitRefusesURLsBeforeWriting: a ClickHouse URL with a login, query or
-// fragment, or a bad key set URL, is refused before any file is written, and
-// the error holds no secret.
+// fragment is refused before any file is written, and the error holds no
+// secret.
 func TestInitRefusesURLsBeforeWriting(t *testing.T) {
 	for env, values := range map[string][]string{
 		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": {
 			"http://amp_writer:s3cret@clickhouse:8123", "http://clickhouse:8123/?password=s3cret", "http://clickhouse:8123/#s3cret",
-		},
-		"MODULE_OBSERVABILITY_REFRESHER_JWKS_URL": {
-			"", "amp-api:8080/auth/external/jwks.json", "ftp://amp-api/jwks.json",
-			"http://amp:s3cret@amp-api:8080/jwks.json", "http://amp-api:8080/jwks.json#s3cret",
 		},
 	} {
 		for _, v := range values {

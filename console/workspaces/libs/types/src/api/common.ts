@@ -244,6 +244,28 @@ export const agentAnnotations = (project: string, agent: string): Record<string,
 export const projectOf = (metadata: DocumentMetadata): string =>
   metadata.annotations?.[AMP_PROJECT_ANNOTATION] ?? "";
 
+/**
+ * Present on a resource a module manages, keeping it in sync with an outside system such as a
+ * gateway: only the editable fields may change, it cannot be deleted, and an administrator may
+ * release it.
+ */
+export interface ManagedStatus {
+  /** The managing module, e.g. "ai-gateway". */
+  manager: string;
+  managerDisplayName: string;
+  /** Whether the managing module is on; the resource stays locked while it is off. */
+  managerActive: boolean;
+  /** Where the module got the resource, e.g. a gateway's name. */
+  sourceLabel: string;
+  /** The spec fields users may change, e.g. "description". */
+  editableFields: string[];
+}
+
+/** The status of a document a module can manage. */
+export interface ManagedDocumentStatus extends DocumentAudit {
+  managed?: ManagedStatus;
+}
+
 /** Server-written facts every document's status may carry. Read only. */
 export interface DocumentAudit {
   /** Who created the resource. */

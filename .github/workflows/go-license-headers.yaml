@@ -1,7 +1,7 @@
 name: Go License Headers
 
-# agent-manager-service and agent-manager-observer check headers in their
-# own lint jobs; this covers the Go modules that have no lint job.
+# agent-manager-service checks headers in its own lint job; this covers the
+# Go modules that have no lint job.
 on:
   pull_request:
     branches: ["amp-2.x"]

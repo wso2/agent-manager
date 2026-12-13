@@ -20,7 +20,7 @@ on:
         required: false
         default: 'all'
       include_heavy_tier:
-        description: 'Also run the heavy-tier subset against a built-from-source AMP stack (unavailable: the stack runs no trace store)'
+        description: 'Also run the heavy-tier subset against a built-from-source AMP stack (unavailable: the released amp-instrumentation sends the agent key only as x-amp-api-key, which the collector refuses)'
         type: boolean
         default: false
       include_record_mode:
@@ -28,7 +28,7 @@ on:
         type: boolean
         default: false
       heavy_only:
-        description: 'Skip the emission matrix and run only the heavy tier (implies heavy; unavailable: the stack runs no trace store)'
+        description: 'Skip the emission matrix and run only the heavy tier (implies heavy; unavailable: the released amp-instrumentation sends the agent key only as x-amp-api-key, which the collector refuses)'
         type: boolean
         default: false
       heavy_cell_id:
@@ -169,11 +169,13 @@ jobs:
       versions: ${{ steps.shards.outputs.versions }}
       count: ${{ steps.shards.outputs.count }}
     steps:
-      # The heavy tier reads each cell's spans back from the observer, which
-      # the standalone stack no longer runs; it returns with the trace module.
+      # The collector takes the agent key only as a bearer token, and every
+      # released amp-instrumentation the heavy subset pins sends it only as
+      # x-amp-api-key, so every cell would be refused at ingest. Remove this
+      # step once the pins name a release that sends the bearer token.
       - name: Heavy tier unavailable
         run: |
-          echo "::error::The heavy tier needs a trace store, which the standalone stack no longer runs."
+          echo "::error::The heavy tier waits for an amp-instrumentation release that sends the agent key as a bearer token."
           exit 1
       - uses: actions/checkout@v6
       - uses: actions/setup-python@v6
@@ -224,9 +226,14 @@ jobs:
     steps:
       - uses: actions/checkout@v6
       # Agent Manager on Docker Compose, built from this branch (NOT released
-      # images — the matrix must exercise the PR's gateway, collector and
-      # observer changes). Each cell's agent then runs on this runner.
+      # images — the matrix must exercise the PR's collector and observability
+      # module changes), with the observability data plane. File sign-in, as
+      # observability-query reads traces only with a user's token. Each cell's
+      # agent then runs on this runner.
       - uses: ./.github/actions/amp-dev-stack
+        with:
+          auth_mode: file
+          observability: "true"
       # Each cell runs on its own Python; heavy/local_agent.py looks up
       # python<X.Y> on PATH and skips cells whose interpreter is missing.
       - uses: actions/setup-python@v6
@@ -236,8 +243,8 @@ jobs:
             3.12
             3.13
             3.11
-      # requests: heavy/driver.py + amp_client/observer use it for the
-      # AMP REST + observer calls (the emission tier never makes live calls).
+      # requests: heavy/driver.py + amp_client/traces use it for the AMP REST
+      # and observability-query calls (the emission tier never makes live calls).
       # jsonschema: harness.validator validates spans against the contract.
       - run: pip install nox pyyaml requests jsonschema
       - name: Run heavy tier
@@ -288,7 +295,7 @@ jobs:
         run: |
           set +e
           docker compose ps -a
-          for service in amp-api amp-observer gateway-config gateway-controller gateway-runtime otel-collector opensearch; do
+          for service in amp-api otel-collector observability-query clickhouse; do
             echo "=== $service ==="
             docker compose logs --no-color --tail 150 "$service"
           done

@@ -34,6 +34,7 @@ import type {
 import {
   createMCPServer,
   deleteMCPServer,
+  releaseMCPServer,
   documentFromMCPServer,
   fetchMCPServerInfo,
   getMCPServer,
@@ -107,6 +108,20 @@ export function useDeleteMCPServer() {
     mutationFn: (params) => deleteMCPServer(params, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-servers"] });
+    },
+  });
+}
+
+/** Ends a module's management of a resource it manages, for an administrator. */
+export function useReleaseMCPServer() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<MCPServer, unknown, DeleteMCPServerPathParams>({
+    action: { verb: "release", target: "mcp server" },
+    mutationFn: (params) => releaseMCPServer(params, getToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcp-servers"] });
+      queryClient.invalidateQueries({ queryKey: ["mcp-server"] });
     },
   });
 }

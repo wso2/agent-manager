@@ -20,6 +20,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/controllers"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/fileauth"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/managed"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -78,14 +79,16 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
 	llmProviderTemplateRepository := repositories.NewLLMProviderTemplateRepo(db)
 	llmProviderTemplateService := services.NewLLMProviderTemplateService(llmProviderTemplateRepository)
-	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService)
+	lookup := managed.NewLookup(db)
 	llmProviderRepository := repositories.NewLLMProviderRepo(db, secretStore)
 	llmProviderService := services.NewLLMProviderService(llmProviderRepository, llmProviderTemplateService)
-	llmProviderController := controllers.NewLLMProviderController(llmProviderService)
 	mcpServerRepository := repositories.NewMCPServerRepo(db, secretStore)
 	mcpServerProbe := services.NewMCPServerProbe()
 	mcpServerService := services.NewMCPServerService(mcpServerRepository, mcpServerProbe)
-	mcpServerController := controllers.NewMCPServerController(mcpServerService)
+	service := managed.NewService(db, llmProviderTemplateService, llmProviderService, mcpServerService, llmProviderTemplateRepository, llmProviderRepository, mcpServerRepository)
+	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService, lookup, service)
+	llmProviderController := controllers.NewLLMProviderController(llmProviderService, lookup, service)
+	mcpServerController := controllers.NewMCPServerController(mcpServerService, lookup, service)
 	agentThunderClientRepository := ProvideAgentThunderClientRepository(db)
 	agentThunderReconcilerService := services.NewAgentThunderReconcilerService(agentThunderProvisioning, agentThunderClientRepository, logger)
 	secretJobRunner := repositories.NewSecretJobRunner(db, vaults, logger)
@@ -95,7 +98,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		return nil, err
 	}
 	eventDispatcherService := services.NewEventDispatcherService(bus, eventRepository, eventDestinationService, configConfig, logger)
-	service, err := fileauth.NewService(cfg, logger)
+	fileauthService, err := fileauth.NewService(cfg, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -132,7 +135,9 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		EventDispatcher:               eventDispatcherService,
 		LLMProviderService:            llmProviderService,
 		MCPServerService:              mcpServerService,
-		FileAuthService:               service,
+		ManagedResources:              service,
+		ManagedLookup:                 lookup,
+		FileAuthService:               fileauthService,
 		EventBus:                      bus,
 		EventPublisher:                publisher,
 		PlatformRepository:            platformRepository,
@@ -201,14 +206,16 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
 	llmProviderTemplateRepository := repositories.NewLLMProviderTemplateRepo(db)
 	llmProviderTemplateService := services.NewLLMProviderTemplateService(llmProviderTemplateRepository)
-	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService)
+	lookup := managed.NewLookup(db)
 	llmProviderRepository := repositories.NewLLMProviderRepo(db, secretStore)
 	llmProviderService := services.NewLLMProviderService(llmProviderRepository, llmProviderTemplateService)
-	llmProviderController := controllers.NewLLMProviderController(llmProviderService)
 	mcpServerRepository := repositories.NewMCPServerRepo(db, secretStore)
 	mcpServerProbe := ProvideTestMCPServerProbe(testClients)
 	mcpServerService := services.NewMCPServerService(mcpServerRepository, mcpServerProbe)
-	mcpServerController := controllers.NewMCPServerController(mcpServerService)
+	service := managed.NewService(db, llmProviderTemplateService, llmProviderService, mcpServerService, llmProviderTemplateRepository, llmProviderRepository, mcpServerRepository)
+	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService, lookup, service)
+	llmProviderController := controllers.NewLLMProviderController(llmProviderService, lookup, service)
+	mcpServerController := controllers.NewMCPServerController(mcpServerService, lookup, service)
 	agentThunderReconcilerService := services.NewAgentThunderReconcilerService(agentThunderProvisioningService, agentThunderClientRepository, logger)
 	secretJobRunner := repositories.NewSecretJobRunner(db, vaults, logger)
 	secretJobWorker := services.NewSecretJobWorker(secretJobRunner, logger)
@@ -217,7 +224,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		return nil, err
 	}
 	eventDispatcherService := services.NewEventDispatcherService(bus, eventRepository, eventDestinationService, configConfig, logger)
-	service, err := fileauth.NewService(cfg, logger)
+	fileauthService, err := fileauth.NewService(cfg, logger)
 	if err != nil {
 		return nil, err
 	}
@@ -247,7 +254,9 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		EventDispatcher:               eventDispatcherService,
 		LLMProviderService:            llmProviderService,
 		MCPServerService:              mcpServerService,
-		FileAuthService:               service,
+		ManagedResources:              service,
+		ManagedLookup:                 lookup,
+		FileAuthService:               fileauthService,
 		EventBus:                      bus,
 		EventPublisher:                publisher,
 		PlatformRepository:            platformRepository,
@@ -282,7 +291,7 @@ var clientProviderSet = wire.NewSet(repositories.NewPlatformRepo, ProvideSecretM
 )
 
 var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, fileauth.NewService, ProvideThunderConfig, services.NewAgentThunderReconcilerService, services.NewSecretJobWorker, services.NewEnvironmentService, ProvideEventBus,
-	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewMCPServerService,
+	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewMCPServerService, managed.NewService, managed.NewLookup, wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)), wire.Bind(new(services.ManagedReleaser), new(*managed.Service)),
 )
 
 var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityController, controllers.NewEventsController, controllers.NewLLMProviderTemplateController, controllers.NewLLMProviderController, controllers.NewMCPServerController)

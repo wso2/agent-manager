@@ -9,7 +9,7 @@ upstream gaps and schema concessions, see [`FINDINGS.md`](./FINDINGS.md).
 
 The matrix validates AMP's **instrumentation contract** — "does a given
 `(provider × provider-version × framework × framework-version × python)` cell
-emit spans the observer can parse" — across the combinations declared in
+emit spans the observability module can parse" — across the combinations declared in
 [`matrix.yaml`](./matrix.yaml). It runs in two tiers:
 
 - **Emission tier** (fast, every relevant PR): runs each cell's sample agent
@@ -65,7 +65,7 @@ All three are edits to [`matrix.yaml`](./matrix.yaml):
     package: haystack-ai
     versions: ["2.8.0"]
     samplePath: cells/haystack_sample.py
-    spanKinds: [llm]             # what the observer should classify out of it
+    spanKinds: [llm]             # what AMP should classify out of it
     extras: [haystack-ai, openai]  # extra pip installs the sample needs
 ```
 
@@ -138,8 +138,8 @@ A red emission cell is diagnosed from the run, no local repro needed:
 The `category` tells you whose problem it likely is (design §12.1):
 `install-failure` (manifest), `sample-import-failure` (sample/framework),
 `no-spans-captured` / `missing-span-kind` (provider), `schema-violation`
-(provider or observer), `cassette-miss` (sample or provider),
-`pipeline-error` / `infra-error` (heavy-tier infra/observer).
+(provider or the module's reads), `cassette-miss` (sample or provider),
+`pipeline-error` / `infra-error` (heavy-tier infra or trace pipeline).
 
 **Example — a red row + its diff.** The summary shows:
 
@@ -194,7 +194,7 @@ OpenTelemetry (`opentelemetry-sdk`/`-api`), and its sitecustomize wires a
 `TracerProvider` + `InMemorySpanExporter` directly — deliberately *not*
 calling `amp_instrumentation.init_otel()`, since that ships spans over OTLP
 and the in-memory harness replaces that path. It validates against the
-*same* `traceloop/v1` schema as the auto path — the observer reads one shape
+*same* `traceloop/v1` schema as the auto path — AMP reads one shape
 regardless of source.
 
 ## 6. The `known-broken` workflow
@@ -240,9 +240,9 @@ The heavy tier (`nox -s heavy`, `heavy/driver.py`) is a **pipeline test**: per
 cell it registers an external agent with a real Agent Manager stack, runs the
 cell's sample on the runner under `amp-instrument` from the cell's pinned
 `amp-instrumentation` release and Python (`heavy/local_agent.py`), invokes it,
-polls `agent-manager-observer`, and checks that the spans survive the full path
-(instrumentation → AI Gateway `/otel` → collector → OpenSearch → observer) and
-validate against the `traceloop/v1` contract.
+polls observability-query, and checks that the spans survive the full path
+(instrumentation → observability collector → trace store → observability-query)
+and validate against the `traceloop/v1` contract.
 
 It has a **per-framework axis for frameworks that ship a runnable sample**.
 `harness/deployable_samples.py` maps each such framework to its sample
@@ -278,12 +278,15 @@ plus a `DEPLOYABLE_SAMPLES` entry is what brings a framework into the heavy axis
 
 The CI heavy job stands up Agent Manager with Docker Compose from the
 **working tree** through the `.github/actions/amp-dev-stack` composite
-(`deployments/standalone`, building `amp-api` and `amp-observer`), and installs
-Python 3.10–3.13 for the cell agents. Locally, `make up` (or `make dev-up`)
-does the same.
+(`deployments/standalone`, building `amp-api`), with file sign-in and the
+observability profile (`auth_mode: file`, `observability: "true"`), and
+installs Python 3.10–3.13 for the cell agents. Locally,
+`COMPOSE_PROFILES=observability make up` does the same (file sign-in is the
+stack's default); set `AMP_ADMIN_PASSWORD` to the admin password it generated
+(`/var/lib/agent-manager/secrets/admin-password` in the `amp-api` container).
 
-The matrix's job is to catch regressions in the PR's gateway, collector,
-observer and instrumentation code, so it runs the PR's images, not a release.
+The matrix's job is to catch regressions in the PR's collector, observability
+module and instrumentation code, so it runs the PR's images, not a release.
 
 ### Environment
 
@@ -295,71 +298,72 @@ values the dev bring-up exposes (overridable, never required):
 | `OPENAI_API_KEY` | **secret** | passed to each local agent so it can make real calls |
 | `ANTHROPIC_API_KEY` | **secret** | for the anthropic-direct cell |
 | `AMP_API_BASE_URL` | default | `http://localhost:9000` |
-| `AM_OBSERVER_BASE_URL` | default | `http://localhost:9098` |
-| `AMP_GATEWAY_URL` | default | `http://default-default.gateway.localhost:19080` (agents export to `<url>/otel`) |
-| `IDP_TOKEN_URL` | default | `http://thunder.amp.localhost:8080/oauth2/token` |
-| `IDP_CLIENT_ID` | default | `amp-api-client` |
-| `IDP_CLIENT_SECRET` | default | `amp-api-client-secret` |
+| `AMP_ADMIN_USERNAME` | default | `admin` |
+| `AMP_ADMIN_PASSWORD` | default | `admin`, the CI stack's (`.github/scripts/standalone-ci-settings.sh`) |
 | `HEAVY_PROVIDER_VERSION` | filter | run only this Traceloop version's cells; CI sets it per shard. Empty = every version |
 | `FILTER_TRACELOOP_VERSIONS`, `FILTER_FRAMEWORKS`, `FILTER_FRAMEWORK_VERSIONS`, `FILTER_PYTHON_VERSIONS` | filter | comma-separated or `all`; the manual workflow passes its filter inputs here so they narrow the heavy subset as well as the emission matrix. Empty = all |
 | `HEAVY_CELL_ID` | filter | run only this one heavy-subset cell, ignoring the `FILTER_*` vars. Empty = the whole (filtered) subset |
 
-Auth is OAuth2 `client_credentials` against Thunder IDP (no static admin
-token); the client fetches + refreshes a bearer token, mirroring
-`test/e2e/framework/auth.go`. External agents are registered through
-`agent-manager-service`'s REST API.
+The driver signs in as the admin with file sign-in (`POST /auth/login`), as
+observability-query reads traces only with a signed-in user's token; the
+client refreshes the token before it expires. External agents are registered
+through `agent-manager-service`'s REST API, which also gives the collector's
+OTLP endpoint and observability-query's URL (`GET /api/v1/observability/setup`)
+and the project and agent IDs observability-query reads by.
 
 ### Per-cell flow
 
 ```
 register_external_agent()   # create project → external agent → mint its trace token
+resource_ids()              # the project's and agent's IDs
 run_local_agent(cell)       # venv on python<X.Y>: sample requirements +
                             #   amp-instrumentation==<cell version>; start under
-                            #   amp-instrument with AMP_OTEL_ENDPOINT/AMP_AGENT_API_KEY
+                            #   amp-instrument with AMP_OTEL_ENDPOINT (the collector)
+                            #   and AMP_AGENT_API_KEY
 invoke_agent(endpoint)      # POST /chat
 spans = poll_traces(...)    # list traces → span summaries → per-span detail
 teardown_agent(deployed)    # always (finally)
 validate(spans) + write report
 ```
 
-Span fetch reuses the emission validator: the observer's span-detail endpoint
-(`GET /api/v1/traces/{traceId}/spans/{spanId}`) returns a raw `attributes`
-map identical in shape to what the emission tier validates, so there's no
-separate heavy contract.
+Span fetch reuses the emission validator: observability-query's span route
+(`GET /traces/{traceId}/spans/{spanId}`) returns a raw `attributes` map
+identical in shape to what the emission tier validates, so there's no
+separate heavy contract. The trace store keeps every attribute as a string,
+so the driver turns the schema's numeric attributes back into numbers first.
 
-### Status (not yet run against a live stack)
+### Status (off; not yet run against a live stack)
 
-The deploy / invoke / poll bodies are **implemented** against the Go e2e
-reference with mocked-HTTP unit tests (`tests/test_heavy_client.py`), but
-haven't run against a live AMP stack. The heavy jobs stay
-`continue-on-error: true` until a real run is green. Three things are
-first-run-tunable:
+The heavy jobs are off: the collector takes the agent key only as a bearer
+token, and every released `amp-instrumentation` the heavy subset pins
+(`instrumentationVersions` in `matrix.yaml`) sends it only as
+`x-amp-api-key`, so every cell would be refused at ingest
+(`ingest-rejected`). Turn them on once the pins name a release that sends the
+bearer token: remove the manual workflow's "Heavy tier unavailable" step, and
+set the `AMP_MATRIX_HEAVY_TIER` repository variable for the nightly.
 
-1. **The `amp-dev-stack` bring-up** — the `make setup` chain hasn't run on a
-   CI runner; watch `setup-platform.sh`'s Node check, the (unneeded) console
-   in docker-compose, and the port-forwards exposing the API (`:9000`),
-   amp-observer (`:9098`), and Thunder IDP (`:8090`).
-2. **Endpoints the driver assumes** — IDP token URL (`localhost:8090`), the
-   agent's `/chat` route + `{session_id, message}` body, and reading the
-   endpoint URL from the deployments response (the e2e suite reads it from
-   `/endpoints`). Timing constants (build 600s, deploy 300s) too.
-3. **The observer `/spans` param names** — `poll_traces` sends both
-   `organization`/`project`/`agent` and best-effort `namespace`/`component`;
-   confirm the right mapping on a live observer.
+The client and the trace reads have mocked-HTTP unit tests
+(`tests/test_heavy_client.py`) but haven't run against a live stack. On the
+first run, confirm the agent's `/chat` route and `{session_id, message}` body,
+and that the collector and observability-query answer on the URLs the setup
+route gives (`http://localhost:4318`, `http://localhost:9098`).
 
 ## 8. Where the schemas come from
 
-The JSON-schema contract under `contracts/traceloop/v1/` is **generated from
-`agent-manager-observer`'s parsers**, not hand-written:
+The JSON-schema contract under `contracts/traceloop/v1/` is **generated**,
+not hand-written, from `agent-manager-service/cmd/gen-instrumentation-contract`:
+an in-Go description of the attributes the observability module reads on each
+kind of span (`modules/observability/query/amp.go`), with the rationale in its
+`attribute-map.md`.
 
 ```bash
-make gen-instrumentation-contract     # regenerate schemas from the observer
+make gen-instrumentation-contract     # regenerate the schemas
 make check-contract-drift             # fail if generated output != committed
 ```
 
-`check-contract-drift` (run by the `verify-contract-and-manifest` CI job)
-enforces both directions: if the observer adds a required attribute without
-regenerating, or a schema is hand-edited without a matching observer change,
-the build fails. Every deliberate concession (a relaxed `required`, a
+`check-contract-drift` (run by the `verify-contract` CI job) fails the build
+when the committed schemas differ from what the generator writes: a schema
+edited by hand, or the generator changed without regenerating. When the
+module's reads change, change the generator in the same PR. Every deliberate concession (a relaxed `required`, a
 stringified type) is justified by an `F-NNN` entry in `FINDINGS.md`.
 

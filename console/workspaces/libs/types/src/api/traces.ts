@@ -177,6 +177,8 @@ export interface Span {
   attributes?: Record<string, unknown>;
   resource?: Record<string, unknown>;
   ampAttributes?: AmpAttributes;
+  /** The span's own token usage, from the span list; absent when it reports none. */
+  tokenUsage?: LLMTokenUsage;
 }
 
 /** Lightweight span row from GET /api/v1/traces/{traceId}/spans (no attributes). */
@@ -190,6 +192,8 @@ export interface TraceSpanSummary {
   durationNs: number;
   error?: boolean;
   statusMessage?: string;
+  /** The span's own token usage; absent when it reports none. */
+  tokenUsage?: LLMTokenUsage;
 }
 
 export interface TraceSpanSummaryListResponse {
@@ -269,17 +273,6 @@ export type ExportTracesPathParams = {
 export interface AgentSetup {
   /** The OTLP/HTTP base URL, without /v1/traces. */
   otlpEndpoint: string;
-  /** observability-query's base URL, read with read tokens. */
-  queryUrl: string;
-}
-
-/**
- * A read token for one agent's traces, and observability-query's URL to use
- * it at (POST /api/v1/observability/read-token).
- */
-export interface ReadToken {
-  token: string;
-  /** RFC 3339. */
-  expiresAt: string;
+  /** observability-query's base URL. */
   queryUrl: string;
 }

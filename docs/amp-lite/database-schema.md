@@ -182,6 +182,27 @@ Unique: (org_id, handle).
 
 - A create, update or delete raises `mcp_server.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `mcp_server` and releases the server's secret. The AI Gateway's hooks refuse (409) while MCP proxies front the server.
 
+## Managed resources
+
+### managed_resources
+
+Which module manages a core row it keeps in sync with an outside system, such as an LLM provider a connected gateway pushes. A row absent here was created in Agent Manager.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| kind | short text (64) | no | The core kind: `llm_provider_template/v1`, `llm_provider/v1` or `mcp_server/v1`. |
+| resource_id | ID | no | The core row's id; no foreign key. |
+| org_id | ID | no | The organization's id; no foreign key. |
+| manager | short text (24) | no | The managing module, filled by the module host. |
+| source_label | short text (255) | no | Where the module got the row, e.g. a gateway's name; shown to users. |
+| revision | big integer | no | The last revision the module applied; an older or equal one changes nothing. |
+| updated_at | time | no | |
+
+Primary key: (kind, resource_id). Index: (org_id, kind, manager).
+
+- Written only through `CoreAPI.Managed()` (see [modules](modules.md#managed-resources)), in the module's unit of work with the core row and the module's own rows.
+- While a row is managed, the REST API refuses users' changes to fields other than the description (409 `MANAGED_FIELD_LOCKED`) and its delete (409 `MANAGED_BY_MODULE`); releasing it, by the module or an administrator, deletes its record here and leaves the row to users.
+
 ## Agents and secrets
 
 Lite has external agents only. Runtime tables (build settings, builds, deployments, env vars, resources, health checks, instrumentation) are added later if hosted agents land in Lite.
@@ -510,7 +531,7 @@ Organizations are not deleted in Lite.
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its five tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
+The `ai-hub` module (`modules/aihub`) creates its six tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
 
 **mod_ai_hub_subscription_plans**: one row per plan of an organization. A plan is never deleted, only deprecated (`deprecated_at`).
 
@@ -586,6 +607,23 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | masked_secret | short text (255) | no | The prefix and the last four characters |
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
+
+**mod_ai_hub_portals**: the API portals an organization publishes to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id (no foreign key) |
+| handle | short text (40) | no | The portal's name in the API. Unique per organization |
+| display_name | short text (255) | no | |
+| description | short text (1023) | yes | |
+| url | short text (500) | no | Where the control plane calls the portal (stored canonical). Unique per organization |
+| public_url | short text (500) | yes | The portal organization's URL as people open it, e.g. `https://portal.example.com/api-portal/acme` ("View in portal" links); none means `<url>/api-portal/default` |
+| status | short text (16) | no | `pending`, `active` or `failed` |
+| created_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique (org_id, handle), (org_id, id) and (org_id, url).
 
 ### Observability module tables
 

@@ -125,8 +125,8 @@ sub("core", 520, 404, 290, 234,
     GREEN, "#F2FBF7")
 reg("core", 520, 404, 290, 234)
 sub("modhost", 870, 404, 432, 356,
-    "<b>Modules</b> · chosen at boot: amp.yaml's modules list, replaced by AMP_MODULES "
-    "(in Compose it decides); each module starts once<br/>"
+    "<b>Modules</b> · chosen at boot: amp.yaml's modules list (in Compose, "
+    "COMPOSE_PROFILES in .env decides); each module starts once<br/>"
     "reach the core only through modkit: rt.Core() (CoreAPI, ReadCredential) · rt.Secrets · "
     "delete hooks (Validate, Finalize) · events · typed capabilities",
     GREEN, "#F2FBF7")
@@ -136,11 +136,11 @@ MODS = (
      "gateways, LLM and MCP proxies, A2A, agent API keys and identities; keeps each LLM provider's "
      "gateway configuration; its MCP proxies front the core's MCP servers<br/>"
      "<i>provides subscription.plan-offers/v1 · uses subscription.plans/v1, identity.directory/v1</i>"),
-    ("mod_hub", 588, "<b>ai-hub</b> · on when AMP_MODULES names it<br/>"
+    ("mod_hub", 588, "<b>ai-hub</b> · on when COMPOSE_PROFILES names it<br/>"
      "subscription plans for MCP servers and agents; developer portal webhook secrets<br/>"
      "<i>provides subscription.plans/v1 · uses subscription.plan-offers/v1</i>"),
-    ("mod_obs", 672, "<b>observability</b> · on with the observability overlay<br/>"
-     "tells agents where to send spans, mints trace read tokens and queues a deleted agent's "
+    ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
+     "tells agents where to send spans and where to read traces, and queues a deleted agent's "
      "span deletes; never opens the trace store"),
 )
 for mid, my, mval in MODS:
@@ -169,13 +169,13 @@ comp("gw", 1400, 330, 580, 180, INDIGO, "AI Gateway",
      prod="the ai-gateway module registers the default gateway at startup · more per org",
      prod_color=INDIGO)
 
-# ---------------------------------------------------------------- observability overlay
+# ---------------------------------------------------------------- observability data plane
 box("obs", 1380, 590, 620, 380, ORANGE, fill="#FFFBF2", arc=2, dashed=True)
-text("obs_lbl", 1400, 598, 580, 20, "OBSERVABILITY OVERLAY", size=13, color=ORANGE, bold=True, valign="middle")
+text("obs_lbl", 1400, 598, 580, 20, "OBSERVABILITY DATA PLANE", size=13, color=ORANGE, bold=True, valign="middle")
 text("obs_sub", 1400, 620, 580, 18,
-     "docker-compose.observability.yml · profile observability · adds observability to AMP_MODULES", size=11)
+     "profile observability (COMPOSE_PROFILES) · also turns the module on · settings in observability.yaml", size=11)
 sub("o_query", 1400, 650, 280, 120,
-    "<b>observability-query</b> · :9098<br/>serves traces to read tokens (the console reads here); "
+    "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here); "
     "heartbeats to amp-api's internal port, leases span deletes, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
@@ -187,13 +187,13 @@ reg("o_coll", 1700, 650, 280, 120)
 comp("o_ch", 1400, 800, 580, 74, BLUE, "ClickHouse · trace store",
      "", logos=[DB_ICON], logo_size=22, title_size=13)
 text("o_ch_t", 1640, 808, 330, 60,
-     "bundled for development (docker-compose.observability-clickhouse.yml) or your own; "
+     "bundled (BUNDLED_CLICKHOUSE=0 for your own); "
      "only on internal networks, never reached by amp-api", size=11, valign="middle")
 reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
-     "once amp-api is healthy, <b>key-refresher</b> fetches its public keys every 5 minutes and "
-     "<b>observability-credential</b> mints observability-query's workload credential",
+     "once amp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
+     "credential, and observability-query fetches amp-api's public keys every 5 minutes",
      size=11)
 
 # ---------------------------------------------------------------- startup order

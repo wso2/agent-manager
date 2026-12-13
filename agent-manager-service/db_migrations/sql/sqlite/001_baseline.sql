@@ -143,6 +143,18 @@ CREATE TABLE mcp_servers (
     CONSTRAINT ck_mcp_servers_5 CHECK (server_info IS NULL OR json_valid(server_info))
 );
 
+CREATE TABLE managed_resources (
+    kind TEXT NOT NULL,
+    resource_id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    manager TEXT NOT NULL,
+    source_label TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_managed_resources PRIMARY KEY (kind, resource_id)
+);
+CREATE INDEX idx_managed_resources_org_id_kind_manager ON managed_resources (org_id, kind, manager);
+
 CREATE TABLE secrets (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,

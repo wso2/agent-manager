@@ -941,7 +941,7 @@ describe("tool and MCP server filter URL parsing", () => {
 });
 
 describe("TracesComponent with only the observability module's trace fields", () => {
-  it("leaves status, conversation, input, output and tokens empty", () => {
+  it("leaves status empty and dashes conversation, input, output and tokens", () => {
     const bare = makeTrace("t-bare");
     delete bare.status;
     hookOverrides = {
@@ -959,9 +959,9 @@ describe("TracesComponent with only the observability module's trace fields", ()
 
     expect(cell("t-bare", "Status")).toBeEmptyDOMElement();
     for (const header of ["Conversation", "Input", "Output"]) {
-      expect(cell("t-bare", header)).toHaveTextContent(/^$/);
+      expect(cell("t-bare", header)).toHaveTextContent(/^—$/);
     }
-    expect(cell("t-bare", "Tokens")).toHaveTextContent(/^-$/);
+    expect(cell("t-bare", "Tokens")).toHaveTextContent(/^—$/);
     expect(cell("t-bare", "Spans")).toHaveTextContent("12");
     expect(cell("t-ok", "Status")).not.toBeEmptyDOMElement();
   });
@@ -1259,9 +1259,9 @@ describe("TracesComponent columns and cap notice", () => {
     expect(err.getByText("search")).toHaveStyle({ color: errorColor });
     expect(err.getByText("get_weather", { exact: false })).not.toHaveStyle({ color: errorColor });
     expect(err.getByLabelText("github-mcp-server")).toBeInTheDocument();
-    // A trace with none leaves the cells empty.
+    // A trace with none shows a dash in each cell.
     const okCells = within(okRow).getAllByRole("cell", { hidden: true });
-    expect(okCells.slice(5, 8).map((c) => c.textContent)).toEqual(["", "", ""]);
+    expect(okCells.slice(5, 8).map((c) => c.textContent)).toEqual(["—", "—", "—"]);
   });
 
   it("hides Conversation from the menu, which lists Models, Tools and MCP servers", () => {
@@ -1592,11 +1592,11 @@ describe("TracesComponent infinite scroll", () => {
     expect(loadMore).toHaveBeenCalledTimes(1);
   });
 
-  it("flips the sort order from the Start Time header", () => {
+  it("flips the sort order from the Start time header", () => {
     renderPage();
     expect(mockUseTraceList.mock.lastCall?.[6]).toBe("desc");
 
-    fireEvent.click(screen.getByText("Start Time"));
+    fireEvent.click(screen.getByText("Start time"));
     expect(mockUseTraceList.mock.lastCall?.[6]).toBe("asc");
   });
 

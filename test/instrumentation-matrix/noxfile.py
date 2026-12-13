@@ -125,9 +125,10 @@ def heavy(session):
     Pre-condition (caller's responsibility — the nightly / manual workflows
     use the `amp-dev-stack` composite for this): Agent Manager is up on
     Docker Compose (deployments/standalone), built from the working tree, on
-    its default ports, and each cell's `python<X.Y>` is on PATH. Service URLs +
-    IDP creds default in heavy/driver.py; only OPENAI_API_KEY /
-    ANTHROPIC_API_KEY need to be set (passed to each local agent).
+    its default ports, with file sign-in and the observability profile, and
+    each cell's `python<X.Y>` is on PATH. The URL and the admin's sign-in
+    default in heavy/driver.py; only OPENAI_API_KEY / ANTHROPIC_API_KEY need
+    to be set (passed to each local agent).
     """
     # Use the interpreter that's running nox itself — that's the matrix
     # venv locally and the workflow's setup-python interpreter in CI. A bare

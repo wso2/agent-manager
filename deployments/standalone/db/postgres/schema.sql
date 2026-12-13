@@ -135,6 +135,17 @@ CREATE TABLE mcp_servers (
     CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
     CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle)
 );
+CREATE TABLE managed_resources (
+    kind VARCHAR(64) NOT NULL,
+    resource_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    manager VARCHAR(24) NOT NULL,
+    source_label VARCHAR(255) NOT NULL,
+    revision BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_managed_resources PRIMARY KEY (kind, resource_id)
+);
+CREATE INDEX idx_managed_resources_org_id_kind_manager ON managed_resources (org_id, kind, manager);
 CREATE TABLE secrets (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -946,6 +957,24 @@ CREATE TABLE mod_ai_hub_webhook_secret_versions (
     CONSTRAINT uq_mod_ai_hub_webhook_secret_versions_secret_hash UNIQUE (secret_hash),
     CONSTRAINT fk_mod_ai_hub_webhook_secret_versions_org_id_secret_id FOREIGN KEY (org_id, secret_id) REFERENCES mod_ai_hub_webhook_secrets (org_id, id) ON DELETE CASCADE
 );
+CREATE TABLE mod_ai_hub_portals (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(40) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1023),
+    url VARCHAR(500) NOT NULL,
+    public_url VARCHAR(500),
+    status VARCHAR(16) NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_hub_portals PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_hub_portals_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_mod_ai_hub_portals_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT uq_mod_ai_hub_portals_org_id_url UNIQUE (org_id, url),
+    CONSTRAINT ck_mod_ai_hub_portals_1 CHECK (status IN ('pending', 'active', 'failed'))
+);
 
 -- module observability 001_init
 CREATE TABLE mod_observability_span_deletes (
@@ -979,9 +1008,9 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'b78508db68a441eeeb278497fce5df6211516d8aa852256f805f0024ade6177b', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '015b7627cd5cbc144acdbb673aab70ea2026f7128e762c90ee157e76dedaa9b7', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '22235500434a9187e993b578d9213ba06e5322ba3b56c06aba376bb38e20b05b', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', 'c8efe4448c8fbacbf0d3104fb39114d768b4a3fb38f5779d956ece8535eef9b1', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '7f0d403111fb48247a1fd7502bc9772f421c6941d7029059a2ba01d27e3c6e8f', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 
 COMMIT;

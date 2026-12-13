@@ -104,6 +104,15 @@ erDiagram
         time created_at
         time updated_at
     }
+    managed_resources {
+        text kind PK
+        id resource_id PK
+        id org_id
+        text manager
+        text source_label
+        bigint revision
+        time updated_at
+    }
     secrets {
         id id PK
         id org_id

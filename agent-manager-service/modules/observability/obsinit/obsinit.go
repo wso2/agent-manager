@@ -52,27 +52,18 @@ const (
 	// CollectorDir is the OTel collector's: its config and the password of
 	// its login.
 	CollectorDir = "collector"
-	// RefresherDir is the key refresher's: its script.
-	RefresherDir = "refresher"
-	// KeysDir is the public keys file's, which only the key refresher writes:
-	// Write leaves it empty, given the collector's owner, the user the
-	// refresher runs as. The collector and observability-query read it.
+	// KeysDir is the public keys file's, which only observability-query
+	// writes: Write gives it observability-query's owner and never writes in
+	// it. The collector reads the file too.
 	KeysDir = "keys"
 )
 
 // privateDirs are the folders only their owner may open.
 var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
 
-// RefresherScript is the key refresher's script in RefresherDir.
-const RefresherScript = "refresh-keys.sh"
-
-// KeysFile is the public keys file the key refresher writes, where every
+// KeysFile is the public keys file observability-query writes, where every
 // container that reads it mounts the keys folder.
 const KeysFile = "/amp/keys/jwks.json"
-
-// KeysRefreshSeconds is how often the key refresher fetches the core's key
-// set, the AI gateway's key cache time.
-const KeysRefreshSeconds = 300
 
 // CollectorMount is where the collector mounts CollectorDir; its image reads
 // CollectorConfigFile there.
@@ -86,9 +77,6 @@ const DefaultAgentKeyIssuer = "agent-manager-service"
 
 //go:embed templates/otel-collector.yaml
 var collectorTemplate string
-
-//go:embed templates/refresh-keys.sh
-var refresherTemplate string
 
 // SettingsFile is a command's settings in its folder, read with
 // `amp-observability <command> --config <folder>/settings.yaml`.
@@ -111,7 +99,7 @@ type Store struct {
 	// by its admin.
 	SetupFile *UsersFile
 	// Exporter is the collector's exporter for the store; without one no
-	// collector config, refresher script or keys folder is written.
+	// collector config is written.
 	Exporter *Exporter
 	// Settings are the settings files' values, by folder (QueryDir or
 	// MigrateDir) and key. None may be a password.
@@ -145,15 +133,13 @@ type Config struct {
 	Owners map[string]*initfiles.Owner
 	// AgentKeyIssuer is the issuer of the agent keys the collector accepts.
 	AgentKeyIssuer string
-	// KeysURL is the core's public key set, as the key refresher fetches it.
-	KeysURL string
 }
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
 // may open: each login's password, generated on the first run and kept
 // afterwards, only into its reader's folder, the store's users and setup
-// files, the settings files and the collector's config; and, mode 0755, the key
-// refresher's script. It creates the keys folder but never writes in it.
+// files, the settings files and the collector's config. It gives the keys
+// folder to observability-query's owner but never writes in it.
 func Write(cfg Config, dir string) error {
 	for _, d := range privateDirs {
 		if err := privateDir(filepath.Join(dir, d), cfg.Owners[d]); err != nil {
@@ -205,6 +191,9 @@ func Write(cfg Config, dir string) error {
 			return err
 		}
 	}
+	if err := keysDir(filepath.Join(dir, KeysDir), cfg.Owners[QueryDir]); err != nil {
+		return err
+	}
 	if cfg.Store.Exporter == nil {
 		return nil
 	}
@@ -215,17 +204,15 @@ func Write(cfg Config, dir string) error {
 	if err := holdsNone(content, passwords); err != nil {
 		return fmt.Errorf("%s: %w", CollectorConfigFile, err)
 	}
-	script, err := RenderRefresherScript(cfg.KeysURL, KeysFile, KeysRefreshSeconds)
-	if err != nil {
+	return initfiles.WriteFile(filepath.Join(dir, CollectorDir, CollectorConfigFile), content, 0o600, cfg.Owners[CollectorDir])
+}
+
+// keysDir gives the keys folder observability-query's owner and mode 0755.
+func keysDir(dir string, o *initfiles.Owner) error {
+	if err := initfiles.ChownDir(dir, o); err != nil {
 		return err
 	}
-	if err := initfiles.WriteFile(filepath.Join(dir, CollectorDir, CollectorConfigFile), content, 0o600, cfg.Owners[CollectorDir]); err != nil {
-		return err
-	}
-	if err := initfiles.WriteFile(filepath.Join(dir, RefresherDir, RefresherScript), script, 0o755, cfg.Owners[RefresherDir]); err != nil {
-		return err
-	}
-	return initfiles.ChownDir(filepath.Join(dir, KeysDir), cfg.Owners[CollectorDir])
+	return os.Chmod(dir, 0o755)
 }
 
 // RenderCollectorConfig renders the collector's config for cfg.Store.Exporter.
@@ -236,22 +223,10 @@ func RenderCollectorConfig(cfg Config) ([]byte, error) {
 	return render(CollectorConfigFile, collectorTemplate, cfg)
 }
 
-// RenderRefresherScript renders the key refresher's script: it fetches url
-// every seconds and keeps file a copy of the last good key set.
-func RenderRefresherScript(url, file string, seconds int) ([]byte, error) {
-	if url == "" {
-		return nil, errors.New("the key refresher needs the key set URL")
-	}
-	return render(RefresherScript, refresherTemplate, struct {
-		URL, File string
-		Seconds   int
-	}{url, file, seconds})
-}
-
 // render executes the template text on data.
 func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
-		"q": initfiles.Quote, "shq": shellQuote, "indent": indent, "labelClaims": labelClaims,
+		"q": initfiles.Quote, "indent": indent, "labelClaims": labelClaims,
 		"keysFile": func() string { return KeysFile },
 	}).Parse(text)
 	if err != nil {
@@ -262,11 +237,6 @@ func render(name, text string, data any) ([]byte, error) {
 		return nil, fmt.Errorf("render %s: %w", name, err)
 	}
 	return buf.Bytes(), nil
-}
-
-// shellQuote quotes s as one POSIX shell word.
-func shellQuote(s string) string {
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 // labelClaim is a label the collector sets and the agent key claim it is set

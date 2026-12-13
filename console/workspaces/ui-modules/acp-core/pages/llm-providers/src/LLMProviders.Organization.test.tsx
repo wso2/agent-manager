@@ -22,6 +22,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   deleteProvider: vi.fn(),
+  releaseProvider: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -29,6 +30,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useListLLMProviders: () => hoisted.list,
   useDeleteLLMProvider: () => ({ mutate: hoisted.deleteProvider }),
+  useReleaseLLMProvider: () => ({ mutate: hoisted.releaseProvider }),
   useListLLMProviderTemplates: () => ({
     data: {
       templates: [
@@ -123,6 +125,61 @@ describe("LLMProvidersOrganization", () => {
     await waitFor(() =>
       expect(hoisted.deleteProvider).toHaveBeenCalledWith({ orgName: "acme", providerId: "provider-1" }),
     );
+  });
+
+  it("marks a managed provider, keeps it from being deleted and offers release", async () => {
+    hoisted.list = {
+      data: {
+        providers: [
+          {
+            ...provider(1),
+            managed: {
+              manager: "ai-gateway",
+              managerDisplayName: "AI Gateway",
+              managerActive: true,
+              sourceLabel: "prod-eu",
+              editableFields: ["description"],
+            },
+          },
+          provider(2, "anthropic"),
+        ],
+      },
+      isLoading: false,
+      error: null,
+    };
+    renderPage();
+    expect(within(row("Provider 1")).getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
+    expect(within(row("Provider 2")).queryByText(/Managed by/)).not.toBeInTheDocument();
+
+    fireEvent.mouseEnter(row("Provider 1"));
+    expect(within(row("Provider 1")).getByRole("button", { name: "Delete" })).toBeDisabled();
+    expect(within(row("Provider 2")).getByRole("button", { name: "Delete" })).toBeEnabled();
+    expect(within(row("Provider 2")).queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
+
+    fireEvent.click(within(row("Provider 1")).getByRole("button", { name: "Release" }));
+    const dialog = await screen.findByRole("dialog");
+    expect(within(dialog).getByText("Release LLM Provider")).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Release" }));
+    await waitFor(() =>
+      expect(hoisted.releaseProvider).toHaveBeenCalledWith({ orgName: "acme", providerId: "provider-1" }),
+    );
+  });
+
+  it("offers release only to users who may delete providers", () => {
+    hoisted.list = {
+      data: { providers: [{ ...provider(1), managed: {
+        manager: "ai-gateway",
+        managerDisplayName: "AI Gateway",
+        managerActive: true,
+        sourceLabel: "prod-eu",
+        editableFields: ["description"],
+      } }] },
+      isLoading: false,
+      error: null,
+    };
+    renderPage("/org/acme/llm-providers", { llm_provider_delete: false });
+    fireEvent.mouseEnter(row("Provider 1"));
+    expect(within(row("Provider 1")).queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
   });
 
   it("pages through more than five providers", () => {

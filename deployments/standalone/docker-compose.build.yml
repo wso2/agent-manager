@@ -13,3 +13,16 @@ services:
   amp-init:
     # Built by amp-api above; never pulled.
     pull_policy: never
+
+  # The observability data plane's image, built once, here; the credential
+  # step runs the amp image amp-api builds.
+  observability-init:
+    build:
+      context: ../../agent-manager-service
+      dockerfile: cmd/amp-observability/Dockerfile
+  observability-migrate:
+    pull_policy: never
+  observability-query:
+    pull_policy: never
+  observability-credential:
+    pull_policy: never

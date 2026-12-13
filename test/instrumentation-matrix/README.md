@@ -2,7 +2,7 @@
 
 Per-PR + nightly compatibility-test suite for AMP instrumentation: it checks
 that each `(provider × version × framework × version × python)` combination
-emits spans the observer can parse. Three docs:
+emits spans the observability module can parse. Three docs:
 
 - [`DESIGN.md`](./DESIGN.md) — architecture of the test system (the *why*).
 - [`RUNBOOK.md`](./RUNBOOK.md) — operational how-to: adding cells, triaging

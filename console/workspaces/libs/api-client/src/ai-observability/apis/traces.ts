@@ -16,9 +16,9 @@
  * under the License.
  */
 
+import { fetchWithBackendToken } from "@agent-management-platform/auth";
 import type {
   FullTrace,
-  ReadToken,
   TraceListResponse,
   TraceExportResponse,
   TraceFilters,
@@ -27,33 +27,29 @@ import type {
   TraceSpanSummary,
   TraceSpanSummaryListResponse,
 } from "@agent-management-platform/types";
-import type { ReadTokenSource } from "./readToken";
+import type { TraceReader } from "./traceAccess";
 
 /** What a trace call says when observability-query gives no answer at all. */
 const QUERY_UNREACHABLE =
   "observability-query is not reachable, or doesn't allow this console's address";
 
-/**
- * GETs path from observability-query with the source's read token, sending no
- * cookies. On a 401 it renews the token and tries once more.
- */
+/** GETs path from observability-query with the user token and no cookies. */
 async function queryGET(
   path: string,
   searchParams: Record<string, string>,
-  readToken: ReadTokenSource,
+  reader: TraceReader,
 ): Promise<Response> {
-  const send = (t: ReadToken) =>
-    fetch(`${t.queryUrl.replace(/\/+$/, "")}${path}?${new URLSearchParams(searchParams).toString()}`, {
-      method: "GET",
-      headers: { Authorization: `Bearer ${t.token}` },
-      credentials: "omit",
-    }).catch((cause: unknown) => {
-      // A cancelled request stays an abort; any other rejection means no response came back.
-      if ((cause as Error | undefined)?.name === "AbortError") throw cause;
-      throw Object.assign(new Error(QUERY_UNREACHABLE), { cause });
-    });
-  let res = await send(await readToken());
-  if (res.status === 401) res = await send(await readToken(true));
+  const { queryUrl, projectId, agentId, token } = await reader();
+  const query = new URLSearchParams({ projectId, agentId, ...searchParams });
+  const res = await fetchWithBackendToken(`${queryUrl.replace(/\/+$/, "")}${path}?${query.toString()}`, {
+    method: "GET",
+    headers: token ? { Authorization: `Bearer ${token}` } : {},
+    credentials: "omit",
+  }).catch((cause: unknown) => {
+    // A cancelled request stays an abort; any other rejection means no response came back.
+    if ((cause as Error | undefined)?.name === "AbortError") throw cause;
+    throw Object.assign(new Error(QUERY_UNREACHABLE), { cause });
+  });
   if (!res.ok) {
     // observability-query's error body says why, as {"message": "..."}.
     const body = await res.json().catch(() => undefined);
@@ -121,10 +117,6 @@ export function toSpanList(body: ModuleSpanList): TraceSpanSummaryListResponse {
 
 // Params for direct observer service calls.
 export interface ObserverTraceListParams {
-  organization: string;
-  project: string;
-  component: string;
-  environment: string;
   startTime: string;
   endTime: string;
   limit?: number;
@@ -165,10 +157,6 @@ export function traceFilterSearchParams(filters?: TraceFilters): Record<string, 
 
 export interface ObserverTraceSpanListParams {
   traceId: string;
-  organization: string;
-  project?: string;
-  component?: string;
-  environment?: string;
   startTime: string;
   endTime: string;
   limit?: number;
@@ -187,13 +175,9 @@ function assertRequired(value: string, field: string): void {
 /** Fetches one page of the trace list, with any filters and cursor. */
 export async function getTraceList(
   params: ObserverTraceListParams,
-  readToken: ReadTokenSource,
+  reader: TraceReader,
 ): Promise<TraceListResponse> {
   const {
-    organization,
-    project,
-    component,
-    environment,
     startTime,
     endTime,
     limit,
@@ -201,18 +185,10 @@ export async function getTraceList(
     filters,
     cursor,
   } = params;
-  assertRequired(organization, "organization");
-  assertRequired(project, "project");
-  assertRequired(component, "component");
-  assertRequired(environment, "environment");
   assertRequired(startTime, "startTime");
   assertRequired(endTime, "endTime");
 
   const searchParams: Record<string, string> = {
-    organization,
-    project,
-    agent: component,
-    environment,
     startTime,
     endTime,
   };
@@ -221,38 +197,26 @@ export async function getTraceList(
   Object.assign(searchParams, traceFilterSearchParams(filters));
   if (cursor) searchParams.cursor = cursor;
 
-  const res = await queryGET("/traces", searchParams, readToken);
+  const res = await queryGET("/traces", searchParams, reader);
   return toTraceList(await res.json());
 }
 
 /** Exports full traces for the window and filters. */
 export async function exportTraces(
   params: ExportTracesQueryParams,
-  readToken: ReadTokenSource,
+  reader: TraceReader,
 ): Promise<TraceExportResponse> {
   const {
-    organization,
-    project,
-    component,
-    environment,
     startTime,
     endTime,
     limit,
     sortOrder,
     filters,
   } = params;
-  assertRequired(organization, "organization");
-  assertRequired(project, "project");
-  assertRequired(component, "component");
-  assertRequired(environment, "environment");
   assertRequired(startTime, "startTime");
   assertRequired(endTime, "endTime");
 
   const searchParams: Record<string, string> = {
-    organization,
-    project,
-    agent: component,
-    environment,
     startTime,
     endTime,
   };
@@ -260,20 +224,16 @@ export async function exportTraces(
   if (sortOrder) searchParams.sortOrder = sortOrder;
   Object.assign(searchParams, traceFilterSearchParams(filters));
 
-  const res = await queryGET("/traces/export", searchParams, readToken);
+  const res = await queryGET("/traces/export", searchParams, reader);
   return toTraceExport(await res.json());
 }
 
 export async function listTraceSpans(
   params: ObserverTraceSpanListParams,
-  readToken: ReadTokenSource,
+  reader: TraceReader,
 ): Promise<TraceSpanSummaryListResponse> {
   const {
     traceId,
-    organization,
-    project,
-    component,
-    environment,
     startTime,
     endTime,
     limit,
@@ -281,28 +241,23 @@ export async function listTraceSpans(
   } = params;
 
   assertRequired(traceId, "traceId");
-  assertRequired(organization, "organization");
   assertRequired(startTime, "startTime");
   assertRequired(endTime, "endTime");
 
   const searchParams: Record<string, string> = {
-    organization,
     startTime,
     endTime,
   };
-  if (project) searchParams.project = project;
-  if (component) searchParams.agent = component;
-  if (environment) searchParams.environment = environment;
   if (limit !== undefined) searchParams.limit = limit.toString();
   if (sortOrder) searchParams.sortOrder = sortOrder;
 
-  const res = await queryGET(`/traces/${encodeURIComponent(traceId)}/spans`, searchParams, readToken);
+  const res = await queryGET(`/traces/${encodeURIComponent(traceId)}/spans`, searchParams, reader);
   return toSpanList(await res.json());
 }
 
 export async function getSpanDetail(
   params: ObserverTraceSpanDetailParams,
-  readToken: ReadTokenSource,
+  reader: TraceReader,
 ): Promise<Span> {
   const { traceId, spanId } = params;
   assertRequired(traceId, "traceId");
@@ -311,7 +266,7 @@ export async function getSpanDetail(
   const res = await queryGET(
     `/traces/${encodeURIComponent(traceId)}/spans/${encodeURIComponent(spanId)}`,
     {},
-    readToken,
+    reader,
   );
   return res.json();
 }

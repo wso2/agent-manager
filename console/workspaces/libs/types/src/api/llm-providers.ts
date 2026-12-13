@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import type { DocumentAudit, DocumentMetadata, DocumentStatus, OrgPathParams } from "./common";
+import type { DocumentAudit, DocumentMetadata, ManagedDocumentStatus, ManagedStatus, OrgPathParams } from "./common";
 
 // -----------------------------------------------------------------------------
 // ExtractionIdentifier — used for token/model extraction in templates
@@ -55,6 +55,8 @@ export interface LLMProviderTemplateResponse {
   metadata?: LLMProviderTemplateMetadata;
   createdAt: string;
   updatedAt: string;
+  /** Set when a module manages the template. */
+  managed?: ManagedStatus;
 }
 
 export interface LLMProviderTemplateListResponse {
@@ -96,7 +98,7 @@ export interface LLMProviderTemplateDocument {
   kind: "LlmProviderTemplate";
   metadata: DocumentMetadata;
   spec: LLMProviderTemplateSpec;
-  status?: DocumentStatus;
+  status?: ManagedDocumentStatus;
 }
 
 export interface LLMProviderTemplateDocumentList {
@@ -325,6 +327,8 @@ export interface LLMProviderListItem {
   createdBy?: string;
   createdAt?: string;
   updatedAt?: string;
+  /** Set when a module manages the provider. */
+  managed?: ManagedStatus;
 }
 
 export interface LLMProviderResponse {
@@ -339,6 +343,8 @@ export interface LLMProviderResponse {
   modelProviders?: LLMModelProvider[];
   createdAt?: string;
   updatedAt?: string;
+  /** Set when a module manages the provider. */
+  managed?: ManagedStatus;
 }
 
 export interface LLMProviderListResponse {
@@ -369,7 +375,7 @@ export interface LLMProviderDocument {
   kind: "LlmProvider";
   metadata: DocumentMetadata;
   spec: LLMProviderSpec;
-  status?: DocumentAudit;
+  status?: ManagedDocumentStatus;
 }
 
 export interface LLMProviderDocumentList {

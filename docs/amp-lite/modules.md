@@ -33,8 +33,8 @@ Both call `cli.Main`, so they share every command. The Dockerfile builds one or 
 | Core | Modules |
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
-| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans, read tokens, deleted agents' span deletes); its data plane runs outside the binary |
-| Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): subscription plans and subscriptions, copied in from a developer portal and synced to the gateways |
+| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, deleted agents' span deletes); its data plane runs outside the binary |
+| Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): subscription plans and subscriptions, copied in from a developer portal and synced to the gateways; the developer-portal webhook receiver and the API portal registry |
 | HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: evaluation, agent identity, A2A and other product areas as they are split out |
 
 Before putting something in the core, ask:
@@ -167,7 +167,7 @@ With file sign-in, the trial organization (`DEFAULT_ORG_OU_ID`) has its default 
   - `EnsureOrg(ctx, orgID)` creates the organization's default environment, which is all the core stores of an organization, if no core route has created it yet; call it before a route writes the first rows of an organization.
 - `rt.Secrets()` keeps secret values in the core's `secrets` table, sealed by the core's configured vault (see [Modules and vaults](#modules-and-vaults)): `Put(ctx, orgID, path, value)`, `Get` (`modkit.ErrNotFound` when there is none) and `Delete`. Paths are the module's own (`providers/<id>/api-key`: segments of letters, digits, `.`, `_` and `-`), so a module never reaches another module's secrets or the core's. With a hook's `ctx` they go through the hook's transaction; `rt.Secrets().In(tx)` writes through your own.
 - `rt.Config(key)` returns the module's own setting, from the `config:` block of its `modules:` entry in `amp.yaml`, where a value may be an `${env:...}` or `${file:...}` reference; `MODULE_<NAME>_<KEY>` in the environment overrides it. It is the only way a module reads settings: never the environment or a file of its own.
-  The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `amp-observability` reads them from its own environment and settings files, and amp-api doesn't read them.
+  The observability data plane's settings (`MODULE_OBSERVABILITY_CLICKHOUSE_URL` and the rest in [Traces](observability.md#data-plane-settings)) share the prefix but are not module settings: `amp-observability` reads them from its own environment and settings files (`observability.yaml` in the Compose stack), and amp-api doesn't read them.
 - `rt.Logger()` is a logger tagged with the module.
 
 ### Routes
@@ -190,7 +190,7 @@ Inside a handler or MCP tool:
 
 Tokens are RS256, signed with the core's agent-token key, with issuer `agent-manager-service/workload`, audience `amp-module:<name>` and type `amp-workload+jwt`. The public API refuses them.
 
-A module may also mint one for a user with `rt.IssueToken`: subject `user:<principal>`, no workload name or instance (`wl` and `inst` empty), and a scope of its own that no internal route accepts. The observability module's read tokens are such tokens: a signed-in user gets one for one agent's traces and presents it to observability-query, which checks it against the core's public keys and refuses any token that names a workload.
+A module may also mint one for a user with `rt.IssueToken`: subject `user:<principal>`, no workload name or instance (`wl` and `inst` empty), and a scope of its own that no internal route accepts.
 
 #### Route options
 
@@ -333,6 +333,19 @@ type Source interface {
 - A new major version is a new id (`subscription.plans/v2`) and package; providers can offer both while consumers move.
 - **Core capabilities.** The core provides a few capabilities itself, listed in `modhost.CoreCapabilities` (today `identity.directory/v1`), so a module could later take one over without changing its consumers. No module may provide one (its `Start` fails). The server supplies the implementations when it attaches the host; a CLI host has none, so a lookup there returns `ok` false.
 
+### Managed resources
+
+A module that keeps core rows in sync with an outside system, such as the LLM providers a connected gateway pushes, writes them through `rt.Core().Managed()` instead of keeping copies of its own. The core writes its own rows, with the validation, credential sealing and events a REST write gets, and records the module as their manager in `managed_resources`. Apply never overwrites a row it did not give you, and the REST API locks your rows for users: they may change only the description (`409 MANAGED_FIELD_LOCKED` otherwise) and cannot delete them (`409 MANAGED_BY_MODULE`). Documents report `status.managed`. An administrator can release a row (`POST /llm-providers/{providerId}/release` and the like, with the resource's delete permission), which makes it a user's row.
+
+- **Declare the kinds** in `Manifest.Manages`: `llm_provider_template/v1`, `llm_provider/v1`, `mcp_server/v1`. The typed kinds and specs are in `modkit/contracts/managedv1`. Writing a kind you do not declare is `ErrManagedUndeclared`.
+- **One item, one unit of work.** `managedv1.Do(ctx, rt, fn)` opens a transaction, runs `fn`, and commits if `fn` returns nil. The core owns the transaction: it resolves the organization from the context (`modkit.WithOrgID`, set from your caller's credential, never the payload), and refuses a context without one or inside a delete hook.
+- **Inside `fn`,** call `managedv1.Apply(u, kind, item)` and `managedv1.Release(u, kind, handle)` first, then write your own rows through `u.Tx()`. Call them directly in `fn`, not inside a nested transaction you open on `u.Tx()`: rolling yours back would undo the write but not its audit record. Each Apply and Release runs in its own savepoint: an error means nothing of that call was written, and you may record a clash or a validation error in your rows and return nil. `u.Tx()` is guarded and bound by the unit's deadline, and is unusable once `fn` returns; do no network calls in `fn`.
+- **Outcomes.** Apply returns `created`, `updated` (your row, older revision), `stale` (your row at that revision or newer: nothing written, no event) or a `*modkit.ClashError` whose `Owner` is `user`, `builtin` or `module:<name>`. The core never overwrites a row it did not give you.
+- **Retries.** On a deadlock or a busy database the core runs the whole unit again, `fn` included, so write your rows as upserts. Return such an error from `fn` rather than recording it; the unit runs again even if you do not, but your own record of it would be wrong.
+- **Release, never delete.** A module stops managing a row with `Release`; the row stays as a user's row. Find your rows with `managedv1.List`, outside any unit.
+- **Lock order.** The core's part comes before your rows in every unit, and the core's deletes lock their row before running delete hooks, so module rows are always locked after core rows.
+- **Authority.** A managed write has no permission check: the module's manifest and the organization in the context are its authority, and your own route authenticates the caller.
+
 ### Optional interfaces
 
 - `modkit.InitComponent`: `Init(ctx, req)` writes, at `amp init <module> DIR`, what Agent Manager hands a service the module ships beside the server, such as the AI Gateway's registration token, the way the core writes its ThunderID bootstrap resources at `amp init thunder DIR`. The service's own configuration is the deployment's, not the module's. It runs before any server, with no Runtime: `req.Config` reads the module's settings as `rt.Config` does, `req.Dir` is where its files go, and `req.CoreOwner` is the `uid:gid` for files the core reads back. It runs on every `amp init`, so it keeps what an earlier run generated. `pkg/initfiles` has the helpers.
@@ -450,14 +463,14 @@ The `ai-gateway` module runs on this contract alone. What it does as a module, i
 
 The `observability` module is split as the AI Gateway is: the binary holds only its control part, and its data plane, `amp-observability`, runs outside it and links only `pkg/` and the module's own data-plane packages, never the core or the control part ([Traces](observability.md)). The control part:
 
-- serves `GET /setup` (where agents send spans and where observability-query is) and `POST /read-token`, which mints a 15-minute read token for one agent's traces with `rt.IssueToken` (audited as a credential issue);
-- declares observability-query as a required service workload with the scopes `traces.delete` and `health.report`; the collector and the key refresher send no heartbeat, so they aren't declared, and its Health names them from observability-query's report;
+- serves `GET /setup` (where agents send spans and where observability-query is);
+- declares observability-query as a required service workload with the scopes `traces.delete` and `health.report`; the collector sends no heartbeat, so it isn't declared, and its Health names it from observability-query's report;
 - queues a delete of a deleted agent's spans on `agent.deleted`, in its own table, which observability-query leases (`/internal/deletes/lease` and `/internal/deletes/done`) and runs as the store's cleaner login;
 - keeps observability-query's last report (`/internal/report`) and shows the newest in its Health.
 
 It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
 
-Other modules will read traces through observability-query's HTTP API as the `traces.read/v1` capability. That needs workload tokens that can name another module's audience, which the core doesn't mint yet; until then observability-query accepts only read tokens minted for a user. The evaluation module adds it.
+Other modules will read traces through observability-query's HTTP API as the `traces.read/v1` capability. That needs workload tokens that can name another module's audience, which the core doesn't mint yet; until then observability-query accepts only user tokens. The evaluation module adds it.
 
 ### Modules and vaults
 
@@ -571,7 +584,7 @@ modules:
 
 - A listed module is on; one that isn't listed is off. An entry is a name, or `name` with the module's `config`.
 - No `modules:` key, or one whose entries are all commented out, means the distribution's defaults. `modules: []` turns every module off.
-- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set. The Compose stack sets it (`ai-gateway`, and `ai-gateway,observability` with the observability overlay, unless `.env` sets it), so there you choose modules with `AMP_MODULES` in `.env`, and `amp.yaml`'s list only carries their settings.
+- `AMP_MODULES` overrides the list: `AMP_MODULES=widgets,reports`, or `AMP_MODULES=none` for the empty set. The Compose stack sets it from `COMPOSE_PROFILES` in `.env` (`ai-gateway` and the optional modules it names, unless `.env` sets `AMP_MODULES` itself), so there you choose modules with `COMPOSE_PROFILES`, and `amp.yaml`'s list only carries their settings.
 - Listing one of the product's modules that the binary doesn't have (`ai-gateway` in `amp-core`) leaves it off, with a warning at boot; a name that is no module stops the server.
 - Changing the list takes a restart. During a rolling restart, replicas may briefly differ.
 
@@ -631,13 +644,13 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`modkit.Reject`, `modkit.Error`](#hooks) | A hook refusal reaches the caller as a 400 or a chosen status with a message, not a 500. |
 | [`WorkloadSpec.Endpoints`](#workloads) and endpoints in the heartbeat response | A workload learns every URL from its heartbeat, so it holds no module paths and follows a module's internal API when it moves. |
 | [`modkit.InitComponent`](#optional-interfaces) | A module writes its own `amp init` files (the gateway's registration token). |
-| [`rt.IssueToken` for a signed-in user](#routes): subject `user:<principal>`, empty `wl` and `inst`, a scope of the module's own | A service outside amp serves a user's reads without calling amp, as observability's read tokens do: amp checks the user's permission and mints a short-lived token, scoped by the module, that the service checks against the core's public keys. |
-| [A workload checks core-signed tokens itself, offline](observability.md#how-the-key-is-checked), against the core's public keys (`/auth/external/jwks.json`) from a file a refresher keeps; it refuses an unknown key without fetching | observability-query checks a read token on every request without calling amp, so reads go on while amp-api is down, and no request makes it fetch keys. |
+| [A workload checks core-signed tokens itself, offline](observability.md#how-the-key-is-checked), against the core's public keys (`/auth/external/jwks.json`) from a file it keeps; it refuses an unknown key without fetching | observability-query checks a user token on every request without calling amp, and no request makes it fetch keys. |
 | [A module's data plane as its own binary under `cmd/`](#the-observability-module) (`cmd/amp-observability`), linking only `pkg/` and the module's data-plane packages, kept out of `cmd/amp` and `cmd/amp-core` by a test | Span content never passes through amp-api, so a data plane can run in the customer's network. The PoC's precedent: `cmd/amp-eval-worker`, a workload binary outside the core. |
 | [The trial organization exists at `Start`](#start-and-the-runtime) | Lite is multi-organization and sets organizations up on first use; a module that seeds rows for the trial organization (the gateway's bundled gateway) needs it to exist before its routes are mounted. |
 | [Distribution default modules](#what-a-module-is) | A full install runs the AI Gateway without an operator step; an install's own modules list replaces the defaults. |
 | [Document metadata helpers](#document-metadata): `AnnotationProjectID`, `AnnotationAgent`, `ProjectOf`, `AgentOf`, `ProjectAnnotations`, `AgentAnnotations`, `CheckAnnotations`, `CheckAgentAnnotations` | The core and the modules share one document shape. The contract owns which annotations a document may carry and how an agent-scoped one is checked, so every module refuses the same keys and reports the same errors. |
 | [Core capabilities](#capabilities) (`identity.directory/v1`) | A module reaches a core service through a versioned contract instead of a core import. The proof of concept has only module-to-module capabilities. |
+| [`Manifest.Manages`, `CoreAPI.Managed`, `modkit/contracts/managedv1`](#managed-resources) | A module that imports core resources from an outside system, such as the AI Gateway importing what a gateway created on its own, must not write core tables. The core writes them in a unit of work it owns, so the core row and the module's rows commit together. |
 
 ### Differences in shape or rules
 
