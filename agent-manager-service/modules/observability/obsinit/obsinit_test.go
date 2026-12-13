@@ -357,10 +357,13 @@ func TestCollectorConfig(t *testing.T) {
 		claims[a["key"].(string)] = a["from_context"].(string)
 		set = append(set, map[string]any{"key": a["key"], "action": "delete"})
 	}
-	set = append(set, map[string]any{"key": store.AttrSpanSource, "action": "delete"})
-	// Sent at either level, every label the collector sets, and the gateway
-	// mark, is deleted first, so a spoofed one is replaced from the key or, if
-	// the key lacks its claim, removed; no other label is deleted.
+	for _, label := range []string{"agent-manager/gateway-id", "agent-manager/gateway-key-id", store.AttrSpanSource} {
+		set = append(set, map[string]any{"key": label, "action": "delete"})
+	}
+	// Sent at either level, every label the collector sets, the gateway's
+	// labels and the gateway mark are deleted first, so a spoofed one is
+	// replaced from the key or, if the key lacks its claim, removed; no other
+	// label is deleted.
 	assert.Equal(t, set, dig(t, c, "processors", "resource/drop-identity", "attributes"))
 	assert.Equal(t, set, dig(t, c, "processors", "attributes/drop-identity", "actions"))
 	assert.NotContains(t, fmt.Sprint(set), "agent-manager/agent-version")
@@ -409,9 +412,13 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	assert.Equal(t, map[string]any{"authenticator": "oidc/gateway"}, grpc["auth"])
 	assert.Equal(t, false, grpc["include_metadata"])
 
-	// The organization comes from the gateway key alone; no agent is set.
-	assert.Equal(t, []any{map[string]any{"key": "agent-manager/org-id", "from_context": "auth.claims.org_id", "action": "upsert"}},
-		dig(t, c, "processors", "resource/gateway-org", "attributes"))
+	// The organization, the gateway and the key come from the gateway key
+	// alone; no agent is set.
+	assert.Equal(t, []any{
+		map[string]any{"key": "agent-manager/org-id", "from_context": "auth.claims.org_id", "action": "upsert"},
+		map[string]any{"key": "agent-manager/gateway-id", "from_context": "auth.claims.sub", "action": "upsert"},
+		map[string]any{"key": "agent-manager/gateway-key-id", "from_context": "auth.claims.jti", "action": "upsert"},
+	}, dig(t, c, "processors", "resource/gateway-identity", "attributes"))
 	assert.Contains(t, fmt.Sprint(dig(t, c, "processors", "filter/gateway-no-org", "traces", "resource")), `attributes["agent-manager/org-id"] == nil`)
 	assert.Equal(t, []any{`name != "external_processing.process"`}, dig(t, c, "processors", "filter/gateway-top-span", "traces", "span"))
 	assert.Equal(t, []any{"true"}, dig(t, c, "processors", "filter/gateway-top-span", "traces", "spanevent"), "span events are dropped")
@@ -420,13 +427,13 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	assert.True(t, strings.HasPrefix(statements[0].(string), "keep_keys(span.attributes, "))
 	assert.NotContains(t, statements[0], "header")
 	assert.Equal(t, `set(span.status.message, "")`, statements[1])
-	assert.Equal(t, `keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id"])`, statements[2])
+	assert.Equal(t, `keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id", "agent-manager/gateway-id", "agent-manager/gateway-key-id"])`, statements[2])
 	assert.Equal(t, `set(span.attributes["amp.span.source"], "gateway")`, statements[3])
 
 	assert.Equal(t, map[string]any{
 		"receivers": []any{"otlp/gateway"},
 		"processors": []any{
-			"resource/drop-identity", "attributes/drop-identity", "resource/gateway-org", "filter/gateway-no-org",
+			"resource/drop-identity", "attributes/drop-identity", "resource/gateway-identity", "filter/gateway-no-org",
 			"filter/gateway-top-span", "transform/gateway-allow-list", "batch",
 		},
 		"exporters": []any{"store"},
@@ -446,7 +453,7 @@ func TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile(t *testing.T) {
 	assert.NotContains(t, dig(t, c, "extensions"), "oidc/gateway")
 	assert.Equal(t, []string{"otlp"}, slices.Sorted(maps.Keys(dig(t, c, "receivers").(map[string]any))))
 	assert.Equal(t, []string{"traces"}, slices.Sorted(maps.Keys(dig(t, c, "service", "pipelines").(map[string]any))))
-	for _, p := range []string{"resource/gateway-org", "filter/gateway-no-org", "filter/gateway-top-span", "transform/gateway-allow-list"} {
+	for _, p := range []string{"resource/gateway-identity", "filter/gateway-no-org", "filter/gateway-top-span", "transform/gateway-allow-list"} {
 		assert.NotContains(t, dig(t, c, "processors"), p)
 	}
 	assert.NotContains(t, conf, "4319")

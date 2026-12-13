@@ -69,13 +69,23 @@ processors:
       "agent-manager/organization" "organization"
       "agent-manager/project" "project"
       "agent-manager/agent" "agent" }}
-  # Delete the labels set below, and the gateway mark, wherever the sender
-  # set them, on the resource and on each span, log record or data point.
-  # Other agent-manager/* attributes, such as agent-manager/agent-version,
-  # pass through.
+{{- /* The labels the gateway intake also sets, each from the verified
+       gateway key's claim beside it: the gateway and the key itself.
+       Drop-identity deletes these too. */}}
+{{- $gatewayIdentity := labelClaims
+      "agent-manager/gateway-id" "sub"
+      "agent-manager/gateway-key-id" "jti" }}
+  # Delete the labels set below, the gateway's labels and the gateway mark,
+  # wherever the sender set them, on the resource and on each span, log
+  # record or data point. Other agent-manager/* attributes, such as
+  # agent-manager/agent-version, pass through.
   resource/drop-identity:
     attributes:
 {{- range $identity }}
+      - key: {{ q .Label }}
+        action: delete
+{{- end }}
+{{- range $gatewayIdentity }}
       - key: {{ q .Label }}
         action: delete
 {{- end }}
@@ -84,6 +94,10 @@ processors:
   attributes/drop-identity:
     actions:
 {{- range $identity }}
+      - key: {{ q .Label }}
+        action: delete
+{{- end }}
+{{- range $gatewayIdentity }}
       - key: {{ q .Label }}
         action: delete
 {{- end }}
@@ -107,13 +121,19 @@ processors:
         - attributes["agent-manager/project-uid"] == nil or attributes["agent-manager/project-uid"] == ""
         - attributes["agent-manager/agent-uid"] == nil or attributes["agent-manager/agent-uid"] == ""
 {{- if .GatewayKeysFile }}
-  # Sets the organization from the verified gateway key alone. A gateway span
-  # names no agent: it joins an agent's trace by its trace ID when read.
-  resource/gateway-org:
+  # Sets the organization, the gateway and the key from the verified gateway
+  # key alone. A gateway span names no agent: it joins an agent's trace by its
+  # trace ID when read.
+  resource/gateway-identity:
     attributes:
       - key: agent-manager/org-id
         from_context: auth.claims.org_id
         action: upsert
+{{- range $gatewayIdentity }}
+      - key: {{ q .Label }}
+        from_context: {{ q (print "auth.claims." .Claim) }}
+        action: upsert
+{{- end }}
   # Drops gateway spans with no organization.
   filter/gateway-no-org:
     error_mode: propagate
@@ -130,14 +150,15 @@ processors:
       spanevent:
         - "true"
   # Keeps only the route and API names, the operation path (which has no
-  # query), the status code and the sender's service name, so no header or
-  # body is stored, and marks the span as the gateway's.
+  # query), the status code, the sender's service name and the labels set
+  # from the key, so no header or body is stored, and marks the span as the
+  # gateway's.
   transform/gateway-allow-list:
     error_mode: propagate
     trace_statements:
       - keep_keys(span.attributes, ["route_name", "api_name", "api_version", "api_context", "operation_path", "http.response.status_code", "terminal.reason", "terminal.error_id"])
       - set(span.status.message, "")
-      - keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id"])
+      - keep_keys(resource.attributes, ["service.name", "service.version", "agent-manager/org-id"{{ range $gatewayIdentity }}, {{ q .Label }}{{ end }}])
       - set(span.attributes[{{ q (gateway).Mark }}], "gateway")
 {{- end }}
   # Last: a batch no longer carries the request's key.
@@ -156,6 +177,6 @@ service:
 {{- if .GatewayKeysFile }}
     traces/gateway:
       receivers: [otlp/gateway]
-      processors: [resource/drop-identity, attributes/drop-identity, resource/gateway-org, filter/gateway-no-org, filter/gateway-top-span, transform/gateway-allow-list, batch]
+      processors: [resource/drop-identity, attributes/drop-identity, resource/gateway-identity, filter/gateway-no-org, filter/gateway-top-span, transform/gateway-allow-list, batch]
       exporters: [{{ .Store.Exporter.ID }}]
 {{- end }}
