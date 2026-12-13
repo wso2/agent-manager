@@ -88,5 +88,19 @@ if bash .github/scripts/build-compose-bundle.sh 2.0.0-m1 "$work/dist2" >/dev/nul
 	fail=1
 fi
 
+# A tree with no chart (an older release being promoted) still gets the
+# Compose stamp and the product.
+mkdir "$work/nochart"
+cp -R "$REPO_ROOT/deployments" "$REPO_ROOT/.github" "$work/nochart/"
+ln -s "$REPO_ROOT/agent-manager-service" "$work/nochart/agent-manager-service"
+rm -rf "$work/nochart/deployments/helm" "$work/nochart/deployments/compose/.env"
+if out="$(cd "$work/nochart" && bash .github/scripts/stamp-product.sh ai-gateway 2>&1)"; then
+	check "no-chart release-product" test "$(cat "$work/nochart/.github/release-product")" = ai-gateway
+	check "no-chart message" grep -q 'chart none' <<<"$out"
+else
+	echo "FAIL stamp-product.sh failed on a tree with no chart: $out" >&2
+	fail=1
+fi
+
 [ "$fail" = 0 ] && echo "ok: products stamp the Compose bundle and the Helm chart"
 exit "$fail"

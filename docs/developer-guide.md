@@ -137,11 +137,11 @@ To try a change the way a user would, register one of the [samples](../samples) 
 The chart is in [deployments/helm/amp](../deployments/helm/amp/README.md). Build its gateway dependency once with `helm dependency build deployments/helm/amp`, then check a change with `helm lint --strict deployments/helm/amp`. To run it end to end, build the `amp` image the chart uses by default and import it into the cluster:
 
 ```bash
-make up   # builds amp-api:dev (or: docker build -t amp-api:dev --build-context console-src=console agent-manager-service)
+docker build -t amp-api:dev --build-context console-src=console agent-manager-service
 IMPORT_IMAGES=amp-api:dev bash .github/scripts/helm-smoke.sh deployments/helm/amp
 ```
 
-The script creates a k3d cluster, installs the chart with `ci/default-values.yaml`, runs `deployments/compose/scripts/smoke.sh amp` against it, upgrades it and runs the checks again. It needs Docker, k3d, Helm and kubectl, and about 3 GB of memory in the Docker VM; stop the Compose stack first on a small Colima VM. For another image, import it with `IMPORT_IMAGES` and pass `-- --set image.repository=<repo> --set image.tag=<tag>`; `KEEP_CLUSTER=1` keeps the cluster for a look afterwards.
+The script creates a k3d cluster, installs the chart with `ci/default-values.yaml`, runs `deployments/compose/scripts/smoke.sh amp` against it, upgrades it and runs the checks again. It needs Docker, k3d, Helm, kubectl, curl and jq, and about 3 GB of memory in the Docker VM. Stop the Compose stack first (`make down`): the smoke test port-forwards the chart to ports 9000 and 9243, which the Compose stack also uses (or set `API_PORT` and `INTERNAL_PORT`). For another image, import it with `IMPORT_IMAGES` and pass `-- --set image.repository=<repo> --set image.tag=<tag>`; `KEEP_CLUSTER=1` keeps the cluster for a look afterward.
 
 ## Releases
 
