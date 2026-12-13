@@ -3,7 +3,7 @@ name: Dev Build
 run-name: Dev Build from ${{ inputs.source-ref }}
 
 # Builds and publishes every image from a ref, without E2E, so a build can be
-# run (deployments/standalone) and tested by hand. Earlier builds are kept.
+# run (deployments/compose) and tested by hand. Earlier builds are kept.
 on:
   workflow_dispatch:
     inputs:
@@ -17,7 +17,7 @@ concurrency:
   group: dev-build
   cancel-in-progress: false
 
-# Fixed to the public registry the standalone bundle pins.
+# Fixed to the public registry the Compose bundle pins.
 env:
   REGISTRY: ghcr.io
   REGISTRY_ORG: wso2
@@ -154,7 +154,7 @@ jobs:
             echo
             echo 'From the root of a checkout of this tag:'
             echo '```'
-            echo "bash .github/scripts/pin-standalone-images.sh ${VERSION} ${REGISTRY}/${REGISTRY_ORG}"
-            echo "cd deployments/standalone && cp .env.example .env && docker compose up -d --wait"
+            echo "bash .github/scripts/pin-compose-images.sh ${VERSION} ${REGISTRY}/${REGISTRY_ORG}"
+            echo "cd deployments/compose && cp .env.example .env && docker compose up -d --wait"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"

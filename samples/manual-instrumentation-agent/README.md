@@ -5,8 +5,8 @@ Traceloop SDK's auto-instrumentation, it emits OpenTelemetry GenAI spans directl
 against Choreo Agent Manager's **manual instrumentation contract**.
 
 > [!NOTE]
-> AMP Lite stores traces when its observability data plane runs
-> (`COMPOSE_PROFILES=observability make up`, see [Traces](../../docs/amp-lite/observability.md)).
+> AMP 2.x stores traces when its observability data plane runs
+> (`COMPOSE_PROFILES=observability make up`, see [Traces](../../docs/platform/observability.md)).
 > Without it, run your own OpenTelemetry backend and point `AMP_OTEL_ENDPOINT`
 > at its OTLP/HTTP endpoint.
 
@@ -82,14 +82,14 @@ whether it's required, is [the contract](https://choreolabs.com/agent-platform/d
 - An OpenAI API key. The LLM and embedding spans make real OpenAI calls.
 - Agent Manager running. From the repository root, `COMPOSE_PROFILES=observability make up`
   starts it with the observability data plane (see
-  [`deployments/standalone`](../../deployments/standalone/README.md)).
+  [`deployments/compose`](../../deployments/compose/README.md)).
 
 ## Register it in Agent Manager
 
 You run the agent yourself; Agent Manager registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin` with the password
+   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
    `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and

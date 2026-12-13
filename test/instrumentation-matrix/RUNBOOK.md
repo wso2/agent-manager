@@ -278,7 +278,7 @@ plus a `DEPLOYABLE_SAMPLES` entry is what brings a framework into the heavy axis
 
 The CI heavy job stands up Agent Manager with Docker Compose from the
 **working tree** through the `.github/actions/amp-dev-stack` composite
-(`deployments/standalone`, building `amp-api`), with file sign-in and the
+(`deployments/compose`, building `amp-api`), with file sign-in and the
 observability profile (`auth_mode: file`, `observability: "true"`), and
 installs Python 3.10–3.13 for the cell agents. Locally,
 `COMPOSE_PROFILES=observability make up` does the same (file sign-in is the
@@ -299,7 +299,7 @@ values the dev bring-up exposes (overridable, never required):
 | `ANTHROPIC_API_KEY` | **secret** | for the anthropic-direct cell |
 | `AMP_API_BASE_URL` | default | `http://localhost:9000` |
 | `AMP_ADMIN_USERNAME` | default | `admin` |
-| `AMP_ADMIN_PASSWORD` | default | `admin`, the CI stack's (`.github/scripts/standalone-ci-settings.sh`) |
+| `AMP_ADMIN_PASSWORD` | default | `admin`, the CI stack's (`.github/scripts/compose-ci-settings.sh`) |
 | `HEAVY_PROVIDER_VERSION` | filter | run only this Traceloop version's cells; CI sets it per shard. Empty = every version |
 | `FILTER_TRACELOOP_VERSIONS`, `FILTER_FRAMEWORKS`, `FILTER_FRAMEWORK_VERSIONS`, `FILTER_PYTHON_VERSIONS` | filter | comma-separated or `all`; the manual workflow passes its filter inputs here so they narrow the heavy subset as well as the emission matrix. Empty = all |
 | `HEAVY_CELL_ID` | filter | run only this one heavy-subset cell, ignoring the `FILTER_*` vars. Empty = the whole (filtered) subset |

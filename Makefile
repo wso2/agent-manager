@@ -4,7 +4,7 @@
 help:
 	@echo "Agent Manager Platform - Development Commands"
 	@echo ""
-	@echo "The stack runs with Docker Compose from deployments/standalone (no Kubernetes)."
+	@echo "The stack runs with Docker Compose from deployments/compose (no Kubernetes)."
 	@echo ""
 	@echo "🚀 Setup (run once):"
 	@echo "  make tools                   - Install pinned Go dev tools into .tools/bin (see tools.mk)"
@@ -20,7 +20,7 @@ help:
 	@echo "  make reset                   - Stop the stack and delete all its data"
 	@echo "  make up-core                 - The same with the amp-core binary (no AI Gateway)"
 	@echo "  make down-core / reset-core  - Stop / delete the amp-core stack"
-	@echo "  COMPOSE_PROFILES=observability,ai-hub make up - also the optional modules (or set it in deployments/standalone/.env)"
+	@echo "  COMPOSE_PROFILES=observability,ai-hub make up - also the optional modules (or set it in deployments/compose/.env)"
 	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
 	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also amp-api down and a key rotation, ~3 min)"
 	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
@@ -71,16 +71,16 @@ help:
 # Included after help so help stays the default goal.
 include tools.mk
 
-# Docker Compose stack (see deployments/standalone/README.md). The dev overlay
+# Docker Compose stack (see deployments/compose/README.md). The dev overlay
 # swaps the API image for a hot-reloading source build and leaves the console
 # to `make console`.
-STACK_DIR   := deployments/standalone
+STACK_DIR   := deployments/compose
 COMPOSE     := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml
 DEV_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.dev.yml
 # amp-core: the core binary without modules (no AI Gateway), as its own
 # Compose project so its data never mixes with the full stack's. It uses the
 # same ports, so run one of the two at a time.
-CORE_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-lite-core
+CORE_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-core
 # The optional modules' containers run when COMPOSE_PROFILES (in the
 # environment or the stack's .env) names their modules; Compose reads it.
 # The stop targets name every profile, so they stop the optional modules'

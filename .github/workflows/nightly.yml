@@ -173,12 +173,12 @@ jobs:
         env:
           VERSION: ${{ needs.compute-version.outputs.dev-version }}
         run: |
-          bash .github/scripts/pin-standalone-images.sh "${VERSION}" "${REGISTRY}/${REGISTRY_ORG}"
-          cd deployments/standalone
+          bash .github/scripts/pin-compose-images.sh "${VERSION}" "${REGISTRY}/${REGISTRY_ORG}"
+          cd deployments/compose
           cp .env.example .env
           # The e2e and security suites know the test stack's client secrets
           # and admin password, so they are fixed rather than generated.
-          bash ../../.github/scripts/standalone-ci-settings.sh > ci-settings.yml
+          bash ../../.github/scripts/compose-ci-settings.sh > ci-settings.yml
           export COMPOSE_FILE=docker-compose.yml:ci-settings.yml
           docker compose up -d --wait --wait-timeout 600
 
@@ -206,7 +206,7 @@ jobs:
 
       - name: Dump service logs
         if: ${{ always() && steps.install-platform.outcome != 'skipped' }}
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           mkdir -p /tmp/service-logs
           docker compose ps -a > /tmp/service-logs/services.txt 2>&1 || true

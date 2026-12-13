@@ -98,7 +98,7 @@ const httpClientTimeout = 30 * time.Second
 
 // SystemResourceIdentifier returns the System resource server identifier ("<issuer>/mcp")
 // for a Thunder instance reachable at the given public/issuer URL. This mirrors the
-// identifier set by the bootstrap resource (deployments/standalone/thunder/bootstrap/
+// identifier set by the bootstrap resource (deployments/compose/thunder/bootstrap/
 // 70-thunder-system-rs-identifier.yaml) and add-environment-thunder.sh's
 // render_system_rs_identifier_fix, both of which use "<publicUrl>/mcp".
 func SystemResourceIdentifier(issuerURL string) string {

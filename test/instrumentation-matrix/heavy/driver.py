@@ -47,7 +47,7 @@ def _is_systemic(category: str | None) -> bool:
 HERE = Path(__file__).resolve().parent.parent
 
 # Agent Manager's URL and the admin's sign-in default to the CI stack's
-# (.github/scripts/standalone-ci-settings.sh fixes the admin password). They're
+# (.github/scripts/compose-ci-settings.sh fixes the admin password). They're
 # env-overridable but never required as secrets — the only real secrets are the
 # LLM keys, which are passed to the local agent.
 _DEFAULTS = {

@@ -62,10 +62,10 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	assert.Empty(t, stale, "config.Settings rows no setting reads")
 }
 
-// TestReferenceIsCurrent: docs/amp-lite/configuration.md is what Render
+// TestReferenceIsCurrent: docs/platform/configuration.md is what Render
 // writes; run `make config-docs` after changing a setting.
 func TestReferenceIsCurrent(t *testing.T) {
-	want, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "amp-lite", "configuration.md"))
+	want, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "platform", "configuration.md"))
 	require.NoError(t, err)
 	assert.Equal(t, string(want), Render(), "run make config-docs")
 }

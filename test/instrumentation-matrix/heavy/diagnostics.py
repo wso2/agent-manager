@@ -2,7 +2,7 @@
 cell captures 0 spans, and classify which boundary the trail went cold at.
 
 Evidence is gathered best-effort from the locally run agent's log and the
-collector's `docker compose logs` (deployments/standalone); any failure leaves
+collector's `docker compose logs` (deployments/compose); any failure leaves
 the corresponding field None (indeterminate) and never raises. The classifier
 is pure so it unit-tests without a stack.
 """
@@ -19,7 +19,7 @@ from harness.categorize import FailureCategory
 _COLLECTOR_SERVICE = "otel-collector"
 _LOG_TAIL = "300"
 _COMPOSE_DIR = Path(os.environ.get(
-    "AMP_COMPOSE_DIR", Path(__file__).resolve().parents[3] / "deployments/standalone"))
+    "AMP_COMPOSE_DIR", Path(__file__).resolve().parents[3] / "deployments/compose"))
 
 
 @dataclass

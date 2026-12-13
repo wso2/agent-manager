@@ -1,7 +1,7 @@
 name: Choreo AI Agent Management Platform Release Promotion
 
 # Promotes an existing release to a new version without rebuilding it: images are
-# retagged by digest, and the version-stamped standalone bundle is
+# retagged by digest, and the version-stamped Compose bundle is
 # regenerated from the source release's own commit. amctl is not part of this release:
 # it ships on its own version line (.github/workflows/amctl_release.yaml). See
 # docs/superpowers/specs/2026-09-07-release-promotion-design.md.
@@ -247,9 +247,9 @@ jobs:
       # policy about the target version, and the rc's frozen copy of it would
       # decide where this release's console doc links point. The edits still apply
       # to the release tree, which is the working directory.
-      - name: Stamp the standalone bundle
+      - name: Stamp the Compose bundle
         run: |
-          bash .promotion-tools/.github/scripts/stamp-standalone-release.sh \
+          bash .promotion-tools/.github/scripts/stamp-release.sh \
             "$TARGET_VERSION" "${REGISTRY}/${REGISTRY_ORG}"
         env:
           TARGET_VERSION: ${{ inputs.target_version }}
@@ -424,12 +424,12 @@ jobs:
       # The promotion commit pins .env.example to the retagged images.
       - name: Start the released stack
         id: install-platform
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           cp .env.example .env
           # The e2e and security suites know the test stack's client secrets
           # and admin password, so they are fixed rather than generated.
-          bash ../../.github/scripts/standalone-ci-settings.sh > ci-settings.yml
+          bash ../../.github/scripts/compose-ci-settings.sh > ci-settings.yml
           export COMPOSE_FILE=docker-compose.yml:ci-settings.yml
           sudo sysctl -w vm.max_map_count=262144
           docker compose up -d --wait --wait-timeout 600
@@ -451,7 +451,7 @@ jobs:
 
       - name: Dump service logs on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           mkdir -p /tmp/service-logs
           docker compose ps -a > /tmp/service-logs/services.txt 2>&1 || true
@@ -514,9 +514,9 @@ jobs:
         with:
           path: .promotion-tools
 
-      - name: Package the standalone bundle
+      - name: Package the Compose bundle
         run: |
-          bash .promotion-tools/.github/scripts/build-standalone-bundle.sh \
+          bash .promotion-tools/.github/scripts/build-compose-bundle.sh \
             "$TARGET_RELEASE" \
             dist/
         env:
@@ -566,17 +566,17 @@ jobs:
 
             echo ""
             echo "### Run it"
-            echo "\`choreo-agent-manager-standalone-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
+            echo "\`choreo-agent-manager-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
             echo '```'
-            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-standalone-${VERSION}.tar.gz"
-            echo "tar xzf choreo-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
+            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.tar.gz"
+            echo "tar xzf choreo-agent-manager-${VERSION}.tar.gz && cd compose"
             echo "cp .env.example .env && docker compose up -d --wait"
             echo '```'
-            if [ -f "dist/choreo-agent-manager-standalone-${VERSION}.zip" ]; then
+            if [ -f "dist/choreo-agent-manager-${VERSION}.zip" ]; then
               echo "On Windows, in PowerShell, use the \`.zip\` copy:"
               echo '```powershell'
-              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-standalone-${VERSION}.zip -OutFile choreo-agent-manager-standalone-${VERSION}.zip"
-              echo "Expand-Archive choreo-agent-manager-standalone-${VERSION}.zip -DestinationPath . ; Set-Location standalone"
+              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.zip -OutFile choreo-agent-manager-${VERSION}.zip"
+              echo "Expand-Archive choreo-agent-manager-${VERSION}.zip -DestinationPath . ; Set-Location compose"
               echo "Copy-Item .env.example .env ; docker compose up -d --wait"
               echo '```'
             fi

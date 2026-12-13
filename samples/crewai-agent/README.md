@@ -24,9 +24,9 @@ Python 3.11–3.13. Other samples retain their existing Python 3.10 coverage.
 
 ## Register it in Agent Manager
 
-You run the agent yourself; Agent Manager registers it and issues its API key. Start Agent Manager with `make up` from the repository root (see [`deployments/standalone`](../../deployments/standalone/README.md)), then:
+You run the agent yourself; Agent Manager registers it and issues its API key. Start Agent Manager with `make up` from the repository root (see [`deployments/compose`](../../deployments/compose/README.md)), then:
 
-1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/standalone/.env`) as `admin` with the password `admin`.
+1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password `admin`.
 2. A new install has no projects, so create one first: click **Add project** (**Create project** on the organization overview), enter a **Name** and click **Create**.
 3. Open the project, click **New agent**, enter the name `CrewAI Agent` and click **Register**.
 4. The **Setup Agent** panel opens with an API key already generated. Copy it as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is valid, pick another **Token Duration** and click **Regenerate**.
@@ -47,7 +47,7 @@ export OPENAI_API_KEY="<your-openai-api-key>"
 amp-instrument python main.py    # serves on http://localhost:8000
 ```
 
-Set these as shell variables, not in a `.env` file, so `amp-instrument` can read them. `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`): with `COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which the agent's **Setup Agent** panel shows; otherwise an OpenTelemetry collector you run. See [Traces](../../docs/amp-lite/observability.md). To run it without tracing, leave out `amp-instrument` and the two `AMP_*` variables.
+Set these as shell variables, not in a `.env` file, so `amp-instrument` can read them. `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`): with `COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which the agent's **Setup Agent** panel shows; otherwise an OpenTelemetry collector you run. See [Traces](../../docs/platform/observability.md). To run it without tracing, leave out `amp-instrument` and the two `AMP_*` variables.
 
 ## Try it
 
@@ -57,7 +57,7 @@ curl -s localhost:8000/chat \
   -d '{"session_id": "s1", "message": "What is the capital of France?"}'
 ```
 
-AMP Lite does not store traces, so open them in the backend behind your collector. Each trace shows the two agents and the model call for the request.
+AMP 2.x does not store traces, so open them in the backend behind your collector. Each trace shows the two agents and the model call for the request.
 
 ## Notes
 

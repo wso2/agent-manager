@@ -1,10 +1,10 @@
-# AMP Lite database schema, in logical types. Source of truth for the per-database baselines:
-# edit this file, then run `make schema`. Rules and decisions: the AMP Lite schema design.
+# AMP 2.x database schema, in logical types. Source of truth for the per-database baselines:
+# edit this file, then run `make schema`. Rules and decisions: the AMP 2.x schema design.
 #
 # Types: id (UUID v7 from the app), text (needs size), longtext, json, bool, int, bigint, time (UTC), binary.
 # Every column is NOT NULL unless `nullable: true`. on_delete is `cascade` or omitted (no action).
 #
-# Every table is in the baseline (001): while AMP Lite is in development the baseline is edited in place, so a schema
+# Every table is in the baseline (001): while AMP 2.x is in development the baseline is edited in place, so a schema
 # change needs a fresh database. From 2.0.0 on, a change goes into a new migration (`migrations:` plus
 # `migration: "NNN"` on the table) instead.
 

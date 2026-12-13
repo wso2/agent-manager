@@ -36,7 +36,7 @@ LangGraph via Traceloop puts the thread on its own spans, so a wrapping server s
 | Var | Purpose |
 |---|---|
 | `AMP_OTEL_ENDPOINT` | OTLP/HTTP collector base URL (required) |
-| `AMP_AGENT_API_KEY` | agent API key → sent as `authorization: Bearer <key>` (Agent Manager Lite's OTel collector) and as `x-amp-api-key` (the cloud gateway) (required) |
+| `AMP_AGENT_API_KEY` | agent API key → sent as `authorization: Bearer <key>` (Agent Manager AMP 2.x's OTel collector) and as `x-amp-api-key` (the cloud gateway) (required) |
 | `AMP_TRACE_CONTENT` | capture prompt/completion content |
 | `AMP_DEBUG` | `1` → debug logging to stderr |
 

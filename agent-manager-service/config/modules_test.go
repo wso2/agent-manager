@@ -141,7 +141,7 @@ func TestOffModuleConfigIsIgnored(t *testing.T) {
 }
 
 // composeFile is the amp.yaml the Compose stack ships.
-const composeFile = "../../deployments/standalone/amp.yaml"
+const composeFile = "../../deployments/compose/amp.yaml"
 
 // composeStack is what docker-compose.yml works out from .env for amp-api,
 // and the amp.yaml setting each one fills, with its default.

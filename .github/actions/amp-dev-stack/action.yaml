@@ -1,6 +1,6 @@
 name: Bring up AMP dev stack (build-from-source)
 description: >
-  Stands up AMP Lite with Docker Compose (deployments/standalone) from the
+  Stands up AMP 2.x with Docker Compose (deployments/compose) from the
   working tree — building the agent-manager-service image from source (NOT
   a released image), so jobs validate the current PR's API changes end to
   end. No Kubernetes, Helm or port-forwards: the API is on :9000, ThunderID
@@ -78,7 +78,7 @@ runs:
         MODULES: ${{ inputs.modules }}
       run: |
         set -euo pipefail
-        cd deployments/standalone
+        cd deployments/compose
         # Most jobs authenticate as a machine client, with client_credentials
         # against ThunderID (test/instrumentation-matrix/heavy/amp_client.py),
         # so they run in identity-provider mode: file mode mints and validates
@@ -86,7 +86,7 @@ runs:
         # suite also know the test stack's client secrets and admin password,
         # so they are fixed here instead of generated. The environment wins
         # over amp.yaml.
-        bash ../../.github/scripts/standalone-ci-settings.sh "$AUTH_MODE" > ci-settings.yml
+        bash ../../.github/scripts/compose-ci-settings.sh "$AUTH_MODE" > ci-settings.yml
         export COMPOSE_FILE=docker-compose.yml:docker-compose.build.yml:ci-settings.yml
         case "$DISTRIBUTION" in
           amp) ;;

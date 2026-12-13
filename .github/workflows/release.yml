@@ -142,9 +142,9 @@ jobs:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
-      - name: Pin the standalone bundle to this release's images
+      - name: Pin the Compose bundle to this release's images
         run: |
-          bash .github/scripts/stamp-standalone-release.sh \
+          bash .github/scripts/stamp-release.sh \
             "$TARGET_RELEASE" "${REGISTRY}/${REGISTRY_ORG}"
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
@@ -318,12 +318,12 @@ jobs:
       # The release commit pins .env.example to the images built above.
       - name: Start the released stack
         id: install-platform
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           cp .env.example .env
           # The e2e and security suites know the test stack's client secrets
           # and admin password, so they are fixed rather than generated.
-          bash ../../.github/scripts/standalone-ci-settings.sh > ci-settings.yml
+          bash ../../.github/scripts/compose-ci-settings.sh > ci-settings.yml
           export COMPOSE_FILE=docker-compose.yml:ci-settings.yml
           sudo sysctl -w vm.max_map_count=262144
           docker compose up -d --wait --wait-timeout 600
@@ -345,7 +345,7 @@ jobs:
 
       - name: Dump service logs on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           mkdir -p /tmp/service-logs
           docker compose ps -a > /tmp/service-logs/services.txt 2>&1 || true
@@ -414,9 +414,9 @@ jobs:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
-      - name: Package the standalone bundle
+      - name: Package the Compose bundle
         run: |
-          bash .github/scripts/build-standalone-bundle.sh \
+          bash .github/scripts/build-compose-bundle.sh \
             "$TARGET_RELEASE" \
             dist/
         env:
@@ -462,26 +462,26 @@ jobs:
 
             echo ""
             echo "### Run it"
-            echo "\`choreo-agent-manager-standalone-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
+            echo "\`choreo-agent-manager-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
             echo '```'
-            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-standalone-${VERSION}.tar.gz"
-            echo "tar xzf choreo-agent-manager-standalone-${VERSION}.tar.gz && cd standalone"
+            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.tar.gz"
+            echo "tar xzf choreo-agent-manager-${VERSION}.tar.gz && cd compose"
             echo "cp .env.example .env && docker compose up -d --wait"
             echo '```'
             # Written after packaging, from what is in dist/: a release cut from a
             # ref older than the .zip bundle has only the .tar.gz.
-            if [ -f "dist/choreo-agent-manager-standalone-${VERSION}.zip" ]; then
+            if [ -f "dist/choreo-agent-manager-${VERSION}.zip" ]; then
               echo "On Windows, in PowerShell, use the \`.zip\` copy:"
               echo '```powershell'
-              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-standalone-${VERSION}.zip -OutFile choreo-agent-manager-standalone-${VERSION}.zip"
-              echo "Expand-Archive choreo-agent-manager-standalone-${VERSION}.zip -DestinationPath . ; Set-Location standalone"
+              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.zip -OutFile choreo-agent-manager-${VERSION}.zip"
+              echo "Expand-Archive choreo-agent-manager-${VERSION}.zip -DestinationPath . ; Set-Location compose"
               echo "Copy-Item .env.example .env ; docker compose up -d --wait"
               echo '```'
             fi
             if ls dist/amp_v"${VERSION}"_* >/dev/null 2>&1; then
               echo ""
               echo "### Binaries"
-              echo "\`amp\` with the console embedded. The Linux archives are what you build your own \`amp\` image from (\`standalone/image\` in the bundle):"
+              echo "\`amp\` with the console embedded. The Linux archives are what you build your own \`amp\` image from (\`compose/image\` in the bundle):"
               echo ""
               for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
                 echo "- \`amp_v${VERSION}_${t}\`"

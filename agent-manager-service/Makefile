@@ -29,7 +29,7 @@ wire: ## Run wire code gen.
 .PHONY: schema
 schema: ## Render the schema files into the per-database migrations, then the PostgreSQL schema file.
 	@go run ./db_migrations/schema/cmd/schemagen
-	@go run ./cmd/gen-postgres-schema ../deployments/standalone/db/postgres/schema.sql
+	@go run ./cmd/gen-postgres-schema ../deployments/compose/db/postgres/schema.sql
 
 .PHONY: gen-instrumentation-contract
 gen-instrumentation-contract: ## Regenerate the instrumentation-matrix JSON schemas from cmd/gen-instrumentation-contract.
@@ -37,8 +37,8 @@ gen-instrumentation-contract: ## Regenerate the instrumentation-matrix JSON sche
 	@echo "Regenerated traceloop/v1 contract schemas."
 
 .PHONY: codegen
-config-docs: ## Write the configuration reference (docs/amp-lite/configuration.md).
-	@go run ./cmd/gen-config-docs ../docs/amp-lite/configuration.md
+config-docs: ## Write the configuration reference (docs/platform/configuration.md).
+	@go run ./cmd/gen-config-docs ../docs/platform/configuration.md
 
 codegen: ## Run code gen.
 	@echo "Running go generate"
@@ -126,8 +126,8 @@ build-observability: ## Build bin/amp-observability, the observability data plan
 	go build -o bin/amp-observability ./cmd/amp-observability
 
 .PHONY: image-observability
-image-observability: ## Build the observability data plane's image, amp-observability:lite.
-	docker build -f cmd/amp-observability/Dockerfile -t amp-observability:lite .
+image-observability: ## Build the observability data plane's image, amp-observability:dev.
+	docker build -f cmd/amp-observability/Dockerfile -t amp-observability:dev .
 
 .PHONY: lint
 lint: ## Lint code.
