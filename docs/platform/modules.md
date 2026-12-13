@@ -26,6 +26,20 @@ A distribution is a `main` package that chooses its modules with blank imports:
 
 Both call `cli.Main`, so they share every command. The Dockerfile builds one or the other with `--build-arg DISTRIBUTION=amp|amp-core`.
 
+## Products
+
+A product is the core plus the modules that are on by default. Products ship the same image and binaries; they differ only in those defaults and in what their distribution is called. They are rows of [`agent-manager-service/config/products.yaml`](../../agent-manager-service/config/products.yaml):
+
+| Key | What it sets |
+|---|---|
+| `name` | The product, as the release workflow's `product` input names it |
+| `title` | Its name in release notes and the release title (`Choreo AI Gateway`) |
+| `dist` | The name of its Compose bundle (`<dist>-<version>.tar.gz`, unpacking to `<dist>-<version>/`) and, later, its Helm chart |
+| `modules` | The modules on by default: the Compose stack's `x-modules`, and the modules `amp` turns on when `amp.yaml` and `AMP_MODULES` give no list |
+| `optional` | The modules a user may still switch on (`COMPOSE_PROFILES`), named in the bundle's `.env.example` |
+
+Today there is one, `ai-gateway`. At release, `.github/scripts/stamp-product.sh` writes the product into the release commit (`x-modules`, the `.env.example` example, and `.github/release-product`, which a promotion reads), and `build-compose-bundle.sh --product` names the bundle. A new product is a new row and a new option of the release workflow's `product` input; `TestProductModulesAreKnown` checks that it names only modules `amp` links.
+
 ## Core or module?
 
 **The rule:** the core holds what every distribution needs and what modules build on. Everything else is a module, and the core never imports one.

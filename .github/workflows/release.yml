@@ -1,4 +1,4 @@
-name: Choreo AI Agent Management Platform Release
+name: Choreo AI Management Platform Release
 
 on:
   workflow_dispatch:
@@ -8,6 +8,13 @@ on:
         required: false
         default: "main"
         type: string
+      product:
+        description: "Product to release (agent-manager-service/config/products.yaml)"
+        required: true
+        default: "ai-gateway"
+        type: choice
+        options:
+          - ai-gateway
       target_version:
         description: "Release version: X.Y.Z-mN, X.Y.Z-alpha, -beta, -rc (numbered from 2: -alpha2, -rc2) or X.Y.Z"
         required: true
@@ -18,7 +25,7 @@ on:
         default: false
         type: boolean
 
-run-name: Agent Manager Release ${{ inputs.target_version }}
+run-name: Release ${{ inputs.product }} ${{ inputs.target_version }}
 
 env:
   REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
@@ -157,6 +164,17 @@ jobs:
             "$TARGET_RELEASE" "${REGISTRY}/${REGISTRY_ORG}"
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # The product's default modules and name go into the release commit, so
+      # the bundle, the release notes and a later promotion all read them there.
+      - name: Make the Compose bundle the product's distribution
+        run: bash .github/scripts/stamp-product.sh "$PRODUCT"
+        env:
+          PRODUCT: ${{ inputs.product }}
         shell: bash
 
       - name: Commit version updates
@@ -480,17 +498,18 @@ jobs:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
       - name: Package the Compose bundle
         run: |
           bash .github/scripts/build-compose-bundle.sh \
+            --product "$(cat .github/release-product)" \
             "$TARGET_RELEASE" \
             dist/
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
-
-      - name: Setup Go
-        uses: ./.github/actions/setup-go
 
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-console-node
@@ -515,53 +534,15 @@ jobs:
       - name: Generate release body
         id: release-body
         run: |
-          CONFIG_FILE=".github/release-config.json"
-
-          {
-            echo "## Release amp/v${VERSION}"
-            echo ""
-            echo "### Docker Images"
-
-            jq -r '.images[].name' "$CONFIG_FILE" | while read -r name; do
-              echo "- \`${REGISTRY}/${REGISTRY_ORG}/${name}:v${VERSION}\`"
-            done
-
-            echo ""
-            echo "### Run it"
-            echo "\`choreo-agent-manager-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
-            echo '```'
-            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.tar.gz"
-            echo "tar xzf choreo-agent-manager-${VERSION}.tar.gz && cd compose"
-            echo "cp .env.example .env && docker compose up -d --wait"
-            echo '```'
-            # Written after packaging, from what is in dist/: a release cut from a
-            # ref older than the .zip bundle has only the .tar.gz.
-            if [ -f "dist/choreo-agent-manager-${VERSION}.zip" ]; then
-              echo "On Windows, in PowerShell, use the \`.zip\` copy:"
-              echo '```powershell'
-              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.zip -OutFile choreo-agent-manager-${VERSION}.zip"
-              echo "Expand-Archive choreo-agent-manager-${VERSION}.zip -DestinationPath . ; Set-Location compose"
-              echo "Copy-Item .env.example .env ; docker compose up -d --wait"
-              echo '```'
-            fi
-            if ls dist/amp_v"${VERSION}"_* >/dev/null 2>&1; then
-              echo ""
-              echo "### Binaries"
-              echo "\`amp\` with the console embedded. The Linux archives are what you build your own \`amp\` image from (\`compose/image\` in the bundle):"
-              echo ""
-              for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
-                echo "- \`amp_v${VERSION}_${t}\`"
-              done
-              echo ""
-              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
-            fi
-          } > /tmp/release-body.md
-
+          bash .github/scripts/release-body.sh \
+            "$VERSION" "${REGISTRY}/${REGISTRY_ORG}" "$REPO_OWNER" dist/ > /tmp/release-body.md
+          title="$(bash .github/scripts/product-info.sh "$(cat .github/release-product)" | sed -n 's/^title=//p')"
+          echo "name=${title} ${VERSION}" >> "$GITHUB_OUTPUT"
           {
             echo "body<<RELEASE_BODY_EOF"
             cat /tmp/release-body.md
             echo "RELEASE_BODY_EOF"
-          } >> $GITHUB_OUTPUT
+          } >> "$GITHUB_OUTPUT"
         env:
           VERSION: ${{ inputs.target_version }}
           # The published URLs follow the repository, not REGISTRY_ORG, which
@@ -574,7 +555,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: amp/v${{ inputs.target_version }}
-          name: Release amp/v${{ inputs.target_version }}
+          name: ${{ steps.release-body.outputs.name }}
           body: ${{ steps.release-body.outputs.body }}
           draft: true
           prerelease: ${{ needs.prepare-release.outputs.prerelease == 'true' }}

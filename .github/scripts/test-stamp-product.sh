@@ -1,0 +1,70 @@
+#!/usr/bin/env bash
+# test-stamp-product.sh — checks stamp-product.sh and build-compose-bundle.sh --product.
+#
+# Works on a copy of deployments/ and .github/, so the checkout is left alone.
+# Needs Go and zip; the Compose checks also need `docker compose` and are
+# skipped without it. Runs from any directory.
+set -euo pipefail
+
+REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
+work="$(mktemp -d)"
+trap 'rm -rf "$work"' EXIT
+mkdir "$work/repo"
+cp -R "$REPO_ROOT/deployments" "$REPO_ROOT/.github" "$work/repo/"
+ln -s "$REPO_ROOT/agent-manager-service" "$work/repo/agent-manager-service"
+cd "$work/repo"
+fail=0
+check() { # check <description> <command...>
+	local what="$1"
+	shift
+	if ! "$@"; then
+		echo "FAIL $what" >&2
+		fail=1
+	fi
+}
+
+# An unknown product is refused, naming the known ones.
+if out="$(bash .github/scripts/stamp-product.sh nope 2>&1)"; then
+	echo "FAIL stamp-product.sh accepted an unknown product" >&2
+	fail=1
+elif [[ "$out" != *"unknown product 'nope' (known: ai-gateway)"* ]]; then
+	echo "FAIL stamp-product.sh nope: unexpected message: $out" >&2
+	fail=1
+fi
+
+bash .github/scripts/stamp-product.sh ai-gateway >/dev/null
+check "x-modules default" grep -qxF 'x-modules: &modules ${AMP_MODULES:-ai-gateway,${COMPOSE_PROFILES:-}}' deployments/compose/docker-compose.yml
+check "COMPOSE_PROFILES example" grep -qxF '#COMPOSE_PROFILES=observability,ai-hub' deployments/compose/.env.example
+check "release-product" test "$(cat .github/release-product)" = ai-gateway
+
+if docker compose version >/dev/null 2>&1; then
+	modules() { # modules [COMPOSE_PROFILES]: amp-api's AMP_MODULES
+		(cd deployments/compose && COMPOSE_PROFILES="${1:-}" docker compose config --format json 2>/dev/null) |
+			python3 -c 'import json,sys; print(json.load(sys.stdin)["services"]["amp-api"]["environment"]["AMP_MODULES"])'
+	}
+	check "modules with no .env" test "$(modules)" = "ai-gateway,"
+	check "modules with observability" test "$(modules observability)" = "ai-gateway,observability"
+else
+	echo "skip: docker compose is not installed"
+fi
+
+# The bundle is named after the product and unpacks to its own folder.
+bash .github/scripts/pin-compose-images.sh v2.0.0-m1 ghcr.io/example >/dev/null
+bash .github/scripts/build-compose-bundle.sh --product ai-gateway 2.0.0-m1 "$work/dist" >/dev/null
+got="$(cd "$work/dist" && ls | sort | tr '\n' ' ')"
+want="choreo-ai-gateway-2.0.0-m1.tar.gz choreo-ai-gateway-2.0.0-m1.tar.gz.sha256 choreo-ai-gateway-2.0.0-m1.zip choreo-ai-gateway-2.0.0-m1.zip.sha256 "
+check "bundle files: got '$got'" test "$got" = "$want"
+listing="$(tar tzf "$work/dist/choreo-ai-gateway-2.0.0-m1.tar.gz")"
+check "tar has docker-compose.yml under its folder" grep -qx 'choreo-ai-gateway-2.0.0-m1/docker-compose.yml' <<<"$listing"
+check "tar leaves out the build overlay" test -z "$(grep 'docker-compose.build.yml' <<<"$listing")"
+check "tar has nothing outside its folder" test -z "$(grep -v '^choreo-ai-gateway-2.0.0-m1/' <<<"$listing")"
+zlisting="$(unzip -Z1 "$work/dist/choreo-ai-gateway-2.0.0-m1.zip")"
+check "zip has docker-compose.yml under its folder" grep -qx 'choreo-ai-gateway-2.0.0-m1/docker-compose.yml' <<<"$zlisting"
+check "zip leaves out the build overlay" test -z "$(grep 'docker-compose.build.yml' <<<"$zlisting")"
+if bash .github/scripts/build-compose-bundle.sh 2.0.0-m1 "$work/dist2" >/dev/null 2>&1; then
+	echo "FAIL build-compose-bundle.sh ran without --product" >&2
+	fail=1
+fi
+
+[ "$fail" = 0 ] && echo "ok: products stamp the Compose bundle"
+exit "$fail"

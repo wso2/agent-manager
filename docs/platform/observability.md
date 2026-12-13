@@ -92,7 +92,7 @@ The collector, `observability-migrate` and `observability-query` reach your Clic
 
 In production the data plane can run apart from Agent Manager, on another host if you like, from a folder of its own: [`observability/`](../../deployments/compose/observability) in the bundle's `compose` folder, with its own `docker-compose.yml` and `.env`, on your own ClickHouse. It reads the same `observability.yaml`, one folder up: on another host, copy the `observability` folder and `observability.yaml` beside it, as they are in the bundle. It makes both calls between the two: heartbeats to `amp-api`'s internal port with a credential, and downloads of Agent Manager's public keys. `amp-api` never calls the data plane.
 
-On Agent Manager's side, from the `compose` folder:
+On Agent Manager's side, from the bundle's folder:
 
 1. Turn the module on without its containers: leave `observability` out of `COMPOSE_PROFILES` in `.env`, and add
 
@@ -119,7 +119,7 @@ On Agent Manager's side, from the `compose` folder:
 
    The credential is the line after the one ending `it is shown only once:`; the lines around it are `amp-api`'s logs.
 
-On the data plane's side, from the `compose/observability` folder:
+On the data plane's side, from the bundle's `observability` folder:
 
 3. Change five keys in `../observability.yaml`:
 

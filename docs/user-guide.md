@@ -29,8 +29,8 @@ Each release attaches a Compose bundle pinned to that release's images, as a `.t
 Linux and macOS:
 
 ```bash
-curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-<version>.tar.gz
-tar xzf choreo-agent-manager-<version>.tar.gz && cd compose
+curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-ai-gateway-<version>.tar.gz
+tar xzf choreo-ai-gateway-<version>.tar.gz && cd choreo-ai-gateway-<version>
 cp .env.example .env
 docker compose up -d --wait
 ```
@@ -38,9 +38,9 @@ docker compose up -d --wait
 Windows, in PowerShell:
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-<version>.zip -OutFile choreo-agent-manager-<version>.zip
-Expand-Archive choreo-agent-manager-<version>.zip -DestinationPath .
-Set-Location compose
+Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-ai-gateway-<version>.zip -OutFile choreo-ai-gateway-<version>.zip
+Expand-Archive choreo-ai-gateway-<version>.zip -DestinationPath .
+Set-Location choreo-ai-gateway-<version>
 Copy-Item .env.example .env
 docker compose up -d --wait
 ```
@@ -57,19 +57,19 @@ Every image in the bundle can be replaced from `.env`, for example with images b
 
 ## Settings
 
-AMP's settings are in one file, `amp.yaml`, in the `compose` folder, including each module's. The [configuration reference](platform/configuration.md) lists every key, and says what goes elsewhere: ThunderID, the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. After changing `amp.yaml`, restart AMP: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `AMP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `amp-init` writes into ThunderID, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
+AMP's settings are in one file, `amp.yaml`, in the bundle's folder, including each module's. The [configuration reference](platform/configuration.md) lists every key, and says what goes elsewhere: ThunderID, the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. After changing `amp.yaml`, restart AMP: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `AMP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `amp-init` writes into ThunderID, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
 
 The admin password defaults to `admin`; other passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
 
 ## Run amp commands
 
-`amp` has commands for secrets and modules (`amp secret show admin-password`, `amp module health ai-gateway`, …). Run them in the API container, from the `compose` folder: `docker compose exec amp-api amp <command>`.
+`amp` has commands for secrets and modules (`amp secret show admin-password`, `amp module health ai-gateway`, …). Run them in the API container, from the bundle's folder: `docker compose exec amp-api amp <command>`.
 
 ## Choose a database
 
 AMP stores its data in SQLite by default, and the API creates and migrates its tables on every start.
 
-To use PostgreSQL, bring your own server: the bundle doesn't include one. Before the first start, create the tables from `compose/db/postgres/schema.sql` as the database's owner, give AMP a login that only reads and writes data, and set the `db:` block in `amp.yaml` to that login. [The PostgreSQL README](../deployments/compose/db/postgres/README.md) has the steps and the privileges. AMP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its release.
+To use PostgreSQL, bring your own server: the bundle doesn't include one. Before the first start, create the tables from the bundle's `db/postgres/schema.sql` as the database's owner, give AMP a login that only reads and writes data, and set the `db:` block in `amp.yaml` to that login. [The PostgreSQL README](../deployments/compose/db/postgres/README.md) has the steps and the privileges. AMP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its release.
 
 Switching databases later does not copy data across.
 
@@ -158,7 +158,7 @@ While it is off, its operations (gateways, a provider's gateway settings, MCP pr
 
 ## Everyday operations
 
-Run these from the `compose` folder:
+Run these from the bundle's folder:
 
 | Task | Command |
 |---|---|
@@ -200,7 +200,7 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 ## Troubleshooting
 
 - **A port is already in use:** change the matching `*_PORT` setting in `.env` (and in `amp.yaml` for the API and ThunderID ports).
-- **`thunder-setup` fails with `can't open '/amp/thunder/entrypoint.sh'`:** Docker can't see the bundle's folder. On macOS with Colima, move the `compose` folder inside your home folder.
+- **`thunder-setup` fails with `can't open '/amp/thunder/entrypoint.sh'`:** Docker can't see the bundle's folder. On macOS with Colima, move the bundle's folder inside your home folder.
 - **`thunder.amp.localhost` or `*.gateway.localhost` doesn't resolve:** browsers resolve `*.localhost` to 127.0.0.1 themselves, but some command-line tools and agent runtimes don't. Add the names to `/etc/hosts`, or call `localhost:19080` with a `Host: default-default.gateway.localhost` header.
 
 ## Limits of this preview

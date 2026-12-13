@@ -1,4 +1,4 @@
-name: Choreo AI Agent Management Platform Release Promotion
+name: Choreo AI Management Platform Release Promotion
 
 # Promotes an existing release to a new version without rebuilding it: images are
 # retagged by digest, and the version-stamped Compose bundle is
@@ -506,9 +506,14 @@ jobs:
         with:
           path: .promotion-tools
 
+      - name: Setup Go
+        uses: ./.promotion-tools/.github/actions/setup-go
+
+      # The product the source release was cut for, recorded in its commit.
       - name: Package the Compose bundle
         run: |
           bash .promotion-tools/.github/scripts/build-compose-bundle.sh \
+            --product "$(cat .github/release-product 2>/dev/null || echo ai-gateway)" \
             "$TARGET_RELEASE" \
             dist/
         env:
@@ -542,57 +547,21 @@ jobs:
       - name: Generate release body
         id: release-body
         run: |
-          CONFIG_FILE=".github/release-config.json"
-
           {
-            echo "## Release amp/v${VERSION}"
-            echo ""
             echo "Promoted from \`amp/v${SOURCE_VERSION}\`. The container images below are the"
             echo "same images published for \`amp/v${SOURCE_VERSION}\`, retagged by digest."
             echo ""
-            echo "### Docker Images"
-
-            jq -r '.images[].name' "$CONFIG_FILE" | while read -r name; do
-              echo "- \`${REGISTRY}/${REGISTRY_ORG}/${name}:v${VERSION}\`"
-            done
-
-            echo ""
-            echo "### Run it"
-            echo "\`choreo-agent-manager-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
-            echo '```'
-            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.tar.gz"
-            echo "tar xzf choreo-agent-manager-${VERSION}.tar.gz && cd compose"
-            echo "cp .env.example .env && docker compose up -d --wait"
-            echo '```'
-            if [ -f "dist/choreo-agent-manager-${VERSION}.zip" ]; then
-              echo "On Windows, in PowerShell, use the \`.zip\` copy:"
-              echo '```powershell'
-              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.zip -OutFile choreo-agent-manager-${VERSION}.zip"
-              echo "Expand-Archive choreo-agent-manager-${VERSION}.zip -DestinationPath . ; Set-Location compose"
-              echo "Copy-Item .env.example .env ; docker compose up -d --wait"
-              echo '```'
-            fi
-            # Listed from what was carried over, so a source release without
-            # binaries gets no Binaries section.
-            if ls dist/amp_v"${VERSION}"_* >/dev/null 2>&1; then
-              echo ""
-              echo "### Binaries"
-              echo "The \`amp\` binaries published for \`amp/v${SOURCE_VERSION}\`, renamed and not rebuilt, so"
-              echo "\`amp version\` reports ${SOURCE_VERSION}."
-              echo ""
-              for f in dist/amp_v"${VERSION}"_*; do
-                echo "- \`$(basename "$f")\`"
-              done
-              echo ""
-              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
-            fi
+            bash .promotion-tools/.github/scripts/release-body.sh \
+              "$VERSION" "${REGISTRY}/${REGISTRY_ORG}" "$REPO_OWNER" dist/
           } > /tmp/release-body.md
-
+          product="$(cat .github/release-product 2>/dev/null || echo ai-gateway)"
+          title="$(bash .promotion-tools/.github/scripts/product-info.sh "$product" | sed -n 's/^title=//p')"
+          echo "name=${title} ${VERSION}" >> "$GITHUB_OUTPUT"
           {
             echo "body<<RELEASE_BODY_EOF"
             cat /tmp/release-body.md
             echo "RELEASE_BODY_EOF"
-          } >> $GITHUB_OUTPUT
+          } >> "$GITHUB_OUTPUT"
         env:
           VERSION: ${{ inputs.target_version }}
           SOURCE_VERSION: ${{ inputs.source_version }}
@@ -606,7 +575,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: amp/v${{ inputs.target_version }}
-          name: Release amp/v${{ inputs.target_version }}
+          name: ${{ steps.release-body.outputs.name }}
           body: ${{ steps.release-body.outputs.body }}
           draft: true
           files: dist/*
