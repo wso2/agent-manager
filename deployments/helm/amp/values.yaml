@@ -1,0 +1,225 @@
+# The Choreo AI Management Platform on Kubernetes: Agent Manager (the API
+# and the console, one image) and the bundled AI Gateway. One replica on
+# SQLite, its data on a PersistentVolumeClaim. README.md describes every
+# setting below.
+#
+# One install per namespace: the bundled gateway's chart cannot read the
+# release name, so the resources the gateway refers to have fixed names
+# (the amp Service, the amp-gateway-* Secrets).
+
+# The product this chart is a distribution of (agent-manager-service/config/
+# products.yaml). The release stamps it with the modules below.
+product: ai-gateway
+
+# The amp image: the API, the console and `amp init`. A release pins it to
+# its own published image.
+image:
+  repository: amp-api
+  tag: dev
+  pullPolicy: IfNotPresent
+
+imagePullSecrets: []
+
+# The modules that are on. The product turns its own on; the others are
+# optional and switched on here. A change restarts Agent Manager.
+modules:
+  ai-gateway:
+    enabled: true
+  # Traces. The module tells agents where to send spans and the console where
+  # to read them; the observability data plane (the OTel collector,
+  # observability-query and ClickHouse) runs outside this chart, for example
+  # as deployments/compose/observability, at the two URLs below.
+  observability:
+    enabled: false
+    otlpUrl: ""
+    queryUrl: ""
+  # Subscription plans and the API portals they are published to. It runs
+  # no workload of its own.
+  ai-hub:
+    enabled: false
+
+# How operators sign in. Only file sign-in for now: accounts are kept by
+# Agent Manager, which issues the tokens. The bundled ThunderID that the
+# Compose stack runs is not part of this chart.
+auth:
+  mode: file
+  adminUsername: admin
+  # Empty generates one on install, kept in the amp-admin Secret (key
+  # password). Read with:
+  #   kubectl get secret amp-admin -o jsonpath='{.data.password}' | base64 -d
+  adminPassword: ""
+  # More console users: name:password[:admin], comma-separated. Read on the
+  # first start only.
+  defaultUsers: ""
+
+# Where browsers reach the API and the console, and where self-hosted
+# gateways and API portals reach the internal server. The console's setup
+# instructions show them. The defaults suit `kubectl port-forward`.
+publicUrl: http://localhost:8080
+internalUrl: https://localhost:9243
+
+service:
+  type: ClusterIP
+  # The API and the console.
+  port: 8080
+  # The internal server, which gateways and module workloads connect to,
+  # over TLS with a certificate Agent Manager generates.
+  internalPort: 9243
+
+ingress:
+  enabled: false
+  className: ""
+  annotations: {}
+  # The API and the console, at publicUrl's host.
+  host: ""
+  tls: []
+
+persistence:
+  # The SQLite database, generated secrets, signing keys and certificates.
+  # Kept on helm uninstall.
+  size: 1Gi
+  storageClass: ""
+  accessMode: ReadWriteOnce
+  existingClaim: ""
+
+resources:
+  requests:
+    cpu: 100m
+    memory: 256Mi
+  limits:
+    memory: 1Gi
+
+podSecurityContext:
+  runAsUser: 1000
+  runAsGroup: 1000
+  runAsNonRoot: true
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+
+securityContext:
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop: [ALL]
+
+nodeSelector: {}
+tolerations: []
+affinity: {}
+podAnnotations: {}
+
+log:
+  level: INFO
+
+console:
+  docsUrl: https://choreolabs.com/agent-platform/docs/next
+
+# More amp.yaml settings, merged over the ones this chart writes. The
+# configuration reference lists every key; secrets are better set as
+# extraEnv from a Secret.
+config: {}
+extraEnv: []
+
+# Generates the Secrets once, on install, and leaves them alone on every
+# upgrade and on uninstall: the gateway's registration token, encryption key
+# and listener certificate, the admin password and the generated client
+# secrets. Runs amp init, then openssl in the gateway controller's image,
+# then kubectl.
+initJob:
+  image:
+    repository: docker.io/alpine/k8s
+    tag: "1.33.4"
+    pullPolicy: IfNotPresent
+  resources: {}
+
+# The AI Gateway module's default gateway: the bundled one when
+# gateway.enabled, at the address agents reach it on.
+aiGateway:
+  defaultGateway:
+    name: default
+    # Where agents call the gateway. The default is the bundled gateway's
+    # Service, for agents in the cluster; set your own host for others.
+    vhost: http://amp-gateway-gateway-runtime:8080
+
+# The bundled AI Gateway: the api-platform gateway chart, connected to Agent
+# Manager's internal server with the registration token from the amp-gateway-
+# token Secret. Everything under gateway.gateway is that chart's own values.
+# false leaves it out (the AI Gateway module stays on) once your own gateways
+# connect.
+gateway:
+  enabled: true
+  fullnameOverride: amp-gateway
+  gateway:
+    controller:
+      image:
+        pullPolicy: IfNotPresent
+      controlPlane:
+        # The amp Service's internal port.
+        host: amp:9243
+        token:
+          source: file
+          secretName: amp-gateway-token
+          key: token
+      tls:
+        enabled: true
+        certificateProvider: secret
+        secret:
+          name: amp-gateway-listener-tls
+      encryptionKeys:
+        enabled: true
+        secretName: amp-gateway-encryption-key
+      # The controller image this chart version runs (2026.09.24) answers
+      # health checks on its admin port, as the Compose stack checks it.
+      deployment:
+        livenessProbe:
+          httpGet:
+            path: /api/admin/v1/health
+            port: admin
+        readinessProbe:
+          httpGet:
+            path: /api/admin/v1/health
+            port: admin
+        startupProbe:
+          httpGet:
+            path: /api/admin/v1/health
+            port: admin
+    gatewayRuntime:
+      image:
+        pullPolicy: IfNotPresent
+      service:
+        type: ClusterIP
+    config:
+      controller:
+        controlplane:
+          # Agent Manager's internal server has a self-signed certificate.
+          insecure_skip_verify: true
+      # The Compose stack's gateway policy settings (deployments/compose/
+      # gateway/config.toml.tmpl), but for the numbers, which are the
+      # policies' own defaults: this chart writes numbers as TOML floats.
+      policy_configurations:
+        jwtauth_v1:
+          allowedalgorithms: [RS256, ES256]
+          authheaderscheme: ""
+          errormessage: Authentication failed
+          errormessageformat: json
+          jwkscachettl: 5m
+          jwksfetchretryinterval: 2s
+          jwksfetchtimeout: 5s
+          leeway: 30s
+          validateissuer: true
+          # Agent Manager's tokens, with the key set its API serves.
+          keymanagers:
+            - issuer: agent-manager-service
+              name: agent-manager-service
+              jwks:
+                remote:
+                  skipTlsVerify: true
+                  uri: http://amp:8080/auth/external/jwks.json
+        mcpauth_v1:
+          # The host part of aiGateway.defaultGateway.vhost.
+          gatewayhost: amp-gateway-gateway-runtime
+        ratelimit_v1:
+          algorithm: fixed-window
+          backend: memory
+          memory:
+            cleanup_interval: 5m

@@ -4,9 +4,11 @@
 # A product (agent-manager-service/config/products.yaml) is the core plus the
 # modules on by default. This writes its modules into docker-compose.yml's
 # x-modules default, names its optional modules in .env.example's
-# COMPOSE_PROFILES example, and records the product in .github/release-product
-# so a promotion rebuilds the same distribution. Run it in the release commit,
-# after stamp-release.sh.
+# COMPOSE_PROFILES example, names the Helm chart after the product (Chart.yaml
+# name and description) and sets its values.yaml product and each module's
+# enabled default (on for the product's modules, off for its optional ones),
+# and records the product in .github/release-product so a promotion rebuilds
+# the same distribution. Run it in the release commit, after stamp-release.sh.
 #
 # Usage: stamp-product.sh <product>   (run from the repo root)
 set -euo pipefail
@@ -20,6 +22,9 @@ info="$(bash "$SCRIPT_DIR/product-info.sh" "$PRODUCT")"
 value() { sed -n "s/^$1=//p" <<<"$info"; }
 MODULES="$(value modules)"
 OPTIONAL="$(value optional)"
+TITLE="$(value title)"
+DIST="$(value dist)"
+CHART_DIR="deployments/helm/amp"
 
 tmp="$(mktemp)"
 sed "s#^x-modules: &modules .*#x-modules: \&modules \${AMP_MODULES:-${MODULES},\${COMPOSE_PROFILES:-}}#" "$COMPOSE_FILE" > "$tmp"
@@ -35,5 +40,33 @@ else
 fi
 mv "$tmp" "$ENV_FILE"
 
+# The chart: its name and description, and in values.yaml the product and
+# each module's enabled default. A module of the product the chart does not
+# list is an error, so the chart never ships without it.
+tmp="$(mktemp)"
+sed -e "s/^name: .*/name: ${DIST}/" \
+    -e "s/^description: .*/description: ${TITLE}, the Choreo AI Management Platform on Kubernetes/" \
+    "$CHART_DIR/Chart.yaml" > "$tmp"
+mv "$tmp" "$CHART_DIR/Chart.yaml"
+grep -qx "name: ${DIST}" "$CHART_DIR/Chart.yaml" \
+    || { echo "failed to set the chart name in $CHART_DIR/Chart.yaml" >&2; exit 1; }
+tmp="$(mktemp)"
+awk -v product="$PRODUCT" -v on="$MODULES" -v off="$OPTIONAL" '
+    BEGIN {
+        n = split(on, a, ","); for (i = 1; i <= n; i++) if (a[i] != "") want[a[i]] = "true"
+        n = split(off, b, ","); for (i = 1; i <= n; i++) if (b[i] != "") want[b[i]] = "false"
+    }
+    /^product: / { print "product: " product; next }
+    /^[^ #]/ { inmodules = ($0 == "modules:"); current = "" }
+    inmodules && /^  [a-z][a-z0-9-]*:$/ { current = substr($0, 3, length($0) - 3) }
+    inmodules && current != "" && /^    enabled: / {
+        if (current in want) { print "    enabled: " want[current]; seen[current] = 1; next }
+        print "    enabled: false"; next
+    }
+    { print }
+    END { for (m in want) if (!(m in seen)) { print "values.yaml lists no module " m > "/dev/stderr"; exit 1 } }
+' "$CHART_DIR/values.yaml" > "$tmp" || { rm -f "$tmp"; echo "failed to stamp $CHART_DIR/values.yaml" >&2; exit 1; }
+mv "$tmp" "$CHART_DIR/values.yaml"
+
 echo "$PRODUCT" > .github/release-product
-echo "Stamped product ${PRODUCT}: modules ${MODULES}, optional ${OPTIONAL:-none}"
+echo "Stamped product ${PRODUCT}: modules ${MODULES}, optional ${OPTIONAL:-none}, chart ${DIST}"

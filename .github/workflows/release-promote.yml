@@ -494,6 +494,7 @@ jobs:
     runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: write
+      packages: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -518,6 +519,28 @@ jobs:
             dist/
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      - uses: ./.promotion-tools/.github/actions/setup-helm-k3d
+
+      # The promotion commit's chart: the source release's, with its images
+      # pinned to the retagged ones, at the promoted version. A source release
+      # from before the chart has none.
+      - name: Package and push the Helm chart
+        run: |
+          if [ ! -d deployments/helm/amp ]; then
+            echo "::notice::amp/v${SOURCE_VERSION} has no Helm chart; the promotion publishes none."
+            exit 0
+          fi
+          helm dependency build deployments/helm/amp
+          helm package deployments/helm/amp --version "$TARGET_RELEASE" --app-version "$TARGET_RELEASE" -d "$RUNNER_TEMP/chart"
+          echo "$REGISTRY_PASSWORD" | helm registry login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+          helm push "$RUNNER_TEMP"/chart/*.tgz "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+        env:
+          SOURCE_VERSION: ${{ inputs.source_version }}
+          TARGET_RELEASE: ${{ inputs.target_version }}
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
 
       # The source release's binaries, verified and renamed, not rebuilt. Its asset

@@ -1,9 +1,11 @@
 #!/usr/bin/env bash
-# test-stamp-product.sh — checks stamp-product.sh and build-compose-bundle.sh --product.
+# test-stamp-product.sh — checks stamp-product.sh (the Compose bundle and the
+# Helm chart) and build-compose-bundle.sh --product.
 #
 # Works on a copy of deployments/ and .github/, so the checkout is left alone.
-# Needs Go and zip; the Compose checks also need `docker compose` and are
-# skipped without it. Runs from any directory.
+# Needs Go and zip; the Compose checks also need `docker compose`, and the
+# Helm chart's need `helm` (and the network, for the gateway chart); each is
+# skipped without its tool. Runs from any directory.
 set -euo pipefail
 
 REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -37,6 +39,23 @@ check "x-modules default" grep -qxF 'x-modules: &modules ${AMP_MODULES:-ai-gatew
 check "COMPOSE_PROFILES example" grep -qxF '#COMPOSE_PROFILES=observability,ai-hub' deployments/compose/.env.example
 check "release-product" test "$(cat .github/release-product)" = ai-gateway
 
+check "chart values product" grep -qx 'product: ai-gateway' deployments/helm/amp/values.yaml
+if command -v helm >/dev/null 2>&1; then
+	chart=deployments/helm/amp
+	check "chart name" test "$(helm show chart "$chart" | sed -n 's/^name: //p')" = choreo-ai-gateway
+	check "chart description" grep -qx 'description: Choreo AI Gateway, the Choreo AI Management Platform on Kubernetes' "$chart/Chart.yaml"
+	helm dependency build "$chart" >/dev/null
+	chart_modules() { # chart_modules [helm args]: the Deployment's AMP_MODULES
+		helm template amp "$chart" "$@" | grep -A1 'name: AMP_MODULES' | sed -n 's/^ *value: "\(.*\)"$/\1/p'
+	}
+	check "chart modules by default" test "$(chart_modules)" = ai-gateway
+	check "chart modules with observability" test "$(chart_modules -f "$chart/ci/observability-values.yaml")" = ai-gateway,observability
+	check "chart modules with the AI Hub" test "$(chart_modules --set modules.ai-hub.enabled=true)" = ai-gateway,ai-hub
+	check "chart modules all off" test "$(chart_modules --set modules.ai-gateway.enabled=false)" = none
+else
+	echo "skip: helm is not installed"
+fi
+
 if docker compose version >/dev/null 2>&1; then
 	modules() { # modules [COMPOSE_PROFILES]: amp-api's AMP_MODULES
 		(cd deployments/compose && COMPOSE_PROFILES="${1:-}" docker compose config --format json 2>/dev/null) |
@@ -66,5 +85,5 @@ if bash .github/scripts/build-compose-bundle.sh 2.0.0-m1 "$work/dist2" >/dev/nul
 	fail=1
 fi
 
-[ "$fail" = 0 ] && echo "ok: products stamp the Compose bundle"
+[ "$fail" = 0 ] && echo "ok: products stamp the Compose bundle and the Helm chart"
 exit "$fail"

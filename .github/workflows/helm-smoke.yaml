@@ -1,0 +1,101 @@
+# Lints and renders the Helm chart, then installs it on k3d with an amp image
+# built from the checkout and runs .github/scripts/helm-smoke.sh: the Compose
+# stack's smoke checks against the chart, after install and again after an
+# upgrade that must keep the Secrets the init Job wrote. Nightly too, for
+# drift in the gateway chart and images the chart pulls.
+name: Helm smoke
+
+on:
+  pull_request:
+    branches:
+      - amp-2.x
+    paths:
+      - 'deployments/helm/**'
+      - 'deployments/compose/scripts/smoke.sh'
+      - '.github/scripts/helm-smoke.sh'
+      - '.github/actions/setup-helm-k3d/**'
+      - '.github/workflows/helm-smoke.yaml'
+  schedule:
+    - cron: '30 2 * * *' # 02:30 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helm-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chart:
+    name: Lint and render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-helm-k3d
+
+      - name: Lint
+        run: |
+          helm dependency build deployments/helm/amp
+          helm lint --strict deployments/helm/amp
+          helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/observability-values.yaml
+        shell: bash
+
+      # For kubeconform.
+      - uses: ./.github/actions/setup-go
+
+      # The modules each set of values turns on, and the settings that are
+      # refused.
+      - name: Render
+        run: |
+          set -euo pipefail
+          chart=deployments/helm/amp
+          modules() { helm template amp "$chart" "$@" | grep -A1 'name: AMP_MODULES' | sed -n 's/^ *value: "\(.*\)"$/\1/p'; }
+          test "$(modules)" = ai-gateway
+          test "$(modules -f "$chart/ci/observability-values.yaml")" = ai-gateway,observability
+          test "$(modules --set modules.ai-hub.enabled=true)" = ai-gateway,ai-hub
+          test "$(modules --set modules.ai-gateway.enabled=false)" = none
+          # The bundled gateway left out: no gateway workload, no default
+          # gateway registered.
+          out="$(helm template amp "$chart" --set gateway.enabled=false)"
+          test -z "$(grep -E 'name: amp-gateway-(controller|gateway-runtime)$' <<<"$out" || true)"
+          grep -q 'default_gateway_name: ""' <<<"$out"
+          # Observability needs its data plane's URLs.
+          if helm template amp "$chart" --set modules.observability.enabled=true >/dev/null 2>&1; then
+            echo "observability without its URLs rendered" >&2
+            exit 1
+          fi
+          # Every resource is valid Kubernetes.
+          helm template amp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
+          go run github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7 -strict -summary "$RUNNER_TEMP/chart.yaml"
+        shell: bash
+
+  smoke:
+    name: Install and upgrade on k3d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-helm-k3d
+
+      # The image the chart runs, built from the checkout without the console
+      # (the console files are covered by the Compose smoke).
+      - name: Build the amp image
+        run: |
+          docker build -t amp-api:dev --build-arg CONSOLE=none \
+            --build-context console-src=console agent-manager-service
+        shell: bash
+
+      - name: Install, smoke, upgrade, smoke
+        env:
+          IMPORT_IMAGES: amp-api:dev
+          SMOKE_ARGS: --no-console
+        run: bash .github/scripts/helm-smoke.sh deployments/helm/amp
+        shell: bash
