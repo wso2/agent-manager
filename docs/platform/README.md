@@ -2,7 +2,7 @@
 
 AMP 2.x is Choreo Agent Manager without OpenChoreo: external agents only, one hidden `default` environment per organization, and one database as the source of truth. It is a development preview and not production-ready.
 
-It ships as one image with two distributions: `amp` (the core plus every first-party module; the modules list in `amp.yaml` chooses at boot which are on, and with no list the default product's are; in the Compose stack `COMPOSE_PROFILES` in `.env` adds to them) and `amp-core` (the core alone). The console is embedded in the binary and served from the API port. Releases also carry `amp` as archives for Linux, macOS and Windows; [deployments/compose/image](../../deployments/compose/image) builds the image from them on another base image.
+It ships as one image with two distributions: `amp` (the core plus every first-party module; the modules list in `amp.yaml` chooses at boot which are on, and with no list the default product's are; in the Compose stack `COMPOSE_PROFILES` in `.env` adds to them) and `amp-core` (the core alone). The console is embedded in the binary and served from the API port. On Kubernetes, the Helm chart in [deployments/helm/amp](../../deployments/helm/amp/README.md) runs the same image. Releases also carry `amp` as archives for Linux, macOS and Windows; [deployments/compose/image](../../deployments/compose/image) builds the image from them on another base image.
 
 | File | What it is |
 |---|---|

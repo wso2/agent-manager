@@ -16,7 +16,9 @@ Your agents run wherever you host them. You register them in AMP, which gives ea
 
 ## Install
 
-AMP 2.x runs on Docker, on Linux, macOS and Windows: everything, including `amp`, runs in containers from one Compose bundle.
+AMP 2.x runs on Docker, on Linux, macOS and Windows: everything, including `amp`, runs in containers from one Compose bundle. It also runs on Kubernetes from a Helm chart; see [Install on Kubernetes](#install-on-kubernetes).
+
+Each release is a product: the platform with a set of modules on by default. The first is Choreo AI Gateway (the AI Gateway module), so its bundle and chart are named `choreo-ai-gateway`. The other modules stay available to switch on. Release versions follow `X.Y.Z`, with pre-releases named `X.Y.Z-m1` (milestones), `-alpha`, `-beta` and `-rc` (numbered from 2 when there are several, as in `-rc2`); pre-releases are marked as such on GitHub and are not for production.
 
 Requirements:
 
@@ -53,7 +55,32 @@ The first start takes a few minutes while images download and ThunderID is set u
 
 ### Use your own images
 
-Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` and `THUNDER_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `compose/image`; [its README](../deployments/compose/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
+Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` and `THUNDER_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `image/`; [its README](../deployments/compose/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
+
+## Install on Kubernetes
+
+Each release also publishes a Helm chart for the product, pinned to that release's images. It runs Agent Manager (one replica, on SQLite, with its data on a PersistentVolumeClaim) and the bundled AI Gateway, from the gateway project's own chart. It doesn't run ThunderID: operators use file sign-in, and features that need an identity provider (users, groups, roles and agent identities in the console) answer that one is required until you set `auth.mode: idp`.
+
+Requirements: Kubernetes 1.27 or later with a default StorageClass, Helm 3.8 or later, and `kubectl`.
+
+```bash
+helm install amp oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n amp --create-namespace --wait
+kubectl -n amp get secret amp-admin -o jsonpath='{.data.password}' | base64 -d; echo
+kubectl -n amp port-forward svc/amp 8080:8080 9243:9243
+```
+
+Then sign in at http://localhost:8080 as `admin` with that password. Name the release `amp` and give it a namespace of its own: the bundled gateway's chart refers to a few resources by fixed names, so there is one install per namespace.
+
+| Task | Command |
+|---|---|
+| Switch on a module | `helm upgrade amp <chart> -n amp --reuse-values --set modules.ai-hub.enabled=true` |
+| Use your own `amp` image | `--set image.repository=<registry>/amp-api --set image.tag=<tag>` |
+| Expose the console | `--set ingress.enabled=true --set ingress.host=<host> --set publicUrl=https://<host>` |
+| Leave out the bundled gateway once yours connect | `--set gateway.enabled=false` |
+| Upgrade to a new release | `helm upgrade amp oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <new-version> -n amp --reuse-values` |
+| Remove it | `helm uninstall amp -n amp`; the generated Secrets and the `amp-data` volume stay, so a reinstall keeps the data |
+
+Every value, bringing your own gateway, and the observability module's data plane are in [the chart's README](../deployments/helm/amp/README.md).
 
 ## Settings
 
@@ -207,5 +234,5 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 
 - Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of AMP 2.x and has no API routes. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
-- It is not production-ready: there is no high availability, and TLS is up to you.
+- It is not production-ready: there is no high availability, and TLS is up to you. The Helm chart runs one replica of Agent Manager on SQLite.
 - Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

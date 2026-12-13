@@ -132,6 +132,23 @@ Tests that call real model providers need provider keys in `test/e2e/.env`. With
 
 To try a change the way a user would, register one of the [samples](../samples) as an external agent, attach an LLM provider to it in the console, and run the sample with that provider's connection settings, so its model calls go through the AI Gateway. For the IT Helpdesk sample that is `USE_LLM_PROVIDER=true` with `LLM_PROVIDER_URL` and `LLM_PROVIDER_KEY` from the agent's LLM configuration.
 
+## Helm chart
+
+The chart is in [deployments/helm/amp](../deployments/helm/amp/README.md). Build its gateway dependency once with `helm dependency build deployments/helm/amp`, then check a change with `helm lint --strict deployments/helm/amp` and run it end to end with `.github/scripts/helm-smoke.sh deployments/helm/amp`: it creates a k3d cluster, installs the chart with `ci/default-values.yaml`, runs `deployments/compose/scripts/smoke.sh amp` against it, upgrades it and runs the checks again. It needs Docker, k3d, Helm and kubectl, and about 3 GB of memory in the Docker VM; stop the Compose stack first on a small Colima VM. To test images you built, import them with `IMPORT_IMAGES="amp-api:dev"` and pass `-- --set image.repository=amp-api --set image.tag=dev`; `KEEP_CLUSTER=1` keeps the cluster for a look afterwards.
+
+## Releases
+
+A release is cut from `amp-2.x` by the **Choreo AI Management Platform Release** workflow (`.github/workflows/release.yml`), run by hand with three inputs:
+
+- `product`: a row of [products.yaml](../agent-manager-service/config/products.yaml), today only `ai-gateway`. A product is the core plus the modules on by default; it names the Compose bundle, the Helm chart and the release ([Products](platform/modules.md#products)).
+- `target_version`: `X.Y.Z`, or a pre-release `X.Y.Z-m1` (milestone), `X.Y.Z-alpha`, `-beta` or `-rc`, numbered from 2 when there are several (`-alpha2`, `-rc2`). `.github/scripts/release-version.sh` checks it. A pre-release moves no `amp/v<major>` tag, cuts no patch branch, is marked as a pre-release and not as latest, and points the console's documentation links at `/docs/latest`; a final release needs its docs version published first.
+- `source-ref`: the branch or commit to release from.
+
+The workflow tags `amp/v<version>`, builds and pushes the `amp-api` and `amp-observability` images, stamps the product into the release commit, runs the smoke test against the Compose bundle and the packaged Helm chart, pushes the chart to `oci://<registry>/<org>/agent-manager/helm-charts/<dist>`, and drafts a GitHub release with the bundle (`<dist>-<version>.tar.gz` and `.zip`), the `amp` archives and the install commands. Read the draft, then publish it. **Release Promotion** (`release-promote.yml`) turns a pre-release into its final release (`2.0.0-rc2` to `2.0.0`) by retagging the same images and chart, without rebuilding.
+
+To try a release without touching `wso2/agent-manager`, run the workflow on your fork: set the repository variable `AMP_REGISTRY_ORG` to your lowercase GitHub user (and `AMP_REGISTRY` if not `ghcr.io`), and enable Actions. Jobs run on GitHub-hosted runners outside `wso2`. GHCR makes new packages private, so make `amp-api`, `amp-observability` and the chart public on your account before installing from them. A failed run with a version whose tag exists stops at once; delete the tag, the `amp-<version>` branch and the draft release, then run it again.
+
+## Commits and pull requests
 ## Commits and pull requests
 
 - Write commit subjects in the imperative mood, under 50 characters, with a body that explains why. Don't use `type(scope):` prefixes.
