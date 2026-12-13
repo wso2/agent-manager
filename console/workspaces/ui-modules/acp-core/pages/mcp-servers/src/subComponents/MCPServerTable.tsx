@@ -17,9 +17,10 @@
  */
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Box, Button, Chip, Stack, Tooltip } from "@wso2/oxygen-ui";
+import { Box, Button, Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { LockOpen, Server, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
+import { OverflowTooltip } from "./OverflowTooltip";
 import {
   useDeleteMCPServer,
   useListMCPServers,
@@ -126,7 +127,13 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
                   <ManagedBadge managed={server.managed} />
                 </Stack>
               </ResourceTable.Cell>
-              <ResourceTable.Cell>{server.upstream.url}</ResourceTable.Cell>
+              <ResourceTable.Cell>
+                <OverflowTooltip title={server.upstream.url}>
+                  <Typography variant="body2" noWrap sx={{ maxWidth: { xs: 200, md: 360, xl: 560 } }}>
+                    {server.upstream.url}
+                  </Typography>
+                </OverflowTooltip>
+              </ResourceTable.Cell>
               <ResourceTable.Cell>
                 <Chip label={server.tools?.length ?? 0} size="small" variant="outlined" />
               </ResourceTable.Cell>

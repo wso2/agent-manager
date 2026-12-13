@@ -32,7 +32,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
 }));
 
 import { renderWithProviders } from "../__test__/renderWithProviders";
-import { RegisterMCPServer } from "./RegisterMCPServer";
+import { RegisterMCPServer, SAMPLE_MCP_SERVER_URL } from "./RegisterMCPServer";
 
 const renderPage = (access: Record<string, boolean> = {}) =>
   renderWithProviders(<RegisterMCPServer />, {
@@ -56,17 +56,20 @@ beforeEach(() => {
 });
 
 describe("RegisterMCPServer", () => {
-  it("fetches the server's tools, then registers it with them", async () => {
+  it("fetches what the server reports, then registers it under a name", async () => {
     renderPage();
-    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Orders" } });
-    fireEvent.change(screen.getByLabelText("URL"), { target: { value: " https://mcp.example.com/mcp " } });
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: " https://mcp.example.com/mcp " },
+    });
     fireEvent.change(screen.getByLabelText("Header"), { target: { value: "X-API-Key" } });
     fireEvent.change(screen.getByLabelText("Value"), { target: { value: "secret" } });
-    // Nothing to register until the tools are fetched.
-    expect(screen.getByRole("button", { name: "Register" })).toBeDisabled();
+    // Nothing to name until the server info is fetched.
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Fetch tools" }));
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
     expect(await screen.findByText("lookup_order")).toBeInTheDocument();
+    expect(screen.getByText("v1.2.0")).toBeInTheDocument();
+    expect(screen.getByText("2025-11-25 · Latest")).toBeInTheDocument();
     expect(hoisted.fetchInfo.mutateAsync).toHaveBeenCalledWith(
       expect.objectContaining({
         params: { orgName: "acme" },
@@ -77,6 +80,12 @@ describe("RegisterMCPServer", () => {
       }),
     );
 
+    fireEvent.click(screen.getByRole("button", { name: "Next" }));
+    // The server's own name and version are the starting point.
+    expect(screen.getByLabelText("Name")).toHaveValue("orders");
+    expect(screen.getByLabelText("Version")).toHaveValue("v1.2.0");
+    expect(screen.getByLabelText("Target")).toHaveValue("https://mcp.example.com/mcp");
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Orders" } });
     fireEvent.click(screen.getByRole("button", { name: "Register" }));
     await waitFor(() => expect(hoisted.create.mutateAsync).toHaveBeenCalled());
     expect(hoisted.create.mutateAsync).toHaveBeenCalledWith({
@@ -93,32 +102,72 @@ describe("RegisterMCPServer", () => {
         tools: info.tools,
         prompts: [],
         resources: [],
-        serverInfo: info.serverInfo,
+        serverInfo: { ...info.serverInfo, version: "v1.2.0" },
       },
     });
-    // The fetch came first.
-    expect(hoisted.fetchInfo.mutateAsync.mock.invocationCallOrder[0]).toBeLessThan(
-      hoisted.create.mutateAsync.mock.invocationCallOrder[0],
-    );
     expect(await screen.findByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
   });
 
-  it("asks for the tools again after the URL changes", async () => {
+  it("needs a name and a version the server didn't report", async () => {
+    hoisted.fetchInfo.mutateAsync.mockResolvedValue({ ...info, serverInfo: {} });
     renderPage();
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
+    fireEvent.click(await screen.findByRole("button", { name: "Next" }));
+
+    const register = screen.getByRole("button", { name: "Register" });
+    expect(register).toBeDisabled();
+    fireEvent.blur(screen.getByLabelText("Version"));
+    expect(screen.getByText("Enter a version")).toBeInTheDocument();
+
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Orders" } });
-    fireEvent.change(screen.getByLabelText("URL"), { target: { value: "https://a.example.com/mcp" } });
-    fireEvent.click(screen.getByRole("button", { name: "Fetch tools" }));
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+    expect(register).toBeEnabled();
+  });
+
+  it("fills in the sample server's URL and fetches its info straight away", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Try with sample URL" }));
+    expect(screen.getByLabelText("MCP server URL")).toHaveValue(SAMPLE_MCP_SERVER_URL);
+    expect(await screen.findByText("lookup_order")).toBeInTheDocument();
+    expect(hoisted.fetchInfo.mutateAsync).toHaveBeenCalledWith(
+      expect.objectContaining({ body: { url: SAMPLE_MCP_SERVER_URL } }),
+    );
+    expect(screen.getByRole("button", { name: "Next" })).toBeInTheDocument();
+  });
+
+  it("waits for the fetch button when the user types a URL", () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    expect(hoisted.fetchInfo.mutateAsync).not.toHaveBeenCalled();
+    expect(screen.getByRole("button", { name: "Fetch server info" })).toBeEnabled();
+  });
+
+  it("asks for the server info again after the URL changes", async () => {
+    renderPage();
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://a.example.com/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
     await screen.findByText("lookup_order");
-    fireEvent.change(screen.getByLabelText("URL"), { target: { value: "https://b.example.com/mcp" } });
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://b.example.com/mcp" },
+    });
     expect(screen.queryByText("lookup_order")).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Register" })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Next" })).not.toBeInTheDocument();
   });
 
   it("shows why the fetch failed", async () => {
     hoisted.fetchInfo.mutateAsync.mockRejectedValue({ message: "the MCP server refused the credential" });
     renderPage();
-    fireEvent.change(screen.getByLabelText("URL"), { target: { value: "https://mcp.example.com/mcp" } });
-    fireEvent.click(screen.getByRole("button", { name: "Fetch tools" }));
+    fireEvent.change(screen.getByLabelText("MCP server URL"), {
+      target: { value: "https://mcp.example.com/mcp" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Fetch server info" }));
     expect(await screen.findByText("the MCP server refused the credential")).toBeInTheDocument();
     expect(hoisted.create.mutateAsync).not.toHaveBeenCalled();
   });

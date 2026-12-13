@@ -16,20 +16,10 @@
  * under the License.
  */
 
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { useCallback, useState } from "react";
 import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
-import {
-  useFetchMCPServerInfo,
-  useGetMCPServer,
-  useUpdateMCPServer,
-} from "@agent-management-platform/api-client";
-import {
-  absoluteRouteMap,
-  INPUT_LIMITS,
-  type MCPServer,
-  type MCPServerInfoFetchResponse,
-  type UpstreamAuth,
-} from "@agent-management-platform/types";
+import { useGetMCPServer, useUpdateMCPServer } from "@agent-management-platform/api-client";
+import { absoluteRouteMap, INPUT_LIMITS, type MCPServer } from "@agent-management-platform/types";
 import { PageLayout, TextInput, useReturnTo } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
@@ -37,25 +27,14 @@ import {
   managedLockReason,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
-import {
-  Alert,
-  Button,
-  Card,
-  CardContent,
-  CircularProgress,
-  Form,
-  Grid,
-  Skeleton,
-  Stack,
-  Typography,
-} from "@wso2/oxygen-ui";
-import { MCPServerCapabilities } from "./MCPServerCapabilities";
+import { Alert, Button, Grid, Skeleton, Stack } from "@wso2/oxygen-ui";
 
-/**
- * Changes a registered MCP server: its name, URL, credential and the tools it offers. The
- * stored credential is never shown; left untouched, the redacted value the server returned is
- * sent back, which keeps it. Clearing the header removes it.
- */
+const versionOf = (server: MCPServer) => {
+  const v = server.serverInfo?.version;
+  return typeof v === "string" ? v.trim() : "";
+};
+
+/** Changes an MCP server's name, version and description. */
 export function EditMCPServer() {
   const { orgId = "", mcpServerId = "" } = useParams<{ orgId: string; mcpServerId: string }>();
   const navigate = useNavigate();
@@ -81,9 +60,9 @@ export function EditMCPServer() {
       {error ? (
         <Alert severity="error">{getErrorMessage(error)}</Alert>
       ) : isLoading || !server ? (
-        <Stack spacing={2}>
+        <Stack spacing={2} sx={{ maxWidth: { lg: "66%" } }}>
           <Skeleton variant="rounded" height={56} />
-          <Skeleton variant="rounded" height={160} />
+          <Skeleton variant="rounded" height={120} />
         </Stack>
       ) : (
         <EditMCPServerForm
@@ -105,80 +84,27 @@ function EditMCPServerForm({
   server: MCPServer;
   onDone: (allowNavigation: (fn: () => void) => void) => void;
 }) {
-  const fetchInfo = useFetchMCPServerInfo();
   const update = useUpdateMCPServer();
-  // fetch-server-info is part of registering a server: it needs mcp_server:create.
-  const canFetch = useFeatureAccess("mcp_server_create");
-  const storedAuth = server.upstream.auth;
+  // A module manages the server: only its description can change here.
+  const locked = Boolean(server.managed);
 
   const [name, setName] = useState(server.name);
+  const [version, setVersion] = useState(versionOf(server));
   const [description, setDescription] = useState(server.description ?? "");
-  const [url, setUrl] = useState(server.upstream.url);
-  const [authHeader, setAuthHeader] = useState(storedAuth?.header ?? "");
-  // Empty means "keep the stored value" while a stored credential exists.
-  const [authValue, setAuthValue] = useState("");
-  const [info, setInfo] = useState<MCPServerInfoFetchResponse | null>(null);
-  const [fetchError, setFetchError] = useState<string | null>(null);
+  const [touched, setTouched] = useState(false);
 
-  const urlChanged = url.trim() !== server.upstream.url;
-  const keepsStoredValue = Boolean(storedAuth?.header) && !authValue;
   const isDirty =
     name !== server.name ||
-    description !== (server.description ?? "") ||
-    urlChanged ||
-    authHeader !== (storedAuth?.header ?? "") ||
-    Boolean(authValue) ||
-    Boolean(info);
+    version !== versionOf(server) ||
+    description !== (server.description ?? "");
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
-
-  // A new URL needs the tools fetched from it again.
-  useEffect(() => {
-    if (urlChanged) setInfo(null);
-  }, [urlChanged]);
-
-  const auth = useMemo<UpstreamAuth | undefined>(() => {
-    const header = authHeader.trim();
-    if (!header) return undefined;
-    return {
-      type: "api-key",
-      header,
-      value: authValue.trim() || storedAuth?.value || "",
-    };
-  }, [authHeader, authValue, storedAuth?.value]);
-
-  const handleFetch = useCallback(async () => {
-    setFetchError(null);
-    if (authHeader.trim() && keepsStoredValue) {
-      setFetchError("Enter the credential value again to fetch the tools.");
-      return;
-    }
-    try {
-      const result = await fetchInfo.mutateAsync({
-        params: { orgName: orgId },
-        body: { url: url.trim(), ...(auth ? { auth } : {}) },
-      });
-      setInfo(result);
-    } catch (err) {
-      setInfo(null);
-      setFetchError(getErrorMessage(err));
-    }
-  }, [auth, authHeader, fetchInfo, keepsStoredValue, orgId, url]);
 
   const handleSave = useCallback(async () => {
     const body: MCPServer = {
       ...server,
       name: name.trim(),
       description: description.trim() || undefined,
-      upstream: { url: url.trim(), ...(auth ? { auth } : {}) },
-      ...(info
-        ? {
-            mcpSpecVersions: info.supportedVersions,
-            tools: info.tools ?? [],
-            prompts: info.prompts ?? [],
-            resources: info.resources ?? [],
-            serverInfo: info.serverInfo,
-          }
-        : {}),
+      serverInfo: { ...server.serverInfo, version: version.trim() || undefined },
     };
     try {
       await update.mutateAsync({ params: { orgName: orgId, mcpServerId: server.id }, body });
@@ -186,111 +112,62 @@ function EditMCPServerForm({
     } catch {
       // The mutation reports the error.
     }
-  }, [allowNavigation, auth, description, info, name, onDone, orgId, server, update, url]);
+  }, [allowNavigation, description, name, onDone, orgId, server, update, version]);
 
-  const canSave =
-    Boolean(name.trim() && url.trim()) && (!urlChanged || Boolean(info)) && !update.isPending;
-  const capabilities = info ?? server;
-  // A module manages the server: only its description can change here.
-  const locked = Boolean(server.managed);
+  const nameError = touched && !name.trim() ? "Enter a name" : undefined;
+  const canSave = isDirty && Boolean(name.trim()) && !update.isPending;
 
   return (
-    <Form.Stack spacing={3}>
+    <Stack spacing={2.5} sx={{ maxWidth: { lg: "66%" } }}>
       {server.managed && <Alert severity="info">{managedLockReason(server.managed)}</Alert>}
       <Grid container spacing={2}>
-        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
+        <Grid size={{ xs: 12, md: 8 }}>
           <TextInput
             label="Name"
+            placeholder="e.g. GitHub"
             maxLength={INPUT_LIMITS.NAME}
+            hideCharacterCount
             value={name}
-            onChange={(e) => setName(e.target.value)}
             disabled={locked}
-            helperText={`Handle: ${server.id}`}
+            onChange={(e) => setName(e.target.value)}
+            onBlur={() => setTouched(true)}
+            error={Boolean(nameError)}
+            helperText={nameError}
           />
         </Grid>
-        <Grid size={{ xs: 12, xl: 8 }}>
+        <Grid size={{ xs: 12, md: 4 }}>
+          <TextInput
+            label="Version"
+            placeholder="e.g. v1.0.0"
+            maxLength={INPUT_LIMITS.NAME}
+            hideCharacterCount
+            value={version}
+            disabled={locked}
+            onChange={(e) => setVersion(e.target.value)}
+          />
+        </Grid>
+        <Grid size={{ xs: 12 }}>
           <TextInput
             label="Description (optional)"
+            placeholder="e.g. Reads and updates GitHub issues"
             maxLength={INPUT_LIMITS.DESCRIPTION}
+            hideCharacterCount
             multiline
-            minRows={2}
+            minRows={3}
             value={description}
             onChange={(e) => setDescription(e.target.value)}
           />
         </Grid>
-        <Grid size={{ xs: 12, xl: 8 }}>
-          <TextInput
-            label="URL"
-            maxLength={INPUT_LIMITS.URL}
-            value={url}
-            onChange={(e) => setUrl(e.target.value)}
-            disabled={locked}
-            helperText={urlChanged && !info ? "Fetch the tools from the new URL to save it." : undefined}
-          />
-        </Grid>
-        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-          <TextInput
-            label="Header"
-            placeholder="e.g. Authorization (optional)"
-            maxLength={INPUT_LIMITS.KEY}
-            value={authHeader}
-            onChange={(e) => setAuthHeader(e.target.value)}
-            disabled={locked}
-            helperText={storedAuth?.header && !authHeader.trim() ? "The credential is removed on save." : undefined}
-          />
-        </Grid>
-        <Grid size={{ xs: 12, md: 6, xl: 4 }}>
-          <TextInput
-            label="Value"
-            type="password"
-            showPasswordToggle
-            maxLength={INPUT_LIMITS.SECRET}
-            value={authValue}
-            disabled={locked || !authHeader.trim()}
-            onChange={(e) => setAuthValue(e.target.value)}
-            helperText={storedAuth?.header ? "Leave empty to keep the stored value." : undefined}
-          />
-        </Grid>
       </Grid>
-      <Stack direction="row" spacing={1.5} alignItems="center">
-        <Button
-          variant="outlined"
-          onClick={() => void handleFetch()}
-          disabled={locked || !canFetch || !url.trim() || fetchInfo.isPending}
-          startIcon={fetchInfo.isPending ? <CircularProgress size={16} /> : undefined}
-        >
-          Fetch tools again
-        </Button>
-        {!canFetch && (
-          <Typography variant="caption" color="text.secondary">
-            Fetching the tools needs the permission to create MCP servers.
-          </Typography>
-        )}
-      </Stack>
-      {fetchError && <Alert severity="error">{fetchError}</Alert>}
-      <Card variant="outlined">
-        <CardContent>
-          <Stack spacing={2}>
-            <Typography variant="subtitle1">
-              {info ? "What the server offers now" : "What the server offers"}
-            </Typography>
-            <MCPServerCapabilities
-              tools={capabilities.tools}
-              prompts={capabilities.prompts}
-              resources={capabilities.resources}
-            />
-          </Stack>
-        </CardContent>
-      </Card>
       <Stack direction="row" spacing={1}>
-        <Button variant="contained" disabled={!canSave} onClick={() => void handleSave()}>
-          Save changes
-        </Button>
         <Button variant="outlined" onClick={() => onDone(allowNavigation)}>
           Cancel
         </Button>
+        <Button variant="contained" disabled={!canSave} onClick={() => void handleSave()}>
+          Save changes
+        </Button>
       </Stack>
-    </Form.Stack>
+    </Stack>
   );
 }
 

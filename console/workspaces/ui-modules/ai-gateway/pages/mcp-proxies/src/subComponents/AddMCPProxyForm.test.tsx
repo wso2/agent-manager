@@ -65,10 +65,10 @@ const Location = () => <div data-testid="location">{useLocation().pathname}</div
 
 const onCancel = vi.fn();
 
-const renderForm = () =>
+const renderForm = (search = "") =>
   render(
     <MemoryRouter
-      initialEntries={["/org/acme/mcp-proxies/add"]}
+      initialEntries={[`/org/acme/mcp-proxies/add${search}`]}
       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       <Routes>
@@ -252,5 +252,19 @@ describe("AddMCPProxyForm", () => {
     renderForm();
 
     expect(screen.getByRole("button", { name: "Add endpoint" })).toBeDisabled();
+  });
+});
+
+describe("AddMCPProxyForm preselection", () => {
+  it("selects the MCP server named in ?mcpServer= and fills its name and context", async () => {
+    renderForm("?mcpServer=github");
+    expect(await screen.findByText("GitHub Server")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("GitHub Server")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("/default/github-server")).toBeInTheDocument();
+  });
+
+  it("leaves the selector empty for an unknown server", () => {
+    renderForm("?mcpServer=missing");
+    expect(screen.getByText("Select a registered MCP server")).toBeInTheDocument();
   });
 });

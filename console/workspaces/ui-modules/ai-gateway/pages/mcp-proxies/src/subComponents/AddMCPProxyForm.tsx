@@ -16,8 +16,8 @@
  * under the License.
  */
 
-import { useCallback, useMemo, useState } from "react";
-import { generatePath, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { generatePath, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   useCreateMCPProxy,
   useListEnvironments,
@@ -110,13 +110,15 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
 
   const isCreating = createMCPProxy.isPending;
 
+  // Values filled in from a ?mcpServer= preselection aren't the user's changes.
+  const [baseline, setBaseline] = useState({ name: "", context: "", handle: "", server: "" });
   const isDirty =
-    Boolean(proxyName) ||
+    proxyName !== baseline.name ||
     proxyVersion !== DEFAULT_PROXY_VERSION ||
     Boolean(proxyDescription) ||
-    Boolean(proxyContext) ||
-    Boolean(handle) ||
-    Boolean(mcpServer) ||
+    proxyContext !== baseline.context ||
+    handle !== baseline.handle ||
+    mcpServer !== baseline.server ||
     endpoints.length > 0;
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
@@ -165,6 +167,28 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     },
     [proxyContext, proxyName, handleEdited, servers],
   );
+
+  const [searchParams] = useSearchParams();
+  const preselectedServer = searchParams.get("mcpServer");
+  const preselected = useRef(false);
+  useEffect(() => {
+    if (preselected.current || !preselectedServer) return;
+    const server = servers.find((s) => s.id === preselectedServer);
+    if (!server) return;
+    preselected.current = true;
+    const name = server.name;
+    const fill = {
+      name,
+      context: `/default/${toHandle(name)}`,
+      handle: toHandle(name),
+      server: server.id,
+    };
+    setMcpServer(fill.server);
+    setProxyName(fill.name);
+    setProxyContext(fill.context);
+    setHandle(fill.handle);
+    setBaseline(fill);
+  }, [preselectedServer, servers]);
 
   const handleCreate = useCallback(async () => {
     if (!orgId || !mcpServer || endpoints.length === 0) return;

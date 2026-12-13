@@ -19,6 +19,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 
 // These pages render real MUI forms, which can be slow on a busy CI runner.
 vi.setConfig({ testTimeout: 30000 });
@@ -105,7 +106,12 @@ describe("MCPProxiesOrganization list", () => {
   it("lists MCP proxies with their versions and an add action", () => {
     renderAt("/org/acme/mcp-proxies");
 
-    expect(screen.getByText("MCP Proxies")).toBeInTheDocument();
+    expect(screen.getByText("Proxies")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "MCP proxies" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "LLM proxies" })).toHaveAttribute(
+      "href",
+      "/org/acme/llm-proxies",
+    );
     expect(screen.getByText("GitHub MCP")).toBeInTheDocument();
     expect(screen.getByText("Jira MCP")).toBeInTheDocument();
     expect(screen.getByText("2.1.0")).toBeInTheDocument();
@@ -247,5 +253,26 @@ describe("MCPProxiesOrganization routes", () => {
       /^\/org\/acme\/mcp-proxies$/,
     );
     expect(screen.getByText("GitHub MCP")).toBeInTheDocument();
+  });
+});
+
+describe("LLM proxies tab", () => {
+  it("shows the coming-soon notice under the Proxies tabs", async () => {
+    const { LLMProxiesOrganization } = await import("./LLMProxies.Organization");
+    render(
+      <MemoryRouter initialEntries={["/org/acme/llm-proxies"]}>
+        <ThemeProvider theme={createTheme()}>
+          <Routes>
+            <Route path="/org/:orgId/llm-proxies" element={<LLMProxiesOrganization />} />
+          </Routes>
+        </ThemeProvider>
+      </MemoryRouter>,
+    );
+    expect(screen.getByText("LLM proxies are coming soon")).toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "LLM proxies" })).toHaveAttribute("aria-selected", "true");
+    expect(screen.getByRole("tab", { name: "MCP proxies" })).toHaveAttribute(
+      "href",
+      "/org/acme/mcp-proxies",
+    );
   });
 });
