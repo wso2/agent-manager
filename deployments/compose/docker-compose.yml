@@ -254,8 +254,9 @@ services:
   # With the observability profile, the policy engine reads
   # gateway-runtime.toml, with its tracing on, and sends its spans with the
   # bundled gateway's key to the collector's port 4319; it waits up to a
-  # minute for amp-api to write the key. Otherwise it reads config.toml, with
-  # tracing off.
+  # minute for amp-api to write the key, and with none by then starts as
+  # without the profile until it is restarted. Otherwise it reads config.toml,
+  # with tracing off.
   gateway-runtime:
     image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:2026.09.24}
     entrypoint:
@@ -268,8 +269,12 @@ services:
           *,observability,*)
             i=0
             while [ ! -s /amp/gateway-span-key/span-key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done
-            export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)"
-            set -- --pol.config /amp/gw/gateway-runtime.toml
+            if key="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)" && [ -n "$$key" ]; then
+              export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$key"
+              set -- --pol.config /amp/gw/gateway-runtime.toml
+            else
+              echo "gateway-runtime: no gateway key in /amp/gateway-span-key/span-key, so gateway spans are off until gateway-runtime is restarted" >&2
+            fi
             ;;
         esac
         exec /usr/local/bin/docker-entrypoint.sh "$$@"

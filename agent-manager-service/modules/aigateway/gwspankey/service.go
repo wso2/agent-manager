@@ -65,6 +65,7 @@ type Service struct {
 	core     DefaultOrg
 	log      *slog.Logger
 	now      func() time.Time
+	every    time.Duration
 
 	mu          sync.Mutex
 	placeholder *JWK
@@ -78,7 +79,7 @@ type Service struct {
 func NewService(db *gorm.DB, settings gwconfig.Settings, core DefaultOrg, log *slog.Logger) *Service {
 	return &Service{
 		db: db, keysFile: settings.SpanKeysFile, bundled: settings.DefaultGateway, core: core, log: log,
-		now: time.Now, warned: map[string]bool{},
+		now: time.Now, every: resyncInterval, warned: map[string]bool{},
 	}
 }
 
@@ -103,10 +104,7 @@ func (s *Service) Make(ctx context.Context, orgID, gatewayRef string) (Made, err
 		return Made{}, fmt.Errorf("store gateway key: %w", err)
 	}
 	if err := s.Sync(ctx); err != nil {
-		// Nobody gets this key, so it is not kept.
-		if delErr := s.db.WithContext(ctx).Delete(&Key{}, "id = ?", key.ID).Error; delErr != nil {
-			s.log.Error("Failed to remove a gateway key that was not handed out", "keyID", key.ID, "error", delErr)
-		}
+		s.drop(ctx, key.ID)
 		return Made{}, err
 	}
 	return Made{ID: key.ID, Key: token, CreatedAt: key.CreatedAt}, nil
@@ -144,6 +142,13 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) e
 		return ErrKeyNotFound
 	}
 	return s.Sync(ctx)
+}
+
+// drop removes a key nobody was given; the next rewrite leaves it out of the keys file.
+func (s *Service) drop(ctx context.Context, id string) {
+	if err := s.db.WithContext(ctx).Delete(&Key{}, "id = ?", id).Error; err != nil {
+		s.log.Error("Failed to remove a gateway key that was not handed out", "keyID", id, "error", err)
+	}
 }
 
 // gatewayOf returns the ID of the organization's gateway named by ID or name.
@@ -226,14 +231,15 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 			return nil
 		}
 	}
-	if !s.folderExists(file) {
-		return nil
+	if ok, err := s.folderExists(file); err != nil || !ok {
+		return err
 	}
 	made, err := s.Make(ctx, gw.OUID, gw.UUID.String())
 	if err != nil {
 		return err
 	}
-	if err := s.writeOrWarn(file, []byte(HeaderPrefix+made.Key+"\n")); err != nil {
+	if err := writeFile(file, []byte(HeaderPrefix+made.Key+"\n")); err != nil {
+		s.drop(ctx, made.ID)
 		return err
 	}
 	s.log.Info("Made the registered gateway's gateway key", "gatewayID", gw.UUID.String(), "keyID", made.ID)
@@ -255,24 +261,26 @@ func (s *Service) fileKeyID(file string) (string, bool) {
 }
 
 // Start makes the registered gateway's key, writes the keys file, and then
-// rewrites it every resyncInterval until ctx ends.
+// rewrites it every resyncInterval until ctx ends, trying the key again on
+// each tick until it is made.
 func (s *Service) Start(ctx context.Context) error {
-	if err := s.EnsureBundled(ctx); err != nil {
-		s.log.Error("Failed to give the registered gateway a gateway key", "error", err)
-	}
+	bundled := s.ensureBundled(ctx)
 	if err := s.Sync(ctx); err != nil {
 		s.log.Error("Failed to write the gateway keys file", "error", err)
 	}
 	s.done = make(chan struct{})
 	go func() {
 		defer close(s.done)
-		t := time.NewTicker(resyncInterval)
+		t := time.NewTicker(s.every)
 		defer t.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
+				if !bundled {
+					bundled = s.ensureBundled(ctx)
+				}
 				if err := s.Sync(ctx); err != nil && ctx.Err() == nil {
 					s.log.Error("Failed to write the gateway keys file", "error", err)
 				}
@@ -280,6 +288,15 @@ func (s *Service) Start(ctx context.Context) error {
 		}
 	}()
 	return nil
+}
+
+// ensureBundled runs EnsureBundled and reports whether it succeeded.
+func (s *Service) ensureBundled(ctx context.Context) bool {
+	err := s.EnsureBundled(ctx)
+	if err != nil && ctx.Err() == nil {
+		s.log.Error("Failed to give the registered gateway a gateway key, trying again on the next rewrite", "error", err)
+	}
+	return err == nil
 }
 
 // Stop waits for the rewrite loop, which ends with Start's context.
@@ -291,12 +308,17 @@ func (s *Service) Stop() error {
 }
 
 // folderExists reports whether file's folder exists, warning once when it does not.
-func (s *Service) folderExists(file string) bool {
-	if _, err := os.Stat(filepath.Dir(file)); err == nil {
-		return true
+func (s *Service) folderExists(file string) (bool, error) {
+	_, err := os.Stat(filepath.Dir(file))
+	switch {
+	case err == nil:
+		return true, nil
+	case errors.Is(err, fs.ErrNotExist):
+		s.warnOnce(file)
+		return false, nil
+	default:
+		return false, fmt.Errorf("check the folder of %s: %w", file, err)
 	}
-	s.warnOnce(file)
-	return false
 }
 
 // writeOrWarn writes data to file, or warns once and skips when its folder is missing.
@@ -324,7 +346,7 @@ func (s *Service) warnOnce(file string) {
 func writeFile(file string, data []byte) error {
 	dir := filepath.Dir(file)
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
-		return errNoFolder
+		return fmt.Errorf("write %s: %w", file, errNoFolder)
 	}
 	tmp, err := os.CreateTemp(dir, "."+filepath.Base(file)+".tmp-*")
 	if err != nil {
