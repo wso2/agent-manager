@@ -87,6 +87,7 @@ import {
   relativeRouteMap,
   absoluteRouteMap,
   getBasePath,
+  globalConfig,
   legacyRoutePath,
   type OrganizationListItem,
 } from "@agent-management-platform/types";
@@ -187,8 +188,10 @@ function GuardedOutlet({
 }
 
 function OrganizationNotFound({
+  requestedOrgId,
   organizations,
 }: {
+  requestedOrgId: string | undefined;
   organizations: OrganizationListItem[];
 }) {
   const navigate = useNavigate();
@@ -202,11 +205,11 @@ function OrganizationNotFound({
     <ErrorPages.CustomError
       title="Organization Not Found"
       message={
-        orgName
-          ? `You're signed in to ${orgName}, but this link points to an organization you can't access in this session.`
+        orgName && requestedOrgId
+          ? `This link is for organization "${requestedOrgId}". You're signed in to "${orgName}".`
           : "The organization you're trying to access doesn't exist or you don't have permission to access it."
       }
-      onLogout={logout}
+      onLogout={globalConfig.disableAuth ? undefined : logout}
       primaryAction={{
         label: "Go to my organization",
         onClick: () => navigate(ROOT_PATH, { replace: true }),
@@ -226,7 +229,12 @@ function OrgGuard() {
     return <Navigate to={{ pathname: legacyPath, search, hash }} replace />;
   }
   if (isSuccess && !orgExists) {
-    return <OrganizationNotFound organizations={data.organizations} />;
+    return (
+      <OrganizationNotFound
+        requestedOrgId={orgId}
+        organizations={data.organizations}
+      />
+    );
   }
   return (
     <GuardedOutlet
