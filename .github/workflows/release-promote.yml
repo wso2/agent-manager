@@ -40,11 +40,11 @@ on:
   workflow_dispatch:
     inputs:
       source_version:
-        description: "Existing release to promote from (e.g., 1.0.0-rc3)"
+        description: "Existing pre-release to promote from (e.g., 2.0.0-rc2)"
         required: true
         type: string
       target_version:
-        description: "Target release version (e.g., 1.0.0)"
+        description: "Final release version (e.g., 2.0.0)"
         required: true
         type: string
       create_patch_branch:
@@ -89,27 +89,19 @@ jobs:
 
       - name: Validate version inputs
         run: |
-          SEMVER='^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$'
-          for version in "$SOURCE_VERSION" "$TARGET_VERSION"; do
-            if [[ ! "$version" =~ $SEMVER ]]; then
-              echo "Error: invalid version '$version'. Expected: X.Y.Z or X.Y.Z-<pre-release>"
-              exit 1
-            fi
-          done
+          # Both must be valid release versions (release-version.sh): the
+          # source a pre-release (usually an rc), the target its final release.
+          SOURCE="$(bash .github/scripts/release-version.sh "$SOURCE_VERSION")"
+          TARGET="$(bash .github/scripts/release-version.sh "$TARGET_VERSION")"
 
-          if [ "$SOURCE_VERSION" = "$TARGET_VERSION" ]; then
-            echo "Error: source_version and target_version must differ"
-            exit 1
-          fi
-
-          if [[ "$TARGET_VERSION" == *-* ]]; then
+          if ! grep -qx 'prerelease=false' <<<"$TARGET"; then
             echo "Error: target_version '$TARGET_VERSION' is a pre-release. Promotion targets a final release (X.Y.Z)."
             exit 1
           fi
 
-          if [ "${SOURCE_VERSION%%-*}" != "$TARGET_VERSION" ]; then
+          if ! grep -qx 'prerelease=true' <<<"$SOURCE" || ! grep -qx "base=${TARGET_VERSION}" <<<"$SOURCE"; then
             echo "Error: source_version '$SOURCE_VERSION' is not a pre-release of '$TARGET_VERSION'."
-            echo "Promotion runs within one release line, e.g. ${TARGET_VERSION}-rc1 → ${TARGET_VERSION}."
+            echo "Promotion runs within one release line, e.g. ${TARGET_VERSION}-rc → ${TARGET_VERSION}."
             exit 1
           fi
 

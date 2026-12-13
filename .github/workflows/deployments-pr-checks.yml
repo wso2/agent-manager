@@ -50,6 +50,10 @@ jobs:
         run: bash .github/scripts/test-release-settings.sh
         shell: bash
 
+      - name: Test release versions and pre-release labels
+        run: bash .github/scripts/test-release-version.sh
+        shell: bash
+
       - name: Validate the compose files
         working-directory: deployments/compose
         run: |
