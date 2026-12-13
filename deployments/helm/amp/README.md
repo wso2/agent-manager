@@ -47,7 +47,14 @@ Secrets:
 | `amp-gateway-encryption-key` | `default-aesgcm256-v1.bin` | the gateway controller |
 | `amp-gateway-listener-tls` | `tls.crt`, `tls.key` | the gateway's HTTPS listener |
 
-The Job creates these Secrets and Helm doesn't own them, so `helm upgrade` never replaces them and the gateway's registration token never rotates. They stay after `helm uninstall`, and so does the `amp-data` volume, so a reinstall in the same namespace keeps the data, the password and the token. A Secret you delete is generated again on the next `helm upgrade`. A new `amp-admin` doesn't change the admin account, which was written to the data volume on the first start. To start afresh, delete them all:
+The Job creates these Secrets and Helm doesn't own them, so `helm upgrade` never replaces them and the gateway's registration token never rotates. They stay after `helm uninstall`, and so does the `amp-data` volume, so a reinstall in the same namespace keeps the data, the password and the token. A Secret you delete is generated again on the next `helm upgrade`. A new `amp-admin` doesn't change the admin account, which was written to the data volume on the first start. A new `amp-gateway-token` reaches Agent Manager and the gateway only when they restart, Agent Manager first, since Agent Manager registers the token as it starts:
+
+```bash
+kubectl -n amp rollout restart deployment/amp && kubectl -n amp rollout status deployment/amp
+kubectl -n amp rollout restart deployment/amp-gateway-controller
+```
+
+To start afresh, delete them all:
 
 ```bash
 kubectl -n amp delete secret amp-admin amp-secrets amp-gateway-token amp-gateway-encryption-key amp-gateway-listener-tls amp-gateway-admin-credentials
@@ -95,7 +102,7 @@ Self-hosted gateways connect to the internal server (`internalUrl`) with a token
 
 To expose the bundled gateway outside the cluster, set `gateway.gateway.gatewayRuntime.service.type` (for example to `LoadBalancer`), or put an Ingress in front of the `amp-gateway-gateway-runtime` Service. Then set `aiGateway.defaultGateway.vhost` to that address before the first install.
 
-The default gateway is registered once, on the first start. Changing `aiGateway.defaultGateway.vhost` later doesn't update it (Agent Manager logs a warning and keeps the registered one): change the gateway's endpoint in the console's gateway settings, or with `PUT /api/v1/gateways/<id>`.
+The default gateway is registered once, on the first start, so set `aiGateway.defaultGateway.vhost` before the first install. Changing it later doesn't update the registered gateway: Agent Manager logs a warning and keeps the registered one, and the bundled gateway is managed, so the console and the API can neither edit its endpoint nor delete it. A different vhost later takes a fresh install: delete the `amp-data` volume and the Secrets as described above, then install again.
 
 The init Job generates a self-signed listener certificate for the vhost's host and keeps it. For a public HTTPS hostname, replace the `amp-gateway-listener-tls` Secret with your own certificate and key, then restart the gateway:
 

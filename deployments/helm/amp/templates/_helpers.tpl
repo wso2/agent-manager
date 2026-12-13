@@ -62,8 +62,9 @@ modules list holds every module's settings; AMP_MODULES decides which are on.
   "default_gateway_token" "${file:/amp/gateway-token/token:-}"
 -}}
 {{- /* Agent card fetches dial the bundled gateway's Service, whatever host
-       agents reach it on. Without it they go to each card's own host. */ -}}
-{{- if .Values.gateway.enabled -}}
+       agents reach it on: its plain HTTP port, so only for an http:// vhost.
+       Otherwise they go to each card's own host, over TLS for https://. */ -}}
+{{- if and .Values.gateway.enabled (hasPrefix "http://" $gw.vhost) -}}
 {{- $_ := set $aiGateway "a2a_card_fetch_dial_addr" (include "amp.gatewayRuntimeAddr" .) -}}
 {{- end -}}
 {{- $observability := dict -}}
