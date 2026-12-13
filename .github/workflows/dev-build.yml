@@ -17,10 +17,11 @@ concurrency:
   group: dev-build
   cancel-in-progress: false
 
-# Fixed to the public registry the Compose bundle pins.
+# The registry the Compose bundle pins: ghcr.io/wso2 unless the AMP_REGISTRY and
+# AMP_REGISTRY_ORG repository variables say otherwise (a fork sets its own).
 env:
-  REGISTRY: ghcr.io
-  REGISTRY_ORG: wso2
+  REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
+  REGISTRY_ORG: ${{ vars.AMP_REGISTRY_ORG || 'wso2' }}
 
 permissions:
   contents: read
@@ -29,8 +30,7 @@ jobs:
   # Pin the source commit once; every job builds that exact commit.
   prepare:
     name: Prepare
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     outputs:
       sha: ${{ steps.version.outputs.sha }}
       version: ${{ steps.version.outputs.version }}
@@ -38,6 +38,10 @@ jobs:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
         with:
           ref: ${{ inputs.source-ref }}
+
+      - name: Check the registry org
+        run: bash .github/scripts/check-registry-org.sh "$REGISTRY_ORG"
+        shell: bash
 
       # A prefix other than 0.0.0-dev keeps the nightly cleanup off these builds.
       - name: Compute version
@@ -52,8 +56,7 @@ jobs:
   load-config:
     name: Load Config
     needs: prepare
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     outputs:
       images: ${{ steps.set-matrix.outputs.images }}
     steps:
@@ -78,8 +81,7 @@ jobs:
   build-images:
     name: Build ${{ matrix.image.name }}
     needs: [prepare, load-config]
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: write
@@ -117,8 +119,7 @@ jobs:
   tag:
     name: Create Git Tag
     needs: [prepare, build-images]
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: write
     steps:

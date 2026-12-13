@@ -1,0 +1,10 @@
+# A product is the core plus the modules that are on by default. Every
+# product ships the same images and binaries; its row sets those defaults,
+# the modules a user may still switch on, and the names of its Compose bundle
+# and Helm chart. The release takes a product name from this list.
+products:
+  - name: ai-gateway
+    title: Choreo AI Gateway
+    dist: choreo-ai-gateway
+    modules: [ai-gateway]
+    optional: [observability, ai-hub]

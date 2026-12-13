@@ -311,6 +311,7 @@ text("footer", 40, 1370, 2250, 20,
      "AMP 2.x (Choreo Agent Manager without OpenChoreo) as it runs in development today; not production-ready. "
      "Agents run outside the stack and are registered as external agents; each organization has one internal default environment. "
      "amp-core (make up-core) runs without the AI Gateway's services. "
+     "The Helm chart runs Agent Manager and the AI Gateway on Kubernetes, without ThunderID. "
      "Logos are trademarks of their respective owners.",
      size=10.5, valign="middle")
 

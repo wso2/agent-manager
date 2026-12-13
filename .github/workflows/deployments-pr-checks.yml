@@ -9,10 +9,15 @@ on:
       - 'deployments/**'
       - '.github/scripts/**'
       - '.github/workflows/deployments-pr-checks.yml'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/release-promote.yml'
+      - '.github/workflows/dev-build.yml'
       - 'Makefile'
       - 'agent-manager-service/cmd/amp-observability/**'
       - 'agent-manager-service/modules/observability/**'
       - 'agent-manager-service/pkg/initfiles/**'
+      - 'agent-manager-service/config/products.yaml'
+      - 'agent-manager-service/cmd/product-info/**'
 
 permissions:
   contents: read
@@ -41,6 +46,21 @@ jobs:
 
       - name: Test carrying amp archives over in a promotion
         run: bash .github/scripts/test-promote-amp-archives.sh
+        shell: bash
+
+      - name: Test that the release workflows run from a fork
+        run: bash .github/scripts/test-release-settings.sh
+        shell: bash
+
+      - name: Test release versions and pre-release labels
+        run: bash .github/scripts/test-release-version.sh
+        shell: bash
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      - name: Test that a product stamps and names the Compose bundle
+        run: bash .github/scripts/test-stamp-product.sh
         shell: bash
 
       - name: Validate the compose files
@@ -210,15 +230,16 @@ jobs:
         shell: bash
 
       # A release bundle must run from its own files, pinned to published images.
+      # (The bundle script reads the product with Go, set up above.)
       - name: Build and validate a release bundle
         run: |
           work="$(mktemp -d)"
           git archive HEAD | tar -x -C "$work"
           cd "$work"
           bash .github/scripts/pin-compose-images.sh v0.0.0-check ghcr.io/wso2
-          bash .github/scripts/build-compose-bundle.sh 0.0.0-check dist
-          mkdir unpacked && tar xzf dist/choreo-agent-manager-0.0.0-check.tar.gz -C unpacked
-          cd unpacked/compose
+          bash .github/scripts/build-compose-bundle.sh --product ai-gateway 0.0.0-check dist
+          mkdir unpacked && tar xzf dist/choreo-ai-gateway-0.0.0-check.tar.gz -C unpacked
+          cd unpacked/choreo-ai-gateway-0.0.0-check
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
           # One Compose file, with the bundled ClickHouse and the data plane's
           # settings file.
@@ -248,8 +269,8 @@ jobs:
             jq -r '.services["observability-query"].image')" = ghcr.io/wso2/amp-observability:v0.0.0-check
           # The .zip (for Windows) holds the same files as the .tar.gz.
           cd "$work"
-          diff <(tar -tzf dist/choreo-agent-manager-0.0.0-check.tar.gz | sort) \
-            <(unzip -Z1 dist/choreo-agent-manager-0.0.0-check.zip | sort)
+          diff <(tar -tzf dist/choreo-ai-gateway-0.0.0-check.tar.gz | sort) \
+            <(unzip -Z1 dist/choreo-ai-gateway-0.0.0-check.zip | sort)
         shell: bash
 
   observability-data-plane-config:

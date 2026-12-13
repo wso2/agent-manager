@@ -1,0 +1,150 @@
+{{- $s := include "amp.secretNames" . | fromYaml -}}
+{{- include "amp.checkGatewayValues" . -}}
+{{- $obs := index .Values.modules "observability" | default dict -}}
+{{- if and $obs.enabled (not (and $obs.otlpUrl $obs.queryUrl)) -}}
+{{- fail "modules.observability.enabled needs modules.observability.otlpUrl and queryUrl: where agents send spans and where the console reads traces (the observability data plane runs outside this chart)" -}}
+{{- end -}}
+{{- if gt (int (.Values.replicaCount | default 1)) 1 -}}
+{{- fail "replicaCount: Agent Manager runs one replica on SQLite" -}}
+{{- end -}}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "amp.name" . }}
+  labels:
+    {{- include "amp.labels" . | nindent 4 }}
+    app.kubernetes.io/component: api
+spec:
+  # One replica on SQLite; the old pod stops before the new one opens the
+  # database.
+  replicas: 1
+  strategy:
+    type: Recreate
+  selector:
+    matchLabels:
+      {{- include "amp.selectorLabels" . | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "amp.selectorLabels" . | nindent 8 }}
+      annotations:
+        # amp.yaml is read at boot: a change restarts the pod.
+        checksum/config: {{ include "amp.config" . | sha256sum }}
+        {{- with .Values.podAnnotations }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+    spec:
+      automountServiceAccountToken: false
+      {{- with .Values.imagePullSecrets }}
+      imagePullSecrets:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      containers:
+        - name: amp
+          image: {{ include "amp.image" . | quote }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args: ["serve"]
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          env:
+            - name: AMP_CONFIG
+              value: /etc/amp/amp.yaml
+            - name: AMP_DATA_DIR
+              value: /var/lib/agent-manager
+            # Replaces amp.yaml's modules list: the modules that are on.
+            - name: AMP_MODULES
+              value: {{ include "amp.modules" . | quote }}
+            # Generated once by the init Job (amp init secrets).
+            - name: AMP_ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $s.admin }}
+                  key: password
+            {{- range $setting, $key := dict "IDP_CLIENT_SECRET" "amp-api-client-secret" "AMP_CONSOLE_CLIENT_SECRET" "amp-console-client-secret" "THUNDER_CLIENT_SECRET" "amp-system-client-secret" }}
+            - name: {{ $setting }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $s.secrets }}
+                  key: {{ $key }}
+            {{- end }}
+            {{- if or .Values.auth.defaultUsers .Values.auth.defaultUsersSecret }}
+            # More console users, from a Secret rather than amp.yaml.
+            - name: AMP_DEFAULT_USERS
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.auth.defaultUsersSecret | default "amp-default-users" }}
+                  key: users
+            {{- end }}
+            {{- with .Values.extraEnv }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            - name: http
+              containerPort: 8080
+            - name: internal
+              containerPort: {{ .Values.service.internalPort }}
+          # The first start migrates the database and generates keys.
+          startupProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 3
+            failureThreshold: 60
+          readinessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 5
+          livenessProbe:
+            httpGet:
+              path: /healthz
+              port: http
+            periodSeconds: 10
+            failureThreshold: 6
+          {{- with .Values.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            - name: config
+              mountPath: /etc/amp
+              readOnly: true
+            - name: data
+              mountPath: /var/lib/agent-manager
+            - name: gateway-token
+              mountPath: /amp/gateway-token
+              readOnly: true
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: config
+          configMap:
+            name: {{ include "amp.name" . }}-config
+        - name: data
+          persistentVolumeClaim:
+            claimName: {{ .Values.persistence.existingClaim | default (printf "%s-data" (include "amp.name" .)) }}
+        # The bundled gateway's registration token, which amp registers the
+        # default gateway with.
+        - name: gateway-token
+          secret:
+            secretName: {{ $s.gatewayToken }}
+        - name: tmp
+          emptyDir: {}
+      {{- with .Values.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with .Values.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}

@@ -7,8 +7,9 @@
 # directory and an entry in versions.json there. Docs versions are cut per
 # release version, so this is just "v" plus the release version.
 #
-# Prints nothing (exit 0) for releases that cut no docs version: release
-# candidates follow /docs/latest, and nightly.yml points nightlies at /docs/next.
+# Prints nothing (exit 0) for releases that cut no docs version: pre-releases
+# (milestones, alphas, betas, release candidates) and nightlies follow
+# /docs/latest, and nightly.yml points nightlies at /docs/next.
 #
 # stamp-release.sh runs this to stamp the bundle, and the promotion
 # workflow's validate job runs it to pre-flight the manifest before it cuts
@@ -19,10 +20,8 @@ set -euo pipefail
 
 TARGET_VERSION="${1:?usage: resolve-docs-version.sh <target-version>}"
 
-if [[ "$TARGET_VERSION" =~ (-|\.)rc[0-9]+$ ]]; then
-  : # release candidates follow /docs/latest
-elif [[ "$TARGET_VERSION" == *-dev* ]]; then
-  : # nightlies follow /docs/latest
+if [[ "$TARGET_VERSION" == *-* ]]; then
+  : # pre-releases and nightlies follow /docs/latest
 else
   echo "v$TARGET_VERSION"
 fi

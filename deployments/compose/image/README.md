@@ -19,10 +19,10 @@ When `checksums.txt` is in the folder, the build checks the archive against it a
 
 ## Build
 
-From that folder, with the Dockerfile from the bundle (`compose/image/Dockerfile`):
+From that folder, with the Dockerfile from the bundle (`choreo-ai-gateway-<version>/image/Dockerfile`, unpacked next to it):
 
 ```bash
-docker build -f ../compose/image/Dockerfile \
+docker build -f ../choreo-ai-gateway-$VER/image/Dockerfile \
   --build-arg BASE_IMAGE=registry.access.redhat.com/ubi9/ubi-minimal \
   --build-arg VERSION=$VER \
   -t registry.example.com/amp:$VER .
