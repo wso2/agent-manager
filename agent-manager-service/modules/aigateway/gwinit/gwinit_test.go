@@ -97,6 +97,27 @@ func TestWriteGatewayLeavesAKeysFileNoGatewayKeyMatches(t *testing.T) {
 	}
 }
 
+// TestWriteGatewayKeepsTheKeyFolderFromOthers: only amp-api and its group
+// reach the bundled gateway's key; the public keys folder stays open.
+func TestWriteGatewayKeepsTheKeyFolderFromOthers(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, SpanKeyDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
+		t.Fatal(err)
+	}
+	for sub, want := range map[string]os.FileMode{SpanKeyDir: 0o750, KeysDir: 0o755} {
+		fi, err := os.Stat(filepath.Join(dir, sub))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != want {
+			t.Errorf("%s mode = %v, want %v", sub, fi.Mode().Perm(), want)
+		}
+	}
+}
+
 func TestLoadGatewayConfigRejectsMalformedToken(t *testing.T) {
 	_, err := LoadGatewayConfig(func(k string) string {
 		if k == "DEFAULT_GATEWAY_TOKEN" {

@@ -283,6 +283,9 @@ services:
     deploy: *bundled-gateway
     ports:
       - "${GATEWAY_PORT:-19080}:19080"
+    # amp-api's group, the only one besides amp-api that may read the bundled
+    # gateway's key.
+    group_add: ["1000"]
     environment:
       GATEWAY_CONTROLLER_HOST: gateway-controller
       ROUTER_ADMIN_ENABLED: "false"

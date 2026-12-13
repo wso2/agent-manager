@@ -193,6 +193,8 @@ jobs:
                 'amp-init gateway-span-key false' \
                 'gateway-runtime gateway-span-key true' \
                 'otel-collector gateway-keys true' | sort)"
+            # gateway-runtime reads its key through amp-api's group.
+            test "$(jq -r '.services["gateway-runtime"].group_add | join(",")' <<<"$cfg")" = 1000
             # The collector's port 4319 is never published, and only it and
             # gateway-runtime join its internal network.
             test -z "$(jq -r '.services[].ports[]? | select(.target == 4319)' <<<"$cfg")"

@@ -108,22 +108,22 @@ func TestPlaceholderKeyNamesNoGatewayKey(t *testing.T) {
 	assert.Equal(t, "RS256", p.Alg)
 }
 
-func TestWriteFileReplacesTheFileReadableByAll(t *testing.T) {
+func TestWriteFileReplacesTheFileWithItsMode(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "jwks.json")
-	require.NoError(t, writeFile(file, []byte("one")))
-	require.NoError(t, writeFile(file, []byte("two")))
+	require.NoError(t, writeFile(file, []byte("one"), keysFileMode))
+	require.NoError(t, writeFile(file, []byte("two"), keyFileMode))
 	got, err := os.ReadFile(file)
 	require.NoError(t, err)
 	assert.Equal(t, "two", string(got))
 	info, err := os.Stat(file)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
+	assert.Equal(t, os.FileMode(0o640), info.Mode().Perm())
 	entries, err := os.ReadDir(dir)
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no temporary file is left behind")
 
-	err = writeFile(filepath.Join(dir, "missing", "jwks.json"), []byte("x"))
+	err = writeFile(filepath.Join(dir, "missing", "jwks.json"), []byte("x"), keysFileMode)
 	assert.ErrorIs(t, err, errNoFolder)
 }
 
