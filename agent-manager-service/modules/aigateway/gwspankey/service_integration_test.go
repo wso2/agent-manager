@@ -205,7 +205,7 @@ func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(
 	require.NoError(t, err)
 	require.True(t, strings.HasPrefix(string(first), HeaderPrefix))
 	require.Equal(t, 1, strings.Count(string(first), "\n"), "one line")
-	firstID, ok := svc.fileKeyID(keyFile)
+	firstID, ok := heldKey(keyFile)
 	require.True(t, ok)
 	verify(t, strings.TrimSpace(strings.TrimPrefix(string(first), HeaderPrefix)), storedKey(t, firstID))
 	assert.Contains(t, fileKids(t, keysFile), firstID)
@@ -220,7 +220,7 @@ func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(
 
 	require.NoError(t, svc.Cancel(ctx, org, gw.UUID.String(), firstID))
 	require.NoError(t, restarted.EnsureBundled(ctx))
-	secondID, ok := svc.fileKeyID(keyFile)
+	secondID, ok := heldKey(keyFile)
 	require.True(t, ok)
 	assert.NotEqual(t, firstID, secondID, "a cancelled key is replaced on the next start")
 }
@@ -266,17 +266,17 @@ func TestStartTriesTheRegisteredGatewaysKeyAgainUntilItIsMade(t *testing.T) {
 
 	core.org.Store(org)
 	require.Eventually(t, func() bool {
-		_, ok := svc.fileKeyID(keyFile)
+		_, ok := heldKey(keyFile)
 		return ok
 	}, 5*time.Second, 10*time.Millisecond, "a later tick makes the key")
 	asked := core.asked.Load()
 	assert.Greater(t, asked, int32(1))
-	kid, _ := svc.fileKeyID(keyFile)
+	kid, _ := heldKey(keyFile)
 
 	require.NoError(t, svc.Cancel(ctx, org, gw.UUID.String(), kid))
 	time.Sleep(10 * svc.every)
 	assert.Equal(t, asked, core.asked.Load(), "no more tries once the key is made")
-	again, _ := svc.fileKeyID(keyFile)
+	again, _ := heldKey(keyFile)
 	assert.Equal(t, kid, again, "a cancelled key is replaced only on the next start")
 }
 
@@ -297,17 +297,44 @@ func TestTheRegisteredGatewaysKeyIsNotMadeWhenItsFolderCannotBeChecked(t *testin
 	assert.Empty(t, keys)
 }
 
-func TestAKeyTheRegisteredGatewayCouldNotBeGivenIsNotKept(t *testing.T) {
+func TestTheRegisteredGatewaysKeyFileIsNotReplacedWhenItCannotBeRead(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	keyFile := filepath.Join(t.TempDir(), "span-key")
-	// A folder that is not empty in the key file's place, so the key cannot be written.
-	require.NoError(t, os.MkdirAll(filepath.Join(keyFile, "taken"), 0o700))
+	svc, _ := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
+	require.NoError(t, svc.EnsureBundled(ctx))
+	// A link to itself in the key file's place: a file no one, root included, can read.
+	require.NoError(t, os.Remove(keyFile))
+	require.NoError(t, os.Symlink(filepath.Base(keyFile), keyFile))
+
+	err := svc.EnsureBundled(ctx)
+	require.Error(t, err, "only a missing key file is replaced")
+	assert.NotErrorIs(t, err, fs.ErrNotExist)
+	keys, err := svc.List(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Len(t, keys, 1, "no other key is made")
+	link, err := os.Readlink(keyFile)
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Base(keyFile), link)
+}
+
+func TestAKeyTheRegisteredGatewayCouldNotBeGivenIsNotKept(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	// A name so long that the temporary file beside it cannot be made, so the key cannot be written.
+	keyFile := filepath.Join(t.TempDir(), strings.Repeat("k", 250))
 	svc, _ := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
 
 	require.Error(t, svc.EnsureBundled(ctx))
 	keys, err := svc.List(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
 	assert.Empty(t, keys)
+}
+
+// heldKey is the key ID of the gateway key in file, if it can be read and holds one.
+func heldKey(file string) (string, bool) {
+	kid, ok, err := fileKeyID(file)
+	return kid, ok && err == nil
 }
