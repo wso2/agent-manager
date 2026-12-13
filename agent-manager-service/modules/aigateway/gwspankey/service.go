@@ -227,7 +227,14 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 	if err != nil {
 		return fmt.Errorf("look up the registered gateway: %w", err)
 	}
-	if kid, ok := s.fileKeyID(file); ok {
+	if ok, err := s.folderExists(file); err != nil || !ok {
+		return err
+	}
+	kid, ok, err := fileKeyID(file)
+	if err != nil {
+		return err
+	}
+	if ok {
 		var n int64
 		err := s.db.WithContext(ctx).Model(&Key{}).Where("id = ? AND gateway_id = ?", kid, gw.UUID.String()).Count(&n).Error
 		if err != nil {
@@ -236,9 +243,6 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 		if n > 0 {
 			return nil
 		}
-	}
-	if ok, err := s.folderExists(file); err != nil || !ok {
-		return err
 	}
 	made, err := s.Make(ctx, gw.OUID, gw.UUID.String())
 	if err != nil {
@@ -252,18 +256,21 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 	return nil
 }
 
-// fileKeyID is the key ID of the gateway key in file, if it holds one.
-func (s *Service) fileKeyID(file string) (string, bool) {
+// fileKeyID is the key ID of the gateway key in file, if it holds one; a missing file holds none.
+func fileKeyID(file string) (string, bool, error) {
 	data, err := os.ReadFile(file)
+	if errors.Is(err, fs.ErrNotExist) {
+		return "", false, nil
+	}
 	if err != nil {
-		return "", false
+		return "", false, fmt.Errorf("read the registered gateway's key: %w", err)
 	}
 	token, ok := strings.CutPrefix(strings.TrimSpace(string(data)), HeaderPrefix)
 	if !ok {
-		return "", false
+		return "", false, nil
 	}
 	kid, err := keyID(token)
-	return kid, err == nil
+	return kid, err == nil, nil
 }
 
 // Start makes the registered gateway's key, writes the keys file, and then
