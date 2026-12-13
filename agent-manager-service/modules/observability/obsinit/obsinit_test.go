@@ -21,6 +21,7 @@ import (
 	"crypto/sha256"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -382,14 +383,17 @@ func TestCollectorConfig(t *testing.T) {
 		"processors": []any{"resource/drop-identity", "attributes/drop-identity", "resource/agent-key-identity", "filter/no-identity", "batch"},
 		"exporters":  []any{"store"},
 	}, dig(t, c, "service", "pipelines", "traces"))
-	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
+	assert.Equal(t, []any{"health_check", "oidc"}, dig(t, c, "service", "extensions"))
 }
 
 func TestCollectorGatewayIntake(t *testing.T) {
 	dir := t.TempDir()
-	require.NoError(t, Write(testConfig(nil), dir))
+	cfg := testConfig(nil)
+	cfg.GatewayKeysFile = GatewayKeysFile
+	require.NoError(t, Write(cfg, dir))
 	var c map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
+	assert.Equal(t, []any{"health_check", "oidc", "oidc/gateway"}, dig(t, c, "service", "extensions"))
 
 	// Gateway keys come only from the gateways' keys file, with an exact
 	// issuer and audience, so an agent key is refused there.
@@ -429,6 +433,24 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	}, dig(t, c, "service", "pipelines", "traces/gateway"))
 	// Only the gateway pipeline sets the mark.
 	assert.NotContains(t, fmt.Sprint(dig(t, c, "service", "pipelines", "traces")), "gateway")
+}
+
+// TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile: without the
+// file there is no port 4319 and nothing reads gateway keys.
+func TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, Write(testConfig(nil), dir))
+	conf := readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))
+	var c map[string]any
+	require.NoError(t, yaml.Unmarshal([]byte(conf), &c))
+	assert.NotContains(t, dig(t, c, "extensions"), "oidc/gateway")
+	assert.Equal(t, []string{"otlp"}, slices.Sorted(maps.Keys(dig(t, c, "receivers").(map[string]any))))
+	assert.Equal(t, []string{"traces"}, slices.Sorted(maps.Keys(dig(t, c, "service", "pipelines").(map[string]any))))
+	for _, p := range []string{"resource/gateway-org", "filter/gateway-no-org", "filter/gateway-top-span", "transform/gateway-allow-list"} {
+		assert.NotContains(t, dig(t, c, "processors"), p)
+	}
+	assert.NotContains(t, conf, "4319")
+	assert.NotContains(t, conf, GatewayKeysFile)
 }
 
 // TestNoCollectorConfigWithoutAnExporter: with no exporter there is no

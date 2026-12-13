@@ -242,12 +242,14 @@ jobs:
           test -z "$(jq -r '.services[].environment // {} | tostring' <<<"$cfg" | grep sample-credential || true)"
           test "$(jq -r '[.services[].ports[]?.host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
           # The same services as the main stack's, but for their mounts,
-          # networks, start order, amp-api's addresses and the credential.
+          # networks, start order, amp-api's addresses and files, and the
+          # credential.
           main="$(cd .. && COMPOSE_PROFILES=observability docker compose config --format json)"
           same() { jq -S '.services | with_entries(select(.key | test("^(observability-(init|migrate|query)|otel-collector)$")))
             | map_values(del(.volumes, .networks, .depends_on, .profiles))
             | .["observability-init"].environment |= del(.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,
-                .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER)
+                .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER,
+                .MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE)
             | .["observability-query"] |= del(.read_only, .secrets)'; }
           diff <(same <<<"$main") <(same <<<"$cfg")
         shell: bash
@@ -368,5 +370,15 @@ jobs:
             -v "$work/out/collector:/etc/otelcol-contrib:ro" \
             -v "$work/keys:/amp/keys:ro" \
             -v "$work/keys:/amp/gateway-keys:ro" \
+            "$image" validate --config /etc/otelcol-contrib/config.yaml
+          # Without the gateways' keys file, as the data plane on its own runs
+          # it, the collector has no gateway intake and needs no such file.
+          grep -q 4319 "$work/out/collector/config.yaml"
+          (unset MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE
+            cd agent-manager-service && go run ./cmd/amp-observability init "$work/solo" --config "$work/observability.yaml")
+          test -z "$(grep -E '4319|gateway-keys|oidc/gateway' "$work/solo/collector/config.yaml" || true)"
+          docker run --rm --user "$(id -u):$(id -g)" \
+            -v "$work/solo/collector:/etc/otelcol-contrib:ro" \
+            -v "$work/keys:/amp/keys:ro" \
             "$image" validate --config /etc/otelcol-contrib/config.yaml
         shell: bash

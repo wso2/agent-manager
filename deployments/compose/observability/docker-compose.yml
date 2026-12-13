@@ -106,7 +106,8 @@ services:
   # Checks each agent key against the keys file observability-query keeps,
   # and writes spans as the writer login; its config and password are in its
   # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
-  # (AMP_OTLP_PORT, 4318 by default): put HTTPS in front of it.
+  # (AMP_OTLP_PORT, 4318 by default): put HTTPS in front of it. It takes no AI
+  # Gateway spans: the gateways' keys file amp-api writes is not here.
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.166.0}
     ports:

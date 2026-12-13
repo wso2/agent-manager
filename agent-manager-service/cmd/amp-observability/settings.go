@@ -36,6 +36,7 @@ var initSettings = []backends.Setting{
 	{Key: "store.file-owner", Description: "init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created."},
 	{Key: "collector.file-owner", Description: "init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created."},
 	{Key: "collector.agent-key-issuer", Default: obsinit.DefaultAgentKeyIssuer, Description: "init: the issuer of the agent keys the collector accepts. Must match the core's JWT_SIGNING_ISSUER."},
+	{Key: "collector.gateway-keys-file", Description: "init: the AI Gateway's public keys file as the collector mounts it (" + obsinit.GatewayKeysFile + " in Agent Manager's Compose stack); set, the collector takes AI gateways' spans on port 4319, checking their gateway keys against it. Unset, it takes none: amp-api writes the file, so it is there only on Agent Manager's machine."},
 }
 
 // serveSettings are the keys serve reads besides its backend's. Init copies
