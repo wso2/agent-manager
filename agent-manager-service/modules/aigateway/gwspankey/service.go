@@ -49,6 +49,12 @@ const HeaderPrefix = "Authorization=Bearer "
 // which picks up keys removed with their gateway or organization.
 const resyncInterval = 30 * time.Second
 
+// keysFileMode lets the collector, another user, read the public keys.
+const keysFileMode = 0o644
+
+// keyFileMode keeps the bundled gateway's key to its owner, amp-api, and its group, which gateway-runtime joins.
+const keyFileMode = 0o640
+
 // errNoFolder is a key file whose folder does not exist.
 var errNoFolder = errors.New("folder does not exist")
 
@@ -206,7 +212,7 @@ func (s *Service) Sync(ctx context.Context) error {
 	if old, err := os.ReadFile(s.keysFile); err == nil && bytes.Equal(old, data) {
 		return nil
 	}
-	return s.writeOrWarn(s.keysFile, data)
+	return s.writeOrWarn(s.keysFile, data, keysFileMode)
 }
 
 // EnsureBundled gives the registered gateway a gateway key in its key file,
@@ -238,7 +244,7 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	if err := writeFile(file, []byte(HeaderPrefix+made.Key+"\n")); err != nil {
+	if err := writeFile(file, []byte(HeaderPrefix+made.Key+"\n"), keyFileMode); err != nil {
 		s.drop(ctx, made.ID)
 		return err
 	}
@@ -322,8 +328,8 @@ func (s *Service) folderExists(file string) (bool, error) {
 }
 
 // writeOrWarn writes data to file, or warns once and skips when its folder is missing.
-func (s *Service) writeOrWarn(file string, data []byte) error {
-	err := writeFile(file, data)
+func (s *Service) writeOrWarn(file string, data []byte, mode os.FileMode) error {
+	err := writeFile(file, data, mode)
 	if errors.Is(err, errNoFolder) {
 		s.warnOnce(file)
 		return nil
@@ -342,8 +348,8 @@ func (s *Service) warnOnce(file string) {
 	s.log.Warn("Not writing a gateway key file: its folder does not exist", "file", file)
 }
 
-// writeFile replaces file with data, readable by all, through a rename.
-func writeFile(file string, data []byte) error {
+// writeFile replaces file with data, with mode, through a rename.
+func writeFile(file string, data []byte, mode os.FileMode) error {
 	dir := filepath.Dir(file)
 	if _, err := os.Stat(dir); errors.Is(err, fs.ErrNotExist) {
 		return fmt.Errorf("write %s: %w", file, errNoFolder)
@@ -358,7 +364,7 @@ func writeFile(file string, data []byte) error {
 		_ = tmp.Close()
 		return fmt.Errorf("write %s: %w", file, err)
 	}
-	if err := tmp.Chmod(0o644); err != nil {
+	if err := tmp.Chmod(mode); err != nil {
 		_ = tmp.Close()
 		return fmt.Errorf("write %s: %w", file, err)
 	}

@@ -81,6 +81,14 @@ func fileKids(t *testing.T, file string) []string {
 	return kids
 }
 
+// mode is file's permission bits.
+func mode(t *testing.T, file string) os.FileMode {
+	t.Helper()
+	info, err := os.Stat(file)
+	require.NoError(t, err)
+	return info.Mode().Perm()
+}
+
 // storedKey is the stored public half of the key id.
 func storedKey(t *testing.T, id string) Key {
 	t.Helper()
@@ -201,6 +209,8 @@ func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(
 	require.True(t, ok)
 	verify(t, strings.TrimSpace(strings.TrimPrefix(string(first), HeaderPrefix)), storedKey(t, firstID))
 	assert.Contains(t, fileKids(t, keysFile), firstID)
+	assert.Equal(t, os.FileMode(0o640), mode(t, keyFile), "the key is readable by its owner and group only")
+	assert.Equal(t, os.FileMode(0o644), mode(t, keysFile), "the public keys are readable by all")
 
 	restarted, _ := newService(t, bundled, org)
 	require.NoError(t, restarted.EnsureBundled(ctx))

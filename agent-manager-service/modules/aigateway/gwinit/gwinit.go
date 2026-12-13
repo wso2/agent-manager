@@ -21,6 +21,7 @@ package gwinit
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
@@ -56,6 +57,10 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 		if err := initfiles.ChownDir(filepath.Join(dir, sub), owner); err != nil {
 			return err
 		}
+	}
+	// gateway-runtime reaches the bundled gateway's key through amp-api's group; others cannot list it.
+	if err := os.Chmod(filepath.Join(dir, SpanKeyDir), 0o750); err != nil {
+		return fmt.Errorf("gateway key folder: %w", err)
 	}
 	// The collector needs the file to start, also before amp-api writes it or with the module off.
 	if _, err := initfiles.WriteOnce(filepath.Join(dir, KeysDir, KeysFile), 0o644, owner, gwspankey.PlaceholderKeySet); err != nil {
