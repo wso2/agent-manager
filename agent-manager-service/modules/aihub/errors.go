@@ -28,17 +28,55 @@ var (
 	// ErrPortalURLTaken means the organization already has a registration for the portal at that URL (409):
 	// registering one portal twice would have the two compete for the same listings.
 	ErrPortalURLTaken = errors.New("this API portal is already registered in the organization")
-	// ErrPortalNotActive means a portal is still being provisioned or failed to be (409).
-	ErrPortalNotActive = errors.New("the API portal is not active")
 	// ErrPortalUnavailable means the portal could not be reached, or refused the shared key (503).
 	ErrPortalUnavailable = errors.New("the API portal is unavailable")
+	// ErrPortalRejected means the portal refused a listing or its removal, e.g. because it has subscriptions (409).
+	ErrPortalRejected = errors.New("the API portal refused the request")
+	// ErrNotPublished means the artifact is not published to the portal (404).
+	ErrNotPublished = errors.New("not published to this API portal")
+	// ErrDraftNotFound means the artifact has no draft listing for the portal (404).
+	ErrDraftNotFound = errors.New("no draft listing for this API portal")
+	// ErrDraftChanged means the draft was changed or removed while it was being published (409).
+	ErrDraftChanged = errors.New("the draft changed while it was being published; publish again")
+	// ErrDefinitionInvalid means a listing's tools, resources and prompts are missing or malformed (400).
+	ErrDefinitionInvalid = errors.New("invalid listing definition")
+	// ErrDefinitionTooLarge means a listing's definition is over the size limit (413).
+	ErrDefinitionTooLarge = errors.New("the listing definition is too large")
+	// ErrMCPProxyNotFound means the organization has no MCP proxy with that handle (404).
+	ErrMCPProxyNotFound = errors.New("MCP proxy not found")
+	// ErrMCPProxyNotDeployed means the MCP proxy is not deployed to a gateway, so it has no gateway URL. Internal:
+	// publishing works without one, so no caller sees it.
+	ErrMCPProxyNotDeployed = errors.New("the MCP proxy is not deployed to a gateway")
+	// ErrCatalogUnavailable means no module that is on describes MCP proxies
+	// (mcp.catalog/v1), which the AI Gateway provides (400).
+	ErrCatalogUnavailable = errors.New("MCP proxies are not available, as the AI Gateway module (mcp.catalog/v1) is not on")
+	// ErrStateConflict means a listing is not in the state the call needs, e.g. deprecating one
+	// that is already deprecated (409).
+	ErrStateConflict = errors.New("the listing is not in a state that allows this")
+	// ErrContentNotFound means a listing has no thumbnail or landing page (404).
+	ErrContentNotFound = errors.New("the listing has no such content")
+	// ErrContentInvalid means a thumbnail or landing page is not what the portal takes (400).
+	ErrContentInvalid = errors.New("invalid listing content")
+	// ErrContentTooLarge means a thumbnail or landing page is over its size limit (413).
+	ErrContentTooLarge = errors.New("the listing content is too large")
 )
 
 // Machine-readable error codes of the module's responses.
 const (
-	CodePortalNotFound    = "API_PORTAL_NOT_FOUND"
-	CodePortalHandleTaken = "API_PORTAL_EXISTS"
-	CodePortalURLTaken    = "API_PORTAL_URL_TAKEN"
-	CodePortalNotActive   = "API_PORTAL_NOT_ACTIVE"
-	CodePortalUnavailable = "API_PORTAL_UNAVAILABLE"
+	CodePortalNotFound     = "API_PORTAL_NOT_FOUND"
+	CodePortalHandleTaken  = "API_PORTAL_EXISTS"
+	CodePortalURLTaken     = "API_PORTAL_URL_TAKEN"
+	CodePortalUnavailable  = "API_PORTAL_UNAVAILABLE"
+	CodePortalRejected     = "API_PORTAL_REJECTED"
+	CodeNotPublished       = "PUBLICATION_NOT_FOUND"
+	CodeDraftNotFound      = "PUBLICATION_DRAFT_NOT_FOUND"
+	CodeDraftChanged       = "PUBLICATION_DRAFT_CHANGED"
+	CodeDefinitionInvalid  = "DEFINITION_INVALID"
+	CodeDefinitionTooLarge = "DEFINITION_TOO_LARGE"
+	CodeMCPProxyNotFound   = "MCP_PROXY_NOT_FOUND"
+	CodeCatalogUnavailable = "MCP_CATALOG_UNAVAILABLE"
+	CodeStateConflict      = "PUBLICATION_STATE_CONFLICT"
+	CodeContentNotFound    = "PUBLICATION_CONTENT_NOT_FOUND"
+	CodeContentInvalid     = "CONTENT_INVALID"
+	CodeContentTooLarge    = "CONTENT_TOO_LARGE"
 )

@@ -32,8 +32,11 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -66,6 +69,9 @@ func (module) Manifest() modkit.Manifest {
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: perms,
 		RoleGrants:  gwperm.RoleGrants,
+		Events: []modkit.EventType{
+			{Name: mcpcatalogv1.ProxyDeleted.Name(), Description: "An organization's MCP proxy was deleted."},
+		},
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
@@ -145,6 +151,14 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
 	subscribeMCPServers(rt, gw.MCPProxyService)
+	// Another module can list the organization's MCP proxies elsewhere (the AI Hub, on API portals): it reads them
+	// from this module, and is told when one is deleted, in the delete's transaction.
+	modkit.Provide(rt, mcpcatalogv1.ID, mcpcatalogv1.Catalog(gwsvc.NewMCPCatalog(gw.MCPProxyService)))
+	if gw.MCPProxyService != nil {
+		gw.MCPProxyService.UseDeletePublisher(func(ctx context.Context, tx *gorm.DB, d mcpcatalogv1.ProxyDeletion) error {
+			return modkit.PublishTx(rt, ctx, tx, mcpcatalogv1.ProxyDeleted, d)
+		})
+	}
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{

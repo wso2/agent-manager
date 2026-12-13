@@ -1,0 +1,304 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package aihub
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+)
+
+// A listing offers subscription plans as Platform API's publications do: the draft selects them by handle
+// (subscriptionPlanIds), and a publish first makes sure the portal has each one as it is here (syncPlans), then
+// sends the listing naming them. Developers subscribe to the listing in the portal, and the subscription comes
+// back by webhook (subscription_service.go). An MCP proxy's listing can offer only the plans the proxy offers
+// (its Plans tab), since those are the plans its subscriptions are meant for.
+
+// maxListingPlans bounds the plans one listing offers.
+const maxListingPlans = 20
+
+// ListingPlan is a subscription plan as a listing offers it.
+type ListingPlan struct {
+	Handle string
+	Name   string
+	// Usable: active and not deprecated, so it can be added to a listing and published.
+	Usable bool
+	// Limits are its request limits in the portal's shape; none means unlimited. The portal shows request
+	// limits only, as for Platform API's plans.
+	Limits []portalclient.PlanLimit
+}
+
+// PlanLookup reads the organization's plans with the handles; a handle with no plan is absent.
+type PlanLookup func(ctx context.Context, orgID string, handles []string) (map[string]ListingPlan, error)
+
+// PlanRef is a plan a listing offers, with its name now ("" when the plan is gone).
+type PlanRef struct {
+	Handle string
+	Name   string
+}
+
+// listingPlans implements PlanLookup.
+func (s *planService) listingPlans(ctx context.Context, orgID string, handles []string) (map[string]ListingPlan, error) {
+	out := make(map[string]ListingPlan, len(handles))
+	for _, h := range handles {
+		p, err := s.get(ctx, orgID, h)
+		if errors.Is(err, errPlanNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to read subscription plan %s: %w", h, err)
+		}
+		out[h] = ListingPlan{
+			Handle: p.Handle, Name: p.Name,
+			Usable: p.Status == StatusActive && !p.deprecated(),
+			Limits: requestLimits(p.Conditions),
+		}
+	}
+	return out, nil
+}
+
+// requestLimits maps a plan's request-count windows to the portal's REQUEST_COUNT limits.
+func requestLimits(conditions []Condition) []portalclient.PlanLimit {
+	limits := []portalclient.PlanLimit{}
+	for _, c := range conditions {
+		if c.Type != ConditionTypeRequestCount {
+			continue
+		}
+		var params Limits
+		if err := json.Unmarshal(c.Params, &params); err != nil {
+			continue
+		}
+		for _, w := range params.Limits {
+			limits = append(limits, portalclient.PlanLimit{
+				LimitType: portalclient.LimitTypeRequestCount, LimitCount: w.Count,
+				TimeUnit: w.TimeUnit, TimeAmount: max(w.TimeAmount, 1),
+			})
+		}
+	}
+	return limits
+}
+
+// SetPlans gives the service the organization's plans. Without them a listing offers no plans.
+func (s *publishingService) SetPlans(lookup PlanLookup) { s.plans = lookup }
+
+func (s *publishingService) lookupPlans(ctx context.Context, orgID string, handles []string) (map[string]ListingPlan, error) {
+	if s.plans == nil || len(handles) == 0 {
+		return map[string]ListingPlan{}, nil
+	}
+	return s.plans(ctx, orgID, handles)
+}
+
+// cleanPlanHandles trims the handles and drops blanks and repeats, keeping the order given.
+func cleanPlanHandles(handles []string) ([]string, error) {
+	out := make([]string, 0, len(handles))
+	for _, h := range handles {
+		if h = strings.TrimSpace(h); h != "" && !slices.Contains(out, h) {
+			out = append(out, h)
+		}
+	}
+	if len(out) > maxListingPlans {
+		return nil, fmt.Errorf("%w: a listing can offer at most %d subscription plans", httpx.ErrInvalidInput, maxListingPlans)
+	}
+	return out, nil
+}
+
+// draftPlans decides the plans a saved draft offers. requested nil keeps current; a new draft (current nil and
+// isNew) starts with every usable plan the proxy offers. A requested list must name plans the proxy offers that
+// are usable; a plan the draft already offers may stay as it is, so saving other details still works after a
+// plan was deactivated (publishing then refuses it).
+func (s *publishingService) draftPlans(
+	ctx context.Context, orgID string, offered, current, requested []string, keep, isNew bool,
+) ([]string, error) {
+	if keep && !isNew {
+		return current, nil
+	}
+	if keep {
+		plans, err := s.lookupPlans(ctx, orgID, offered)
+		if err != nil {
+			return nil, err
+		}
+		out := []string{}
+		for _, h := range offered {
+			if plans[h].Usable {
+				out = append(out, h)
+			}
+		}
+		return out, nil
+	}
+	handles, err := cleanPlanHandles(requested)
+	if err != nil {
+		return nil, err
+	}
+	plans, err := s.lookupPlans(ctx, orgID, handles)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range handles {
+		if slices.Contains(current, h) {
+			continue
+		}
+		if !slices.Contains(offered, h) {
+			return nil, fmt.Errorf("%w: the MCP proxy doesn't offer subscription plan %q; offer it on the proxy's Plans tab first",
+				httpx.ErrInvalidInput, h)
+		}
+		if p, ok := plans[h]; !ok || !p.Usable {
+			return nil, fmt.Errorf("%w: subscription plan %q was not found, is not active or is deprecated",
+				httpx.ErrInvalidInput, h)
+		}
+	}
+	return handles, nil
+}
+
+// publishPlans checks the plans a draft offers just before it is published: each still offered by the proxy
+// and usable.
+func (s *publishingService) publishPlans(ctx context.Context, orgID string, offered, handles []string) ([]ListingPlan, error) {
+	if len(handles) == 0 {
+		return nil, nil
+	}
+	if s.plans == nil {
+		return nil, fmt.Errorf("%w: subscription plans are not available here, so the listing can't offer any", httpx.ErrInvalidInput)
+	}
+	plans, err := s.lookupPlans(ctx, orgID, handles)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]ListingPlan, 0, len(handles))
+	for _, h := range handles {
+		p, ok := plans[h]
+		switch {
+		case !ok:
+			return nil, fmt.Errorf("%w: subscription plan %q no longer exists; remove it from the listing", ErrStateConflict, h)
+		case !p.Usable:
+			return nil, fmt.Errorf("%w: subscription plan %q is not active or is deprecated; remove it from the listing",
+				ErrStateConflict, h)
+		case !slices.Contains(offered, h):
+			return nil, fmt.Errorf("%w: the MCP proxy no longer offers subscription plan %q; remove it from the listing",
+				ErrStateConflict, h)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+// syncPlans makes sure the portal has every plan as it is here, as Platform API's publish does: the plans it lacks
+// are created, copies whose name or limits differ are updated. A portal copy with pricing refuses the publish:
+// plans made here are free. It returns the handles it created, for undoPlans.
+func (s *publishingService) syncPlans(
+	ctx context.Context, orgID string, portal *Portal, target portalclient.Target, plans []ListingPlan,
+) ([]string, error) {
+	if len(plans) == 0 {
+		return nil, nil
+	}
+	handles := make([]string, 0, len(plans))
+	for _, p := range plans {
+		handles = append(handles, p.Handle)
+	}
+	copies, err := s.client.FindPlans(ctx, target, handles)
+	if err != nil {
+		return nil, s.portalError(ctx, orgID, portal, "read the portal's subscription plans", err)
+	}
+	var missing, changed []portalclient.Plan
+	for _, p := range plans {
+		want := portalclient.Plan{Handle: p.Handle, DisplayName: p.Name, Limits: p.Limits}
+		portalCopy, ok := copies[p.Handle]
+		switch {
+		case !ok:
+			missing = append(missing, want)
+		case portalCopy.Paid:
+			return nil, fmt.Errorf("%w: subscription plan %q is a paid plan on the API portal; plans from here are free",
+				ErrPortalRejected, p.Handle)
+		case strings.TrimSpace(portalCopy.DisplayName) != strings.TrimSpace(p.Name) || !sameLimits(p.Limits, portalCopy.Limits):
+			changed = append(changed, want)
+		}
+	}
+	if err := s.client.CreatePlans(ctx, target, missing); err != nil {
+		return nil, s.portalError(ctx, orgID, portal, "create the subscription plans", err)
+	}
+	created := make([]string, 0, len(missing))
+	for _, p := range missing {
+		created = append(created, p.Handle)
+	}
+	if err := s.client.UpdatePlans(ctx, target, changed); err != nil {
+		s.undoPlans(ctx, orgID, portal, target, created)
+		return nil, s.portalError(ctx, orgID, portal, "update the subscription plans", err)
+	}
+	return created, nil
+}
+
+// undoPlans removes the plans a failed publish created on the portal, on its own deadline. What can't be removed
+// is logged: the portal keeps a plan a listing offers, which happens when the push went through but its reply
+// was lost.
+func (s *publishingService) undoPlans(
+	ctx context.Context, orgID string, portal *Portal, target portalclient.Target, created []string,
+) {
+	if len(created) == 0 {
+		return
+	}
+	uctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), cleanupTimeout)
+	defer cancel()
+	for i := len(created) - 1; i >= 0; i-- {
+		if err := s.client.DeletePlan(uctx, target, created[i]); err != nil {
+			s.logger.WarnContext(ctx, "a failed publish left a subscription plan it created on the API portal",
+				"orgID", orgID, "portal", portal.Handle, "plan", created[i], "error", err)
+		}
+	}
+}
+
+// sameLimits reports whether two limit lists are equal, ignoring order and the case of the codes.
+func sameLimits(want, got []portalclient.PlanLimit) bool {
+	if len(want) != len(got) {
+		return false
+	}
+	key := func(l portalclient.PlanLimit) string {
+		return fmt.Sprintf("%s|%d|%s|%d", strings.ToUpper(l.LimitType), l.LimitCount, strings.ToUpper(l.TimeUnit),
+			max(l.TimeAmount, 1))
+	}
+	counts := make(map[string]int, len(want))
+	for _, l := range want {
+		counts[key(l)]++
+	}
+	for _, l := range got {
+		k := key(l)
+		if counts[k] == 0 {
+			return false
+		}
+		counts[k]--
+	}
+	return true
+}
+
+// planRefs names a listing's plans as they are now; a plan that is gone keeps its handle with no name.
+func (s *publishingService) planRefs(ctx context.Context, orgID string, handles []string) ([]PlanRef, error) {
+	out := make([]PlanRef, 0, len(handles))
+	if len(handles) == 0 {
+		return out, nil
+	}
+	plans, err := s.lookupPlans(ctx, orgID, handles)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range handles {
+		out = append(out, PlanRef{Handle: h, Name: plans[h].Name})
+	}
+	return out, nil
+}

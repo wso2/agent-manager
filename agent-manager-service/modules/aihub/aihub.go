@@ -25,8 +25,9 @@
 // a developer portal are copied in, with the subscriptions made there. Gateways get each subscription, and the
 // plan it is on, through the AI Gateway (subplanv1).
 //
-// Its second part is the API portal registry (apiportal.go): an organization adds the API portals (AI Hubs) it
-// publishes to, with the portal access key each portal made for it.
+// Its second part is publishing (apiportal.go): an organization adds the API portals it publishes to and
+// publishes its MCP proxies to them, reading them from the AI Gateway (mcp.catalog/v1) and removing a deleted
+// proxy's records on the gateway's mcpcatalogv1.ProxyDeleted.
 package aihub
 
 import (
@@ -40,6 +41,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
@@ -96,7 +98,7 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "AI Hub",
-		Description: "AI Hub: subscription plans for MCP servers and agents, and the API portals they are published to",
+		Description: "AI Hub: subscription plans for MCP servers and agents, and publishing MCP servers to API portals",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Settings:    append(append([]modkit.Setting{}, settings...), publishingManifestSettings...),
 		Permissions: append([]modkit.Permission{
@@ -121,6 +123,7 @@ func (module) Manifest() modkit.Manifest {
 			"AI Lead":   {PermPlanRead},
 			"Developer": {PermPlanRead},
 		}, portalperm.RoleGrants),
+		Subscribes: []string{mcpcatalogv1.ProxyDeleted.Name()},
 		Events: []modkit.EventType{
 			{Name: EventPlanChanged, Description: "A subscription plan was created, changed or deprecated."},
 			{Name: subplanv1.SubscriptionChanged.Name(), Description: "A subscription was created, changed or deleted."},
@@ -242,6 +245,6 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Handle(http.MethodGet, "/subscription-plans/{subscriptionPlanId}", PermPlanRead, a.getPlan)
 	rt.Handle(http.MethodPut, "/subscription-plans/{subscriptionPlanId}", PermPlanUpdate, a.updatePlan)
 	rt.Handle(http.MethodDelete, "/subscription-plans/{subscriptionPlanId}", PermPlanDelete, a.deprecatePlan)
-	// The API portals the organization publishes to, under /api/v1/api-portals.
+	// Publishing: API portals and listings, under /api/v1/api-portals and /api/v1/mcp-proxies/{proxyId}/publications.
 	return activatePublishing(rt, secrets)
 }

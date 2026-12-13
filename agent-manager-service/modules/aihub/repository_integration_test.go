@@ -24,6 +24,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -40,6 +41,18 @@ func newTestPortal(t *testing.T, repo PortalRepository, orgID, handle string) *P
 		Status: PortalStatusActive,
 	}
 	require.NoError(t, repo.Create(context.Background(), p, nil))
+	return p
+}
+
+func newTestDraft(t *testing.T, repo PublicationRepository, orgID string, portalID, itemID uuid.UUID, version string) *Publication {
+	t.Helper()
+	def := `{"tools":[]}`
+	p := &Publication{
+		OrgID: orgID, PortalID: portalID, ItemID: itemID, Kind: KindMCPProxy,
+		PortalRef: "weather", DisplayName: "Weather", Version: version,
+		EndpointURL: "https://gw.example.com/weather/mcp", Definition: &def,
+	}
+	require.NoError(t, repo.CreateDraft(context.Background(), p))
 	return p
 }
 
@@ -168,6 +181,116 @@ func TestPortalRepositoryListSearchesSortsAndPages(t *testing.T) {
 	assert.Equal(t, "beta", byURL.Handle)
 }
 
+func TestPublicationRepositoryDraftPublishRepublishUnpublish(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portals := NewPortalRepository(db.GetDB())
+	repo := NewPublicationRepository(db.GetDB())
+	portal := newTestPortal(t, portals, orgID, "pub-portal")
+	itemID := newID()
+
+	// Draft, then first publish: the draft becomes the live listing.
+	draft := newTestDraft(t, repo, orgID, portal.ID, itemID, "v1")
+	assert.ErrorIs(t, repo.CreateDraft(ctx, &Publication{
+		OrgID: orgID, PortalID: portal.ID, ItemID: itemID,
+		Kind: KindMCPProxy, PortalRef: "weather", DisplayName: "W", Version: "v1", EndpointURL: "https://x",
+	}),
+		httpx.ErrConflict, "one draft per artifact and portal")
+
+	draft.Version = "v1.1"
+	readAt := draft.UpdatedAt
+	require.NoError(t, repo.UpdateDraft(ctx, draft, readAt))
+	assert.ErrorIs(t, repo.UpdateDraft(ctx, draft, readAt), httpx.ErrConflict)
+
+	_, _, err := repo.Promote(ctx, orgID, draft.ID, readAt, "alice")
+	assert.ErrorIs(t, err, ErrDraftChanged, "promoting an outdated draft")
+
+	live, created, err := repo.Promote(ctx, orgID, draft.ID, draft.UpdatedAt, "alice")
+	require.NoError(t, err)
+	assert.True(t, created)
+	assert.Equal(t, draft.ID, live.ID)
+	assert.Equal(t, "v1.1", live.Version)
+	require.NotNil(t, live.Status)
+	assert.Equal(t, StatusPublished, *live.Status)
+
+	// Republish: a new draft replaces the live listing's contents and goes.
+	draft2 := newTestDraft(t, repo, orgID, portal.ID, itemID, "v2")
+	live2, created, err := repo.Promote(ctx, orgID, draft2.ID, draft2.UpdatedAt, "bob")
+	require.NoError(t, err)
+	assert.False(t, created)
+	assert.Equal(t, live.ID, live2.ID)
+	assert.Equal(t, "v2", live2.Version)
+	_, err = repo.Get(ctx, orgID, itemID, portal.ID, true)
+	assert.True(t, errors.Is(err, gorm.ErrRecordNotFound), "the draft is gone after republish")
+
+	listed, err := repo.ListByItem(ctx, orgID, itemID)
+	require.NoError(t, err)
+	require.Len(t, listed, 1)
+
+	// Unpublish without a draft: the listing turns back into a draft.
+	require.NoError(t, repo.Demote(ctx, orgID, live2.ID, "bob"))
+	back, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err)
+	assert.Equal(t, "v2", back.Version)
+	assert.Nil(t, back.Status)
+
+	// Unpublish with a draft: the draft wins and the live row goes.
+	live3, _, err := repo.Promote(ctx, orgID, back.ID, back.UpdatedAt, "bob")
+	require.NoError(t, err)
+	newTestDraft(t, repo, orgID, portal.ID, itemID, "v3")
+	require.NoError(t, repo.Demote(ctx, orgID, live3.ID, "bob"))
+	kept, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err)
+	assert.Equal(t, "v3", kept.Version)
+
+	// Deleting the portal takes its drafts with it.
+	deleted, err := portals.Delete(ctx, orgID, portal.ID, nil)
+	require.NoError(t, err)
+	assert.True(t, deleted)
+	listed, err = repo.ListByItem(ctx, orgID, itemID)
+	require.NoError(t, err)
+	assert.Empty(t, listed)
+}
+
+// A deleted agent leaves nothing behind: its drafts, live listings and their
+// content go; another item's listing on the same portal stays.
+func TestPublicationRepositoryDeleteByItem(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portals := NewPortalRepository(db.GetDB())
+	repo := NewPublicationRepository(db.GetDB())
+	p1 := newTestPortal(t, portals, orgID, "byitem-a")
+	p2 := newTestPortal(t, portals, orgID, "byitem-b")
+	agentID, otherID := newID(), newID()
+
+	card := `{"name":"Triage"}`
+	live := &Publication{
+		OrgID: orgID, PortalID: p1.ID, ItemID: agentID, Kind: KindAgent,
+		PortalRef: "finance-triage", DisplayName: "Triage", Version: "v1",
+		EndpointURL: "https://gw.example.com/triage", Definition: &card,
+	}
+	require.NoError(t, repo.CreateDraft(ctx, live))
+	require.NoError(t, repo.PutDraftContent(ctx, orgID, live.ID, ContentLandingPage,
+		&Content{MediaType: "text/markdown", Content: []byte("# Triage")}, "alice"))
+	// Saving content changes the draft: publish what is stored now.
+	live, err := repo.Get(ctx, orgID, agentID, p1.ID, true)
+	require.NoError(t, err)
+	promoted, _, err := repo.Promote(ctx, orgID, live.ID, live.UpdatedAt, "alice")
+	require.NoError(t, err)
+	newTestDraft(t, repo, orgID, p2.ID, agentID, "v2")
+	newTestDraft(t, repo, orgID, p1.ID, otherID, "v1")
+
+	require.NoError(t, repo.DeleteByItem(ctx, orgID, agentID))
+	listed, err := repo.ListByItem(ctx, orgID, agentID)
+	require.NoError(t, err)
+	assert.Empty(t, listed)
+	_, err = repo.GetContent(ctx, orgID, promoted.ID, ContentLandingPage)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "the content goes with its listing")
+	others, err := repo.ListByItem(ctx, orgID, otherID)
+	require.NoError(t, err)
+	assert.Len(t, others, 1)
+}
+
 // The timestamp checks above compare what was read with what is stored, so
 // the stored precision must survive the round trip.
 func TestPortalRepositoryTimestampRoundTrip(t *testing.T) {
@@ -204,4 +327,206 @@ func TestPortalRepositoryCreateRollsBackWithItsTxStep(t *testing.T) {
 	assert.True(t, ran)
 	_, err = repo.GetByHandle(ctx, orgID, "rolled-back")
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "nothing is left behind")
+}
+
+func TestPublicationRepositoryDetailsRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portal := newTestPortal(t, NewPortalRepository(db.GetDB()), orgID, "details-portal")
+	repo := NewPublicationRepository(db.GetDB())
+	itemID := newID()
+
+	draft := newTestDraft(t, repo, orgID, portal.ID, itemID, "v1")
+	got, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err)
+	assert.Equal(t, AgentVisibilityVisible, got.AgentVisibility, "an unset visibility is stored as VISIBLE")
+	assert.Nil(t, got.Tags)
+	assert.Nil(t, got.ProductionURL, "no production URL set: the gateway URL")
+	assert.Nil(t, got.SandboxURL)
+	assert.Nil(t, got.SubscriptionPlans)
+
+	owner := "dev@example.com"
+	draft.AgentVisibility, draft.Tags, draft.Labels, draft.TechnicalOwnerEmail = AgentVisibilityHidden, []string{"a", "b"}, []string{}, &owner
+	prod, sandbox := "https://api.example.com/v1", "https://sandbox.example.com/v1"
+	draft.ProductionURL, draft.SandboxURL = &prod, &sandbox
+	draft.SubscriptionPlans = []string{"gold", "silver"}
+	require.NoError(t, repo.UpdateDraft(ctx, draft, draft.UpdatedAt))
+	got, err = repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err)
+	assert.Equal(t, AgentVisibilityHidden, got.AgentVisibility)
+	assert.Equal(t, []string{"a", "b"}, got.Tags)
+	assert.Equal(t, []string{}, got.Labels)
+	assert.Equal(t, owner, *got.TechnicalOwnerEmail)
+	assert.Equal(t, prod, *got.ProductionURL)
+	assert.Equal(t, sandbox, *got.SandboxURL)
+	assert.Equal(t, []string{"gold", "silver"}, got.SubscriptionPlans)
+
+	// Publishing carries the details to the live listing.
+	live, _, err := repo.Promote(ctx, orgID, draft.ID, got.UpdatedAt, "alice")
+	require.NoError(t, err)
+	assert.Equal(t, []string{"a", "b"}, live.Tags)
+	assert.Equal(t, prod, *live.ProductionURL)
+	assert.Equal(t, sandbox, *live.SandboxURL)
+	assert.Equal(t, []string{"gold", "silver"}, live.SubscriptionPlans)
+	draft2 := newTestDraft(t, repo, orgID, portal.ID, itemID, "v2")
+	draft2.Tags, draft2.SubscriptionPlans = []string{"c"}, []string{}
+	synced := `{"tools":[{"name":"a"},{"name":"b"}],"resources":[],"prompts":[]}`
+	draft2.SyncedDefinition = &synced
+	require.NoError(t, repo.UpdateDraft(ctx, draft2, draft2.UpdatedAt))
+	_, _, err = repo.Promote(ctx, orgID, draft2.ID, draft2.UpdatedAt, "bob")
+	require.NoError(t, err)
+	got, err = repo.Get(ctx, orgID, itemID, portal.ID, false)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"c"}, got.Tags)
+	assert.Nil(t, got.ProductionURL, "a republish takes the draft's URLs, none here")
+	assert.Nil(t, got.SandboxURL)
+	assert.Equal(t, []string{}, got.SubscriptionPlans, "a republish takes the draft's plans: none")
+	assert.Equal(t, AgentVisibilityVisible, got.AgentVisibility)
+	assert.Equal(t, "bob", valueOrEmpty(got.UpdatedBy))
+	require.NotNil(t, got.SyncedDefinition, "a republish takes what the draft was synced with")
+	assert.JSONEq(t, synced, *got.SyncedDefinition)
+}
+
+func TestPublicationRepositoryContentFollowsTheDraft(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portals := NewPortalRepository(db.GetDB())
+	portal := newTestPortal(t, portals, orgID, "content-portal")
+	repo := NewPublicationRepository(db.GetDB())
+	itemID := newID()
+
+	draft := newTestDraft(t, repo, orgID, portal.ID, itemID, "v1")
+	before := draft.UpdatedAt
+	time.Sleep(2 * time.Millisecond)
+	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft.ID, ContentThumbnail,
+		&Content{MediaType: "image/png", Content: []byte{0x89, 'P', 'N', 'G', 0, 1}}, "alice"))
+	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft.ID, ContentLandingPage,
+		&Content{MediaType: "text/markdown", Content: []byte("# v1")}, "alice"))
+	got, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err)
+	assert.True(t, got.UpdatedAt.After(before), "saving content marks the draft as changed")
+	_, _, err = repo.Promote(ctx, orgID, draft.ID, before, "alice")
+	assert.ErrorIs(t, err, ErrDraftChanged, "a publish that read the draft before the content changed fails")
+
+	kinds, err := repo.ContentKinds(ctx, orgID, draft.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{ContentLandingPage, ContentThumbnail}, kinds)
+	thumb, err := repo.GetContent(ctx, orgID, draft.ID, ContentThumbnail)
+	require.NoError(t, err)
+	assert.Equal(t, []byte{0x89, 'P', 'N', 'G', 0, 1}, thumb.Content, "binary content round-trips")
+
+	// First publish: the row, and so its content, becomes live.
+	live, _, err := repo.Promote(ctx, orgID, draft.ID, got.UpdatedAt, "alice")
+	require.NoError(t, err)
+	kinds, err = repo.ContentKinds(ctx, orgID, live.ID)
+	require.NoError(t, err)
+	assert.Len(t, kinds, 2)
+
+	// Republish with only a landing page: the live thumbnail goes, the new page replaces the old one.
+	draft2 := newTestDraft(t, repo, orgID, portal.ID, itemID, "v2")
+	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft2.ID, ContentLandingPage,
+		&Content{MediaType: "text/markdown", Content: []byte("# v2")}, "bob"))
+	d2, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err)
+	_, _, err = repo.Promote(ctx, orgID, d2.ID, d2.UpdatedAt, "bob")
+	require.NoError(t, err)
+	kinds, err = repo.ContentKinds(ctx, orgID, live.ID)
+	require.NoError(t, err)
+	assert.Equal(t, []string{ContentLandingPage}, kinds)
+	page, err := repo.GetContent(ctx, orgID, live.ID, ContentLandingPage)
+	require.NoError(t, err)
+	assert.Equal(t, "# v2", string(page.Content))
+
+	// Removing content; a gone draft is reported.
+	draft3 := newTestDraft(t, repo, orgID, portal.ID, itemID, "v3")
+	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail,
+		&Content{MediaType: "image/png", Content: []byte("x")}, "bob"))
+	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail, nil, "bob"))
+	_, err = repo.GetContent(ctx, orgID, draft3.ID, ContentThumbnail)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	assert.ErrorIs(t, repo.PutDraftContent(ctx, orgID, newID(), ContentThumbnail, nil, "bob"), gorm.ErrRecordNotFound)
+
+	// Unpublish with a draft removes the live row and its content with it.
+	require.NoError(t, repo.Demote(ctx, orgID, live.ID, "bob"))
+	_, err = repo.GetContent(ctx, orgID, live.ID, ContentLandingPage)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}
+
+func TestPublicationRepositoryDeprecate(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portal := newTestPortal(t, NewPortalRepository(db.GetDB()), orgID, "deprecate-portal")
+	repo := NewPublicationRepository(db.GetDB())
+	itemID := newID()
+
+	draft := newTestDraft(t, repo, orgID, portal.ID, itemID, "v1")
+	_, err := repo.Deprecate(ctx, orgID, draft.ID, "alice")
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "a draft cannot be deprecated")
+
+	live, _, err := repo.Promote(ctx, orgID, draft.ID, draft.UpdatedAt, "alice")
+	require.NoError(t, err)
+	dep, err := repo.Deprecate(ctx, orgID, live.ID, "bob")
+	require.NoError(t, err)
+	assert.Equal(t, StatusDeprecated, *dep.Status)
+	assert.Equal(t, "bob", *dep.UpdatedBy)
+	_, err = repo.Deprecate(ctx, orgID, live.ID, "bob")
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "only a PUBLISHED listing can be deprecated")
+
+	// Publishing again lifts the deprecation.
+	draft2 := newTestDraft(t, repo, orgID, portal.ID, itemID, "v2")
+	again, _, err := repo.Promote(ctx, orgID, draft2.ID, draft2.UpdatedAt, "carol")
+	require.NoError(t, err)
+	assert.Equal(t, StatusPublished, *again.Status)
+
+	// The live listing of another organization is out of reach.
+	other := dbtest.Org(t, db.GetDB())
+	_, err = repo.Deprecate(ctx, other, live.ID, "mallory")
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+}
+
+// As Platform API: a portal can be deleted while something is published to it
+// (its listing records go; the portal is not called), and its URL can change
+// while listings are live.
+func TestPortalRepositoryDeleteAndURLChangeWhileLive(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portals := NewPortalRepository(db.GetDB())
+	repo := NewPublicationRepository(db.GetDB())
+	p := newTestPortal(t, portals, orgID, "live-portal")
+	itemID := newID()
+	draft := newTestDraft(t, repo, orgID, p.ID, itemID, "v1")
+	_, _, err := repo.Promote(ctx, orgID, draft.ID, draft.UpdatedAt, "alice")
+	require.NoError(t, err)
+	newTestDraft(t, repo, orgID, p.ID, itemID, "v2")
+
+	moved := *p
+	moved.URL = "https://elsewhere.example.com"
+	require.NoError(t, portals.Update(ctx, &moved, p.UpdatedAt, nil))
+
+	deleted, err := portals.Delete(ctx, orgID, p.ID, nil)
+	require.NoError(t, err)
+	assert.True(t, deleted)
+	listed, err := repo.ListByItem(ctx, orgID, itemID)
+	require.NoError(t, err)
+	assert.Empty(t, listed, "the live listing and the draft records went with the portal")
+}
+
+// A draft saved for a portal deleted after it was read is "portal not found", not
+// a server error.
+func TestPublicationRepositoryDraftForADeletedPortal(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	portals := NewPortalRepository(db.GetDB())
+	repo := NewPublicationRepository(db.GetDB())
+	p := newTestPortal(t, portals, orgID, "gone-portal")
+	deleted, err := portals.Delete(ctx, orgID, p.ID, nil)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	def := `{"tools":[]}`
+	err = repo.CreateDraft(ctx, &Publication{
+		OrgID: orgID, PortalID: p.ID, ItemID: newID(), Kind: KindMCPProxy,
+		PortalRef: "weather", DisplayName: "Weather", Version: "v1",
+		EndpointURL: "https://gw.example.com/weather/mcp", Definition: &def,
+	})
+	assert.ErrorIs(t, err, ErrPortalNotFound)
 }

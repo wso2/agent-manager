@@ -34,7 +34,7 @@ import (
 // PathParamPortalHandle is the path parameter that names an API portal.
 const PathParamPortalHandle = "portalHandle"
 
-// maxAPIPortalRequestBytes bounds the JSON bodies of the portal routes.
+// maxAPIPortalRequestBytes bounds the JSON bodies of the portal and draft routes.
 const maxAPIPortalRequestBytes = 64 << 10
 
 // Controller serves the API portal registry.
@@ -176,7 +176,7 @@ func decodeAPIPortalBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	return true
 }
 
-// writeAPIPortalError maps the portal errors to HTTP. Every
+// writeAPIPortalError maps the portal and publishing errors to HTTP. Every
 // message comes from this service's own errors; the portal's free text never
 // reaches the caller.
 func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
@@ -187,12 +187,23 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 	}
 	for _, m := range []mapping{
 		{ErrPortalNotFound, http.StatusNotFound, CodePortalNotFound},
+		{ErrMCPProxyNotFound, http.StatusNotFound, CodeMCPProxyNotFound},
+		{ErrNotPublished, http.StatusNotFound, CodeNotPublished},
+		{ErrDraftNotFound, http.StatusNotFound, CodeDraftNotFound},
 		{ErrPortalHandleTaken, http.StatusConflict, CodePortalHandleTaken},
 		{ErrPortalURLTaken, http.StatusConflict, CodePortalURLTaken},
-		{ErrPortalNotActive, http.StatusConflict, CodePortalNotActive},
+		{ErrPortalRejected, http.StatusConflict, CodePortalRejected},
+		{ErrDraftChanged, http.StatusConflict, CodeDraftChanged},
+		{ErrStateConflict, http.StatusConflict, CodeStateConflict},
+		{ErrContentNotFound, http.StatusNotFound, CodeContentNotFound},
+		{ErrContentTooLarge, http.StatusRequestEntityTooLarge, CodeContentTooLarge},
+		{ErrContentInvalid, http.StatusBadRequest, CodeContentInvalid},
 		{httpx.ErrConflict, http.StatusConflict, httpx.ErrCodeConflict},
+		{ErrDefinitionTooLarge, http.StatusRequestEntityTooLarge, CodeDefinitionTooLarge},
+		{ErrDefinitionInvalid, http.StatusBadRequest, CodeDefinitionInvalid},
 		{httpx.ErrInvalidInput, http.StatusBadRequest, httpx.ErrCodeInvalidInput},
 		{ErrPortalUnavailable, http.StatusServiceUnavailable, CodePortalUnavailable},
+		{ErrCatalogUnavailable, http.StatusBadRequest, CodeCatalogUnavailable},
 	} {
 		if errors.Is(err, m.target) {
 			httpx.WriteErrorResponseWithReason(w, m.status, err.Error(), "", m.code)

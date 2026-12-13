@@ -19,6 +19,33 @@ import (
 //			CheckConnectionFunc: func(ctx context.Context, t portalclient.Target) error {
 //				panic("mock out the CheckConnection method")
 //			},
+//			CreateFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error {
+//				panic("mock out the Create method")
+//			},
+//			CreatePlansFunc: func(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error {
+//				panic("mock out the CreatePlans method")
+//			},
+//			DeleteFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) error {
+//				panic("mock out the Delete method")
+//			},
+//			DeletePlanFunc: func(ctx context.Context, t portalclient.Target, handle string) error {
+//				panic("mock out the DeletePlan method")
+//			},
+//			ExistsFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error) {
+//				panic("mock out the Exists method")
+//			},
+//			FindPlansFunc: func(ctx context.Context, t portalclient.Target, handles []string) (map[string]portalclient.Plan, error) {
+//				panic("mock out the FindPlans method")
+//			},
+//			PutContentFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string, archive []byte) error {
+//				panic("mock out the PutContent method")
+//			},
+//			UpdateFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error {
+//				panic("mock out the Update method")
+//			},
+//			UpdatePlansFunc: func(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error {
+//				panic("mock out the UpdatePlans method")
+//			},
 //		}
 //
 //		// use mockedClient in code that requires portalclient.Client
@@ -29,6 +56,33 @@ type PortalClientMock struct {
 	// CheckConnectionFunc mocks the CheckConnection method.
 	CheckConnectionFunc func(ctx context.Context, t portalclient.Target) error
 
+	// CreateFunc mocks the Create method.
+	CreateFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error
+
+	// CreatePlansFunc mocks the CreatePlans method.
+	CreatePlansFunc func(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error
+
+	// DeleteFunc mocks the Delete method.
+	DeleteFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) error
+
+	// DeletePlanFunc mocks the DeletePlan method.
+	DeletePlanFunc func(ctx context.Context, t portalclient.Target, handle string) error
+
+	// ExistsFunc mocks the Exists method.
+	ExistsFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error)
+
+	// FindPlansFunc mocks the FindPlans method.
+	FindPlansFunc func(ctx context.Context, t portalclient.Target, handles []string) (map[string]portalclient.Plan, error)
+
+	// PutContentFunc mocks the PutContent method.
+	PutContentFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string, archive []byte) error
+
+	// UpdateFunc mocks the Update method.
+	UpdateFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error
+
+	// UpdatePlansFunc mocks the UpdatePlans method.
+	UpdatePlansFunc func(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error
+
 	// calls tracks calls to the methods.
 	calls struct {
 		// CheckConnection holds details about calls to the CheckConnection method.
@@ -38,8 +92,110 @@ type PortalClientMock struct {
 			// T is the t argument value.
 			T portalclient.Target
 		}
+		// Create holds details about calls to the Create method.
+		Create []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Kind is the kind argument value.
+			Kind portalclient.ListingKind
+			// L is the l argument value.
+			L portalclient.Listing
+		}
+		// CreatePlans holds details about calls to the CreatePlans method.
+		CreatePlans []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Plans is the plans argument value.
+			Plans []portalclient.Plan
+		}
+		// Delete holds details about calls to the Delete method.
+		Delete []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Kind is the kind argument value.
+			Kind portalclient.ListingKind
+			// Handle is the handle argument value.
+			Handle string
+		}
+		// DeletePlan holds details about calls to the DeletePlan method.
+		DeletePlan []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Handle is the handle argument value.
+			Handle string
+		}
+		// Exists holds details about calls to the Exists method.
+		Exists []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Kind is the kind argument value.
+			Kind portalclient.ListingKind
+			// Handle is the handle argument value.
+			Handle string
+		}
+		// FindPlans holds details about calls to the FindPlans method.
+		FindPlans []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Handles is the handles argument value.
+			Handles []string
+		}
+		// PutContent holds details about calls to the PutContent method.
+		PutContent []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Kind is the kind argument value.
+			Kind portalclient.ListingKind
+			// Handle is the handle argument value.
+			Handle string
+			// Archive is the archive argument value.
+			Archive []byte
+		}
+		// Update holds details about calls to the Update method.
+		Update []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Kind is the kind argument value.
+			Kind portalclient.ListingKind
+			// L is the l argument value.
+			L portalclient.Listing
+		}
+		// UpdatePlans holds details about calls to the UpdatePlans method.
+		UpdatePlans []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Plans is the plans argument value.
+			Plans []portalclient.Plan
+		}
 	}
 	lockCheckConnection sync.RWMutex
+	lockCreate          sync.RWMutex
+	lockCreatePlans     sync.RWMutex
+	lockDelete          sync.RWMutex
+	lockDeletePlan      sync.RWMutex
+	lockExists          sync.RWMutex
+	lockFindPlans       sync.RWMutex
+	lockPutContent      sync.RWMutex
+	lockUpdate          sync.RWMutex
+	lockUpdatePlans     sync.RWMutex
 }
 
 // CheckConnection calls CheckConnectionFunc.
@@ -75,5 +231,389 @@ func (mock *PortalClientMock) CheckConnectionCalls() []struct {
 	mock.lockCheckConnection.RLock()
 	calls = mock.calls.CheckConnection
 	mock.lockCheckConnection.RUnlock()
+	return calls
+}
+
+// Create calls CreateFunc.
+func (mock *PortalClientMock) Create(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error {
+	if mock.CreateFunc == nil {
+		panic("PortalClientMock.CreateFunc: method is nil but Client.Create was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		T    portalclient.Target
+		Kind portalclient.ListingKind
+		L    portalclient.Listing
+	}{
+		Ctx:  ctx,
+		T:    t,
+		Kind: kind,
+		L:    l,
+	}
+	mock.lockCreate.Lock()
+	mock.calls.Create = append(mock.calls.Create, callInfo)
+	mock.lockCreate.Unlock()
+	return mock.CreateFunc(ctx, t, kind, l)
+}
+
+// CreateCalls gets all the calls that were made to Create.
+// Check the length with:
+//
+//	len(mockedClient.CreateCalls())
+func (mock *PortalClientMock) CreateCalls() []struct {
+	Ctx  context.Context
+	T    portalclient.Target
+	Kind portalclient.ListingKind
+	L    portalclient.Listing
+} {
+	var calls []struct {
+		Ctx  context.Context
+		T    portalclient.Target
+		Kind portalclient.ListingKind
+		L    portalclient.Listing
+	}
+	mock.lockCreate.RLock()
+	calls = mock.calls.Create
+	mock.lockCreate.RUnlock()
+	return calls
+}
+
+// CreatePlans calls CreatePlansFunc.
+func (mock *PortalClientMock) CreatePlans(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error {
+	if mock.CreatePlansFunc == nil {
+		panic("PortalClientMock.CreatePlansFunc: method is nil but Client.CreatePlans was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		T     portalclient.Target
+		Plans []portalclient.Plan
+	}{
+		Ctx:   ctx,
+		T:     t,
+		Plans: plans,
+	}
+	mock.lockCreatePlans.Lock()
+	mock.calls.CreatePlans = append(mock.calls.CreatePlans, callInfo)
+	mock.lockCreatePlans.Unlock()
+	return mock.CreatePlansFunc(ctx, t, plans)
+}
+
+// CreatePlansCalls gets all the calls that were made to CreatePlans.
+// Check the length with:
+//
+//	len(mockedClient.CreatePlansCalls())
+func (mock *PortalClientMock) CreatePlansCalls() []struct {
+	Ctx   context.Context
+	T     portalclient.Target
+	Plans []portalclient.Plan
+} {
+	var calls []struct {
+		Ctx   context.Context
+		T     portalclient.Target
+		Plans []portalclient.Plan
+	}
+	mock.lockCreatePlans.RLock()
+	calls = mock.calls.CreatePlans
+	mock.lockCreatePlans.RUnlock()
+	return calls
+}
+
+// Delete calls DeleteFunc.
+func (mock *PortalClientMock) Delete(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) error {
+	if mock.DeleteFunc == nil {
+		panic("PortalClientMock.DeleteFunc: method is nil but Client.Delete was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		T      portalclient.Target
+		Kind   portalclient.ListingKind
+		Handle string
+	}{
+		Ctx:    ctx,
+		T:      t,
+		Kind:   kind,
+		Handle: handle,
+	}
+	mock.lockDelete.Lock()
+	mock.calls.Delete = append(mock.calls.Delete, callInfo)
+	mock.lockDelete.Unlock()
+	return mock.DeleteFunc(ctx, t, kind, handle)
+}
+
+// DeleteCalls gets all the calls that were made to Delete.
+// Check the length with:
+//
+//	len(mockedClient.DeleteCalls())
+func (mock *PortalClientMock) DeleteCalls() []struct {
+	Ctx    context.Context
+	T      portalclient.Target
+	Kind   portalclient.ListingKind
+	Handle string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		T      portalclient.Target
+		Kind   portalclient.ListingKind
+		Handle string
+	}
+	mock.lockDelete.RLock()
+	calls = mock.calls.Delete
+	mock.lockDelete.RUnlock()
+	return calls
+}
+
+// DeletePlan calls DeletePlanFunc.
+func (mock *PortalClientMock) DeletePlan(ctx context.Context, t portalclient.Target, handle string) error {
+	if mock.DeletePlanFunc == nil {
+		panic("PortalClientMock.DeletePlanFunc: method is nil but Client.DeletePlan was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		T      portalclient.Target
+		Handle string
+	}{
+		Ctx:    ctx,
+		T:      t,
+		Handle: handle,
+	}
+	mock.lockDeletePlan.Lock()
+	mock.calls.DeletePlan = append(mock.calls.DeletePlan, callInfo)
+	mock.lockDeletePlan.Unlock()
+	return mock.DeletePlanFunc(ctx, t, handle)
+}
+
+// DeletePlanCalls gets all the calls that were made to DeletePlan.
+// Check the length with:
+//
+//	len(mockedClient.DeletePlanCalls())
+func (mock *PortalClientMock) DeletePlanCalls() []struct {
+	Ctx    context.Context
+	T      portalclient.Target
+	Handle string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		T      portalclient.Target
+		Handle string
+	}
+	mock.lockDeletePlan.RLock()
+	calls = mock.calls.DeletePlan
+	mock.lockDeletePlan.RUnlock()
+	return calls
+}
+
+// Exists calls ExistsFunc.
+func (mock *PortalClientMock) Exists(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string) (bool, error) {
+	if mock.ExistsFunc == nil {
+		panic("PortalClientMock.ExistsFunc: method is nil but Client.Exists was just called")
+	}
+	callInfo := struct {
+		Ctx    context.Context
+		T      portalclient.Target
+		Kind   portalclient.ListingKind
+		Handle string
+	}{
+		Ctx:    ctx,
+		T:      t,
+		Kind:   kind,
+		Handle: handle,
+	}
+	mock.lockExists.Lock()
+	mock.calls.Exists = append(mock.calls.Exists, callInfo)
+	mock.lockExists.Unlock()
+	return mock.ExistsFunc(ctx, t, kind, handle)
+}
+
+// ExistsCalls gets all the calls that were made to Exists.
+// Check the length with:
+//
+//	len(mockedClient.ExistsCalls())
+func (mock *PortalClientMock) ExistsCalls() []struct {
+	Ctx    context.Context
+	T      portalclient.Target
+	Kind   portalclient.ListingKind
+	Handle string
+} {
+	var calls []struct {
+		Ctx    context.Context
+		T      portalclient.Target
+		Kind   portalclient.ListingKind
+		Handle string
+	}
+	mock.lockExists.RLock()
+	calls = mock.calls.Exists
+	mock.lockExists.RUnlock()
+	return calls
+}
+
+// FindPlans calls FindPlansFunc.
+func (mock *PortalClientMock) FindPlans(ctx context.Context, t portalclient.Target, handles []string) (map[string]portalclient.Plan, error) {
+	if mock.FindPlansFunc == nil {
+		panic("PortalClientMock.FindPlansFunc: method is nil but Client.FindPlans was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		T       portalclient.Target
+		Handles []string
+	}{
+		Ctx:     ctx,
+		T:       t,
+		Handles: handles,
+	}
+	mock.lockFindPlans.Lock()
+	mock.calls.FindPlans = append(mock.calls.FindPlans, callInfo)
+	mock.lockFindPlans.Unlock()
+	return mock.FindPlansFunc(ctx, t, handles)
+}
+
+// FindPlansCalls gets all the calls that were made to FindPlans.
+// Check the length with:
+//
+//	len(mockedClient.FindPlansCalls())
+func (mock *PortalClientMock) FindPlansCalls() []struct {
+	Ctx     context.Context
+	T       portalclient.Target
+	Handles []string
+} {
+	var calls []struct {
+		Ctx     context.Context
+		T       portalclient.Target
+		Handles []string
+	}
+	mock.lockFindPlans.RLock()
+	calls = mock.calls.FindPlans
+	mock.lockFindPlans.RUnlock()
+	return calls
+}
+
+// PutContent calls PutContentFunc.
+func (mock *PortalClientMock) PutContent(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string, archive []byte) error {
+	if mock.PutContentFunc == nil {
+		panic("PortalClientMock.PutContentFunc: method is nil but Client.PutContent was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		T       portalclient.Target
+		Kind    portalclient.ListingKind
+		Handle  string
+		Archive []byte
+	}{
+		Ctx:     ctx,
+		T:       t,
+		Kind:    kind,
+		Handle:  handle,
+		Archive: archive,
+	}
+	mock.lockPutContent.Lock()
+	mock.calls.PutContent = append(mock.calls.PutContent, callInfo)
+	mock.lockPutContent.Unlock()
+	return mock.PutContentFunc(ctx, t, kind, handle, archive)
+}
+
+// PutContentCalls gets all the calls that were made to PutContent.
+// Check the length with:
+//
+//	len(mockedClient.PutContentCalls())
+func (mock *PortalClientMock) PutContentCalls() []struct {
+	Ctx     context.Context
+	T       portalclient.Target
+	Kind    portalclient.ListingKind
+	Handle  string
+	Archive []byte
+} {
+	var calls []struct {
+		Ctx     context.Context
+		T       portalclient.Target
+		Kind    portalclient.ListingKind
+		Handle  string
+		Archive []byte
+	}
+	mock.lockPutContent.RLock()
+	calls = mock.calls.PutContent
+	mock.lockPutContent.RUnlock()
+	return calls
+}
+
+// Update calls UpdateFunc.
+func (mock *PortalClientMock) Update(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error {
+	if mock.UpdateFunc == nil {
+		panic("PortalClientMock.UpdateFunc: method is nil but Client.Update was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		T    portalclient.Target
+		Kind portalclient.ListingKind
+		L    portalclient.Listing
+	}{
+		Ctx:  ctx,
+		T:    t,
+		Kind: kind,
+		L:    l,
+	}
+	mock.lockUpdate.Lock()
+	mock.calls.Update = append(mock.calls.Update, callInfo)
+	mock.lockUpdate.Unlock()
+	return mock.UpdateFunc(ctx, t, kind, l)
+}
+
+// UpdateCalls gets all the calls that were made to Update.
+// Check the length with:
+//
+//	len(mockedClient.UpdateCalls())
+func (mock *PortalClientMock) UpdateCalls() []struct {
+	Ctx  context.Context
+	T    portalclient.Target
+	Kind portalclient.ListingKind
+	L    portalclient.Listing
+} {
+	var calls []struct {
+		Ctx  context.Context
+		T    portalclient.Target
+		Kind portalclient.ListingKind
+		L    portalclient.Listing
+	}
+	mock.lockUpdate.RLock()
+	calls = mock.calls.Update
+	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdatePlans calls UpdatePlansFunc.
+func (mock *PortalClientMock) UpdatePlans(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error {
+	if mock.UpdatePlansFunc == nil {
+		panic("PortalClientMock.UpdatePlansFunc: method is nil but Client.UpdatePlans was just called")
+	}
+	callInfo := struct {
+		Ctx   context.Context
+		T     portalclient.Target
+		Plans []portalclient.Plan
+	}{
+		Ctx:   ctx,
+		T:     t,
+		Plans: plans,
+	}
+	mock.lockUpdatePlans.Lock()
+	mock.calls.UpdatePlans = append(mock.calls.UpdatePlans, callInfo)
+	mock.lockUpdatePlans.Unlock()
+	return mock.UpdatePlansFunc(ctx, t, plans)
+}
+
+// UpdatePlansCalls gets all the calls that were made to UpdatePlans.
+// Check the length with:
+//
+//	len(mockedClient.UpdatePlansCalls())
+func (mock *PortalClientMock) UpdatePlansCalls() []struct {
+	Ctx   context.Context
+	T     portalclient.Target
+	Plans []portalclient.Plan
+} {
+	var calls []struct {
+		Ctx   context.Context
+		T     portalclient.Target
+		Plans []portalclient.Plan
+	}
+	mock.lockUpdatePlans.RLock()
+	calls = mock.calls.UpdatePlans
+	mock.lockUpdatePlans.RUnlock()
 	return calls
 }

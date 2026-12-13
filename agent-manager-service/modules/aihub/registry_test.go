@@ -393,8 +393,8 @@ func TestAPIPortalService_DeleteRemovesTheKey(t *testing.T) {
 	assert.Zero(t, secrets.len(), "the key goes with the portal")
 }
 
-// A delete the repository refuses as a conflict answers a conflict to retry,
-// and the key stays.
+// A listing saved while the portal was going trips the foreign key: the
+// delete answers a conflict to retry, and the key stays.
 func TestAPIPortalService_DeleteRaceIsAConflict(t *testing.T) {
 	secrets := newFakeSecrets()
 	stored := storedPortal(t, secrets, PortalStatusActive)

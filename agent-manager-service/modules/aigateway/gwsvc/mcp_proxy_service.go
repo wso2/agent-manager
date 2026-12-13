@@ -29,6 +29,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
 	"github.com/google/uuid"
@@ -82,6 +83,9 @@ type MCPProxyService struct {
 	core            *reconcile.Core
 	kind            *MCPProxyKind
 	isExternalAgent externalAgentLookup
+	// publishDeleted publishes mcpcatalogv1.ProxyDeleted in a delete's transaction
+	// (UseDeletePublisher); nil publishes nothing.
+	publishDeleted func(ctx context.Context, tx *gorm.DB, d mcpcatalogv1.ProxyDeletion) error
 }
 
 // externalAgentLookup reports whether the named agent of an organization is an external agent
@@ -659,6 +663,15 @@ func (s *MCPProxyService) Delete(ctx context.Context, orgUUID, proxyID string) e
 	return s.deleteLoadedMCPProxy(ctx, orgUUID, proxy)
 }
 
+// UseDeletePublisher sets what publishes mcpcatalogv1.ProxyDeleted for each deleted
+// proxy, in the delete's transaction, so a module that keeps records of MCP proxies
+// (the AI Hub's listings) removes them. Set once, when the module starts.
+func (s *MCPProxyService) UseDeletePublisher(
+	publish func(ctx context.Context, tx *gorm.DB, d mcpcatalogv1.ProxyDeletion) error,
+) {
+	s.publishDeleted = publish
+}
+
 // ensureSourceAgentGone refuses (gwerr.ErrMCPProxySourceAgentExists) to delete a project
 // proxy while the agent whose MCP endpoint it exposes, its source component, still exists:
 // the delete would take that endpoint off the gateways and nothing would put it back. A
@@ -763,6 +776,12 @@ func (s *MCPProxyService) deleteLoadedMCPProxy(ctx context.Context, orgUUID stri
 		for _, artifactUUID := range artifactUUIDs {
 			if err := deleteMCPArtifactRows(tx, artifactUUID, orgUUID); err != nil {
 				return err
+			}
+		}
+		if s.publishDeleted != nil {
+			deletion := mcpcatalogv1.ProxyDeletion{OrgID: orgUUID, ProxyID: proxy.UUID.String()}
+			if err := s.publishDeleted(ctx, tx, deletion); err != nil {
+				return fmt.Errorf("failed to publish the delete of MCP proxy %s: %w", proxy.UUID, err)
 			}
 		}
 		return reconcile.MergeDeleteEvents(events...).Publish(ctx, tx)

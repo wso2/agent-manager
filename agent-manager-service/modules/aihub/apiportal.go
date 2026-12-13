@@ -17,7 +17,11 @@
 package aihub
 
 // The AI Hub's publishing part: an organization adds the API portals it
-// publishes to (AI Hubs), where developers find what it lists. A portal
+// publishes to, and publishes its MCP proxies to them as listings developers
+// find in the portal. It reads MCP proxies from the AI Gateway through
+// mcp.catalog/v1, and removes the records of a deleted MCP proxy on the AI
+// Gateway's mcpcatalogv1.ProxyDeleted event (as Platform API, the portal is not
+// called: its listings stay there). A portal
 // trusts this control plane by a portal access key made in the portal, kept in
 // the module's secret store. aihub.go adds these pieces to the module.
 
@@ -29,13 +33,24 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
 
-// ActionCheckPortal is the audit action of checking a portal's connection, which
-// the read permission gates.
-const ActionCheckPortal = "api_portal:check_connection"
+// Audit actions of routes whose permission gates more than one operation.
+const (
+	ActionCheckPortal       = "api_portal:check_connection"
+	ActionPublish           = "publication:publish"
+	ActionSaveDraft         = "publication:save_draft"
+	ActionReplaceDefinition = "publication:replace_definition"
+	ActionUnpublish         = "publication:unpublish"
+	ActionDeprecate         = "publication:deprecate"
+	ActionSaveThumbnail     = "publication:save_thumbnail"
+	ActionDeleteThumbnail   = "publication:delete_thumbnail"
+	ActionSaveLandingPage   = "publication:save_landing_page"
+	ActionDeleteLandingPage = "publication:delete_landing_page"
+)
 
 // Settings, read with rt.Config: MODULE_AI_HUB_<KEY> (upper case), or the
 // module's config block in amp.yaml. Declared in the manifest (publishingSettings
@@ -80,6 +95,15 @@ func publishingManifest() (perms []modkit.Permission, audits []modkit.AuditActio
 		{Name: portalperm.Short(portalperm.APIPortalUpdate), Class: "credential", Description: "Update an AI Hub or replace its key", Details: portalDetails},
 		{Name: portalperm.Short(portalperm.APIPortalDelete), Class: "credential", Description: "Remove an AI Hub", Details: deleteDetails},
 		{Name: ActionCheckPortal, Description: "Check that an AI Hub accepts this control plane's key"},
+		{Name: ActionPublish, Class: "deployment", Description: "Publish an MCP proxy to an AI Hub"},
+		{Name: ActionSaveDraft, Description: "Save the draft listing of an MCP proxy for an AI Hub"},
+		{Name: ActionReplaceDefinition, Description: "Replace the tools of an MCP proxy's draft listing"},
+		{Name: ActionUnpublish, Class: "deployment", Description: "Take an MCP proxy's listing off an AI Hub"},
+		{Name: ActionDeprecate, Class: "deployment", Description: "Mark an MCP proxy's listing on an AI Hub as deprecated"},
+		{Name: ActionSaveThumbnail, Description: "Set the thumbnail of a draft listing"},
+		{Name: ActionDeleteThumbnail, Description: "Remove the thumbnail of a draft listing"},
+		{Name: ActionSaveLandingPage, Description: "Set the landing page of a draft listing"},
+		{Name: ActionDeleteLandingPage, Description: "Remove the landing page of a draft listing"},
 	}
 	return permissions(), audits
 }
@@ -103,8 +127,19 @@ func activatePublishing(rt modkit.Runtime, webhooks *webhookSecretService) error
 	registry := NewRegistryService(portals, rt.Secrets(), settings.allowPrivate, rt.Logger())
 	// A deleted portal's webhook secrets go with it, as in Platform API.
 	registry.(*registryService).webhooks = portalWebhookSecrets{webhooks}
+	publishing := NewPublishingService(portals, NewPublicationRepository(rt.DB()),
+		func() (mcpcatalogv1.Catalog, bool) { return modkit.Lookup(rt, mcpcatalogv1.ID) },
+		registry, client, rt.Logger())
+	// Listings offer the organization's subscription plans, read from the plans this module keeps.
+	publishing.(*publishingService).SetPlans((&planService{db: rt.DB, log: rt.Logger(), now: time.Now}).listingPlans)
+	// A deleted MCP proxy's drafts and listing records go; the portal is not called, as Platform API. The event
+	// waits while this module is off, so a proxy deleted meanwhile is cleaned up when it is on again.
+	modkit.On(rt, mcpcatalogv1.ProxyDeleted, func(ctx context.Context, _ modkit.Event, d mcpcatalogv1.ProxyDeletion) error {
+		return publishing.RemoveProxyListings(ctx, d.OrgID, d.ProxyID)
+	})
 	router := NewModuleRouter(rt)
 	RegisterRoutes(router, NewController(registry, NewConnectionService(portals, registry, client, rt.Logger())))
+	RegisterMCPRoutes(router, NewMCPController(publishing))
 	return nil
 }
 

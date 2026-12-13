@@ -106,8 +106,8 @@ type RegistryService interface {
 	CreateWithStatus(ctx context.Context, orgID string, in PortalInput, status string) (*Portal, error)
 	Update(ctx context.Context, orgID, handle string, in PortalUpdate) (*Portal, error)
 	UpdateStatus(ctx context.Context, orgID, handle, status string) error
-	// Delete removes a portal registration and its stored key. The portal is not
-	// called.
+	// Delete removes a portal and every draft and listing record made for it. As
+	// in Platform API, the portal is not called: its listings stay there.
 	Delete(ctx context.Context, orgID, handle string) error
 	Credentials
 }

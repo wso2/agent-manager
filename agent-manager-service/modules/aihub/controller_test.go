@@ -43,9 +43,16 @@ func TestWriteAPIPortalError(t *testing.T) {
 		code   string
 	}{
 		{ErrPortalNotFound, http.StatusNotFound, CodePortalNotFound},
+		{fmt.Errorf("%w: x", ErrDraftNotFound), http.StatusNotFound, CodeDraftNotFound},
+		{ErrMCPProxyNotFound, http.StatusNotFound, CodeMCPProxyNotFound},
 		{ErrPortalHandleTaken, http.StatusConflict, CodePortalHandleTaken},
+		{fmt.Errorf("%w: remove subscriptions", ErrPortalRejected), http.StatusConflict, CodePortalRejected},
+		{ErrDraftChanged, http.StatusConflict, CodeDraftChanged},
+		{ErrDefinitionTooLarge, http.StatusRequestEntityTooLarge, CodeDefinitionTooLarge},
+		{fmt.Errorf("%w: no name", ErrDefinitionInvalid), http.StatusBadRequest, CodeDefinitionInvalid},
 		{fmt.Errorf("%w: bad handle", httpx.ErrInvalidInput), http.StatusBadRequest, httpx.ErrCodeInvalidInput},
 		{fmt.Errorf("%w: refused key", ErrPortalUnavailable), http.StatusServiceUnavailable, CodePortalUnavailable},
+		{ErrCatalogUnavailable, http.StatusBadRequest, CodeCatalogUnavailable},
 		{fmt.Errorf("%w: changed", httpx.ErrConflict), http.StatusConflict, httpx.ErrCodeConflict},
 	}
 	for _, tc := range cases {

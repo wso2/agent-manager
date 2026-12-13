@@ -35,6 +35,15 @@ const (
 	APIPortalCreate = "ai_hub:api_portal:create"
 	APIPortalUpdate = "ai_hub:api_portal:update"
 	APIPortalDelete = "ai_hub:api_portal:delete"
+
+	// Publishing, split as the API Control Plane splits it: live listings, drafts, and
+	// publishing (publish, deprecate, unpublish) per kind of item, as its
+	// ap:api_portal:<type>:manage. Publishing doesn't need the draft permissions; a
+	// role that publishes from the console has them too.
+	PublicationRead            = "ai_hub:publication:read"
+	PublicationDraftRead       = "ai_hub:publication:draft_read"
+	PublicationDraftUpdate     = "ai_hub:publication:draft_update"
+	PublicationMCPProxyPublish = "ai_hub:publication:mcp_proxy_publish"
 )
 
 // Short is a permission's name within the module, as the manifest and the
@@ -51,23 +60,40 @@ var Actions = []Action{
 	{"api_portal:create", "Add AI Hubs", "Add an AI Hub and the Portal Access Key it accepts"},
 	{"api_portal:update", "Change AI Hubs", "Change an AI Hub or replace its Portal Access Key"},
 	{"api_portal:delete", "Remove AI Hubs", "Remove an AI Hub"},
+	{"publication:read", "View AI Hub Publications", "View the MCP server and agent listings published on AI Hubs, and where each is published"},
+	{"publication:draft_read", "View AI Hub Drafts", "View the draft listings of MCP servers and agents for AI Hubs"},
+	{"publication:draft_update", "Edit AI Hub Drafts", "Save the draft listings of MCP servers and agents for AI Hubs: details, tools, plans, thumbnail and landing page"},
+	{"publication:mcp_proxy_publish", "Publish MCP Servers to AI Hubs", "Publish, deprecate and unpublish MCP server listings on AI Hubs"},
 }
 
 // The core's predefined roles, which RoleGrants gives the module's permissions to.
 const (
 	RoleAdmin            = "Agent Manager Admin"
+	RoleDeveloper        = "Developer"
 	RoleAILead           = "AI Lead"
 	RolePlatformEngineer = "Platform Engineer"
-	RoleDeveloper        = "Developer"
 )
 
 // RoleGrants gives the module's permissions, by short name, to the predefined
 // roles: admins and platform engineers manage AI Hubs, as Platform API's operator
 // role manages API portals; AI leads and developers see them, as its publisher and
-// viewer roles do.
+// viewer roles do. Those who may change MCP servers may draft and publish them, as
+// its publisher role; everyone may see their drafts and listings, as its viewer role.
 var RoleGrants = map[string][]string{
-	RoleAdmin:            {"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete"},
-	RoleAILead:           {"api_portal:read"},
-	RolePlatformEngineer: {"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete"},
-	RoleDeveloper:        {"api_portal:read"},
+	RoleAdmin: {
+		"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete",
+		"publication:read", "publication:draft_read", "publication:draft_update",
+		"publication:mcp_proxy_publish",
+	},
+	RoleAILead: {
+		"api_portal:read",
+		"publication:read", "publication:draft_read", "publication:draft_update",
+		"publication:mcp_proxy_publish",
+	},
+	RolePlatformEngineer: {
+		"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete",
+		"publication:read", "publication:draft_read", "publication:draft_update",
+		"publication:mcp_proxy_publish",
+	},
+	RoleDeveloper: {"api_portal:read", "publication:read", "publication:draft_read"},
 }

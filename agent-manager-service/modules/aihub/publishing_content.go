@@ -1,0 +1,399 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package aihub
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"net/http"
+	"net/mail"
+	"net/url"
+	"path"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+)
+
+// Limits on a listing's details and content.
+const (
+	maxListingTags     = 30
+	maxListingLabels   = 30
+	maxListingTagChars = 100
+	maxListingOwner    = 255
+	// MaxThumbnailBytes bounds a thumbnail, as Platform API does: an icon, not a document.
+	MaxThumbnailBytes = 2 << 20
+	// MaxLandingPageBytes bounds a landing page's Markdown.
+	MaxLandingPageBytes = 1 << 20
+	maxContentFileName  = 255
+)
+
+// listingDetails are a draft's details besides its name, version and
+// description, checked and cleaned.
+type listingDetails struct {
+	agentVisibility           string
+	tags, labels              []string
+	owners                    [4]*string
+	productionURL, sandboxURL *string
+}
+
+func (d listingDetails) applyTo(p *Publication) {
+	p.AgentVisibility, p.Tags, p.Labels = d.agentVisibility, d.tags, d.labels
+	p.BusinessOwner, p.BusinessOwnerEmail, p.TechnicalOwner, p.TechnicalOwnerEmail = d.owners[0], d.owners[1], d.owners[2], d.owners[3]
+	p.ProductionURL, p.SandboxURL = d.productionURL, d.sandboxURL
+}
+
+// startWithGateway gives a new draft that names no production URL the gateway
+// URL, as AI Workspace's publish page pre-fills it. From then on the listing
+// keeps the URL it was saved with: a later change of the gateway URL is offered
+// (endpointUrl), not applied, and a save without one clears it. A gateway URL the
+// portal can't keep is refused, so the caller names a production URL.
+func startWithGateway(p *Publication) error {
+	if p.ProductionURL != nil || p.EndpointURL == "" {
+		return nil
+	}
+	u := p.EndpointURL
+	if utf8.RuneCountInString(u) > maxListingURL {
+		return fmt.Errorf("%w: the MCP proxy's gateway URL is over %d characters; set productionUrl", httpx.ErrInvalidInput, maxListingURL)
+	}
+	p.ProductionURL = &u
+	return nil
+}
+
+// productionURL is the production URL a listing shows; empty for none.
+func productionURL(p *Publication) string {
+	return valueOrEmpty(p.ProductionURL)
+}
+
+// listingURL checks a production or sandbox URL: empty (nil), or an absolute
+// http(s) URL with a host that fits the column.
+func listingURL(name, value string) (*string, error) {
+	v := strings.TrimSpace(value)
+	if v == "" {
+		return nil, nil //nolint:nilnil // no URL is not an error: the listing has none
+	}
+	if utf8.RuneCountInString(v) > maxListingURL {
+		return nil, fmt.Errorf("%w: %s must be at most %d characters", httpx.ErrInvalidInput, name, maxListingURL)
+	}
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
+		return nil, fmt.Errorf("%w: %s must be an absolute http or https URL", httpx.ErrInvalidInput, name)
+	}
+	return &v, nil
+}
+
+// normalizeDetails checks a draft's details as Platform API does: visibility
+// is VISIBLE (the default) or HIDDEN, owners fit their columns and their
+// emails are addresses. Tags and labels are trimmed, blanks dropped and
+// duplicates removed.
+func normalizeDetails(in DraftInput) (listingDetails, error) {
+	out := listingDetails{}
+	switch v := strings.ToUpper(strings.TrimSpace(in.AgentVisibility)); v {
+	case "":
+		out.agentVisibility = AgentVisibilityVisible
+	case AgentVisibilityVisible, AgentVisibilityHidden:
+		out.agentVisibility = v
+	default:
+		return out, fmt.Errorf("%w: agentVisibility must be VISIBLE or HIDDEN", httpx.ErrInvalidInput)
+	}
+	var err error
+	if out.productionURL, err = listingURL("productionUrl", in.ProductionURL); err != nil {
+		return out, err
+	}
+	if out.sandboxURL, err = listingURL("sandboxUrl", in.SandboxURL); err != nil {
+		return out, err
+	}
+	if out.tags, err = cleanList("tags", in.Tags, maxListingTags); err != nil {
+		return out, err
+	}
+	if out.labels, err = cleanList("labels", in.Labels, maxListingLabels); err != nil {
+		return out, err
+	}
+	fields := []struct {
+		name, value string
+		email       bool
+	}{
+		{"businessOwner", in.Owners.BusinessOwner, false},
+		{"businessOwnerEmail", in.Owners.BusinessOwnerEmail, true},
+		{"technicalOwner", in.Owners.TechnicalOwner, false},
+		{"technicalOwnerEmail", in.Owners.TechnicalOwnerEmail, true},
+	}
+	for i, f := range fields {
+		v := strings.TrimSpace(f.value)
+		if v == "" {
+			continue
+		}
+		if utf8.RuneCountInString(v) > maxListingOwner {
+			return out, fmt.Errorf("%w: %s must be at most %d characters", httpx.ErrInvalidInput, f.name, maxListingOwner)
+		}
+		if f.email {
+			if addr, perr := mail.ParseAddress(v); perr != nil || addr.Address != v {
+				return out, fmt.Errorf("%w: %s must be an email address", httpx.ErrInvalidInput, f.name)
+			}
+		}
+		out.owners[i] = &v
+	}
+	return out, nil
+}
+
+func cleanList(name string, items []string, maxItems int) ([]string, error) {
+	if items == nil {
+		return nil, nil
+	}
+	out := make([]string, 0, len(items))
+	seen := map[string]bool{}
+	for _, item := range items {
+		v := strings.TrimSpace(item)
+		if v == "" || seen[v] {
+			continue
+		}
+		if utf8.RuneCountInString(v) > maxListingTagChars {
+			return nil, fmt.Errorf("%w: each of %s must be at most %d characters", httpx.ErrInvalidInput, name, maxListingTagChars)
+		}
+		seen[v] = true
+		out = append(out, v)
+	}
+	if len(out) > maxItems {
+		return nil, fmt.Errorf("%w: at most %d %s", httpx.ErrInvalidInput, maxItems, name)
+	}
+	return out, nil
+}
+
+// portalListing is what the portal is sent for a listing, with status, and
+// without its definition.
+func portalListing(p *Publication, status string) portalclient.Listing {
+	return portalclient.Listing{
+		Handle:          p.PortalRef,
+		DisplayName:     p.DisplayName,
+		Version:         p.Version,
+		Description:     valueOrEmpty(p.Description),
+		Status:          status,
+		AgentVisibility: p.AgentVisibility,
+		Tags:            p.Tags,
+		Labels:          p.Labels,
+		Owners: portalclient.Owners{
+			BusinessOwner:       valueOrEmpty(p.BusinessOwner),
+			BusinessOwnerEmail:  valueOrEmpty(p.BusinessOwnerEmail),
+			TechnicalOwner:      valueOrEmpty(p.TechnicalOwner),
+			TechnicalOwnerEmail: valueOrEmpty(p.TechnicalOwnerEmail),
+		},
+		ProductionURL:     productionURL(p),
+		SandboxURL:        valueOrEmpty(p.SandboxURL),
+		SubscriptionPlans: p.SubscriptionPlans,
+	}
+}
+
+// contentArchive packs a listing's thumbnail and landing page into the
+// content ZIP the portal takes.
+func (s *publishingService) contentArchive(ctx context.Context, orgID string, pub *Publication) ([]byte, error) {
+	var thumb *portalclient.Thumbnail
+	c, err := s.optionalContent(ctx, orgID, pub, ContentThumbnail)
+	if err != nil {
+		return nil, err
+	}
+	if c != nil {
+		thumb = &portalclient.Thumbnail{MediaType: c.MediaType, Content: c.Content}
+	}
+	var landing []byte
+	if c, err = s.optionalContent(ctx, orgID, pub, ContentLandingPage); err != nil {
+		return nil, err
+	}
+	if c != nil {
+		landing = c.Content
+	}
+	archive, err := portalclient.BuildContentArchive(thumb, landing)
+	if errors.Is(err, portalclient.ErrUnsupportedThumbnail) {
+		return nil, fmt.Errorf("%w: %w", ErrContentInvalid, err)
+	}
+	return archive, err
+}
+
+func (s *publishingService) optionalContent(ctx context.Context, orgID string, pub *Publication, kind string) (*Content, error) {
+	c, err := s.publications.GetContent(ctx, orgID, pub.ID, kind)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, nil //nolint:nilnil // having no thumbnail or landing page is not an error
+	case err != nil:
+		return nil, fmt.Errorf("failed to read the listing's content: %w", err)
+	}
+	return c, nil
+}
+
+func (s *publishingService) Deprecate(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, error) {
+	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
+	if err != nil {
+		return nil, err
+	}
+	live, err := s.get(ctx, orgID, proxy.itemID, portal.ID, false)
+	if errors.Is(err, ErrNotPublished) {
+		return nil, fmt.Errorf("%w: the MCP proxy is not published to this API portal", ErrStateConflict)
+	}
+	if err != nil {
+		return nil, err
+	}
+	auditListing(ctx, KindMCPProxy, live.ItemID, proxy.Handle, portal)
+	if valueOrEmpty(live.Status) != StatusPublished {
+		return nil, fmt.Errorf("%w: it is already deprecated on this API portal", ErrStateConflict)
+	}
+	target, err := s.credentials.Target(ctx, portal)
+	if err != nil {
+		return nil, err
+	}
+	// The portal has no status-only call: the live details are sent again
+	// with the new status, without the definition, which the portal keeps.
+	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
+	defer cancel()
+	if err := s.client.Update(pctx, target, portalclient.MCPServer, portalListing(live, StatusDeprecated)); err != nil {
+		return nil, s.portalError(ctx, orgID, portal, "deprecate the listing", err)
+	}
+	deprecated, err := s.publications.Deprecate(ctx, orgID, live.ID, valueOrEmpty(callerID(ctx)))
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, fmt.Errorf("%w: the listing changed during the request; read it again", ErrStateConflict)
+		}
+		return nil, fmt.Errorf("failed to record the deprecated listing: %w", err)
+	}
+	s.logger.InfoContext(ctx, "MCP proxy deprecated on API portal", "orgID", orgID, "portal", portal.Handle, "proxy", proxy.Handle)
+	return s.view(ctx, portal, proxy.Handle, deprecated)
+}
+
+func (s *publishingService) GetDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) (*Content, error) {
+	return s.listingContent(ctx, orgID, portalHandle, proxyHandle, kind, true)
+}
+
+func (s *publishingService) GetPublicationContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) (*Content, error) {
+	return s.listingContent(ctx, orgID, portalHandle, proxyHandle, kind, false)
+}
+
+func (s *publishingService) listingContent(
+	ctx context.Context, orgID, portalHandle, proxyHandle, kind string, draft bool,
+) (*Content, error) {
+	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
+	if err != nil {
+		return nil, err
+	}
+	return s.itemContent(ctx, orgID, proxy.itemID, portal.ID, kind, draft)
+}
+
+// itemContent returns the thumbnail or landing page of an item's draft or live listing on a portal.
+func (s *publishingService) itemContent(
+	ctx context.Context, orgID string, itemID, portalID uuid.UUID, kind string, draft bool,
+) (*Content, error) {
+	pub, err := s.get(ctx, orgID, itemID, portalID, draft)
+	if err != nil {
+		return nil, err
+	}
+	c, err := s.optionalContent(ctx, orgID, pub, kind)
+	if err != nil {
+		return nil, err
+	}
+	if c == nil {
+		return nil, ErrContentNotFound
+	}
+	return c, nil
+}
+
+func (s *publishingService) SaveDraftThumbnail(
+	ctx context.Context, orgID, portalHandle, proxyHandle, fileName string, data []byte,
+) error {
+	c, err := thumbnailContent(fileName, data)
+	if err != nil {
+		return err
+	}
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentThumbnail, c)
+}
+
+// thumbnailContent checks a thumbnail and makes it a listing's content.
+func thumbnailContent(fileName string, data []byte) (*Content, error) {
+	if len(data) > MaxThumbnailBytes {
+		return nil, ErrContentTooLarge
+	}
+	// The bytes decide the type, never the declared one: only PNG and JPEG,
+	// which the portal serves with the right type (and SVG can carry scripts).
+	mediaType := http.DetectContentType(data)
+	if mediaType != "image/png" && mediaType != "image/jpeg" {
+		return nil, fmt.Errorf("%w: %w", ErrContentInvalid, portalclient.ErrUnsupportedThumbnail)
+	}
+	c := &Content{MediaType: mediaType}
+	if name := path.Base(strings.ReplaceAll(strings.TrimSpace(fileName), "\\", "/")); name != "" && name != "." && name != "/" {
+		if utf8.RuneCountInString(name) > maxContentFileName {
+			name = string([]rune(name)[:maxContentFileName])
+		}
+		c.FileName = &name
+	}
+	c.Content = data
+	return c, nil
+}
+
+func (s *publishingService) SaveDraftLandingPage(ctx context.Context, orgID, portalHandle, proxyHandle string, markdown []byte) error {
+	c, err := landingPageContent(markdown)
+	if err != nil {
+		return err
+	}
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentLandingPage, c)
+}
+
+// landingPageContent checks a Markdown landing page and makes it a listing's
+// content, with embedded HTML removed; nil when it is blank, which removes it.
+func landingPageContent(markdown []byte) (*Content, error) {
+	if len(markdown) > MaxLandingPageBytes {
+		return nil, ErrContentTooLarge
+	}
+	if !utf8.Valid(markdown) {
+		return nil, fmt.Errorf("%w: the landing page must be UTF-8 text", ErrContentInvalid)
+	}
+	cleaned := []byte(stripEmbeddedHTML(string(markdown)))
+	if len(bytes.TrimSpace(cleaned)) == 0 {
+		return nil, nil //nolint:nilnil // a blank landing page removes it
+	}
+	return &Content{MediaType: "text/markdown", Content: cleaned}, nil
+}
+
+func (s *publishingService) DeleteDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) error {
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, kind, nil)
+}
+
+func (s *publishingService) putDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string, c *Content) error {
+	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
+	if err != nil {
+		return err
+	}
+	return s.putItemDraftContent(ctx, orgID, proxy.itemID, portal.ID, kind, c)
+}
+
+// putItemDraftContent replaces (nil: removes) the thumbnail or landing page of an item's draft on a portal.
+func (s *publishingService) putItemDraftContent(
+	ctx context.Context, orgID string, itemID, portalID uuid.UUID, kind string, c *Content,
+) error {
+	draft, err := s.get(ctx, orgID, itemID, portalID, true)
+	if err != nil {
+		return err
+	}
+	if err := s.publications.PutDraftContent(ctx, orgID, draft.ID, kind, c, valueOrEmpty(callerID(ctx))); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return ErrDraftNotFound
+		}
+		return fmt.Errorf("failed to save the draft's content: %w", err)
+	}
+	return nil
+}

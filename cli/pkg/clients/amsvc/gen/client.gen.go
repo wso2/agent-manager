@@ -364,6 +364,72 @@ type ClientInterface interface {
 	// CheckAPIPortalConnection request
 	CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// DeprecateMCPProxy request
+	DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationDraft request
+	GetMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveMCPProxyPublicationDraftWithBody request with any body
+	SaveMCPProxyPublicationDraftWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SaveMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationDraftDefinition request
+	GetMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceMCPProxyPublicationDraftDefinitionWithBody request with any body
+	ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ReplaceMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteMCPProxyPublicationDraftLandingPage request
+	DeleteMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationDraftLandingPage request
+	GetMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveMCPProxyPublicationDraftLandingPageWithBody request with any body
+	SaveMCPProxyPublicationDraftLandingPageWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationDraftSyncedDefinition request
+	GetMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody request with any body
+	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteMCPProxyPublicationDraftThumbnail request
+	DeleteMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationDraftThumbnail request
+	GetMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveMCPProxyPublicationDraftThumbnailWithBody request with any body
+	SaveMCPProxyPublicationDraftThumbnailWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublication request
+	GetMCPProxyPublication(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationDefinition request
+	GetMCPProxyPublicationDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationLandingPage request
+	GetMCPProxyPublicationLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationSyncedDefinition request
+	GetMCPProxyPublicationSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetMCPProxyPublicationThumbnail request
+	GetMCPProxyPublicationThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PublishMCPProxy request
+	PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UnpublishMCPProxy request
+	UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetJWKS request
 	GetJWKS(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -705,6 +771,9 @@ type ClientInterface interface {
 	UpdateMCPProxyWithBody(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateMCPProxy(ctx context.Context, proxyId string, body UpdateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ListMCPProxyPublications request
+	ListMCPProxyPublications(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ListMCPProxyScopes request
 	ListMCPProxyScopes(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2070,6 +2139,282 @@ func (c *Client) UpdateAPIPortal(ctx context.Context, portalHandle string, body 
 
 func (c *Client) CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewCheckAPIPortalConnectionRequest(c.Server, portalHandle)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeprecateMCPProxyRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationDraftRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SaveMCPProxyPublicationDraftWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveMCPProxyPublicationDraftRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SaveMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveMCPProxyPublicationDraftRequest(c.Server, portalHandle, proxyId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationDraftDefinitionRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReplaceMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMCPProxyPublicationDraftDefinitionRequest(c.Server, portalHandle, proxyId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteMCPProxyPublicationDraftLandingPageRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationDraftLandingPageRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SaveMCPProxyPublicationDraftLandingPageWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationDraftSyncedDefinitionRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequest(c.Server, portalHandle, proxyId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteMCPProxyPublicationDraftThumbnailRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationDraftThumbnailRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SaveMCPProxyPublicationDraftThumbnailWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublication(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationDefinitionRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationLandingPageRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationSyncedDefinitionRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetMCPProxyPublicationThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetMCPProxyPublicationThumbnailRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPublishMCPProxyRequest(c.Server, portalHandle, proxyId)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpublishMCPProxyRequest(c.Server, portalHandle, proxyId)
 	if err != nil {
 		return nil, err
 	}
@@ -3558,6 +3903,18 @@ func (c *Client) UpdateMCPProxyWithBody(ctx context.Context, proxyId string, con
 
 func (c *Client) UpdateMCPProxy(ctx context.Context, proxyId string, body UpdateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateMCPProxyRequest(c.Server, proxyId, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ListMCPProxyPublications(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListMCPProxyPublicationsRequest(c.Server, proxyId)
 	if err != nil {
 		return nil, err
 	}
@@ -8446,6 +8803,869 @@ func NewCheckAPIPortalConnectionRequest(server string, portalHandle string) (*ht
 	return req, nil
 }
 
+// NewDeprecateMCPProxyRequest generates requests for DeprecateMCPProxy
+func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/deprecate", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationDraftRequest generates requests for GetMCPProxyPublicationDraft
+func NewGetMCPProxyPublicationDraftRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSaveMCPProxyPublicationDraftRequest calls the generic SaveMCPProxyPublicationDraft builder with application/json body
+func NewSaveMCPProxyPublicationDraftRequest(server string, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSaveMCPProxyPublicationDraftRequestWithBody(server, portalHandle, proxyId, "application/json", bodyReader)
+}
+
+// NewSaveMCPProxyPublicationDraftRequestWithBody generates requests for SaveMCPProxyPublicationDraft with any type of body
+func NewSaveMCPProxyPublicationDraftRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationDraftDefinitionRequest generates requests for GetMCPProxyPublicationDraftDefinition
+func NewGetMCPProxyPublicationDraftDefinitionRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceMCPProxyPublicationDraftDefinitionRequest calls the generic ReplaceMCPProxyPublicationDraftDefinition builder with application/json body
+func NewReplaceMCPProxyPublicationDraftDefinitionRequest(server string, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server, portalHandle, proxyId, "application/json", bodyReader)
+}
+
+// NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody generates requests for ReplaceMCPProxyPublicationDraftDefinition with any type of body
+func NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteMCPProxyPublicationDraftLandingPageRequest generates requests for DeleteMCPProxyPublicationDraftLandingPage
+func NewDeleteMCPProxyPublicationDraftLandingPageRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationDraftLandingPageRequest generates requests for GetMCPProxyPublicationDraftLandingPage
+func NewGetMCPProxyPublicationDraftLandingPageRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody generates requests for SaveMCPProxyPublicationDraftLandingPage with any type of body
+func NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/landing-page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationDraftSyncedDefinitionRequest generates requests for GetMCPProxyPublicationDraftSyncedDefinition
+func NewGetMCPProxyPublicationDraftSyncedDefinitionRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequest calls the generic ReplaceMCPProxyPublicationDraftSyncedDefinition builder with application/json body
+func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequest(server string, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server, portalHandle, proxyId, "application/json", bodyReader)
+}
+
+// NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody generates requests for ReplaceMCPProxyPublicationDraftSyncedDefinition with any type of body
+func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/synced-definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeleteMCPProxyPublicationDraftThumbnailRequest generates requests for DeleteMCPProxyPublicationDraftThumbnail
+func NewDeleteMCPProxyPublicationDraftThumbnailRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationDraftThumbnailRequest generates requests for GetMCPProxyPublicationDraftThumbnail
+func NewGetMCPProxyPublicationDraftThumbnailRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody generates requests for SaveMCPProxyPublicationDraftThumbnail with any type of body
+func NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/draft/thumbnail", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationRequest generates requests for GetMCPProxyPublication
+func NewGetMCPProxyPublicationRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationDefinitionRequest generates requests for GetMCPProxyPublicationDefinition
+func NewGetMCPProxyPublicationDefinitionRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationLandingPageRequest generates requests for GetMCPProxyPublicationLandingPage
+func NewGetMCPProxyPublicationLandingPageRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/landing-page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationSyncedDefinitionRequest generates requests for GetMCPProxyPublicationSyncedDefinition
+func NewGetMCPProxyPublicationSyncedDefinitionRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/synced-definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetMCPProxyPublicationThumbnailRequest generates requests for GetMCPProxyPublicationThumbnail
+func NewGetMCPProxyPublicationThumbnailRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publication/thumbnail", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPublishMCPProxyRequest generates requests for PublishMCPProxy
+func NewPublishMCPProxyRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/publish", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewUnpublishMCPProxyRequest generates requests for UnpublishMCPProxy
+func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/mcp-proxies/%s/unpublish", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetJWKSRequest generates requests for GetJWKS
 func NewGetJWKSRequest(server string) (*http.Request, error) {
 	var err error
@@ -12810,6 +14030,40 @@ func NewUpdateMCPProxyRequestWithBody(server string, proxyId string, contentType
 	return req, nil
 }
 
+// NewListMCPProxyPublicationsRequest generates requests for ListMCPProxyPublications
+func NewListMCPProxyPublicationsRequest(server string, proxyId string) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "proxyId", proxyId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/mcp-proxies/%s/publications", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewListMCPProxyScopesRequest generates requests for ListMCPProxyScopes
 func NewListMCPProxyScopesRequest(server string, proxyId string) (*http.Request, error) {
 	var err error
@@ -15316,6 +16570,72 @@ type ClientWithResponsesInterface interface {
 	// CheckAPIPortalConnectionWithResponse request
 	CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error)
 
+	// DeprecateMCPProxyWithResponse request
+	DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error)
+
+	// GetMCPProxyPublicationDraftWithResponse request
+	GetMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftResp, error)
+
+	// SaveMCPProxyPublicationDraftWithBodyWithResponse request with any body
+	SaveMCPProxyPublicationDraftWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error)
+
+	SaveMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error)
+
+	// GetMCPProxyPublicationDraftDefinitionWithResponse request
+	GetMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftDefinitionResp, error)
+
+	// ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse request with any body
+	ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error)
+
+	ReplaceMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error)
+
+	// DeleteMCPProxyPublicationDraftLandingPageWithResponse request
+	DeleteMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftLandingPageResp, error)
+
+	// GetMCPProxyPublicationDraftLandingPageWithResponse request
+	GetMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftLandingPageResp, error)
+
+	// SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse request with any body
+	SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftLandingPageResp, error)
+
+	// GetMCPProxyPublicationDraftSyncedDefinitionWithResponse request
+	GetMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftSyncedDefinitionResp, error)
+
+	// ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse request with any body
+	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error)
+
+	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error)
+
+	// DeleteMCPProxyPublicationDraftThumbnailWithResponse request
+	DeleteMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftThumbnailResp, error)
+
+	// GetMCPProxyPublicationDraftThumbnailWithResponse request
+	GetMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftThumbnailResp, error)
+
+	// SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse request with any body
+	SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftThumbnailResp, error)
+
+	// GetMCPProxyPublicationWithResponse request
+	GetMCPProxyPublicationWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationResp, error)
+
+	// GetMCPProxyPublicationDefinitionWithResponse request
+	GetMCPProxyPublicationDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDefinitionResp, error)
+
+	// GetMCPProxyPublicationLandingPageWithResponse request
+	GetMCPProxyPublicationLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationLandingPageResp, error)
+
+	// GetMCPProxyPublicationSyncedDefinitionWithResponse request
+	GetMCPProxyPublicationSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationSyncedDefinitionResp, error)
+
+	// GetMCPProxyPublicationThumbnailWithResponse request
+	GetMCPProxyPublicationThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationThumbnailResp, error)
+
+	// PublishMCPProxyWithResponse request
+	PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error)
+
+	// UnpublishMCPProxyWithResponse request
+	UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error)
+
 	// GetJWKSWithResponse request
 	GetJWKSWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJWKSResp, error)
 
@@ -15657,6 +16977,9 @@ type ClientWithResponsesInterface interface {
 	UpdateMCPProxyWithBodyWithResponse(ctx context.Context, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateMCPProxyResp, error)
 
 	UpdateMCPProxyWithResponse(ctx context.Context, proxyId string, body UpdateMCPProxyJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateMCPProxyResp, error)
+
+	// ListMCPProxyPublicationsWithResponse request
+	ListMCPProxyPublicationsWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyPublicationsResp, error)
 
 	// ListMCPProxyScopesWithResponse request
 	ListMCPProxyScopesWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyScopesResp, error)
@@ -17674,6 +18997,529 @@ func (r CheckAPIPortalConnectionResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r CheckAPIPortalConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeprecateMCPProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyPublicationResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeprecateMCPProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeprecateMCPProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationDraftResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyPublicationDraftResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationDraftResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationDraftResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SaveMCPProxyPublicationDraftResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyPublicationDraftResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveMCPProxyPublicationDraftResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveMCPProxyPublicationDraftResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationDraftDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyDefinition
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationDraftDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationDraftDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ReplaceMCPProxyPublicationDraftDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON413      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceMCPProxyPublicationDraftDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceMCPProxyPublicationDraftDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteMCPProxyPublicationDraftLandingPageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteMCPProxyPublicationDraftLandingPageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteMCPProxyPublicationDraftLandingPageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationDraftLandingPageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationDraftLandingPageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationDraftLandingPageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SaveMCPProxyPublicationDraftLandingPageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON413      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveMCPProxyPublicationDraftLandingPageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveMCPProxyPublicationDraftLandingPageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationDraftSyncedDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyDefinition
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationDraftSyncedDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationDraftSyncedDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ReplaceMCPProxyPublicationDraftSyncedDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON413      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceMCPProxyPublicationDraftSyncedDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceMCPProxyPublicationDraftSyncedDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteMCPProxyPublicationDraftThumbnailResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteMCPProxyPublicationDraftThumbnailResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteMCPProxyPublicationDraftThumbnailResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationDraftThumbnailResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationDraftThumbnailResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationDraftThumbnailResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SaveMCPProxyPublicationDraftThumbnailResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON413      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveMCPProxyPublicationDraftThumbnailResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveMCPProxyPublicationDraftThumbnailResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyPublicationResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyDefinition
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationLandingPageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationLandingPageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationLandingPageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationSyncedDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyDefinition
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationSyncedDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationSyncedDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetMCPProxyPublicationThumbnailResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetMCPProxyPublicationThumbnailResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetMCPProxyPublicationThumbnailResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type PublishMCPProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyPublicationResponse
+	JSON201      *MCPProxyPublicationResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r PublishMCPProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PublishMCPProxyResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UnpublishMCPProxyResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UnpublishMCPProxyResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UnpublishMCPProxyResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -20101,6 +21947,32 @@ func (r UpdateMCPProxyResp) StatusCode() int {
 	return 0
 }
 
+type ListMCPProxyPublicationsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *MCPProxyPublicationListResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListMCPProxyPublicationsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListMCPProxyPublicationsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type ListMCPProxyScopesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -22115,6 +23987,210 @@ func (c *ClientWithResponses) CheckAPIPortalConnectionWithResponse(ctx context.C
 	return ParseCheckAPIPortalConnectionResp(rsp)
 }
 
+// DeprecateMCPProxyWithResponse request returning *DeprecateMCPProxyResp
+func (c *ClientWithResponses) DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error) {
+	rsp, err := c.DeprecateMCPProxy(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeprecateMCPProxyResp(rsp)
+}
+
+// GetMCPProxyPublicationDraftWithResponse request returning *GetMCPProxyPublicationDraftResp
+func (c *ClientWithResponses) GetMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftResp, error) {
+	rsp, err := c.GetMCPProxyPublicationDraft(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationDraftResp(rsp)
+}
+
+// SaveMCPProxyPublicationDraftWithBodyWithResponse request with arbitrary body returning *SaveMCPProxyPublicationDraftResp
+func (c *ClientWithResponses) SaveMCPProxyPublicationDraftWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error) {
+	rsp, err := c.SaveMCPProxyPublicationDraftWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveMCPProxyPublicationDraftResp(rsp)
+}
+
+func (c *ClientWithResponses) SaveMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error) {
+	rsp, err := c.SaveMCPProxyPublicationDraft(ctx, portalHandle, proxyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveMCPProxyPublicationDraftResp(rsp)
+}
+
+// GetMCPProxyPublicationDraftDefinitionWithResponse request returning *GetMCPProxyPublicationDraftDefinitionResp
+func (c *ClientWithResponses) GetMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftDefinitionResp, error) {
+	rsp, err := c.GetMCPProxyPublicationDraftDefinition(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationDraftDefinitionResp(rsp)
+}
+
+// ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse request with arbitrary body returning *ReplaceMCPProxyPublicationDraftDefinitionResp
+func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error) {
+	rsp, err := c.ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceMCPProxyPublicationDraftDefinitionResp(rsp)
+}
+
+func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error) {
+	rsp, err := c.ReplaceMCPProxyPublicationDraftDefinition(ctx, portalHandle, proxyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceMCPProxyPublicationDraftDefinitionResp(rsp)
+}
+
+// DeleteMCPProxyPublicationDraftLandingPageWithResponse request returning *DeleteMCPProxyPublicationDraftLandingPageResp
+func (c *ClientWithResponses) DeleteMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftLandingPageResp, error) {
+	rsp, err := c.DeleteMCPProxyPublicationDraftLandingPage(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteMCPProxyPublicationDraftLandingPageResp(rsp)
+}
+
+// GetMCPProxyPublicationDraftLandingPageWithResponse request returning *GetMCPProxyPublicationDraftLandingPageResp
+func (c *ClientWithResponses) GetMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftLandingPageResp, error) {
+	rsp, err := c.GetMCPProxyPublicationDraftLandingPage(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationDraftLandingPageResp(rsp)
+}
+
+// SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse request with arbitrary body returning *SaveMCPProxyPublicationDraftLandingPageResp
+func (c *ClientWithResponses) SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftLandingPageResp, error) {
+	rsp, err := c.SaveMCPProxyPublicationDraftLandingPageWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveMCPProxyPublicationDraftLandingPageResp(rsp)
+}
+
+// GetMCPProxyPublicationDraftSyncedDefinitionWithResponse request returning *GetMCPProxyPublicationDraftSyncedDefinitionResp
+func (c *ClientWithResponses) GetMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftSyncedDefinitionResp, error) {
+	rsp, err := c.GetMCPProxyPublicationDraftSyncedDefinition(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationDraftSyncedDefinitionResp(rsp)
+}
+
+// ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse request with arbitrary body returning *ReplaceMCPProxyPublicationDraftSyncedDefinitionResp
+func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error) {
+	rsp, err := c.ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceMCPProxyPublicationDraftSyncedDefinitionResp(rsp)
+}
+
+func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error) {
+	rsp, err := c.ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx, portalHandle, proxyId, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceMCPProxyPublicationDraftSyncedDefinitionResp(rsp)
+}
+
+// DeleteMCPProxyPublicationDraftThumbnailWithResponse request returning *DeleteMCPProxyPublicationDraftThumbnailResp
+func (c *ClientWithResponses) DeleteMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftThumbnailResp, error) {
+	rsp, err := c.DeleteMCPProxyPublicationDraftThumbnail(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteMCPProxyPublicationDraftThumbnailResp(rsp)
+}
+
+// GetMCPProxyPublicationDraftThumbnailWithResponse request returning *GetMCPProxyPublicationDraftThumbnailResp
+func (c *ClientWithResponses) GetMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftThumbnailResp, error) {
+	rsp, err := c.GetMCPProxyPublicationDraftThumbnail(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationDraftThumbnailResp(rsp)
+}
+
+// SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse request with arbitrary body returning *SaveMCPProxyPublicationDraftThumbnailResp
+func (c *ClientWithResponses) SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftThumbnailResp, error) {
+	rsp, err := c.SaveMCPProxyPublicationDraftThumbnailWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveMCPProxyPublicationDraftThumbnailResp(rsp)
+}
+
+// GetMCPProxyPublicationWithResponse request returning *GetMCPProxyPublicationResp
+func (c *ClientWithResponses) GetMCPProxyPublicationWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationResp, error) {
+	rsp, err := c.GetMCPProxyPublication(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationResp(rsp)
+}
+
+// GetMCPProxyPublicationDefinitionWithResponse request returning *GetMCPProxyPublicationDefinitionResp
+func (c *ClientWithResponses) GetMCPProxyPublicationDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDefinitionResp, error) {
+	rsp, err := c.GetMCPProxyPublicationDefinition(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationDefinitionResp(rsp)
+}
+
+// GetMCPProxyPublicationLandingPageWithResponse request returning *GetMCPProxyPublicationLandingPageResp
+func (c *ClientWithResponses) GetMCPProxyPublicationLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationLandingPageResp, error) {
+	rsp, err := c.GetMCPProxyPublicationLandingPage(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationLandingPageResp(rsp)
+}
+
+// GetMCPProxyPublicationSyncedDefinitionWithResponse request returning *GetMCPProxyPublicationSyncedDefinitionResp
+func (c *ClientWithResponses) GetMCPProxyPublicationSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationSyncedDefinitionResp, error) {
+	rsp, err := c.GetMCPProxyPublicationSyncedDefinition(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationSyncedDefinitionResp(rsp)
+}
+
+// GetMCPProxyPublicationThumbnailWithResponse request returning *GetMCPProxyPublicationThumbnailResp
+func (c *ClientWithResponses) GetMCPProxyPublicationThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationThumbnailResp, error) {
+	rsp, err := c.GetMCPProxyPublicationThumbnail(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetMCPProxyPublicationThumbnailResp(rsp)
+}
+
+// PublishMCPProxyWithResponse request returning *PublishMCPProxyResp
+func (c *ClientWithResponses) PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error) {
+	rsp, err := c.PublishMCPProxy(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePublishMCPProxyResp(rsp)
+}
+
+// UnpublishMCPProxyWithResponse request returning *UnpublishMCPProxyResp
+func (c *ClientWithResponses) UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error) {
+	rsp, err := c.UnpublishMCPProxy(ctx, portalHandle, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUnpublishMCPProxyResp(rsp)
+}
+
 // GetJWKSWithResponse request returning *GetJWKSResp
 func (c *ClientWithResponses) GetJWKSWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJWKSResp, error) {
 	rsp, err := c.GetJWKS(ctx, reqEditors...)
@@ -23199,6 +25275,15 @@ func (c *ClientWithResponses) UpdateMCPProxyWithResponse(ctx context.Context, pr
 		return nil, err
 	}
 	return ParseUpdateMCPProxyResp(rsp)
+}
+
+// ListMCPProxyPublicationsWithResponse request returning *ListMCPProxyPublicationsResp
+func (c *ClientWithResponses) ListMCPProxyPublicationsWithResponse(ctx context.Context, proxyId string, reqEditors ...RequestEditorFn) (*ListMCPProxyPublicationsResp, error) {
+	rsp, err := c.ListMCPProxyPublications(ctx, proxyId, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListMCPProxyPublicationsResp(rsp)
 }
 
 // ListMCPProxyScopesWithResponse request returning *ListMCPProxyScopesResp
@@ -27466,6 +29551,1107 @@ func ParseCheckAPIPortalConnectionResp(rsp *http.Response) (*CheckAPIPortalConne
 			return nil, err
 		}
 		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeprecateMCPProxyResp parses an HTTP response from a DeprecateMCPProxyWithResponse call
+func ParseDeprecateMCPProxyResp(rsp *http.Response) (*DeprecateMCPProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeprecateMCPProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationDraftResp parses an HTTP response from a GetMCPProxyPublicationDraftWithResponse call
+func ParseGetMCPProxyPublicationDraftResp(rsp *http.Response) (*GetMCPProxyPublicationDraftResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationDraftResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyPublicationDraftResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSaveMCPProxyPublicationDraftResp parses an HTTP response from a SaveMCPProxyPublicationDraftWithResponse call
+func ParseSaveMCPProxyPublicationDraftResp(rsp *http.Response) (*SaveMCPProxyPublicationDraftResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveMCPProxyPublicationDraftResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyPublicationDraftResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationDraftDefinitionResp parses an HTTP response from a GetMCPProxyPublicationDraftDefinitionWithResponse call
+func ParseGetMCPProxyPublicationDraftDefinitionResp(rsp *http.Response) (*GetMCPProxyPublicationDraftDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationDraftDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyDefinition
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReplaceMCPProxyPublicationDraftDefinitionResp parses an HTTP response from a ReplaceMCPProxyPublicationDraftDefinitionWithResponse call
+func ParseReplaceMCPProxyPublicationDraftDefinitionResp(rsp *http.Response) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceMCPProxyPublicationDraftDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteMCPProxyPublicationDraftLandingPageResp parses an HTTP response from a DeleteMCPProxyPublicationDraftLandingPageWithResponse call
+func ParseDeleteMCPProxyPublicationDraftLandingPageResp(rsp *http.Response) (*DeleteMCPProxyPublicationDraftLandingPageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteMCPProxyPublicationDraftLandingPageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationDraftLandingPageResp parses an HTTP response from a GetMCPProxyPublicationDraftLandingPageWithResponse call
+func ParseGetMCPProxyPublicationDraftLandingPageResp(rsp *http.Response) (*GetMCPProxyPublicationDraftLandingPageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationDraftLandingPageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSaveMCPProxyPublicationDraftLandingPageResp parses an HTTP response from a SaveMCPProxyPublicationDraftLandingPageWithResponse call
+func ParseSaveMCPProxyPublicationDraftLandingPageResp(rsp *http.Response) (*SaveMCPProxyPublicationDraftLandingPageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveMCPProxyPublicationDraftLandingPageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationDraftSyncedDefinitionResp parses an HTTP response from a GetMCPProxyPublicationDraftSyncedDefinitionWithResponse call
+func ParseGetMCPProxyPublicationDraftSyncedDefinitionResp(rsp *http.Response) (*GetMCPProxyPublicationDraftSyncedDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationDraftSyncedDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyDefinition
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReplaceMCPProxyPublicationDraftSyncedDefinitionResp parses an HTTP response from a ReplaceMCPProxyPublicationDraftSyncedDefinitionWithResponse call
+func ParseReplaceMCPProxyPublicationDraftSyncedDefinitionResp(rsp *http.Response) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceMCPProxyPublicationDraftSyncedDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteMCPProxyPublicationDraftThumbnailResp parses an HTTP response from a DeleteMCPProxyPublicationDraftThumbnailWithResponse call
+func ParseDeleteMCPProxyPublicationDraftThumbnailResp(rsp *http.Response) (*DeleteMCPProxyPublicationDraftThumbnailResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteMCPProxyPublicationDraftThumbnailResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationDraftThumbnailResp parses an HTTP response from a GetMCPProxyPublicationDraftThumbnailWithResponse call
+func ParseGetMCPProxyPublicationDraftThumbnailResp(rsp *http.Response) (*GetMCPProxyPublicationDraftThumbnailResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationDraftThumbnailResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSaveMCPProxyPublicationDraftThumbnailResp parses an HTTP response from a SaveMCPProxyPublicationDraftThumbnailWithResponse call
+func ParseSaveMCPProxyPublicationDraftThumbnailResp(rsp *http.Response) (*SaveMCPProxyPublicationDraftThumbnailResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveMCPProxyPublicationDraftThumbnailResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationResp parses an HTTP response from a GetMCPProxyPublicationWithResponse call
+func ParseGetMCPProxyPublicationResp(rsp *http.Response) (*GetMCPProxyPublicationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationDefinitionResp parses an HTTP response from a GetMCPProxyPublicationDefinitionWithResponse call
+func ParseGetMCPProxyPublicationDefinitionResp(rsp *http.Response) (*GetMCPProxyPublicationDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyDefinition
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationLandingPageResp parses an HTTP response from a GetMCPProxyPublicationLandingPageWithResponse call
+func ParseGetMCPProxyPublicationLandingPageResp(rsp *http.Response) (*GetMCPProxyPublicationLandingPageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationLandingPageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationSyncedDefinitionResp parses an HTTP response from a GetMCPProxyPublicationSyncedDefinitionWithResponse call
+func ParseGetMCPProxyPublicationSyncedDefinitionResp(rsp *http.Response) (*GetMCPProxyPublicationSyncedDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationSyncedDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyDefinition
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetMCPProxyPublicationThumbnailResp parses an HTTP response from a GetMCPProxyPublicationThumbnailWithResponse call
+func ParseGetMCPProxyPublicationThumbnailResp(rsp *http.Response) (*GetMCPProxyPublicationThumbnailResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetMCPProxyPublicationThumbnailResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePublishMCPProxyResp parses an HTTP response from a PublishMCPProxyWithResponse call
+func ParsePublishMCPProxyResp(rsp *http.Response) (*PublishMCPProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PublishMCPProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest MCPProxyPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUnpublishMCPProxyResp parses an HTTP response from a UnpublishMCPProxyWithResponse call
+func ParseUnpublishMCPProxyResp(rsp *http.Response) (*UnpublishMCPProxyResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UnpublishMCPProxyResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
 
 	}
 
@@ -32358,6 +35544,60 @@ func ParseUpdateMCPProxyResp(rsp *http.Response) (*UpdateMCPProxyResp, error) {
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseListMCPProxyPublicationsResp parses an HTTP response from a ListMCPProxyPublicationsWithResponse call
+func ParseListMCPProxyPublicationsResp(rsp *http.Response) (*ListMCPProxyPublicationsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListMCPProxyPublicationsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest MCPProxyPublicationListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
