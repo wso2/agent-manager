@@ -41,15 +41,18 @@ type Product struct {
 //go:embed products.yaml
 var productsFile []byte
 
-var loadProducts = sync.OnceValues(func() ([]Product, error) {
+var loadProducts = sync.OnceValues(func() ([]Product, error) { return parseProducts(productsFile) })
+
+// parseProducts reads a products file: a products list of Product rows.
+func parseProducts(data []byte) ([]Product, error) {
 	var f struct {
 		Products []Product `yaml:"products"`
 	}
-	if err := yaml.Unmarshal(productsFile, &f); err != nil {
+	if err := yaml.Unmarshal(data, &f); err != nil {
 		return nil, fmt.Errorf("parse products.yaml: %w", err)
 	}
 	return f.Products, nil
-})
+}
 
 // Products returns every product in products.yaml. The file is embedded, so a
 // file that doesn't parse is a build defect and panics.

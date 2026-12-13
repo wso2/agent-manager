@@ -18,6 +18,7 @@ package config
 
 import (
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -73,4 +74,36 @@ func TestDefaultProduct(t *testing.T) {
 	if _, ok := LookupProduct("no-such-product"); ok {
 		t.Error("LookupProduct found a product that does not exist")
 	}
+}
+
+func TestParseProductsRejectsBadYAML(t *testing.T) {
+	_, err := parseProducts([]byte("products: [\n"))
+	if err == nil || !strings.Contains(err.Error(), "parse products.yaml") {
+		t.Fatalf("parseProducts(bad YAML) error = %v, want a parse products.yaml error", err)
+	}
+}
+
+func TestParseProductsReadsRows(t *testing.T) {
+	got, err := parseProducts([]byte("products:\n  - name: p\n    title: P\n    dist: p-dist\n    modules: [a]\n    optional: [b]\n"))
+	if err != nil {
+		t.Fatalf("parseProducts: %v", err)
+	}
+	want := []Product{{Name: "p", Title: "P", Dist: "p-dist", Modules: []string{"a"}, Optional: []string{"b"}}}
+	if len(got) != 1 || got[0].Name != want[0].Name || got[0].Dist != want[0].Dist ||
+		!slices.Equal(got[0].Modules, want[0].Modules) || !slices.Equal(got[0].Optional, want[0].Optional) {
+		t.Errorf("parseProducts = %+v, want %+v", got, want)
+	}
+}
+
+func TestMustLookupProduct(t *testing.T) {
+	if got := MustLookupProduct(DefaultProduct); got.Name != DefaultProduct {
+		t.Errorf("MustLookupProduct(%q).Name = %q", DefaultProduct, got.Name)
+	}
+	defer func() {
+		r := recover()
+		if r == nil || !strings.Contains(r.(string), `unknown product "no-such-product"`) {
+			t.Errorf("MustLookupProduct(unknown) panic = %v, want unknown product", r)
+		}
+	}()
+	MustLookupProduct("no-such-product")
 }
