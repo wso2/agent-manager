@@ -94,7 +94,10 @@ In hybrid mode the data plane runs apart from Agent Manager, on a machine of its
 
 On Agent Manager's machine, from the bundle's folder:
 
-1. Give `amp-api`'s internal port a CA-signed certificate that names the host the data plane reaches it at (`query.core-host` in step 5): `cert.pem`, with any intermediates, and its key in `key.pem`, in `amp-api`'s `INTERNAL_SERVER_CERT_DIR`. In the Compose stack that folder is `/var/lib/agent-manager/certs`, in the `amp-data` volume. `amp-api` reads the two files when it starts, and makes its own certificate, self-signed for `localhost`, only when it can't load them ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
+1. Serve Agent Manager over HTTPS at the host name the data plane reaches it at (`query.core-host` in step 5), on both of `amp-api`'s ports:
+
+   - Its public port: put HTTPS on port 443 in front of `AMP_API_PORT` (9000), and set `server.public_url` in `amp.yaml` and `THUNDER_CORS_ORIGINS` in `.env` to `https://<host>`, as behind any reverse proxy ([Modules and bundled workloads](../../deployments/compose/README.md#modules-and-bundled-workloads)). The data plane downloads Agent Manager's public keys from there, and the console there reads traces.
+   - Its internal port, 9243: a CA-signed certificate that names the host, `cert.pem`, with any intermediates, and its key in `key.pem`, in `amp-api`'s `INTERNAL_SERVER_CERT_DIR`. In the Compose stack that folder is `/var/lib/agent-manager/certs`, in the `amp-data` volume. `amp-api` reads the two files when it starts, and makes its own certificate, self-signed for `localhost`, only when it can't load them ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
 
 2. Turn the module on without its containers: leave `observability` out of `COMPOSE_PROFILES` in `.env`, and add
 
