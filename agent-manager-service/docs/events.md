@@ -88,7 +88,7 @@ The Standard Webhooks libraries do all of this given the `whsec_` secret. Rotati
 
 ### docker-compose
 
-The Compose stack (`deployments/standalone`) sets `EVENTS_MODE=embedded`. To use a NATS server instead, set `EVENTS_MODE=nats` and `EVENTS_NATS_URL` (and `EVENTS_NATS_TOKEN` if it needs one) on `amp-api`; the stack ships no NATS container.
+The Compose stack (`deployments/compose`) sets `EVENTS_MODE=embedded`. To use a NATS server instead, set `EVENTS_MODE=nats` and `EVENTS_NATS_URL` (and `EVENTS_NATS_TOKEN` if it needs one) on `amp-api`; the stack ships no NATS container.
 
 ## Permissions
 

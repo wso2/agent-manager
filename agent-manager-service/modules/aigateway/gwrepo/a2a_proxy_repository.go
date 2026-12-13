@@ -89,7 +89,7 @@ func withSecretRef(row *gwmodels.A2AProxy) {
 	}
 }
 
-// LockAgentEnv locks the agent's row: Lite has one environment per agent, so the agent row serialises its proxy.
+// LockAgentEnv locks the agent's row: AMP 2.x has one environment per agent, so the agent row serialises its proxy.
 func (r *a2aProxyRepository) LockAgentEnv(ctx context.Context, ouID, projectName, agentName string, _ uuid.UUID) error {
 	_, err := lockAgent(ctx, r.core, r.db, ouID, projectName, agentName)
 	return err

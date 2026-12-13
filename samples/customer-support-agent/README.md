@@ -20,9 +20,9 @@ when the service restarts. The app needs no database.
 
 ## Register it in Agent Manager
 
-You run the agent yourself; Agent Manager registers it and issues its API key. Start Agent Manager with `make up` from the repository root (see [`deployments/standalone`](../../deployments/standalone/README.md)), then:
+You run the agent yourself; Agent Manager registers it and issues its API key. Start Agent Manager with `make up` from the repository root (see [`deployments/compose`](../../deployments/compose/README.md)), then:
 
-1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/standalone/.env`) as `admin` with the password `admin`.
+1. Sign in to the console at <http://localhost:9000> (the port is `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password `admin`.
 2. A new install has no projects, so create one first: click **Add project** (**Create project** on the organization overview), enter a **Name** and click **Create**.
 3. Open the project, click **New agent**, enter the name `Support Agent` and click **Register**.
 4. The **Setup Agent** panel opens with an API key already generated. Copy it as `AMP_AGENT_API_KEY`; it is shown only once. To change how long it is valid, pick another **Token Duration** and click **Regenerate**.
@@ -42,7 +42,7 @@ export TAVILY_API_KEY="<your-tavily-api-key>"   # optional
 amp-instrument python main.py    # serves on http://localhost:8000
 ```
 
-Set these as shell variables, not in a `.env` file, so `amp-instrument` can read them. AMP Lite does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`) of an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md). To run it without tracing, leave out `amp-instrument` and the two `AMP_*` variables.
+Set these as shell variables, not in a `.env` file, so `amp-instrument` can read them. AMP 2.x does not store traces, so `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`) of an OpenTelemetry collector you run; see the [user guide](../../docs/user-guide.md). To run it without tracing, leave out `amp-instrument` and the two `AMP_*` variables.
 
 ## Try it
 
@@ -77,4 +77,4 @@ Search the web for current public transport options from Geneva airport to the c
 
 ## Observe the traces
 
-AMP Lite does not store traces, so the console has no traces page. Open them in the backend behind your collector: each chat turn shows the LangGraph run, the model calls and the tool calls.
+AMP 2.x does not store traces, so the console has no traces page. Open them in the backend behind your collector: each chat turn shows the LangGraph run, the model calls and the tool calls.

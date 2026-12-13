@@ -281,7 +281,7 @@ The buffer is flushed on shutdown **after both HTTP servers stop**, so in-flight
 | `AUDIT_BATCH_SIZE` | `200` | Events written per sink call. |
 | `AUDIT_FLUSH_INTERVAL_MS` | `1000` | Maximum time an event waits before being written. |
 
-Docker Compose: the stack (`deployments/standalone/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `amp-api` service.
+Docker Compose: the stack (`deployments/compose/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `amp-api` service.
 
 ## Adding a semantic event
 

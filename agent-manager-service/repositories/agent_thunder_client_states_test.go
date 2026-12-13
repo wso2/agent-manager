@@ -185,7 +185,7 @@ func TestAgentThunderClientRepo_ReleaseClaimAndLiteNoOps(t *testing.T) {
 	assert.Equal(t, "needs the source environment", got.LastError)
 	assert.Zero(t, got.AttemptCount, "releasing does not consume an attempt")
 
-	// Lite stores no secret reference and has no promotions: these are no-ops.
+	// AMP 2.x stores no secret reference and has no promotions: these are no-ops.
 	require.NoError(t, repo.UpdateSecretRef(ctx, c.ID, "path"))
 	completed, err := repo.FindRecentlyCompletedInternal(ctx, time.Time{}, nil, 10)
 	require.NoError(t, err)

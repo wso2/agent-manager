@@ -1,6 +1,6 @@
-# AMP Lite user guide
+# AMP 2.x user guide
 
-How to install and run AMP Lite and register your agents. AMP Lite is a development preview of Choreo Agent Manager without OpenChoreo, and it is not production-ready. To work on AMP itself, see the [developer guide](developer-guide.md).
+How to install and run AMP 2.x and register your agents. AMP 2.x is a development preview of Choreo Agent Manager without OpenChoreo, and it is not production-ready. To work on AMP itself, see the [developer guide](developer-guide.md).
 
 ## What you get
 
@@ -10,13 +10,13 @@ How to install and run AMP Lite and register your agents. AMP Lite is a developm
 | AI Gateway | Agent traffic, LLM and MCP calls | port 19080 |
 | ThunderID | Sign-in through an identity provider, and agent identities | http://thunder.amp.localhost:8080 |
 
-Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`; with `AMP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](amp-lite/observability.md).
+Your agents run wherever you host them. You register them in AMP, which gives each one an identity and a token. Agents send LLM, MCP and A2A calls through the AI Gateway. Agents send traces to the observability module's data plane when it runs (`COMPOSE_PROFILES=observability` in `.env`; with `AMP_MODULES` set there, as when the gateway is off, list `observability` in it too), and you read them on the agent's **Traces** page; see [Traces](platform/observability.md).
 
-![AMP Lite architecture](amp-lite/architecture.png)
+![AMP 2.x architecture](platform/architecture.png)
 
 ## Install
 
-AMP Lite runs on Docker, on Linux, macOS and Windows: everything, including `amp`, runs in containers from one Compose bundle.
+AMP 2.x runs on Docker, on Linux, macOS and Windows: everything, including `amp`, runs in containers from one Compose bundle.
 
 Requirements:
 
@@ -29,8 +29,8 @@ Each release attaches a Compose bundle pinned to that release's images, as a `.t
 Linux and macOS:
 
 ```bash
-curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-standalone-<version>.tar.gz
-tar xzf choreo-agent-manager-standalone-<version>.tar.gz && cd standalone
+curl -fsSLO https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-<version>.tar.gz
+tar xzf choreo-agent-manager-<version>.tar.gz && cd compose
 cp .env.example .env
 docker compose up -d --wait
 ```
@@ -38,9 +38,9 @@ docker compose up -d --wait
 Windows, in PowerShell:
 
 ```powershell
-Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-standalone-<version>.zip -OutFile choreo-agent-manager-standalone-<version>.zip
-Expand-Archive choreo-agent-manager-standalone-<version>.zip -DestinationPath .
-Set-Location standalone
+Invoke-WebRequest -Uri https://github.com/wso2/agent-manager/releases/download/amp/v<version>/choreo-agent-manager-<version>.zip -OutFile choreo-agent-manager-<version>.zip
+Expand-Archive choreo-agent-manager-<version>.zip -DestinationPath .
+Set-Location compose
 Copy-Item .env.example .env
 docker compose up -d --wait
 ```
@@ -49,27 +49,27 @@ In Windows PowerShell, `curl` is another name for `Invoke-WebRequest`; to run th
 
 On macOS with Colima, unpack it inside your home folder. Colima shares only your home folder with its VM, so the stack can't read its files from anywhere else, such as `/tmp`.
 
-The first start takes a few minutes while images download and ThunderID is set up. Later starts take under a minute. `.env` pins the release's images, so keep the copy step. If you change a port in `.env`, the API and ThunderID ports also appear in `amp.yaml`, so change them in both. [deployments/standalone](../deployments/standalone/README.md) covers the stack in detail.
+The first start takes a few minutes while images download and ThunderID is set up. Later starts take under a minute. `.env` pins the release's images, so keep the copy step. If you change a port in `.env`, the API and ThunderID ports also appear in `amp.yaml`, so change them in both. [deployments/compose](../deployments/compose/README.md) covers the stack in detail.
 
 ### Use your own images
 
-Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` and `THUNDER_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `standalone/image`; [its README](../deployments/standalone/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
+Every image in the bundle can be replaced from `.env`, for example with images built on your own base image: `AMP_API_IMAGE`, `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` and `THUNDER_IMAGE`. The bundle carries the Dockerfile for the `amp` image in `compose/image`; [its README](../deployments/compose/image/README.md) shows how to build it from the release's `amp` binary on a base such as Red Hat UBI.
 
 ## Settings
 
-AMP's settings are in one file, `amp.yaml`, in the `standalone` folder, including each module's. The [configuration reference](amp-lite/configuration.md) lists every key, and says what goes elsewhere: ThunderID, the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. After changing `amp.yaml`, restart AMP: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `AMP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `amp-init` writes into ThunderID, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
+AMP's settings are in one file, `amp.yaml`, in the `compose` folder, including each module's. The [configuration reference](platform/configuration.md) lists every key, and says what goes elsewhere: ThunderID, the gateway and the observability data plane are configured on their own services, from `.env`, and `AMP_MODULES` in `.env` chooses which modules run. After changing `amp.yaml`, restart AMP: `docker compose restart amp-api` (a mounted file's change doesn't make `docker compose up -d` recreate the container). After changing `.env`, such as `AMP_MODULES`, run `docker compose up -d`, which recreates the containers whose settings changed; `restart` keeps a container's old environment. For settings `amp-init` writes into ThunderID, such as users and public URLs, `docker compose up -d --force-recreate amp-init amp-api`.
 
 The admin password defaults to `admin`; other passwords, client secrets and the encryption key are generated on the first start and kept: you don't set them. To choose one yourself, set it in `amp.yaml` (for example `amp: {admin_password: ...}`) before the first start; a value you set always wins.
 
 ## Run amp commands
 
-`amp` has commands for secrets and modules (`amp secret show admin-password`, `amp module health ai-gateway`, …). Run them in the API container, from the `standalone` folder: `docker compose exec amp-api amp <command>`.
+`amp` has commands for secrets and modules (`amp secret show admin-password`, `amp module health ai-gateway`, …). Run them in the API container, from the `compose` folder: `docker compose exec amp-api amp <command>`.
 
 ## Choose a database
 
 AMP stores its data in SQLite by default, and the API creates and migrates its tables on every start.
 
-To use PostgreSQL, bring your own server: the bundle doesn't include one. Before the first start, create the tables from `standalone/db/postgres/schema.sql` as the database's owner, give AMP a login that only reads and writes data, and set the `db:` block in `amp.yaml` to that login. [The PostgreSQL README](../deployments/standalone/db/postgres/README.md) has the steps and the privileges. AMP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its release.
+To use PostgreSQL, bring your own server: the bundle doesn't include one. Before the first start, create the tables from `compose/db/postgres/schema.sql` as the database's owner, give AMP a login that only reads and writes data, and set the `db:` block in `amp.yaml` to that login. [The PostgreSQL README](../deployments/compose/db/postgres/README.md) has the steps and the privileges. AMP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its release.
 
 Switching databases later does not copy data across.
 
@@ -117,7 +117,7 @@ amctl login --url http://localhost:9000 --name local --username admin
 
 It asks for the password; in scripts, pipe it in with `--password-stdin`. File-based login issues no refresh token, so when the session ends (8 hours by default) run `amctl login` again; it remembers the instance and the username.
 
-To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/standalone/README.md#connecting-another-identity-provider).
+To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/compose/README.md#connecting-another-identity-provider).
 
 ## Register an agent
 
@@ -126,7 +126,7 @@ To sign the API, `amctl` and MCP clients in through another OpenID Connect provi
 
 You can also get a key with `POST /api/v1/agents/{agent}/token?project={project}`, or with the `create_external_agent` tool on the MCP server, which registers the agent and returns its key in one step.
 
-The [samples](../samples) folder has ready-to-run agents. Their traces need the observability module's data plane; see [Traces](amp-lite/observability.md).
+The [samples](../samples) folder has ready-to-run agents. Their traces need the observability module's data plane; see [Traces](platform/observability.md).
 
 ## Route LLM and MCP calls through the gateway
 
@@ -158,7 +158,7 @@ While it is off, its operations (gateways, a provider's gateway settings, MCP pr
 
 ## Everyday operations
 
-Run these from the `standalone` folder:
+Run these from the `compose` folder:
 
 | Task | Command |
 |---|---|
@@ -195,17 +195,17 @@ New secrets are sealed with the new key, and each existing one is resealed the n
 
 ### Back up
 
-Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp-lite`): the AMP database (SQLite or PostgreSQL), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`.
+Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite or PostgreSQL), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`.
 
 ## Troubleshooting
 
 - **A port is already in use:** change the matching `*_PORT` setting in `.env` (and in `amp.yaml` for the API and ThunderID ports).
-- **`thunder-setup` fails with `can't open '/amp/thunder/entrypoint.sh'`:** Docker can't see the bundle's folder. On macOS with Colima, move the `standalone` folder inside your home folder.
+- **`thunder-setup` fails with `can't open '/amp/thunder/entrypoint.sh'`:** Docker can't see the bundle's folder. On macOS with Colima, move the `compose` folder inside your home folder.
 - **`thunder.amp.localhost` or `*.gateway.localhost` doesn't resolve:** browsers resolve `*.localhost` to 127.0.0.1 themselves, but some command-line tools and agent runtimes don't. Add the names to `/etc/hosts`, or call `localhost:19080` with a `Host: default-default.gateway.localhost` header.
 
 ## Limits of this preview
 
-- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of Lite and has no API routes. Traces are stored only while the observability module's data plane runs ([Traces](amp-lite/observability.md)).
+- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of AMP 2.x and has no API routes. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
 - It is not production-ready: there is no high availability, and TLS is up to you.
 - Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

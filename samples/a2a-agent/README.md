@@ -54,14 +54,14 @@ What that means in code:
 - Python 3.10 to 3.13. The steps below use 3.11.
 - An OpenAI API key. Both skills call the model.
 - Agent Manager running. From the repository root, `make up` starts it (see
-  [`deployments/standalone`](../../deployments/standalone/README.md)).
+  [`deployments/compose`](../../deployments/compose/README.md)).
 
 ## Register it in Agent Manager
 
 You run the agent yourself; Agent Manager registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin` with the password
+   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
    `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
@@ -93,7 +93,7 @@ can read them. To run it without tracing, leave out `amp-instrument` and the two
 `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL (without `/v1/traces`): with
 `COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which
 the agent's **Setup Agent** panel shows; otherwise an OpenTelemetry collector
-you run. See [Traces](../../docs/amp-lite/observability.md).
+you run. See [Traces](../../docs/platform/observability.md).
 
 Tracing works with this agent only because `requirements.txt` pins `a2a-sdk`
 1.1.5 or newer. `amp-instrumentation` installs into the same environment and

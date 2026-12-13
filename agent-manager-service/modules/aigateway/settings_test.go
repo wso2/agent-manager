@@ -65,7 +65,7 @@ func TestEverySettingIsDocumented(t *testing.T) {
 // TestGatewayInitWritesOnlySecrets: "amp init ai-gateway" writes only what
 // Agent Manager connects the gateway with, the registration token; the
 // gateway's own configuration, keys, certificate and admin password are the
-// deployment's (deployments/standalone/gateway), and so are its settings.
+// deployment's (deployments/compose/gateway), and so are its settings.
 func TestGatewayInitWritesOnlySecrets(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, module{}.Init(context.Background(), modkit.InitRequest{

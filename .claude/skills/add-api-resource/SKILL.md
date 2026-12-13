@@ -32,7 +32,7 @@ Spec-first, layered, per-route-authz workflow for the Go control plane. The requ
 
 ## A module operation
 
-A module's operations are part of the same spec and the same `make spec` run; the module contract is in `docs/amp-lite/modules.md` (API spec, Route options, Testing), so only the steps are here.
+A module's operations are part of the same spec and the same `make spec` run; the module contract is in `docs/platform/modules.md` (API spec, Route options, Testing), so only the steps are here.
 
 1. In the spec, tag the operation `x-amp-module: <module name>` and give it `"501": $ref: "#/components/responses/ModuleDisabled"` (an off module's operations answer `501 module_disabled`). If the route raises a webhook event, add `x-amp-event` with its `type` and `scope`, as the existing operations do.
 2. `make spec` regenerates `pkg/apiv1/` and `pkg/apiv1/operations_gen.go` (every operation with its module, every event type). Commit both; `make codegenfmt-check` fails on drift.

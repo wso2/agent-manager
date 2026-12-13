@@ -71,7 +71,7 @@ func NewA2APublisher(
 	}
 }
 
-// ShouldPublish is true for an external agent only while its environment is proxied (Lite has no platform-hosted
+// ShouldPublish is true for an external agent only while its environment is proxied (AMP 2.x has no platform-hosted
 // agents); a non-nil tx reads the proxy row inside the caller's transaction.
 func (p *A2APublisher) ShouldPublish(
 	ctx context.Context, tx *gorm.DB, agent *modkit.Agent, ouID, projectName string, envUUID uuid.UUID,

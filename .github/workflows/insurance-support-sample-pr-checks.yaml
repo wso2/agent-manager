@@ -79,7 +79,7 @@ jobs:
             --python python --reports "$RUNNER_TEMP/insurance-support-platform"
       - name: Capture stack logs on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           reports="$RUNNER_TEMP/insurance-support-platform"
           mkdir -p "$reports"

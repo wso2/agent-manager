@@ -14,7 +14,7 @@ on:
       - 'agent-manager-service/config/**'
       - 'console/workspaces/libs/auth/**'
       - 'console/apps/web-ui/public/config.template.js'
-      - 'deployments/standalone/**'
+      - 'deployments/compose/**'
       - '.github/workflows/file-auth-smoke.yaml'
       - '.github/actions/amp-dev-stack/**'
   workflow_dispatch:
@@ -51,14 +51,14 @@ jobs:
           # Read the whole log first: grep -q stops reading at the first
           # match, and under pipefail the SIGPIPE that leaves docker logs
           # with fails the step.
-          logs="$(docker logs amp-lite-amp-api-1 2>&1)"
+          logs="$(docker logs amp-amp-api-1 2>&1)"
           grep -q '"msg":"file-based authentication enabled"' <<<"$logs" \
             || { echo "::error::the API did not start in file mode"; exit 1; }
 
       - name: amp-init generated the user file
         run: |
           set -euo pipefail
-          docker run --rm -v amp-lite_fileauth-config:/v alpine:3 \
+          docker run --rm -v amp_fileauth-config:/v alpine:3 \
             sh -c 'test -s /v/users.yaml && grep -q "passwordHash: \\\$2" /v/users.yaml' \
             || { echo "::error::users.yaml is missing or holds no bcrypt hash"; exit 1; }
 
@@ -97,7 +97,7 @@ jobs:
 
       - name: Capture stack logs on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           mkdir -p "$RUNNER_TEMP/file-auth-smoke"
           docker compose ps -a > "$RUNNER_TEMP/file-auth-smoke/services.txt" 2>&1 || true

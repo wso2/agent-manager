@@ -1,8 +1,8 @@
 # Database ER diagram
 
-Core tables of AMP Lite, rendered from [`db_migrations/schema/001_baseline.yaml`](../db_migrations/schema/001_baseline.yaml) by `docs/amp-lite/src/er_gen.py` (run through `docs/amp-lite/src/render.sh`). "owns" means the child is deleted with its parent.
+Core tables of AMP 2.x, rendered from [`db_migrations/schema/001_baseline.yaml`](../db_migrations/schema/001_baseline.yaml) by `docs/platform/src/er_gen.py` (run through `docs/platform/src/render.sh`). "owns" means the child is deleted with its parent.
 
-Module tables (`mod_<module>_<table>`, such as the AI Gateway's), column rules and decisions are in the [AMP Lite database schema](../../docs/amp-lite/database-schema.md).
+Module tables (`mod_<module>_<table>`, such as the AI Gateway's), column rules and decisions are in the [AMP 2.x database schema](../../docs/platform/database-schema.md).
 
 ```mermaid
 erDiagram

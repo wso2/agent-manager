@@ -291,7 +291,7 @@ func TestModuleContract(t *testing.T) {
 			_, err := uuid.Parse(ids[k])
 			assert.NoError(t, err, "%s looked up by name", k)
 		}
-		// (Lite has one environment: a route's environment parameter always
+		// (AMP 2.x has one environment: a route's environment parameter always
 		// names it, so only the project and agent can miss.)
 		code, body = w.call(t, w.full, http.MethodGet, "/api/v1/lookup?project=nosuch&agent=locked", nil)
 		require.Equal(t, http.StatusOK, code, string(body))

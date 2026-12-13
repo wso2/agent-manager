@@ -291,7 +291,7 @@ jobs:
           } >> "$GITHUB_STEP_SUMMARY"
       - name: Dump stack diagnostics on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           set +e
           docker compose ps -a

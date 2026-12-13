@@ -232,7 +232,7 @@ func isExternalProvisioned(agent *modkit.Agent) bool {
 	return agent.Provisioning == string(gwutil.ExternalAgent)
 }
 
-// a2aCapable is true for every external agent, which serves A2A wherever it registers a card URL. Lite has no
+// a2aCapable is true for every external agent, which serves A2A wherever it registers a card URL. AMP 2.x has no
 // platform-hosted agents.
 func a2aCapable(agent *modkit.Agent) bool {
 	return isExternalProvisioned(agent)

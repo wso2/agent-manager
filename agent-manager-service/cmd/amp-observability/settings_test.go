@@ -30,7 +30,7 @@ import (
 )
 
 // docRow is a setting's row in the settings table of
-// docs/amp-lite/observability.md.
+// docs/platform/observability.md.
 func docRow(s backends.Setting) string {
 	def := ""
 	if s.Default != "" {
@@ -44,9 +44,9 @@ func docRow(s backends.Setting) string {
 }
 
 // TestDocListsEverySetting: the data-plane settings table in
-// docs/amp-lite/observability.md is the binary's list, row for row.
+// docs/platform/observability.md is the binary's list, row for row.
 func TestDocListsEverySetting(t *testing.T) {
-	b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "amp-lite", "observability.md"))
+	b, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "platform", "observability.md"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -79,7 +79,7 @@ func TestDocListsEverySetting(t *testing.T) {
 
 // shippedSettings is the observability.yaml both Compose files hand to
 // observability-init.
-var shippedSettings = filepath.Join("..", "..", "..", "deployments", "standalone", "observability.yaml")
+var shippedSettings = filepath.Join("..", "..", "..", "deployments", "compose", "observability.yaml")
 
 // TestShippedSettingsFileLoads: the shipped observability.yaml loads with the
 // binary's loader, so it holds only known keys and no password, and its

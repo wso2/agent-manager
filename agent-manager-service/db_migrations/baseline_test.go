@@ -221,6 +221,6 @@ func TestBaselineHasNoModuleStateTables(t *testing.T) {
 
 func TestSchemaHintsByDriver(t *testing.T) {
 	assert.Contains(t, SchemaHint(config.DBDriverSQLite), "amp serve")
-	assert.Contains(t, SchemaHint(config.DBDriverPostgres), "deployments/standalone/db/postgres/README.md")
+	assert.Contains(t, SchemaHint(config.DBDriverPostgres), "deployments/compose/db/postgres/README.md")
 	assert.NotContains(t, SchemaHint(config.DBDriverPostgres), "amp migrate")
 }

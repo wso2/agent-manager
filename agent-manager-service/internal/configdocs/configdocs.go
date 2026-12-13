@@ -15,7 +15,7 @@
 // under the License.
 
 // Package configdocs renders the configuration reference
-// (docs/amp-lite/configuration.md) from config.Settings and the module
+// (docs/platform/configuration.md) from config.Settings and the module
 // manifests.
 package configdocs
 
@@ -46,7 +46,7 @@ A value in ` + "`amp.yaml`" + ` can be a reference: ` + "`${env:NAME}`" + ` or `
 const whatGoesWhere = `
 ## What goes in amp.yaml, and what doesn't
 
-` + "`amp.yaml`" + ` configures Agent Manager's server and its modules. In the Compose stack (` + "`deployments/standalone`" + `) the other files each configure one thing:
+` + "`amp.yaml`" + ` configures Agent Manager's server and its modules. In the Compose stack (` + "`deployments/compose`" + `) the other files each configure one thing:
 
 - **` + "`.env`" + `** (optional): what Compose runs. ` + "`COMPOSE_PROFILES`" + ` names the optional modules (` + "`observability`" + `, ` + "`ai-hub`" + `), which both starts their containers and turns them on; the AI Gateway is always on. ` + "`BUNDLED_GATEWAY=0`" + ` and ` + "`BUNDLED_CLICKHOUSE=0`" + ` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
 - **` + "`observability.yaml`" + `**: the observability data plane (collector, query service, trace store), read by ` + "`observability-init`" + `. Only ` + "`otlp-endpoint`" + ` and ` + "`query-url`" + ` of the observability module are in ` + "`amp.yaml`" + `.

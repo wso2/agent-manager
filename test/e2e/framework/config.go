@@ -45,7 +45,7 @@ type Config struct {
 }
 
 // LoadConfig reads configuration from environment variables with sensible defaults
-// matching the deployments/standalone compose stack.
+// matching the deployments/compose compose stack.
 func LoadConfig() *Config {
 	defaultOrg := envOrDefault("DEFAULT_ORG", "default")
 	defaultEnv := envOrDefault("DEFAULT_ENV", "default")

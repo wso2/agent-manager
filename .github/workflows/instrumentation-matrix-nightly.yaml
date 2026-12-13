@@ -115,7 +115,7 @@ jobs:
         run: nox -s heavy
       - name: Dump stack diagnostics on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           set +e
           docker compose ps -a

@@ -124,7 +124,7 @@ def heavy(session):
 
     Pre-condition (caller's responsibility — the nightly / manual workflows
     use the `amp-dev-stack` composite for this): Agent Manager is up on
-    Docker Compose (deployments/standalone), built from the working tree, on
+    Docker Compose (deployments/compose), built from the working tree, on
     its default ports, with file sign-in and the observability profile, and
     each cell's `python<X.Y>` is on PATH. The URL and the admin's sign-in
     default in heavy/driver.py; only OPENAI_API_KEY / ANTHROPIC_API_KEY need

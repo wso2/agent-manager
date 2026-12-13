@@ -330,7 +330,7 @@ func (r *AgentThunderClientRepo) UpdateAfterAttempt(ctx context.Context, id uuid
 	return nil
 }
 
-// UpdateSecretRef is a no-op: Lite agents are external, so no secret reference is stored.
+// UpdateSecretRef is a no-op: AMP 2.x agents are external, so no secret reference is stored.
 func (r *AgentThunderClientRepo) UpdateSecretRef(context.Context, uuid.UUID, string) error {
 	return nil
 }
@@ -352,12 +352,12 @@ func (r *AgentThunderClientRepo) DeleteByIDs(ctx context.Context, ids []uuid.UUI
 	return nil
 }
 
-// FindRecentlyCompletedInternal finds nothing: Lite agents are all external.
+// FindRecentlyCompletedInternal finds nothing: AMP 2.x agents are all external.
 func (r *AgentThunderClientRepo) FindRecentlyCompletedInternal(context.Context, time.Time, *ReconcileCursor, int) ([]models.AgentThunderClient, error) {
 	return nil, nil
 }
 
-// Lite environments have no promotion pipeline, so no binding carries an identity by promotion and there is never a
+// AMP 2.x environments have no promotion pipeline, so no binding carries an identity by promotion and there is never a
 // re-promotion to schedule or run.
 
 func (r *AgentThunderClientRepo) MarkSyncAfter(context.Context, []uuid.UUID, time.Time) error {

@@ -223,7 +223,7 @@ var declaredButUnenforcedPermissions = map[string]string{
 		"TestUserTracesScope checks the scope is this permission's.",
 
 	// --- NOT SERVED --------------------------------------------------------
-	// Lite does not serve these features; their placeholder routes are gone.
+	// AMP 2.x does not serve these features; their placeholder routes are gone.
 	"AgentBuild":              notServed,
 	"AgentSuspend":            notServed,
 	"EnvironmentCreate":       notServed,
@@ -232,7 +232,7 @@ var declaredButUnenforcedPermissions = map[string]string{
 	"OrgManageServiceAccount": notServed,
 }
 
-const notServed = "NOT SERVED: Lite has no route for this feature; both distributions answer 404"
+const notServed = "NOT SERVED: AMP 2.x has no route for this feature; both distributions answer 404"
 
 // TestSecurityInvariantEveryPermissionIsEnforced fails when a declared
 // rbac.Permission gates no route and is not accounted for above — and equally
@@ -867,7 +867,7 @@ func predefinedRoleScopesByHandle(t *testing.T) map[string]map[string]bool {
 	return roles
 }
 
-// thunderBootstrap renders the ThunderID bootstrap resources the standalone
+// thunderBootstrap renders the ThunderID bootstrap resources the Compose
 // install generates.
 func thunderBootstrap(t *testing.T) map[string][]byte {
 	t.Helper()

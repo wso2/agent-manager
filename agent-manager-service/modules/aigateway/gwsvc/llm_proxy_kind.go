@@ -153,7 +153,7 @@ func (k *LLMProxyKind) vhost(ref reconcile.EventRef) string {
 }
 
 // UnplacedRecords are the agents' proxies with no row yet, in environments with a gateway of the kind's role.
-// Evaluation monitors are not part of Lite, so their proxies are never placed here.
+// Evaluation monitors are not part of AMP 2.x, so their proxies are never placed here.
 func (k *LLMProxyKind) UnplacedRecords(
 	ctx context.Context, ouID string, env *uuid.UUID, afterKey string, limit int,
 ) ([]reconcile.Record, error) {

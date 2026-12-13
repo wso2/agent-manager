@@ -18,8 +18,8 @@ permissions:
   contents: read
 
 jobs:
-  standalone-checks:
-    name: Standalone Bundle
+  compose-checks:
+    name: Compose Bundle
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
@@ -33,9 +33,9 @@ jobs:
         run: |
           shellcheck -S error \
             deployments/setup/*.sh \
-            deployments/standalone/thunder/entrypoint.sh \
-            deployments/standalone/gateway/render.sh \
-            deployments/standalone/scripts/*.sh \
+            deployments/compose/thunder/entrypoint.sh \
+            deployments/compose/gateway/render.sh \
+            deployments/compose/scripts/*.sh \
             .github/scripts/*.sh
         shell: bash
 
@@ -44,7 +44,7 @@ jobs:
         shell: bash
 
       - name: Validate the compose files
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           set -euo pipefail
           # .env is optional: every variable has a default.
@@ -92,7 +92,7 @@ jobs:
       # skips the check of amp-api's certificate, which init copies into
       # observability-query's settings alone.
       - name: Check what amp and the data plane mount
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           set -euo pipefail
           # No Compose file sets it; observability.yaml does, for this stack's
@@ -165,7 +165,7 @@ jobs:
       # observability.yaml, and the credential as a secret of
       # observability-query alone, in no container's environment.
       - name: Check the data plane on its own
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           set -euo pipefail
           test "$(AMP_MODULES=ai-gateway,observability docker compose config --services | grep -E '^(observability-|otel-collector$|clickhouse$)' || true)" = ""
@@ -178,7 +178,7 @@ jobs:
           cfg="$(docker compose config --format json)"
           test "$(docker compose config --services | sort | tr '\n' ' ' | sed 's/ $//')" = "observability-init observability-migrate observability-query otel-collector"
           test "$(jq -r '.services["observability-init"].command | join(" ")' <<<"$cfg")" = "init /out --config /etc/amp/observability.yaml"
-          test "$(jq -r '.services["observability-init"].volumes[] | select(.target == "/etc/amp/observability.yaml") | "\(.source | sub(".*/standalone/"; "")) \(.read_only)"' <<<"$cfg")" = "observability.yaml true"
+          test "$(jq -r '.services["observability-init"].volumes[] | select(.target == "/etc/amp/observability.yaml") | "\(.source | sub(".*/compose/"; "")) \(.read_only)"' <<<"$cfg")" = "observability.yaml true"
           test "$(jq -r '.services["observability-init"].environment | keys | join(",")' <<<"$cfg")" = \
             MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER,MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER,MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,MODULE_OBSERVABILITY_QUERY_FILE_OWNER
           test "$(jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE' <<<"$cfg")" = /run/secrets/observability-query-credential
@@ -215,10 +215,10 @@ jobs:
           work="$(mktemp -d)"
           git archive HEAD | tar -x -C "$work"
           cd "$work"
-          bash .github/scripts/pin-standalone-images.sh v0.0.0-check ghcr.io/wso2
-          bash .github/scripts/build-standalone-bundle.sh 0.0.0-check dist
-          mkdir unpacked && tar xzf dist/choreo-agent-manager-standalone-0.0.0-check.tar.gz -C unpacked
-          cd unpacked/standalone
+          bash .github/scripts/pin-compose-images.sh v0.0.0-check ghcr.io/wso2
+          bash .github/scripts/build-compose-bundle.sh 0.0.0-check dist
+          mkdir unpacked && tar xzf dist/choreo-agent-manager-0.0.0-check.tar.gz -C unpacked
+          cd unpacked/compose
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
           # One Compose file, with the bundled ClickHouse and the data plane's
           # settings file.
@@ -248,8 +248,8 @@ jobs:
             jq -r '.services["observability-query"].image')" = ghcr.io/wso2/amp-observability:v0.0.0-check
           # The .zip (for Windows) holds the same files as the .tar.gz.
           cd "$work"
-          diff <(tar -tzf dist/choreo-agent-manager-standalone-0.0.0-check.tar.gz | sort) \
-            <(unzip -Z1 dist/choreo-agent-manager-standalone-0.0.0-check.zip | sort)
+          diff <(tar -tzf dist/choreo-agent-manager-0.0.0-check.tar.gz | sort) \
+            <(unzip -Z1 dist/choreo-agent-manager-0.0.0-check.zip | sort)
         shell: bash
 
   observability-data-plane-config:
@@ -272,8 +272,8 @@ jobs:
         run: |
           set -euo pipefail
           work="$(mktemp -d)"
-          cfg="$(docker compose --project-directory deployments/standalone \
-            -f deployments/standalone/docker-compose.yml \
+          cfg="$(docker compose --project-directory deployments/compose \
+            -f deployments/compose/docker-compose.yml \
             --profile observability config --format json)"
           image="$(jq -r '.services["otel-collector"].image' <<<"$cfg")"
           while IFS='=' read -r key value; do
@@ -284,7 +284,7 @@ jobs:
           sed -e 's#^clickhouse.url: .*#clickhouse.url: https://clickhouse.example.com:8443#' \
             -e 's/^#clickhouse.database: .*/clickhouse.database: traces_ci/' \
             -e 's/^#clickhouse.ttl-days: .*/clickhouse.ttl-days: 7/' \
-            deployments/standalone/observability.yaml > "$work/observability.yaml"
+            deployments/compose/observability.yaml > "$work/observability.yaml"
           (cd agent-manager-service && go run ./cmd/amp-observability init "$work/out" --config "$work/observability.yaml")
           # Each reader's settings, and no password in any of them.
           migrate="$work/out/migrate/settings.yaml" query="$work/out/query/settings.yaml"

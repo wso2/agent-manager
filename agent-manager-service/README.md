@@ -70,11 +70,11 @@ go mod download
 
 ### 3. Set Up Database
 
-SQLite is the default: set `DB_PATH` to the database file, and `amp serve` creates and migrates it on start. For PostgreSQL, create the tables from [`schema.sql`](../deployments/standalone/db/postgres/schema.sql) first ([how](../deployments/standalone/db/postgres/README.md)), then set `DB_DRIVER=postgres` and `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` to a login that reads and writes data.
+SQLite is the default: set `DB_PATH` to the database file, and `amp serve` creates and migrates it on start. For PostgreSQL, create the tables from [`schema.sql`](../deployments/compose/db/postgres/schema.sql) first ([how](../deployments/compose/db/postgres/README.md)), then set `DB_DRIVER=postgres` and `DB_HOST`, `DB_PORT`, `DB_USER`, `DB_PASSWORD` and `DB_NAME` to a login that reads and writes data.
 
 ### 4. Configurations
 <!-- Update this section when adding new configs-->
-The service reads its settings from one file, `amp.yaml` (`--config`, else `$AMP_CONFIG`, else `./amp.yaml`); an environment variable of a setting's name overrides it. YAML keys are the variable names nested by `_`; the [configuration reference](../docs/amp-lite/configuration.md) lists every key, and [deployments/standalone/amp.yaml](../deployments/standalone/amp.yaml) is a working file to start from. A value can be a reference, `${env:NAME}` or `${file:/path}` with an optional `:-default`, and any setting can be read from a file with `<SETTING>_FILE` (`<setting>_file` in the YAML). The file also takes the `modules:` list the server reads at boot, with each module's settings. The main settings, by variable name:
+The service reads its settings from one file, `amp.yaml` (`--config`, else `$AMP_CONFIG`, else `./amp.yaml`); an environment variable of a setting's name overrides it. YAML keys are the variable names nested by `_`; the [configuration reference](../docs/platform/configuration.md) lists every key, and [deployments/compose/amp.yaml](../deployments/compose/amp.yaml) is a working file to start from. A value can be a reference, `${env:NAME}` or `${file:/path}` with an optional `:-default`, and any setting can be read from a file with `<SETTING>_FILE` (`<setting>_file` in the YAML). The file also takes the `modules:` list the server reads at boot, with each module's settings. The main settings, by variable name:
 
 
 | **Key**                            | **Description**                                           |
@@ -201,7 +201,7 @@ Without `make console-embed` the binaries serve a placeholder page instead of th
 
 ### Modules
 
-A module is a Go package under `modules/<name>` that implements `modkit.Module` (manifest, migrations, delete hooks, `Start`) and registers itself in `init()`. A distribution links it with a blank import: `modules/all` lists the modules `cmd/amp` ships, and `cmd/amp-core` imports none. [Writing a module](../docs/amp-lite/modules.md) walks through adding one and running it.
+A module is a Go package under `modules/<name>` that implements `modkit.Module` (manifest, migrations, delete hooks, `Start`) and registers itself in `init()`. A distribution links it with a blank import: `modules/all` lists the modules `cmd/amp` ships, and `cmd/amp-core` imports none. [Writing a module](../docs/platform/modules.md) walks through adding one and running it.
 
 ### OpenAPI Specification
 

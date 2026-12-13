@@ -1,6 +1,6 @@
-# AMP Lite developer guide
+# AMP 2.x developer guide
 
-How to run AMP Lite from source, change it and test it. To install and use a released version, see the [user guide](user-guide.md).
+How to run AMP 2.x from source, change it and test it. To install and use a released version, see the [user guide](user-guide.md).
 
 ## Repository layout
 
@@ -10,16 +10,16 @@ How to run AMP Lite from source, change it and test it. To install and use a rel
 | [console](../console) | Web console (React, TypeScript, pnpm workspace) |
 | [cli](../cli) | `amctl`, the command-line client (Go) |
 | [libs/amp-instrumentation](../libs/amp-instrumentation) | Python auto-instrumentation for agents |
-| [deployments/standalone](../deployments/standalone) | The Docker Compose stack, which is also the release bundle |
+| [deployments/compose](../deployments/compose) | The Docker Compose stack, which is also the release bundle |
 | [test/e2e](../test/e2e) | End-to-end and live security tests (Ginkgo) |
 | [samples](../samples) | Example agents to run as external agents |
-| [docs/amp-lite](amp-lite) | Architecture, database schema and data model, with their generators |
+| [docs/platform](platform) | Architecture, database schema and data model, with their generators |
 
-The [architecture diagram](amp-lite/architecture.png) shows how the services fit together. [deployments/standalone/README.md](../deployments/standalone/README.md) explains the startup order.
+The [architecture diagram](platform/architecture.png) shows how the services fit together. [deployments/compose/README.md](../deployments/compose/README.md) explains the startup order.
 
 ## Prerequisites
 
-- Docker with Compose v2. On macOS, `make setup-colima` starts a Colima VM named `amp-lite` with 2 CPUs and 4 GB of memory (set `COLIMA_CPU` and `COLIMA_MEMORY` to change them). Docker Desktop also works.
+- Docker with Compose v2. On macOS, `make setup-colima` starts a Colima VM named `amp` with 2 CPUs and 4 GB of memory (set `COLIMA_CPU` and `COLIMA_MEMORY` to change them). Docker Desktop also works.
 - Go 1.26 (see `agent-manager-service/go.mod`).
 - Node.js 22 or later and pnpm 9 for the console.
 - Python 3.11 or later, only to work on the Python libraries or run the samples.
@@ -38,7 +38,7 @@ make dev-up    # every day after that
 - The console runs as a Vite dev server on http://localhost:3000.
 - Everything else (ThunderID, gateway) runs from images.
 
-Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/standalone/amp.yaml` before the first start to change it). Settings are in `deployments/standalone/amp.yaml`; `.env` there is optional.
+Sign in at http://localhost:3000 as `admin` with the password `admin` (set `amp.admin_password` in `deployments/compose/amp.yaml` before the first start to change it). Settings are in `deployments/compose/amp.yaml`; `.env` there is optional.
 
 Other ways to run it:
 
@@ -46,7 +46,7 @@ Other ways to run it:
 |---|---|
 | `make up` | Builds every image from this checkout and runs the stack as a release would, with the console served by the API on :9000 |
 | `make up-core` | The same with the `amp-core` binary: no modules, no AI Gateway (`down-core`, `reset-core` to stop it) |
-| `make smoke` / `make smoke-core` | Smoke-tests the running stack (`deployments/standalone/scripts/smoke.sh`); `smoke.sh amp-off` checks a stack started with `AMP_MODULES=none` |
+| `make smoke` / `make smoke-core` | Smoke-tests the running stack (`deployments/compose/scripts/smoke.sh`); `smoke.sh amp-off` checks a stack started with `AMP_MODULES=none` |
 | `COMPOSE_PROFILES=observability make up` / `make smoke-observability` | Starts the stack with the observability module and its data plane, then smoke-tests it (`scripts/smoke-observability.sh`) |
 | `make dev-down` / `make down` | Stops the stack and keeps its data |
 | `make reset` / `make teardown` | Stops the stack and deletes all its data |
@@ -86,13 +86,13 @@ CI fails if generated code is out of date (`make codegenfmt-check`). Commit the 
 
 A pull request that changes the OpenAPI spec is also compared with the target branch's spec as GitHub merged the pull request onto it, the first parent of the pull request's merge commit (`oasdiff breaking`, version pinned in `tools.mk`). CI fails on ERR-level changes: a removed operation or path, a newly required request field or parameter, a type change, a removed required response property, a removed request enum value. WARN-level changes, such as a removed optional response property, are listed but do not fail. The job summary lists them all. A deliberate break passes when the pull request has the `api-breaking-change` label. Before the comparison CI validates the pull request's spec (`oasdiff validate`); a spec that fails to load or validate fails the check whatever the label, as does any oasdiff failure other than a breaking change. A base spec that does not load is not compared, so it cannot block the pull request that repairs it. To run the check locally, install oasdiff with `make tools-api-check`, then `make api-check`, which validates the spec and compares it with the merge base of `HEAD` and `origin/amp-2.x` (pass `API_BASE=<ref>` to use another ref).
 
-Every route needs an RBAC permission, and operations on credentials, permissions or deletions need an audit event. The [database schema](amp-lite/database-schema.md) explains the tables and the rules they follow.
+Every route needs an RBAC permission, and operations on credentials, permissions or deletions need an audit event. The [database schema](platform/database-schema.md) explains the tables and the rules they follow.
 
-Agent Manager's settings are in one file, `amp.yaml`; an environment variable of a setting's name overrides it, which is how secrets and Kubernetes set them. The [configuration reference](amp-lite/configuration.md) lists every key and says which settings belong to ThunderID, the gateway and the observability data plane instead. The Compose stack reads [`deployments/standalone/amp.yaml`](../deployments/standalone/amp.yaml), passes `amp-api` only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that file reads, and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set.
+Agent Manager's settings are in one file, `amp.yaml`; an environment variable of a setting's name overrides it, which is how secrets and Kubernetes set them. The [configuration reference](platform/configuration.md) lists every key and says which settings belong to ThunderID, the gateway and the observability data plane instead. The Compose stack reads [`deployments/compose/amp.yaml`](../deployments/compose/amp.yaml), passes `amp-api` only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values that file reads, and generates its secrets into the `amp-secrets` volume; the console admin's password is `admin` unless `amp.admin_password` is set.
 
 ### Modules
 
-The core (organizations, projects, agents, identities, tokens, LLM providers and their templates, MCP servers, events, RBAC and audit) imports no module; everything else, including the AI Gateway, is a module under `agent-manager-service/modules/`. [Writing a module](amp-lite/modules.md) covers the split, the contract, testing and operation; to add one, follow [Add a module, step by step](amp-lite/modules.md#add-a-module-step-by-step). A module imports only `modkit`, the domain-free libraries under `agent-manager-service/pkg/` and its own packages; [Module boundaries](amp-lite/modules.md#module-boundaries) gives the rules, and core code that both sides need goes to `pkg/` only when it has no core imports, no global state and no domain. A module reads its settings only through `rt.Config`, declares every one in its manifest, and never declares a setting of a workload it runs beside the server, such as the gateway's. Run `make smoke-core` on `make up-core` and `smoke.sh amp-off` on a stack with `AMP_MODULES=none`, as well as `make smoke` on `make up`, when a change touches the line between the core and a module.
+The core (organizations, projects, agents, identities, tokens, LLM providers and their templates, MCP servers, events, RBAC and audit) imports no module; everything else, including the AI Gateway, is a module under `agent-manager-service/modules/`. [Writing a module](platform/modules.md) covers the split, the contract, testing and operation; to add one, follow [Add a module, step by step](platform/modules.md#add-a-module-step-by-step). A module imports only `modkit`, the domain-free libraries under `agent-manager-service/pkg/` and its own packages; [Module boundaries](platform/modules.md#module-boundaries) gives the rules, and core code that both sides need goes to `pkg/` only when it has no core imports, no global state and no domain. A module reads its settings only through `rt.Config`, declares every one in its manifest, and never declares a setting of a workload it runs beside the server, such as the gateway's. Run `make smoke-core` on `make up-core` and `smoke.sh amp-off` on a stack with `AMP_MODULES=none`, as well as `make smoke` on `make up`, when a change touches the line between the core and a module.
 
 ### Console
 
@@ -112,7 +112,7 @@ A plain Go module. Run `go build ./... && go test ./...` in `cli`. `make amctl-b
 
 ### Diagrams
 
-The architecture and data-model diagrams are generated. Edit the generators in [docs/amp-lite/src](amp-lite/src) and run `docs/amp-lite/src/render.sh` (it needs Python 3 and Google Chrome). It also regenerates the ER diagram in `agent-manager-service/docs/database-er.md` from `001_baseline.yaml`, so run it after a schema change.
+The architecture and data-model diagrams are generated. Edit the generators in [docs/platform/src](platform/src) and run `docs/platform/src/render.sh` (it needs Python 3 and Google Chrome). It also regenerates the ER diagram in `agent-manager-service/docs/database-er.md` from `001_baseline.yaml`, so run it after a schema change.
 
 ## Tests
 
