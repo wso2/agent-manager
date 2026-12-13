@@ -530,3 +530,74 @@ func TestPublicationRepositoryDraftForADeletedPortal(t *testing.T) {
 	})
 	assert.ErrorIs(t, err, ErrPortalNotFound)
 }
+
+// Every publication method stays inside its organization: another organization, given the
+// right ids, reads nothing and changes nothing.
+func TestPublicationRepositoryIsolatesOrganizations(t *testing.T) {
+	ctx := context.Background()
+	orgA, orgB := dbtest.Org(t, db.GetDB()), dbtest.Org(t, db.GetDB())
+	portals := NewPortalRepository(db.GetDB())
+	repo := NewPublicationRepository(db.GetDB())
+	portal := newTestPortal(t, portals, orgA, "iso-portal")
+	itemID := newID()
+	draft := newTestDraft(t, repo, orgA, portal.ID, itemID, "v1")
+
+	_, err := repo.Get(ctx, orgB, itemID, portal.ID, true)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "get")
+	list, err := repo.ListByItem(ctx, orgB, itemID)
+	require.NoError(t, err)
+	assert.Empty(t, list, "list")
+	_, _, err = repo.Promote(ctx, orgB, draft.ID, draft.UpdatedAt, "mallory")
+	assert.Error(t, err, "promote")
+	err = repo.PutDraftContent(ctx, orgB, draft.ID, ContentLandingPage, &Content{MediaType: "text/markdown", Content: []byte("x")}, "mallory")
+	assert.Error(t, err, "content")
+	require.NoError(t, repo.DeleteByItem(ctx, orgB, itemID), "a delete in another organization is a no-op")
+
+	still, err := repo.Get(ctx, orgA, itemID, portal.ID, true)
+	require.NoError(t, err, "the draft is untouched")
+	assert.True(t, draft.UpdatedAt.Equal(still.UpdatedAt), "not changed")
+	_, err = repo.GetContent(ctx, orgA, draft.ID, ContentLandingPage)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+
+	live, _, err := repo.Promote(ctx, orgA, draft.ID, draft.UpdatedAt, "alice")
+	require.NoError(t, err)
+	assert.Error(t, repo.Demote(ctx, orgB, live.ID, "mallory"), "demote")
+	_, err = repo.Get(ctx, orgA, itemID, portal.ID, false)
+	assert.NoError(t, err, "still published")
+}
+
+// DeleteDraft removes one draft and its content, only in its organization, and leaves a
+// published listing alone.
+func TestPublicationRepositoryDeleteDraft(t *testing.T) {
+	ctx := context.Background()
+	orgID, other := dbtest.Org(t, db.GetDB()), dbtest.Org(t, db.GetDB())
+	portals := NewPortalRepository(db.GetDB())
+	repo := NewPublicationRepository(db.GetDB())
+	portal := newTestPortal(t, portals, orgID, "del-draft-portal")
+	itemID := newID()
+	draft := newTestDraft(t, repo, orgID, portal.ID, itemID, "v1")
+	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft.ID, ContentLandingPage, &Content{MediaType: "text/markdown", Content: []byte("x")}, "alice"))
+
+	require.NoError(t, repo.DeleteDraft(ctx, other, draft.ID, draft.UpdatedAt))
+	require.NoError(t, repo.DeleteDraft(ctx, orgID, draft.ID, draft.UpdatedAt.Add(-time.Second)))
+	_, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err, "a draft changed since it was read stays")
+	draft, err = repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err)
+	_, err = repo.Get(ctx, orgID, itemID, portal.ID, true)
+	require.NoError(t, err, "another organization removes nothing")
+
+	require.NoError(t, repo.DeleteDraft(ctx, orgID, draft.ID, draft.UpdatedAt))
+	_, err = repo.Get(ctx, orgID, itemID, portal.ID, true)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	_, err = repo.GetContent(ctx, orgID, draft.ID, ContentLandingPage)
+	assert.ErrorIs(t, err, gorm.ErrRecordNotFound, "its content goes with it")
+	require.NoError(t, repo.DeleteDraft(ctx, orgID, draft.ID, draft.UpdatedAt), "already gone is not an error")
+
+	again := newTestDraft(t, repo, orgID, portal.ID, itemID, "v2")
+	live, _, err := repo.Promote(ctx, orgID, again.ID, again.UpdatedAt, "alice")
+	require.NoError(t, err)
+	require.NoError(t, repo.DeleteDraft(ctx, orgID, live.ID, live.UpdatedAt))
+	_, err = repo.Get(ctx, orgID, itemID, portal.ID, false)
+	assert.NoError(t, err, "a published listing is not a draft")
+}

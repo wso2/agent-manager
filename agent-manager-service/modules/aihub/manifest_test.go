@@ -76,3 +76,15 @@ func TestPublicationRoleGrants(t *testing.T) {
 func TestModuleFiles(t *testing.T) {
 	assert.NotNil(t, Module().Migrations())
 }
+
+// Webhook secrets follow the API Control Plane's roles, except that platform engineers, who
+// add AI Hubs, also issue and rotate a hub's secret: here the person adding a hub does that
+// step, which the API Control Plane does itself. Developers read them, as its viewers.
+func TestWebhookSecretRoleGrants(t *testing.T) {
+	grants := Module().Manifest().RoleGrants
+	assert.Subset(t, grants["Platform Engineer"], []string{PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate})
+	assert.NotContains(t, grants["Platform Engineer"], PermWebhookSecretDelete)
+	assert.Contains(t, grants["Developer"], PermWebhookSecretRead)
+	assert.NotContains(t, grants["Developer"], PermWebhookSecretCreate)
+	assert.NotContains(t, grants["AI Lead"], PermWebhookSecretRead)
+}

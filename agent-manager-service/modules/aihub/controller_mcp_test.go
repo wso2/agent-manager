@@ -125,8 +125,8 @@ func TestPublishingRoutesReportServiceErrors(t *testing.T) {
 			method, path, _ := strings.Cut(route, " ")
 			w := httptest.NewRecorder()
 			mux.ServeHTTP(w, httptest.NewRequest(method, path, strings.NewReader(`{"displayName":"D","version":"v1"}`)))
-			assert.Equal(t, http.StatusBadRequest, w.Code)
-			assert.Contains(t, w.Body.String(), CodeCatalogUnavailable)
+			assert.Equal(t, http.StatusNotImplemented, w.Code)
+			assert.JSONEq(t, `{"code":"module_disabled","module":"ai-gateway","message":"The ai-gateway module is not on in this deployment."}`, w.Body.String())
 		})
 	}
 }

@@ -83,29 +83,15 @@ func (c *MCPCatalog) Describe(ctx context.Context, orgID, handle string) (*mcpca
 	if err := c.describeServer(ctx, orgID, proxy, out); err != nil {
 		return nil, err
 	}
-	// Lite has one environment per organization, so the first deployed
-	// binding is the one served.
-	for i := range dto.Endpoints {
-		endpoint := &dto.Endpoints[i]
-		for j := range endpoint.Environments {
-			binding := &endpoint.Environments[j]
-			if binding.DeploymentStatus != gwmodels.MCPDeploymentStatusDeployed || binding.GatewayID == nil {
-				continue
-			}
-			gateway, err := s.gatewayRepo.GetByUUID(*binding.GatewayID)
-			if err != nil {
-				if errors.Is(err, gorm.ErrRecordNotFound) {
-					continue
-				}
-				return nil, fmt.Errorf("failed to get the MCP proxy's gateway: %w", err)
-			}
-			// A deployment never points at another organization's gateway; check anyway.
-			if gateway.OUID != orgID || strings.TrimSpace(gateway.Vhost) == "" {
-				continue
-			}
-			out.URL = buildMCPProxyURL(gateway, proxy.Configuration)
-			return out, nil
+	// AMP 2.x has one environment per organization, so the first deployed
+	// binding is the one served. Its gateway comes from the placement just read,
+	// which reads only the organization's own gateways.
+	for _, placed := range dto.Placement {
+		if placed.Status != gwmodels.DeploymentStatusDeployed || strings.TrimSpace(placed.VHost) == "" {
+			continue
 		}
+		out.URL = buildMCPProxyURL(&gwmodels.Gateway{Vhost: placed.VHost}, proxy.Configuration)
+		return out, nil
 	}
 	return out, mcpcatalogv1.ErrNotDeployed
 }

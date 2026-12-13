@@ -116,8 +116,12 @@ func (module) Manifest() modkit.Manifest {
 				PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
 				PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
 			},
+			// Platform engineers add AI Hubs, so they also set up each hub's portal events:
+			// here the person adding a hub issues its webhook secret, where the API Control
+			// Plane issues it itself. Deleting stays with admins, as there.
 			"Platform Engineer": {
-				PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete, PermWebhookSecretRead,
+				PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
+				PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate,
 			},
 			"AI Lead":   {PermPlanRead},
 			"Developer": {PermPlanRead, PermWebhookSecretRead},

@@ -27,10 +27,11 @@ type MCPProxyPublicationSummary struct {
 	// A draft exists; for a published proxy, it holds changes not yet published.
 	HasDraft bool `json:"hasDraft"`
 	// The published listing's, or the draft's when not published.
-	DisplayName string     `json:"displayName"`
-	Version     string     `json:"version"`
-	ViewUrl     *string    `json:"viewUrl,omitempty"`
-	PublishedAt *time.Time `json:"publishedAt,omitempty"`
+	DisplayName string  `json:"displayName"`
+	Version     string  `json:"version"`
+	ViewUrl     *string `json:"viewUrl,omitempty"`
+	// When the published listing was last published or deprecated.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
 }
 
 // NewMCPProxyPublicationSummary instantiates a new MCPProxyPublicationSummary object
@@ -232,36 +233,36 @@ func (o *MCPProxyPublicationSummary) SetViewUrl(v string) {
 	o.ViewUrl = &v
 }
 
-// GetPublishedAt returns the PublishedAt field value if set, zero value otherwise.
-func (o *MCPProxyPublicationSummary) GetPublishedAt() time.Time {
-	if o == nil || IsNil(o.PublishedAt) {
+// GetUpdatedAt returns the UpdatedAt field value if set, zero value otherwise.
+func (o *MCPProxyPublicationSummary) GetUpdatedAt() time.Time {
+	if o == nil || IsNil(o.UpdatedAt) {
 		var ret time.Time
 		return ret
 	}
-	return *o.PublishedAt
+	return *o.UpdatedAt
 }
 
-// GetPublishedAtOk returns a tuple with the PublishedAt field value if set, nil otherwise
+// GetUpdatedAtOk returns a tuple with the UpdatedAt field value if set, nil otherwise
 // and a boolean to check if the value has been set.
-func (o *MCPProxyPublicationSummary) GetPublishedAtOk() (*time.Time, bool) {
-	if o == nil || IsNil(o.PublishedAt) {
+func (o *MCPProxyPublicationSummary) GetUpdatedAtOk() (*time.Time, bool) {
+	if o == nil || IsNil(o.UpdatedAt) {
 		return nil, false
 	}
-	return o.PublishedAt, true
+	return o.UpdatedAt, true
 }
 
-// HasPublishedAt returns a boolean if a field has been set.
-func (o *MCPProxyPublicationSummary) HasPublishedAt() bool {
-	if o != nil && !IsNil(o.PublishedAt) {
+// HasUpdatedAt returns a boolean if a field has been set.
+func (o *MCPProxyPublicationSummary) HasUpdatedAt() bool {
+	if o != nil && !IsNil(o.UpdatedAt) {
 		return true
 	}
 
 	return false
 }
 
-// SetPublishedAt gets a reference to the given time.Time and assigns it to the PublishedAt field.
-func (o *MCPProxyPublicationSummary) SetPublishedAt(v time.Time) {
-	o.PublishedAt = &v
+// SetUpdatedAt gets a reference to the given time.Time and assigns it to the UpdatedAt field.
+func (o *MCPProxyPublicationSummary) SetUpdatedAt(v time.Time) {
+	o.UpdatedAt = &v
 }
 
 func (o MCPProxyPublicationSummary) MarshalJSON() ([]byte, error) {
@@ -283,8 +284,8 @@ func (o MCPProxyPublicationSummary) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.ViewUrl) {
 		toSerialize["viewUrl"] = o.ViewUrl
 	}
-	if !IsNil(o.PublishedAt) {
-		toSerialize["publishedAt"] = o.PublishedAt
+	if !IsNil(o.UpdatedAt) {
+		toSerialize["updatedAt"] = o.UpdatedAt
 	}
 	return toSerialize, nil
 }

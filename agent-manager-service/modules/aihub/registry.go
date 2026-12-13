@@ -155,6 +155,9 @@ func (s *registryService) List(ctx context.Context, orgID string, q PortalListQu
 }
 
 func (s *registryService) Get(ctx context.Context, orgID, handle string) (*Portal, error) {
+	if err := checkText(handle); err != nil {
+		return nil, err
+	}
 	p, err := s.repo.GetByHandle(ctx, orgID, strings.TrimSpace(handle))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -354,9 +357,9 @@ func (s *registryService) Delete(ctx context.Context, orgID, handle string) erro
 func (s *registryService) Target(ctx context.Context, p *Portal) (portalclient.Target, error) {
 	key, err := s.secrets.Get(ctx, p.OrgID, sharedKeyPath(p))
 	if err != nil {
-		// Unavailable, as on Platform API; the cause stays in the log.
+		// Unavailable, as on Platform API; the cause stays in the log and the error chain, not the reply.
 		s.logger.ErrorContext(ctx, "Failed to read an API portal's shared key", "orgID", p.OrgID, "portal", p.Handle, "error", err)
-		return portalclient.Target{}, fmt.Errorf("%w: its key can't be read", ErrPortalUnavailable)
+		return portalclient.Target{}, &hiddenCause{msg: ErrPortalUnavailable.Error() + ": its key can't be read", errs: []error{ErrPortalUnavailable, err}}
 	}
 	return portalclient.Target{BaseURL: p.URL, Authorization: portalAuthorizationScheme + key}, nil
 }
@@ -558,3 +561,13 @@ func callerID(ctx context.Context) *string {
 	}
 	return &sub
 }
+
+// hiddenCause is an error whose message is safe to show, while errors.Is and errors.As
+// still reach its cause.
+type hiddenCause struct {
+	msg  string
+	errs []error
+}
+
+func (e *hiddenCause) Error() string   { return e.msg }
+func (e *hiddenCause) Unwrap() []error { return e.errs }

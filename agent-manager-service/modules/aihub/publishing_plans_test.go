@@ -406,3 +406,37 @@ func TestEveryBadPlanIsNamed(t *testing.T) {
 	assert.Contains(t, err.Error(), "expired: off")
 	assert.Contains(t, err.Error(), "(its Plans tab): gone, other")
 }
+
+// An expired plan isn't published either: it may stay on a draft, as on an MCP proxy, but
+// the portal would offer a plan that ran out.
+func TestExpiredPlanIsNotPublished(t *testing.T) {
+	f := newFixture(t)
+	s := f.withPlans([]string{"old"}, ListingPlan{Handle: "old", Usable: true, Expired: true})
+	_, err := s.publishPlans(context.Background(), testPortalOU, []string{"old"}, []string{"old"})
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "expired: old")
+}
+
+// Plan handles are checked before any read: no plan could have one that is too long or
+// holds a NUL, and only plans the proxy offers are read.
+func TestPlanHandlesAreCheckedBeforeAnyRead(t *testing.T) {
+	f := newFixture(t)
+	reads := 0
+	s := f.service()
+	s.SetPlans(func(_ context.Context, _ string, handles []string) (map[string]ListingPlan, error) {
+		reads += len(handles)
+		return map[string]ListingPlan{}, nil
+	})
+	ctx := context.Background()
+	for _, bad := range []string{"a\x00", strings.Repeat("x", maxPlanHandle+1), "\xff"} {
+		_, err := s.draftPlans(ctx, testPortalOU, []string{"gold"}, nil, []string{bad}, false, false)
+		assert.ErrorIs(t, err, httpx.ErrInvalidInput, "%q", bad)
+	}
+	many := make([]string, 0, 1000)
+	for i := range 1000 {
+		many = append(many, fmt.Sprintf("plan-%d", i))
+	}
+	_, err := s.draftPlans(ctx, testPortalOU, []string{"gold"}, nil, append(many, "gold"), false, false)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Equal(t, 1, reads, "only the offered plan is read")
+}

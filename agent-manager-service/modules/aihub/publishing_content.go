@@ -47,6 +47,12 @@ const (
 	maxContentFileName  = 255
 )
 
+// The size errors name their limit.
+var (
+	errThumbnailTooLarge   = fmt.Errorf("%w: a thumbnail upload must be under 2 MiB, counting its form data", ErrContentTooLarge)
+	errLandingPageTooLarge = fmt.Errorf("%w: a landing page must be at most 1 MiB", ErrContentTooLarge)
+)
+
 // listingDetails are a draft's details besides its name, version and
 // description, checked and cleaned.
 type listingDetails struct {
@@ -162,11 +168,15 @@ func normalizeDetails(in DraftInput) (listingDetails, error) {
 	return out, nil
 }
 
-// checkText refuses a NUL character, which PostgreSQL can't store.
+// checkText refuses text PostgreSQL can't store or compare: a NUL character, or bytes
+// that aren't UTF-8 (a path or query value can carry either).
 func checkText(values ...string) error {
 	for _, v := range values {
 		if strings.ContainsRune(v, 0) {
 			return fmt.Errorf("%w: text can't contain a NUL character", httpx.ErrInvalidInput)
+		}
+		if !utf8.ValidString(v) {
+			return fmt.Errorf("%w: text must be UTF-8", httpx.ErrInvalidInput)
 		}
 	}
 	return nil
@@ -267,11 +277,10 @@ func (s *publishingService) Deprecate(ctx context.Context, orgID, portalHandle, 
 	if err != nil {
 		return nil, err
 	}
-	auditListing(ctx, KindMCPProxy, live.ItemID, proxy.Handle, portal)
 	if valueOrEmpty(live.Status) != StatusPublished {
 		return nil, fmt.Errorf("%w: it is already deprecated on this API portal", ErrStateConflict)
 	}
-	target, err := s.credentials.Target(ctx, portal)
+	target, err := s.target(ctx, orgID, portal)
 	if err != nil {
 		return nil, err
 	}
@@ -287,6 +296,9 @@ func (s *publishingService) Deprecate(ctx context.Context, orgID, portalHandle, 
 	deprecated, err := s.publications.Deprecate(rctx, orgID, live.ID, valueOrEmpty(callerID(ctx)))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if s.proxyGone(rctx, orgID, proxy) {
+				return nil, ErrMCPProxyNotFound
+			}
 			return nil, fmt.Errorf("%w: the listing changed during the request; read it again", ErrStateConflict)
 		}
 		return nil, fmt.Errorf("failed to record the deprecated listing: %w", err)
@@ -295,14 +307,14 @@ func (s *publishingService) Deprecate(ctx context.Context, orgID, portalHandle, 
 	return s.recordedView(ctx, portal, proxy.Handle, deprecated), nil
 }
 
-// recordedView is a live listing as just recorded. The operation is done, so a failure to
-// read the rest (content flags, plan names) leaves that out instead of failing the call.
+// recordedView is the view of a listing just changed: the change succeeded, so a failed
+// read of its plan names or content leaves those unknown (Partial) rather than fail it.
 func (s *publishingService) recordedView(ctx context.Context, portal *Portal, proxyHandle string, p *Publication) *Listing {
 	out, err := s.view(ctx, portal, proxyHandle, p)
 	if err != nil {
-		s.logger.WarnContext(ctx, "failed to read a published listing's content flags", "orgID", p.OrgID,
+		// The change is done: answer with what is known, the rest marked unknown.
+		s.logger.WarnContext(ctx, "failed to read a saved listing's plan names or content", "orgID", p.OrgID,
 			"portal", portal.Handle, "proxy", proxyHandle, "error", err)
-		return &Listing{Publication: p, Portal: portal, ProxyHandle: proxyHandle, ViewURL: mcpListingViewURL(portal, p.PortalRef)}
 	}
 	return out
 }
@@ -356,7 +368,7 @@ func (s *publishingService) SaveDraftThumbnail(
 // thumbnailContent checks a thumbnail and makes it a listing's content.
 func thumbnailContent(fileName string, data []byte) (*Content, error) {
 	if len(data) > MaxThumbnailBytes {
-		return nil, ErrContentTooLarge
+		return nil, errThumbnailTooLarge
 	}
 	// The bytes decide the type, never the declared one: only PNG and JPEG,
 	// which the portal serves with the right type (and SVG can carry scripts).
@@ -389,7 +401,7 @@ func (s *publishingService) SaveDraftLandingPage(ctx context.Context, orgID, por
 // the portal is sent none (DeleteDraftContent removes it).
 func landingPageContent(markdown []byte) (*Content, error) {
 	if len(markdown) > MaxLandingPageBytes {
-		return nil, ErrContentTooLarge
+		return nil, errLandingPageTooLarge
 	}
 	if !utf8.Valid(markdown) {
 		return nil, fmt.Errorf("%w: the landing page must be UTF-8 text", ErrContentInvalid)

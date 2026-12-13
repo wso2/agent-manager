@@ -35,25 +35,29 @@ type MCPProxyPublicationResponse struct {
 	AgentVisibility string   `json:"agentVisibility"`
 	Tags            []string `json:"tags"`
 	// Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
-	Labels         []string             `json:"labels"`
-	Owners         ListingOwners        `json:"owners"`
-	Status         string               `json:"status"`
-	Definition     MCPDefinitionSummary `json:"definition"`
-	HasThumbnail   bool                 `json:"hasThumbnail"`
-	HasLandingPage bool                 `json:"hasLandingPage"`
+	Labels     []string             `json:"labels"`
+	Owners     ListingOwners        `json:"owners"`
+	Status     string               `json:"status"`
+	Definition MCPDefinitionSummary `json:"definition"`
+	// Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+	// Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
 	// The subscription plans the live listing offers.
 	SubscriptionPlans []ListingPlan `json:"subscriptionPlans"`
 	// The listing's page on the portal.
-	ViewUrl     string    `json:"viewUrl"`
-	PublishedBy string    `json:"publishedBy"`
-	PublishedAt time.Time `json:"publishedAt"`
+	ViewUrl string `json:"viewUrl"`
+	// Who last published or deprecated the listing, as Platform API's updatedBy.
+	UpdatedBy string `json:"updatedBy"`
+	// When the listing was last published or deprecated.
+	UpdatedAt time.Time `json:"updatedAt"`
 }
 
 // NewMCPProxyPublicationResponse instantiates a new MCPProxyPublicationResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMCPProxyPublicationResponse(portalHandle string, portalName string, proxyId string, displayName string, version string, description string, endpointUrl string, productionUrl string, sandboxUrl string, agentVisibility string, tags []string, labels []string, owners ListingOwners, status string, definition MCPDefinitionSummary, hasThumbnail bool, hasLandingPage bool, subscriptionPlans []ListingPlan, viewUrl string, publishedBy string, publishedAt time.Time) *MCPProxyPublicationResponse {
+func NewMCPProxyPublicationResponse(portalHandle string, portalName string, proxyId string, displayName string, version string, description string, endpointUrl string, productionUrl string, sandboxUrl string, agentVisibility string, tags []string, labels []string, owners ListingOwners, status string, definition MCPDefinitionSummary, subscriptionPlans []ListingPlan, viewUrl string, updatedBy string, updatedAt time.Time) *MCPProxyPublicationResponse {
 	this := MCPProxyPublicationResponse{}
 	this.PortalHandle = portalHandle
 	this.PortalName = portalName
@@ -70,12 +74,10 @@ func NewMCPProxyPublicationResponse(portalHandle string, portalName string, prox
 	this.Owners = owners
 	this.Status = status
 	this.Definition = definition
-	this.HasThumbnail = hasThumbnail
-	this.HasLandingPage = hasLandingPage
 	this.SubscriptionPlans = subscriptionPlans
 	this.ViewUrl = viewUrl
-	this.PublishedBy = publishedBy
-	this.PublishedAt = publishedAt
+	this.UpdatedBy = updatedBy
+	this.UpdatedAt = updatedAt
 	return &this
 }
 
@@ -447,52 +449,68 @@ func (o *MCPProxyPublicationResponse) SetDefinition(v MCPDefinitionSummary) {
 	o.Definition = v
 }
 
-// GetHasThumbnail returns the HasThumbnail field value
+// GetHasThumbnail returns the HasThumbnail field value if set, zero value otherwise.
 func (o *MCPProxyPublicationResponse) GetHasThumbnail() bool {
-	if o == nil {
+	if o == nil || IsNil(o.HasThumbnail) {
 		var ret bool
 		return ret
 	}
-
-	return o.HasThumbnail
+	return *o.HasThumbnail
 }
 
-// GetHasThumbnailOk returns a tuple with the HasThumbnail field value
+// GetHasThumbnailOk returns a tuple with the HasThumbnail field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *MCPProxyPublicationResponse) GetHasThumbnailOk() (*bool, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.HasThumbnail) {
 		return nil, false
 	}
-	return &o.HasThumbnail, true
+	return o.HasThumbnail, true
 }
 
-// SetHasThumbnail sets field value
+// HasHasThumbnail returns a boolean if a field has been set.
+func (o *MCPProxyPublicationResponse) HasHasThumbnail() bool {
+	if o != nil && !IsNil(o.HasThumbnail) {
+		return true
+	}
+
+	return false
+}
+
+// SetHasThumbnail gets a reference to the given bool and assigns it to the HasThumbnail field.
 func (o *MCPProxyPublicationResponse) SetHasThumbnail(v bool) {
-	o.HasThumbnail = v
+	o.HasThumbnail = &v
 }
 
-// GetHasLandingPage returns the HasLandingPage field value
+// GetHasLandingPage returns the HasLandingPage field value if set, zero value otherwise.
 func (o *MCPProxyPublicationResponse) GetHasLandingPage() bool {
-	if o == nil {
+	if o == nil || IsNil(o.HasLandingPage) {
 		var ret bool
 		return ret
 	}
-
-	return o.HasLandingPage
+	return *o.HasLandingPage
 }
 
-// GetHasLandingPageOk returns a tuple with the HasLandingPage field value
+// GetHasLandingPageOk returns a tuple with the HasLandingPage field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *MCPProxyPublicationResponse) GetHasLandingPageOk() (*bool, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.HasLandingPage) {
 		return nil, false
 	}
-	return &o.HasLandingPage, true
+	return o.HasLandingPage, true
 }
 
-// SetHasLandingPage sets field value
+// HasHasLandingPage returns a boolean if a field has been set.
+func (o *MCPProxyPublicationResponse) HasHasLandingPage() bool {
+	if o != nil && !IsNil(o.HasLandingPage) {
+		return true
+	}
+
+	return false
+}
+
+// SetHasLandingPage gets a reference to the given bool and assigns it to the HasLandingPage field.
 func (o *MCPProxyPublicationResponse) SetHasLandingPage(v bool) {
-	o.HasLandingPage = v
+	o.HasLandingPage = &v
 }
 
 // GetSubscriptionPlans returns the SubscriptionPlans field value
@@ -543,52 +561,52 @@ func (o *MCPProxyPublicationResponse) SetViewUrl(v string) {
 	o.ViewUrl = v
 }
 
-// GetPublishedBy returns the PublishedBy field value
-func (o *MCPProxyPublicationResponse) GetPublishedBy() string {
+// GetUpdatedBy returns the UpdatedBy field value
+func (o *MCPProxyPublicationResponse) GetUpdatedBy() string {
 	if o == nil {
 		var ret string
 		return ret
 	}
 
-	return o.PublishedBy
+	return o.UpdatedBy
 }
 
-// GetPublishedByOk returns a tuple with the PublishedBy field value
+// GetUpdatedByOk returns a tuple with the UpdatedBy field value
 // and a boolean to check if the value has been set.
-func (o *MCPProxyPublicationResponse) GetPublishedByOk() (*string, bool) {
+func (o *MCPProxyPublicationResponse) GetUpdatedByOk() (*string, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.PublishedBy, true
+	return &o.UpdatedBy, true
 }
 
-// SetPublishedBy sets field value
-func (o *MCPProxyPublicationResponse) SetPublishedBy(v string) {
-	o.PublishedBy = v
+// SetUpdatedBy sets field value
+func (o *MCPProxyPublicationResponse) SetUpdatedBy(v string) {
+	o.UpdatedBy = v
 }
 
-// GetPublishedAt returns the PublishedAt field value
-func (o *MCPProxyPublicationResponse) GetPublishedAt() time.Time {
+// GetUpdatedAt returns the UpdatedAt field value
+func (o *MCPProxyPublicationResponse) GetUpdatedAt() time.Time {
 	if o == nil {
 		var ret time.Time
 		return ret
 	}
 
-	return o.PublishedAt
+	return o.UpdatedAt
 }
 
-// GetPublishedAtOk returns a tuple with the PublishedAt field value
+// GetUpdatedAtOk returns a tuple with the UpdatedAt field value
 // and a boolean to check if the value has been set.
-func (o *MCPProxyPublicationResponse) GetPublishedAtOk() (*time.Time, bool) {
+func (o *MCPProxyPublicationResponse) GetUpdatedAtOk() (*time.Time, bool) {
 	if o == nil {
 		return nil, false
 	}
-	return &o.PublishedAt, true
+	return &o.UpdatedAt, true
 }
 
-// SetPublishedAt sets field value
-func (o *MCPProxyPublicationResponse) SetPublishedAt(v time.Time) {
-	o.PublishedAt = v
+// SetUpdatedAt sets field value
+func (o *MCPProxyPublicationResponse) SetUpdatedAt(v time.Time) {
+	o.UpdatedAt = v
 }
 
 func (o MCPProxyPublicationResponse) MarshalJSON() ([]byte, error) {
@@ -616,12 +634,16 @@ func (o MCPProxyPublicationResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize["owners"] = o.Owners
 	toSerialize["status"] = o.Status
 	toSerialize["definition"] = o.Definition
-	toSerialize["hasThumbnail"] = o.HasThumbnail
-	toSerialize["hasLandingPage"] = o.HasLandingPage
+	if !IsNil(o.HasThumbnail) {
+		toSerialize["hasThumbnail"] = o.HasThumbnail
+	}
+	if !IsNil(o.HasLandingPage) {
+		toSerialize["hasLandingPage"] = o.HasLandingPage
+	}
 	toSerialize["subscriptionPlans"] = o.SubscriptionPlans
 	toSerialize["viewUrl"] = o.ViewUrl
-	toSerialize["publishedBy"] = o.PublishedBy
-	toSerialize["publishedAt"] = o.PublishedAt
+	toSerialize["updatedBy"] = o.UpdatedBy
+	toSerialize["updatedAt"] = o.UpdatedAt
 	return toSerialize, nil
 }
 

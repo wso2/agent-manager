@@ -305,7 +305,7 @@ func (c *mcpController) SaveMCPProxyDraftThumbnail(w http.ResponseWriter, r *htt
 	if err := r.ParseMultipartForm(limit); err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeAPIPortalError(w, r, ErrContentTooLarge, "")
+			writeAPIPortalError(w, r, errThumbnailTooLarge, "")
 			return
 		}
 		writeAPIPortalError(w, r, fmt.Errorf("%w: the thumbnail must be sent as a multipart form", ErrContentInvalid), "")
@@ -336,7 +336,7 @@ func (c *mcpController) SaveMCPProxyDraftLandingPage(w http.ResponseWriter, r *h
 	if err != nil {
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
-			writeAPIPortalError(w, r, ErrContentTooLarge, "")
+			writeAPIPortalError(w, r, errLandingPageTooLarge, "")
 			return
 		}
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
@@ -414,8 +414,8 @@ func toDraftResponse(pub *Listing) apiv1.MCPProxyPublicationDraftResponse {
 		ProductionUrl:     productionURL(p),
 		SandboxUrl:        valueOrEmpty(p.SandboxURL),
 		Definition:        toDefinitionSummary(pub.Counts),
-		HasThumbnail:      pub.HasThumbnail,
-		HasLandingPage:    pub.HasLandingPage,
+		HasThumbnail:      knownFlag(pub, pub.HasThumbnail),
+		HasLandingPage:    knownFlag(pub, pub.HasLandingPage),
 		SubscriptionPlans: toListingPlans(pub.Plans),
 		UpdatedBy:         valueOrEmpty(p.UpdatedBy),
 		UpdatedAt:         p.UpdatedAt,
@@ -440,12 +440,12 @@ func toPublicationResponse(pub *Listing) apiv1.MCPProxyPublicationResponse {
 		SandboxUrl:        valueOrEmpty(p.SandboxURL),
 		Status:            valueOrEmpty(p.Status),
 		Definition:        toDefinitionSummary(pub.Counts),
-		HasThumbnail:      pub.HasThumbnail,
-		HasLandingPage:    pub.HasLandingPage,
+		HasThumbnail:      knownFlag(pub, pub.HasThumbnail),
+		HasLandingPage:    knownFlag(pub, pub.HasLandingPage),
 		SubscriptionPlans: toListingPlans(pub.Plans),
 		ViewUrl:           pub.ViewURL,
-		PublishedBy:       valueOrEmpty(p.UpdatedBy),
-		PublishedAt:       p.UpdatedAt,
+		UpdatedBy:         valueOrEmpty(p.UpdatedBy),
+		UpdatedAt:         p.UpdatedAt,
 	}
 }
 
@@ -464,8 +464,8 @@ func toPublicationSummary(s *ListingSummary) apiv1.MCPProxyPublicationSummary {
 			out.State = StatusDeprecated
 		}
 		viewURL := s.ViewURL
-		publishedAt := s.Live.UpdatedAt
-		out.ViewUrl, out.PublishedAt = &viewURL, &publishedAt
+		updatedAt := s.Live.UpdatedAt
+		out.ViewUrl, out.UpdatedAt = &viewURL, &updatedAt
 	}
 	if shown != nil {
 		out.DisplayName, out.Version = shown.DisplayName, shown.Version
@@ -479,4 +479,12 @@ func toListingPlans(plans []PlanRef) []apiv1.ListingPlan {
 		out = append(out, apiv1.ListingPlan{Id: p.Handle, DisplayName: p.Name})
 	}
 	return out
+}
+
+// knownFlag is a content flag of a listing, nil when its content couldn't be read.
+func knownFlag(pub *Listing, v bool) *bool {
+	if pub.Partial {
+		return nil
+	}
+	return &v
 }

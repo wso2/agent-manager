@@ -41,14 +41,15 @@ var (
 	// ErrDefinitionInvalid means a listing's tools, resources and prompts are missing or malformed (400).
 	ErrDefinitionInvalid = errors.New("invalid listing definition")
 	// ErrDefinitionTooLarge means a listing's definition is over the size limit (413).
-	ErrDefinitionTooLarge = errors.New("the listing definition is too large")
+	ErrDefinitionTooLarge = errors.New("the listing definition is over 1 MiB")
 	// ErrMCPProxyNotFound means the organization has no MCP proxy with that handle (404).
 	ErrMCPProxyNotFound = errors.New("MCP proxy not found")
 	// ErrMCPProxyNotDeployed means the MCP proxy is not deployed to a gateway, so it has no gateway URL. Internal:
 	// publishing works without one, so no caller sees it.
 	ErrMCPProxyNotDeployed = errors.New("the MCP proxy is not deployed to a gateway")
 	// ErrCatalogUnavailable means no module that is on describes MCP proxies
-	// (mcp.catalog/v1), which the AI Gateway provides (400).
+	// (mcp.catalog/v1), which the AI Gateway provides: 501 module_disabled naming
+	// ai-gateway, as the core answers for a module that is off.
 	ErrCatalogUnavailable = errors.New("MCP proxies are not available, as the AI Gateway module (mcp.catalog/v1) is not on")
 	// ErrStateConflict means a listing is not in the state the call needs, e.g. deprecating one
 	// that is already deprecated (409).
@@ -74,7 +75,6 @@ const (
 	CodeDefinitionInvalid  = "DEFINITION_INVALID"
 	CodeDefinitionTooLarge = "DEFINITION_TOO_LARGE"
 	CodeMCPProxyNotFound   = "MCP_PROXY_NOT_FOUND"
-	CodeCatalogUnavailable = "MCP_CATALOG_UNAVAILABLE"
 	CodeStateConflict      = "PUBLICATION_STATE_CONFLICT"
 	CodeContentNotFound    = "PUBLICATION_CONTENT_NOT_FOUND"
 	CodeContentInvalid     = "CONTENT_INVALID"

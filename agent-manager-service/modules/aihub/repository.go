@@ -268,6 +268,9 @@ type PublicationRepository interface {
 	ListByItem(ctx context.Context, orgID string, itemID uuid.UUID) ([]PublicationWithPortal, error)
 	// DeleteByItem removes every listing of an item, draft and live, with their content.
 	DeleteByItem(ctx context.Context, orgID string, itemID uuid.UUID) error
+	// DeleteDraft removes one draft, with its content, only as it was at readAt: a draft another
+	// request has changed since, or that is gone, is left as it is, without an error.
+	DeleteDraft(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time) error
 	// CreateDraft inserts a draft; httpx.ErrConflict when the artifact already has a
 	// draft for the portal. It sets the ID and timestamps.
 	CreateDraft(ctx context.Context, p *Publication) error
@@ -349,6 +352,12 @@ func (r *publicationRepository) ListByItem(
 
 func (r *publicationRepository) DeleteByItem(ctx context.Context, orgID string, itemID uuid.UUID) error {
 	return r.db.WithContext(ctx).Where("org_id = ? AND item_id = ?", orgID, itemID).Delete(&Publication{}).Error
+}
+
+func (r *publicationRepository) DeleteDraft(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time) error {
+	return r.db.WithContext(ctx).
+		Where("org_id = ? AND id = ? AND is_draft = ? AND updated_at = ?", orgID, draftID, true, readAt).
+		Delete(&Publication{}).Error
 }
 
 func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication) error {
@@ -521,6 +530,16 @@ func (r *publicationRepository) Promote(
 }
 
 func (r *publicationRepository) Demote(ctx context.Context, orgID string, liveID uuid.UUID, actor string) error {
+	err := r.demote(ctx, orgID, liveID, actor)
+	if dberr.IsDuplicateKey(err) {
+		// A draft was saved after the count: the listing is gone from the portal by now, so
+		// look again, and this time the live row is removed and the draft kept.
+		err = r.demote(ctx, orgID, liveID, actor)
+	}
+	return err
+}
+
+func (r *publicationRepository) demote(ctx context.Context, orgID string, liveID uuid.UUID, actor string) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		where := "org_id = ? AND id = ? AND is_draft = ?"
 		if err := dbx.LockRow(tx, publicationsTable, "updated_at", where, orgID, liveID, false); err != nil {

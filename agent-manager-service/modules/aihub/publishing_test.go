@@ -455,7 +455,8 @@ func TestRemoveProxyListings(t *testing.T) {
 	})
 }
 
-// As Platform API, a portal's status stops neither a draft nor a publish.
+// As Platform API, a portal's status doesn't stop resolving it, which every draft and
+// publish operation starts with.
 func TestPortalNotActiveStopsNothing(t *testing.T) {
 	f := newFixture(t)
 	f.portal.Status = PortalStatusPending
@@ -661,26 +662,31 @@ func TestProxyDeletedMeanwhile(t *testing.T) {
 
 // The portal keeps a listing's labels when none are sent, so clearing them names its default view.
 func TestClearedLabels(t *testing.T) {
-	for name, tc := range map[string]struct {
-		live *Publication
-		err  error
-		want []string
-	}{
-		"never published":       {err: gorm.ErrRecordNotFound, want: []string{}},
-		"published without any": {live: &Publication{}, want: []string{}},
-		"published with some":   {live: &Publication{Labels: []string{"partners"}}, want: []string{defaultView}},
-		"can't be read":         {err: errors.New("db down")},
-	} {
-		t.Run(name, func(t *testing.T) {
-			f := newFixture(t)
-			f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) {
-				return tc.live, tc.err
-			}
-			got, err := f.service().clearedLabels(context.Background(), testPortalOU, uuid.New(), uuid.New())
-			assert.Equal(t, tc.want == nil, err != nil)
-			assert.Equal(t, tc.want, got)
-		})
+	assert.Nil(t, clearedLabels(nil, false), "a new listing gets the portal's default label without being told")
+	assert.Equal(t, []string{defaultView}, clearedLabels(nil, true), "an existing one is told, so its old labels go")
+	assert.Equal(t, []string{"partners"}, clearedLabels([]string{"partners"}, true))
+}
+
+// A first publish that reached the portal but was never recorded still clears the labels
+// on the retry: the portal's own answer decides, not the records.
+func TestClearingLabelsAfterAnUnrecordedPublish(t *testing.T) {
+	f := newFixture(t)
+	f.onlyDraft(f.draft(twoTools))
+	f.client.ExistsFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		return true, nil
 	}
+	var sent portalclient.Listing
+	f.client.UpdateFunc = func(_ context.Context, _ portalclient.Target, _ portalclient.ListingKind, l portalclient.Listing) error {
+		sent = l
+		return nil
+	}
+	f.client.PutContentFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string, []byte) error { return nil }
+	f.pubs.PromoteFunc = func(context.Context, string, uuid.UUID, time.Time, string) (*Publication, bool, error) {
+		return &Publication{}, true, nil
+	}
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	require.NoError(t, err)
+	assert.Equal(t, []string{defaultView}, sent.Labels)
 }
 
 func TestDefinitionFromProxy(t *testing.T) {
@@ -833,4 +839,180 @@ func TestUnknownProxyBeforeUnknownPortal(t *testing.T) {
 	f.portals.GetByHandleFunc = func(context.Context, string, string) (*Portal, error) { return nil, gorm.ErrRecordNotFound }
 	_, err := f.service().GetDraft(context.Background(), testPortalOU, "partners", "deepwiki")
 	assert.ErrorIs(t, err, ErrMCPProxyNotFound)
+}
+
+// A handle no proxy or portal could have is refused before any read.
+func TestUnstorableHandlesAreRefused(t *testing.T) {
+	f := newFixture(t)
+	_, err := f.service().GetDraft(context.Background(), testPortalOU, "partners", "deep\x00wiki")
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+	_, err = f.service().GetDraft(context.Background(), testPortalOU, "part\x00ners", "deepwiki")
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+}
+
+// Unpublishing a proxy that is deleted meanwhile says the proxy is gone.
+func TestUnpublishWhileTheProxyIsDeleted(t *testing.T) {
+	f := newFixture(t)
+	live := f.draft(twoTools)
+	live.IsDraft = false
+	f.pubs.GetFunc = func(_ context.Context, _ string, _, _ uuid.UUID, isDraft bool) (*Publication, error) {
+		if isDraft {
+			return nil, gorm.ErrRecordNotFound
+		}
+		return live, nil
+	}
+	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error {
+		f.catalog.err = mcpcatalogv1.ErrNotFound
+		return gorm.ErrRecordNotFound
+	}
+	err := f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki")
+	assert.ErrorIs(t, err, ErrMCPProxyNotFound)
+}
+
+// Every change to a listing names the MCP proxy and the portal on its audit record, a
+// draft save as much as a publish.
+func TestDraftChangesNameWhatTheyChanged(t *testing.T) {
+	rec := &recordedAudit{details: map[string]any{}}
+	ctx := modkit.WithAuditScope(context.Background(), rec)
+	f := newFixture(t)
+	f.pubs.GetFunc = notFound
+	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { return nil }
+	_, err := f.service().SaveDraft(ctx, testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+	require.NoError(t, err)
+	assert.Equal(t, KindMCPProxy, rec.resource[0])
+	assert.Equal(t, "deepwiki", rec.resource[2])
+	assert.Equal(t, map[string]any{"portal": "partners"}, rec.details)
+	for _, a := range Module().Manifest().AuditActions {
+		switch a.Name {
+		case ActionSaveDraft, ActionReplaceDefinition, ActionSaveThumbnail, ActionDeleteThumbnail, ActionSaveLandingPage, ActionDeleteLandingPage:
+			assert.Equal(t, map[string]string{"portal": "name"}, a.Details, a.Name)
+		}
+	}
+}
+
+// A portal changed between its read and its key's is not called: the new key never goes to
+// the old URL.
+func TestPortalChangedBeforeTheCallIsNotCalled(t *testing.T) {
+	f := newFixture(t)
+	f.onlyDraft(f.draft(twoTools))
+	reads := 0
+	f.portals.GetByHandleFunc = func(context.Context, string, string) (*Portal, error) {
+		reads++
+		p := *f.portal
+		if reads > 1 {
+			p.URL, p.UpdatedAt = "https://moved.example.com", p.UpdatedAt.Add(time.Second)
+		}
+		return &p, nil
+	}
+	f.client.ExistsFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) (bool, error) {
+		t.Fatal("the portal must not be called")
+		return false, nil
+	}
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	assert.ErrorIs(t, err, httpx.ErrConflict)
+
+	live := f.draft(twoTools)
+	live.IsDraft, live.Status = false, ptr(StatusPublished)
+	f.pubs.GetFunc = func(_ context.Context, _ string, _, _ uuid.UUID, isDraft bool) (*Publication, error) {
+		if isDraft {
+			return nil, gorm.ErrRecordNotFound
+		}
+		return live, nil
+	}
+	reads = 0
+	assert.ErrorIs(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki"), httpx.ErrConflict)
+	reads = 0
+	_, err = f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki")
+	assert.ErrorIs(t, err, httpx.ErrConflict)
+}
+
+// A portal deleted while the call is prepared is not found.
+func TestPortalDeletedBeforeTheCall(t *testing.T) {
+	f := newFixture(t)
+	f.onlyDraft(f.draft(twoTools))
+	reads := 0
+	f.portals.GetByHandleFunc = func(context.Context, string, string) (*Portal, error) {
+		reads++
+		if reads > 1 {
+			return nil, gorm.ErrRecordNotFound
+		}
+		p := *f.portal
+		return &p, nil
+	}
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	assert.ErrorIs(t, err, ErrPortalNotFound)
+}
+
+func TestListForProxyRefusesUnstorableHandles(t *testing.T) {
+	f := newFixture(t)
+	for _, bad := range []string{"deep\x00wiki", "deep\xffwiki"} {
+		_, _, err := f.service().ListForProxy(context.Background(), testPortalOU, bad)
+		assert.ErrorIs(t, err, httpx.ErrInvalidInput, "%q", bad)
+	}
+}
+
+// A new draft whose MCP proxy can't be read again right after the save is removed, and the
+// save fails: if the proxy was deleted meanwhile, nothing else would remove the draft.
+func TestNewDraftRemovedWhenItsProxyCantBeChecked(t *testing.T) {
+	f := newFixture(t)
+	f.pubs.GetFunc = notFound
+	down := errors.New("db down")
+	inserted := uuid.New()
+	insertedAt := time.Now().UTC().Truncate(time.Microsecond)
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error {
+		p.ID, p.UpdatedAt = inserted, insertedAt
+		f.catalog.err = down
+		return nil
+	}
+	var removedOrg string
+	var removed uuid.UUID
+	var removedAt time.Time
+	f.pubs.DeleteDraftFunc = func(_ context.Context, orgID string, id uuid.UUID, readAt time.Time) error {
+		removedOrg, removed, removedAt = orgID, id, readAt
+		return nil
+	}
+	_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+	require.ErrorIs(t, err, down)
+	assert.Equal(t, testPortalOU, removedOrg)
+	assert.Equal(t, inserted, removed, "only this draft is removed")
+	assert.True(t, insertedAt.Equal(removedAt), "and only as this request saved it")
+	assert.Empty(t, f.pubs.DeleteByItemCalls(), "the proxy's other listings stay")
+
+	f.pubs.DeleteDraftFunc = func(context.Context, string, uuid.UUID, time.Time) error { return errors.New("still down") }
+	f.catalog.err = nil
+	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { f.catalog.err = down; return nil }
+	_, err = f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+	assert.ErrorIs(t, err, down)
+}
+
+// A change that succeeded is reported as such even when its plan names or content can't be
+// read afterwards: what is known is kept, the rest is marked unknown.
+func TestSavedDraftIsReportedWhenItsDetailsCantBeRead(t *testing.T) {
+	f := newFixture(t)
+	f.pubs.GetFunc = notFound
+	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { return nil }
+	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("db down") }
+	l, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
+	require.NoError(t, err)
+	assert.True(t, l.Partial)
+	assert.Equal(t, 2, l.Counts.Tools, "the definition's counts are kept")
+	resp := toDraftResponse(l)
+	assert.Nil(t, resp.HasThumbnail, "unknown, not false")
+	assert.Nil(t, resp.HasLandingPage)
+}
+
+// A definition is read from the listing's own record, without the reads a full view makes.
+func TestDefinitionReadsDontNeedTheListingsDetails(t *testing.T) {
+	f := newFixture(t)
+	f.onlyDraft(f.draft(twoTools))
+	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
+		t.Fatal("a definition read doesn't read the content")
+		return nil, nil
+	}
+	def, err := f.service().GetDraftDefinition(context.Background(), testPortalOU, "partners", "deepwiki")
+	require.NoError(t, err)
+	assert.JSONEq(t, twoTools, string(def))
+	_, err = f.service().GetDraftSyncedDefinition(context.Background(), testPortalOU, "partners", "deepwiki")
+	require.NoError(t, err)
 }

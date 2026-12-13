@@ -126,3 +126,101 @@ func TestMCPCatalogDescribeUsesTheProxyItRead(t *testing.T) {
 	assert.Equal(t, []string{"gold"}, out.SubscriptionPlans)
 	assert.Empty(t, out.URL)
 }
+
+// The gateway URL comes from the deployed gateway the placement read (only the
+// organization's own: the repository filters by organization); one without a host name or
+// one that is gone gives no URL.
+func TestMCPCatalogDescribeGatewayURL(t *testing.T) {
+	env, artifact, gatewayID := uuid.New(), uuid.New(), uuid.New()
+	proxy := &gwmodels.MCPProxy{
+		UUID:          uuid.New(),
+		Configuration: gwmodels.MCPProxyConfig{Name: "DeepWiki", Version: "v1"},
+		Endpoints: []gwmodels.MCPProxyEndpoint{{
+			UUID: uuid.New(), Handle: "main",
+			Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: env, ArtifactUUID: artifact}},
+		}},
+	}
+	for name, tc := range map[string]struct {
+		gateways []*gwmodels.Gateway
+		want     string
+	}{
+		"deployed":     {gateways: []*gwmodels.Gateway{{UUID: gatewayID, OUID: "org", Vhost: "gw.example.com"}}, want: "https://gw.example.com/mcp"},
+		"no host name": {gateways: []*gwmodels.Gateway{{UUID: gatewayID, OUID: "org"}}},
+		"gateway gone": {},
+	} {
+		t.Run(name, func(t *testing.T) {
+			catalog := NewMCPCatalog(&MCPProxyService{
+				repo: &gwrepomocks.MCPProxyRepositoryMock{
+					GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return proxy, nil },
+				},
+				deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+					StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+						return []gwmodels.DeploymentStatusRecord{{
+							ArtifactUUID: artifact, GatewayUUID: gatewayID,
+							Status: gwmodels.DeploymentStatusDeployed, StatusDesired: gwmodels.DeploymentStatusDeployed,
+						}}, nil
+					},
+				},
+				gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+					GetByOrganizationIDFunc: func(ctx context.Context, _ string) ([]*gwmodels.Gateway, error) {
+						require.NotNil(t, ctx)
+						return tc.gateways, nil
+					},
+				},
+			})
+			out, err := catalog.Describe(context.Background(), "org", "deepwiki")
+			if tc.want == "" {
+				require.ErrorIs(t, err, mcpcatalogv1.ErrNotDeployed)
+				assert.Empty(t, out.URL)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, out.URL)
+		})
+	}
+}
+
+// Only a deployed binding gives the URL: one still deploying, or failed, gives none, and with
+// several endpoints the first deployed one is served.
+func TestMCPCatalogDescribeServesTheFirstDeployedBinding(t *testing.T) {
+	env := uuid.New()
+	first, second, gatewayA, gatewayB := uuid.New(), uuid.New(), uuid.New(), uuid.New()
+	proxy := &gwmodels.MCPProxy{
+		UUID:          uuid.New(),
+		Configuration: gwmodels.MCPProxyConfig{Name: "DeepWiki", Version: "v1"},
+		Endpoints: []gwmodels.MCPProxyEndpoint{
+			{UUID: uuid.New(), Handle: "a", Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: env, ArtifactUUID: first}}},
+			{UUID: uuid.New(), Handle: "b", Environments: []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: env, ArtifactUUID: second}}},
+		},
+	}
+	gateways := []*gwmodels.Gateway{
+		{UUID: gatewayA, OUID: "org", Name: "a", Vhost: "a.example.com"},
+		{UUID: gatewayB, OUID: "org", Name: "b", Vhost: "b.example.com"},
+	}
+	describe := func(firstStatus gwmodels.DeploymentStatus) (*mcpcatalogv1.Proxy, error) {
+		return NewMCPCatalog(&MCPProxyService{
+			repo: &gwrepomocks.MCPProxyRepositoryMock{
+				GetByHandleFunc: func(context.Context, string, string) (*gwmodels.MCPProxy, error) { return proxy, nil },
+			},
+			deploymentRepo: &gwrepomocks.DeploymentRepositoryMock{
+				StatusRecordsForFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.DeploymentStatusRecord, error) {
+					return []gwmodels.DeploymentStatusRecord{
+						{ArtifactUUID: first, GatewayUUID: gatewayA, Status: firstStatus, StatusDesired: gwmodels.DeploymentStatusDeployed},
+						{ArtifactUUID: second, GatewayUUID: gatewayB, Status: gwmodels.DeploymentStatusDeployed, StatusDesired: gwmodels.DeploymentStatusDeployed},
+					}, nil
+				},
+			},
+			gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+				GetByOrganizationIDFunc: func(context.Context, string) ([]*gwmodels.Gateway, error) { return gateways, nil },
+			},
+		}).Describe(context.Background(), "org", "deepwiki")
+	}
+	out, err := describe(gwmodels.DeploymentStatusDeployed)
+	require.NoError(t, err)
+	assert.Equal(t, "https://a.example.com/mcp", out.URL, "the first deployed endpoint")
+	for _, status := range []gwmodels.DeploymentStatus{gwmodels.DeploymentStatusPending, gwmodels.DeploymentStatusFailed} {
+		out, err = describe(status)
+		require.NoError(t, err, status)
+		assert.Equal(t, "https://b.example.com/mcp", out.URL, "%s is skipped", status)
+	}
+}

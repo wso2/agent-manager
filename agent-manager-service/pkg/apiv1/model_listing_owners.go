@@ -19,9 +19,11 @@ var _ MappedNullable = &ListingOwners{}
 
 // ListingOwners Contacts the portal shows with the listing.
 type ListingOwners struct {
-	BusinessOwner       *string `json:"businessOwner,omitempty"`
-	BusinessOwnerEmail  *string `json:"businessOwnerEmail,omitempty"`
-	TechnicalOwner      *string `json:"technicalOwner,omitempty"`
+	BusinessOwner *string `json:"businessOwner,omitempty"`
+	// An email address; \"Name <a@b>\" is accepted and only the address is kept.
+	BusinessOwnerEmail *string `json:"businessOwnerEmail,omitempty"`
+	TechnicalOwner     *string `json:"technicalOwner,omitempty"`
+	// An email address; \"Name <a@b>\" is accepted and only the address is kept.
 	TechnicalOwnerEmail *string `json:"technicalOwnerEmail,omitempty"`
 }
 

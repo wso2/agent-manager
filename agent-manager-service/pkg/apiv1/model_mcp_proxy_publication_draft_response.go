@@ -35,11 +35,13 @@ type MCPProxyPublicationDraftResponse struct {
 	AgentVisibility string   `json:"agentVisibility"`
 	Tags            []string `json:"tags"`
 	// Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
-	Labels         []string             `json:"labels"`
-	Owners         ListingOwners        `json:"owners"`
-	Definition     MCPDefinitionSummary `json:"definition"`
-	HasThumbnail   bool                 `json:"hasThumbnail"`
-	HasLandingPage bool                 `json:"hasLandingPage"`
+	Labels     []string             `json:"labels"`
+	Owners     ListingOwners        `json:"owners"`
+	Definition MCPDefinitionSummary `json:"definition"`
+	// Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+	// Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
 	// The subscription plans the draft offers.
 	SubscriptionPlans []ListingPlan `json:"subscriptionPlans"`
 	UpdatedBy         string        `json:"updatedBy"`
@@ -50,7 +52,7 @@ type MCPProxyPublicationDraftResponse struct {
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMCPProxyPublicationDraftResponse(portalHandle string, proxyId string, displayName string, version string, description string, endpointUrl string, productionUrl string, sandboxUrl string, agentVisibility string, tags []string, labels []string, owners ListingOwners, definition MCPDefinitionSummary, hasThumbnail bool, hasLandingPage bool, subscriptionPlans []ListingPlan, updatedBy string, updatedAt time.Time) *MCPProxyPublicationDraftResponse {
+func NewMCPProxyPublicationDraftResponse(portalHandle string, proxyId string, displayName string, version string, description string, endpointUrl string, productionUrl string, sandboxUrl string, agentVisibility string, tags []string, labels []string, owners ListingOwners, definition MCPDefinitionSummary, subscriptionPlans []ListingPlan, updatedBy string, updatedAt time.Time) *MCPProxyPublicationDraftResponse {
 	this := MCPProxyPublicationDraftResponse{}
 	this.PortalHandle = portalHandle
 	this.ProxyId = proxyId
@@ -65,8 +67,6 @@ func NewMCPProxyPublicationDraftResponse(portalHandle string, proxyId string, di
 	this.Labels = labels
 	this.Owners = owners
 	this.Definition = definition
-	this.HasThumbnail = hasThumbnail
-	this.HasLandingPage = hasLandingPage
 	this.SubscriptionPlans = subscriptionPlans
 	this.UpdatedBy = updatedBy
 	this.UpdatedAt = updatedAt
@@ -393,52 +393,68 @@ func (o *MCPProxyPublicationDraftResponse) SetDefinition(v MCPDefinitionSummary)
 	o.Definition = v
 }
 
-// GetHasThumbnail returns the HasThumbnail field value
+// GetHasThumbnail returns the HasThumbnail field value if set, zero value otherwise.
 func (o *MCPProxyPublicationDraftResponse) GetHasThumbnail() bool {
-	if o == nil {
+	if o == nil || IsNil(o.HasThumbnail) {
 		var ret bool
 		return ret
 	}
-
-	return o.HasThumbnail
+	return *o.HasThumbnail
 }
 
-// GetHasThumbnailOk returns a tuple with the HasThumbnail field value
+// GetHasThumbnailOk returns a tuple with the HasThumbnail field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *MCPProxyPublicationDraftResponse) GetHasThumbnailOk() (*bool, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.HasThumbnail) {
 		return nil, false
 	}
-	return &o.HasThumbnail, true
+	return o.HasThumbnail, true
 }
 
-// SetHasThumbnail sets field value
+// HasHasThumbnail returns a boolean if a field has been set.
+func (o *MCPProxyPublicationDraftResponse) HasHasThumbnail() bool {
+	if o != nil && !IsNil(o.HasThumbnail) {
+		return true
+	}
+
+	return false
+}
+
+// SetHasThumbnail gets a reference to the given bool and assigns it to the HasThumbnail field.
 func (o *MCPProxyPublicationDraftResponse) SetHasThumbnail(v bool) {
-	o.HasThumbnail = v
+	o.HasThumbnail = &v
 }
 
-// GetHasLandingPage returns the HasLandingPage field value
+// GetHasLandingPage returns the HasLandingPage field value if set, zero value otherwise.
 func (o *MCPProxyPublicationDraftResponse) GetHasLandingPage() bool {
-	if o == nil {
+	if o == nil || IsNil(o.HasLandingPage) {
 		var ret bool
 		return ret
 	}
-
-	return o.HasLandingPage
+	return *o.HasLandingPage
 }
 
-// GetHasLandingPageOk returns a tuple with the HasLandingPage field value
+// GetHasLandingPageOk returns a tuple with the HasLandingPage field value if set, nil otherwise
 // and a boolean to check if the value has been set.
 func (o *MCPProxyPublicationDraftResponse) GetHasLandingPageOk() (*bool, bool) {
-	if o == nil {
+	if o == nil || IsNil(o.HasLandingPage) {
 		return nil, false
 	}
-	return &o.HasLandingPage, true
+	return o.HasLandingPage, true
 }
 
-// SetHasLandingPage sets field value
+// HasHasLandingPage returns a boolean if a field has been set.
+func (o *MCPProxyPublicationDraftResponse) HasHasLandingPage() bool {
+	if o != nil && !IsNil(o.HasLandingPage) {
+		return true
+	}
+
+	return false
+}
+
+// SetHasLandingPage gets a reference to the given bool and assigns it to the HasLandingPage field.
 func (o *MCPProxyPublicationDraftResponse) SetHasLandingPage(v bool) {
-	o.HasLandingPage = v
+	o.HasLandingPage = &v
 }
 
 // GetSubscriptionPlans returns the SubscriptionPlans field value
@@ -536,8 +552,12 @@ func (o MCPProxyPublicationDraftResponse) ToMap() (map[string]interface{}, error
 	toSerialize["labels"] = o.Labels
 	toSerialize["owners"] = o.Owners
 	toSerialize["definition"] = o.Definition
-	toSerialize["hasThumbnail"] = o.HasThumbnail
-	toSerialize["hasLandingPage"] = o.HasLandingPage
+	if !IsNil(o.HasThumbnail) {
+		toSerialize["hasThumbnail"] = o.HasThumbnail
+	}
+	if !IsNil(o.HasLandingPage) {
+		toSerialize["hasLandingPage"] = o.HasLandingPage
+	}
 	toSerialize["subscriptionPlans"] = o.SubscriptionPlans
 	toSerialize["updatedBy"] = o.UpdatedBy
 	toSerialize["updatedAt"] = o.UpdatedAt

@@ -4153,15 +4153,19 @@ type ListAPIKeysResponse struct {
 
 // ListingOwners Contacts the portal shows with the listing.
 type ListingOwners struct {
-	BusinessOwner       *string              `json:"businessOwner,omitempty"`
-	BusinessOwnerEmail  *openapi_types.Email `json:"businessOwnerEmail,omitempty"`
-	TechnicalOwner      *string              `json:"technicalOwner,omitempty"`
-	TechnicalOwnerEmail *openapi_types.Email `json:"technicalOwnerEmail,omitempty"`
+	BusinessOwner *string `json:"businessOwner,omitempty"`
+
+	// BusinessOwnerEmail An email address; "Name <a@b>" is accepted and only the address is kept.
+	BusinessOwnerEmail *string `json:"businessOwnerEmail,omitempty"`
+	TechnicalOwner     *string `json:"technicalOwner,omitempty"`
+
+	// TechnicalOwnerEmail An email address; "Name <a@b>" is accepted and only the address is kept.
+	TechnicalOwnerEmail *string `json:"technicalOwnerEmail,omitempty"`
 }
 
 // ListingPlan A subscription plan a listing offers.
 type ListingPlan struct {
-	// DisplayName The plan's name now; empty when the plan no longer exists.
+	// DisplayName The plan's name now; empty when the plan no longer exists, or when it couldn't be read after a change that succeeded.
 	DisplayName string `json:"displayName"`
 
 	// Id The plan's handle, as sent in subscriptionPlanIds.
@@ -4447,9 +4451,13 @@ type MCPProxyPublicationDraftResponse struct {
 	DisplayName     string                                          `json:"displayName"`
 
 	// EndpointUrl The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
-	EndpointUrl    string `json:"endpointUrl"`
-	HasLandingPage bool   `json:"hasLandingPage"`
-	HasThumbnail   bool   `json:"hasThumbnail"`
+	EndpointUrl string `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
 
 	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
 	Labels []string `json:"labels"`
@@ -4494,8 +4502,12 @@ type MCPProxyPublicationResponse struct {
 	Description     string                                     `json:"description"`
 	DisplayName     string                                     `json:"displayName"`
 	EndpointUrl     string                                     `json:"endpointUrl"`
-	HasLandingPage  bool                                       `json:"hasLandingPage"`
-	HasThumbnail    bool                                       `json:"hasThumbnail"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
 
 	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
 	Labels []string `json:"labels"`
@@ -4506,10 +4518,8 @@ type MCPProxyPublicationResponse struct {
 	PortalName   string        `json:"portalName"`
 
 	// ProductionUrl The production URL the listing shows, as saved; empty for none.
-	ProductionUrl string    `json:"productionUrl"`
-	ProxyId       string    `json:"proxyId"`
-	PublishedAt   time.Time `json:"publishedAt"`
-	PublishedBy   string    `json:"publishedBy"`
+	ProductionUrl string `json:"productionUrl"`
+	ProxyId       string `json:"proxyId"`
 
 	// SandboxUrl The sandbox URL the listing shows; empty for none.
 	SandboxUrl string                            `json:"sandboxUrl"`
@@ -4518,7 +4528,13 @@ type MCPProxyPublicationResponse struct {
 	// SubscriptionPlans The subscription plans the live listing offers.
 	SubscriptionPlans []ListingPlan `json:"subscriptionPlans"`
 	Tags              []string      `json:"tags"`
-	Version           string        `json:"version"`
+
+	// UpdatedAt When the listing was last published or deprecated.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// UpdatedBy Who last published or deprecated the listing, as Platform API's updatedBy.
+	UpdatedBy string `json:"updatedBy"`
+	Version   string `json:"version"`
 
 	// ViewUrl The listing's page on the portal.
 	ViewUrl string `json:"viewUrl"`
@@ -4536,15 +4552,17 @@ type MCPProxyPublicationSummary struct {
 	DisplayName string `json:"displayName"`
 
 	// HasDraft A draft exists; for a published proxy, it holds changes not yet published.
-	HasDraft     bool       `json:"hasDraft"`
-	PortalHandle string     `json:"portalHandle"`
-	PortalName   string     `json:"portalName"`
-	PublishedAt  *time.Time `json:"publishedAt,omitempty"`
+	HasDraft     bool   `json:"hasDraft"`
+	PortalHandle string `json:"portalHandle"`
+	PortalName   string `json:"portalName"`
 
 	// State PUBLISHED or DEPRECATED when the portal lists the proxy (as its status there); DRAFT when only a draft exists.
-	State   MCPProxyPublicationSummaryState `json:"state"`
-	Version string                          `json:"version"`
-	ViewUrl *string                         `json:"viewUrl,omitempty"`
+	State MCPProxyPublicationSummaryState `json:"state"`
+
+	// UpdatedAt When the published listing was last published or deprecated.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Version   string     `json:"version"`
+	ViewUrl   *string    `json:"viewUrl,omitempty"`
 }
 
 // MCPProxyPublicationSummaryState PUBLISHED or DEPRECATED when the portal lists the proxy (as its status there); DRAFT when only a draft exists.

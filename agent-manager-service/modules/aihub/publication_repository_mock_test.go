@@ -26,6 +26,9 @@ import (
 //			DeleteByItemFunc: func(ctx context.Context, orgID string, itemID uuid.UUID) error {
 //				panic("mock out the DeleteByItem method")
 //			},
+//			DeleteDraftFunc: func(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time) error {
+//				panic("mock out the DeleteDraft method")
+//			},
 //			DemoteFunc: func(ctx context.Context, orgID string, liveID uuid.UUID, actor string) error {
 //				panic("mock out the Demote method")
 //			},
@@ -65,6 +68,9 @@ type PublicationRepositoryMock struct {
 
 	// DeleteByItemFunc mocks the DeleteByItem method.
 	DeleteByItemFunc func(ctx context.Context, orgID string, itemID uuid.UUID) error
+
+	// DeleteDraftFunc mocks the DeleteDraft method.
+	DeleteDraftFunc func(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time) error
 
 	// DemoteFunc mocks the Demote method.
 	DemoteFunc func(ctx context.Context, orgID string, liveID uuid.UUID, actor string) error
@@ -116,6 +122,17 @@ type PublicationRepositoryMock struct {
 			OrgID string
 			// ItemID is the itemID argument value.
 			ItemID uuid.UUID
+		}
+		// DeleteDraft holds details about calls to the DeleteDraft method.
+		DeleteDraft []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgID is the orgID argument value.
+			OrgID string
+			// DraftID is the draftID argument value.
+			DraftID uuid.UUID
+			// ReadAt is the readAt argument value.
+			ReadAt time.Time
 		}
 		// Demote holds details about calls to the Demote method.
 		Demote []struct {
@@ -213,6 +230,7 @@ type PublicationRepositoryMock struct {
 	lockContentKinds    sync.RWMutex
 	lockCreateDraft     sync.RWMutex
 	lockDeleteByItem    sync.RWMutex
+	lockDeleteDraft     sync.RWMutex
 	lockDemote          sync.RWMutex
 	lockDeprecate       sync.RWMutex
 	lockGet             sync.RWMutex
@@ -336,6 +354,50 @@ func (mock *PublicationRepositoryMock) DeleteByItemCalls() []struct {
 	mock.lockDeleteByItem.RLock()
 	calls = mock.calls.DeleteByItem
 	mock.lockDeleteByItem.RUnlock()
+	return calls
+}
+
+// DeleteDraft calls DeleteDraftFunc.
+func (mock *PublicationRepositoryMock) DeleteDraft(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time) error {
+	if mock.DeleteDraftFunc == nil {
+		panic("PublicationRepositoryMock.DeleteDraftFunc: method is nil but PublicationRepository.DeleteDraft was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		OrgID   string
+		DraftID uuid.UUID
+		ReadAt  time.Time
+	}{
+		Ctx:     ctx,
+		OrgID:   orgID,
+		DraftID: draftID,
+		ReadAt:  readAt,
+	}
+	mock.lockDeleteDraft.Lock()
+	mock.calls.DeleteDraft = append(mock.calls.DeleteDraft, callInfo)
+	mock.lockDeleteDraft.Unlock()
+	return mock.DeleteDraftFunc(ctx, orgID, draftID, readAt)
+}
+
+// DeleteDraftCalls gets all the calls that were made to DeleteDraft.
+// Check the length with:
+//
+//	len(mockedPublicationRepository.DeleteDraftCalls())
+func (mock *PublicationRepositoryMock) DeleteDraftCalls() []struct {
+	Ctx     context.Context
+	OrgID   string
+	DraftID uuid.UUID
+	ReadAt  time.Time
+} {
+	var calls []struct {
+		Ctx     context.Context
+		OrgID   string
+		DraftID uuid.UUID
+		ReadAt  time.Time
+	}
+	mock.lockDeleteDraft.RLock()
+	calls = mock.calls.DeleteDraft
+	mock.lockDeleteDraft.RUnlock()
 	return calls
 }
 

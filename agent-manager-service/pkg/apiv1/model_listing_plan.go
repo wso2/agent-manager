@@ -21,7 +21,7 @@ var _ MappedNullable = &ListingPlan{}
 type ListingPlan struct {
 	// The plan's handle, as sent in subscriptionPlanIds.
 	Id string `json:"id"`
-	// The plan's name now; empty when the plan no longer exists.
+	// The plan's name now; empty when the plan no longer exists, or when it couldn't be read after a change that succeeded.
 	DisplayName string `json:"displayName"`
 }
 

@@ -107,6 +107,9 @@ type Listing struct {
 	// HasThumbnail and HasLandingPage say which content the listing carries.
 	HasThumbnail   bool
 	HasLandingPage bool
+	// Partial is set when the plan names and content couldn't be read after a change
+	// that succeeded: they are unknown, not absent.
+	Partial bool
 	// Plans are the subscription plans the listing offers, named as they are now.
 	Plans []PlanRef
 }
@@ -302,16 +305,27 @@ func (s *publishingService) SaveDraft(
 			return nil, fmt.Errorf("failed to save the draft listing: %w", err)
 		}
 		// The proxy may have been deleted since it was read, and its listings removed
-		// before this one was saved: nothing would remove it later.
+		// before this one was saved: nothing would remove it later. When that can't be
+		// told, this draft is removed too and the save fails, so the caller retries.
 		rctx, recorded := recordContext(ctx)
 		defer recorded()
-		if s.proxyGone(rctx, orgID, proxy) {
+		gone, err := s.proxyDeleted(rctx, orgID, proxy)
+		switch {
+		case err != nil:
+			// A fresh bound: the check may have used up the first one.
+			dctx, removed := recordContext(ctx)
+			defer removed()
+			if derr := s.publications.DeleteDraft(dctx, orgID, draft.ID, draft.UpdatedAt); derr != nil {
+				return nil, fmt.Errorf("failed to remove a draft whose MCP proxy can't be read: %w", errors.Join(err, derr))
+			}
+			return nil, err
+		case gone:
 			if err := s.publications.DeleteByItem(rctx, orgID, proxy.itemID); err != nil {
 				return nil, fmt.Errorf("failed to remove the draft of a deleted MCP proxy: %w", err)
 			}
 			return nil, ErrMCPProxyNotFound
 		}
-		return s.view(ctx, portal, proxy.Handle, draft)
+		return s.recordedView(ctx, portal, proxy.Handle, draft), nil
 	}
 	readAt := existing.UpdatedAt
 	existing.DisplayName, existing.Version, existing.Description = displayName, version, desc
@@ -340,15 +354,15 @@ func (s *publishingService) SaveDraft(
 			return nil, fmt.Errorf("failed to save the draft listing: %w", err)
 		}
 	}
-	return s.view(ctx, portal, proxy.Handle, existing)
+	return s.recordedView(ctx, portal, proxy.Handle, existing), nil
 }
 
 func (s *publishingService) GetDraftDefinition(ctx context.Context, orgID, portalHandle, proxyHandle string) (json.RawMessage, error) {
-	draft, err := s.GetDraft(ctx, orgID, portalHandle, proxyHandle)
+	draft, err := s.row(ctx, orgID, portalHandle, proxyHandle, true)
 	if err != nil {
 		return nil, err
 	}
-	return definitionOrNotFound(draft.Publication.Definition)
+	return definitionOrNotFound(draft.Definition)
 }
 
 func (s *publishingService) ReplaceDraftDefinition(
@@ -384,11 +398,11 @@ func (s *publishingService) ReplaceDraftDefinition(
 func (s *publishingService) GetDraftSyncedDefinition(
 	ctx context.Context, orgID, portalHandle, proxyHandle string,
 ) (json.RawMessage, error) {
-	draft, err := s.GetDraft(ctx, orgID, portalHandle, proxyHandle)
+	draft, err := s.row(ctx, orgID, portalHandle, proxyHandle, true)
 	if err != nil {
 		return nil, err
 	}
-	return syncedDefinition(draft.Publication), nil
+	return syncedDefinition(draft), nil
 }
 
 // ReplaceDraftSyncedDefinition records the MCP proxy's whole definition the draft was
@@ -426,11 +440,11 @@ func (s *publishingService) ReplaceDraftSyncedDefinition(
 func (s *publishingService) GetPublicationSyncedDefinition(
 	ctx context.Context, orgID, portalHandle, proxyHandle string,
 ) (json.RawMessage, error) {
-	live, err := s.GetPublication(ctx, orgID, portalHandle, proxyHandle)
+	live, err := s.row(ctx, orgID, portalHandle, proxyHandle, false)
 	if err != nil {
 		return nil, err
 	}
-	return syncedDefinition(live.Publication), nil
+	return syncedDefinition(live), nil
 }
 
 // syncedDefinition is what the listing was last synced with; a listing saved before that
@@ -460,11 +474,11 @@ func (s *publishingService) GetPublication(ctx context.Context, orgID, portalHan
 func (s *publishingService) GetPublicationDefinition(
 	ctx context.Context, orgID, portalHandle, proxyHandle string,
 ) (json.RawMessage, error) {
-	live, err := s.GetPublication(ctx, orgID, portalHandle, proxyHandle)
+	live, err := s.row(ctx, orgID, portalHandle, proxyHandle, false)
 	if err != nil {
 		return nil, err
 	}
-	return definitionOrNotFound(live.Publication.Definition)
+	return definitionOrNotFound(live.Definition)
 }
 
 func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, bool, error) {
@@ -472,7 +486,6 @@ func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, pr
 	if err != nil {
 		return nil, false, err
 	}
-	auditListing(ctx, KindMCPProxy, proxy.itemID, proxy.Handle, portal)
 	draft, err := s.get(ctx, orgID, proxy.itemID, portal.ID, true)
 	if err != nil {
 		return nil, false, err
@@ -492,18 +505,12 @@ func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, pr
 	if err != nil {
 		return nil, false, err
 	}
-	target, err := s.credentials.Target(ctx, portal)
+	target, err := s.target(ctx, orgID, portal)
 	if err != nil {
 		return nil, false, err
 	}
 	listing := portalListing(draft, StatusPublished)
 	listing.Definition = []byte(definition)
-	if len(listing.Labels) == 0 {
-		listing.Labels, err = s.clearedLabels(ctx, orgID, proxy.itemID, portal.ID)
-		if err != nil {
-			return nil, false, err
-		}
-	}
 	// Only the portal calls share the deadline: what they did is recorded after it, and
 	// after the caller has gone (recordContext).
 	pctx, cancel := context.WithTimeout(ctx, portalOperationTimeout)
@@ -512,6 +519,7 @@ func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, pr
 	if err != nil {
 		return nil, false, s.portalError(ctx, orgID, portal, "check the listing", err)
 	}
+	listing.Labels = clearedLabels(listing.Labels, exists)
 	// The portal must have the plans before a listing can name them (Platform API's order).
 	createdPlans, err := s.syncPlans(pctx, orgID, portal, target, plans)
 	if err != nil {
@@ -562,8 +570,7 @@ func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, 
 	if err != nil {
 		return err
 	}
-	auditListing(ctx, KindMCPProxy, live.ItemID, proxy.Handle, portal)
-	target, err := s.credentials.Target(ctx, portal)
+	target, err := s.target(ctx, orgID, portal)
 	if err != nil {
 		return err
 	}
@@ -578,6 +585,9 @@ func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, 
 	defer recorded()
 	if err := s.publications.Demote(rctx, orgID, live.ID, valueOrEmpty(callerID(ctx))); err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
+			if s.proxyGone(rctx, orgID, proxy) {
+				return ErrMCPProxyNotFound
+			}
 			return fmt.Errorf("%w: the MCP proxy was already unpublished by another request", ErrStateConflict)
 		}
 		return fmt.Errorf("failed to record the removed listing: %w", err)
@@ -587,6 +597,9 @@ func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, 
 }
 
 func (s *publishingService) ListForProxy(ctx context.Context, orgID, proxyHandle string) ([]ListingSummary, string, error) {
+	if err := checkText(proxyHandle); err != nil {
+		return nil, "", err
+	}
 	proxy, err := s.describe(ctx, orgID, proxyHandle)
 	if err != nil && !errors.Is(err, ErrMCPProxyNotDeployed) {
 		return nil, "", err
@@ -682,6 +695,9 @@ func (s *publishingService) describe(ctx context.Context, orgID, handle string) 
 func (s *publishingService) load(
 	ctx context.Context, orgID, portalHandle, proxyHandle string,
 ) (*Portal, *mcpProxy, error) {
+	if err := checkText(portalHandle, proxyHandle); err != nil {
+		return nil, nil, err
+	}
 	proxy, err := s.describe(ctx, orgID, proxyHandle)
 	// Every operation works whatever the proxy's deployment, as on the API
 	// Control Plane: a proxy not deployed has no gateway URL, so its listing
@@ -696,6 +712,9 @@ func (s *publishingService) load(
 		}
 		return nil, nil, fmt.Errorf("failed to get API portal: %w", err)
 	}
+	// Every change records what it acted on once both are found, refused ones too; reads
+	// record nothing.
+	auditListing(ctx, KindMCPProxy, proxy.itemID, proxy.Handle, portal)
 	return portal, proxy, nil
 }
 
@@ -713,6 +732,16 @@ func (s *publishingService) get(ctx context.Context, orgID string, artifactID, p
 	return p, nil
 }
 
+// row reads a listing's own record, without the reads a full view makes, for the
+// routes that return only its definition.
+func (s *publishingService) row(ctx context.Context, orgID, portalHandle, proxyHandle string, draft bool) (*Publication, error) {
+	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
+	if err != nil {
+		return nil, err
+	}
+	return s.get(ctx, orgID, proxy.itemID, portal.ID, draft)
+}
+
 func (s *publishingService) view(ctx context.Context, portal *Portal, proxyHandle string, p *Publication) (*Listing, error) {
 	out := &Listing{Publication: p, Portal: portal, ProxyHandle: proxyHandle}
 	if p.Definition != nil {
@@ -723,15 +752,21 @@ func (s *publishingService) view(ctx context.Context, portal *Portal, proxyHandl
 	if !p.IsDraft {
 		out.ViewURL = mcpListingViewURL(portal, p.PortalRef)
 	}
+	// Until the plan names and content are read, they are unknown (Partial), not absent.
+	out.Partial = true
+	for _, h := range p.SubscriptionPlans {
+		out.Plans = append(out.Plans, PlanRef{Handle: h})
+	}
 	plans, err := s.planRefs(ctx, p.OrgID, p.SubscriptionPlans)
 	if err != nil {
-		return nil, err
+		return out, err
 	}
 	out.Plans = plans
 	kinds, err := s.publications.ContentKinds(ctx, p.OrgID, p.ID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to read the listing's content: %w", err)
+		return out, fmt.Errorf("failed to read the listing's content: %w", err)
 	}
+	out.Partial = false
 	for _, kind := range kinds {
 		switch kind {
 		case ContentThumbnail:
@@ -896,35 +931,62 @@ func recordContext(ctx context.Context) (context.Context, context.CancelFunc) {
 // proxyGone reports whether the MCP proxy was deleted, or replaced by one with its handle,
 // since it was read. When that can't be read it is taken to be there.
 func (s *publishingService) proxyGone(ctx context.Context, orgID string, proxy *mcpProxy) bool {
+	gone, _ := s.proxyDeleted(ctx, orgID, proxy)
+	return gone
+}
+
+// proxyDeleted is proxyGone with the read's error, when it couldn't tell.
+func (s *publishingService) proxyDeleted(ctx context.Context, orgID string, proxy *mcpProxy) (bool, error) {
 	now, err := s.describe(ctx, orgID, proxy.Handle)
-	if errors.Is(err, ErrMCPProxyNotFound) {
-		return true
+	switch {
+	case errors.Is(err, ErrMCPProxyNotFound):
+		return true, nil
+	case now != nil:
+		return now.itemID != proxy.itemID, nil
+	case err != nil:
+		return false, err
 	}
-	return now != nil && now.itemID != proxy.itemID
+	return false, nil
 }
 
 // defaultView is the portal's default view, by its handle.
 const defaultView = "default"
 
-// clearedLabels is what to send for a draft without labels. The portal puts a new listing
-// without any in its default view, but keeps an existing listing's: one that has some
-// is moved to the default view by name.
-func (s *publishingService) clearedLabels(ctx context.Context, orgID string, itemID, portalID uuid.UUID) ([]string, error) {
-	live, err := s.get(ctx, orgID, itemID, portalID, false)
-	if errors.Is(err, ErrNotPublished) {
-		return []string{}, nil
+// target reads the portal's key for a call to it. An edit writes the portal's URL and key
+// in one transaction, but the portal was read before the key here, so it is read again: if it
+// changed in between, the call is refused rather than send the new key to the old URL (as
+// the connection check does, which reads again instead).
+func (s *publishingService) target(ctx context.Context, orgID string, portal *Portal) (portalclient.Target, error) {
+	target, err := s.credentials.Target(ctx, portal)
+	if err != nil {
+		return portalclient.Target{}, err
+	}
+	again, err := s.portals.GetByHandle(ctx, orgID, portal.Handle)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return portalclient.Target{}, ErrPortalNotFound
 	}
 	if err != nil {
-		return nil, err
+		return portalclient.Target{}, fmt.Errorf("failed to get API portal: %w", err)
 	}
-	if len(live.Labels) == 0 {
-		return []string{}, nil
+	if again.ID != portal.ID || !again.UpdatedAt.Equal(portal.UpdatedAt) {
+		return portalclient.Target{}, fmt.Errorf("%w: the API portal changed during the request; try again", httpx.ErrConflict)
 	}
-	return []string{defaultView}, nil
+	return target, nil
 }
 
-// auditListing names, on the request's audit record, what a publish, unpublish or
-// deprecate acted on: the MCP proxy or agent, and the portal.
+// clearedLabels is what to send for a draft's labels. The portal puts a new listing without
+// labels under its default label, but keeps an existing listing's labels when none are sent;
+// so a listing the portal already has (exists, its own answer, which also covers a first
+// publish whose record was never written) is sent the default label to clear its others.
+func clearedLabels(labels []string, exists bool) []string {
+	if len(labels) > 0 || !exists {
+		return labels
+	}
+	return []string{defaultView}
+}
+
+// auditListing names, on the request's audit record, what a change to a listing acted
+// on: the MCP proxy or agent, and the portal.
 func auditListing(ctx context.Context, kind string, itemID uuid.UUID, name string, portal *Portal) {
 	modkit.AuditResource(ctx, kind, itemID.String(), name)
 	modkit.AuditDetail(ctx, "portal", portal.Handle)

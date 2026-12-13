@@ -75,6 +75,10 @@ func (c *controller) ListAPIPortals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if err := checkText(q.Get("query")); err != nil {
+		writeAPIPortalError(w, r, err, "")
+		return
+	}
 	list, total, err := c.portals.List(r.Context(), modkit.OrgID(r.Context()), PortalListQuery{
 		Search:    q.Get("query"),
 		SortBy:    strings.TrimSpace(q.Get("sortBy")),
@@ -167,7 +171,7 @@ func (c *controller) CheckAPIPortalConnection(w http.ResponseWriter, r *http.Req
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// decodeAPIPortalBody decodes a bounded JSON body, answering 400 itself when it cannot.
+// decodeAPIPortalBody decodes a portal route's JSON body, answering 413 or 400 itself when it cannot.
 func decodeAPIPortalBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	return decodeBounded(w, r, out, maxAPIPortalRequestBytes)
 }
@@ -194,6 +198,10 @@ func decodeBounded(w http.ResponseWriter, r *http.Request, out any, limit int64)
 // message comes from this service's own errors; the portal's free text never
 // reaches the caller.
 func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	if errors.Is(err, ErrCatalogUnavailable) {
+		writeModuleDisabled(w, catalogModule)
+		return
+	}
 	type mapping struct {
 		target error
 		status int
@@ -217,7 +225,6 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 		{ErrDefinitionInvalid, http.StatusBadRequest, CodeDefinitionInvalid},
 		{httpx.ErrInvalidInput, http.StatusBadRequest, httpx.ErrCodeInvalidInput},
 		{ErrPortalUnavailable, http.StatusServiceUnavailable, CodePortalUnavailable},
-		{ErrCatalogUnavailable, http.StatusBadRequest, CodeCatalogUnavailable},
 	} {
 		if errors.Is(err, m.target) {
 			httpx.WriteErrorResponseWithReason(w, m.status, err.Error(), "", m.code)
@@ -226,4 +233,20 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 	}
 	logger.GetLogger(r.Context()).Error(fallback, "error", err)
 	httpx.WriteErrorResponse(w, http.StatusInternalServerError, fallback)
+}
+
+// catalogModule is the module that describes MCP proxies (mcp.catalog/v1).
+const catalogModule = "ai-gateway"
+
+// writeModuleDisabled answers as the core does for an operation whose module is off
+// (501 module_disabled), naming the module this one needs: without it the feature is
+// not available in this deployment.
+func writeModuleDisabled(w http.ResponseWriter, module string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNotImplemented)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"code":    "module_disabled",
+		"module":  module,
+		"message": "The " + module + " module is not on in this deployment.",
+	})
 }

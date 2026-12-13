@@ -18851,6 +18851,7 @@ type ListAPIPortalsResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ApiPortalListResponse
+	JSON400      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -18877,6 +18878,7 @@ type CreateAPIPortalResp struct {
 	JSON201      *ApiPortalDocument
 	JSON400      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON413      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 	JSON503      *PortalErrorResponse
@@ -18901,6 +18903,7 @@ func (r CreateAPIPortalResp) StatusCode() int {
 type DeleteAPIPortalResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
@@ -18928,6 +18931,7 @@ type GetAPIPortalResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *ApiPortalDocument
+	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
@@ -18956,6 +18960,7 @@ type UpdateAPIPortalResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON413      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 	JSON503      *PortalErrorResponse
@@ -18981,6 +18986,7 @@ type CheckAPIPortalConnectionResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
 	JSON200      *APIPortalConnectionCheckResponse
+	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
@@ -29255,6 +29261,13 @@ func ParseListAPIPortalsResp(rsp *http.Response) (*ListAPIPortalsResp, error) {
 		}
 		response.JSON200 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -29309,6 +29322,13 @@ func ParseCreateAPIPortalResp(rsp *http.Response) (*CreateAPIPortalResp, error) 
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -29349,6 +29369,13 @@ func ParseDeleteAPIPortalResp(rsp *http.Response) (*DeleteAPIPortalResp, error) 
 	}
 
 	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -29409,6 +29436,13 @@ func ParseGetAPIPortalResp(rsp *http.Response) (*GetAPIPortalResp, error) {
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest PortalErrorResponse
@@ -29478,6 +29512,13 @@ func ParseUpdateAPIPortalResp(rsp *http.Response) (*UpdateAPIPortalResp, error) 
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -29524,6 +29565,13 @@ func ParseCheckAPIPortalConnectionResp(rsp *http.Response) (*CheckAPIPortalConne
 			return nil, err
 		}
 		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest PortalErrorResponse

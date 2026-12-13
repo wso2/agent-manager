@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -112,15 +113,32 @@ func (s *publishingService) lookupPlans(ctx context.Context, orgID string, handl
 	return s.plans(ctx, orgID, handles)
 }
 
-// cleanPlanHandles trims the handles and drops blanks and repeats, keeping the order given.
-func cleanPlanHandles(handles []string) []string {
+// maxPlanHandle is a plan handle's column size.
+const maxPlanHandle = 40
+
+// cleanPlanHandles trims the handles and drops blanks and repeats in one pass, as Platform API's dedupe,
+// keeping the order given. A handle no plan could have (too long, not text) is refused before any read.
+func cleanPlanHandles(handles []string) ([]string, error) {
 	out := make([]string, 0, len(handles))
+	seen := make(map[string]struct{}, len(handles))
 	for _, h := range handles {
-		if h = strings.TrimSpace(h); h != "" && !slices.Contains(out, h) {
-			out = append(out, h)
+		h = strings.TrimSpace(h)
+		if h == "" {
+			continue
 		}
+		if _, dup := seen[h]; dup {
+			continue
+		}
+		if !utf8.ValidString(h) || utf8.RuneCountInString(h) > maxPlanHandle {
+			return nil, fmt.Errorf("%w: subscription plan handles are text of at most %d characters", httpx.ErrInvalidInput, maxPlanHandle)
+		}
+		if err := checkText(h); err != nil {
+			return nil, err
+		}
+		seen[h] = struct{}{}
+		out = append(out, h)
 	}
-	return out
+	return out, nil
 }
 
 // draftPlans decides the plans a saved draft offers. requested nil keeps current; a new draft (current nil and
@@ -146,19 +164,27 @@ func (s *publishingService) draftPlans(
 		}
 		return out, nil
 	}
-	handles := cleanPlanHandles(requested)
-	plans, err := s.lookupPlans(ctx, orgID, handles)
+	handles, err := cleanPlanHandles(requested)
 	if err != nil {
 		return nil, err
 	}
-	var notOffered, unusable []string
+	// Only the added plans the proxy offers are read, so the reads are bounded by the proxy's own list.
+	var notOffered, unusable, toRead []string
 	for _, h := range handles {
-		if slices.Contains(current, h) {
-			continue
-		}
-		if !slices.Contains(offered, h) {
+		switch {
+		case slices.Contains(current, h):
+		case !slices.Contains(offered, h):
 			notOffered = append(notOffered, h)
-		} else if p, ok := plans[h]; !ok || !p.Usable || p.Expired {
+		default:
+			toRead = append(toRead, h)
+		}
+	}
+	plans, err := s.lookupPlans(ctx, orgID, toRead)
+	if err != nil {
+		return nil, err
+	}
+	for _, h := range toRead {
+		if p, ok := plans[h]; !ok || !p.Usable || p.Expired {
 			unusable = append(unusable, h)
 		}
 	}
@@ -201,7 +227,7 @@ func (s *publishingService) publishPlans(ctx context.Context, orgID string, offe
 	for _, h := range handles {
 		p, ok := plans[h]
 		switch {
-		case !ok || !p.Usable:
+		case !ok || !p.Usable || p.Expired:
 			unusable = append(unusable, h)
 		case !slices.Contains(offered, h):
 			notOffered = append(notOffered, h)

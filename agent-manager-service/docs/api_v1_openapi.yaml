@@ -9313,6 +9313,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiPortalListResponse"
+        "400":
+          description: Invalid request, such as a handle or search that isn't text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -9321,6 +9327,11 @@ paths:
                 $ref: "#/components/schemas/PortalErrorResponse"
     post:
       x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.api_portal.created
+        scope: org
+        category: AI Hub
+        description: An AI Hub was added.
       tags:
         - API Portals
       summary: Add an API portal
@@ -9345,6 +9356,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiPortalDocument"
+        "413":
+          description: The body is over 64 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "400":
           description: Invalid request
           content:
@@ -9395,6 +9412,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiPortalDocument"
+        "400":
+          description: Invalid request, such as a handle or search that isn't text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "404":
           description: API portal not found
           content:
@@ -9432,6 +9455,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiPortalDocument"
+        "413":
+          description: The body is over 64 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "400":
           description: Invalid request
           content:
@@ -9464,6 +9493,11 @@ paths:
                 $ref: "#/components/schemas/PortalErrorResponse"
     delete:
       x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.api_portal.deleted
+        scope: org
+        category: AI Hub
+        description: An AI Hub was removed.
       tags:
         - API Portals
       summary: Remove an API portal
@@ -9482,6 +9516,12 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: API portal removed
+        "400":
+          description: Invalid request, such as a handle or search that isn't text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "404":
           description: API portal not found
           content:
@@ -9537,6 +9577,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/APIPortalConnectionCheckResponse"
+        "400":
+          description: Invalid request, such as a handle or search that isn't text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "404":
           description: API portal not found
           content:
@@ -9597,7 +9643,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "400":
-          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
           content:
             application/json:
               schema:
@@ -9614,7 +9660,10 @@ paths:
         A new draft gets the tools, resources and prompts its MCP server offers
         as its definition; an existing draft keeps its definition unless
         refreshDefinition is set. Every field is replaced: omitted tags, labels
-        and owners are cleared. The body is at most 10 MiB (413). A new draft has no thumbnail or landing page,
+        and owners are cleared; omitted subscriptionPlanIds keep the draft's plans.
+        The body is at most 10 MiB (413). A new draft whose MCP server's tools,
+        resources and prompts are over 1 MiB starts without a definition;
+        refreshDefinition then answers 413. A new draft has no thumbnail or landing page,
         even when the listing is published (as on Platform API): publishing it
         clears the portal's, unless they are set on the draft first.
       operationId: saveMCPProxyPublicationDraft
@@ -9634,7 +9683,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MCPProxyPublicationDraftResponse"
         "400":
-          description: Invalid request, or the proxy cannot be published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Invalid request, or the proxy cannot be published
           content:
             application/json:
               schema:
@@ -9646,7 +9695,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "413":
-          description: The body is over 10 MiB
+          description: The body is over 10 MiB, or refreshDefinition read a definition over 1 MiB (DEFINITION_TOO_LARGE)
           content:
             application/json:
               schema:
@@ -9705,7 +9754,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "400":
-          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
           content:
             application/json:
               schema:
@@ -9731,7 +9780,7 @@ paths:
         "204":
           description: Definition replaced
         "400":
-          description: Invalid definition, or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Invalid definition, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -9806,7 +9855,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "400":
-          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
           content:
             application/json:
               schema:
@@ -9833,7 +9882,7 @@ paths:
         "204":
           description: Synced definition recorded
         "400":
-          description: Invalid definition, or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Invalid definition, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -9897,7 +9946,7 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: The MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -9943,7 +9992,7 @@ paths:
         "204":
           description: Thumbnail saved
         "400":
-          description: Not a PNG or JPEG image, or not a multipart form, or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Not a PNG or JPEG image, or not a multipart form, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -9978,7 +10027,7 @@ paths:
         "204":
           description: Thumbnail removed (or there was none)
         "400":
-          description: The MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10026,7 +10075,7 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: The MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10068,7 +10117,7 @@ paths:
         "204":
           description: Landing page saved
         "400":
-          description: Not UTF-8 text, or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: Not UTF-8 text, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10103,7 +10152,7 @@ paths:
         "204":
           description: Landing page removed (or there was none)
         "400":
-          description: The MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10162,7 +10211,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "400":
-          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
           content:
             application/json:
               schema:
@@ -10209,7 +10258,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "400":
-          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
           content:
             application/json:
               schema:
@@ -10259,7 +10308,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "400":
-          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
           content:
             application/json:
               schema:
@@ -10299,7 +10348,7 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: The MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10347,7 +10396,7 @@ paths:
                 type: string
                 format: binary
         "400":
-          description: The MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10380,6 +10429,11 @@ paths:
           type: string
     post:
       x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.publication.published
+        scope: org
+        category: AI Hub
+        description: An MCP proxy was published to an AI Hub, or its listing was updated.
       tags:
         - API Portals
       summary: Publish the draft listing of an MCP proxy to a portal
@@ -10410,7 +10464,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MCPProxyPublicationResponse"
         "400":
-          description: The draft cannot be published (no definition, or a subscription plan it offers is no longer active or no longer offered by the proxy, each named), or the MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The draft cannot be published (no definition, or a subscription plan it offers is no longer active, has expired or is no longer offered by the proxy, each named), or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10422,7 +10476,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: The portal refused the listing, or the draft changed during the push
+          description: The portal refused the listing, or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -10455,6 +10509,11 @@ paths:
           type: string
     post:
       x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.publication.unpublished
+        scope: org
+        category: AI Hub
+        description: An MCP proxy was taken off an AI Hub.
       tags:
         - API Portals
       summary: Remove an MCP proxy's listing from a portal
@@ -10468,7 +10527,7 @@ paths:
         "204":
           description: Listing removed
         "400":
-          description: The MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10480,7 +10539,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: It is not published there, or the portal refused to remove the listing (for example, it has subscriptions)
+          description: It is not published there, or the portal refused to remove the listing (for example, it has subscriptions), or the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -10513,6 +10572,11 @@ paths:
           type: string
     post:
       x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.publication.deprecated
+        scope: org
+        category: AI Hub
+        description: An MCP proxy's listing on an AI Hub was marked deprecated.
       tags:
         - API Portals
       summary: Deprecate an MCP proxy's listing on a portal
@@ -10531,7 +10595,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/MCPProxyPublicationResponse"
         "400":
-          description: The MCP proxy belongs to a project, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
@@ -10543,7 +10607,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: It is not published there or is already deprecated, or the portal refused the change
+          description: It is not published there or is already deprecated, or the portal refused the change, or the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -10597,7 +10661,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "400":
-          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published, or the AI Gateway module, which describes MCP proxies, is off (MCP_CATALOG_UNAVAILABLE)
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
           content:
             application/json:
               schema:
@@ -10668,7 +10732,9 @@ components:
         maximum: 100
   responses:
     ModuleDisabled:
-      description: The operation's module is off in this deployment.
+      description: >-
+        The operation's module is off in this deployment, or a module it needs is (MCP proxy publishing needs
+        ai-gateway); `module` names it.
       content:
         application/json:
           schema:
@@ -16141,7 +16207,7 @@ components:
           description: The plan's handle, as sent in subscriptionPlanIds.
         displayName:
           type: string
-          description: The plan's name now; empty when the plan no longer exists.
+          description: The plan's name now; empty when the plan no longer exists, or when it couldn't be read after a change that succeeded.
     ListingOwners:
       type: object
       description: Contacts the portal shows with the listing.
@@ -16151,15 +16217,15 @@ components:
           maxLength: 255
         businessOwnerEmail:
           type: string
-          format: email
           maxLength: 255
+          description: An email address; "Name <a@b>" is accepted and only the address is kept.
         technicalOwner:
           type: string
           maxLength: 255
         technicalOwnerEmail:
           type: string
-          format: email
           maxLength: 255
+          description: An email address; "Name <a@b>" is accepted and only the address is kept.
     MCPDefinitionSummary:
       type: object
       required: [tools, resources, prompts]
@@ -16194,7 +16260,7 @@ components:
             additionalProperties: true
     MCPProxyPublicationDraftResponse:
       type: object
-      required: [portalHandle, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, definition, hasThumbnail, hasLandingPage, subscriptionPlans, updatedBy, updatedAt]
+      required: [portalHandle, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, definition, subscriptionPlans, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -16238,8 +16304,10 @@ components:
           $ref: "#/components/schemas/MCPDefinitionSummary"
         hasThumbnail:
           type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
         hasLandingPage:
           type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
         subscriptionPlans:
           type: array
           description: The subscription plans the draft offers.
@@ -16252,7 +16320,7 @@ components:
           format: date-time
     MCPProxyPublicationResponse:
       type: object
-      required: [portalHandle, portalName, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, status, definition, hasThumbnail, hasLandingPage, subscriptionPlans, viewUrl, publishedBy, publishedAt]
+      required: [portalHandle, portalName, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, status, definition, subscriptionPlans, viewUrl, updatedBy, updatedAt]
       properties:
         portalHandle:
           type: string
@@ -16300,8 +16368,10 @@ components:
           $ref: "#/components/schemas/MCPDefinitionSummary"
         hasThumbnail:
           type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
         hasLandingPage:
           type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
         subscriptionPlans:
           type: array
           description: The subscription plans the live listing offers.
@@ -16310,11 +16380,13 @@ components:
         viewUrl:
           type: string
           description: The listing's page on the portal.
-        publishedBy:
+        updatedBy:
           type: string
-        publishedAt:
+          description: Who last published or deprecated the listing, as Platform API's updatedBy.
+        updatedAt:
           type: string
           format: date-time
+          description: When the listing was last published or deprecated.
     MCPProxyPublicationSummary:
       type: object
       required: [portalHandle, portalName, state, hasDraft, displayName, version]
@@ -16337,9 +16409,10 @@ components:
           type: string
         viewUrl:
           type: string
-        publishedAt:
+        updatedAt:
           type: string
           format: date-time
+          description: When the published listing was last published or deprecated.
     MCPProxyPublicationListResponse:
       type: object
       description: The proxy's listings, one per portal. Not paginated.

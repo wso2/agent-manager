@@ -98,14 +98,14 @@ func publishingManifest() (perms []modkit.Permission, audits []modkit.AuditActio
 		{Name: portalperm.Short(portalperm.APIPortalDelete), Class: "credential", Description: "Remove an AI Hub", Details: deleteDetails},
 		{Name: ActionCheckPortal, Description: "Check that an AI Hub accepts this control plane's key"},
 		{Name: ActionPublish, Class: "deployment", Severity: "notice", Description: "Publish an MCP proxy to an AI Hub", Details: listingDetails},
-		{Name: ActionSaveDraft, Description: "Save the draft listing of an MCP proxy for an AI Hub"},
-		{Name: ActionReplaceDefinition, Description: "Replace the tools of an MCP proxy's draft listing"},
+		{Name: ActionSaveDraft, Description: "Save the draft listing of an MCP proxy for an AI Hub", Details: listingDetails},
+		{Name: ActionReplaceDefinition, Description: "Replace the tools of an MCP proxy's draft listing, or record what its MCP server offered", Details: listingDetails},
 		{Name: ActionUnpublish, Class: "deployment", Severity: "notice", Description: "Take an MCP proxy's listing off an AI Hub", Details: listingDetails},
 		{Name: ActionDeprecate, Class: "deployment", Severity: "notice", Description: "Mark an MCP proxy's listing on an AI Hub as deprecated", Details: listingDetails},
-		{Name: ActionSaveThumbnail, Description: "Set the thumbnail of a draft listing"},
-		{Name: ActionDeleteThumbnail, Description: "Remove the thumbnail of a draft listing"},
-		{Name: ActionSaveLandingPage, Description: "Set the landing page of a draft listing"},
-		{Name: ActionDeleteLandingPage, Description: "Remove the landing page of a draft listing"},
+		{Name: ActionSaveThumbnail, Description: "Set the thumbnail of a draft listing", Details: listingDetails},
+		{Name: ActionDeleteThumbnail, Description: "Remove the thumbnail of a draft listing", Details: listingDetails},
+		{Name: ActionSaveLandingPage, Description: "Set the landing page of a draft listing", Details: listingDetails},
+		{Name: ActionDeleteLandingPage, Description: "Remove the landing page of a draft listing", Details: listingDetails},
 	}
 	return permissions(), audits
 }

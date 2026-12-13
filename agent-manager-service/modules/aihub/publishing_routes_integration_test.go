@@ -1,3 +1,5 @@
+//go:build integration
+
 // Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
 // Choreo Labs LLC licenses this file to you under the Apache License,
@@ -13,8 +15,6 @@
 // KIND, either express or implied.  See the License for the
 // specific language governing permissions and limitations
 // under the License.
-
-//go:build integration
 
 package aihub
 
@@ -170,6 +170,7 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 	first := decodeBody(t, published)
 	assert.Equal(t, StatusPublished, first["status"])
 	assert.Equal(t, []string{"partners"}, w.listed["deepwiki"].Labels)
+	assert.Equal(t, []string{"gold"}, w.listed["deepwiki"].SubscriptionPlans, "the listing names the plans it offers")
 	assert.Contains(t, string(w.listed["deepwiki"].Definition), "9223372036854775807")
 	assert.Equal(t, "# DeepWiki", zipEntries(t, w.content["deepwiki"])["content/web/api-content.md"])
 	w.call(t, http.MethodGet, "/draft", "", http.StatusNotFound)
@@ -182,7 +183,9 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 
 	// A second draft without labels: the portal is told to use its default view.
 	w.call(t, http.MethodPut, "/draft", `{"displayName":"DeepWiki 2","version":"v2"}`, http.StatusOK)
-	w.call(t, http.MethodPut, "/draft", `{"displayName":"DeepWiki 2","version":"v2","refreshDefinition":true}`, http.StatusOK)
+	w.catalog.proxy.Tools = []map[string]any{{"name": "read_wiki"}, {"name": "ask"}, {"name": "search"}}
+	refreshed := decodeBody(t, w.call(t, http.MethodPut, "/draft", `{"displayName":"DeepWiki 2","version":"v2","refreshDefinition":true}`, http.StatusOK))
+	assert.Equal(t, 3.0, refreshed["definition"].(map[string]any)["tools"], "a refresh takes the server's current tools")
 	w.call(t, http.MethodPut, "/draft/landing-page", "x", http.StatusNoContent)
 	w.call(t, http.MethodGet, "/draft/landing-page", "", http.StatusOK)
 	w.call(t, http.MethodDelete, "/draft/landing-page", "", http.StatusNoContent)

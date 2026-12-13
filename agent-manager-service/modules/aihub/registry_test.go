@@ -30,6 +30,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -508,6 +509,8 @@ func TestTargetWithoutAKeyIsUnavailable(t *testing.T) {
 	svc := newTestRegistry(&PortalRepositoryMock{}, newFakeSecrets())
 	_, err := svc.Target(context.Background(), &Portal{OrgID: testPortalOU, Handle: "partners", URL: "https://p.example.com"})
 	assert.ErrorIs(t, err, ErrPortalUnavailable)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "the cause stays in the chain")
+	assert.NotContains(t, err.Error(), modkit.ErrNotFound.Error(), "but not in the message")
 }
 
 // A pending portal's URL can't change, as on Platform API.
@@ -519,5 +522,11 @@ func TestPendingPortalKeepsItsURL(t *testing.T) {
 	}
 	moved := "https://elsewhere.example.internal:9545"
 	_, err := newTestRegistry(repo, newFakeSecrets()).Update(context.Background(), testPortalOU, "partners", PortalUpdate{URL: &moved})
+	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
+}
+
+// A handle no portal could have is refused before any read.
+func TestRegistryRefusesUnstorableHandles(t *testing.T) {
+	_, err := newTestRegistry(&PortalRepositoryMock{}, newFakeSecrets()).Get(context.Background(), testPortalOU, "part\x00ners")
 	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 }
