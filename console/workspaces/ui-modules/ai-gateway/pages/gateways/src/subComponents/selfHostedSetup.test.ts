@@ -172,26 +172,24 @@ describe("productChartRef", () => {
 });
 
 describe("helmReleaseName", () => {
-  it("keeps a short gateway name", () => {
+  it("keeps a name of up to 44 characters", () => {
     expect(helmReleaseName("edge")).toBe("edge");
+    expect(helmReleaseName("a".repeat(44))).toBe("a".repeat(44));
   });
-  it("keeps a name of exactly 53 characters", () => {
-    expect(helmReleaseName("a".repeat(53))).toBe("a".repeat(53));
-  });
-  it("shortens a longer name to 53 characters with a suffix from the whole name", () => {
+  it("gives a longer name its first 44 characters and a fingerprint of the whole: 53 in all", () => {
     const name = `${"a".repeat(52)}-bcd`;
     const release = helmReleaseName(name);
-    expect(release.length).toBeLessThanOrEqual(53);
     expect(release).toMatch(/^a{44}-[0-9a-f]{8}$/);
     expect(helmReleaseName(name)).toBe(release);
   });
   it("gives names that share their first 53 characters different releases", () => {
-    const a = helmReleaseName(`${"a".repeat(53)}b`);
-    const b = helmReleaseName(`${"a".repeat(53)}c`);
-    expect(a).not.toBe(b);
+    expect(helmReleaseName(`${"a".repeat(53)}b`)).not.toBe(helmReleaseName(`${"a".repeat(53)}c`));
   });
-  it("drops a hyphen before the suffix", () => {
-    expect(helmReleaseName(`${"a".repeat(43)}--${"b".repeat(20)}`)).toMatch(/^a{43}-[0-9a-f]{8}$/);
+  it("never maps a name onto another gateway's shortened release", () => {
+    // A 53-character name spelled like a shortened one is shortened too.
+    const shortened = helmReleaseName("a".repeat(54));
+    expect(shortened).toHaveLength(53);
+    expect(helmReleaseName(shortened)).not.toBe(shortened);
   });
 });
 
