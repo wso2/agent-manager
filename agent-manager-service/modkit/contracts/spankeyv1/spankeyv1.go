@@ -37,19 +37,18 @@ var (
 	ErrNoAnswer = errors.New("the observability data plane didn't answer")
 	// ErrBusy means the organization has too many keys waiting; try again.
 	ErrBusy = errors.New("too many span keys are waiting for this organization")
-	// ErrNotFound means the agent is not in the organization's project.
+	// ErrNotFound means the organization, or the agent in its project, is not found.
 	ErrNotFound = errors.New("agent not found")
 	// ErrInvalid means the request can't be signed, such as a lifetime out of range.
 	ErrInvalid = errors.New("invalid span key request")
 )
 
-// AgentKeyRequest asks for a span key for one agent. OrgID and OrgHandle are
-// the caller's organization, from its token.
+// AgentKeyRequest asks for a span key for one agent. OrgID is the caller's
+// organization, from its token; the module looks up its handle.
 type AgentKeyRequest struct {
-	OrgID     string
-	OrgHandle string
-	Project   string
-	Agent     string
+	OrgID   string
+	Project string
+	Agent   string
 	// Lifetime is how long the key lasts; zero means the default, 90 days.
 	Lifetime time.Duration
 }

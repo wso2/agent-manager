@@ -29,8 +29,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 )
 
-const testOrgHandle = "acme"
-
 // fakeIssuer is the observability module's span key capability.
 type fakeIssuer struct {
 	err   error
@@ -89,10 +87,11 @@ func (l *auditLog) only(t *testing.T) audit.Event {
 	return l.events[0]
 }
 
-// keyContext is a tool call's context: the caller's claims and audit recorder.
+// keyContext is a tool call's context: the caller's claims, which name the
+// organization's ID and no handle, and the audit recorder.
 func keyContext(log *auditLog) context.Context {
 	ctx := jwtassertion.ContextWithTokenClaims(context.Background(),
-		&jwtassertion.TokenClaims{OuId: testOrgName, OuHandle: testOrgHandle})
+		&jwtassertion.TokenClaims{OuId: testOrgName})
 	return audit.WithRecorder(ctx, log)
 }
 
@@ -117,6 +116,8 @@ func runCreateExternalAgent(t *testing.T, ctx context.Context, mock *MockToolset
 	return got, nil
 }
 
+// TestCreateExternalAgentReturnsTheSpanKey: a token naming only the
+// organization's ID, with no handle, gets the key.
 func TestCreateExternalAgentReturnsTheSpanKey(t *testing.T) {
 	issuer := &fakeIssuer{}
 	withIssuer(t, issuer)
@@ -133,7 +134,7 @@ func TestCreateExternalAgentReturnsTheSpanKey(t *testing.T) {
 		t.Fatalf("span key requests: got %d, want 1", len(issuer.got))
 	}
 	if got, want := issuer.got[0], (spankeyv1.AgentKeyRequest{
-		OrgID: testOrgName, OrgHandle: testOrgHandle, Project: testProjectName, Agent: testAgentName, Lifetime: 8760 * time.Hour,
+		OrgID: testOrgName, Project: testProjectName, Agent: testAgentName, Lifetime: 8760 * time.Hour,
 	}); got != want {
 		t.Errorf("span key request: got %+v, want %+v", got, want)
 	}

@@ -194,7 +194,8 @@ func countKeyRequests(t *testing.T, db *gorm.DB) int64 {
 // TestSpanKeyComesBackThroughAnotherCopy: one copy of amp-api writes the
 // request and waits; the plane leases it and returns the key through
 // another copy on the same database; the waiting call gets the key, which
-// names its agent, and the row is gone.
+// names its agent and the organization handle the module looked up, and the
+// row is gone.
 func TestSpanKeyComesBackThroughAnotherCopy(t *testing.T) {
 	db := queueDB(t)
 	waiting := newKeyRequests(db, 5*time.Second, slog.New(slog.DiscardHandler))
@@ -203,7 +204,7 @@ func TestSpanKeyComesBackThroughAnotherCopy(t *testing.T) {
 	plane.serve(t, other)
 
 	key, err := waiting.AgentKey(context.Background(), spankeyv1.AgentKeyRequest{
-		OrgID: orgA, OrgHandle: "acme", Project: "shop", Agent: "bot", Lifetime: time.Hour,
+		OrgID: orgA, Project: "shop", Agent: "bot", Lifetime: time.Hour,
 	})
 	require.NoError(t, err)
 	require.Len(t, plane.keys(), 1)
@@ -260,7 +261,7 @@ func TestNoPlaneMeansNoAnswer(t *testing.T) {
 	db := queueDB(t)
 	k := newKeyRequests(db, 300*time.Millisecond, slog.New(slog.DiscardHandler))
 	start := time.Now()
-	_, err := k.AgentKey(context.Background(), spankeyv1.AgentKeyRequest{OrgID: orgA, OrgHandle: "acme", Project: "shop", Agent: "bot"})
+	_, err := k.AgentKey(context.Background(), spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "shop", Agent: "bot"})
 	assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
 	assert.Less(t, time.Since(start), 2*time.Second)
 	assert.Zero(t, countKeyRequests(t, db))
@@ -269,7 +270,7 @@ func TestNoPlaneMeansNoAnswer(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 50*time.Millisecond)
 	defer cancel()
 	_, err = newKeyRequests(db, time.Minute, slog.New(slog.DiscardHandler)).AgentKey(ctx,
-		spankeyv1.AgentKeyRequest{OrgID: orgA, OrgHandle: "acme", Project: "shop", Agent: "bot"})
+		spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "shop", Agent: "bot"})
 	assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer)
 	assert.Zero(t, countKeyRequests(t, db))
 }
@@ -285,11 +286,12 @@ func TestKeyRequestsAreChecked(t *testing.T) {
 		req  spankeyv1.AgentKeyRequest
 		want error
 	}{
-		"another organization's agent": {spankeyv1.AgentKeyRequest{OrgID: orgA, OrgHandle: "acme", Project: "shop", Agent: "other"}, spankeyv1.ErrNotFound},
-		"another project":              {spankeyv1.AgentKeyRequest{OrgID: orgA, OrgHandle: "acme", Project: "else", Agent: "bot"}, spankeyv1.ErrNotFound},
-		"100 years":                    {spankeyv1.AgentKeyRequest{OrgID: orgA, OrgHandle: "acme", Project: "shop", Agent: "bot", Lifetime: 100 * 365 * 24 * time.Hour}, spankeyv1.ErrInvalid},
-		"a negative lifetime":          {spankeyv1.AgentKeyRequest{OrgID: orgA, OrgHandle: "acme", Project: "shop", Agent: "bot", Lifetime: -time.Hour}, spankeyv1.ErrInvalid},
+		"another organization's agent": {spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "shop", Agent: "other"}, spankeyv1.ErrNotFound},
+		"another project":              {spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "else", Agent: "bot"}, spankeyv1.ErrNotFound},
+		"100 years":                    {spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "shop", Agent: "bot", Lifetime: 100 * 365 * 24 * time.Hour}, spankeyv1.ErrInvalid},
+		"a negative lifetime":          {spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "shop", Agent: "bot", Lifetime: -time.Hour}, spankeyv1.ErrInvalid},
 		"no organization":              {spankeyv1.AgentKeyRequest{Project: "shop", Agent: "bot"}, spankeyv1.ErrInvalid},
+		"an unknown organization":      {spankeyv1.AgentKeyRequest{OrgID: orgC, Project: "shop", Agent: "bot"}, spankeyv1.ErrNotFound},
 	} {
 		_, err := k.AgentKey(ctx, tc.req)
 		assert.ErrorIs(t, err, tc.want, name)
@@ -311,13 +313,13 @@ func TestWaitingRequestsAreCapped(t *testing.T) {
 		add(orgA, 0)
 	}
 	add(orgA, 2*keyRequestMaxAge)
-	req := spankeyv1.AgentKeyRequest{OrgID: orgA, OrgHandle: "acme", Project: "shop", Agent: "bot"}
+	req := spankeyv1.AgentKeyRequest{OrgID: orgA, Project: "shop", Agent: "bot"}
 	_, err := k.AgentKey(ctx, req)
 	assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer, "one under the cap, counting no old request")
 	add(orgA, 0)
 	_, err = k.AgentKey(ctx, req)
 	assert.ErrorIs(t, err, spankeyv1.ErrBusy)
-	_, err = k.AgentKey(ctx, spankeyv1.AgentKeyRequest{OrgID: orgB, OrgHandle: "globex", Project: "shop", Agent: "other"})
+	_, err = k.AgentKey(ctx, spankeyv1.AgentKeyRequest{OrgID: orgB, Project: "shop", Agent: "other"})
 	assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer, "another organization isn't held back")
 }
 

@@ -29,7 +29,6 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
-	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	reqlogger "github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
@@ -294,7 +293,7 @@ func createExternalAgent(handler AgentToolsetHandler, envHandler EnvironmentTool
 			return nil, nil, wrapToolError("create_external_agent", err)
 		}
 
-		key, note := spanKey(ctx, input.ProjectName, agentName, environment)
+		key, note := spanKey(ctx, ouID, input.ProjectName, agentName, environment)
 		return handleToolResult(createExternalAgentOutput{
 			ProjectName:  input.ProjectName,
 			AgentName:    agentName,
@@ -304,28 +303,27 @@ func createExternalAgent(handler AgentToolsetHandler, envHandler EnvironmentTool
 	}
 }
 
-// spanKey asks the observability module for the agent's span key, waiting at
-// most spanKeyWait; without a key it returns a note on how to get one later.
-func spanKey(ctx context.Context, project, agent, environment string) (*tokenDetails, string) {
+// spanKey asks the observability module for the agent's span key in the
+// caller's organization ouID, waiting at most spanKeyWait; without a key it
+// returns a note on how to get one later.
+func spanKey(ctx context.Context, ouID, project, agent, environment string) (*tokenDetails, string) {
 	issuer, ok := coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
 	if !ok {
 		return nil, "Observability is off, so the agent has no span key."
 	}
 	later := fmt.Sprintf("Get one later with Setup Agent on the agent's page in the console, or POST /api/v1/observability/agents/%s/span-key?project=%s.",
 		agent, url.QueryEscape(project))
-	claims := jwtassertion.GetTokenClaims(ctx)
-	if claims == nil {
+	if ouID == "" {
 		return nil, "The agent has no span key yet: the caller's token names no organization. " + later
 	}
 
 	waitCtx, cancel := context.WithTimeout(ctx, spanKeyWait)
 	defer cancel()
 	key, err := issuer.AgentKey(waitCtx, spankeyv1.AgentKeyRequest{
-		OrgID:     claims.OuId,
-		OrgHandle: claims.OuHandle,
-		Project:   project,
-		Agent:     agent,
-		Lifetime:  spanKeyLifetime,
+		OrgID:    ouID,
+		Project:  project,
+		Agent:    agent,
+		Lifetime: spanKeyLifetime,
 	})
 	switch {
 	case errors.Is(err, spankeyv1.ErrNoAnswer):
@@ -339,7 +337,7 @@ func spanKey(ctx context.Context, project, agent, environment string) (*tokenDet
 
 	// recorded before the key is handed back; a key never returned is never used
 	if err := audit.RecordSync(ctx, audit.ActionAgentTokenMint,
-		audit.Org(claims.OuId),
+		audit.Org(ouID),
 		audit.ResourceNamed(audit.ResourceAgent, "", agent),
 		audit.Project(project),
 		audit.Environment(environment),

@@ -117,12 +117,19 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 		lifetime = defaultKeyLifetime
 	}
 	switch {
-	case !isUUID(req.OrgID) || req.OrgHandle == "":
+	case !isUUID(req.OrgID):
 		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: the caller names no organization", spankeyv1.ErrInvalid)
 	case req.Project == "" || req.Agent == "":
 		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: a project and an agent are required", spankeyv1.ErrInvalid)
 	case lifetime < time.Second || lifetime > obsproto.MaxKeyLifetime:
 		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: the lifetime must be from a second to 10 years", spankeyv1.ErrInvalid)
+	}
+	org, err := k.core.GetOrg(ctx, req.OrgID)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return spankeyv1.Key{}, modkit.Agent{}, spankeyv1.ErrNotFound
+	}
+	if err != nil {
+		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("looking up the organization: %w", err)
 	}
 	agent, err := k.core.GetAgentByName(ctx, req.OrgID, req.Project, req.Agent)
 	if errors.Is(err, modkit.ErrNotFound) {
@@ -142,7 +149,7 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 	row := keyRequest{
 		ID: uuid.NewString(), Kind: obsproto.KeyKindAgent,
 		OrgID: req.OrgID, ProjectID: agent.ProjectID, AgentID: agent.ID, EnvironmentID: env.ID,
-		Organization: req.OrgHandle, Project: agent.ProjectName, Agent: agent.Name,
+		Organization: org.Handle, Project: agent.ProjectName, Agent: agent.Name,
 		LifetimeSeconds: int64(lifetime / time.Second), SealKey: pair.Public(), CreatedAt: dbx.Now(),
 	}
 	if err := k.insert(ctx, row); err != nil {
@@ -300,14 +307,9 @@ func (k keyRequests) createSpanKey(w http.ResponseWriter, r *http.Request) {
 		lifetime = d
 	}
 	orgID := modkit.OrgID(ctx)
-	org, err := k.core.GetOrg(ctx, orgID)
-	if err != nil {
-		writeError(w, http.StatusNotFound, "the organization was not found")
-		return
-	}
 	modkit.AuditDetail(ctx, "agentName", agentName)
 	key, agent, err := k.agentKey(ctx, spankeyv1.AgentKeyRequest{
-		OrgID: org.ID, OrgHandle: org.Handle, Project: project, Agent: agentName, Lifetime: lifetime,
+		OrgID: orgID, Project: project, Agent: agentName, Lifetime: lifetime,
 	})
 	if agent.ID != "" {
 		modkit.AuditResource(ctx, "agent", agent.ID, agent.Name)
