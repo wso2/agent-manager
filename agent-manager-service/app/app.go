@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/server"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -367,8 +368,13 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 		Core:          repositories.NewCoreReadAPI(database, deps.SecretStore, deps.AuditRecorder),
 		Secrets:       repositories.NewModuleSecretStore(database, deps.SecretStore),
 		InternalURL:   config.GetConfig().InternalServerPublicURL,
-		Capabilities:  map[string]any{identityv1.ID.ID(): identityDirectory(deps)},
-		Managed:       deps.ManagedResources,
+		Capabilities: map[string]any{
+			identityv1.ID.ID(): identityDirectory(deps),
+			// The nil is the secret store: the notifier only lists destinations and never
+			// reads or writes their credentials.
+			notifyv1.ID.ID(): services.NewModuleNotifier(repositories.NewEventRepository(database, nil), repositories.NewEventOutboxRepository, database),
+		},
+		Managed: deps.ManagedResources,
 	}
 	if signer, ok := deps.AgentTokenManagerService.(services.WorkloadTokenSigner); ok {
 		attach.Tokens = signer
