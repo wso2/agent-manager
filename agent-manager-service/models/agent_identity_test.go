@@ -87,7 +87,7 @@ func TestAgentIdentitySourceExcludesThunder(t *testing.T) {
 	}{
 		{AgentIdentitySourceTrustedIdP, true},
 		{AgentIdentitySourceIdentityOnly, false},
-		{AgentIdentitySourceAMPManaged, false},
+		{AgentIdentitySourceACPManaged, false},
 		{"", false},
 		{"unknown", false},
 	} {

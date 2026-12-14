@@ -115,7 +115,7 @@ tables:
     foreign_keys:
       - {columns: [org_id, agent_id], references: agents, ref_columns: [org_id, id], on_delete: cascade}
     checks:
-      - "source IN ('trusted_idp', 'identity_only', 'amp_managed')"
+      - "source IN ('trusted_idp', 'identity_only', 'acp_managed')"
     indexes: [[org_id, issuer]]
 
   # One row per issuer an organization's agent identities have used: the row a write locks (rule 10) before it checks

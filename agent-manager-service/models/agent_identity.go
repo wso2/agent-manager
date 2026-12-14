@@ -31,8 +31,8 @@ const (
 	AgentIdentitySourceTrustedIdP = "trusted_idp"
 	// AgentIdentitySourceIdentityOnly uses a hidden Thunder agent for authorization (M3).
 	AgentIdentitySourceIdentityOnly = "identity_only"
-	// AgentIdentitySourceAMPManaged uses the AgentID module's Thunder identity (M2).
-	AgentIdentitySourceAMPManaged = "amp_managed"
+	// AgentIdentitySourceACPManaged uses the AgentID module's Thunder identity (M2).
+	AgentIdentitySourceACPManaged = "acp_managed"
 )
 
 // AgentIdentitySource is the source of an agent's identity.

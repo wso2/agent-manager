@@ -263,7 +263,7 @@ Created in the core baseline. The identity an agent has (`spec.identity` on the 
 | id | ID | no | PK |
 | org_id | ID | no | |
 | agent_id | ID | no | FK (org_id, agent_id) → agents CASCADE. Unique. |
-| source | short text (32) | no | CHECK `trusted_idp`, `identity_only`, `amp_managed` (the last two need the AgentID module, a later milestone). Can't change once set. Only `trusted_idp` rules out anything in Thunder for the agent. |
+| source | short text (32) | no | CHECK `trusted_idp`, `identity_only`, `acp_managed` (the last two need the AgentID module, a later milestone). Can't change once set. Only `trusted_idp` rules out anything in Thunder for the agent. |
 | issuer | short text (512) | no | Exact `iss`, an https URL, kept as given. Index (org_id, issuer). |
 | claims | JSON | no | 1 to 10 `{claim, value}` rows, sorted by claim, then value. |
 | claims_hash | short text (64) | no | Hex SHA-256 of the issuer and the canonical claims. Unique (org_id, claims_hash). |
