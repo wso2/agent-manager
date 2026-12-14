@@ -180,9 +180,9 @@ func (m *Manager) Register(gatewayID string, transport Transport, authToken stri
 // revoked token's prefix as its entity id, when one of its tokens is revoked.
 const TokenRevokedEvent = "gateway_token.revoked"
 
-// TracingChangedEvent is published on a gateway's event stream when where
-// its spans go, or its keys, change. It is not for the controller: the
-// replica holding the gateway's socket sends the gateway where its spans go.
+// TracingChangedEvent is published on a gateway's event stream when a key
+// sent to it is cancelled. It is not for the controller: the replica holding
+// the gateway's socket sends the gateway where its spans go, with a new key.
 const TracingChangedEvent = "gateway_tracing.changed"
 
 // UseTracing sets what is called for each TracingChangedEvent on this

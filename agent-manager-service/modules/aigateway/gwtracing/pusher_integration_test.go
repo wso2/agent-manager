@@ -194,8 +194,8 @@ func noKeyStored(t *testing.T, logs *syncBuffer, iss *issuer, gateways ...string
 	}
 }
 
-// A key made or cancelled on one amp-api reaches the gateway connected to
-// the other, with a new key that then replaces the one sent before; other
+// A sent key cancelled on one amp-api has the gateway connected to the other
+// sent a new key; a key a user makes or cancels sends nothing. Other
 // gateways, and a controller that doesn't accept the event, get nothing.
 func TestAChangeOnOneAmpAPIReachesTheGatewayOnTheOther(t *testing.T) {
 	ctx := context.Background()
@@ -215,23 +215,39 @@ func TestAChangeOnOneAmpAPIReachesTheGatewayOnTheOther(t *testing.T) {
 	assert.Equal(t, "http://otel-collector:4319", first.Endpoint)
 	assert.NotEmpty(t, first.Token)
 
-	made, err := a.keys.Make(ctx, org, gw)
-	require.NoError(t, err)
-	_, err = a.keys.Make(ctx, org, released)
-	require.NoError(t, err)
+	// sentKey is the ID of the gateway's one listed sent key.
+	sentKey := func() string {
+		keys, err := a.keys.List(ctx, org, gw)
+		require.NoError(t, err)
+		var ids []string
+		for _, k := range keys {
+			if k.SentSeq > 0 {
+				ids = append(ids, k.ID)
+			}
+		}
+		require.Len(t, ids, 1)
+		return ids[0]
+	}
+
+	require.NoError(t, a.keys.Cancel(ctx, org, gw, sentKey()))
 	require.Eventually(t, func() bool { return toGW.count() == 2 }, 5*time.Second, 10*time.Millisecond)
 	second := toGW.events(t)[1]
 	assert.Equal(t, "http://otel-collector:4319", second.Endpoint)
 	assert.NotEqual(t, first.Token, second.Token)
 
+	made, err := a.keys.Make(ctx, org, gw)
+	require.NoError(t, err)
 	require.NoError(t, a.keys.Cancel(ctx, org, gw, made.ID))
+	require.NoError(t, gwsvc.NewGatewayEventsService(a.hub).PublishTracingChanged(ctx, nil, released))
+	require.NoError(t, a.keys.Cancel(ctx, org, gw, sentKey()))
 	require.Eventually(t, func() bool { return toGW.count() == 3 }, 5*time.Second, 10*time.Millisecond)
 	third := toGW.events(t)[2]
-	require.Eventually(t, func() bool { return len(iss.cancelled()) == 3 }, 5*time.Second, 10*time.Millisecond)
 
 	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, 3, toGW.count(), "a key a user made or cancelled sent something")
 	assert.Equal(t, 1, toOther.count(), "another gateway was sent the change")
 	assert.Zero(t, toReleased.count(), "a controller that doesn't accept the event was sent something")
+	assert.Len(t, iss.cancelled(), 3, "only the two sent keys and the user's key are cancelled")
 	listed, err := a.keys.List(ctx, org, gw)
 	require.NoError(t, err)
 	require.Len(t, listed, 1, "only the last key sent stays")

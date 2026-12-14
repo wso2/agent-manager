@@ -103,13 +103,13 @@ func NewService(db *gorm.DB, settings gwconfig.Settings, core DefaultOrg, log *s
 // Use sets how the observability module's gateway keys are looked up.
 func (s *Service) Use(lookup func() (spankeyv1.GatewayIssuer, bool)) { s.issuer.Store(&lookup) }
 
-// UseChanged sets how a change of a gateway's keys is told to the amp-api
-// holding the gateway's connection, in tx when it isn't nil.
+// UseChanged sets how the cancel of a gateway's sent key is told to the
+// amp-api holding the gateway's connection, in tx when it isn't nil.
 func (s *Service) UseChanged(fn func(ctx context.Context, tx *gorm.DB, gatewayID string) error) {
 	s.changed.Store(&fn)
 }
 
-// tellChanged tells the amp-api holding the gateway's connection that its keys changed.
+// tellChanged tells the amp-api holding the gateway's connection that its sent key was cancelled.
 func (s *Service) tellChanged(ctx context.Context, tx *gorm.DB, gatewayID string) error {
 	if fn := s.changed.Load(); fn != nil {
 		return (*fn)(ctx, tx, gatewayID)
@@ -133,7 +133,7 @@ type Made struct {
 }
 
 // Make asks the observability module for a key for the organization's
-// gateway and lists it, then has the gateway's connection sent a new key too.
+// gateway and lists it.
 func (s *Service) Make(ctx context.Context, orgID, gatewayRef string) (Made, error) {
 	gw, err := s.gatewayOf(ctx, orgID, gatewayRef)
 	if err != nil {
@@ -143,14 +143,7 @@ func (s *Service) Make(ctx context.Context, orgID, gatewayRef string) (Made, err
 	if !ok {
 		return Made{}, ErrObservabilityOff
 	}
-	made, err := s.make(ctx, issuer, gw, false)
-	if err != nil {
-		return Made{}, err
-	}
-	if err := s.tellChanged(ctx, nil, gw.UUID.String()); err != nil {
-		s.log.Error("Failed to tell the gateway's connection that its keys changed", "gatewayID", gw.UUID.String(), "error", err)
-	}
-	return made, nil
+	return s.make(ctx, issuer, gw, false)
 }
 
 // make asks issuer for a key for gw and lists it, marked sent when it is for
@@ -196,8 +189,8 @@ func (s *Service) List(ctx context.Context, orgID, gatewayRef string) ([]Key, er
 }
 
 // Cancel removes the gateway's key from the list and queues its cancel in
-// the observability module, in one transaction, which also has the gateway's
-// connection sent a new key.
+// the observability module, in one transaction. Cancelling a sent key also
+// has the gateway's connection sent a new one.
 func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) error {
 	gw, err := s.gatewayOf(ctx, orgID, gatewayRef)
 	if err != nil {
@@ -212,6 +205,11 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) e
 		return ErrObservabilityOff
 	}
 	return s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var seqs []int64
+		key := tx.Model(&Key{}).Where("id = ? AND org_id = ? AND gateway_id = ?", keyID, orgID, gw.UUID.String())
+		if err := key.Pluck("sent_seq", &seqs).Error; err != nil {
+			return fmt.Errorf("cancel gateway key: %w", err)
+		}
 		res := tx.Where("id = ? AND org_id = ? AND gateway_id = ?", keyID, orgID, gw.UUID.String()).Delete(&Key{})
 		if res.Error != nil {
 			return fmt.Errorf("cancel gateway key: %w", res.Error)
@@ -222,7 +220,10 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) e
 		if err := issuer.CancelGatewayKeys(ctx, tx, spankeyv1.GatewayKeyCancel{OrgID: orgID, GatewayID: gw.UUID.String(), KeyID: keyID}); err != nil {
 			return err
 		}
-		return s.tellChanged(ctx, tx, gw.UUID.String())
+		if len(seqs) == 1 && seqs[0] > 0 {
+			return s.tellChanged(ctx, tx, gw.UUID.String())
+		}
+		return nil
 	})
 }
 

@@ -148,7 +148,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	if gw.SpanKeys != nil {
 		gw.SpanKeys.Use(func() (spankeyv1.GatewayIssuer, bool) { return modkit.Lookup(rt, spankeyv1.GatewayKeys) })
 		// A controller that accepts it is sent where to send its spans, with a key for its connection, when it
-		// connects and when its keys change; a change made on any replica reaches the one holding the connection.
+		// connects and when that key is cancelled; a cancel made on any replica reaches the one holding the connection.
 		if gw.EventHub != nil {
 			gw.SpanKeys.UseChanged(gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged)
 		}

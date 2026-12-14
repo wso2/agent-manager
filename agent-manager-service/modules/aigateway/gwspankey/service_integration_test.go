@@ -868,7 +868,9 @@ func (c *changes) tell(_ context.Context, tx *gorm.DB, gatewayID string) error {
 	return c.err
 }
 
-func TestMakingOrCancellingAKeyTellsTheGatewaysConnection(t *testing.T) {
+// Only cancelling a key sent over the gateway's connection is told to it,
+// in the cancel's transaction; making or cancelling another key is not.
+func TestCancellingASentKeyTellsTheGatewaysConnection(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
@@ -885,14 +887,17 @@ func TestMakingOrCancellingAKeyTellsTheGatewaysConnection(t *testing.T) {
 	sent, err := svc.ConnectionTarget(ctx, org, id)
 	require.NoError(t, err)
 	require.NoError(t, svc.Delivered(ctx, org, id, sent.KeyID))
-	require.NoError(t, svc.Undelivered(ctx, org, id, sent.KeyID))
-	assert.Equal(t, []string{"after " + id, "in tx " + id}, told.got, "only a key a user makes or cancels is a change")
+	lost, err := svc.ConnectionTarget(ctx, org, id)
+	require.NoError(t, err)
+	require.NoError(t, svc.Undelivered(ctx, org, id, lost.KeyID))
+	assert.Empty(t, told.got, "a key a user made, or a sent key amp-api itself cancelled, was told")
 
-	kept, err := svc.Make(ctx, org, id)
+	require.NoError(t, svc.Cancel(ctx, org, id, sent.KeyID))
+	assert.Equal(t, []string{"in tx " + id}, told.got)
+
+	kept, err := svc.ConnectionTarget(ctx, org, id)
 	require.NoError(t, err)
 	told.err = errors.New("the event table is gone")
-	assert.Error(t, svc.Cancel(ctx, org, id, kept.ID))
-	assert.Equal(t, []string{kept.ID}, listed(t, svc, org, id), "a cancel whose change wasn't told was kept")
-	_, err = svc.Make(ctx, org, id)
-	assert.NoError(t, err, "a key is still made when the change can't be told")
+	assert.Error(t, svc.Cancel(ctx, org, id, kept.KeyID))
+	assert.Equal(t, []string{kept.KeyID}, listed(t, svc, org, id), "a cancel whose change wasn't told was kept")
 }
