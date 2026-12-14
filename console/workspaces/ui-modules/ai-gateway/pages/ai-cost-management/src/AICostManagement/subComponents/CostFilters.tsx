@@ -22,7 +22,6 @@ import {
   Box,
   MenuItem,
   Stack,
-  TextField,
   Typography,
 } from "@wso2/oxygen-ui";
 import { useSearchParams } from "react-router-dom";
@@ -131,6 +130,13 @@ export function CostFilterBar({ selection }: { selection: CostSelection }) {
     scope,
     projectName,
   } = selection;
+  // Options that would read the same (two projects named alike) are told apart by their handle.
+  const labelOf = (o: string) => groupLabel(o, groupBy, projectScoped, names);
+  const alike = new Set(
+    options.map(labelOf).filter((label, i, all) => all.indexOf(label) !== i),
+  );
+  const optionLabel = (o: string) =>
+    o && alike.has(labelOf(o)) ? `${labelOf(o)} (${o})` : labelOf(o);
   return (
     <>
       <Stack
@@ -166,9 +172,10 @@ export function CostFilterBar({ selection }: { selection: CostSelection }) {
           options={options}
           value={picked}
           onChange={(_, value) => setFilters(groupBy, value)}
-          getOptionLabel={(o) => groupLabel(o, groupBy, projectScoped, names)}
+          getOptionKey={(o) => o}
+          getOptionLabel={optionLabel}
           renderInput={(params) => (
-            <TextField
+            <TextInput
               {...params}
               placeholder={
                 picked.length
@@ -176,6 +183,9 @@ export function CostFilterBar({ selection }: { selection: CostSelection }) {
                   : `All ${inSentence(dimension.plural)}`
               }
               slotProps={{
+                // TextInput takes slotProps.input over InputProps, which carries the
+                // picked chips, the popup button and the list's anchor.
+                input: params.InputProps,
                 htmlInput: {
                   ...params.inputProps,
                   "aria-label": `${dimension.plural} to show`,

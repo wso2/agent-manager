@@ -505,7 +505,7 @@ describe("BudgetDetail", () => {
 
   it("asks before deleting, and returns to the list once it is deleted", () => {
     renderDetail();
-    fireEvent.click(screen.getByRole("button", { name: "Delete" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete budget" }));
     expect(hoisted.confirmDelete).toHaveBeenCalledTimes(1);
     const [name, display, onDeleted] = hoisted.confirmDelete.mock.calls[0];
     expect([name, display]).toEqual(["ui-test-budget", "UI test budget"]);
@@ -518,13 +518,13 @@ describe("BudgetDetail", () => {
     const { unmount } = renderDetail();
     expect(screen.getByRole("button", { name: "Edit" })).toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Delete" }),
+      screen.queryByRole("button", { name: "Delete budget" }),
     ).not.toBeInTheDocument();
     unmount();
 
     hoisted.access = new Set(["cost_read", "budget_delete"]);
     const deleting = renderDetail();
-    expect(screen.getByRole("button", { name: "Delete" })).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Delete budget" })).toBeInTheDocument();
     expect(
       screen.queryByRole("button", { name: "Edit" }),
     ).not.toBeInTheDocument();
@@ -546,7 +546,7 @@ describe("BudgetDetail", () => {
       screen.queryByRole("button", { name: "Disable" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Delete" }),
+      screen.queryByRole("button", { name: "Delete budget" }),
     ).not.toBeInTheDocument();
   });
 
@@ -556,7 +556,7 @@ describe("BudgetDetail", () => {
       screen.queryByRole("button", { name: "Edit" }),
     ).not.toBeInTheDocument();
     expect(
-      screen.queryByRole("button", { name: "Delete" }),
+      screen.queryByRole("button", { name: "Delete budget" }),
     ).not.toBeInTheDocument();
   });
 
