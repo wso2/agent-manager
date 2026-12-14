@@ -37,13 +37,4 @@ func RegisterGatewayRoutes(rr Router, ctrl gwctl.GatewayController) {
 	rr.HandleFuncWithValidationAndAuthz("DELETE /gateways/{gatewayID}/tokens/{tokenID}", gwperm.TokenManage,
 		rr.Track("amp.deployment-ops.register-gateway.token", actionDims("revoked-gateway-token"), ctrl.RevokeGatewayToken))
 	rr.HandleFuncWithValidationAndAuthz("GET /gateways/status", gwperm.Read, ctrl.GetGatewayStatus)
-
-	// Identity providers (token issuers mirrored from the gateway runtime config)
-	rr.HandleFuncWithValidationAndAuthz("GET /identity-providers", gwperm.Read, ctrl.ListIdentityProviders)
-	rr.HandleFuncWithValidationAndAuthz("GET /identity-providers/discover", gwperm.Update, ctrl.DiscoverOidcConfiguration)
-	rr.HandleFuncWithValidationAndAuthz("GET /gateways/{gatewayID}/identity-providers", gwperm.Read, ctrl.ListGatewayIdentityProviders)
-	rr.HandleFuncWithValidationAndAuthz("PUT /gateways/{gatewayID}/identity-providers/{name}", gwperm.Update,
-		rr.Track("amp.deployment-ops.register-gateway.identity-provider", actionDims("configured-gateway-identity-provider"), ctrl.UpsertGatewayIdentityProvider))
-	rr.HandleFuncWithValidationAndAuthz("DELETE /gateways/{gatewayID}/identity-providers/{name}", gwperm.Update,
-		rr.Track("amp.deployment-ops.register-gateway.identity-provider", actionDims("removed-gateway-identity-provider"), ctrl.DeleteGatewayIdentityProvider))
 }

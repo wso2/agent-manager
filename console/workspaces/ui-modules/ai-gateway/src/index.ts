@@ -27,7 +27,10 @@ import {
   type UIModuleManifest,
 } from "@agent-management-platform/types";
 import { gatewaysPlugin } from "@agent-management-platform/gateways/plugin";
-import { llmProviderGatewayPlugin } from "@agent-management-platform/llm-provider-gateway/plugin";
+import {
+  llmProviderAPIKeysPlugin,
+  llmProviderGatewayPlugin,
+} from "@agent-management-platform/llm-provider-gateway/plugin";
 import { mcpProxiesPlugin } from "@agent-management-platform/mcp-proxies/plugin";
 import { agentSecurityPlugin } from "@agent-management-platform/agent-security/plugin";
 import { configureAgentPlugin } from "@agent-management-platform/configure-agent/plugin";
@@ -58,6 +61,7 @@ export const aiGatewayModule: UIModuleManifest = {
   plugins: [
     gatewaysPlugin,
     llmProviderGatewayPlugin,
+    llmProviderAPIKeysPlugin,
     mcpProxiesPlugin,
     agentSecurityPlugin,
     configureAgentPlugin,

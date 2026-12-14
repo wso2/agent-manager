@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 
 const modules = vi.hoisted(() => ({ installed: new Set<string>(["ai-gateway"]) }));
 vi.mock("@agent-management-platform/views", () => ({
@@ -45,12 +45,16 @@ vi.mock("../apis/llm-provider-gateway", () => ({
 
 import * as api from "../apis/llm-provider-gateway";
 import { describeMutationHooks, describeQueryHooks } from "../../test-utils/hook-cases";
+import { renderHook, waitFor } from "../../test-utils/render-hook";
 import {
+  llmProviderAPIKeyName,
   useCreateLLMProviderAPIKey,
   useGetLLMProviderGatewayConfig,
   useListLLMDeployments,
   useListLLMProviderAPIKeys,
   useListLLMProviderConsumers,
+  useLLMProvidersAPIKeys,
+  useLLMProvidersGatewayConfigs,
   useRestoreLLMDeployment,
   useRevokeLLMProviderAPIKey,
   useRotateLLMProviderAPIKey,
@@ -128,3 +132,75 @@ describeMutationHooks("LLM provider gateway mutations", SEEDED, [
     variables: { ...prov, keyName: "k" }, args: [{ ...prov, keyName: "k" }], invalidates: ["providerKeys"],
   },
 ]);
+
+describe("the Credentials page's multi-provider reads", () => {
+  let unmount: (() => void) | undefined;
+  afterEach(() => {
+    unmount?.();
+    unmount = undefined;
+    setModulePresent(true);
+  });
+
+  it("lists every provider's keys, each tagged with its provider, in the per-provider cache", async () => {
+    m.listLLMProviderAPIKeys.mockImplementation(
+      async ({ providerId }) => ({ keys: [{ name: `${providerId}-key` }] }) as never,
+    );
+    const hook = await renderHook(() => useLLMProvidersAPIKeys("o", ["openai", "anthropic"]));
+    unmount = hook.unmount;
+    await waitFor(() => !hook.result.current.isLoading);
+    expect(hook.result.current.isError).toBe(false);
+    expect(hook.result.current.keys).toEqual([
+      { name: "openai-key", providerId: "openai" },
+      { name: "anthropic-key", providerId: "anthropic" },
+    ]);
+    expect(hook.client.getQueryData(["llm-provider-api-keys", "o", "openai"])).toEqual({
+      keys: [{ name: "openai-key" }],
+    });
+  });
+
+  it("says when one provider's keys cannot be read, and lists the rest", async () => {
+    m.listLLMProviderAPIKeys.mockImplementation(async ({ providerId }) => {
+      if (providerId === "broken") throw new Error("HTTP error! status: 500");
+      return { keys: [{ name: "k" }] } as never;
+    });
+    const hook = await renderHook(() => useLLMProvidersAPIKeys("o", ["broken", "openai"]));
+    unmount = hook.unmount;
+    await waitFor(() => !hook.result.current.isLoading);
+    expect(hook.result.current.isError).toBe(true);
+    expect(hook.result.current.keys).toEqual([{ name: "k", providerId: "openai" }]);
+  });
+
+  it("reads every provider's gateway configuration into the per-provider cache", async () => {
+    m.getLLMProviderGatewayConfig.mockImplementation(
+      async ({ providerId }) => ({ context: `/${providerId}` }) as never,
+    );
+    const hook = await renderHook(() => useLLMProvidersGatewayConfigs("o", ["openai", "anthropic"]));
+    unmount = hook.unmount;
+    await waitFor(() => !hook.result.current.isLoading);
+    expect(hook.result.current.configs.get("anthropic")).toEqual({ context: "/anthropic" });
+    expect(
+      hook.client.getQueryData(["llm-provider-gateway-config", { orgName: "o", providerId: "openai" }]),
+    ).toEqual({ context: "/openai" });
+  });
+
+  it("asks for nothing without an organization, or while the AI Gateway is off", async () => {
+    m.listLLMProviderAPIKeys.mockClear();
+    m.getLLMProviderGatewayConfig.mockClear();
+    const keys = await renderHook(() => useLLMProvidersAPIKeys(undefined, ["openai"]));
+    keys.unmount();
+    setModulePresent(false);
+    const configs = await renderHook(() => useLLMProvidersGatewayConfigs("o", ["openai"]));
+    unmount = configs.unmount;
+    expect(configs.result.current.configs.get("openai")).toBeUndefined();
+    expect(m.listLLMProviderAPIKeys).not.toHaveBeenCalled();
+    expect(m.getLLMProviderGatewayConfig).not.toHaveBeenCalled();
+  });
+});
+
+describe("llmProviderAPIKeyName", () => {
+  it("names the provider and differs each time", () => {
+    const first = llmProviderAPIKeyName("openai");
+    expect(first).toMatch(/^provider-openai-[a-z0-9]+$/);
+    expect(llmProviderAPIKeyName("openai")).not.toBe(first);
+  });
+});

@@ -90,7 +90,7 @@ type Options struct {
 	AgentThunderProvisioning func(db *gorm.DB, secretMgmtClient secretmanagersvc.SecretManagementClient, encryptionKey []byte) services.AgentThunderProvisioningService
 	// OrgOverrideResolver lets a deployment's control plane act on a tenant's
 	// behalf on the few routes it drives (gateway listing, environment Thunder
-	// registration, gateway identity providers), typically by trusting an
+	// registration), typically by trusting an
 	// X-Impersonate-Org header from its own service token. nil (the open-source
 	// default) ignores any such header: the token is the sole source of org
 	// identity. See middleware.OrgOverrideResolver.

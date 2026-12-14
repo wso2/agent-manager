@@ -118,24 +118,6 @@ CREATE TABLE mod_ai_gateway_gateway_tokens (
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_tokens_gateway_id_status ON mod_ai_gateway_gateway_tokens (gateway_id, status);
 
-CREATE TABLE mod_ai_gateway_gateway_identity_providers (
-    id TEXT NOT NULL,
-    org_id TEXT NOT NULL,
-    gateway_id TEXT NOT NULL,
-    name TEXT NOT NULL,
-    issuer TEXT,
-    jwks_uri TEXT,
-    description TEXT,
-    type TEXT NOT NULL,
-    jwks_skip_tls_verify INTEGER NOT NULL,
-    created_at TIMESTAMP NOT NULL,
-    updated_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_identity_providers PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_gateway_identity_providers_gateway_id_name UNIQUE (gateway_id, name),
-    CONSTRAINT fk_mod_ai_gateway_gateway_identity_providers_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_mod_ai_gateway_gateway_identity_providers_1 CHECK (jwks_skip_tls_verify IN (0, 1))
-);
-
 CREATE TABLE mod_ai_gateway_gateway_event_states (
     gateway_id TEXT NOT NULL,
     org_id TEXT NOT NULL,

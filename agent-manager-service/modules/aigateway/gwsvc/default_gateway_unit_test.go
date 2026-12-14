@@ -159,27 +159,6 @@ func TestDefaultGatewaySeederRejectsMalformedToken(t *testing.T) {
 
 func hexOf(b []byte) string { return hex.EncodeToString(b) }
 
-// thunderSeedRepo is a repository holding the default gateway, its token and the given
-// identity providers, recording what the seeder upserts.
-func thunderSeedRepo(gw *gwmodels.Gateway, providers []gwmodels.GatewayIdentityProvider,
-	upserted *[]*gwmodels.GatewayIdentityProvider,
-) *gwrepomocks.GatewayRepositoryMock {
-	return &gwrepomocks.GatewayRepositoryMock{
-		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) { return gw, nil },
-		GetActiveTokenByPrefixFunc: func(ctx context.Context, prefix string) (*gwmodels.GatewayToken, error) {
-			return nil, gorm.ErrRecordNotFound
-		},
-		CreateTokenFunc: func(tok *gwmodels.GatewayToken) error { return nil },
-		ListIdentityProvidersByGatewayFunc: func(gatewayID string) ([]gwmodels.GatewayIdentityProvider, error) {
-			return providers, nil
-		},
-		UpsertIdentityProviderFunc: func(p *gwmodels.GatewayIdentityProvider) error {
-			*upserted = append(*upserted, p)
-			return nil
-		},
-	}
-}
-
 func TestDefaultGatewayRegistersUnderTheCoreDefaultOrg(t *testing.T) {
 	cfg, _ := seedConfig(t)
 	registered := &gwmodels.Gateway{UUID: uuid.New(), OUID: "ou-x", Name: "default", Vhost: cfg.Vhost}
@@ -215,64 +194,4 @@ func TestDefaultGatewayRegistersUnderTheCoreDefaultOrg(t *testing.T) {
 	for _, o := range orgs {
 		assert.Equal(t, "ou-x", o)
 	}
-}
-
-func TestThunderKeyManagerComesFromTheCore(t *testing.T) {
-	cfg, _ := seedConfig(t)
-	idp := modkit.IdentityProvider{Issuer: "http://thunder:8080", JWKSURL: "http://thunder:8080/oauth2/jwks"}
-	gw := &gwmodels.Gateway{UUID: uuid.New(), OUID: seedOUID, Name: "default", Vhost: cfg.Vhost}
-	platform := func(t *testing.T, idp modkit.IdentityProvider) *gwtest.Core {
-		t.Helper()
-		core := seedPlatform(t)
-		core.IdP = idp
-		return core
-	}
-	issuer := func(issuer string) gwmodels.GatewayIdentityProvider {
-		return gwmodels.GatewayIdentityProvider{
-			Name: gwmodels.ThunderKeyManagerIdentityProviderName, Issuer: issuer, JWKSUri: idp.JWKSURL,
-			Type: gwmodels.IdentityProviderTypeSystem,
-		}
-	}
-
-	t.Run("recorded as a system provider when missing", func(t *testing.T) {
-		var upserted []*gwmodels.GatewayIdentityProvider
-		repo := thunderSeedRepo(gw, nil, &upserted)
-		s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, platform(t, idp), discardLogger())
-		require.NoError(t, s.Seed(context.Background()))
-
-		require.Len(t, upserted, 1)
-		p := upserted[0]
-		assert.Equal(t, gw.UUID, p.GatewayUUID)
-		assert.Equal(t, "ThunderKeyManager", p.Name)
-		assert.Equal(t, idp.Issuer, p.Issuer)
-		assert.Equal(t, idp.JWKSURL, p.JWKSUri)
-		assert.Equal(t, gwmodels.IdentityProviderTypeSystem, p.Type)
-	})
-
-	t.Run("a matching record is kept", func(t *testing.T) {
-		var upserted []*gwmodels.GatewayIdentityProvider
-		repo := thunderSeedRepo(gw, []gwmodels.GatewayIdentityProvider{issuer(idp.Issuer)}, &upserted)
-		s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, platform(t, idp), discardLogger())
-		require.NoError(t, s.Seed(context.Background()))
-		assert.Empty(t, upserted)
-	})
-
-	t.Run("a changed issuer is updated", func(t *testing.T) {
-		var upserted []*gwmodels.GatewayIdentityProvider
-		repo := thunderSeedRepo(gw, []gwmodels.GatewayIdentityProvider{issuer("http://old-idp")}, &upserted)
-		s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, platform(t, idp), discardLogger())
-		require.NoError(t, s.Seed(context.Background()))
-		require.Len(t, upserted, 1)
-		assert.Equal(t, idp.Issuer, upserted[0].Issuer)
-	})
-
-	t.Run("nothing is recorded without an issuer", func(t *testing.T) {
-		var upserted []*gwmodels.GatewayIdentityProvider
-		repo := thunderSeedRepo(gw, nil, &upserted)
-		s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo,
-			platform(t, modkit.IdentityProvider{}), discardLogger())
-		require.NoError(t, s.Seed(context.Background()))
-		assert.Empty(t, upserted)
-		assert.Empty(t, repo.ListIdentityProvidersByGatewayCalls())
-	})
 }
