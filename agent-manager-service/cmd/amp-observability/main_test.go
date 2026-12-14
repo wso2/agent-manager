@@ -394,35 +394,25 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	}
 }
 
-// TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile: the collector checks
-// gateway keys against the configured file, and has no gateway intake unset.
-func TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile(t *testing.T) {
+// TestInitAlwaysTakesGatewaySpans: the collector checks gateway keys on port
+// 4319 against the same keys URL as agent keys, with the gateway issuer and
+// audience.
+func TestInitAlwaysTakesGatewaySpans(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
+	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_KEYS_URL", "https://query.example/keys")
 	dir := t.TempDir()
 	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
 		t.Fatal(err)
 	}
 	c := collectorConfig(t, dir)
-	if _, ok := c["extensions"].(map[string]any)["oidc/gateway"]; ok {
-		t.Error("unset, the collector still checks gateway keys")
-	}
-	if _, ok := c["receivers"].(map[string]any)["otlp/gateway"]; ok {
-		t.Error("unset, the collector still takes gateway spans")
-	}
-
-	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE", "/amp/gateway-keys/jwks.json")
-	dir = t.TempDir()
-	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-	c = collectorConfig(t, dir)
 	providers := c["extensions"].(map[string]any)["oidc/gateway"].(map[string]any)["providers"].([]any)
-	if len(providers) != 1 || providers[0].(map[string]any)["public_keys_file"] != "/amp/gateway-keys/jwks.json" {
-		t.Errorf("gateway key providers = %v, want the configured file", providers)
+	want := map[string]any{"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "jwks_url": "https://query.example/keys"}
+	if len(providers) != 1 || !reflect.DeepEqual(providers[0], want) {
+		t.Errorf("gateway key providers = %v, want %v", providers, want)
 	}
 	if _, ok := c["receivers"].(map[string]any)["otlp/gateway"]; !ok {
-		t.Error("set, the collector takes no gateway spans")
+		t.Error("the collector takes no gateway spans")
 	}
 }
 

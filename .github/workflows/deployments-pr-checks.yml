@@ -208,8 +208,8 @@ jobs:
             # internal network only the two join.
             test "$(jq -r '.networks["observability-keys"].internal' <<<"$cfg")" = true
             test "$(jq -r '.services | to_entries[] | select((.value.networks // {}) | has("observability-keys")) | .key' <<<"$cfg" | sort | xargs)" = "observability-query otel-collector"
-            # The gateway keys: amp-api writes both folders; the collector
-            # reads only the public keys and gateway-runtime only its key.
+            # The gateway keys: amp-api writes both folders; gateway-runtime
+            # reads only its key.
             test "$(jq -r '.services | to_entries[] | .key as $s | .value.volumes[]?
               | select(.type == "volume" and ((.source // "") | startswith("gateway-") and . != "gateway-config" and . != "gateway-data"))
               | "\($s) \(.source) \(.read_only // false)"' <<<"$cfg" | sort)" = \
@@ -218,8 +218,7 @@ jobs:
                 'amp-api gateway-span-key false' \
                 'amp-init gateway-keys false' \
                 'amp-init gateway-span-key false' \
-                'gateway-runtime gateway-span-key true' \
-                'otel-collector gateway-keys true' | sort)"
+                'gateway-runtime gateway-span-key true' | sort)"
             # gateway-runtime reads its key through amp-api's group.
             test "$(jq -r '.services["gateway-runtime"].group_add | join(",")' <<<"$cfg")" = 1000
             # The collector's port 4319 is never published, and only it and
@@ -288,8 +287,7 @@ jobs:
             | map_values(del(.volumes, .networks, .depends_on, .profiles))
             | .["observability-init"].environment |= del(.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,
                 .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER,
-                .MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS, .MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY,
-                .MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE)
+                .MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS, .MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)
             | .["observability-query"] |= del(.read_only, .secrets)'; }
           diff <(same <<<"$main") <(same <<<"$cfg")
           # The setup SQL step is observability-init but for what it runs:
@@ -372,7 +370,7 @@ jobs:
       # observability-init's environment without the file owners: the runner
       # is not root).
       # Then checks each reader's settings and has the stack's collector
-      # image validate the collector's config, with a sample gateway keys file.
+      # image validate the collector's config.
       - name: Validate the files amp-observability init writes
         run: |
           set -euo pipefail
@@ -412,22 +410,14 @@ jobs:
           # The collector checks agent keys at observability-query's keys URL.
           grep -q 'jwks_url: .*http://observability-query:8080/keys' "$work/out/collector/config.yaml"
           grep -q 'issuer_url: .*amp-obs-plane' "$work/out/collector/config.yaml"
-          mkdir "$work/keys"
-          openssl genrsa -out "$work/key.pem" 2048 2>/dev/null
-          n="$(openssl rsa -in "$work/key.pem" -noout -modulus | cut -d= -f2 |
-            python3 -c 'import base64, sys; print(base64.urlsafe_b64encode(bytes.fromhex(sys.stdin.read().strip())).decode().rstrip("="))')"
-          printf '{"keys":[{"kty":"RSA","kid":"sample","use":"sig","alg":"RS256","n":"%s","e":"AQAB"}]}\n' "$n" > "$work/keys/jwks.json"
+          # Port 4319 takes gateway keys, checked at the same keys URL with
+          # the gateway issuer and audience.
+          grep -q '0.0.0.0:4319' "$work/out/collector/config.yaml"
+          test "$(grep -c 'jwks_url: .*http://observability-query:8080/keys' "$work/out/collector/config.yaml")" = 2
+          grep -q 'issuer_url: .*agent-manager-ai-gateway' "$work/out/collector/config.yaml"
+          grep -q 'audience: .*amp-gateway-spans' "$work/out/collector/config.yaml"
+          test -z "$(grep public_keys_file "$work/out/collector/config.yaml" || true)"
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$work/out/collector:/etc/otelcol-contrib:ro" \
-            -v "$work/keys:/amp/gateway-keys:ro" \
-            "$image" validate --config /etc/otelcol-contrib/config.yaml
-          # Without the gateways' keys file, as the data plane on its own runs
-          # it, the collector has no gateway intake and needs no such file.
-          grep -q 4319 "$work/out/collector/config.yaml"
-          (unset MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE
-            cd agent-manager-service && go run ./cmd/amp-observability init "$work/solo" --config "$work/observability.yaml")
-          test -z "$(grep -E '4319|gateway-keys|oidc/gateway' "$work/solo/collector/config.yaml" || true)"
-          docker run --rm --user "$(id -u):$(id -g)" \
-            -v "$work/solo/collector:/etc/otelcol-contrib:ro" \
             "$image" validate --config /etc/otelcol-contrib/config.yaml
         shell: bash

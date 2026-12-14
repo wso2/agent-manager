@@ -68,10 +68,6 @@ const SigningKeyFile = "/amp/signing/signing-key.pem"
 // keys unless configured: its service name in Compose.
 const DefaultKeysURL = "http://observability-query:8080" + obsproto.PathKeys
 
-// GatewayKeysFile is where the Compose stack's collector mounts the gateways'
-// public keys file, which the AI Gateway module writes.
-const GatewayKeysFile = "/amp/gateway-keys/jwks.json"
-
 // CollectorMount is where the collector mounts CollectorDir; its image reads
 // CollectorConfigFile there.
 const CollectorMount = "/etc/otelcol-contrib"
@@ -136,11 +132,8 @@ type Config struct {
 	// is left as created.
 	Owners map[string]*initfiles.Owner
 	// KeysURL is observability-query's public keys as the collector reaches
-	// them, which agent keys are checked against.
+	// them, which agent keys and gateway keys are checked against.
 	KeysURL string
-	// GatewayKeysFile is the gateways' public keys file the collector checks
-	// gateway keys against; empty, it takes no gateway spans.
-	GatewayKeysFile string
 }
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
@@ -240,7 +233,7 @@ func render(name, text string, data any) ([]byte, error) {
 // span attribute that marks a gateway span.
 type gatewayKey struct{ Issuer, Audience, Mark string }
 
-// gatewayKeySpec is the AI Gateway module's gateway key.
+// gatewayKeySpec is the gateway key observability-query signs.
 var gatewayKeySpec = gatewayKey{
 	Issuer: obsproto.GatewayKeyIssuer, Audience: obsproto.GatewayKeyAudience, Mark: store.AttrSpanSource,
 }

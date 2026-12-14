@@ -28,9 +28,10 @@ import (
 // keyLeaseInterval is how often the key signer asks for key requests.
 const keyLeaseInterval = time.Second
 
-// KeySigner signs the span keys callers wait for: it leases the key requests
-// amp-api holds, signs each key, seals it to the request's seal key, which
-// only the waiting call can open, and returns it. The key is never logged.
+// KeySigner signs the span keys and gateway keys callers wait for: it leases
+// the key requests amp-api holds, signs each key, seals it to the request's
+// seal key, which only the waiting call can open, and returns it. It also
+// carries out the gateway key cancels amp-api holds. No key is logged.
 type KeySigner struct {
 	session *Session
 	signer  *Signer
@@ -79,35 +80,63 @@ func (k *KeySigner) once(ctx context.Context) bool {
 	return len(lease.Tasks) >= obsproto.MaxKeyLease
 }
 
-// answer signs, seals and returns one request's key. A request whose lease
-// has passed is skipped: another instance may hold it now.
+// answer signs, seals and returns one request's key, or cancels gateway
+// keys and confirms it. A request whose lease has passed is skipped: another
+// instance may hold it now.
 func (k *KeySigner) answer(ctx context.Context, task obsproto.KeyTask) {
-	log := k.log.With("request", task.ID, "org", task.OrgID, "agent", task.AgentID)
+	log := k.log.With("request", task.ID, "kind", task.Kind, "org", task.OrgID)
 	if !task.LeaseExpires.After(k.now()) {
 		log.Warn("observability-query: skipped a key request whose lease had passed")
 		return
 	}
-	if task.Kind != obsproto.KeyKindAgent {
-		log.Warn("observability-query: skipped a key request of an unknown kind", "kind", task.Kind)
+	var key string
+	var err error
+	switch task.Kind {
+	case obsproto.KeyKindAgent:
+		log = log.With("agent", task.AgentID)
+		key, err = k.signer.SignAgentKey(AgentKey{
+			OrgID: task.OrgID, ProjectID: task.ProjectID, AgentID: task.AgentID, EnvironmentID: task.EnvironmentID,
+			Organization: task.Organization, Project: task.Project, Agent: task.Agent,
+		}, time.Duration(task.LifetimeSeconds)*time.Second)
+	case obsproto.KeyKindGateway:
+		log = log.With("gateway", task.GatewayID)
+		key, err = k.signer.SignGatewayKey(GatewayKey{ID: task.ID, OrgID: task.OrgID, GatewayID: task.GatewayID})
+	case obsproto.KeyKindGatewayCancel:
+		k.cancel(ctx, log.With("gateway", task.GatewayID, "key", task.KeyID), task)
+		return
+	default:
+		log.Warn("observability-query: skipped a key request of an unknown kind")
 		return
 	}
-	key, err := k.signer.SignAgentKey(AgentKey{
-		OrgID: task.OrgID, ProjectID: task.ProjectID, AgentID: task.AgentID, EnvironmentID: task.EnvironmentID,
-		Organization: task.Organization, Project: task.Project, Agent: task.Agent,
-	}, time.Duration(task.LifetimeSeconds)*time.Second)
 	if err != nil {
 		log.Warn("observability-query: refused a key request", "error", err)
 		return
 	}
 	sealed, err := obsproto.Seal(task.SealKey, task.ID, []byte(key))
 	if err != nil {
-		log.Warn("observability-query: sealing a span key failed", "error", err)
+		log.Warn("observability-query: sealing a key failed", "error", err)
 		return
 	}
 	done := obsproto.KeyDoneRequest{ID: task.ID, LeaseID: task.LeaseID, SealedKey: sealed}
 	if err := k.session.Call(ctx, obsproto.EndpointKeysDone, done, nil); err != nil {
-		log.Warn("observability-query: returning a span key failed", "error", err)
+		log.Warn("observability-query: returning a key failed", "error", err)
 		return
 	}
-	log.Info("observability-query: signed a span key")
+	log.Info("observability-query: signed a key")
+}
+
+// cancel removes the public halves a gateway key cancel names and confirms
+// it, so amp-api stops holding it.
+func (k *KeySigner) cancel(ctx context.Context, log *slog.Logger, task obsproto.KeyTask) {
+	n, err := k.signer.CancelGatewayKeys(task.OrgID, task.GatewayID, task.KeyID)
+	if err != nil {
+		log.Warn("observability-query: cancelling gateway keys failed", "error", err)
+		return
+	}
+	done := obsproto.KeyDoneRequest{ID: task.ID, LeaseID: task.LeaseID}
+	if err := k.session.Call(ctx, obsproto.EndpointKeysDone, done, nil); err != nil {
+		log.Warn("observability-query: confirming a gateway key cancel failed", "error", err)
+		return
+	}
+	log.Info("observability-query: cancelled gateway keys", "removed", n)
 }
