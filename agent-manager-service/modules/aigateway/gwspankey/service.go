@@ -216,7 +216,7 @@ func (s *Service) Sync(ctx context.Context) error {
 }
 
 // EnsureBundled gives the registered gateway a gateway key in its key file,
-// unless the file already holds one of its stored keys.
+// unless the file already holds one of its stored keys or the gateway is not stored.
 func (s *Service) EnsureBundled(ctx context.Context) error {
 	file := s.bundled.SpanKeyFile
 	if s.bundled.Name == "" || file == "" {
@@ -224,6 +224,9 @@ func (s *Service) EnsureBundled(ctx context.Context) error {
 	}
 	var gw gwmodels.Gateway
 	err := s.db.WithContext(ctx).Where("name = ? AND org_id = ?", s.bundled.Name, s.core.DefaultOrgID(ctx)).First(&gw).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
 	if err != nil {
 		return fmt.Errorf("look up the registered gateway: %w", err)
 	}
@@ -273,11 +276,10 @@ func fileKeyID(file string) (string, bool, error) {
 	return kid, err == nil, nil
 }
 
-// Start makes the registered gateway's key, writes the keys file, and then
-// rewrites it every resyncInterval until ctx ends, trying the key again on
-// each tick until it is made.
+// Start gives the registered gateway its key and writes the keys file, then
+// does both again every resyncInterval until ctx ends.
 func (s *Service) Start(ctx context.Context) error {
-	bundled := s.ensureBundled(ctx)
+	s.ensureBundled(ctx)
 	if err := s.Sync(ctx); err != nil {
 		s.log.Error("Failed to write the gateway keys file", "error", err)
 	}
@@ -291,9 +293,7 @@ func (s *Service) Start(ctx context.Context) error {
 			case <-ctx.Done():
 				return
 			case <-t.C:
-				if !bundled {
-					bundled = s.ensureBundled(ctx)
-				}
+				s.ensureBundled(ctx)
 				if err := s.Sync(ctx); err != nil && ctx.Err() == nil {
 					s.log.Error("Failed to write the gateway keys file", "error", err)
 				}
@@ -303,13 +303,11 @@ func (s *Service) Start(ctx context.Context) error {
 	return nil
 }
 
-// ensureBundled runs EnsureBundled and reports whether it succeeded.
-func (s *Service) ensureBundled(ctx context.Context) bool {
-	err := s.EnsureBundled(ctx)
-	if err != nil && ctx.Err() == nil {
+// ensureBundled runs EnsureBundled and logs its error.
+func (s *Service) ensureBundled(ctx context.Context) {
+	if err := s.EnsureBundled(ctx); err != nil && ctx.Err() == nil {
 		s.log.Error("Failed to give the registered gateway a gateway key, trying again on the next rewrite", "error", err)
 	}
-	return err == nil
 }
 
 // Stop waits for the rewrite loop, which ends with Start's context.
