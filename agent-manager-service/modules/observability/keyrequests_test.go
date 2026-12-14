@@ -380,7 +380,8 @@ func waitingRow(org string, created time.Time) keyRequest {
 
 // TestKeyLeaseAndDone: only observability-query leases and returns keys; a
 // request is held by one lease at a time and takes one key, whoever returns
-// it and however often; requests older than a minute are dropped.
+// it and however often, and never after its lease ran out; requests older
+// than a minute are dropped.
 func TestKeyLeaseAndDone(t *testing.T) {
 	db := queueDB(t)
 	k := newKeyRequests(db, time.Second, slog.New(slog.DiscardHandler))
@@ -430,6 +431,26 @@ func TestKeyLeaseAndDone(t *testing.T) {
 	assert.Equal(t, http.StatusConflict, callKeys(k.done, QueryWorkload, obsproto.KeyDoneRequest{ID: task.ID, LeaseID: task.LeaseID, SealedKey: seal("first")}).Code)
 	assert.Equal(t, http.StatusNoContent, callKeys(k.done, QueryWorkload, obsproto.KeyDoneRequest{ID: task.ID, LeaseID: again[0].LeaseID, SealedKey: seal("second")}).Code)
 	assert.Equal(t, http.StatusConflict, callKeys(k.done, QueryWorkload, obsproto.KeyDoneRequest{ID: task.ID, LeaseID: again[0].LeaseID, SealedKey: seal("third")}).Code, "returned twice")
+
+	// A lease that ran out returns no key, even when no other lease took
+	// the request.
+	late := keyRequest{
+		ID: uuid.NewString(), Kind: obsproto.KeyKindAgent, OrgID: orgB, ProjectID: projectA, AgentID: agent2, EnvironmentID: envB,
+		Organization: "globex", Project: "shop", Agent: "other", LifetimeSeconds: 3600, SealKey: pair.Public(), CreatedAt: dbx.Now(),
+	}
+	require.NoError(t, db.Create(&late).Error)
+	leased := leasedKeys(t, callKeys(k.lease, QueryWorkload, obsproto.LeaseRequest{Max: 10}))
+	require.Len(t, leased, 1)
+	require.Equal(t, late.ID, leased[0].ID)
+	require.NoError(t, db.Model(&keyRequest{}).Where("id = ?", late.ID).Update("claimed_until", time.Now().UTC().Add(-time.Second)).Error)
+	lateKey, err := obsproto.Seal(late.SealKey, late.ID, []byte("late"))
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusConflict, callKeys(k.done, QueryWorkload, obsproto.KeyDoneRequest{ID: late.ID, LeaseID: leased[0].LeaseID, SealedKey: lateKey}).Code, "the lease ran out")
+	var unanswered keyRequest
+	require.NoError(t, db.Where("id = ?", late.ID).Take(&unanswered).Error)
+	assert.Nil(t, unanswered.SealedKey)
+	require.NoError(t, db.Delete(&keyRequest{}, "id = ?", late.ID).Error)
+
 	require.NoError(t, db.Model(&keyRequest{}).Where("id = ?", fresh.ID).Update("claimed_until", time.Now().UTC().Add(-time.Second)).Error)
 	assert.Empty(t, leasedKeys(t, callKeys(k.lease, QueryWorkload, obsproto.LeaseRequest{Max: 10})), "an answered request is not leased again")
 	var stored keyRequest

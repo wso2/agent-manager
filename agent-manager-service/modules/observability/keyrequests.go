@@ -391,8 +391,9 @@ func (k keyRequests) lease(w http.ResponseWriter, r *http.Request) {
 }
 
 // done serves POST /internal/key-requests/done: the sealed key is written
-// into the request if the caller's lease still holds it and no key was
-// returned for it yet; otherwise 409, so one request gets one key.
+// into the request if the caller's lease still holds it and hasn't run out,
+// and no key was returned for it yet; otherwise 409, so one request gets one
+// key.
 func (k keyRequests) done(w http.ResponseWriter, r *http.Request) {
 	if !fromQueryService(r) {
 		writeError(w, http.StatusForbidden, "only observability-query returns span keys")
@@ -406,13 +407,13 @@ func (k keyRequests) done(w http.ResponseWriter, r *http.Request) {
 	}
 	ctx := r.Context()
 	res := k.db().WithContext(ctx).Model(&keyRequest{}).
-		Where("id = ? AND claimed_by = ? AND sealed_key IS NULL", req.ID, req.LeaseID).
+		Where("id = ? AND claimed_by = ? AND claimed_until > ? AND sealed_key IS NULL", req.ID, req.LeaseID, dbx.Now()).
 		Update("sealed_key", req.SealedKey)
 	switch {
 	case res.Error != nil:
 		k.fail(w, r, "returning a span key", res.Error)
 	case res.RowsAffected == 0:
-		writeError(w, http.StatusConflict, "the key request is not held under that lease, was answered or is gone")
+		writeError(w, http.StatusConflict, "the key request is not held under that lease, its lease ran out, it was answered or it is gone")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
