@@ -229,7 +229,8 @@ func TestA2AAgentKindRendersTodaysYAMLForAPlatformAgent(t *testing.T) {
 }
 
 // Every A2A agent created without a base path has "/" on its endpoint, so its service URL ends in "/". That is
-// not a base path: it renders exactly as before.
+// not a base path: it renders as before, without the trailing "/" main kept in the upstream (the drift check reads
+// main's copy by the same rule, so it is not republished for that).
 func TestA2AAgentKindRendersTodaysYAMLForALegacyRootEndpoint(t *testing.T) {
 	rendered, err := goldenA2AKindAt(t, nil, nil, goldenA2APlatformURL+"/").
 		Render(context.Background(), goldenA2AArtifact())
@@ -471,6 +472,8 @@ func TestA2AAgentDrifted(t *testing.T) {
 	}
 	atDefaults := a2aDeployedAt(goldenA2APlatformURL, a2aDefaultTransports())
 	atV1 := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))
+	// main published the raw service URL, which for an A2A agent's "/" endpoint ends in "/".
+	publishedByMain := a2aDeployedAt(goldenA2APlatformURL+"/", a2aDefaultTransports())
 
 	cases := []struct {
 		name     string
@@ -484,6 +487,8 @@ func TestA2AAgentDrifted(t *testing.T) {
 		{"another base path is", release(goldenA2APlatformURL+"/", "/v2"), atV1, true},
 		{"a base path added is", release(goldenA2APlatformURL+"/", "/v1"), atDefaults, true},
 		{"another host is", release("http://elsewhere.dp-default:9099", ""), atDefaults, true},
+		{"the same endpoint published by main is not", release(goldenA2APlatformURL+"/", ""), publishedByMain, false},
+		{"another host than main published is", release("http://elsewhere.dp-default:9099/", ""), publishedByMain, true},
 		{"an endpoint not ready is not", a2aReleaseStub{}, atDefaults, false},
 		{"a release without a build keeps its transports", noBuild(goldenA2APlatformURL + "/"), atV1, false},
 		{"a release without a build on another host is", noBuild("http://elsewhere.dp-default:9099"), atV1, true},
@@ -499,6 +504,21 @@ func TestA2AAgentDrifted(t *testing.T) {
 			}
 		})
 	}
+}
+
+// An agent main published is republished at most once: what the branch renders for it is no drift afterwards.
+func TestA2AAgentDriftedSettlesAfterARenderOfAnAgentMainPublished(t *testing.T) {
+	release := generatedRelease("")
+	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
+
+	rendered, err := goldenA2AKindFrom(t, nil, nil, release).Render(context.Background(), goldenA2AArtifact())
+	require.NoError(t, err)
+	var republished A2AAgentDeploymentYAML
+	require.NoError(t, yaml.Unmarshal(rendered.Content, &republished))
+
+	_, drifted, err := a2aDriftKindFrom(t, release, republished).Drifted(context.Background(), placement)
+	require.NoError(t, err)
+	assert.False(t, drifted)
 }
 
 // The regression from deploying a generated release: a Configure Build edit changes the agent's saved base path, not

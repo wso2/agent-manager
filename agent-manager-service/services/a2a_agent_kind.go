@@ -502,12 +502,19 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 			return "", false, err
 		}
 		// Without a build the base path is unknown, so the published transports stand (see transportsWithoutABuild).
-		if upstreamURL != deployed.upstreamURL || (found && !slices.Equal(transports, deployed.transports)) {
+		if !sameA2AUpstream(upstreamURL, deployed.upstreamURL) || (found && !slices.Equal(transports, deployed.transports)) {
 			return endpointChangedReason, true, nil
 		}
 	}
 	k.refetchCardOfNewRelease(ctx, exposure, rollout)
 	return "", false, nil
+}
+
+// sameA2AUpstream compares a rendered upstream with a published one by the same rule, so the raw service URL main
+// published ("http://h:p/") matches the "http://h:p" rendered for it now.
+func sameA2AUpstream(rendered, published string) bool {
+	normalised, err := a2aUpstreamURL(published)
+	return err == nil && rendered == normalised
 }
 
 // endpointChangedReason is why a placement is re-rendered when its release binding serves another URL.
