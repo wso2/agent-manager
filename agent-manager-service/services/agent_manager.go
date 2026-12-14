@@ -846,25 +846,16 @@ func kindAgentInputInterface(subType string, build *models.BuildDetailsResponse,
 }
 
 // kindAgentLegacyA2AEndpointPath is the endpoint path a kind agent keeps from a build that predates the A2A base path:
-// that build recorded no a2aBasePath and served at its endpoint's path, so the agent must too. Empty for any other agent.
-func kindAgentLegacyA2AEndpointPath(subType string, build *models.BuildDetailsResponse, source *models.AgentResponse) string {
-	if !utils.IsA2AAgentSubType(subType) {
+// that build recorded no a2aBasePath and served at its endpoint's path, so the agent must too. Empty for any other agent,
+// and when the build is gone, which only happens once its source agent is deleted, so there is no endpoint to read.
+func kindAgentLegacyA2AEndpointPath(subType string, build *models.BuildDetailsResponse) string {
+	if !utils.IsA2AAgentSubType(subType) || build == nil || build.InputInterface == nil {
 		return ""
 	}
-	var iface *models.InputInterface
-	var a2aBasePath string
-	switch {
-	case build != nil && build.InputInterface != nil:
-		iface, a2aBasePath = build.InputInterface, build.A2ABasePath
-	case source != nil && source.InputInterface != nil:
-		iface, a2aBasePath = source.InputInterface, source.A2ABasePath
-	default:
+	if build.A2ABasePath != "" || build.InputInterface.BasePath == "/" {
 		return ""
 	}
-	if a2aBasePath != "" || iface.BasePath == "/" {
-		return ""
-	}
-	return iface.BasePath
+	return build.InputInterface.BasePath
 }
 
 // ErrInstrumentationVersionNotPinned indicates an agent has no pinned AMP
@@ -2453,7 +2444,7 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 		if iface := kindAgentInputInterface(subType, kindBuild, sourceComponent); iface != nil {
 			req.InputInterface = iface
 		}
-		legacyA2AEndpointPath = kindAgentLegacyA2AEndpointPath(subType, kindBuild, sourceComponent)
+		legacyA2AEndpointPath = kindAgentLegacyA2AEndpointPath(subType, kindBuild)
 		imageID = kindVersion.ImageId
 	}
 

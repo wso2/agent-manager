@@ -160,8 +160,9 @@ func (k *A2AAgentKind) renderPlatform(
 	return k.render(ctx, artifact, exposureEnv(exposure), resolvedUpstream{url: upstreamURL, transports: transports}, false)
 }
 
-// platformRoutes is where the gateway sends a hosted agent's A2A traffic: its service's origin, and both bindings at
-// the base path of the build that produced its bound release's image, so the routes change only with the image.
+// platformRoutes is where the gateway sends a hosted agent's A2A traffic: its service URL (the origin, plus the path of
+// an agent created before the base path existed), and both bindings at the base path of the build that produced its
+// bound release's image, so the routes change only with the image.
 // found is false, and transports nil, when no build tells the base path (see releaseBasePath).
 func (k *A2AAgentKind) platformRoutes(
 	ctx context.Context, exposure *models.PlatformAgentExposure, serviceURL, releaseName string,

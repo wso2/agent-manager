@@ -87,12 +87,11 @@ func TestKindAgentKeepsALegacyBuildsEndpointPath(t *testing.T) {
 	}
 	root := &models.BuildDetailsResponse{InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"}}
 
-	assert.Equal(t, "/v1", kindAgentLegacyA2AEndpointPath("a2a-agent", legacy, nil))
-	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", current, nil))
-	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", root, nil))
-	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("custom-api", legacy, nil))
-	assert.Equal(t, "/v1", kindAgentLegacyA2AEndpointPath("a2a-agent", nil,
-		&models.AgentResponse{InputInterface: &models.InputInterface{BasePath: "/v1"}}))
+	assert.Equal(t, "/v1", kindAgentLegacyA2AEndpointPath("a2a-agent", legacy))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", current))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", root))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("custom-api", legacy))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", nil))
 }
 
 func TestKindWorkloadEndpointsKeepTheA2AEndpointAtTheRoot(t *testing.T) {
