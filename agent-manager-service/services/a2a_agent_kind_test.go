@@ -75,9 +75,6 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 	require.NoError(t, gormDB.Exec(`INSERT INTO gateway_environment_mappings (gateway_uuid, environment_uuid) VALUES (?, ?)`,
 		f.gateway, f.env).Error)
 	oc := &clientmocks.OpenChoreoClientMock{
-		GetReleaseBindingServiceURLFunc: func(context.Context, string, string, string) (string, error) {
-			return f.url.Load().(string), nil
-		},
 		// No release name: the agent's base path is read from the component.
 		GetReleaseBindingRolloutFunc: func(context.Context, string, string, string) (client.ReleaseBindingRollout, error) {
 			return client.ReleaseBindingRollout{ServiceURL: f.url.Load().(string)}, nil

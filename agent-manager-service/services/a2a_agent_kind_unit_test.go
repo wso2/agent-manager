@@ -111,9 +111,6 @@ type a2aReleaseStub struct {
 }
 
 func (r a2aReleaseStub) mock(oc *clientmocks.OpenChoreoClientMock) {
-	oc.GetReleaseBindingServiceURLFunc = func(context.Context, string, string, string) (string, error) {
-		return r.serviceURL, nil
-	}
 	oc.GetReleaseBindingRolloutFunc = func(context.Context, string, string, string) (client.ReleaseBindingRollout, error) {
 		return client.ReleaseBindingRollout{ServiceURL: r.serviceURL, ReleaseName: r.releaseName}, nil
 	}
@@ -237,6 +234,12 @@ func TestA2AAgentKindRendersTodaysYAMLForALegacyRootEndpoint(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.Equal(t, readGolden(t, "a2a_agent_platform.yaml"), string(rendered.Content))
+}
+
+// The service URL and the bound release come from one read of the binding; the render waits while it has no URL.
+func TestA2AAgentKindWaitsForTheEndpoint(t *testing.T) {
+	_, err := goldenA2AKindFrom(t, nil, nil, a2aReleaseStub{}).Render(context.Background(), goldenA2AArtifact())
+	require.ErrorIs(t, err, reconcile.ErrInputNotReady)
 }
 
 func renderedA2ATransports(t *testing.T, release a2aReleaseStub) A2AAgentDeploymentSpec {

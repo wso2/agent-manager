@@ -172,7 +172,7 @@ func TestA2AAgentLifecycle(t *testing.T) {
 		return currentServiceURL(), nil
 	}
 	openChoreoClient.GetReleaseBindingRolloutFunc = func(ctx context.Context, ouID, componentName, environment string) (client.ReleaseBindingRollout, error) {
-		return client.ReleaseBindingRollout{Deployed: true}, nil
+		return client.ReleaseBindingRollout{ServiceURL: currentServiceURL(), Deployed: true}, nil
 	}
 
 	app := apitestutils.MakeAppClientWithDeps(t, wiring.TestClients{

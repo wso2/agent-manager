@@ -140,13 +140,14 @@ func (k *A2AAgentKind) Render(ctx context.Context, artifact models.ArtifactRef) 
 func (k *A2AAgentKind) renderPlatform(
 	ctx context.Context, artifact models.ArtifactRef, exposure *models.PlatformAgentExposure,
 ) (reconcile.Rendered, error) {
-	serviceURL, err := k.exposures.serviceURL(ctx, exposure)
-	if err != nil {
-		return reconcile.Rendered{}, err
-	}
+	// One read of the binding, so the service URL and the release it serves are from the same moment.
 	rollout, err := k.ocClient.GetReleaseBindingRollout(ctx, exposure.OUID, exposure.AgentName, exposure.EnvironmentName)
 	if err != nil {
-		return reconcile.Rendered{}, fmt.Errorf("failed to read the agent's release: %w", err)
+		return reconcile.Rendered{}, fmt.Errorf("failed to read the agent's release binding: %w", err)
+	}
+	serviceURL, err := servedURL(rollout.ServiceURL)
+	if err != nil {
+		return reconcile.Rendered{}, err
 	}
 	upstreamURL, transports, found, err := k.platformRoutes(ctx, exposure, serviceURL, rollout.ReleaseName)
 	if err != nil {
