@@ -101,19 +101,13 @@ capabilities:
 {{/*
 The bundled gateway's base name, as its chart's gateway.fullname makes it
 (this chart renders without it when gateway.enabled is false):
-<release>-gateway, or the release name when it contains "gateway", or the
-gateway's fullnameOverride.
+<release>-gateway, or the gateway's fullnameOverride.
 */}}
 {{- define "amp.gatewayFullname" -}}
 {{- if .Values.gateway.fullnameOverride -}}
 {{- .Values.gateway.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- $name := default "gateway" .Values.gateway.nameOverride -}}
-{{- if contains $name .Release.Name -}}
-{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
-{{- else -}}
-{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" -}}
-{{- end -}}
+{{- printf "%s-%s" .Release.Name (default "gateway" .Values.gateway.nameOverride) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 
@@ -137,6 +131,19 @@ which follows the runtime's Service. An own vhost needs it set to the vhost's
 host, which the gateway chart cannot read from here.
 */}}
 {{- define "amp.checkGateway" -}}
+{{- if .Values.gateway.enabled -}}
+{{- /* The gateway chart cannot read service.*: its addresses for this release's
+       Service must carry the Service's ports. */ -}}
+{{- $svc := include "amp.name" . -}}
+{{- $url := tpl (toString .Values.gateway.controlPlane.url) . -}}
+{{- if and (hasPrefix (printf "https://%s:" $svc) $url) (ne (trimSuffix "/" $url) (printf "https://%s:%d" $svc (int .Values.service.internalPort))) -}}
+{{- fail (printf "gateway.controlPlane.url is %q but service.internalPort makes it https://%s:%d: set them together" $url $svc (int .Values.service.internalPort)) -}}
+{{- end -}}
+{{- $jwks := tpl (toString .Values.gateway.amp.jwksUrl) . -}}
+{{- if and (hasPrefix (printf "http://%s:" $svc) $jwks) (not (hasPrefix (printf "http://%s:%d/" $svc (int .Values.service.port)) $jwks)) -}}
+{{- fail (printf "gateway.amp.jwksUrl is %q but service.port makes it http://%s:%d/auth/external/jwks.json: set them together" $jwks $svc (int .Values.service.port)) -}}
+{{- end -}}
+{{- end -}}
 {{- if and .Values.gateway.enabled .Values.aiGateway.defaultGateway.vhost -}}
 {{- $host := regexReplaceAll ":[0-9]+$" (regexReplaceAll "/.*$" (regexReplaceAll "^[a-z]+://" .Values.aiGateway.defaultGateway.vhost "") "") "" -}}
 {{- if ne (toString .Values.gateway.listener.host) $host -}}

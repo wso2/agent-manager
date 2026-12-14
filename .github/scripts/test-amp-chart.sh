@@ -77,6 +77,21 @@ check "a2a dial address follows the release" grep -q 'a2a_card_fetch_dial_addr: 
 check "listener host follows the release" grep -q 'gatewayhost = "other-gateway-runtime"' <<<"$other"
 check "listener certificate host" grep -q 'value: "other-gateway-runtime"' <<<"$(grep -A1 'name: GATEWAY_HOST' <<<"$other")"
 
+# A release named like a gateway: no name twice, and none shared with a
+# gateway release beside it.
+dups="$(names "$(helm template ai-gateway "$chart")" | sort | uniq -d)"
+check "release named like a gateway: unique names: $dups" test -z "$dups"
+gwchart="$REPO_ROOT/deployments/helm/gateway"
+beside="$(helm template amp-gateway "$gwchart" --set controlPlane.url=https://amp:9243 \
+	--set controlPlane.token.existingSecret=t --set amp.jwksUrl=http://amp:8080/j --set listener.host=h)"
+shared="$(comm -12 <(names "$(helm template amp "$chart")" | sort -u) <(names "$beside" | sort -u))"
+check "product amp beside gateway amp-gateway: no shared names: $shared" test -z "$shared"
+refuses "internal port drift" service.internalPort --set service.internalPort=9443
+refuses "API port drift" service.port --set service.port=8000
+check "ports moved together" helm template amp "$chart" --set service.internalPort=9443 --set service.port=8000 \
+	--set 'gateway.controlPlane.url=https://{{ .Release.Name }}:9443' \
+	--set 'gateway.amp.jwksUrl=http://{{ .Release.Name }}:8000/auth/external/jwks.json' >/dev/null
+
 # --- the init Job writes only Agent Manager's Secrets and the token --------
 init="$(doc "$other" Job other-init)"
 check "init: token" grep -q 'create other-gateway-token generic' <<<"$init"

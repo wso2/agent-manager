@@ -82,6 +82,7 @@ check "names-follow-release: runtime" grep -qx 'Deployment gw-a-gateway-runtime'
 none "names-follow-release: no amp-gateway" "$a" amp-gateway
 shared="$(comm -12 <(names "$a" | sort -u) <(names "$b" | sort -u))"
 check "two-releases-no-shared-names: $shared" test -z "$shared"
+check "names-follow-release: a release named like a gateway" grep -qx 'Deployment my-gateway-gateway-controller' <<<"$(names "$(render my-gateway)")"
 check "names-follow-release: fullnameOverride" grep -qx 'Deployment edge-controller' <<<"$(names "$(render gw-a --set fullnameOverride=edge)")"
 
 # --- controlPlane.url ------------------------------------------------------
@@ -121,6 +122,12 @@ check "thunder-optional: jwks" grep -q 'uri = "https://thunder.example.com/oauth
 refuses "thunder-optional: issuer alone" thunder.jwksUrl "${base[@]}" "${token[@]}" --set thunder.issuer=https://thunder.example.com/oauth2/token
 refuses "thunder-optional: jwks alone" thunder.issuer "${base[@]}" "${token[@]}" --set thunder.jwksUrl=https://thunder.example.com/oauth2/jwks
 refuses "listener-host-required" listener.host "${token[@]}" --set controlPlane.url=https://amp:9243 --set amp.jwksUrl=http://amp:8080/j
+km="$(mktemp)"
+printf 'config:\n  policy_configurations:\n    jwtauth_v1:\n      keymanagers:\n        - name: mine\n          issuer: https://idp.example.com\n          jwks:\n            remote:\n              uri: https://idp.example.com/jwks\n' >"$km"
+own_km="$(toml "$(render gw-a -f "$km")")"
+rm -f "$km"
+check "own key managers kept" grep -q 'name = "mine"' <<<"$own_km"
+check "own key managers kept beside Agent Manager's" grep -q 'issuer = "agent-manager-service"' <<<"$own_km"
 check "mcpauth gatewayhost" grep -q 'gatewayhost = "gw.example.com"' <<<"$(toml "$a")"
 
 # --- trimmed ---------------------------------------------------------------
@@ -174,6 +181,8 @@ check "listener-cert-sans" grep -q 'subjectAltName=DNS:$GATEWAY_HOST,DNS:localho
 check "listener-cert-host" grep -q 'value: "gw.example.com"' <<<"$(grep -A1 'name: GATEWAY_HOST' <<<"$(job "$inline")")"
 none "listener-cert: own Secret" "$(job "$(render gw-a --set controlPlane.token.value=t1 --set listener.tls.existingSecret=mine)")" -e 'listener-tls tls' -e 'openssl req'
 none "listener-cert: cert-manager" "$(job "$(render gw-a --set controlPlane.token.value=t1 --set certManager.enabled=true)")" -e 'listener-tls tls' -e 'openssl req'
+check "listener-cert: IP host" grep -q 'subjectAltName=IP:$GATEWAY_HOST' <<<"$(job "$(render gw-a --set controlPlane.token.value=t1 --set listener.host=10.0.0.5)")"
+check "token key defaults" grep -q -- '--from-literal=token="$TOKEN"' <<<"$(job "$(render gw-a --set controlPlane.token.value=t1 --set controlPlane.token.key=)")"
 sum() { grep 'checksum/token:' <<<"$1" | awk '{print $2}'; }
 check "checksum-token" test "$(sum "$inline")" != "$(sum "$(render gw-a --set controlPlane.token.value=t2)")"
 check "secrets-hook: restricted" grep -q 'readOnlyRootFilesystem: true' <<<"$(job "$inline")"

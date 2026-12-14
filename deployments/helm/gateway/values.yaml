@@ -329,8 +329,7 @@ config:
 
     # Control plane connection configuration.
     controlplane:
-      # Skip TLS certificate verification for the control plane connection (insecure, dev/test only)
-      insecure_skip_verify: false
+      # The host, the token and insecure_skip_verify come from controlPlane.* above.
 
       # Initial delay before retrying a failed control plane connection
       reconnect_initial: 1s
@@ -846,8 +845,8 @@ config:
   #   jwks_endpoint_enabled: true
 
   # The policies' gateway-wide settings ([policy_configurations] in config.toml),
-  # Agent Manager's defaults. The chart adds jwtauth_v1.keymanagers from amp.jwksUrl
-  # (and thunder.*), and mcpauth_v1.gatewayhost from listener.host when it is
+  # Agent Manager's defaults. The chart puts Agent Manager's key manager (amp.jwksUrl)
+  # and ThunderID's (thunder.*) ahead of any jwtauth_v1.keymanagers given here, and mcpauth_v1.gatewayhost from listener.host when it is
   # empty. Numbers are left to the policies' own defaults: this table is written
   # with toToml, which writes them as floats. Keep in step with
   # deployments/compose/gateway/config.toml.tmpl.

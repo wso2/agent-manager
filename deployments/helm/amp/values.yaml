@@ -69,8 +69,9 @@ service:
   internalPort: 9243
 
 # Agent Manager's internal server certificate, for gateways that verify it:
-# a kubernetes.io/tls Secret whose certificate names the host gateways connect
-# to (the Service, <release>.<namespace>.svc, or your own host). Empty: a
+# a kubernetes.io/tls Secret whose certificate names the hosts gateways connect
+# to: <release> for the bundled gateway, <release>.<namespace>.svc for gateways
+# in other namespaces, or your own host. Empty: a
 # self-signed certificate. The bundled gateway verifies it when
 # gateway.controlPlane.caSecret names the CA that signed it.
 internalTls:
@@ -178,7 +179,8 @@ gateway:
       existingSecret: "{{ .Release.Name }}-gateway-token"
     # Agent Manager's internal certificate is self-signed unless internalTls
     # sets one; with internalTls, name the CA that signed it here and the
-    # gateway verifies it.
+    # gateway verifies it (the certificate must name <release>, the host
+    # in url).
     caSecret: ""
     insecureSkipVerify: true
   amp:

@@ -20,20 +20,18 @@ under the License.
 {{- end -}}
 
 {{/*
-The release's base name, <release>-gateway (or the release name when it already
-contains the chart's name), or fullnameOverride. Every object and Secret name the
-chart uses derives from it, so two releases never share one.
+The release's base name, <release>-gateway, or fullnameOverride. Every object and
+Secret name the chart uses derives from it, so two releases never share one, and a
+gateway never shares one with the product chart of the same release name, whose
+own objects are named <release>-*. (No shortcut for a release name that already
+contains "gateway": gateway release amp-gateway beside product release amp would
+then collide with the bundled gateway.)
 */}}
 {{- define "gateway.fullname" -}}
 {{- if .Values.fullnameOverride -}}
 {{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
-{{- $name := default .Chart.Name .Values.nameOverride -}}
-{{- if contains $name .Release.Name -}}
-{{- .Release.Name | trunc 63 | trimSuffix "-" -}}
-{{- else -}}
-{{- printf "%s-%s" .Release.Name $name | trunc 63 | trimSuffix "-" -}}
-{{- end -}}
+{{- printf "%s-%s" .Release.Name (default .Chart.Name .Values.nameOverride) | trunc 63 | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 
@@ -142,7 +140,8 @@ reads those values includes this first.
 {{- if $issuer -}}
 {{- $kms = append $kms (dict "issuer" (trimSuffix "/" $issuer) "name" "ThunderKeyManager" "jwks" (dict "remote" (dict "skipTlsVerify" $insecure "uri" (include "gateway.tpl" (list . .Values.thunder.jwksUrl))))) -}}
 {{- end -}}
-{{- $_ := set $pc.jwtauth_v1 "keymanagers" $kms -}}
+{{- /* Key managers given in config come after Agent Manager's. */ -}}
+{{- $_ := set $pc.jwtauth_v1 "keymanagers" (concat $kms (default (list) $pc.jwtauth_v1.keymanagers)) -}}
 {{- if not $pc.mcpauth_v1.gatewayhost -}}
 {{- $_ := set $pc.mcpauth_v1 "gatewayhost" $listenerHost -}}
 {{- end -}}
