@@ -4,6 +4,7 @@ CREATE TABLE mod_observability_key_requests (
     id TEXT NOT NULL,
     kind TEXT NOT NULL,
     org_id TEXT NOT NULL,
+    slot INTEGER NOT NULL,
     project_id TEXT NOT NULL,
     agent_id TEXT NOT NULL,
     environment_id TEXT NOT NULL,
@@ -16,7 +17,8 @@ CREATE TABLE mod_observability_key_requests (
     claimed_by TEXT,
     claimed_until TIMESTAMP,
     created_at TIMESTAMP NOT NULL,
-    CONSTRAINT pk_mod_observability_key_requests PRIMARY KEY (id)
+    CONSTRAINT pk_mod_observability_key_requests PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_key_requests_org_id_slot UNIQUE (org_id, slot)
 );
 CREATE INDEX idx_mod_observability_key_requests_org_id_created_at ON mod_observability_key_requests (org_id, created_at);
 CREATE INDEX idx_mod_observability_key_requests_created_at ON mod_observability_key_requests (created_at);

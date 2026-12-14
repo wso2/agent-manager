@@ -1180,6 +1180,7 @@ CREATE TABLE mod_observability_key_requests (
     id UUID NOT NULL,
     kind VARCHAR(16) NOT NULL,
     org_id UUID NOT NULL,
+    slot INTEGER NOT NULL,
     project_id UUID NOT NULL,
     agent_id UUID NOT NULL,
     environment_id UUID NOT NULL,
@@ -1192,7 +1193,8 @@ CREATE TABLE mod_observability_key_requests (
     claimed_by VARCHAR(64),
     claimed_until TIMESTAMPTZ,
     created_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_observability_key_requests PRIMARY KEY (id)
+    CONSTRAINT pk_mod_observability_key_requests PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_key_requests_org_id_slot UNIQUE (org_id, slot)
 );
 CREATE INDEX idx_mod_observability_key_requests_org_id_created_at ON mod_observability_key_requests (org_id, created_at);
 CREATE INDEX idx_mod_observability_key_requests_created_at ON mod_observability_key_requests (created_at);
@@ -1210,6 +1212,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_span_keys', '4eca0b4aacfda61540766e1e0edaeaa06a306e3e1a8c1863491d5fdc0eb0a92a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_key_requests', '33ef86109bee2cd382fda3379ef368d14ae84d35f2023a5aae89c43d116f3181', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_key_requests', '012782a3d2d764fd135de75b05d7bfecbe8c44bd8bf3208a2f946bc9ee3a13fd', CURRENT_TIMESTAMP);
 
 COMMIT;

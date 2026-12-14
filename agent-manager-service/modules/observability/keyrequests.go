@@ -56,7 +56,8 @@ const (
 	// keyRequestMaxAge is the age past which a lease drops a key request: no
 	// call waits that long.
 	keyRequestMaxAge = time.Minute
-	// maxWaitingKeyRequests caps an organization's waiting key requests.
+	// maxWaitingKeyRequests caps an organization's waiting key requests: its
+	// rows' slots run from 0 to one less.
 	maxWaitingKeyRequests = 20
 	// defaultKeyLifetime is a span key's lifetime when the caller names none,
 	// as the core's agent key's default.
@@ -73,6 +74,7 @@ type keyRequest struct {
 	ID              string     `gorm:"column:id;primaryKey"`
 	Kind            string     `gorm:"column:kind"`
 	OrgID           string     `gorm:"column:org_id"`
+	Slot            int        `gorm:"column:slot"`
 	ProjectID       string     `gorm:"column:project_id"`
 	AgentID         string     `gorm:"column:agent_id"`
 	EnvironmentID   string     `gorm:"column:environment_id"`
@@ -162,22 +164,38 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 	return key, agent, nil
 }
 
-// insert writes row unless its organization already has the most waiting
-// requests.
+// insert writes row into a free slot of its organization, after dropping
+// the organization's requests older than a minute; with every slot taken it
+// returns ErrBusy. The unique (org_id, slot) holds the cap across concurrent
+// calls and amp-api copies: a slot another call took in between is skipped.
 func (k keyRequests) insert(ctx context.Context, row keyRequest) error {
 	db := k.db().WithContext(ctx)
-	var waiting int64
-	if err := db.Model(&keyRequest{}).Where("org_id = ? AND created_at >= ?", row.OrgID, row.CreatedAt.Add(-keyRequestMaxAge)).
-		Count(&waiting).Error; err != nil {
-		return fmt.Errorf("counting waiting key requests: %w", err)
+	if err := db.Where("org_id = ? AND created_at < ?", row.OrgID, row.CreatedAt.Add(-keyRequestMaxAge)).
+		Delete(&keyRequest{}).Error; err != nil {
+		return fmt.Errorf("dropping old key requests: %w", err)
 	}
-	if waiting >= maxWaitingKeyRequests {
-		return spankeyv1.ErrBusy
+	var slots []int
+	if err := db.Model(&keyRequest{}).Where("org_id = ?", row.OrgID).Pluck("slot", &slots).Error; err != nil {
+		return fmt.Errorf("reading waiting key requests: %w", err)
 	}
-	if err := db.Create(&row).Error; err != nil {
-		return fmt.Errorf("writing the key request: %w", err)
+	taken := make(map[int]bool, len(slots))
+	for _, s := range slots {
+		taken[s] = true
 	}
-	return nil
+	for slot := range maxWaitingKeyRequests {
+		if taken[slot] {
+			continue
+		}
+		row.Slot = slot
+		inserted, err := dbx.InsertIfAbsent(db, &row)
+		if err != nil {
+			return fmt.Errorf("writing the key request: %w", err)
+		}
+		if inserted {
+			return nil
+		}
+	}
+	return spankeyv1.ErrBusy
 }
 
 // await reads the row until its sealed key is there, then opens it; it gives

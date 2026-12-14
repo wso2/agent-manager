@@ -23,9 +23,11 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -37,6 +39,8 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/config"
+	ampdb "github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
@@ -301,10 +305,7 @@ func TestWaitingRequestsAreCapped(t *testing.T) {
 	k := newKeyRequests(db, 50*time.Millisecond, slog.New(slog.DiscardHandler))
 	ctx := context.Background()
 	add := func(org string, age time.Duration) {
-		require.NoError(t, db.Create(&keyRequest{
-			ID: uuid.NewString(), Kind: obsproto.KeyKindAgent, OrgID: org, ProjectID: projectA, AgentID: agent1, EnvironmentID: envA,
-			Organization: "x", Project: "shop", Agent: "bot", LifetimeSeconds: 60, SealKey: "k", CreatedAt: dbx.Now().Add(-age),
-		}).Error)
+		require.NoError(t, k.insert(ctx, waitingRow(org, dbx.Now().Add(-age))))
 	}
 	for range maxWaitingKeyRequests - 1 {
 		add(orgA, 0)
@@ -320,6 +321,63 @@ func TestWaitingRequestsAreCapped(t *testing.T) {
 	assert.ErrorIs(t, err, spankeyv1.ErrNoAnswer, "another organization isn't held back")
 }
 
+// TestWaitingRequestsAreCappedUnderLoad: 100 calls at once, through two
+// copies of amp-api on one database, each opened as amp-api opens it, write
+// no more than the cap.
+func TestWaitingRequestsAreCappedUnderLoad(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "amp.db")
+	var copies []keyRequests
+	for range 2 {
+		db, err := ampdb.Open(config.DatabaseConfig{Driver: config.DBDriverSQLite, SQLitePath: path}, config.POSTGRESQL{})
+		require.NoError(t, err)
+		t.Cleanup(func() {
+			if sqlDB, err := db.DB(); err == nil {
+				_ = sqlDB.Close()
+			}
+		})
+		copies = append(copies, newKeyRequests(db, time.Second, slog.New(slog.DiscardHandler)))
+	}
+	migrate(t, copies[0].db())
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		written  int
+		busy     int
+		failures []error
+	)
+	start := make(chan struct{})
+	for i := range 100 {
+		wg.Go(func() {
+			<-start
+			err := copies[i%2].insert(context.Background(), waitingRow(orgA, dbx.Now()))
+			mu.Lock()
+			defer mu.Unlock()
+			switch {
+			case err == nil:
+				written++
+			case errors.Is(err, spankeyv1.ErrBusy):
+				busy++
+			default:
+				failures = append(failures, err)
+			}
+		})
+	}
+	close(start)
+	wg.Wait()
+	require.Empty(t, failures)
+	assert.Equal(t, maxWaitingKeyRequests, written)
+	assert.Equal(t, 100-maxWaitingKeyRequests, busy)
+	assert.Equal(t, int64(maxWaitingKeyRequests), countKeyRequests(t, copies[1].db()))
+}
+
+// waitingRow is a request of org's agent, written at created.
+func waitingRow(org string, created time.Time) keyRequest {
+	return keyRequest{
+		ID: uuid.NewString(), Kind: obsproto.KeyKindAgent, OrgID: org, ProjectID: projectA, AgentID: agent1, EnvironmentID: envA,
+		Organization: "x", Project: "shop", Agent: "bot", LifetimeSeconds: 60, SealKey: "k", CreatedAt: created,
+	}
+}
+
 // TestKeyLeaseAndDone: only observability-query leases and returns keys; a
 // request is held by one lease at a time and takes one key, whoever returns
 // it and however often; requests older than a minute are dropped.
@@ -333,7 +391,7 @@ func TestKeyLeaseAndDone(t *testing.T) {
 		Organization: "acme", Project: "shop", Agent: "bot", LifetimeSeconds: 3600, SealKey: pair.Public(), CreatedAt: dbx.Now(),
 	}
 	old := fresh
-	old.ID, old.CreatedAt = uuid.NewString(), dbx.Now().Add(-2*keyRequestMaxAge)
+	old.ID, old.Slot, old.CreatedAt = uuid.NewString(), 1, dbx.Now().Add(-2*keyRequestMaxAge)
 	require.NoError(t, db.Create(&fresh).Error)
 	require.NoError(t, db.Create(&old).Error)
 

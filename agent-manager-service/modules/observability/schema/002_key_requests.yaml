@@ -6,12 +6,15 @@ tables:
   # leases it (claimed_by, claimed_until), signs the key and seals it to that
   # half into sealed_key, which only the waiting call can open. The waiting
   # call deletes the row when it reads the key or gives up; a lease skips and
-  # deletes rows older than a minute.
+  # deletes rows older than a minute. Each waiting row takes one of its
+  # organization's slots, so the unique (org_id, slot) caps waiting rows
+  # across amp-api copies.
   - name: mod_observability_key_requests
     columns:
       - {name: id, type: id}
       - {name: kind, type: text, size: 16}
       - {name: org_id, type: id}
+      - {name: slot, type: int}
       - {name: project_id, type: id}
       - {name: agent_id, type: id}
       - {name: environment_id, type: id}
@@ -25,4 +28,5 @@ tables:
       - {name: claimed_until, type: time, nullable: true}
       - {name: created_at, type: time}
     primary_key: [id]
+    unique: [[org_id, slot]]
     indexes: [[org_id, created_at], [created_at]]
