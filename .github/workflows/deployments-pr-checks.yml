@@ -13,6 +13,8 @@ on:
       - '.github/workflows/release-promote.yml'
       - '.github/workflows/dev-build.yml'
       - 'Makefile'
+      - 'console/apps/web-ui/.env.development'
+      - 'console/workspaces/ui-modules/ai-gateway/pages/gateways/src/subComponents/SelfHostedSetupSteps.tsx'
       - 'agent-manager-service/cmd/amp-observability/**'
       - 'agent-manager-service/modules/observability/**'
       - 'agent-manager-service/pkg/initfiles/**'
@@ -29,6 +31,10 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Check every file runs the same gateway tag
+        run: bash .github/scripts/check-gateway-version.sh
+        shell: bash
 
       - name: Assert no raw-GitHub fetches of this repository
         run: bash .github/scripts/check-no-raw-github-fetches.sh

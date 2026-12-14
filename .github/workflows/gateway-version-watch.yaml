@@ -1,0 +1,103 @@
+# Watches ghcr.io for a newer AI Gateway image tag than
+# deployments/gateway-version and opens a pull request that moves every file
+# that runs the gateway to it (.github/scripts/stamp-gateway-version.sh). The
+# pull request's checks run the Helm and Compose smokes against the new tag;
+# its author still reads the gateway's changes and adapts the gateway chart and
+# the Compose gateway's config to them in the same pull request.
+#
+# Scheduled runs use the default branch's copy of this file; run it by hand
+# (workflow_dispatch) against another branch.
+name: Gateway version watch
+
+on:
+  schedule:
+    - cron: '0 4 * * 1' # Mondays 04:00 UTC
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Move to this tag instead of the newest on ghcr.io
+        required: false
+        default: ''
+        type: string
+
+permissions:
+  contents: write
+  pull-requests: write
+
+concurrency:
+  group: gateway-version-watch-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  watch:
+    name: Check for a newer gateway image
+    runs-on: ubuntu-latest
+    if: github.repository == 'wso2/agent-manager'
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Find the newest gateway tag
+        id: find
+        env:
+          FORCE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          current="$(tr -d '[:space:]' < deployments/gateway-version)"
+          # tags <image>: the image's date tags (YYYY.MM.DD), from the
+          # registry's anonymous pull token.
+          tags() {
+            local repo="wso2/api-platform/$1" token
+            token="$(curl -fsSL "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token)"
+            curl -fsSL -H "Authorization: Bearer $token" "https://ghcr.io/v2/${repo}/tags/list?n=1000" |
+              jq -r '.tags[]' | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$' | sort -V
+          }
+          if [ -n "$FORCE_TAG" ]; then
+            latest="$FORCE_TAG"
+          else
+            # Only a tag both images have.
+            latest="$(comm -12 <(tags gateway-controller) <(tags gateway-runtime) | sort -V | tail -n1)"
+          fi
+          [ -n "$latest" ] || { echo "::error::no gateway tag found on ghcr.io"; exit 1; }
+          newer=no
+          if [ "$latest" != "$current" ] && [ "$(printf '%s\n%s\n' "$current" "$latest" | sort -V | tail -n1)" = "$latest" ]; then
+            newer=yes
+          fi
+          echo "current $current, newest $latest, newer: $newer"
+          { echo "current=$current"; echo "latest=$latest"; echo "newer=$newer"; } >> "$GITHUB_OUTPUT"
+
+      - name: Open a pull request
+        if: steps.find.outputs.newer == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CURRENT: ${{ steps.find.outputs.current }}
+          LATEST: ${{ steps.find.outputs.latest }}
+          BASE: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          branch="gateway-${LATEST}"
+          if git ls-remote --exit-code --heads origin "$branch" >/dev/null; then
+            echo "Branch $branch exists already; nothing to do."
+            exit 0
+          fi
+          bash .github/scripts/stamp-gateway-version.sh "$LATEST"
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "Move the AI Gateway to ${LATEST}"
+          git push origin "$branch"
+          gh pr create --base "$BASE" --head "$branch" \
+            --title "Move the AI Gateway to ${LATEST}" \
+            --body "$(cat <<EOF
+          ## Purpose
+          A newer AI Gateway image is on ghcr.io: \`${LATEST}\` (this branch runs \`${CURRENT}\`).
+
+          ## Approach
+          Moves every file that runs the gateway to \`${LATEST}\` (\`.github/scripts/stamp-gateway-version.sh\`). Before merging, read what changed in the gateway between the two tags (api-platform's release notes, and the gateway's config schema at \`${LATEST}\`) and adapt in this pull request:
+
+          - \`deployments/helm/gateway/templates/config.yaml\`, the chart's \`values.yaml\` and its probes;
+          - \`deployments/compose/gateway/config.toml.tmpl\`.
+
+          ## Automation tests
+          The Helm smoke, the Compose smoke and the E2E suite must pass on this pull request.
+          EOF
+          )"

@@ -21,7 +21,7 @@ name: gateway
 description: The AI Gateway for the Choreo AI Management Platform
 type: application
 version: 0.0.0-dev
-appVersion: 0.0.0-dev
+appVersion: "2026.09.24"
 kubeVersion: ">=1.27.0-0"
 home: https://github.com/wso2/agent-manager
 sources:
