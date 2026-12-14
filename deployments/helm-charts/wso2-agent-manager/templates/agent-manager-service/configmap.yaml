@@ -46,6 +46,9 @@ data:
   AMP_SHADOW_RUNNER_RESOURCE: {{ dig "shadowRunner" "resource" "" .Values.agentManagerService.config | quote }}
   AMP_SHADOW_RUNNER_CLIENT_ID: {{ dig "shadowRunner" "clientId" "" .Values.agentManagerService.config | quote }}
   AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED: {{ dig "shadowRunner" "orgTokenEndpointEnabled" false .Values.agentManagerService.config | quote }}
+  # Shadow Agent Discovery and the Agent Registry: off unless
+  # shadowAgents.enabled is true.
+  SHADOW_AGENTS_ENABLED: {{ dig "shadowAgents" "enabled" false .Values.agentManagerService.config | quote }}
   SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS: {{ dig "shadowAgents" "allowPrivateEndpoints" false .Values.agentManagerService.config | quote }}
   # Domain suffix env-Thunder's developer-facing hostnames are built from:
   # "<handle>.<IDP_HOST_BASE_DOMAIN>". Must match the value the

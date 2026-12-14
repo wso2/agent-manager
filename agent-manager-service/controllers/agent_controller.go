@@ -302,12 +302,15 @@ func (c *agentController) GetAgent(w http.ResponseWriter, r *http.Request) {
 	switch view := r.URL.Query().Get("view"); view {
 	case "":
 	case viewRegistry:
+		if !config.GetConfig().ShadowAgentsEnabled {
+			writeAgentRegistryNotFound(w)
+			return
+		}
 		// The registry view also needs agent-registry:read, on top of the route's agent:read.
 		middleware.RequirePermission(rbac.AgentRegistryRead)(c.getAgentWithRegistry)(w, r)
 		return
 	default:
-		utils.WriteErrorResponse(w, http.StatusBadRequest,
-			fmt.Sprintf("Invalid view %q: the only supported value is %q", view, viewRegistry))
+		writeInvalidView(w, view)
 		return
 	}
 	agent, err := c.agentService.GetAgent(ctx, ouID, projName, agentName)
@@ -401,6 +404,22 @@ func (c *agentController) ListAgents(w http.ResponseWriter, r *http.Request) {
 // also need agent-registry:read on top of the routes' agent:read.
 const viewRegistry = "registry"
 
+// writeAgentRegistryNotFound answers a registry view while the Agent Registry is off
+// (SHADOW_AGENTS_ENABLED): 404, as if the view did not exist.
+func writeAgentRegistryNotFound(w http.ResponseWriter) {
+	utils.WriteErrorResponse(w, http.StatusNotFound, "Agent registry not found")
+}
+
+// writeInvalidView answers an unknown ?view= value. While the Agent Registry is off
+// (SHADOW_AGENTS_ENABLED) no view is supported, so the message does not name one.
+func writeInvalidView(w http.ResponseWriter, view string) {
+	msg := fmt.Sprintf("Invalid view %q", view)
+	if config.GetConfig().ShadowAgentsEnabled {
+		msg = fmt.Sprintf("Invalid view %q: the only supported value is %q", view, viewRegistry)
+	}
+	utils.WriteErrorResponse(w, http.StatusBadRequest, msg)
+}
+
 func (c *agentController) ListOrgAgents(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -410,12 +429,15 @@ func (c *agentController) ListOrgAgents(w http.ResponseWriter, r *http.Request) 
 	switch view := r.URL.Query().Get("view"); view {
 	case "":
 	case viewRegistry:
+		if !config.GetConfig().ShadowAgentsEnabled {
+			writeAgentRegistryNotFound(w)
+			return
+		}
 		// The registry view also needs agent-registry:read, on top of the route's agent:read.
 		middleware.RequirePermission(rbac.AgentRegistryRead)(c.listOrgAgentRegistry)(w, r)
 		return
 	default:
-		utils.WriteErrorResponse(w, http.StatusBadRequest,
-			fmt.Sprintf("Invalid view %q: the only supported value is %q", view, viewRegistry))
+		writeInvalidView(w, view)
 		return
 	}
 	agents, err := c.agentService.ListOrgAgents(ctx, ouID)

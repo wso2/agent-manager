@@ -2427,7 +2427,7 @@ type ApiGetAgentRequest struct {
 	view       *string
 }
 
-// &#x60;registry&#x60; adds the agent&#39;s deployment and governance in each environment (&#x60;registry&#x60;), for the org-level agent overview. Leave it out for the agent details alone.
+// &#x60;registry&#x60; adds the agent&#39;s deployment and governance in each environment (&#x60;registry&#x60;), for the org-level agent overview. Leave it out for the agent details alone. The registry view is served only when the Agent Registry is turned on (SHADOW_AGENTS_ENABLED); otherwise it gets 404.
 func (r ApiGetAgentRequest) View(view string) ApiGetAgentRequest {
 	r.view = &view
 	return r
@@ -6944,7 +6944,7 @@ type ApiListOrgAgentsRequest struct {
 	view       *string
 }
 
-// &#x60;registry&#x60; adds each agent&#39;s registry record. Leave it out for the lightweight list.
+// &#x60;registry&#x60; adds each agent&#39;s registry record. Leave it out for the lightweight list. The registry view is served only when the Agent Registry is turned on (SHADOW_AGENTS_ENABLED); otherwise it gets 404.
 func (r ApiListOrgAgentsRequest) View(view string) ApiListOrgAgentsRequest {
 	r.view = &view
 	return r

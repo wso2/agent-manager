@@ -118,10 +118,12 @@ func assignFieldOfType(target reflect.Value, value reflect.Value) bool {
 // registrar so its route ledger can be inspected.
 //
 // It calls the same registerAPIRoutes that MakeHTTPHandler does, which is what
-// makes the assertions below total rather than a sample.
+// makes the assertions below total rather than a sample. Shadow Agent
+// Discovery is turned on, so its routes are registered and checked too.
 func registerAllRoutesForAudit(t *testing.T) *middleware.RouteRegistrar {
 	t.Helper()
 
+	setShadowAgentsEnabled(t, true)
 	rr := middleware.NewRouteRegistrar(http.NewServeMux(), nil, audit.NewNoopRecorder())
 	registerAPIRoutes(rr, stubAppParams(t))
 	return rr
