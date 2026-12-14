@@ -377,9 +377,12 @@ func Run(authProvider occlient.AuthProvider, secretProvider secretmanagersvc.Pro
 		os.Exit(1)
 	}
 
-	// Started unconditionally: it only runs scans an org admin queued.
-	shadowAgentScannerCtx, shadowAgentScannerCancel := context.WithCancel(backgroundCtx)
-	if err := dependencies.ShadowAgentScanner.Start(shadowAgentScannerCtx); err != nil {
+	// Runs only scans an org admin queued, and only while Shadow Agent
+	// Discovery is on (SHADOW_AGENTS_ENABLED): off, nothing polls the shadow
+	// tables, which a database that never ran their migration lacks.
+	stopShadowAgentScanner, err := startShadowAgentScanner(backgroundCtx, cfg.ShadowAgentsEnabled,
+		dependencies.ShadowAgentScanner)
+	if err != nil {
 		slog.Error("failed to start the shadow agent scanner", "error", err)
 		os.Exit(1)
 	}
@@ -480,10 +483,7 @@ func Run(authProvider occlient.AuthProvider, secretProvider secretmanagersvc.Pro
 			slog.Error("error stopping MCP capability discovery", "error", err)
 		}
 
-		shadowAgentScannerCancel()
-		if err := dependencies.ShadowAgentScanner.Stop(); err != nil {
-			slog.Error("error stopping the shadow agent scanner", "error", err)
-		}
+		stopShadowAgentScanner()
 
 		deploymentTimeoutSweeperCancel()
 		if err := dependencies.DeploymentTimeoutSweeper.Stop(); err != nil {
@@ -630,6 +630,26 @@ func loadBuiltInLLMTemplates(dependencies *wiring.AppParams) error {
 
 	slog.Info("Loaded built-in LLM provider templates into memory", "count", len(templates))
 	return nil
+}
+
+// startShadowAgentScanner starts the shadow agent scanner when enabled
+// (SHADOW_AGENTS_ENABLED) and returns the function that stops it. When not
+// enabled it starts nothing, and the returned function does nothing.
+func startShadowAgentScanner(ctx context.Context, enabled bool, scanner services.ShadowAgentScanner) (func(), error) {
+	if !enabled {
+		return func() {}, nil
+	}
+	scannerCtx, cancel := context.WithCancel(ctx)
+	if err := scanner.Start(scannerCtx); err != nil {
+		cancel()
+		return nil, err
+	}
+	return func() {
+		cancel()
+		if err := scanner.Stop(); err != nil {
+			slog.Error("error stopping the shadow agent scanner", "error", err)
+		}
+	}, nil
 }
 
 // startEvents sets up the event bus, retrying until it answers, then starts

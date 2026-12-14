@@ -24,13 +24,24 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
+// setShadowAgentsEnabled sets SHADOW_AGENTS_ENABLED for one test.
+func setShadowAgentsEnabled(t *testing.T, on bool) {
+	t.Helper()
+	cfg := config.GetConfig()
+	prev := cfg.ShadowAgentsEnabled
+	cfg.ShadowAgentsEnabled = on
+	t.Cleanup(func() { cfg.ShadowAgentsEnabled = prev })
+}
+
 // A Shadow Agent Discovery finding onboarded as an agent stays "Managed" until
 // the link is removed, so deleting the agent must remove it (issue #2720).
 func TestDeleteAgentUnlinksDiscoveredAgents(t *testing.T) {
+	setShadowAgentsEnabled(t, true)
 	const org, proj, agent = "org-a", "project-a", "agent-a"
 
 	run := func(t *testing.T, deleteErr, unlinkErr error) (*repomocks.ShadowAgentRepositoryMock, []string, error) {
@@ -86,4 +97,32 @@ func TestDeleteAgentUnlinksDiscoveredAgents(t *testing.T) {
 		require.Error(t, err)
 		assert.Empty(t, shadow.UnlinkAgentCalls())
 	})
+}
+
+// Deleting an agent clears its discovered-agent link even while Shadow Agent
+// Discovery is off (SHADOW_AGENTS_ENABLED), so turning it back on never shows a
+// finding linked to an agent that is gone. A failure, such as a database without
+// the shadow tables, is only logged.
+func TestDeleteAgentUnlinksDiscoveredAgentsWhileOff(t *testing.T) {
+	setShadowAgentsEnabled(t, false)
+	for name, unlinkErr := range map[string]error{
+		"the link is cleared":            nil,
+		"the shadow tables do not exist": errors.New(`relation "shadow_findings" does not exist`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			oc := deletableAgentOC(func(context.Context) error { return nil })
+			shadow := &repomocks.ShadowAgentRepositoryMock{
+				UnlinkAgentFunc: func(context.Context, string, string, string) (int64, error) {
+					return 1, unlinkErr
+				},
+			}
+			manager := deletionManager(oc, nil)
+			manager.shadowAgentRepo = shadow
+			_, err := manager.DeleteAgent(auditableCtx(t), "org-a", "project-a", "agent-a")
+
+			require.NoError(t, err)
+			require.Len(t, shadow.UnlinkAgentCalls(), 1)
+			assert.Equal(t, "agent-a", shadow.UnlinkAgentCalls()[0].Agent)
+		})
+	}
 }

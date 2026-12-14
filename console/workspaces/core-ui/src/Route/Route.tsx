@@ -106,6 +106,7 @@ import {
   useGetProject,
   useGetAgent,
   usePageViewTracking,
+  useShadowAgentsEnabled,
 } from "@agent-management-platform/api-client";
 import { MountPoints } from "../types";
 import { LevelGate } from "../pages/LevelGate/LevelGate";
@@ -265,6 +266,9 @@ export function RootRouter() {
   const { canView: canViewEnvironments } = useEnvironmentFeatures();
   const { canView: canViewGateways } = useGatewayFeatures();
   const canViewCosts = useFeatureManagement().hasAccess("cost_read");
+  // Off, the Shadow Agent Discovery and agent registry routes do not exist, so a
+  // direct link renders the not-found page.
+  const shadowAgentsEnabled = useShadowAgentsEnabled();
   const { canView: canViewPipelines } = usePipelineFeatures();
 
   const { projectPageModules, orgPageModules, componentPageModules } =
@@ -386,14 +390,16 @@ export function RootRouter() {
                 </Suspense>
               }
             />
-            <Route
-              path={relativeRouteMap.children.org.children.shadowAgentDiscovery.path + "/*"}
-              element={
-                <Suspense fallback={<LoadingFallback />}>
-                  <LazyShadowAgentDiscoveryOrg />
-                </Suspense>
-              }
-            />
+            {shadowAgentsEnabled && (
+              <Route
+                path={relativeRouteMap.children.org.children.shadowAgentDiscovery.path + "/*"}
+                element={
+                  <Suspense fallback={<LoadingFallback />}>
+                    <LazyShadowAgentDiscoveryOrg />
+                  </Suspense>
+                }
+              />
+            )}
             {/* Back-compat: identities pages moved under Settings → IDP Settings */}
             <Route path="identities/*" element={<LegacyIdentitiesRedirect />} />
             {/* Back-compat: project/:projectId/* moved to projects/:projectId/* */}
@@ -478,14 +484,16 @@ export function RootRouter() {
               path={relativeRouteMap.children.org.children.catalog.path + "/*"}
               element={<LazyCatalogOrg />}
             />
-            <Route
-              path={relativeRouteMap.children.org.children.agentRegistry.path + "/*"}
-              element={
-                <Suspense fallback={<LoadingFallback />}>
-                  <LazyAgentRegistryOrg />
-                </Suspense>
-              }
-            />
+            {shadowAgentsEnabled && (
+              <Route
+                path={relativeRouteMap.children.org.children.agentRegistry.path + "/*"}
+                element={
+                  <Suspense fallback={<LoadingFallback />}>
+                    <LazyAgentRegistryOrg />
+                  </Suspense>
+                }
+              />
+            )}
             <Route
               path={relativeRouteMap.children.org.children.newProject.path}
               element={

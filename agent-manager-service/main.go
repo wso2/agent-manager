@@ -127,8 +127,11 @@ func runThunderSync(cfg *config.Config) error {
 	defer cancel()
 	syncer := thundersvc.NewPlatformSyncer(t.BaseURL, t.ClientID, t.ClientSecret, t.ResolveToHost, t.ResolvedSystemResourceIdentifier())
 	added, err := syncer.Sync(ctx, thundersvc.PlatformSyncOptions{
-		ScanClientID:     cfg.ShadowRunner.ClientID,
-		ScanClientSecret: cfg.ShadowRunner.ClientSecret,
+		// Off, the sync adds nothing of Shadow Agent Discovery or the Agent
+		// Registry, and everything else as before.
+		ShadowAgentsEnabled: cfg.ShadowAgentsEnabled,
+		ScanClientID:        cfg.ShadowRunner.ClientID,
+		ScanClientSecret:    cfg.ShadowRunner.ClientSecret,
 		// The rest of the attempt is left for the admin API calls.
 		TokenWait: attempt - 20*time.Second,
 	})
