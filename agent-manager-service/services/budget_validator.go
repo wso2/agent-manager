@@ -125,6 +125,7 @@ const (
 	msgLabels       = "Labels are invalid"
 	msgText         = "Text is invalid"
 	msgOrg          = "Organization is invalid"
+	msgAnnotations  = "Annotations are invalid"
 	msgKey          = "Budget key is invalid"
 	msgAmount       = "Amount is invalid"
 	msgPeriod       = "Period is invalid"
@@ -220,6 +221,11 @@ func budgetFromKind(kind spec.Budget) (budgetRequest, *BudgetError) {
 		req.Key = key
 	}
 	if kind.Metadata.Annotations != nil {
+		for name := range *kind.Metadata.Annotations {
+			if name != models.BudgetOrgAnnotation {
+				return budgetRequest{}, invalidBudget("metadata.annotations", msgAnnotations)
+			}
+		}
 		if org, ok := (*kind.Metadata.Annotations)[models.BudgetOrgAnnotation]; ok {
 			org = strings.TrimSpace(org)
 			if org == "" {

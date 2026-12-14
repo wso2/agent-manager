@@ -74,7 +74,18 @@ func (r *budgetReferences) checkEditable(ctx context.Context, ouID string, cfg *
 			return refErr, err
 		}
 	}
-	return r.checkChannels(ctx, ouID, models.BudgetProjects(cfg), cfg.Warnings)
+	return r.checkChannels(ctx, ouID, warningProjects(cfg), cfg.Warnings)
+}
+
+// warningProjects are the projects a warning channel must be usable for. A limit shared by several
+// projects warns about all of them at once, so none of them decides which channels it may use.
+func warningProjects(cfg *models.BudgetConfig) []string {
+	projects := models.BudgetProjects(cfg)
+	split := cfg.Limit.SplitBy
+	if len(projects) > 1 && (split == nil || (split.Type != models.BudgetTypeProject && split.Type != models.BudgetTypeAgent)) {
+		return nil
+	}
+	return projects
 }
 
 func (r *budgetReferences) check(ctx context.Context, ouID, typ, id, project, field string) (*BudgetError, error) {

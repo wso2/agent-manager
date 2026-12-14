@@ -109,6 +109,13 @@ func NewConfiguredCostReportService(repo repositories.CostUsageRepository, gatew
 	return NewCostReportService(repo, gatewayRepo, time.Duration(cfg.BudgetUsageFlushSeconds)*time.Second)
 }
 
+// writeLast writes what is still pending when the service stops.
+func (s *costReportService) writeLast(ctx context.Context) {
+	final, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalFlushTimeout)
+	defer cancel()
+	s.writePending(final)
+}
+
 func (s *costReportService) Start(ctx context.Context) error {
 	s.started.Store(true)
 	s.done.Add(1)
@@ -121,10 +128,10 @@ func (s *costReportService) Start(ctx context.Context) error {
 		for {
 			select {
 			case <-ctx.Done():
-				s.writePending(context.WithoutCancel(ctx))
+				s.writeLast(ctx)
 				return
 			case <-s.stopCh:
-				s.writePending(context.WithoutCancel(ctx))
+				s.writeLast(ctx)
 				return
 			case <-ticker.C:
 				s.writePending(ctx)

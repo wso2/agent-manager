@@ -186,7 +186,7 @@ func (s *budgetWarningService) OnUsageChange(ctx context.Context, tx *gorm.DB, c
 // hold keeps a change for another try, up to maxHeldWarnings; one already held is not kept twice.
 func (s *budgetWarningService) hold(change repositories.BudgetUsageChange) {
 	s.heldMu.Lock()
-	defer s.heldMu.Unlock()
+	full := false
 	same := func(h repositories.BudgetUsageChange) bool {
 		return h.Before == change.Before && h.After.Spent == change.After.Spent &&
 			h.After.BudgetID == change.After.BudgetID && h.After.BudgetUsageID == change.After.BudgetUsageID &&
@@ -195,9 +195,13 @@ func (s *budgetWarningService) hold(change repositories.BudgetUsageChange) {
 	switch {
 	case slices.ContainsFunc(s.held, same):
 	case len(s.held) >= maxHeldWarnings:
-		s.logger.Error("Budget warning dropped: too many are waiting to be queued", "budgetId", change.After.BudgetID)
+		full = true
 	default:
 		s.held = append(s.held, change)
+	}
+	s.heldMu.Unlock()
+	if full {
+		s.logger.Error("Budget warning dropped: too many are waiting to be queued", "budgetId", change.After.BudgetID)
 	}
 }
 
@@ -300,7 +304,7 @@ func budgetWarningEvent(b *models.Budget, row models.BudgetUsage, c budgetCrossi
 		displayName = b.Name
 	}
 	resets := budgetPeriodEnd(limit.Period, period)
-	id := fmt.Sprintf("budget:%s:%s:%s:%s", b.ID, period.Format(time.DateOnly), row.BudgetUsageID, c.at.FloatString(2))
+	id := fmt.Sprintf("budget:%s:%s:%s:%s", b.ID, period.Format(time.DateOnly), row.BudgetUsageID, utils.CanonicalDecimal(c.at))
 	e := events.New(id, events.TypeBudgetThresholdCrossed, events.ScopeOrg, row.OUID, "", "", at)
 	e.Subject = b.Name
 	usage := row.Usage

@@ -18,9 +18,11 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"reflect"
 	"slices"
@@ -95,7 +97,7 @@ type BudgetListQuery struct {
 // BudgetReferenceGuard tells which budgets name a resource that is about to be removed or renamed.
 type BudgetReferenceGuard interface {
 	// BudgetsFilteringOnLLMProvider returns the names of the organization's budgets whose filters
-	// name the LLM provider with the handle.
+	// or exemptions name the provider.
 	BudgetsFilteringOnLLMProvider(ctx context.Context, ouID, providerHandle string) ([]string, error)
 	// BudgetsNamingChannel returns the names of the organization's budgets whose warnings name the
 	// event destination.
@@ -247,7 +249,7 @@ func (s *budgetService) Create(ctx context.Context, ouID, orgHandle, createdBy s
 	// Sent after the commit and not retried: a gateway that misses it gets the budget when it next
 	// connects.
 	s.notifier.BudgetSaved(ctx, budget, true)
-	return s.response(ctx, ouID, orgHandle, budget)
+	return s.committed(ctx, ouID, orgHandle, budget), nil
 }
 
 // budgetAuditOptions describes a budget for its audit record.
@@ -343,11 +345,11 @@ func (s *budgetService) List(ctx context.Context, ouID, orgHandle string, q Budg
 			}
 		}
 		total := int32(len(reached)) //nolint:gosec // bounded by the organization's budgets
-		start, end := min(offset, total), min(offset+limit, total)
+		start, end := pageBounds(offset, limit, total)
 		return spec.NewBudgetListResponse(reached[start:end], total, limit, offset), nil
 	}
 	total := int32(len(matched)) //nolint:gosec // bounded by the organization's budgets
-	start, end := min(offset, total), min(offset+limit, total)
+	start, end := pageBounds(offset, limit, total)
 	page, err := s.responses(ctx, ouID, orgHandle, matched[start:end])
 	if err != nil {
 		return nil, err
@@ -371,6 +373,17 @@ func (s *budgetService) response(ctx context.Context, ouID, orgHandle string, b 
 		return nil, err
 	}
 	return &resps[0], nil
+}
+
+// committed is the answer to a create or update that is stored. Spend that cannot be read is left
+// out of it, rather than failing a write the caller would then send again.
+func (s *budgetService) committed(ctx context.Context, ouID, orgHandle string, b *models.Budget) *spec.Budget {
+	resp, err := s.response(ctx, ouID, orgHandle, b)
+	if err != nil {
+		slog.Error("Failed to read the spend of a saved budget", "budgetId", b.ID, "orgId", ouID, "error", err)
+		return budgetAsKind(b, orgHandle)
+	}
+	return resp
 }
 
 // responses are budgets as the API returns them, each with its spend this period
@@ -474,7 +487,7 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 		return all[i].label < all[j].label
 	})
 	total := int32(len(all)) //nolint:gosec // bounded by the budget's usages
-	from, to := min(offset, total), min(offset+limit, total)
+	from, to := pageBounds(offset, limit, total)
 	page := make([]spec.BudgetUsageEntry, 0, to-from)
 	for _, u := range all[from:to] {
 		values := u.row.Usage
@@ -560,7 +573,7 @@ func (s *budgetService) Update(ctx context.Context, ouID, orgHandle, name string
 		return nil, fmt.Errorf("failed to update budget: %w", err)
 	}
 	s.notifier.BudgetSaved(ctx, b, false)
-	return s.response(ctx, ouID, orgHandle, b)
+	return s.committed(ctx, ouID, orgHandle, b), nil
 }
 
 // requireChannelAccess refuses naming a notification channel the budget did not already have
@@ -613,10 +626,24 @@ func fixedFieldsUnchanged(b *models.Budget, req budgetRequest) *BudgetError {
 	if !reflect.DeepEqual(split, stored.Limit.SplitBy) {
 		return fixed("spec.limit.splitBy", "What the limit is separated by")
 	}
-	if len(filters) != len(stored.Filters) || (len(filters) > 0 && !reflect.DeepEqual(filters, stored.Filters)) {
+	if !sameBudgetFilters(filters, stored.Filters) {
 		return fixed("spec.filters", "Filters")
 	}
 	return nil
+}
+
+// sameBudgetFilters reports whether two budgets cover the same: the order of filters has no meaning.
+func sameBudgetFilters(a, b []models.BudgetFilter) bool {
+	keys := func(filters []models.BudgetFilter) []string {
+		out := make([]string, len(filters))
+		for i, f := range filters {
+			key, _ := json.Marshal(f) // a filter is strings only, so it always encodes
+			out[i] = string(key)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(keys(a), keys(b))
 }
 
 func (s *budgetService) Delete(ctx context.Context, ouID, name string) error {
@@ -645,14 +672,20 @@ func (s *budgetService) BudgetsFilteringOnLLMProvider(ctx context.Context, ouID,
 	}
 	names := []string{}
 	for i := range all {
-		for _, f := range all[i].Configuration.Filters {
-			if f.Type == models.BudgetTypeLLMProvider && f.ID != nil && *f.ID == providerHandle {
-				names = append(names, all[i].Name)
-				break
-			}
+		if budgetNamesLLMProvider(&all[i].Configuration, providerHandle) {
+			names = append(names, all[i].Name)
 		}
 	}
 	return names, nil
+}
+
+// budgetNamesLLMProvider reports whether a filter or an exemption of the budget names the provider.
+func budgetNamesLLMProvider(c *models.BudgetConfig, providerHandle string) bool {
+	names := func(typ string, id *string) bool {
+		return typ == models.BudgetTypeLLMProvider && id != nil && *id == providerHandle
+	}
+	return slices.ContainsFunc(c.Filters, func(f models.BudgetFilter) bool { return names(f.Type, f.ID) }) ||
+		slices.ContainsFunc(c.Exemptions, func(e models.BudgetExemption) bool { return names(e.Type, e.ID) })
 }
 
 func (s *budgetService) BudgetsNamingChannel(ctx context.Context, ouID, destinationName string) ([]string, error) {
@@ -746,13 +779,28 @@ func budgetCountsAgent(c *models.BudgetConfig, project, agent string) bool {
 			}
 		}
 	}
+	for _, e := range c.Exemptions {
+		switch {
+		case e.Type == models.BudgetTypeProject && e.ID != nil && *e.ID == project:
+			return false
+		case e.Type == models.BudgetTypeAgent && e.ID != nil && e.Project != nil && *e.Project == project && *e.ID == agent:
+			return false
+		}
+	}
 	switch {
 	case agentsNamed:
-		return agentNamed
+		return agentNamed && (!projectsNamed || projectNamed)
 	case anyAgent:
 		return !projectsNamed || projectNamed
 	}
 	return projectNamed
+}
+
+// pageBounds are the ends of one page within total items. The offset is the caller's, so it is never
+// added to before it is bounded.
+func pageBounds(offset, limit, total int32) (start, end int32) {
+	start = min(offset, total)
+	return start, start + min(limit, total-start)
 }
 
 // budgetAsKind is a stored budget as the API returns it: the Budget kind, with the org-id

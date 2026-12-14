@@ -216,7 +216,7 @@ func (s *budgetService) Import(
 		checkCSVColumns(cells, row)
 		if row.name != "" {
 			if _, seen := firstRow[row.name]; seen {
-				row.fail(csvName, utils.ErrCodeBudgetAlreadyExists, msgNameRepeated)
+				row.fail(csvName, utils.ErrCodeBudgetNameRepeated, msgNameRepeated)
 			} else {
 				firstRow[row.name] = row.row
 			}
@@ -486,7 +486,13 @@ func csvList(v string) []string {
 func decodeCSVJSON(v string, out any) error {
 	d := json.NewDecoder(strings.NewReader(v))
 	d.DisallowUnknownFields()
-	return d.Decode(out)
+	if err := d.Decode(out); err != nil {
+		return err
+	}
+	if !atEnd(d) {
+		return errors.New("text follows the value")
+	}
+	return nil
 }
 
 // budgetCSVColumn names the CSV column of a document field (a path from the document root, as the
@@ -589,7 +595,7 @@ func importUpdateRefusal(existing, incoming *models.Budget) (column, message str
 		return csvPeriod, msgChange
 	case !reflect.DeepEqual(was.Limit.SplitBy, now.Limit.SplitBy):
 		return csvSplitBy, msgChange
-	case !reflect.DeepEqual(was.Filters, now.Filters):
+	case !sameBudgetFilters(was.Filters, now.Filters):
 		return "", msgChange
 	}
 	return "", ""

@@ -240,6 +240,10 @@ func decodeBudgetKind(w http.ResponseWriter, r *http.Request) (spec.Budget, bool
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Budget is invalid", "", utils.ErrCodeValidation)
 		return kind, false
 	}
+	if _, end := decoder.Token(); !errors.Is(end, io.EOF) {
+		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Budget is invalid", "", utils.ErrCodeValidation)
+		return kind, false
+	}
 	kind.Status = nil
 	return kind, true
 }

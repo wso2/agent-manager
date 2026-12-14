@@ -18,6 +18,7 @@ package controllers
 
 import (
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -48,7 +49,7 @@ func NewPricingController(pricing services.PricingService) PricingController {
 func (c *pricingController) GetPricing(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := services.PricingQuery{Search: query.Get("search"), Provider: query.Get("provider"), Sort: query.Get("sort")}
-	if len(q.Search) > pricingMaxSearch || len(q.Provider) > pricingMaxProvider {
+	if utf8.RuneCountInString(q.Search) > pricingMaxSearch || utf8.RuneCountInString(q.Provider) > pricingMaxProvider {
 		utils.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", utils.ErrCodeValidation)
 		return
 	}
