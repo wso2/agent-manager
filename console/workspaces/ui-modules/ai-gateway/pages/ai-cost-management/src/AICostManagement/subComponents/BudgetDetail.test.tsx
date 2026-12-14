@@ -198,7 +198,7 @@ describe("BudgetDetail", () => {
     expect(meter.getAttribute("aria-valuetext")).not.toBe("100% of the limit spent");
   });
 
-  it("shows a named loading placeholder while the budget loads", () => {
+  it("shows a named spinner while the budget loads", () => {
     hoisted.get = {
       data: undefined,
       isLoading: true,
@@ -207,9 +207,8 @@ describe("BudgetDetail", () => {
     };
     renderDetail();
     expect(
-      screen.getByRole("status", { name: "Loading budget" }),
+      screen.getByRole("progressbar", { name: "Loading budget" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("names the budget, its status and its labels", () => {
@@ -483,6 +482,21 @@ describe("BudgetDetail", () => {
     expect(body.spec.status).toBe("inactive");
   });
 
+  it("sends nothing when the page was read again as another budget", async () => {
+    // The page moved to another budget while this one was being read: its document must not be
+    // sent to this budget's endpoint.
+    const other = budget();
+    other.metadata.name = "another-budget";
+    const read = Promise.resolve({ data: other, isError: false });
+    hoisted.get.refetch = vi.fn(() => read);
+    renderDetail();
+    fireEvent.click(screen.getByRole("button", { name: "Disable" }));
+    await act(async () => {
+      await read;
+    });
+    expect(hoisted.update).not.toHaveBeenCalled();
+  });
+
   it("sends nothing when the budget cannot be read again", async () => {
     const read = Promise.resolve({ data: budget(), isError: true });
     hoisted.get.refetch = vi.fn(() => read);
@@ -589,6 +603,20 @@ describe("BudgetDetail", () => {
     expect(screen.getByText("Couldn't load the budget")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Retry" }));
     expect(hoisted.get.refetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("says the budget is not available, rather than loading, when the answer has no budget", () => {
+    // A settled answer with no data, as when the module was turned off while the page was open.
+    hoisted.get = {
+      data: undefined,
+      isLoading: false,
+      error: undefined,
+      refetch: vi.fn(),
+    };
+    renderDetail();
+    expect(screen.getByText("Budget not available")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Reload" })).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("links the unpriced requests, only to someone who can read costs", () => {

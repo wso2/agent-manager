@@ -64,10 +64,23 @@ describe("budgetImport", () => {
     expect(
       rowError({ ...taken, message: "Budget already exists" }).message,
     ).toBe("Name taken. Choose skip or update for existing budgets.");
-    expect(rowError({ ...taken, message: "Name is repeated" })).toEqual({
-      column: "name",
-      message: "Name is repeated",
-    });
+    expect(
+      rowError({
+        code: "BUDGET_NAME_REPEATED",
+        column: "name",
+        message: "Name is repeated",
+      }),
+    ).toEqual({ column: "name", message: "Name is repeated" });
+  });
+
+  it("follows the error code, not the wording of the message", () => {
+    expect(
+      rowError({
+        code: "BUDGET_ALREADY_EXISTS",
+        column: "name",
+        message: "Another budget has this name",
+      }).message,
+    ).toBe("Name taken. Choose skip or update for existing budgets.");
   });
 
   it("summarises validation compactly; imports are atomic", () => {

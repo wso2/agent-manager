@@ -124,11 +124,10 @@ beforeEach(() => {
 });
 
 describe("BudgetsTab", () => {
-  it("shows a named loading placeholder, not a spinner, while the list loads", () => {
+  it("shows a named spinner while the list loads", () => {
     hoisted.state = { data: undefined, isLoading: true, error: undefined };
     renderTab();
-    expect(screen.getByRole("status", { name: "Loading budgets" })).toBeInTheDocument();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("progressbar", { name: "Loading budgets" })).toBeInTheDocument();
   });
 
   it("shows a budget's name, limit, period, action, spend, warnings and status", () => {

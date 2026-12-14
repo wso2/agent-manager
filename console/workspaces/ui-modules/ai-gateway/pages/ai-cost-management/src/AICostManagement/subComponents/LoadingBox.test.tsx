@@ -24,25 +24,22 @@ import { LoadingBox } from "./LoadingBox";
 const show = (ui: React.ReactElement) =>
   render(<ThemeProvider theme={createTheme()}>{ui}</ThemeProvider>);
 
-const blocks = (container: HTMLElement) =>
-  Array.from(container.querySelectorAll(".MuiSkeleton-root")) as HTMLElement[];
-
 describe("LoadingBox", () => {
-  it("is one named loading region and no spinner", () => {
+  it("is one named spinner", () => {
     show(<LoadingBox label="Loading cost" height={120} />);
-    expect(screen.getByRole("status", { name: "Loading cost" })).toBeInTheDocument();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("progressbar", { name: "Loading cost" })).toBeInTheDocument();
   });
 
-  it("is a grey block as tall as what it replaces", () => {
-    const { container } = show(<LoadingBox label="Loading cost" height={120} />);
-    expect(blocks(container)).toHaveLength(1);
-    expect(blocks(container)[0]).toHaveStyle({ height: "120px" });
+  it("is as tall as what it replaces, with the spinner centred", () => {
+    show(<LoadingBox label="Loading cost" height={120} />);
+    const box = screen.getByRole("progressbar").parentElement as HTMLElement;
+    expect(box).toHaveStyle({ height: "120px", display: "flex", alignItems: "center", justifyContent: "center" });
   });
 
-  it("stacks several blocks in one region, announced once", () => {
-    const { container } = show(<LoadingBox label="Loading cost" height={[104, 396]} />);
-    expect(screen.getAllByRole("status")).toHaveLength(1);
-    expect(blocks(container).map((b) => b.style.height)).toEqual(["104px", "396px"]);
+  it("takes the total height of several blocks, as one spinner", () => {
+    show(<LoadingBox label="Loading cost" height={[104, 396]} />);
+    expect(screen.getAllByRole("progressbar")).toHaveLength(1);
+    // 104 + 396 and the 16px gap between the two blocks.
+    expect(screen.getByRole("progressbar").parentElement).toHaveStyle({ height: "516px" });
   });
 });

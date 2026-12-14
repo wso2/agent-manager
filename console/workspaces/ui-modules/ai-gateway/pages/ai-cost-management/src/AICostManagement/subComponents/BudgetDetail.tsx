@@ -1076,6 +1076,8 @@ export function BudgetDetail({
     const fresh = await refetch();
     setReading(false);
     if (fresh.isError || !fresh.data) return;
+    // The page may have moved to another budget while this one was read: send only its own.
+    if (fresh.data.metadata.name !== budgetName) return;
     // The kind goes back whole with the status flipped; the server sets `status`.
     const { apiVersion, kind, metadata, spec } = fresh.data;
     update({
@@ -1180,8 +1182,19 @@ export function BudgetDetail({
               </Button>
             }
           />
-        ) : isLoading || !budget || !lim ? (
+        ) : isLoading ? (
           <LoadingBox label="Loading budget" height={[120, 240, 240]} />
+        ) : !budget || !lim ? (
+          <StateNotice
+            icon={ServerCrash}
+            title="Budget not available"
+            description="The budget is not available right now. Reload the page to try again."
+            actions={
+              <Button variant="outlined" onClick={() => window.location.reload()}>
+                Reload
+              </Button>
+            }
+          />
         ) : (
           <Stack spacing={2.5}>
             {inactive && (

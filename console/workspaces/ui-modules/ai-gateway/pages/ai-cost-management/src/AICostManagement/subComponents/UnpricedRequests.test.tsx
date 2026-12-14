@@ -108,14 +108,13 @@ describe("UnpricedRequests", () => {
     }
   });
 
-  it("shows one loading placeholder and no spinner while loading", () => {
+  it("shows one spinner while loading", () => {
     hoisted.state.isLoading = true;
     hoisted.state.data = undefined;
     renderPage();
     expect(
-      screen.getByRole("status", { name: "Loading requests charged $0" }),
+      screen.getByRole("progressbar", { name: "Loading requests charged $0" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("progressbar")).toBeNull();
     expect(screen.queryByText("Missing price")).toBeNull();
     expect(screen.queryByText("No requests charged $0")).toBeNull();
   });

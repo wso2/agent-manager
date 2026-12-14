@@ -233,13 +233,12 @@ describe("CostOverview", () => {
     expect(screen.getByTestId("chart")).not.toHaveTextContent("Payments");
   });
 
-  it("shows one loading placeholder and no chart or spinner while loading", () => {
+  it("shows one spinner and no chart while loading", () => {
     hoisted.state = { data: undefined, isLoading: true, error: undefined };
     renderOverview();
     expect(screen.queryByTestId("chart")).toBeNull();
     expect(screen.queryByText(/This month/)).toBeNull();
-    expect(screen.getByRole("status", { name: "Loading cost" })).toBeInTheDocument();
-    expect(screen.queryByRole("progressbar")).toBeNull();
+    expect(screen.getByRole("progressbar", { name: "Loading cost" })).toBeInTheDocument();
   });
 
   it("shows an error notice when cost cannot load", () => {

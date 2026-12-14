@@ -566,7 +566,7 @@ describe("BudgetWizard (edit)", () => {
     expect(hoisted.dirty).toBe(false);
   });
 
-  it("shows a named loading placeholder while the budget loads", () => {
+  it("shows a named spinner while the budget loads", () => {
     hoisted.existing = {
       data: undefined,
       isLoading: true,
@@ -575,9 +575,8 @@ describe("BudgetWizard (edit)", () => {
     };
     renderWizard({ budgetName: "org-monthly" });
     expect(
-      screen.getByRole("status", { name: "Loading budget" }),
+      screen.getByRole("progressbar", { name: "Loading budget" }),
     ).toBeInTheDocument();
-    expect(screen.queryByRole("progressbar")).toBeNull();
   });
 
   it("says when there is no budget of that name", () => {
