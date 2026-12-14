@@ -1107,7 +1107,7 @@ export function BudgetDetail({
     <Stack direction="row" spacing={1}>
       {canUpdate && (
         <Button
-          variant="outlined"
+          variant="contained"
           startIcon={<Pencil size={16} />}
           onClick={() => navigate(editHref, { state: returnToState(location) })}
         >
