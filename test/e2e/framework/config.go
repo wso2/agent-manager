@@ -42,6 +42,9 @@ type Config struct {
 	ReadinessTimeout          time.Duration
 	TavilyAPIKey              string
 	OpenAIAPIKey              string
+	// OpenAIModel is the model specs that call OpenAI through a proxy ask
+	// for; providers retire models, so it is a setting.
+	OpenAIModel string
 }
 
 // LoadConfig reads configuration from environment variables with sensible defaults
@@ -73,6 +76,7 @@ func LoadConfig() *Config {
 		ReadinessTimeout:        envDurationOrDefault("READINESS_TIMEOUT", 5*time.Minute),
 		TavilyAPIKey:            envOrDefault("TAVILY_API_KEY", ""),
 		OpenAIAPIKey:            envOrDefault("OPENAI_API_KEY", ""),
+		OpenAIModel:             envOrDefault("OPENAI_MODEL", "gpt-5.1-mini"),
 	}
 }
 
