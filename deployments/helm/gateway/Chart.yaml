@@ -15,26 +15,18 @@
 # under the License.
 
 apiVersion: v2
+# The release stamps its version here (helm package --version); appVersion is
+# the gateway image tag the chart runs by default.
 name: gateway
-kubeVersion: ">=1.24.0-0"
-description: Helm chart for deploying the Gateway Operator components
-version: 2026.11.29-r1
-appVersion: "2026.09.24"
+description: The AI Gateway for the Choreo AI Management Platform
 type: application
-home: https://github.com/wso2/api-platform
+version: 0.0.0-dev
+appVersion: 0.0.0-dev
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/wso2/agent-manager
 sources:
-  - https://github.com/wso2/api-platform
+  - https://github.com/wso2/agent-manager
 keywords:
+  - ai-gateway
   - gateway
   - envoy
-  - wso2
-  - api-platform
-maintainers:
-  - name: ap-gateway-operator-maintainers
-    email: contact@wso2.com
-annotations:
-  # Operator-facing features this chart supports, comma-separated. The gateway operator
-  # is released separately and checks this list before deploying values that need a
-  # feature, so an older chart fails clearly instead of rendering a broken gateway.
-  # Append to it, never remove from it, when the chart gains such a feature.
-  gateway.api-platform.wso2.com/features: "basicAuthPasswordSecretRef"

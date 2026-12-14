@@ -15,16 +15,16 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-{{- $controller := .Values.gateway.controller -}}
+{{- $controller := .Values.controller -}}
 {{- $persistence := $controller.persistence -}}
-{{- if and $controller.deployment.enabled $persistence.enabled (not $persistence.existingClaim) (eq .Values.gateway.config.controller.storage.type "sqlite") }}
+{{- if and $controller.deployment.enabled $persistence.enabled (not $persistence.existingClaim) (eq .Values.config.controller.storage.type "sqlite") }}
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: {{ include "gateway-operator.fullname" . }}-controller-data
+  name: {{ include "gateway.fullname" . }}-controller-data
   labels:
-    {{- include "gateway-operator.componentLabels" (list . "controller" $persistence.labels) | nindent 4 }}
-  {{- with (include "gateway-operator.annotations" (list . $persistence.annotations)) }}
+    {{- include "gateway.componentLabels" (list . "controller" $persistence.labels) | nindent 4 }}
+  {{- with (include "gateway.annotations" (list . $persistence.annotations)) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}

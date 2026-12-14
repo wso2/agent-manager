@@ -15,38 +15,39 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-{{- $gc := .Values.gateway.config.controller -}}
-{{- $controller := .Values.gateway.controller -}}
-{{- $router := .Values.gateway.config.router -}}
-{{- $pe := .Values.gateway.config.policy_engine -}}
+{{- include "gateway.resolve" . -}}
+{{- $gc := .Values.config.controller -}}
+{{- $controller := .Values.controller -}}
+{{- $router := .Values.config.router -}}
+{{- $pe := .Values.config.policy_engine -}}
 {{- $pg := $gc.storage.postgres -}}
 {{- $db := default (dict) $gc.storage.database -}}
 {{- $dbOpts := default (dict) $db.options -}}
 {{- if $gc.storage.sqlserver -}}
-{{- fail "gateway.config.controller.storage.sqlserver has been removed — move these settings to gateway.config.controller.storage.database (encrypt/trust_server_certificate now live under storage.database.options)." -}}
+{{- fail "config.controller.storage.sqlserver has been removed — move these settings to config.controller.storage.database (encrypt/trust_server_certificate now live under storage.database.options)." -}}
 {{- end -}}
-{{- $controllerHost := printf "%s-controller" (include "gateway-operator.fullname" .) -}}
+{{- $controllerHost := include "gateway.controllerName" . -}}
 {{- /* How each controller secret reaches config.toml: an env token (default) or a
-       file token for a mounted Secret. See gateway-operator.controllerSecret. */ -}}
-{{- $cpTokenSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "token") | fromYaml -}}
-{{- $pgSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "postgres") | fromYaml -}}
-{{- $sqlSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "sqlserver") | fromYaml -}}
-{{- $redisSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "redis") | fromYaml -}}
-{{- $secretMounts := (include "gateway-operator.controllerSecretMounts" . | fromYaml).mounts -}}
+       file token for a mounted Secret. See gateway.controllerSecret. */ -}}
+{{- $cpTokenSecret := include "gateway.controllerSecret" (dict "root" . "which" "token") | fromYaml -}}
+{{- $pgSecret := include "gateway.controllerSecret" (dict "root" . "which" "postgres") | fromYaml -}}
+{{- $sqlSecret := include "gateway.controllerSecret" (dict "root" . "which" "sqlserver") | fromYaml -}}
+{{- $redisSecret := include "gateway.controllerSecret" (dict "root" . "which" "redis") | fromYaml -}}
+{{- $secretMounts := (include "gateway.controllerSecretMounts" . | fromYaml).mounts -}}
 {{- /* Basic-auth users with a file-mounted password move the whole [controller.auth.basic]
-       block into controller-secrets.toml. See gateway-operator.basicAuthInSecretsFile. */ -}}
-{{- $basicAuthInSecretsFile := include "gateway-operator.basicAuthInSecretsFile" . -}}
-{{- $adminCredentials := include "gateway-operator.adminCredentials" . | fromYaml -}}
+       block into controller-secrets.toml. See gateway.basicAuthInSecretsFile. */ -}}
+{{- $basicAuthInSecretsFile := include "gateway.basicAuthInSecretsFile" . -}}
+{{- $adminCredentials := include "gateway.adminCredentials" . | fromYaml -}}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "gateway-operator.fullname" . }}-config
+  name: {{ include "gateway.fullname" . }}-config
   labels:
-    {{- include "gateway-operator.resourceLabels" (list . .Values.gateway.configMap.labels) | nindent 4 }}
+    {{- include "gateway.resourceLabels" (list . .Values.configMap.labels) | nindent 4 }}
   annotations:
-    {{- /* Read back on upgrade by gateway-operator.adminCredentials; do not remove. */}}
+    {{- /* Read back on upgrade by gateway.adminCredentials; do not remove. */}}
     gateway.api-platform.wso2.com/admin-credentials: {{ $adminCredentials.mode | quote }}
-    {{- with (include "gateway-operator.annotations" (list . .Values.gateway.configMap.annotations)) }}
+    {{- with (include "gateway.annotations" (list . .Values.configMap.annotations)) }}
     {{- . | nindent 4 }}
     {{- end }}
 data:
@@ -64,10 +65,10 @@ data:
       supply an {{ env "VAR" }} / {{ file "/path" }} interpolation token (resolved
       by the policy engine at load time via common/configinterpolate) instead of a
       literal, and inject the backing env var via
-      gateway.gatewayRuntime.deployment.extraEnv.
+      runtime.deployment.extraEnv.
     */ -}}
-    {{- if .Values.gateway.config_toml }}
-{{ .Values.gateway.config_toml | indent 4 }}
+    {{- if .Values.configToml }}
+{{ .Values.configToml | indent 4 }}
     {{- end }}
     [controller.server]
     api_port = {{ $gc.server.api_port }}
@@ -119,7 +120,7 @@ data:
     {{- if $pg.dsn }}
     {{- /*
       A full DSN is used verbatim by the controller (buildPostgresDSN returns it
-      as-is when set) — the password from gateway.controller.postgres.passwordSecretRef
+      as-is when set) — the password from controller.postgres.passwordSecretRef
       is NOT merged into it. Setting both, unless the DSN itself references the
       injected password env token, means the secret is silently ignored and the
       controller connects with no password. Fail loudly instead. The secure way to
@@ -132,19 +133,19 @@ data:
       quote and }} are part of the match, so "<path>-old" does not pass.
     */ -}}
     {{- if and $controller.postgres.passwordSecretRef.name (eq $pgSecret.source "file") (not (regexMatch (printf `\{\{-? *file +"%s" *-?\}\}` (regexQuoteMeta $pgSecret.path)) $pg.dsn)) }}
-    {{- fail (printf "gateway.config.controller.storage.postgres.dsn is set together with gateway.controller.postgres.passwordSecretRef (source: file), but the DSN does not reference the mounted password file. A full DSN is used verbatim; the mounted password is ignored. Either embed the file token in the DSN, e.g. dsn: 'postgres://user:{{ file \"%s\" }}@host:5432/db?sslmode=require', or unset gateway.controller.postgres.passwordSecretRef and put the password directly in the DSN." $pgSecret.path) }}
+    {{- fail (printf "config.controller.storage.postgres.dsn is set together with controller.postgres.passwordSecretRef (source: file), but the DSN does not reference the mounted password file. A full DSN is used verbatim; the mounted password is ignored. Either embed the file token in the DSN, e.g. dsn: 'postgres://user:{{ file \"%s\" }}@host:5432/db?sslmode=require', or unset controller.postgres.passwordSecretRef and put the password directly in the DSN." $pgSecret.path) }}
     {{- end }}
     {{- if and $controller.postgres.passwordSecretRef.name (eq $pgSecret.source "env") (not (regexMatch `\{\{-? *env +"APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD"` $pg.dsn)) }}
-    {{- fail "gateway.config.controller.storage.postgres.dsn is set together with gateway.controller.postgres.passwordSecretRef, but the DSN does not reference the injected password. A full DSN is used verbatim; the separately-injected password is ignored. Either embed the token in the DSN, e.g. dsn: 'postgres://user:{{ env \"APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD\" }}@host:5432/db?sslmode=require', or unset gateway.controller.postgres.passwordSecretRef and put the password directly in the DSN." }}
+    {{- fail "config.controller.storage.postgres.dsn is set together with controller.postgres.passwordSecretRef, but the DSN does not reference the injected password. A full DSN is used verbatim; the separately-injected password is ignored. Either embed the token in the DSN, e.g. dsn: 'postgres://user:{{ env \"APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD\" }}@host:5432/db?sslmode=require', or unset controller.postgres.passwordSecretRef and put the password directly in the DSN." }}
     {{- end }}
     {{- if eq $pgSecret.source "env" }}
     dsn = {{ $pg.dsn | quote }}
     {{- end }}
     {{- else }}
-    host = {{ required "gateway.config.controller.storage.postgres.host is required when storage.type is \"postgres\" and dsn is unset" $pg.host | quote }}
+    host = {{ required "config.controller.storage.postgres.host is required when storage.type is \"postgres\" and dsn is unset" $pg.host | quote }}
     port = {{ $pg.port | int }}
-    database = {{ required "gateway.config.controller.storage.postgres.database is required when storage.type is \"postgres\" and dsn is unset" $pg.database | quote }}
-    user = {{ required "gateway.config.controller.storage.postgres.user is required when storage.type is \"postgres\" and dsn is unset" $pg.user | quote }}
+    database = {{ required "config.controller.storage.postgres.database is required when storage.type is \"postgres\" and dsn is unset" $pg.database | quote }}
+    user = {{ required "config.controller.storage.postgres.user is required when storage.type is \"postgres\" and dsn is unset" $pg.user | quote }}
     {{- if eq $pgSecret.source "env" }}
     password = {{ $pgSecret.token }}
     {{- end }}
@@ -164,7 +165,7 @@ data:
     {{- if $db.dsn }}
     {{- /*
       A full DSN is used verbatim by the controller (buildSQLServerDSN returns it
-      as-is when set) — the password from gateway.controller.sqlserver.passwordSecretRef
+      as-is when set) — the password from controller.sqlserver.passwordSecretRef
       is NOT merged into it. Setting both, unless the DSN itself references the
       injected password env token, means the secret is silently ignored. Fail loudly
       instead; embed the token in the DSN to combine a DSN with the secret. Match the
@@ -176,19 +177,19 @@ data:
       closing quote and }} are part of the match, so "<path>-old" does not pass.
     */ -}}
     {{- if and $controller.sqlserver.passwordSecretRef.name (eq $sqlSecret.source "file") (not (regexMatch (printf `\{\{-? *file +"%s" *-?\}\}` (regexQuoteMeta $sqlSecret.path)) $db.dsn)) }}
-    {{- fail (printf "gateway.config.controller.storage.database.dsn is set together with gateway.controller.sqlserver.passwordSecretRef (source: file), but the DSN does not reference the mounted password file. A full DSN is used verbatim; the mounted password is ignored. Either embed the file token in the DSN, e.g. dsn: 'sqlserver://user:{{ file \"%s\" }}@host:1433?database=gateway', or unset gateway.controller.sqlserver.passwordSecretRef and put the password directly in the DSN." $sqlSecret.path) }}
+    {{- fail (printf "config.controller.storage.database.dsn is set together with controller.sqlserver.passwordSecretRef (source: file), but the DSN does not reference the mounted password file. A full DSN is used verbatim; the mounted password is ignored. Either embed the file token in the DSN, e.g. dsn: 'sqlserver://user:{{ file \"%s\" }}@host:1433?database=gateway', or unset controller.sqlserver.passwordSecretRef and put the password directly in the DSN." $sqlSecret.path) }}
     {{- end }}
     {{- if and $controller.sqlserver.passwordSecretRef.name (eq $sqlSecret.source "env") (not (regexMatch `\{\{-? *env +"APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD"` $db.dsn)) }}
-    {{- fail "gateway.config.controller.storage.database.dsn is set together with gateway.controller.sqlserver.passwordSecretRef, but the DSN does not reference the injected password. A full DSN is used verbatim; the separately-injected password is ignored. Either embed the token in the DSN, e.g. dsn: 'sqlserver://user:{{ env \"APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD\" }}@host:1433?database=gateway', or unset gateway.controller.sqlserver.passwordSecretRef and put the password directly in the DSN." }}
+    {{- fail "config.controller.storage.database.dsn is set together with controller.sqlserver.passwordSecretRef, but the DSN does not reference the injected password. A full DSN is used verbatim; the separately-injected password is ignored. Either embed the token in the DSN, e.g. dsn: 'sqlserver://user:{{ env \"APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD\" }}@host:1433?database=gateway', or unset controller.sqlserver.passwordSecretRef and put the password directly in the DSN." }}
     {{- end }}
     {{- if eq $sqlSecret.source "env" }}
     dsn = {{ $db.dsn | quote }}
     {{- end }}
     {{- else }}
-    host = {{ required "gateway.config.controller.storage.database.host is required when storage.type is \"sqlserver\" and dsn is unset" $db.host | quote }}
+    host = {{ required "config.controller.storage.database.host is required when storage.type is \"sqlserver\" and dsn is unset" $db.host | quote }}
     port = {{ default 1433 $db.port | int }}
-    database = {{ required "gateway.config.controller.storage.database.database is required when storage.type is \"sqlserver\" and dsn is unset" $db.database | quote }}
-    user = {{ required "gateway.config.controller.storage.database.user is required when storage.type is \"sqlserver\" and dsn is unset" $db.user | quote }}
+    database = {{ required "config.controller.storage.database.database is required when storage.type is \"sqlserver\" and dsn is unset" $db.database | quote }}
+    user = {{ required "config.controller.storage.database.user is required when storage.type is \"sqlserver\" and dsn is unset" $db.user | quote }}
     {{- if eq $sqlSecret.source "env" }}
     password = {{ $sqlSecret.token }}
     {{- end }}
@@ -201,7 +202,7 @@ data:
     {{- $encrypt := "true" }}
     {{- if hasKey $dbOpts "encrypt" }}{{- $v := toString (index $dbOpts "encrypt") }}{{- if $v }}{{- $encrypt = $v }}{{- end }}{{- end }}
     {{- if not (has $encrypt (list "disable" "false" "true" "strict")) }}
-    {{- fail (printf "gateway.config.controller.storage.database.options.encrypt must be one of disable, false, true, strict — got %q" $encrypt) }}
+    {{- fail (printf "config.controller.storage.database.options.encrypt must be one of disable, false, true, strict — got %q" $encrypt) }}
     {{- end }}
     {{- $trust := "false" }}
     {{- if hasKey $dbOpts "trust_server_certificate" }}{{- $v := toString (index $dbOpts "trust_server_certificate") }}{{- if $v }}{{- $trust = $v }}{{- end }}{{- end }}
@@ -241,7 +242,7 @@ data:
     {{- end }}
 
     [controller.controlplane]
-    host = {{ .Values.gateway.controller.controlPlane.host | default "" | quote }}
+    host = {{ .Values.controller.controlPlane.host | default "" | quote }}
     {{- if eq $cpTokenSecret.source "env" }}
     token = {{ $cpTokenSecret.token }}
     {{- end }}
@@ -380,7 +381,7 @@ data:
 
     {{- if $gc.auth }}
     {{- if and $gc.auth.basic (not $basicAuthInSecretsFile) }}
-    {{- include "gateway-operator.basicAuthToml" . | nindent 4 }}
+    {{- include "gateway.basicAuthToml" . | nindent 4 }}
     {{- end }}
     {{- if $gc.auth.idp }}
     [controller.auth.idp]
@@ -479,7 +480,7 @@ data:
       {{- range $field, $spec := $sensitive -}}
         {{- $val := toString $spec.v -}}
         {{- if not (regexMatch $spec.re (trim $val)) -}}
-          {{- fail (printf "gateway.config.controller.audit.http.%s must be an {{ env }} token with an empty default, e.g. '{{ env \"APIP_GW_AUDIT_HTTP_TOKEN\" \"\" }}'. A literal value or a non-empty default would be written in plaintext into the gateway ConfigMap, and the gateway runtime reads the same config, where a {{ file }} token or a variable it cannot resolve fails it. Inject the variable via gateway.controller.deployment.extraEnv or extraEnvFrom. Set gateway.config.controller.audit.http.auth.allow_plaintext_credentials=true only for local development." $field) -}}
+          {{- fail (printf "config.controller.audit.http.%s must be an {{ env }} token with an empty default, e.g. '{{ env \"APIP_GW_AUDIT_HTTP_TOKEN\" \"\" }}'. A literal value or a non-empty default would be written in plaintext into the gateway ConfigMap, and the gateway runtime reads the same config, where a {{ file }} token or a variable it cannot resolve fails it. Inject the variable via controller.deployment.extraEnv or extraEnvFrom. Set config.controller.audit.http.auth.allow_plaintext_credentials=true only for local development." $field) -}}
         {{- end -}}
       {{- end -}}
     {{- end }}
@@ -550,8 +551,8 @@ data:
     pool_wait_limit = {{ $gcdb.pool_wait_limit | quote }}
 
     [controller.metrics]
-    enabled = {{ .Values.gateway.controller.metrics.enabled }}
-    port = {{ .Values.gateway.controller.metrics.port }}
+    enabled = {{ .Values.controller.metrics.enabled }}
+    port = {{ .Values.controller.metrics.port }}
 
     [policy_engine]
     tracing_service_name = {{ $pe.tracing_service_name | default "" | quote }}
@@ -629,15 +630,15 @@ data:
     port = {{ $pe.python_executor.server.port }}
     host = {{ $pe.python_executor.server.host | quote }}
 
-    {{- if .Values.gateway.config.analytics }}
-    {{- $analyticsEnabled := and (kindIs "bool" .Values.gateway.config.analytics.enabled) .Values.gateway.config.analytics.enabled }}
+    {{- if .Values.config.analytics }}
+    {{- $analyticsEnabled := and (kindIs "bool" .Values.config.analytics.enabled) .Values.config.analytics.enabled }}
     [analytics]
     enabled = {{ $analyticsEnabled }}
-    {{- if hasKey .Values.gateway.config.analytics "enabled_publishers" }}
-    enabled_publishers = [{{- range $i, $p := .Values.gateway.config.analytics.enabled_publishers }}{{- if gt $i 0 }}, {{ end }}{{ $p | quote }}{{- end }}]
+    {{- if hasKey .Values.config.analytics "enabled_publishers" }}
+    enabled_publishers = [{{- range $i, $p := .Values.config.analytics.enabled_publishers }}{{- if gt $i 0 }}, {{ end }}{{ $p | quote }}{{- end }}]
     {{- end }}
-    {{- if .Values.gateway.config.analytics.publishers }}
-    {{- range $name, $publisher := .Values.gateway.config.analytics.publishers }}
+    {{- if .Values.config.analytics.publishers }}
+    {{- range $name, $publisher := .Values.config.analytics.publishers }}
     {{- if eq $name "otel" }}
     {{- with $publisher }}
     {{- /* headers carry the intake credential and config.toml renders into a ConfigMap, not a Secret — require an {{ env }}/{{ file }} token, as traffic_logging.http.auth does. */ -}}
@@ -649,7 +650,7 @@ data:
       {{- $suffixed := "^[^{}]*\\{\\{-? *(env|file) [^{}]*\\}\\}$" -}}
       {{- range $header, $value := .headers -}}
         {{- if not (regexMatch $suffixed (trim (toString $value))) -}}
-          {{- fail (printf "gateway.config.analytics.publishers.otel.headers.%s holds a literal value, which would be written in plaintext into the gateway ConfigMap. Supply it as an interpolation token resolved at runtime instead, e.g. '{{ env \"APIP_GW_OTEL_INTAKE_TOKEN\" }}' or '{{ file \"/secrets/gateway-runtime/otel-token\" }}' (allowed source dirs: /etc/gateway-runtime, /secrets/gateway-runtime). Set gateway.config.analytics.publishers.otel.allow_plaintext_credentials=true only for local development." $header) -}}
+          {{- fail (printf "config.analytics.publishers.otel.headers.%s holds a literal value, which would be written in plaintext into the gateway ConfigMap. Supply it as an interpolation token resolved at runtime instead, e.g. '{{ env \"APIP_GW_OTEL_INTAKE_TOKEN\" }}' or '{{ file \"/secrets/gateway-runtime/otel-token\" }}' (allowed source dirs: /etc/gateway-runtime, /secrets/gateway-runtime). Set config.analytics.publishers.otel.allow_plaintext_credentials=true only for local development." $header) -}}
         {{- end -}}
       {{- end -}}
     {{- end }}
@@ -732,114 +733,114 @@ data:
     {{- end }}
     {{- end }}
     {{- end }}
-    {{- if .Values.gateway.config.analytics.grpc_event_server }}
+    {{- if .Values.config.analytics.grpc_event_server }}
     [analytics.grpc_event_server]
     host = "127.0.0.1"
-    buffer_flush_interval = {{ .Values.gateway.config.analytics.grpc_event_server.buffer_flush_interval | quote }}
-    buffer_size_bytes = {{ .Values.gateway.config.analytics.grpc_event_server.buffer_size_bytes }}
-    grpc_request_timeout = {{ .Values.gateway.config.analytics.grpc_event_server.grpc_request_timeout | quote }}
-    server_port = {{ .Values.gateway.config.analytics.grpc_event_server.server_port }}
-    shutdown_timeout = {{ .Values.gateway.config.analytics.grpc_event_server.shutdown_timeout | quote }}
-    public_key_path = {{ .Values.gateway.config.analytics.grpc_event_server.public_key_path | quote }}
-    private_key_path = {{ .Values.gateway.config.analytics.grpc_event_server.private_key_path | quote }}
-    als_plain_text = {{ .Values.gateway.config.analytics.grpc_event_server.als_plain_text }}
-    max_message_size = {{ .Values.gateway.config.analytics.grpc_event_server.max_message_size }}
-    max_header_limit = {{ .Values.gateway.config.analytics.grpc_event_server.max_header_limit }}
+    buffer_flush_interval = {{ .Values.config.analytics.grpc_event_server.buffer_flush_interval | quote }}
+    buffer_size_bytes = {{ .Values.config.analytics.grpc_event_server.buffer_size_bytes }}
+    grpc_request_timeout = {{ .Values.config.analytics.grpc_event_server.grpc_request_timeout | quote }}
+    server_port = {{ .Values.config.analytics.grpc_event_server.server_port }}
+    shutdown_timeout = {{ .Values.config.analytics.grpc_event_server.shutdown_timeout | quote }}
+    public_key_path = {{ .Values.config.analytics.grpc_event_server.public_key_path | quote }}
+    private_key_path = {{ .Values.config.analytics.grpc_event_server.private_key_path | quote }}
+    als_plain_text = {{ .Values.config.analytics.grpc_event_server.als_plain_text }}
+    max_message_size = {{ .Values.config.analytics.grpc_event_server.max_message_size }}
+    max_header_limit = {{ .Values.config.analytics.grpc_event_server.max_header_limit }}
     {{- end }}
     {{- end }}
 
-    {{- if .Values.gateway.config.collector }}
+    {{- if .Values.config.collector }}
     [collector]
-    {{- if .Values.gateway.config.collector.request_body }}
-    request_body = {{ .Values.gateway.config.collector.request_body }}
+    {{- if .Values.config.collector.request_body }}
+    request_body = {{ .Values.config.collector.request_body }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.response_body }}
-    response_body = {{ .Values.gateway.config.collector.response_body }}
+    {{- if .Values.config.collector.response_body }}
+    response_body = {{ .Values.config.collector.response_body }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.request_headers }}
-    request_headers = {{ .Values.gateway.config.collector.request_headers }}
+    {{- if .Values.config.collector.request_headers }}
+    request_headers = {{ .Values.config.collector.request_headers }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.response_headers }}
-    response_headers = {{ .Values.gateway.config.collector.response_headers }}
+    {{- if .Values.config.collector.response_headers }}
+    response_headers = {{ .Values.config.collector.response_headers }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.ignore_path_prefixes }}
-    ignore_path_prefixes = [{{- range $i, $p := .Values.gateway.config.collector.ignore_path_prefixes }}{{- if gt $i 0 }}, {{ end }}{{ $p | quote }}{{- end }}]
+    {{- if .Values.config.collector.ignore_path_prefixes }}
+    ignore_path_prefixes = [{{- range $i, $p := .Values.config.collector.ignore_path_prefixes }}{{- if gt $i 0 }}, {{ end }}{{ $p | quote }}{{- end }}]
     {{- end }}
 
-    {{- if .Values.gateway.config.collector.server }}
+    {{- if .Values.config.collector.server }}
     [collector.server]
-    {{- if .Values.gateway.config.collector.server.mode }}
-    mode = {{ .Values.gateway.config.collector.server.mode | quote }}
+    {{- if .Values.config.collector.server.mode }}
+    mode = {{ .Values.config.collector.server.mode | quote }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.server.buffer_flush_interval }}
-    buffer_flush_interval = {{ .Values.gateway.config.collector.server.buffer_flush_interval | int64 }}
+    {{- if .Values.config.collector.server.buffer_flush_interval }}
+    buffer_flush_interval = {{ .Values.config.collector.server.buffer_flush_interval | int64 }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.server.buffer_size_bytes }}
-    buffer_size_bytes = {{ .Values.gateway.config.collector.server.buffer_size_bytes | int64 }}
+    {{- if .Values.config.collector.server.buffer_size_bytes }}
+    buffer_size_bytes = {{ .Values.config.collector.server.buffer_size_bytes | int64 }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.server.grpc_request_timeout }}
-    grpc_request_timeout = {{ .Values.gateway.config.collector.server.grpc_request_timeout | int64 }}
+    {{- if .Values.config.collector.server.grpc_request_timeout }}
+    grpc_request_timeout = {{ .Values.config.collector.server.grpc_request_timeout | int64 }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.server.shutdown_timeout }}
-    shutdown_timeout = {{ .Values.gateway.config.collector.server.shutdown_timeout | quote }}
+    {{- if .Values.config.collector.server.shutdown_timeout }}
+    shutdown_timeout = {{ .Values.config.collector.server.shutdown_timeout | quote }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.server.public_key_path }}
-    public_key_path = {{ .Values.gateway.config.collector.server.public_key_path | quote }}
+    {{- if .Values.config.collector.server.public_key_path }}
+    public_key_path = {{ .Values.config.collector.server.public_key_path | quote }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.server.private_key_path }}
-    private_key_path = {{ .Values.gateway.config.collector.server.private_key_path | quote }}
+    {{- if .Values.config.collector.server.private_key_path }}
+    private_key_path = {{ .Values.config.collector.server.private_key_path | quote }}
     {{- end }}
-    {{- if kindIs "bool" .Values.gateway.config.collector.server.als_plain_text }}
-    als_plain_text = {{ .Values.gateway.config.collector.server.als_plain_text }}
+    {{- if kindIs "bool" .Values.config.collector.server.als_plain_text }}
+    als_plain_text = {{ .Values.config.collector.server.als_plain_text }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.server.max_message_size }}
-    max_message_size = {{ .Values.gateway.config.collector.server.max_message_size | int64 }}
+    {{- if .Values.config.collector.server.max_message_size }}
+    max_message_size = {{ .Values.config.collector.server.max_message_size | int64 }}
     {{- end }}
-    {{- if .Values.gateway.config.collector.server.max_header_limit }}
-    max_header_limit = {{ .Values.gateway.config.collector.server.max_header_limit | int64 }}
+    {{- if .Values.config.collector.server.max_header_limit }}
+    max_header_limit = {{ .Values.config.collector.server.max_header_limit | int64 }}
     {{- end }}
     {{- end }}
     {{- end }}
 
-    {{- if .Values.gateway.config.traffic_logging }}
-    {{- $trafficLoggingEnabled := and (kindIs "bool" .Values.gateway.config.traffic_logging.enabled) .Values.gateway.config.traffic_logging.enabled }}
+    {{- if .Values.config.traffic_logging }}
+    {{- $trafficLoggingEnabled := and (kindIs "bool" .Values.config.traffic_logging.enabled) .Values.config.traffic_logging.enabled }}
     [traffic_logging]
     enabled = {{ $trafficLoggingEnabled }}
-    {{- if .Values.gateway.config.traffic_logging.masked_headers }}
-    masked_headers = [{{- range $i, $h := .Values.gateway.config.traffic_logging.masked_headers }}{{- if gt $i 0 }}, {{ end }}{{ $h | quote }}{{- end }}]
+    {{- if .Values.config.traffic_logging.masked_headers }}
+    masked_headers = [{{- range $i, $h := .Values.config.traffic_logging.masked_headers }}{{- if gt $i 0 }}, {{ end }}{{ $h | quote }}{{- end }}]
     {{- end }}
-    {{- if not (kindIs "invalid" .Values.gateway.config.traffic_logging.max_payload_size) }}
-    max_payload_size = {{ .Values.gateway.config.traffic_logging.max_payload_size | int64 }}
+    {{- if not (kindIs "invalid" .Values.config.traffic_logging.max_payload_size) }}
+    max_payload_size = {{ .Values.config.traffic_logging.max_payload_size | int64 }}
     {{- end }}
-    {{- if .Values.gateway.config.traffic_logging.request_headers }}
-    request_headers = {{ .Values.gateway.config.traffic_logging.request_headers }}
+    {{- if .Values.config.traffic_logging.request_headers }}
+    request_headers = {{ .Values.config.traffic_logging.request_headers }}
     {{- end }}
-    {{- if .Values.gateway.config.traffic_logging.request_body }}
-    request_body = {{ .Values.gateway.config.traffic_logging.request_body }}
+    {{- if .Values.config.traffic_logging.request_body }}
+    request_body = {{ .Values.config.traffic_logging.request_body }}
     {{- end }}
-    {{- if .Values.gateway.config.traffic_logging.response_headers }}
-    response_headers = {{ .Values.gateway.config.traffic_logging.response_headers }}
+    {{- if .Values.config.traffic_logging.response_headers }}
+    response_headers = {{ .Values.config.traffic_logging.response_headers }}
     {{- end }}
-    {{- if .Values.gateway.config.traffic_logging.response_body }}
-    response_body = {{ .Values.gateway.config.traffic_logging.response_body }}
+    {{- if .Values.config.traffic_logging.response_body }}
+    response_body = {{ .Values.config.traffic_logging.response_body }}
     {{- end }}
-    {{- if .Values.gateway.config.traffic_logging.exclude_fields }}
-    exclude_fields = [{{- range $i, $f := .Values.gateway.config.traffic_logging.exclude_fields }}{{- if gt $i 0 }}, {{ end }}{{ $f | quote }}{{- end }}]
+    {{- if .Values.config.traffic_logging.exclude_fields }}
+    exclude_fields = [{{- range $i, $f := .Values.config.traffic_logging.exclude_fields }}{{- if gt $i 0 }}, {{ end }}{{ $f | quote }}{{- end }}]
     {{- end }}
-    {{- if .Values.gateway.config.traffic_logging.outputs }}
-    outputs = [{{- range $i, $o := .Values.gateway.config.traffic_logging.outputs }}{{- if gt $i 0 }}, {{ end }}{{ $o | quote }}{{- end }}]
+    {{- if .Values.config.traffic_logging.outputs }}
+    outputs = [{{- range $i, $o := .Values.config.traffic_logging.outputs }}{{- if gt $i 0 }}, {{ end }}{{ $o | quote }}{{- end }}]
     {{- end }}
-    {{- if not (kindIs "invalid" .Values.gateway.config.traffic_logging.shutdown_timeout) }}
-    shutdown_timeout = {{ .Values.gateway.config.traffic_logging.shutdown_timeout | quote }}
+    {{- if not (kindIs "invalid" .Values.config.traffic_logging.shutdown_timeout) }}
+    shutdown_timeout = {{ .Values.config.traffic_logging.shutdown_timeout | quote }}
     {{- end }}
-    {{- if .Values.gateway.config.traffic_logging.properties }}
+    {{- if .Values.config.traffic_logging.properties }}
 
     [traffic_logging.properties]
-    {{- range $key, $value := .Values.gateway.config.traffic_logging.properties }}
+    {{- range $key, $value := .Values.config.traffic_logging.properties }}
     {{ $key }} = {{ $value | quote }}
     {{- end }}
     {{- end }}
-    {{- with .Values.gateway.config.traffic_logging.file }}
+    {{- with .Values.config.traffic_logging.file }}
 
     [traffic_logging.file]
     {{- if .path }}
@@ -849,7 +850,7 @@ data:
     max_size_mb = {{ .max_size_mb | int64 }}
     {{- end }}
     {{- end }}
-    {{- with .Values.gateway.config.traffic_logging.http }}
+    {{- with .Values.config.traffic_logging.http }}
 
     [traffic_logging.http]
     {{- if .endpoint }}
@@ -923,7 +924,7 @@ data:
       {{- range $field, $spec := $sensitive -}}
         {{- $val := toString $spec.v -}}
         {{- if not (regexMatch $spec.re (trim $val)) -}}
-          {{- fail (printf "gateway.config.traffic_logging.http.%s holds a literal value, which would be written in plaintext into the gateway ConfigMap. Supply it as an interpolation token resolved at runtime instead, e.g. '{{ env \"APIP_GW_TRAFFIC_LOG_TOKEN\" }}' or '{{ file \"/secrets/gateway-runtime/hec-token\" }}' (allowed source dirs: /etc/gateway-runtime, /secrets/gateway-runtime). Set gateway.config.traffic_logging.http.auth.allow_plaintext_credentials=true only for local development." $field) -}}
+          {{- fail (printf "config.traffic_logging.http.%s holds a literal value, which would be written in plaintext into the gateway ConfigMap. Supply it as an interpolation token resolved at runtime instead, e.g. '{{ env \"APIP_GW_TRAFFIC_LOG_TOKEN\" }}' or '{{ file \"/secrets/gateway-runtime/hec-token\" }}' (allowed source dirs: /etc/gateway-runtime, /secrets/gateway-runtime). Set config.traffic_logging.http.auth.allow_plaintext_credentials=true only for local development." $field) -}}
         {{- end -}}
       {{- end -}}
     {{- end }}
@@ -977,32 +978,32 @@ data:
     {{- end }}
     {{- end }}
 
-    {{- if .Values.gateway.config.tracing }}
+    {{- if .Values.config.tracing }}
     [tracing]
-    enabled = {{ .Values.gateway.config.tracing.enabled }}
-    endpoint = {{ .Values.gateway.config.tracing.endpoint | quote }}
-    insecure = {{ .Values.gateway.config.tracing.insecure }}
-    service_version = {{ .Values.gateway.config.tracing.service_version | quote }}
-    batch_timeout = {{ .Values.gateway.config.tracing.batch_timeout | quote }}
-    max_export_batch_size = {{ .Values.gateway.config.tracing.max_export_batch_size }}
-    sampling_rate = {{ .Values.gateway.config.tracing.sampling_rate }}
-    {{- if .Values.gateway.config.tracing.resource_attributes }}
-    resource_attributes = { {{- $first := true }}{{- range $key, $value := .Values.gateway.config.tracing.resource_attributes }}{{- if not $first }}, {{ end }}{{- $first = false }}{{ $key | quote }} = {{ $value | quote }}{{- end }} }
+    enabled = {{ .Values.config.tracing.enabled }}
+    endpoint = {{ .Values.config.tracing.endpoint | quote }}
+    insecure = {{ .Values.config.tracing.insecure }}
+    service_version = {{ .Values.config.tracing.service_version | quote }}
+    batch_timeout = {{ .Values.config.tracing.batch_timeout | quote }}
+    max_export_batch_size = {{ .Values.config.tracing.max_export_batch_size }}
+    sampling_rate = {{ .Values.config.tracing.sampling_rate }}
+    {{- if .Values.config.tracing.resource_attributes }}
+    resource_attributes = { {{- $first := true }}{{- range $key, $value := .Values.config.tracing.resource_attributes }}{{- if not $first }}, {{ end }}{{- $first = false }}{{ $key | quote }} = {{ $value | quote }}{{- end }} }
     {{- end }}
     {{- end }}
 
-    {{- if .Values.gateway.config.subscriptions }}
+    {{- if .Values.config.subscriptions }}
     [subscriptions]
-    enable_validation = {{ .Values.gateway.config.subscriptions.enable_validation }}
+    enable_validation = {{ .Values.config.subscriptions.enable_validation }}
     {{- end }}
 
-    {{- if .Values.gateway.gatewayRuntime.policies.llmPricing.enabled }}
+    {{- if .Values.runtime.policies.llmPricing.enabled }}
     [policy_configurations.llm_cost_v1]
     pricing_file = "/etc/policy-engine/llm-pricing/model_prices.json"
     {{- end }}
 
-    {{- if .Values.gateway.config.policy_configurations }}
-    {{- $policyConfigToml := dict "policy_configurations" .Values.gateway.config.policy_configurations | toToml }}
+    {{- if .Values.config.policy_configurations }}
+    {{- $policyConfigToml := dict "policy_configurations" .Values.config.policy_configurations | toToml }}
     {{- $policyConfigToml = regexReplaceAll "(?m)^[ \t]+" $policyConfigToml "" }}
     {{- range $i := until 6 }}
     {{- $policyConfigToml = regexReplaceAll "(?m)^\\[[^\\]\r\n]+\\]\r?\n(\\[)" $policyConfigToml "$1" }}
@@ -1010,27 +1011,27 @@ data:
 {{ $policyConfigToml | indent 4 }}
     {{- end }}
 
-    {{- if .Values.gateway.config.api_key }}
+    {{- if .Values.config.api_key }}
     [api_key]
-    api_keys_per_user_per_api = {{ .Values.gateway.config.api_key.api_keys_per_user_per_api }}
-    algorithm = {{ .Values.gateway.config.api_key.algorithm | quote }}
-    min_key_length = {{ .Values.gateway.config.api_key.min_key_length }}
-    max_key_length = {{ .Values.gateway.config.api_key.max_key_length }}
-    issuer = {{ .Values.gateway.config.api_key.issuer | quote }}
+    api_keys_per_user_per_api = {{ .Values.config.api_key.api_keys_per_user_per_api }}
+    algorithm = {{ .Values.config.api_key.algorithm | quote }}
+    min_key_length = {{ .Values.config.api_key.min_key_length }}
+    max_key_length = {{ .Values.config.api_key.max_key_length }}
+    issuer = {{ .Values.config.api_key.issuer | quote }}
     {{- end }}
 
-    {{- if .Values.gateway.config.immutable_gateway }}
+    {{- if .Values.config.immutable_gateway }}
     [immutable_gateway]
-    enabled = {{ .Values.gateway.config.immutable_gateway.enabled }}
-    artifacts_dir = {{ .Values.gateway.config.immutable_gateway.artifacts_dir | quote }}
+    enabled = {{ .Values.config.immutable_gateway.enabled }}
+    artifacts_dir = {{ .Values.config.immutable_gateway.artifacts_dir | quote }}
     {{- end }}
 
-    {{- if .Values.gateway.config.mcp }}
+    {{- if .Values.config.mcp }}
     [mcp]
-    append_resource_path_to_backend = {{ .Values.gateway.config.mcp.append_resource_path_to_backend }}
+    append_resource_path_to_backend = {{ .Values.config.mcp.append_resource_path_to_backend }}
     {{- end }}
 
-    {{- with .Values.gateway.config.ai_cost }}
+    {{- with .Values.config.ai_cost }}
 
     [ai_cost.tracking]
     enabled = {{ (default (dict) .tracking).enabled | default false }}
@@ -1039,7 +1040,7 @@ data:
     enabled = {{ (default (dict) .budgets).enabled | default false }}
     {{- end }}
 
-    {{- with .Values.gateway.config.redis }}
+    {{- with .Values.config.redis }}
 
     [redis]
     enabled = {{ .enabled | default false }}
@@ -1064,7 +1065,7 @@ data:
     key_file = {{ $redisTls.key_file | default "" | quote }}
     {{- end }}
 
-    {{- with .Values.gateway.config.signing }}
+    {{- with .Values.config.signing }}
     [signing]
     {{- if hasKey . "jwks_endpoint_enabled" }}
     jwks_endpoint_enabled = {{ .jwks_endpoint_enabled }}
@@ -1110,6 +1111,6 @@ data:
     password = {{ $redisSecret.token }}
     {{- end }}
     {{- if $basicAuthInSecretsFile }}
-{{ include "gateway-operator.basicAuthToml" . | nindent 4 }}
+{{ include "gateway.basicAuthToml" . | nindent 4 }}
     {{- end }}
   {{- end }}

@@ -15,29 +15,29 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-{{- $runtime := .Values.gateway.gatewayRuntime -}}
+{{- $runtime := .Values.runtime -}}
 {{- $pdb := $runtime.podDisruptionBudget -}}
 {{- if and $runtime.deployment.enabled $pdb.enabled }}
 {{- if and $pdb.minAvailable $pdb.maxUnavailable }}
-{{- fail "gateway.gatewayRuntime.podDisruptionBudget: only one of minAvailable or maxUnavailable may be set" }}
+{{- fail "runtime.podDisruptionBudget: only one of minAvailable or maxUnavailable may be set" }}
 {{- end }}
 {{- if not (or $pdb.minAvailable $pdb.maxUnavailable) }}
-{{- fail "gateway.gatewayRuntime.podDisruptionBudget: one of minAvailable or maxUnavailable must be set" }}
+{{- fail "runtime.podDisruptionBudget: one of minAvailable or maxUnavailable must be set" }}
 {{- end }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
 metadata:
-  name: {{ include "gateway-operator.fullname" . }}-gateway-runtime
+  name: {{ include "gateway.runtimeName" . }}
   labels:
-    {{- include "gateway-operator.componentLabels" (list . "gateway-runtime" dict) | nindent 4 }}
-  {{- with (include "gateway-operator.annotations" (list . dict)) }}
+    {{- include "gateway.componentLabels" (list . "gateway-runtime" dict) | nindent 4 }}
+  {{- with (include "gateway.annotations" (list . dict)) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
 spec:
   selector:
     matchLabels:
-      {{- include "gateway-operator.componentSelectorLabels" (list . "gateway-runtime") | nindent 6 }}
+      {{- include "gateway.componentSelectorLabels" (list . "gateway-runtime") | nindent 6 }}
   {{- if $pdb.minAvailable }}
   minAvailable: {{ $pdb.minAvailable }}
   {{- else if $pdb.maxUnavailable }}

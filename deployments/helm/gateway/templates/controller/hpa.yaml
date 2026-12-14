@@ -15,16 +15,19 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-{{- $runtime := .Values.gateway.gatewayRuntime -}}
-{{- $hpa := $runtime.hpa -}}
-{{- if and $runtime.deployment.enabled $hpa.enabled }}
+{{- $controller := .Values.controller -}}
+{{- $hpa := $controller.hpa -}}
+{{- if and $controller.deployment.enabled $hpa.enabled }}
+{{- if not (has .Values.config.controller.storage.type (list "postgres" "sqlserver")) }}
+{{- fail "controller.hpa requires config.controller.storage.type to be postgres or sqlserver — SQLite does not support multiple replicas." }}
+{{- end }}
 apiVersion: autoscaling/v2
 kind: HorizontalPodAutoscaler
 metadata:
-  name: {{ include "gateway-operator.fullname" . }}-gateway-runtime
+  name: {{ include "gateway.controllerName" . }}
   labels:
-    {{- include "gateway-operator.componentLabels" (list . "gateway-runtime" dict) | nindent 4 }}
-  {{- with (include "gateway-operator.annotations" (list . dict)) }}
+    {{- include "gateway.componentLabels" (list . "controller" dict) | nindent 4 }}
+  {{- with (include "gateway.annotations" (list . dict)) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -32,7 +35,7 @@ spec:
   scaleTargetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: {{ include "gateway-operator.fullname" . }}-gateway-runtime
+    name: {{ include "gateway.controllerName" . }}
   minReplicas: {{ $hpa.minReplicas }}
   maxReplicas: {{ $hpa.maxReplicas }}
   {{- if or $hpa.targetCPUUtilizationPercentage $hpa.targetMemoryUtilizationPercentage $hpa.customMetrics }}

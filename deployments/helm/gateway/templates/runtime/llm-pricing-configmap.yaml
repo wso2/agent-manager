@@ -15,15 +15,15 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-{{- if .Values.gateway.gatewayRuntime.policies.llmPricing.enabled }}
-{{- if not .Values.gateway.gatewayRuntime.policies.llmPricing.configMapName }}
+{{- if .Values.runtime.policies.llmPricing.enabled }}
+{{- if not .Values.runtime.policies.llmPricing.configMapName }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
-  name: {{ include "gateway-operator.fullname" . }}-llm-pricing
+  name: {{ include "gateway.fullname" . }}-llm-pricing
   labels:
-    {{- include "gateway-operator.labels" . | nindent 4 }}
-  {{- with (include "gateway-operator.annotations" (list . dict)) }}
+    {{- include "gateway.labels" . | nindent 4 }}
+  {{- with (include "gateway.annotations" (list . dict)) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}

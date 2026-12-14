@@ -15,113 +15,28 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-Thank you for installing {{ .Chart.Name }}!
+{{- include "gateway.resolve" . -}}
+The AI Gateway {{ .Release.Name }} is installed in {{ .Release.Namespace }}.
 
-Your release is named {{ .Release.Name }}.
+Its controller connects to Agent Manager at {{ .Values.controller.controlPlane.host }}
+{{- if .Values.controlPlane.insecureSkipVerify }}, without verifying the certificate{{ end }},
+with the registration token in Secret {{ .Values.controller.controlPlane.token.secretName }}.
+Once it connects, the console shows the gateway as active.
 
-To learn more about the release, try:
-
-  $ helm status {{ .Release.Name }} --namespace {{ .Release.Namespace }}
-  $ helm get all {{ .Release.Name }} --namespace {{ .Release.Namespace }}
-
-{{- if .Values.gateway.controller.deployment.enabled }}
-
-Gateway Controller has been deployed:
-  - Service: {{ include "gateway-operator.fullname" . }}-controller
-{{- $restTls := dig "server" "tls" "enabled" false .Values.gateway.config.controller }}
-{{- $restPort := ternary .Values.gateway.controller.service.ports.restTls .Values.gateway.controller.service.ports.rest $restTls }}
-  - REST API Port: {{ $restPort }}{{ if $restTls }} (HTTPS){{ end }}
-  - xDS Port: {{ .Values.gateway.controller.service.ports.xds }}
-  - Policy xDS Port: {{ .Values.gateway.controller.service.ports.policy }}
-{{- if .Values.gateway.controller.service.expose.admin }}
-  - Admin Port: {{ .Values.gateway.controller.service.ports.admin }} (exposed on the Service — serves config_dump/health)
-{{- end }}
-{{- if .Values.gateway.controller.tls.enabled }}
-  - HTTPS Enabled: Yes
-  {{- if eq .Values.gateway.controller.tls.certificateProvider "cert-manager" }}
-  - Certificate Provider: cert-manager
-  - Certificate: {{ include "gateway-operator.fullname" . }}-controller-tls
-  {{- else if eq .Values.gateway.controller.tls.certificateProvider "secret" }}
-  - Certificate Provider: Kubernetes Secret
-  - Certificate Secret: {{ .Values.gateway.controller.tls.secret.name }}
-  {{- end }}
+Agents call the runtime at {{ include "gateway.listenerHost" . }}: in the cluster through
+Service {{ include "gateway.runtimeName" . }} (HTTP {{ .Values.runtime.service.ports.http }}, HTTPS {{ .Values.runtime.service.ports.https }}).
+{{- if eq .Values.runtime.service.type "LoadBalancer" }}
+The Service's external address:
+  $ kubectl get svc {{ include "gateway.runtimeName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.status.loadBalancer.ingress[0]}'
+{{- else if eq .Values.runtime.service.type "ClusterIP" }}
+To reach it from outside the cluster, set runtime.service.type=LoadBalancer or add an Ingress.
 {{- end }}
 
-To access the Controller REST API:
-  $ kubectl port-forward svc/{{ include "gateway-operator.fullname" . }}-controller {{ $restPort }}:{{ $restPort }} -n {{ .Release.Namespace }}
-
-Then visit: {{ if $restTls }}https{{ else }}http{{ end }}://localhost:{{ $restPort }}
-{{- $ac := include "gateway-operator.adminCredentials" . | fromYaml }}
+When the registration token changes, update its Secret and restart the controller:
+  $ kubectl rollout restart deployment/{{ include "gateway.controllerName" . }} -n {{ .Release.Namespace }}
+{{- $ac := include "gateway.adminCredentials" . | fromYaml }}
 {{- if eq $ac.mode "generated" }}
-{{- if $ac.offline }}
 
-WARNING: this was rendered without cluster access, so a NEW admin credential was
-generated for the management API. Every render without cluster access (helm template,
-Argo CD) generates another one and replaces the previous one. Set
-gateway.controller.adminCredentials.existingSecret to keep a fixed credential.
-{{- else if $ac.new }}
-
-A new admin credential was generated for the management API and stored in Secret
-{{ $ac.secretName }}. The Secret is kept on helm uninstall, and upgrades reuse it.
-{{- else }}
-
-The management API admin credential is unchanged (Secret {{ $ac.secretName }}).
+The management API's admin credential is in Secret {{ $ac.secretName }}
+{{- if $ac.offline }} (rendered without cluster access: each such render generates a new one; set controller.adminCredentials.existingSecret to keep one){{ end }}.
 {{- end }}
-Read it with:
-  $ kubectl get secret {{ $ac.secretName }} -n {{ .Release.Namespace }} -o jsonpath='{.data.username}' | base64 -d; echo
-  $ kubectl get secret {{ $ac.secretName }} -n {{ .Release.Namespace }} -o jsonpath='{.data.password}' | base64 -d; echo
-{{- else if eq $ac.mode "existing" }}
-
-The management API admin user {{ $ac.username | quote }} reads its password from Secret {{ $ac.secretName }} (key {{ $ac.key | quote }}).
-{{- else if eq $ac.mode "legacy" }}
-
-WARNING: this release was installed by an earlier chart version, so the management API
-keeps its default admin/admin credential. Set gateway.controller.adminCredentials.existingSecret
-or gateway.config.controller.auth.basic.users to replace it.
-{{- end }}
-{{- end }}
-
-{{- if .Values.gateway.gatewayRuntime.deployment.enabled }}
-
-Gateway Runtime (Router + Policy Engine) has been deployed:
-  - Service: {{ include "gateway-operator.fullname" . }}-gateway-runtime
-  - HTTP Port: {{ .Values.gateway.gatewayRuntime.service.ports.http }}
-  - HTTPS Port: {{ .Values.gateway.gatewayRuntime.service.ports.https }}
-{{- if .Values.gateway.gatewayRuntime.service.expose.routerAdmin }}
-  - Router Admin Port: {{ .Values.gateway.gatewayRuntime.service.ports.routerAdmin }} (exposed — includes MUTATING admin endpoints; restrict access)
-{{- end }}
-{{- if .Values.gateway.gatewayRuntime.service.expose.policyEngineAdmin }}
-  - Policy Engine Admin Port: {{ .Values.gateway.gatewayRuntime.service.ports.policyEngineAdmin }} (exposed — serves config_dump/health)
-{{- end }}
-
-To access the Gateway Runtime:
-  {{- if eq .Values.gateway.gatewayRuntime.service.type "LoadBalancer" }}
-  NOTE: It may take a few minutes for the LoadBalancer IP to be available.
-  You can watch the status by running:
-    $ kubectl get svc {{ include "gateway-operator.fullname" . }}-gateway-runtime -n {{ .Release.Namespace }} -w
-
-  Once available, get the external IP:
-    $ export SERVICE_IP=$(kubectl get svc {{ include "gateway-operator.fullname" . }}-gateway-runtime -n {{ .Release.Namespace }} -o jsonpath='{.status.loadBalancer.ingress[0].ip}')
-    $ echo http://$SERVICE_IP:{{ .Values.gateway.gatewayRuntime.service.ports.http }}
-  {{- else if eq .Values.gateway.gatewayRuntime.service.type "NodePort" }}
-    $ export NODE_PORT=$(kubectl get svc {{ include "gateway-operator.fullname" . }}-gateway-runtime -n {{ .Release.Namespace }} -o jsonpath='{.spec.ports[0].nodePort}')
-    $ export NODE_IP=$(kubectl get nodes -o jsonpath='{.items[0].status.addresses[0].address}')
-    $ echo http://$NODE_IP:$NODE_PORT
-  {{- else }}
-    $ kubectl port-forward svc/{{ include "gateway-operator.fullname" . }}-gateway-runtime {{ .Values.gateway.gatewayRuntime.service.ports.http }}:{{ .Values.gateway.gatewayRuntime.service.ports.http }} -n {{ .Release.Namespace }}
-
-  Then visit: http://localhost:{{ .Values.gateway.gatewayRuntime.service.ports.http }}
-  {{- end }}
-{{- end }}
-
-{{- if .Values.gateway.controller.persistence.enabled }}
-
-Persistent storage is enabled for the controller.
-{{- if .Values.gateway.controller.persistence.existingClaim }}
-Using existing PVC: {{ .Values.gateway.controller.persistence.existingClaim }}
-{{- else }}
-PVC created: {{ include "gateway-operator.fullname" . }}-controller-data
-{{- end }}
-{{- end }}
-
-Documentation: {{ .Chart.Home }}

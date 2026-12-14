@@ -15,6 +15,7 @@ on:
       - 'agent-manager-service/**'
       - 'deployments/compose/scripts/smoke.sh'
       - '.github/scripts/helm-smoke.sh'
+      - '.github/scripts/test-gateway-chart.sh'
       - '.github/actions/setup-helm-k3d/**'
       - '.github/workflows/helm-smoke.yaml'
   schedule:
@@ -42,9 +43,18 @@ jobs:
 
       - name: Lint
         run: |
+          helm lint --strict deployments/helm/gateway \
+            --set controlPlane.url=https://amp:9243 \
+            --set amp.jwksUrl=http://amp:8080/auth/external/jwks.json \
+            --set listener.host=gw
           helm dependency build deployments/helm/amp
           helm lint --strict deployments/helm/amp
           helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/observability-values.yaml
+        shell: bash
+
+      # What the gateway chart renders and refuses.
+      - name: Gateway chart
+        run: bash .github/scripts/test-gateway-chart.sh
         shell: bash
 
       # For kubeconform.

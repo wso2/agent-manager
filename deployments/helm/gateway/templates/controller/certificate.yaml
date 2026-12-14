@@ -15,22 +15,23 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-{{- $controller := .Values.gateway.controller -}}
+{{- include "gateway.resolve" . -}}
+{{- $controller := .Values.controller -}}
 {{- $tls := $controller.tls -}}
 {{- if and $controller.deployment.enabled $tls.enabled (eq $tls.certificateProvider "cert-manager") $tls.certManager.create }}
 apiVersion: cert-manager.io/v1
 kind: Certificate
 metadata:
-  name: {{ include "gateway-operator.fullname" . }}-controller-tls
+  name: {{ include "gateway.secretName" (list . "listener-tls") }}
   labels:
-    {{- include "gateway-operator.componentLabels" (list . "controller" dict) | nindent 4 }}
-  {{- with (include "gateway-operator.annotations" (list . dict)) }}
+    {{- include "gateway.componentLabels" (list . "controller" dict) | nindent 4 }}
+  {{- with (include "gateway.annotations" (list . dict)) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
 spec:
-  secretName: {{ include "gateway-operator.fullname" . }}-controller-tls
-  commonName: {{ $tls.certManager.commonName }}
+  secretName: {{ include "gateway.secretName" (list . "listener-tls") }}
+  commonName: {{ $tls.certManager.commonName | quote }}
   dnsNames:
     {{- range $tls.certManager.dnsNames }}
     - {{ . | quote }}
@@ -39,7 +40,7 @@ spec:
   renewBefore: {{ $tls.certManager.renewBefore | quote }}
   issuerRef:
     {{- if $tls.certManager.createIssuer }}
-    name: {{ include "gateway-operator.fullname" . }}-selfsigned-issuer
+    name: {{ include "gateway.fullname" . }}-selfsigned-issuer
     {{- else }}
     name: {{ $tls.certManager.issuerRef.name }}
     {{- end }}

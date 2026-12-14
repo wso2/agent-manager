@@ -15,7 +15,7 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-{{- $unified := .Values.gateway.gatewayRuntime -}}
+{{- $unified := .Values.runtime -}}
 {{- $deployment := $unified.deployment -}}
 {{- $service := $unified.service -}}
 {{- $nodePorts := default (dict) $service.nodePorts -}}
@@ -24,10 +24,10 @@ under the License.
 apiVersion: v1
 kind: Service
 metadata:
-  name: {{ include "gateway-operator.fullname" . }}-gateway-runtime
+  name: {{ include "gateway.runtimeName" . }}
   labels:
-    {{- include "gateway-operator.componentLabels" (list . "gateway-runtime" $service.labels) | nindent 4 }}
-  {{- with (include "gateway-operator.annotations" (list . $service.annotations)) }}
+    {{- include "gateway.componentLabels" (list . "gateway-runtime" $service.labels) | nindent 4 }}
+  {{- with (include "gateway.annotations" (list . $service.annotations)) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -96,5 +96,5 @@ spec:
       {{- end }}
     {{- end }}
   selector:
-    {{- include "gateway-operator.componentSelectorLabels" (list . "gateway-runtime") | nindent 4 }}
+    {{- include "gateway.componentSelectorLabels" (list . "gateway-runtime") | nindent 4 }}
 {{- end }}

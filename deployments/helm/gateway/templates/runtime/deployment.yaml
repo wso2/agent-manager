@@ -15,12 +15,13 @@ KIND, either express or implied.  See the License for the
 specific language governing permissions and limitations
 under the License.
 */ -}}
-{{- $unified := .Values.gateway.gatewayRuntime -}}
+{{- $unified := .Values.runtime -}}
+{{- $caSecret := include "gateway.tpl" (list . .Values.controlPlane.caSecret) -}}
 {{- /* The runtime connects to the shared counters' Redis too, with the controller's secret. */ -}}
-{{- $redisSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "redis") | fromYaml -}}
+{{- $redisSecret := include "gateway.controllerSecret" (dict "root" . "which" "redis") | fromYaml -}}
 {{- $deployment := $unified.deployment -}}
 {{- $policies := $unified.policies -}}
-{{- $config := .Values.gateway.config -}}
+{{- $config := .Values.config -}}
 {{- $trafficLogVolume := $unified.trafficLogVolume | default dict -}}
 {{- $fileSinkSelected := false -}}
 {{- if and $config.traffic_logging $config.traffic_logging.outputs -}}
@@ -46,17 +47,17 @@ under the License.
   {{- $logPath = clean $logPath -}}
   {{- $mount := printf "%s/" (trimSuffix "/" (clean $trafficLogVolume.mountPath)) -}}
   {{- if and $logPath (not (hasPrefix $mount $logPath)) -}}
-    {{- fail (printf "gateway.config.traffic_logging.file.path (%q) is not under gateway.gatewayRuntime.trafficLogVolume.mountPath (%q), so it would not land on the mounted volume and the gateway-runtime pod would fail to start. Move the path under the mount, change the mountPath, or set trafficLogVolume.enabled=false if you are mounting your own volume." $logPath $trafficLogVolume.mountPath) -}}
+    {{- fail (printf "config.traffic_logging.file.path (%q) is not under runtime.trafficLogVolume.mountPath (%q), so it would not land on the mounted volume and the gateway-runtime pod would fail to start. Move the path under the mount, change the mountPath, or set trafficLogVolume.enabled=false if you are mounting your own volume." $logPath $trafficLogVolume.mountPath) -}}
   {{- end -}}
 {{- end -}}
 {{- if $deployment.enabled }}
 apiVersion: apps/v1
 kind: Deployment
 metadata:
-  name: {{ include "gateway-operator.fullname" . }}-gateway-runtime
+  name: {{ include "gateway.runtimeName" . }}
   labels:
-    {{- include "gateway-operator.componentLabels" (list . "gateway-runtime" $deployment.labels) | nindent 4 }}
-  {{- with (include "gateway-operator.annotations" (list . $deployment.annotations)) }}
+    {{- include "gateway.componentLabels" (list . "gateway-runtime" $deployment.labels) | nindent 4 }}
+  {{- with (include "gateway.annotations" (list . $deployment.annotations)) }}
   annotations:
     {{- . | nindent 4 }}
   {{- end }}
@@ -70,20 +71,20 @@ spec:
   {{- end }}
   selector:
     matchLabels:
-      {{- include "gateway-operator.componentSelectorLabels" (list . "gateway-runtime") | nindent 6 }}
+      {{- include "gateway.componentSelectorLabels" (list . "gateway-runtime") | nindent 6 }}
   template:
     metadata:
       labels:
-        {{- include "gateway-operator.componentPodLabels" (list . "gateway-runtime" $deployment.podLabels) | nindent 8 }}
+        {{- include "gateway.componentPodLabels" (list . "gateway-runtime" $deployment.podLabels) | nindent 8 }}
       {{- $podAnnotations := omit (merge (dict) (default (dict) $deployment.podAnnotations) (default (dict) .Values.commonAnnotations)) "checksum/config" }}
       annotations:
-        checksum/config: {{ include (print $.Template.BasePath "/gateway/gateway-config.yaml") . | sha256sum }}
+        checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
         {{- with $podAnnotations }}
-        {{- include "gateway-operator.renderStringMap" . | nindent 8 }}
+        {{- include "gateway.renderStringMap" . | nindent 8 }}
         {{- end }}
     spec:
-      serviceAccountName: {{ include "gateway-operator.serviceAccountName" . }}
-      {{- with (include "gateway-operator.componentImagePullSecretsBlock" (dict "root" . "componentPullSecrets" $unified.imagePullSecrets)) }}
+      serviceAccountName: {{ include "gateway.serviceAccountName" . }}
+      {{- with (include "gateway.componentImagePullSecretsBlock" (dict "root" . "componentPullSecrets" $unified.imagePullSecrets)) }}
       {{- . | nindent 6 }}
       {{- end }}
       {{- with $deployment.podSecurityContext }}
@@ -128,7 +129,7 @@ spec:
       {{- end }}
       containers:
         - name: gateway-runtime
-          image: {{ include "gateway-operator.componentImage" (dict "root" . "repository" $unified.image.repository "defaultRepository" "ghcr.io/wso2/api-platform/gateway-runtime" "tag" $unified.image.tag) | quote }}
+          image: {{ include "gateway.componentImage" (dict "root" . "repository" $unified.image.repository "defaultRepository" "ghcr.io/wso2/api-platform/gateway-runtime" "tag" $unified.image.tag) | quote }}
           imagePullPolicy: {{ $unified.image.pullPolicy }}
           args: ["--pol.config", "/etc/policy-engine/config.toml"]
           {{- with $deployment.securityContext }}
@@ -136,8 +137,13 @@ spec:
             {{- toYaml . | nindent 12 }}
           {{- end }}
           env:
+            {{- if $caSecret }}
+            {{- /* The policy engine fetches Agent Manager's key set trusting the system store; the CA is added to it. */}}
+            - name: SSL_CERT_DIR
+              value: "/etc/ssl/certs:/etc/gateway/controlplane-ca"
+            {{- end }}
             - name: GATEWAY_CONTROLLER_HOST
-              value: {{ default (printf "%s-controller" (include "gateway-operator.fullname" .)) $deployment.env.gatewayControllerHost | quote }}
+              value: {{ default (include "gateway.controllerName" .) $deployment.env.gatewayControllerHost | quote }}
             - name: LOG_LEVEL
               value: {{ default "info" $deployment.env.logLevel | quote }}
             {{- $moesifKeySecretRef := $deployment.env.moesifKeySecretRef | default dict }}
@@ -185,12 +191,12 @@ spec:
               protocol: TCP
           {{- /*
           Health-check probes must dial the router's actual bound port/scheme,
-          sourced directly from gateway.config.router (listener_port/https_port/
+          sourced directly from config.router (listener_port/https_port/
           https_enabled) — the same values the router itself binds to in
           gateway-config.yaml. They must NOT be derived from the "http"/"https"
           named container ports below: those come from the independently
-          configurable gatewayRuntime.service.ports.*, which nothing forces to
-          stay in sync with gateway.config.router's actual bind ports, and a
+          configurable runtime.service.ports.*, which nothing forces to
+          stay in sync with config.router's actual bind ports, and a
           Kubernetes httpGet probe's "port" is a raw dial target that need not
           match any declared containerPort anyway.
           */}}
@@ -245,17 +251,30 @@ spec:
               mountPath: /secrets/gateway-runtime/redis
               readOnly: true
             {{- end }}
+            {{- if $caSecret }}
+            - name: controlplane-ca
+              mountPath: /etc/gateway/controlplane-ca
+              readOnly: true
+            {{- end }}
             {{- with $deployment.extraVolumeMounts }}
             {{- toYaml . | nindent 12 }}
             {{- end }}
       volumes:
         - name: gateway-config
           configMap:
-            name: {{ include "gateway-operator.fullname" . }}-config
+            name: {{ include "gateway.fullname" . }}-config
+        {{- if $caSecret }}
+        - name: controlplane-ca
+          secret:
+            secretName: {{ $caSecret | quote }}
+            items:
+              - key: ca.crt
+                path: ca.crt
+        {{- end }}
         {{- if $policies.llmPricing.enabled }}
         - name: llm-pricing
           configMap:
-            name: {{ default (printf "%s-llm-pricing" (include "gateway-operator.fullname" .)) $policies.llmPricing.configMapName }}
+            name: {{ default (printf "%s-llm-pricing" (include "gateway.fullname" .)) $policies.llmPricing.configMapName }}
         {{- end }}
         {{- if $trafficLogVolume.enabled }}
         {{- /*
