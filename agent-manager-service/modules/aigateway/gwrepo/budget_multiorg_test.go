@@ -162,10 +162,12 @@ func TestMultiOrg_BudgetUsageStaysWithItsBudget(t *testing.T) {
 		}
 	}
 	require.NoError(t, repo.Record(ctx, []gwmodels.BudgetUsage{rep(idA, a, "10"), rep(idB, b, "99")}, nil, nil))
-	rowsA, _ := repo.ForBudgets(ctx, a, []uuid.UUID{idA, idB})
+	rowsA, err := repo.ForBudgets(ctx, a, []uuid.UUID{idA, idB})
+	require.NoError(t, err)
 	require.Len(t, rowsA, 1, "asking A for B's id too returns only A's usage")
 	assert.Equal(t, "10", rowsA[0].Spent)
-	rowsB, _ := repo.ForBudgets(ctx, b, []uuid.UUID{idA})
+	rowsB, err := repo.ForBudgets(ctx, b, []uuid.UUID{idA})
+	require.NoError(t, err)
 	assert.Empty(t, rowsB, "B asking for A's budget id gets nothing")
 
 	// A lower report for A does not lower B, a higher one does not raise it.

@@ -746,3 +746,72 @@ func TestBudgetUsageRecordKeepsTheSpendWhenAWarningCannotBeQueued(t *testing.T) 
 	require.Len(t, stored, 1)
 	assert.Equal(t, "1.5", stored[0].Spent, "the spend is stored")
 }
+
+// A report raised again after another writer changed its row keeps that writer's labels when
+// it carries none of its own.
+func TestBudgetUsageRepository_ARetriedReportKeepsLabelsItDoesNotCarry(t *testing.T) {
+	gdb := db.GetDB()
+	ctx := context.Background()
+	ou := dbtest.Org(t, gdb)
+	budgetID := createBudget(t, gdb, ou, "per-agent")
+	repo := NewBudgetUsageRepository(gdb)
+	report := usageReporter(budgetID, ou, uuid.New())
+	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, repo.Record(ctx, []gwmodels.BudgetUsage{report(november, "1", 0)}, nil, nil))
+
+	// Another writer changes the row between the read and the write of the next report.
+	written := false
+	const hook = "test:another_writer"
+	require.NoError(t, gdb.Callback().Update().Before("gorm:update").Register(hook, func(tx *gorm.DB) {
+		if written || tx.Statement.Table != (gwmodels.BudgetUsage{}).TableName() {
+			return
+		}
+		written = true
+		_ = tx.AddError(tx.Session(&gorm.Session{NewDB: true}).Exec(
+			"UPDATE "+gwmodels.BudgetUsage{}.TableName()+" SET spent = ?, budget_usage = ? WHERE budget_id = ?",
+			"5", `{"agent":"renamed"}`, budgetID).Error)
+	}))
+	defer func() { require.NoError(t, gdb.Callback().Update().Remove(hook)) }()
+
+	higher := report(november, "10", 0)
+	higher.Usage = nil
+	require.NoError(t, repo.Record(ctx, []gwmodels.BudgetUsage{higher}, nil, nil))
+	require.True(t, written, "the other write happened")
+
+	rows, err := repo.ForBudget(ctx, ou, budgetID)
+	require.NoError(t, err)
+	require.Len(t, rows, 1)
+	assert.Equal(t, "10", rows[0].Spent)
+	assert.Equal(t, map[string]string{"agent": "renamed"}, rows[0].Usage)
+}
+
+// A cleanup that does not commit has deleted nothing.
+func TestBudgetUsageRepository_ACleanupThatFailsCountsNothing(t *testing.T) {
+	gdb := db.GetDB()
+	ctx := context.Background()
+	ou := dbtest.Org(t, gdb)
+	budgetID := createBudget(t, gdb, ou, "daily")
+	repo := NewBudgetUsageRepository(gdb)
+	report := usageReporter(budgetID, ou, uuid.New())
+	nov22 := time.Date(2026, 11, 22, 0, 0, 0, 0, time.UTC)
+	require.NoError(t, repo.Record(ctx, []gwmodels.BudgetUsage{report(nov22, "1", 0)}, nil, nil))
+
+	const hook = "test:fail_after_delete"
+	failure := errors.New("the transaction failed")
+	require.NoError(t, gdb.Callback().Delete().After("gorm:delete").Register(hook, func(tx *gorm.DB) { _ = tx.AddError(failure) }))
+	defer func() { require.NoError(t, gdb.Callback().Delete().Remove(hook)) }()
+
+	deleted, err := repo.DeletePeriodsBefore(ctx, ou, budgetID, nov22.AddDate(0, 0, 1))
+	require.ErrorIs(t, err, failure)
+	assert.Zero(t, deleted)
+}
+
+// A read that fails says what was being read.
+func TestBudgetUsageRepository_AFailedReadNamesWhatItRead(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	rows, err := NewBudgetUsageRepository(db.GetDB()).ForBudget(ctx, "ou-1", uuid.New())
+	require.ErrorIs(t, err, context.Canceled)
+	assert.ErrorContains(t, err, "usage")
+	assert.Empty(t, rows)
+}
