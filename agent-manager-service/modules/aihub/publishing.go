@@ -157,10 +157,11 @@ type PublishingService interface {
 	// reports whether this is the first publish from here (a listing the portal
 	// already had under the handle is updated either way).
 	Publish(ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch) (*Listing, bool, error)
-	Unpublish(ctx context.Context, orgID, portalHandle, proxyHandle string) error
+	// Unpublish takes the listing off the portal, only at the revision the caller asks for, as Deprecate.
+	Unpublish(ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch) error
 	// Deprecate marks a published listing as deprecated on the portal. The
 	// listing stays until it is unpublished; publishing again lifts it.
-	Deprecate(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, error)
+	Deprecate(ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch) (*Listing, error)
 	// GetDraftContent and GetPublicationContent return a listing's thumbnail or
 	// landing page (ContentThumbnail, ContentLandingPage); ErrContentNotFound when it has none.
 	GetDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) (*Content, error)
@@ -324,7 +325,7 @@ func (s *publishingService) SaveDraft(
 			SubscriptionPlans: plans,
 		}
 		details.applyTo(draft)
-		if err := s.publications.CreateDraft(ctx, draft); err != nil {
+		if err := s.publications.CreateDraft(ctx, draft, in.Match); err != nil {
 			err = in.Match.conflict(err)
 			if errors.Is(err, ErrListingChanged) || errors.Is(err, httpx.ErrConflict) {
 				return nil, err
@@ -600,7 +601,9 @@ func (s *publishingService) Publish(
 	return s.recordedView(ctx, portal, proxy.Handle, promoted), created, nil
 }
 
-func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, proxyHandle string) error {
+func (s *publishingService) Unpublish(
+	ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch,
+) error {
 	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
 	if err != nil {
 		return err
@@ -610,6 +613,9 @@ func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, 
 		return fmt.Errorf("%w: the MCP proxy is not published to this API portal", ErrStateConflict)
 	}
 	if err != nil {
+		return err
+	}
+	if err := match.check(live); err != nil {
 		return err
 	}
 	target, err := s.target(ctx, orgID, portal)

@@ -253,8 +253,12 @@ func (c *mcpController) PublishMCPProxy(w http.ResponseWriter, r *http.Request) 
 }
 
 func (c *mcpController) UnpublishMCPProxy(w http.ResponseWriter, r *http.Request) {
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
 	ouID, portal, proxy := publicationPath(r)
-	if err := c.publications.Unpublish(r.Context(), ouID, portal, proxy); err != nil {
+	if err := c.publications.Unpublish(r.Context(), ouID, portal, proxy, match); err != nil {
 		writeAPIPortalError(w, r, err, "Failed to unpublish the MCP proxy")
 		return
 	}
@@ -279,8 +283,12 @@ func (c *mcpController) ListMCPProxyPublications(w http.ResponseWriter, r *http.
 }
 
 func (c *mcpController) DeprecateMCPProxy(w http.ResponseWriter, r *http.Request) {
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
 	ouID, portal, proxy := publicationPath(r)
-	pub, err := c.publications.Deprecate(r.Context(), ouID, portal, proxy)
+	pub, err := c.publications.Deprecate(r.Context(), ouID, portal, proxy, match)
 	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to deprecate the MCP proxy")
 		return

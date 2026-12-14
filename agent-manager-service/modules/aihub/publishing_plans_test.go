@@ -64,7 +64,7 @@ func TestNewDraftOffersNoPlansUnlessSent(t *testing.T) {
 		ListingPlan{Handle: "old", Name: "Old", Usable: false})
 	f.pubs.GetFunc = notFound
 	var saved *Publication
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error { saved = p; return nil }
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 	l, err := s.SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
 	assert.Empty(t, saved.SubscriptionPlans)
@@ -99,7 +99,7 @@ func TestNewDraftKeepsTheLiveListingsPlans(t *testing.T) {
 				return live, nil
 			}
 			var saved *Publication
-			f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error { saved = p; return nil }
+			f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 			_, err := s.SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki",
 				DraftInput{DisplayName: "D", Version: "v1", SubscriptionPlans: &tc.requested})
 			if tc.wantErr {
@@ -125,7 +125,7 @@ func TestNewDraftWithoutPlansIgnoresTheLiveListing(t *testing.T) {
 		return live, nil
 	}
 	var saved *Publication
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error { saved = p; return nil }
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 	_, err := s.SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
 	assert.Empty(t, saved.SubscriptionPlans)
@@ -359,7 +359,7 @@ func TestDeprecateSendsTheListingsPlans(t *testing.T) {
 		return nil
 	}
 	f.pubs.DeprecateFunc = func(context.Context, string, uuid.UUID, string) (*Publication, error) { return live, nil }
-	_, err := s.Deprecate(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, err := s.Deprecate(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 }
 
@@ -368,7 +368,7 @@ func TestListingWithoutPlanLookupOffersNone(t *testing.T) {
 	f.catalog.proxy.SubscriptionPlans = []string{"gold"}
 	f.pubs.GetFunc = notFound
 	var saved *Publication
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error { saved = p; return nil }
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 	_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
 	assert.Empty(t, saved.SubscriptionPlans)

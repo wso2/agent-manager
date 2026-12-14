@@ -329,9 +329,8 @@ test.describe('MCP server listing page', () => {
     await expect(page.getByLabel('Landing page (Markdown)')).toHaveValue(newPage);
     await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled();
 
-    // A save that fails part-way (the portal-bound image isn't really a PNG) keeps the
-    // edits on the page: the details went through, the rest still shows as unsaved.
-    const editedPage = '# E2E landing v3\nNot saved yet.';
+    // An image that is refused (it isn't really a PNG) doesn't keep the rest from being saved.
+    const editedPage = '# E2E landing v3\nSaved all the same.';
     await page.getByLabel('Landing page (Markdown)').fill(editedPage);
     await page.getByRole('tab', { name: 'Details' }).click();
     await page.getByLabel('Version', { exact: true }).fill('v3');
@@ -345,8 +344,12 @@ test.describe('MCP server listing page', () => {
     await expect(page.getByLabel('Version', { exact: true })).toHaveValue('v3');
     await page.getByRole('tab', { name: 'Landing page' }).click();
     await expect(page.getByLabel('Landing page (Markdown)')).toHaveValue(editedPage);
-    await expect(page.getByText('Unsaved changes')).toBeVisible();
+    await expect(page.getByText('Unsaved changes')).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'Save draft' })).toBeDisabled();
     expect((await (await api.ctx.get(`${listing}/draft`)).json()).version).toBe('v3');
+    expect(await (await api.ctx.get(`${listing}/draft/landing-page`)).text()).toBe(editedPage);
+    // The new draft keeps the published image.
+    expect((await api.ctx.get(`${listing}/draft/thumbnail`)).status()).toBe(200);
     await portalApi.dispose();
   });
 });

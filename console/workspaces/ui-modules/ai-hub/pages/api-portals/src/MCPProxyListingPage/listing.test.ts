@@ -210,6 +210,17 @@ describe("API Control Plane parity helpers", () => {
   });
 });
 
+describe("urlProblem", () => {
+  it.each(["https:example.com", "https:///path", "https://example.com/%zz", "ftp://example.com", "example.com"])(
+    "refuses %s, as the service does",
+    (url) => expect(urlProblem(url)).toMatch(/full URL/),
+  );
+  it.each(["https://example.com", "HTTP://localhost:8080/mcp", "https://example.com/a%20b", ""])(
+    "takes %s",
+    (url) => expect(urlProblem(url)).toBeUndefined(),
+  );
+});
+
 describe("text limits", () => {
   it("counts characters as the service does, an emoji being one", () => {
     const emoji = "https://example.com/" + "\u{1F600}".repeat(120);

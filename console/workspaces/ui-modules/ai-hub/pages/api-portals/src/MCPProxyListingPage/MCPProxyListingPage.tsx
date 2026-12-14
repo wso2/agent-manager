@@ -214,29 +214,39 @@ function ListingEditor() {
   const showingPublished = view === "published" && !!live;
   const navigate = useNavigate();
 
-  const draftDefQuery = useGetMCPProxyPublicationDraftDefinition(params, { enabled: !!draft });
+  const draftDefQuery = useGetMCPProxyPublicationDraftDefinition(params, {
+    enabled: !!draft,
+    revision: draft?.updatedAt,
+  });
   const liveDefQuery = useGetMCPProxyPublicationDefinition(params, {
     enabled: !!live && (!draft || showingPublished),
+    revision: live?.updatedAt,
   });
   // What the server offered when the listing was last synced: the draft's, else the live
   // listing's (a new draft starts from it).
   const draftSyncedQuery = useGetMCPProxyListingSyncedDefinition(params, "draft", {
     enabled: !!draft,
+    revision: draft?.updatedAt,
   });
   const liveSyncedQuery = useGetMCPProxyListingSyncedDefinition(params, "publication", {
     enabled: !!live && !draft,
+    revision: live?.updatedAt,
   });
   const draftThumbQuery = useGetMCPProxyListingThumbnail(params, "draft", {
     enabled: !!draft?.hasThumbnail,
+    revision: draft?.updatedAt,
   });
   const liveThumbQuery = useGetMCPProxyListingThumbnail(params, "publication", {
     enabled: !!live?.hasThumbnail && (!draft || showingPublished),
+    revision: live?.updatedAt,
   });
   const draftPageQuery = useGetMCPProxyListingLandingPage(params, "draft", {
     enabled: !!draft?.hasLandingPage,
+    revision: draft?.updatedAt,
   });
   const livePageQuery = useGetMCPProxyListingLandingPage(params, "publication", {
     enabled: !!live?.hasLandingPage && (!draft || showingPublished),
+    revision: live?.updatedAt,
   });
 
   const saveDraft = useSaveMCPProxyPublicationDraft();
@@ -419,8 +429,11 @@ function ListingEditor() {
     thumbnailToken !== filled.current.thumbnailToken ||
     landingPage !== filled.current.landingPage ||
     !samePlanIds(pickedPlans, filled.current.plans);
-  // Set when an action of this page went through: the next change read is its own.
-  const ownChange = useRef(false);
+  // The revision this page's last action left the listing at: what is read next is its own change
+  // only at that one. True when the action doesn't tell.
+  const ownRevision = useRef<string | true | undefined>(undefined);
+  // Why a part of the last save failed, when something else then stopped it.
+  const partFailure = useRef<string | undefined>(undefined);
   // Someone else saved the listing while it was being edited here.
   const [changedElsewhere, setChangedElsewhere] = useState(false);
   // A save is several calls; the first already changes the draft. The refill waits until
@@ -462,11 +475,13 @@ function ListingEditor() {
   };
   useEffect(() => {
     if (!ready || holdRefill) return;
-    const own = ownChange.current;
-    ownChange.current = false;
+    const own =
+      ownRevision.current === true || (!!source && source.updatedAt === ownRevision.current);
+    ownRevision.current = undefined;
     if (keepForm.current) {
       keepForm.current = false;
       if (thumbnailInDraft.current) setThumbnailToken(baselineThumbnailToken);
+      if (source && !own && appliedKey.current !== sourceKey) setChangedElsewhere(true);
       settle();
       return;
     }
@@ -628,9 +643,13 @@ function ListingEditor() {
     // Until the rest is saved too, the form holds more than the draft: a failure keeps it.
     keepForm.current = true;
     let from: string | undefined = saved.updatedAt;
+    const noteRevision = () => (ownRevision.current = from ?? true);
+    noteRevision();
     from = await replaceDefinition.mutateAsync({ params, body: definition, from });
+    noteRevision();
     // What the server offered at the last sync, so later changes can be told apart.
     from = await replaceSynced.mutateAsync({ params, body: synced, from });
+    noteRevision();
     // Content the draft doesn't hold yet (a new draft starts with none) is sent.
     const thumbnailChange =
       thumbnailToken === draftThumbnailToken
@@ -645,6 +664,7 @@ function ListingEditor() {
     if (thumbnailChange !== undefined) {
       try {
         from = await saveContent.mutateAsync({ params, thumbnail: thumbnailChange, from });
+        noteRevision();
         thumbnailInDraft.current = true;
       } catch (err) {
         if (isListingChangedError(err)) throw err;
@@ -654,6 +674,21 @@ function ListingEditor() {
           setThumbnail(baselineThumbnail);
           setThumbnailToken(baselineThumbnailToken);
           thumbnailInDraft.current = !!draft;
+          if (!draft && baselineThumbnail) {
+            // A new draft has no image yet: it gets the live one, as on the API Control Plane.
+            try {
+              from = await saveContent.mutateAsync({
+                params,
+                thumbnail: { file: baselineThumbnail, name: "thumbnail" },
+                from,
+              });
+              noteRevision();
+              thumbnailInDraft.current = true;
+            } catch (again) {
+              if (isListingChangedError(again)) throw again;
+              // Still shown as unsaved; the refused image is what the user is told about.
+            }
+          }
           setTab("details");
         }
       }
@@ -661,13 +696,18 @@ function ListingEditor() {
     if (pageChange !== undefined) {
       try {
         from = await saveContent.mutateAsync({ params, landingPage: pageChange, from });
+        noteRevision();
       } catch (err) {
+        // Someone else's change matters more than a refused image: the next save would undo it.
+        if (isListingChangedError(err)) {
+          partFailure.current = failures.length > 0 ? getErrorMessage(failures[0]) : undefined;
+          throw err;
+        }
         failures.push(err);
       }
     }
     if (failures.length > 0) throw failures[0];
     keepForm.current = false;
-    ownChange.current = true;
     filled.current = form;
     return from;
   };
@@ -680,6 +720,7 @@ function ListingEditor() {
   const runAction = async (name: PageAction, work: () => Promise<unknown>, onDone: () => void) => {
     setAction(name);
     setFailure(undefined);
+    partFailure.current = undefined;
     thumbnailInDraft.current = thumbnailToken === draftThumbnailToken;
     let worked = false;
     try {
@@ -689,14 +730,15 @@ function ListingEditor() {
       if (isListingChangedError(err)) {
         // Someone else got in between: the refill treats it as any change made elsewhere.
         keepForm.current = false;
-        ownChange.current = false;
-        setFailure(CHANGED_MEANWHILE);
+        ownRevision.current = undefined;
+        setFailure([CHANGED_MEANWHILE, partFailure.current].filter(Boolean).join(" "));
       } else {
         setFailure(getErrorMessage(err));
       }
     } finally {
       await queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
-      ownChange.current ||= worked;
+      // A save tells its revision; the other actions leave the page.
+      if (worked && name !== "saving") ownRevision.current = true;
       setAction(undefined);
     }
     if (worked) onDone();
@@ -753,14 +795,15 @@ function ListingEditor() {
     addConfirmation({
       analytics: { entity: "mcp-proxy", action: "unpublish" },
       title: "Unpublish from the AI Hub?",
-      description: `"${live?.displayName}" will be removed from ${portal?.name}. Developers will no longer find it there. Its listing is kept here as a draft, so you can publish it again.${isDirty ? UNSAVED_LOST : ""}`,
+      description: `This removes "${live?.displayName}" from ${portal?.name}. You can publish it again later.${isDirty ? UNSAVED_LOST : ""}`,
       confirmButtonText: "Unpublish",
       confirmButtonColor: "error",
       confirmationText: live?.displayName,
       onConfirm: () => {
         void runAction(
           "unpublishing",
-          () => unpublish.mutateAsync(params),
+          // Only the listing the user confirmed, not one published meanwhile.
+          () => unpublish.mutateAsync({ params, from: live?.updatedAt }),
           () => done(`Unpublished from ${portal?.name}.`),
         );
       },
@@ -778,7 +821,7 @@ function ListingEditor() {
       onConfirm: () => {
         void runAction(
           "deprecating",
-          () => deprecate.mutateAsync(params),
+          () => deprecate.mutateAsync({ params, from: live?.updatedAt }),
           () => done(`Deprecated on ${portal?.name}.`),
         );
       },

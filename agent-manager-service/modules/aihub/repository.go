@@ -272,8 +272,9 @@ type PublicationRepository interface {
 	// request has changed since, or that is gone, is left as it is, without an error.
 	DeleteDraft(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time) error
 	// CreateDraft inserts a draft; httpx.ErrConflict when the artifact already has a
-	// draft for the portal. It sets the ID and timestamps.
-	CreateDraft(ctx context.Context, p *Publication) error
+	// draft for the portal, and ErrListingChanged when the published listing isn't the one the
+	// draft is based on (match). It sets the ID and timestamps.
+	CreateDraft(ctx context.Context, p *Publication, match ListingMatch) error
 	// UpdateDraft saves a draft if it was not changed since it was read at readAt:
 	// otherwise httpx.ErrConflict, or gorm.ErrRecordNotFound when it is gone. It sets p.UpdatedAt.
 	UpdateDraft(ctx context.Context, p *Publication, readAt time.Time) error
@@ -363,7 +364,7 @@ func (r *publicationRepository) DeleteDraft(ctx context.Context, orgID string, d
 		Delete(&Publication{}).Error
 }
 
-func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication) error {
+func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication, match ListingMatch) error {
 	now := dbx.Now()
 	if p.ID == uuid.Nil {
 		p.ID = newID()
@@ -373,7 +374,27 @@ func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication)
 		p.AgentVisibility = AgentVisibilityVisible
 	}
 	p.CreatedAt, p.UpdatedAt = now, now
-	err := r.db.WithContext(ctx).Create(p).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(p).Error; err != nil {
+			return err
+		}
+		if !match.isSet() {
+			return nil
+		}
+		// Read after the insert: from then on no other draft can be made and published, so the published
+		// listing seen here is the one this draft starts from.
+		var live *Publication
+		var found Publication
+		err := tx.Where("org_id = ? AND item_id = ? AND portal_id = ? AND is_draft = ?", p.OrgID, p.ItemID, p.PortalID, false).
+			First(&found).Error
+		switch {
+		case err == nil:
+			live = &found
+		case !errors.Is(err, gorm.ErrRecordNotFound):
+			return err
+		}
+		return match.check(live)
+	})
 	if dberr.IsDuplicateKey(err) {
 		return fmt.Errorf("%w: a draft was saved by another request; read it again and retry", httpx.ErrConflict)
 	}

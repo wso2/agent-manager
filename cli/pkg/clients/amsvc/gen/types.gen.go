@@ -6875,6 +6875,12 @@ type ListAPIPortalsParamsSortBy string
 // ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
 type ListAPIPortalsParamsSortOrder string
 
+// DeprecateMCPProxyParams defines parameters for DeprecateMCPProxy.
+type DeprecateMCPProxyParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
 // SaveMCPProxyPublicationDraftParams defines parameters for SaveMCPProxyPublicationDraft.
 type SaveMCPProxyPublicationDraftParams struct {
 	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
@@ -6927,6 +6933,12 @@ type SaveMCPProxyPublicationDraftThumbnailParams struct {
 
 // PublishMCPProxyParams defines parameters for PublishMCPProxy.
 type PublishMCPProxyParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// UnpublishMCPProxyParams defines parameters for UnpublishMCPProxy.
+type UnpublishMCPProxyParams struct {
 	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
 	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
 }

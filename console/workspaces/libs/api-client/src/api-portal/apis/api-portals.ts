@@ -251,9 +251,10 @@ export async function publishMCPProxy(
 export async function unpublishMCPProxy(
   params: MCPProxyPublicationPathParams,
   getToken?: () => Promise<string>,
+  from?: ListingRevision,
 ): Promise<void> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${publicationBase(params)}/unpublish`, {}, { token });
+  const res = await httpPOST(`${publicationBase(params)}/unpublish`, {}, { token, headers: revisionHeaders(from) });
   if (!res.ok) throw await res.json();
 }
 
@@ -350,9 +351,10 @@ export async function getMCPProxyPublicationDefinition(
 export async function deprecateMCPProxy(
   params: MCPProxyPublicationPathParams,
   getToken?: () => Promise<string>,
+  from?: ListingRevision,
 ): Promise<MCPProxyPublication> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${publicationBase(params)}/deprecate`, {}, { token });
+  const res = await httpPOST(`${publicationBase(params)}/deprecate`, {}, { token, headers: revisionHeaders(from) });
   return res.json();
 }
 

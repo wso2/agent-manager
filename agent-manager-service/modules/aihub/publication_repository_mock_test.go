@@ -20,7 +20,7 @@ import (
 //			ContentKindsFunc: func(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error) {
 //				panic("mock out the ContentKinds method")
 //			},
-//			CreateDraftFunc: func(ctx context.Context, p *Publication) error {
+//			CreateDraftFunc: func(ctx context.Context, p *Publication, match ListingMatch) error {
 //				panic("mock out the CreateDraft method")
 //			},
 //			DeleteByItemFunc: func(ctx context.Context, orgID string, itemID uuid.UUID) error {
@@ -64,7 +64,7 @@ type PublicationRepositoryMock struct {
 	ContentKindsFunc func(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error)
 
 	// CreateDraftFunc mocks the CreateDraft method.
-	CreateDraftFunc func(ctx context.Context, p *Publication) error
+	CreateDraftFunc func(ctx context.Context, p *Publication, match ListingMatch) error
 
 	// DeleteByItemFunc mocks the DeleteByItem method.
 	DeleteByItemFunc func(ctx context.Context, orgID string, itemID uuid.UUID) error
@@ -113,6 +113,8 @@ type PublicationRepositoryMock struct {
 			Ctx context.Context
 			// P is the p argument value.
 			P *Publication
+			// Match is the match argument value.
+			Match ListingMatch
 		}
 		// DeleteByItem holds details about calls to the DeleteByItem method.
 		DeleteByItem []struct {
@@ -284,21 +286,23 @@ func (mock *PublicationRepositoryMock) ContentKindsCalls() []struct {
 }
 
 // CreateDraft calls CreateDraftFunc.
-func (mock *PublicationRepositoryMock) CreateDraft(ctx context.Context, p *Publication) error {
+func (mock *PublicationRepositoryMock) CreateDraft(ctx context.Context, p *Publication, match ListingMatch) error {
 	if mock.CreateDraftFunc == nil {
 		panic("PublicationRepositoryMock.CreateDraftFunc: method is nil but PublicationRepository.CreateDraft was just called")
 	}
 	callInfo := struct {
-		Ctx context.Context
-		P   *Publication
+		Ctx   context.Context
+		P     *Publication
+		Match ListingMatch
 	}{
-		Ctx: ctx,
-		P:   p,
+		Ctx:   ctx,
+		P:     p,
+		Match: match,
 	}
 	mock.lockCreateDraft.Lock()
 	mock.calls.CreateDraft = append(mock.calls.CreateDraft, callInfo)
 	mock.lockCreateDraft.Unlock()
-	return mock.CreateDraftFunc(ctx, p)
+	return mock.CreateDraftFunc(ctx, p, match)
 }
 
 // CreateDraftCalls gets all the calls that were made to CreateDraft.
@@ -306,12 +310,14 @@ func (mock *PublicationRepositoryMock) CreateDraft(ctx context.Context, p *Publi
 //
 //	len(mockedPublicationRepository.CreateDraftCalls())
 func (mock *PublicationRepositoryMock) CreateDraftCalls() []struct {
-	Ctx context.Context
-	P   *Publication
+	Ctx   context.Context
+	P     *Publication
+	Match ListingMatch
 } {
 	var calls []struct {
-		Ctx context.Context
-		P   *Publication
+		Ctx   context.Context
+		P     *Publication
+		Match ListingMatch
 	}
 	mock.lockCreateDraft.RLock()
 	calls = mock.calls.CreateDraft

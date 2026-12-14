@@ -73,9 +73,11 @@ func (f failingPublishing) Publish(context.Context, string, string, string, List
 	return nil, false, f.err
 }
 
-func (f failingPublishing) Unpublish(context.Context, string, string, string) error { return f.err }
+func (f failingPublishing) Unpublish(context.Context, string, string, string, ListingMatch) error {
+	return f.err
+}
 
-func (f failingPublishing) Deprecate(context.Context, string, string, string) (*Listing, error) {
+func (f failingPublishing) Deprecate(context.Context, string, string, string, ListingMatch) (*Listing, error) {
 	return nil, f.err
 }
 

@@ -221,10 +221,11 @@ export function urlProblem(value: string, max = MAX_URL): string | undefined {
   const v = value.trim();
   if (!v) return undefined;
   if (charCount(v) > max) return `Use at most ${max} characters`;
+  // URL repairs what the service refuses: "https:example.com", a stray "%".
+  const asWritten = /^https?:\/\/[^/?#]/i.test(v) && !/%(?![0-9a-f]{2})/i.test(v);
   try {
     const u = new URL(v);
-    if ((u.protocol === "http:" || u.protocol === "https:") && u.host)
-      return undefined;
+    if (asWritten && u.host) return undefined;
   } catch {
     // not a URL
   }

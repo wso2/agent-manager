@@ -66,6 +66,7 @@ import {
   saveMCPProxyDraftLandingPage,
   saveMCPProxyDraftThumbnail,
   saveMCPProxyPublicationDraft,
+  unpublishMCPProxy,
   updateAPIPortal,
 } from "./api-portals";
 
@@ -239,6 +240,10 @@ describe("changes based on a revision", () => {
       deleteMCPProxyDraftContent(params, "thumbnail", undefined, from),
     publishing: (from?: string | null) =>
       publishMCPProxy(params, undefined, from),
+    unpublishing: (from?: string | null) =>
+      unpublishMCPProxy(params, undefined, from),
+    deprecating: (from?: string | null) =>
+      deprecateMCPProxy(params, undefined, from),
   };
 
   it.each(Object.entries(changes))("sends it with %s", async (_what, change) => {

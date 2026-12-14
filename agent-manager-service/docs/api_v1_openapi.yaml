@@ -10166,7 +10166,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: The draft changed concurrently
+          description: The draft changed concurrently, or the request adds a deprecated subscription plan the listing can't keep (SUBSCRIPTION_PLAN_DEPRECATED)
           content:
             application/json:
               schema:
@@ -11035,6 +11035,8 @@ paths:
         Deletes the listing on the portal and keeps it here as a draft, so it
         can be published again.
       operationId: unpublishMCPProxy
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -11046,6 +11048,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal or MCP proxy not found
           content:
@@ -11099,6 +11103,8 @@ paths:
         listed, marked as deprecated, until it is unpublished; publishing the
         draft again lifts the deprecation.
       operationId: deprecateMCPProxy
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -11114,6 +11120,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal or MCP proxy not found
           content:

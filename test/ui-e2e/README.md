@@ -58,7 +58,7 @@ With an identity provider, global setup signs the admin in through the console's
 | `PORTAL_SHARED_KEY` | | A portal access key the portal accepts; without it the portal specs are skipped |
 | `MCP_SERVER` | `deepwiki` | A deployed organization MCP server with tools, for `mcp-listing.spec.ts` |
 
-An organization can register a portal only once, so run the portal specs one at a time: `npx playwright test --workers=1`.
+An organization can register a portal only once, so the portal specs are their own project, `portal`, which runs them one at a time. A new spec that registers `PORTAL_URL` belongs there too (`portalSpecs` in `playwright.config.ts`).
 
 `npx playwright test --headed`, `--ui` and `--debug` help while writing a spec. After a failure, `npx playwright show-report` opens the report, with a trace and a screenshot for each failed test.
 

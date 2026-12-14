@@ -58,7 +58,7 @@ func TestSaveDraftDetails(t *testing.T) {
 	f := newFixture(t)
 	f.pubs.GetFunc = notFound
 	var saved *Publication
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error { saved = p; return nil }
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 
 	l, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{
 		DisplayName: "DeepWiki", Version: "v1",
@@ -241,7 +241,7 @@ func TestDeprecate(t *testing.T) {
 		out.Status = &status
 		return &out, nil
 	}
-	l, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki")
+	l, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.Equal(t, StatusDeprecated, *l.Publication.Status)
 	assert.Len(t, f.client.UpdateCalls(), 1)
@@ -252,13 +252,13 @@ func TestDeprecateRefusals(t *testing.T) {
 		f := newFixture(t)
 		liveListing(f, StatusDeprecated)
 		// UpdateFunc nil: the portal is not called.
-		_, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki")
+		_, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 		assert.ErrorIs(t, err, ErrStateConflict)
 	})
 	t.Run("not published", func(t *testing.T) {
 		f := newFixture(t)
 		f.onlyDraft(f.draft(twoTools))
-		_, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki")
+		_, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 		assert.ErrorIs(t, err, ErrStateConflict)
 	})
 	t.Run("changed during the call", func(t *testing.T) {
@@ -270,7 +270,7 @@ func TestDeprecateRefusals(t *testing.T) {
 		f.pubs.DeprecateFunc = func(context.Context, string, uuid.UUID, string) (*Publication, error) {
 			return nil, gorm.ErrRecordNotFound
 		}
-		_, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki")
+		_, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 		assert.ErrorIs(t, err, ErrStateConflict)
 	})
 }
@@ -437,7 +437,7 @@ func TestSaveDraftDetailsAcceptsWhatPlatformAPIDoes(t *testing.T) {
 	f := newFixture(t)
 	f.pubs.GetFunc = notFound
 	var saved *Publication
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error {
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error {
 		saved = p
 		return nil
 	}

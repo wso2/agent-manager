@@ -365,7 +365,7 @@ type ClientInterface interface {
 	CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeprecateMCPProxy request
-	DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyPublicationDraft request
 	GetMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -428,7 +428,7 @@ type ClientInterface interface {
 	PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UnpublishMCPProxy request
-	UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetJWKS request
 	GetJWKS(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2214,8 +2214,8 @@ func (c *Client) CheckAPIPortalConnection(ctx context.Context, portalHandle stri
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeprecateMCPProxyRequest(c.Server, portalHandle, proxyId)
+func (c *Client) DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeprecateMCPProxyRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2478,8 +2478,8 @@ func (c *Client) PublishMCPProxy(ctx context.Context, portalHandle string, proxy
 	return c.Client.Do(req)
 }
 
-func (c *Client) UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUnpublishMCPProxyRequest(c.Server, portalHandle, proxyId)
+func (c *Client) UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpublishMCPProxyRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -9157,7 +9157,7 @@ func NewCheckAPIPortalConnectionRequest(server string, portalHandle string) (*ht
 }
 
 // NewDeprecateMCPProxyRequest generates requests for DeprecateMCPProxy
-func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId string, params *DeprecateMCPProxyParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9192,6 +9192,21 @@ func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId str
 	req, err := http.NewRequest("POST", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -10110,7 +10125,7 @@ func NewPublishMCPProxyRequest(server string, portalHandle string, proxyId strin
 }
 
 // NewUnpublishMCPProxyRequest generates requests for UnpublishMCPProxy
-func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId string, params *UnpublishMCPProxyParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -10145,6 +10160,21 @@ func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId str
 	req, err := http.NewRequest("POST", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -18047,7 +18077,7 @@ type ClientWithResponsesInterface interface {
 	CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error)
 
 	// DeprecateMCPProxyWithResponse request
-	DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error)
+	DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error)
 
 	// GetMCPProxyPublicationDraftWithResponse request
 	GetMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftResp, error)
@@ -18110,7 +18140,7 @@ type ClientWithResponsesInterface interface {
 	PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error)
 
 	// UnpublishMCPProxyWithResponse request
-	UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error)
+	UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error)
 
 	// GetJWKSWithResponse request
 	GetJWKSWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJWKSResp, error)
@@ -20557,6 +20587,7 @@ type DeprecateMCPProxyResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 	JSON503      *PortalErrorResponse
@@ -21061,6 +21092,7 @@ type UnpublishMCPProxyResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 	JSON503      *PortalErrorResponse
@@ -26005,8 +26037,8 @@ func (c *ClientWithResponses) CheckAPIPortalConnectionWithResponse(ctx context.C
 }
 
 // DeprecateMCPProxyWithResponse request returning *DeprecateMCPProxyResp
-func (c *ClientWithResponses) DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error) {
-	rsp, err := c.DeprecateMCPProxy(ctx, portalHandle, proxyId, reqEditors...)
+func (c *ClientWithResponses) DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error) {
+	rsp, err := c.DeprecateMCPProxy(ctx, portalHandle, proxyId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -26200,8 +26232,8 @@ func (c *ClientWithResponses) PublishMCPProxyWithResponse(ctx context.Context, p
 }
 
 // UnpublishMCPProxyWithResponse request returning *UnpublishMCPProxyResp
-func (c *ClientWithResponses) UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error) {
-	rsp, err := c.UnpublishMCPProxy(ctx, portalHandle, proxyId, reqEditors...)
+func (c *ClientWithResponses) UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error) {
+	rsp, err := c.UnpublishMCPProxy(ctx, portalHandle, proxyId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -31867,6 +31899,13 @@ func ParseDeprecateMCPProxyResp(rsp *http.Response) (*DeprecateMCPProxyResp, err
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -32962,6 +33001,13 @@ func ParseUnpublishMCPProxyResp(rsp *http.Response) (*UnpublishMCPProxyResp, err
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse

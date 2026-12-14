@@ -17,7 +17,7 @@
  */
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
@@ -39,6 +39,9 @@ const state = vi.hoisted(() => ({
   content: vi.fn(),
   publish: vi.fn(),
   unpublish: vi.fn(),
+  deprecate: vi.fn(),
+  parts: vi.fn(),
+  image: null as Blob | null,
   liveDefinitionFails: false,
   refetch: vi.fn(),
   draftState: undefined as Record<string, unknown> | undefined,
@@ -76,7 +79,10 @@ vi.mock("@agent-management-platform/api-client", () => {
         ? loaded(state.draft, state.draftState)
         : { ...loaded(undefined), isSuccess: false },
     useGetMCPProxyPublication: () => loaded(state.live),
-    useGetMCPProxyPublicationDraftDefinition: () => loaded(state.draftDefinition),
+    useGetMCPProxyPublicationDraftDefinition: (_p: unknown, o: { revision?: string }) => {
+      state.parts("definition", o.revision);
+      return loaded(state.draftDefinition);
+    },
     useGetMCPProxyPublicationDefinition: () =>
       state.liveDefinitionFails
         ? {
@@ -87,10 +93,22 @@ vi.mock("@agent-management-platform/api-client", () => {
             refetch: state.refetch,
           }
         : loaded(state.liveDefinition),
-    useGetMCPProxyListingSyncedDefinition: (_p: unknown, which: string) =>
-      loaded(which === "draft" ? state.draftDefinition : state.liveDefinition),
-    useGetMCPProxyListingThumbnail: () => loaded(null),
-    useGetMCPProxyListingLandingPage: () => loaded(null),
+    useGetMCPProxyListingSyncedDefinition: (
+      _p: unknown,
+      which: string,
+      o: { revision?: string },
+    ) => {
+      state.parts("synced", o.revision);
+      return loaded(which === "draft" ? state.draftDefinition : state.liveDefinition);
+    },
+    useGetMCPProxyListingThumbnail: (_p: unknown, _t: string, o: { revision?: string }) => {
+      state.parts("thumbnail", o.revision);
+      return loaded(state.image);
+    },
+    useGetMCPProxyListingLandingPage: (_p: unknown, _t: string, o: { revision?: string }) => {
+      state.parts("landing page", o.revision);
+      return loaded(null);
+    },
     useListMCPProxyPublications: () =>
       loaded({ count: 0, list: [], gatewayUrl: "https://gw.example.com/wiki/mcp" }),
     useListSubscriptionPlans: () =>
@@ -105,7 +123,7 @@ vi.mock("@agent-management-platform/api-client", () => {
     useSaveMCPProxyDraftContent: () => mutation(state.content),
     usePublishMCPProxy: () => mutation(state.publish),
     useUnpublishMCPProxy: () => mutation(state.unpublish),
-    useDeprecateMCPProxy: () => mutation(vi.fn()),
+    useDeprecateMCPProxy: () => mutation(state.deprecate),
   };
 });
 
@@ -192,6 +210,7 @@ beforeEach(() => {
   state.plans = [gold];
   state.plansState = undefined;
   state.draftState = undefined;
+  state.image = null;
   for (const fn of [state.save, state.definition, state.synced, state.content, state.publish]) {
     fn.mockResolvedValue(undefined);
   }
@@ -386,6 +405,7 @@ describe("MCPProxyListingPage", () => {
     expect(screen.queryByText("This listing was changed elsewhere")).not.toBeInTheDocument();
   });
 
+  const changed = Object.assign(new Error("changed"), { body: { code: "PUBLICATION_CHANGED" } });
   const theirs = { ...listing, version: "v2-theirs", updatedAt: "2026-12-14T09:00:00Z" };
 
   it("shows a colleague's save after a failed publish, instead of saving over it", async () => {
@@ -433,11 +453,109 @@ describe("MCPProxyListingPage", () => {
     await waitFor(() => expect(screen.getByText("Draft saved.")).toBeInTheDocument());
     fireEvent.change(version(), { target: { value: "v3" } });
     state.draftState = undefined;
-    state.draft = { ...listing, version: "v2", updatedAt: "2026-12-14T09:00:00Z" };
+    state.draft = { ...listing, version: "v2", updatedAt: "r1" };
     rerender(page());
     expect(version()).toHaveValue("v3");
     expect(button("Save draft")).toBeEnabled();
     expect(screen.queryByText("This listing was changed elsewhere")).not.toBeInTheDocument();
+  });
+
+  it("doesn't take a colleague's save for its own when its own couldn't be read", async () => {
+    state.draft = listing;
+    state.draftDefinition = definition;
+    const { rerender } = renderPage();
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+    state.save.mockImplementation(() => {
+      state.draftState = { isSuccess: false, isError: true, error: new Error("away") };
+      return Promise.resolve({ updatedAt: "r1" });
+    });
+    state.definition.mockResolvedValue("r2");
+    state.synced.mockResolvedValue("r3");
+    fireEvent.click(button("Save draft"));
+    await waitFor(() => expect(screen.getByText("Draft saved.")).toBeInTheDocument());
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v3" } });
+    state.draftState = undefined;
+    state.draft = theirs;
+    rerender(page());
+    expect(screen.getByLabelText("Version")).toHaveValue("v3");
+    expect(screen.getByText("This listing was changed elsewhere")).toBeInTheDocument();
+  });
+
+  it("gives a new draft the live image when the picked one is refused", async () => {
+    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: vi.fn() });
+    state.image = new Blob(["live"], { type: "image/png" });
+    state.live = { ...listing, portalName: "Partners", status: "PUBLISHED", hasThumbnail: true };
+    state.liveDefinition = definition;
+    state.content.mockImplementation(({ thumbnail }: { thumbnail: { file: Blob } }) => {
+      if (thumbnail.file !== state.image) {
+        return Promise.reject(Object.assign(new Error("not an image"), { status: 400 }));
+      }
+      state.draft = { ...listing, hasThumbnail: true, updatedAt: "r4" };
+      state.draftDefinition = definition;
+      return Promise.resolve("r4");
+    });
+    renderPage();
+    fireEvent.click(button("Draft"));
+    const file = new File(["x"], "a.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Thumbnail image"), { target: { files: [file] } });
+    fireEvent.click(button("Save draft"));
+    expect(await screen.findByText("not an image")).toBeInTheDocument();
+    expect(state.content).toHaveBeenCalledTimes(2);
+    await waitFor(() => expect(button("Save draft")).toBeDisabled());
+    expect(screen.queryByText("This listing was changed elsewhere")).not.toBeInTheDocument();
+  });
+
+  it("says the listing changed even when the image was refused first", async () => {
+    state.draft = listing;
+    state.draftDefinition = definition;
+    // Not in jsdom.
+    Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: vi.fn() });
+    const refused = Object.assign(new Error("not an image"), { status: 400 });
+    state.content.mockImplementation(({ thumbnail }: { thumbnail?: unknown }) => {
+      if (thumbnail) return Promise.reject(refused);
+      state.draft = theirs;
+      return Promise.reject(changed);
+    });
+    renderPage();
+    const file = new File(["x"], "a.png", { type: "image/png" });
+    fireEvent.change(screen.getByLabelText("Thumbnail image"), { target: { files: [file] } });
+    openTab("Landing page");
+    fireEvent.click(button("Create from MCP proxy details"));
+    fireEvent.click(button("Save draft"));
+    expect(await screen.findByText("This listing was changed elsewhere")).toBeInTheDocument();
+    expect(screen.getByText(/Someone else changed this listing.*not an image/)).toBeInTheDocument();
+  });
+
+  it.each([
+    ["Unpublish", "unpublish"],
+    ["Deprecate", "deprecate"],
+  ] as const)("takes %s as meant for the listing that was confirmed", async (action, call) => {
+    state.live = { ...listing, portalName: "Partners", status: "PUBLISHED" };
+    state.liveDefinition = definition;
+    const { rerender } = renderPage();
+    if (action === "Deprecate") {
+      fireEvent.click(button("More publish actions"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Deprecate/ }));
+    }
+    fireEvent.click(button(action));
+    const dialog = await screen.findByRole("dialog");
+    // A colleague republishes while the question is open.
+    state.live = { ...state.live, updatedAt: "2026-12-14T09:00:00Z" };
+    rerender(page());
+    fireEvent.change(within(dialog).getByRole("textbox"), { target: { value: "Wiki" } });
+    fireEvent.click(within(dialog).getByRole("button", { name: action }));
+    await waitFor(() => expect(state[call]).toHaveBeenCalled());
+    expect(state[call].mock.calls[0][0].from).toBe(listing.updatedAt);
+  });
+
+  it("reads each part of a listing for the revision shown", () => {
+    state.draft = { ...listing, hasLandingPage: true, hasThumbnail: true };
+    state.draftDefinition = definition;
+    renderPage();
+    expect(state.parts).toHaveBeenCalledWith("definition", listing.updatedAt);
+    expect(state.parts).toHaveBeenCalledWith("synced", listing.updatedAt);
+    expect(state.parts).toHaveBeenCalledWith("thumbnail", listing.updatedAt);
+    expect(state.parts).toHaveBeenCalledWith("landing page", listing.updatedAt);
   });
 
   it("doesn't blame someone else for its own save when the publish after it fails", async () => {
@@ -455,7 +573,7 @@ describe("MCPProxyListingPage", () => {
     expect(await screen.findByText("the portal is away")).toBeInTheDocument();
     fireEvent.change(version(), { target: { value: "v3" } });
     state.draftState = undefined;
-    state.draft = { ...listing, version: "v2", updatedAt: "2026-12-14T09:00:00Z" };
+    state.draft = { ...listing, version: "v2", updatedAt: "r1" };
     rerender(page());
     expect(version()).toHaveValue("v3");
     expect(screen.queryByText("This listing was changed elsewhere")).not.toBeInTheDocument();
@@ -501,8 +619,6 @@ describe("MCPProxyListingPage", () => {
     await waitFor(() => expect(state.publish).toHaveBeenCalled());
     expect(state.publish.mock.calls[0][0].from).toBe(listing.updatedAt);
   });
-
-  const changed = Object.assign(new Error("changed"), { body: { code: "PUBLICATION_CHANGED" } });
 
   it.each([
     ["at once", "save"],

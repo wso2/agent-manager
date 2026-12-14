@@ -249,7 +249,9 @@ func (s *publishingService) optionalContent(ctx context.Context, orgID string, p
 	return c, nil
 }
 
-func (s *publishingService) Deprecate(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, error) {
+func (s *publishingService) Deprecate(
+	ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch,
+) (*Listing, error) {
 	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
 	if err != nil {
 		return nil, err
@@ -259,6 +261,9 @@ func (s *publishingService) Deprecate(ctx context.Context, orgID, portalHandle, 
 		return nil, fmt.Errorf("%w: the MCP proxy is not published to this API portal", ErrStateConflict)
 	}
 	if err != nil {
+		return nil, err
+	}
+	if err := match.check(live); err != nil {
 		return nil, err
 	}
 	if valueOrEmpty(live.Status) != StatusPublished {

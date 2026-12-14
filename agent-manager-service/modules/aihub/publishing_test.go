@@ -134,7 +134,7 @@ func TestSaveDraftCreatesWhatWasSent(t *testing.T) {
 	f := newFixture(t)
 	var saved *Publication
 	f.pubs.GetFunc = notFound
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error {
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error {
 		saved = p
 		return nil
 	}
@@ -163,7 +163,7 @@ func TestSaveDraftOfAProxyNotDeployed(t *testing.T) {
 	f.catalog.err = mcpcatalogv1.ErrNotDeployed
 	var saved *Publication
 	f.pubs.GetFunc = notFound
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error {
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error {
 		saved = p
 		return nil
 	}
@@ -396,7 +396,7 @@ func TestUnpublishWorksForAnUndeployedProxy(t *testing.T) {
 	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) { return live, nil }
 	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
 	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
-	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki"))
+	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{}))
 	assert.Len(t, f.pubs.DemoteCalls(), 1)
 }
 
@@ -409,7 +409,7 @@ func TestUnpublishPortalRefuses(t *testing.T) {
 		return &portalclient.Error{Failure: portalclient.FailureRejected, StatusCode: 409, Code: "ERR_SUB_EXIST"}
 	}
 	// DemoteFunc nil: the live listing stays recorded.
-	err := f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki")
+	err := f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrPortalRejected)
 }
 
@@ -456,7 +456,7 @@ func TestSaveDraftCountsCharacters(t *testing.T) {
 	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) {
 		return nil, gorm.ErrRecordNotFound
 	}
-	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { return nil }
+	f.pubs.CreateDraftFunc = func(context.Context, *Publication, ListingMatch) error { return nil }
 	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return []string{}, nil }
 	in := DraftInput{
 		DisplayName: strings.Repeat("අ", maxListingName), Version: strings.Repeat("අ", maxListingVersion),
@@ -485,7 +485,7 @@ func TestPortalCallsShareADeadline(t *testing.T) {
 		assert.NoError(t, ctx.Err(), "the record of what happened is not cut short")
 		return nil
 	}
-	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki"))
+	require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{}))
 }
 
 // As Platform API: unpublishing or deprecating what is not published is a conflict.
@@ -494,8 +494,8 @@ func TestNotPublishedIsAStateConflict(t *testing.T) {
 	f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) {
 		return nil, gorm.ErrRecordNotFound
 	}
-	assert.ErrorIs(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki"), ErrStateConflict)
-	_, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki")
+	assert.ErrorIs(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{}), ErrStateConflict)
+	_, err := f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrStateConflict)
 }
 
@@ -604,7 +604,7 @@ func TestProxyDeletedMeanwhile(t *testing.T) {
 	t.Run("during a new draft's save", func(t *testing.T) {
 		f := newFixture(t)
 		f.pubs.GetFunc = notFound
-		f.pubs.CreateDraftFunc = func(context.Context, *Publication) error {
+		f.pubs.CreateDraftFunc = func(context.Context, *Publication, ListingMatch) error {
 			f.catalog.err = mcpcatalogv1.ErrNotFound
 			return nil
 		}
@@ -616,7 +616,7 @@ func TestProxyDeletedMeanwhile(t *testing.T) {
 	t.Run("and its cleanup fails", func(t *testing.T) {
 		f := newFixture(t)
 		f.pubs.GetFunc = notFound
-		f.pubs.CreateDraftFunc = func(context.Context, *Publication) error {
+		f.pubs.CreateDraftFunc = func(context.Context, *Publication, ListingMatch) error {
 			f.catalog.err = mcpcatalogv1.ErrNotFound
 			return nil
 		}
@@ -712,8 +712,11 @@ func TestPublishingReportsDatabaseFailures(t *testing.T) {
 			_, _, err := s.Publish(ctx, org, "partners", "deepwiki", ListingMatch{})
 			return err
 		},
-		"unpublish": func(s *publishingService) error { return s.Unpublish(ctx, org, "partners", "deepwiki") },
-		"deprecate": func(s *publishingService) error { _, err := s.Deprecate(ctx, org, "partners", "deepwiki"); return err },
+		"unpublish": func(s *publishingService) error { return s.Unpublish(ctx, org, "partners", "deepwiki", ListingMatch{}) },
+		"deprecate": func(s *publishingService) error {
+			_, err := s.Deprecate(ctx, org, "partners", "deepwiki", ListingMatch{})
+			return err
+		},
 		"get content": func(s *publishingService) error {
 			_, err := s.GetDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail)
 			return err
@@ -822,7 +825,7 @@ func TestUnpublishWhileTheProxyIsDeleted(t *testing.T) {
 		f.catalog.err = mcpcatalogv1.ErrNotFound
 		return gorm.ErrRecordNotFound
 	}
-	err := f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki")
+	err := f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrMCPProxyNotFound)
 }
 
@@ -833,7 +836,7 @@ func TestDraftChangesNameWhatTheyChanged(t *testing.T) {
 	ctx := modkit.WithAuditScope(context.Background(), rec)
 	f := newFixture(t)
 	f.pubs.GetFunc = notFound
-	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { return nil }
+	f.pubs.CreateDraftFunc = func(context.Context, *Publication, ListingMatch) error { return nil }
 	_, err := f.service().SaveDraft(ctx, testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
 	assert.Equal(t, KindMCPProxy, rec.resource[0])
@@ -877,9 +880,9 @@ func TestPortalChangedBeforeTheCallIsNotCalled(t *testing.T) {
 		return live, nil
 	}
 	reads = 0
-	assert.ErrorIs(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki"), httpx.ErrConflict)
+	assert.ErrorIs(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{}), httpx.ErrConflict)
 	reads = 0
-	_, err = f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, err = f.service().Deprecate(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, httpx.ErrConflict)
 }
 
@@ -916,7 +919,7 @@ func TestNewDraftRemovedWhenItsProxyCantBeChecked(t *testing.T) {
 	down := errors.New("db down")
 	inserted := uuid.New()
 	insertedAt := time.Now().UTC().Truncate(time.Microsecond)
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error {
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error {
 		p.ID, p.UpdatedAt = inserted, insertedAt
 		f.catalog.err = down
 		return nil
@@ -937,7 +940,7 @@ func TestNewDraftRemovedWhenItsProxyCantBeChecked(t *testing.T) {
 
 	f.pubs.DeleteDraftFunc = func(context.Context, string, uuid.UUID, time.Time) error { return errors.New("still down") }
 	f.catalog.err = nil
-	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { f.catalog.err = down; return nil }
+	f.pubs.CreateDraftFunc = func(context.Context, *Publication, ListingMatch) error { f.catalog.err = down; return nil }
 	_, err = f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	assert.ErrorIs(t, err, down)
 }

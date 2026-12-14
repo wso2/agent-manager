@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
@@ -137,7 +138,7 @@ func TestChangesAtTheCurrentRevision(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	next := now.Add(time.Second)
 	f, s, ctx := matchFixture(t, nil, &now)
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error { p.UpdatedAt = next; return nil }
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { p.UpdatedAt = next; return nil }
 	l, err := s.SaveDraft(ctx, testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1", Match: at(now)})
 	require.NoError(t, err)
 	assert.Equal(t, next, l.Publication.UpdatedAt)
@@ -179,7 +180,7 @@ func TestChangeDuringTheWrite(t *testing.T) {
 	require.ErrorIs(t, err, httpx.ErrConflict)
 
 	f, s, ctx = matchFixture(t, nil, nil)
-	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { return httpx.ErrConflict }
+	f.pubs.CreateDraftFunc = func(context.Context, *Publication, ListingMatch) error { return httpx.ErrConflict }
 	_, err = s.SaveDraft(ctx, testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1", Match: ListingMatch{None: true}})
 	require.ErrorIs(t, err, ErrListingChanged)
 }
@@ -192,6 +193,7 @@ func TestListingMatchOverHTTP(t *testing.T) {
 	for _, route := range []string{
 		"PUT " + base + "/draft", "PUT " + base + "/draft/definition", "PUT " + base + "/draft/synced-definition",
 		"PUT " + base + "/draft/landing-page", "DELETE " + base + "/draft/thumbnail", "POST " + base + "/publish",
+		"POST " + base + "/unpublish", "POST " + base + "/deprecate",
 	} {
 		method, path, _ := strings.Cut(route, " ")
 		do := func(ifMatch string) *httptest.ResponseRecorder {
@@ -206,4 +208,26 @@ func TestListingMatchOverHTTP(t *testing.T) {
 		assert.Contains(t, w.Body.String(), CodeListingChanged, route)
 		assert.Equal(t, http.StatusBadRequest, do("nonsense").Code, route)
 	}
+}
+
+// Unpublish and Deprecate act only on the published listing the caller saw; one that is not published stays a
+// state conflict, as on Platform API.
+func TestUnpublishAndDeprecateTheListingSeen(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	old := now.Add(-time.Minute)
+	f, s, ctx := matchFixture(t, nil, &now)
+	require.ErrorIs(t, s.Unpublish(ctx, testPortalOU, "partners", "deepwiki", at(old)), ErrListingChanged)
+	_, err := s.Deprecate(ctx, testPortalOU, "partners", "deepwiki", at(old))
+	require.ErrorIs(t, err, ErrListingChanged)
+	assert.Empty(t, f.client.DeleteCalls())
+	assert.Empty(t, f.client.UpdateCalls())
+
+	f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+	f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
+	require.NoError(t, s.Unpublish(ctx, testPortalOU, "partners", "deepwiki", at(now)))
+
+	_, s, ctx = matchFixture(t, nil, nil)
+	require.ErrorIs(t, s.Unpublish(ctx, testPortalOU, "partners", "deepwiki", at(old)), ErrStateConflict)
+	_, err = s.Deprecate(ctx, testPortalOU, "partners", "deepwiki", at(old))
+	require.ErrorIs(t, err, ErrStateConflict)
 }
