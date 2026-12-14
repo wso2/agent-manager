@@ -31,6 +31,7 @@ import (
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+	"github.com/jackc/pgx/v5/pgconn"
 	"golang.org/x/sync/errgroup"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
@@ -4190,13 +4191,16 @@ func (s *agentManagerService) deleteAgent(ctx context.Context, ouID string, proj
 // a deleted agent, so its findings count as unmanaged again. Best effort: a
 // failure is logged and deleting the agent again retries it. It runs even while
 // Shadow Agent Discovery is off (SHADOW_AGENTS_ENABLED), so turning it back on
-// never shows a finding linked to an agent that is gone; on a database without
-// the shadow tables it only logs the warning.
+// never shows a finding linked to an agent that is gone. A database without the
+// shadow tables has no links to clear, so that case is skipped without a warning.
 func (s *agentManagerService) unlinkShadowFindings(ctx context.Context, ouID, projectName, agentName string) {
 	if s.shadowAgentRepo == nil {
 		return
 	}
 	n, err := s.shadowAgentRepo.UnlinkAgent(ctx, ouID, projectName, agentName)
+	if isUndefinedTableError(err) {
+		return
+	}
 	if err != nil {
 		s.logger.Warn("Failed to unlink discovered agents from the deleted agent; delete the agent again to retry",
 			"ouID", ouID, "projectName", projectName, "agentName", agentName, "error", err)
@@ -4206,6 +4210,12 @@ func (s *agentManagerService) unlinkShadowFindings(ctx context.Context, ouID, pr
 		s.logger.Info("Unlinked discovered agents from the deleted agent",
 			"ouID", ouID, "projectName", projectName, "agentName", agentName, "findings", n)
 	}
+}
+
+// isUndefinedTableError reports Postgres refusing a query on a table that does not exist (42P01).
+func isUndefinedTableError(err error) bool {
+	var pgErr *pgconn.PgError
+	return errors.As(err, &pgErr) && pgErr.Code == "42P01"
 }
 
 // agentSecretCleanupTimeout bounds deleteAgentSecretsDetached.
