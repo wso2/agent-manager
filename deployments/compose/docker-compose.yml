@@ -88,9 +88,7 @@ services:
       - amp-shared-secrets:/out/shared-secrets
       - thunder-config:/out/thunder
       - gateway-config:/out/gateway
-      # The gateway key folders, which it gives to amp-api, with a keys file
-      # no gateway key matches until amp-api writes its own.
-      - gateway-keys:/out/gateway/gateway-keys
+      # The bundled gateway's key folder, which it gives to amp-api.
       - gateway-span-key:/out/gateway/gateway-span-key
       - fileauth-config:/out/fileauth
     networks: [amp]
@@ -168,17 +166,14 @@ services:
       # Where agents send spans, and where observability-query serves traces.
       STACK_OTLP_URL: http://localhost:${AMP_OTLP_PORT:-4318}
       STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
-      # Where the AI Gateway module writes the gateways' public keys, which
-      # the collector reads, and the bundled gateway's key, which
+      # Where the AI Gateway module writes the bundled gateway's key, which
       # gateway-runtime reads.
-      STACK_GATEWAY_SPAN_KEYS_FILE: /amp/gateway-keys/jwks.json
       STACK_GATEWAY_SPAN_KEY_FILE: /amp/gateway-span-key/span-key
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - amp-data:/var/lib/agent-manager
       - amp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/amp/gw:ro
-      - gateway-keys:/amp/gateway-keys
       - gateway-span-key:/amp/gateway-span-key
       - fileauth-config:/amp/fileauth:ro
       # AMP_INTERNAL_TLS_DIR, a folder with cert.pem and key.pem; unset, an
@@ -523,7 +518,6 @@ volumes:
   amp-shared-secrets:
   gateway-config:
   gateway-data:
-  gateway-keys:
   gateway-span-key:
   fileauth-config:
   amp-internal-tls:

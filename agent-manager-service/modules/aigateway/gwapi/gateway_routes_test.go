@@ -175,8 +175,8 @@ func newGatewayFixture(t *testing.T) *gatewayFixture {
 
 // fakeSpanKeys is a gateway key service holding one key, "key-1", of the self-hosted gateway.
 type fakeSpanKeys struct {
-	mu    sync.Mutex
-	syncs int
+	mu     sync.Mutex
+	sweeps int
 }
 
 func (k *fakeSpanKeys) Make(_ context.Context, orgID, _ string) (gwspankey.Made, error) {
@@ -187,7 +187,7 @@ func (k *fakeSpanKeys) Make(_ context.Context, orgID, _ string) (gwspankey.Made,
 }
 
 func (k *fakeSpanKeys) List(context.Context, string, string) ([]gwspankey.Key, error) {
-	return []gwspankey.Key{{ID: "key-1", PublicKey: `{"kid":"key-1"}`, CreatedAt: time.Now()}}, nil
+	return []gwspankey.Key{{ID: "key-1", OrgID: gatewayTestOU, GatewayID: "gw", CreatedAt: time.Now()}}, nil
 }
 
 func (k *fakeSpanKeys) Cancel(_ context.Context, _, _, keyID string) error {
@@ -197,10 +197,10 @@ func (k *fakeSpanKeys) Cancel(_ context.Context, _, _, keyID string) error {
 	return nil
 }
 
-func (k *fakeSpanKeys) Sync(context.Context) error {
+func (k *fakeSpanKeys) CancelDeleted(context.Context) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.syncs++
+	k.sweeps++
 	return nil
 }
 
@@ -274,7 +274,6 @@ func TestGatewayRoutes_GatewayKeys(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	assert.Contains(t, rec.Body.String(), `"id":"key-1"`)
 	assert.NotContains(t, rec.Body.String(), `"key"`, "a listed key is never shown")
-	assert.NotContains(t, rec.Body.String(), "kid", "nor its public key")
 
 	rec = f.call(http.MethodDelete, path+"/key-9", "", gwperm.TokenManage)
 	assert.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
@@ -282,10 +281,10 @@ func TestGatewayRoutes_GatewayKeys(t *testing.T) {
 	rec = f.call(http.MethodPost, path, "", gwperm.Read)
 	assert.Equal(t, http.StatusForbidden, rec.Code, "making a key needs token_manage")
 
-	before := f.spanKeys.syncs
+	before := f.spanKeys.sweeps
 	rec = f.call(http.MethodDelete, "/"+f.selfHosted.UUID.String(), "", gwperm.Delete)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	assert.Equal(t, before+1, f.spanKeys.syncs, "deleting a gateway rewrites the gateway keys file")
+	assert.Equal(t, before+1, f.spanKeys.sweeps, "deleting a gateway cancels the deleted gateways' keys")
 }
 
 func TestGatewayRoutes_CreateReturnsNoToken(t *testing.T) {

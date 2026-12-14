@@ -208,15 +208,13 @@ jobs:
             # internal network only the two join.
             test "$(jq -r '.networks["observability-keys"].internal' <<<"$cfg")" = true
             test "$(jq -r '.services | to_entries[] | select((.value.networks // {}) | has("observability-keys")) | .key' <<<"$cfg" | sort | xargs)" = "observability-query otel-collector"
-            # The gateway keys: amp-api writes both folders; gateway-runtime
-            # reads only its key.
+            # The bundled gateway's key: amp-api writes its folder and
+            # gateway-runtime reads it.
             test "$(jq -r '.services | to_entries[] | .key as $s | .value.volumes[]?
               | select(.type == "volume" and ((.source // "") | startswith("gateway-") and . != "gateway-config" and . != "gateway-data"))
               | "\($s) \(.source) \(.read_only // false)"' <<<"$cfg" | sort)" = \
               "$(printf '%s\n' \
-                'amp-api gateway-keys false' \
                 'amp-api gateway-span-key false' \
-                'amp-init gateway-keys false' \
                 'amp-init gateway-span-key false' \
                 'gateway-runtime gateway-span-key true' | sort)"
             # gateway-runtime reads its key through amp-api's group.

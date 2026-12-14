@@ -63,10 +63,9 @@ func TestEverySettingIsDocumented(t *testing.T) {
 }
 
 // TestGatewayInitWritesNoGatewayConfig: "amp init ai-gateway" writes only what
-// Agent Manager connects the gateway with, the registration token, and the
-// gateways' public keys file until amp-api writes it; the gateway's own
-// configuration, keys, certificate and admin password are the deployment's
-// (deployments/compose/gateway), and so are its settings.
+// Agent Manager connects the gateway with, the registration token; the
+// gateway's own configuration, keys, certificate and admin password are the
+// deployment's (deployments/compose/gateway), and so are its settings.
 func TestGatewayInitWritesNoGatewayConfig(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, module{}.Init(context.Background(), modkit.InitRequest{
@@ -80,7 +79,7 @@ func TestGatewayInitWritesNoGatewayConfig(t *testing.T) {
 		}
 		return err
 	}))
-	assert.Equal(t, []string{filepath.Join(gwinit.KeysDir, gwinit.KeysFile), gwinit.RegistrationTokenFile}, files)
+	assert.Equal(t, []string{gwinit.RegistrationTokenFile}, files)
 	info, err := os.Stat(filepath.Join(dir, gwinit.RegistrationTokenFile))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())
