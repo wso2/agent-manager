@@ -75,7 +75,7 @@ func TestDeleteReverseOrderRows(t *testing.T) {
 	for _, l := range strings.Split(strings.TrimSpace(out()), "\n") {
 		kindsSeen = append(kindsSeen, strings.Fields(l)[0])
 	}
-	want := []string{"AgentModelConfigSet", "AgentModelConfig", "AgentA2A", "Agent"}
+	want := []string{"AgentModelConfig", "AgentA2A", "Agent"} // the Set keeps everything, so it has no row
 	if strings.Join(kindsSeen, ",") != strings.Join(want, ",") {
 		t.Fatalf("kinds = %v, want %v", kindsSeen, want)
 	}
