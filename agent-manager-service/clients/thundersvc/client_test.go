@@ -209,3 +209,18 @@ func TestCreateApp_SendsRequiredApplicationConfiguration(t *testing.T) {
 	assert.ElementsMatch(t, []any{"ouId", "ouName", "ouHandle"}, clientConfig["attributes"],
 		"clientConfig.attributes must include every OU claim required by Agent Manager and Cloud Obs Proxy")
 }
+
+func TestThunderTokenRejectsRedirect(t *testing.T) {
+	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/oauth2/token" {
+			t.Error("followed token redirect")
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+	}))
+	defer server.Close()
+	c := NewThunderClient(server.URL, "test", "test").(*thunderClient)
+	_, err := c.getSystemToken(t.Context())
+	require.Error(t, err)
+}

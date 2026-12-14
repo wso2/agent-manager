@@ -37,7 +37,7 @@
   },
   "dependencies": {
     "@thunderid/react": "1.12.0",
-    "react-router-dom": "6.30.6",
+    "react-router-dom": "7.18.3",
     "react": "19.2.3",
     "react-dom": "19.2.3",
     "@agent-management-platform/types": "workspace:*",

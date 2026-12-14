@@ -39,7 +39,7 @@
   "license": "Apache-2.0",
   "description": "Organization and project level resource listing pages (projects, agents)",
   "dependencies": {
-    "react-router-dom": "6.30.6",
+    "react-router-dom": "7.18.3",
     "@wso2/oxygen-ui": "0.27.2",
     "@wso2/oxygen-ui-icons-react": "0.27.2",
     "@agent-management-platform/views": "workspace:*",
@@ -67,6 +67,7 @@
     "postcss-simple-vars": "7.0.1",
     "prettier": "3.5.3",
     "react": "19.2.3",
+    "react-dom": "19.2.3",
     "typescript": "5.9.3",
     "vite": "6.3.5",
     "@vitejs/plugin-react": "5.0.4",

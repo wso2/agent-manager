@@ -15,12 +15,15 @@
 // under the License.
 package opensearch
 
-import "reflect"
+import (
+	"encoding/json"
+	"reflect"
+)
 
-// MaxTraceIOItems is the most elements a trace-level input or output array
+// MaxTraceIOItems is the most elements a trace or span input or output array
 // carries in an API response. Root span I/O is often a chat message list, and
 // longer lists are cut to their first MaxTraceIOItems elements. Keep in step
-// with maxItems on FullTrace and TraceOverview input/output in docs/openapi.yaml.
+// with maxItems on FullTrace, TraceOverview and AmpAttributes input/output in docs/openapi.yaml.
 const MaxTraceIOItems = 1000
 
 // CapTraceIO returns v with any top-level array cut to MaxTraceIOItems
@@ -34,4 +37,12 @@ func CapTraceIO(v interface{}) interface{} {
 		return v
 	}
 	return rv.Slice(0, MaxTraceIOItems).Interface()
+}
+
+// MarshalJSON applies the response limit without changing the span used for evaluation.
+func (a AmpAttributes) MarshalJSON() ([]byte, error) {
+	type wireAttributes AmpAttributes
+	a.Input = CapTraceIO(a.Input)
+	a.Output = CapTraceIO(a.Output)
+	return json.Marshal(wireAttributes(a))
 }

@@ -15,7 +15,10 @@
 // under the License.
 package opensearch
 
-import "testing"
+import (
+	"encoding/json"
+	"testing"
+)
 
 func TestCapTraceIO(t *testing.T) {
 	long := make([]interface{}, MaxTraceIOItems+5)
@@ -35,5 +38,23 @@ func TestCapTraceIO(t *testing.T) {
 	}
 	if got := CapTraceIO(nil); got != nil {
 		t.Fatalf("nil changed: %v", got)
+	}
+}
+
+func TestAmpAttributesResponseLimit(t *testing.T) {
+	a := AmpAttributes{Kind: "llm", Input: make([]string, MaxTraceIOItems+1), Output: make([]string, MaxTraceIOItems+2)}
+	raw, err := json.Marshal(&a)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got AmpAttributes
+	if err := json.Unmarshal(raw, &got); err != nil {
+		t.Fatal(err)
+	}
+	if got.Kind != a.Kind || len(got.Input.([]any)) != MaxTraceIOItems || len(got.Output.([]any)) != MaxTraceIOItems {
+		t.Fatal("unexpected span response")
+	}
+	if len(a.Input.([]string)) != MaxTraceIOItems+1 || len(a.Output.([]string)) != MaxTraceIOItems+2 {
+		t.Fatal("source span changed")
 	}
 }
