@@ -24,6 +24,7 @@ const http = vi.hoisted(() => ({
   httpPOST: vi.fn(),
   httpPUT: vi.fn(),
   httpDELETE: vi.fn(),
+  httpPUTRaw: vi.fn(),
 }));
 vi.mock("../../shared/utils", async (importOriginal) => ({
   ...(await importOriginal<typeof Utils>()),
@@ -38,22 +39,183 @@ import {
   createAPIPortal,
   createWebhookSecret,
   deleteAPIPortal,
+  deleteMCPProxyDraftContent,
   deleteWebhookSecret,
   deleteWebhookSecretVersion,
+  deprecateMCPProxy,
   documentFromPortalCreate,
   documentFromPortalUpdate,
   getAPIPortal,
+  getMCPProxyListingLandingPage,
+  getMCPProxyListingSyncedDefinition,
+  getMCPProxyListingThumbnail,
+  getMCPProxyPublication,
+  getMCPProxyPublicationDraft,
+  getMCPProxyPublicationDefinition,
+  getMCPProxyPublicationDraftDefinition,
   getPortalWebhookSecret,
   listAPIPortals,
+  listMCPProxyPublications,
   portalFromDocument,
   portalListFromDocuments,
+  replaceMCPProxyPublicationDraftDefinition,
+  replaceMCPProxyPublicationDraftSyncedDefinition,
   rotateWebhookSecret,
+  saveMCPProxyDraftLandingPage,
+  saveMCPProxyDraftThumbnail,
   updateAPIPortal,
 } from "./api-portals";
 
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
+// What httpGET throws for a non-OK status: an Error carrying the status, no body.
+const httpError = (status: number) =>
+  Object.assign(new Error(`HTTP error! status: ${status}`), { status });
+const params = { orgName: "acme", portalHandle: "partners", proxyId: "deepwiki" };
+// The organization comes from the token, so it is not in the path.
+const base = `${SERVICE_BASE}/api-portals/partners/mcp-proxies/deepwiki`;
 
 afterEach(() => vi.resetAllMocks());
+
+describe("getMCPProxyPublicationDraft", () => {
+  it("reads the draft", async () => {
+    http.httpGET.mockResolvedValue(json({ displayName: "DeepWiki" }));
+    await expect(getMCPProxyPublicationDraft(params)).resolves.toEqual({ displayName: "DeepWiki" });
+    expect(http.httpGET).toHaveBeenCalledWith(`${base}/draft`, { token: undefined });
+  });
+
+  it("returns null when there is no draft", async () => {
+    http.httpGET.mockRejectedValue(httpError(404));
+    await expect(getMCPProxyPublicationDraft(params)).resolves.toBeNull();
+  });
+
+  it("throws any other failure", async () => {
+    http.httpGET.mockRejectedValue(httpError(500));
+    await expect(getMCPProxyPublicationDraft(params)).rejects.toMatchObject({ status: 500 });
+  });
+});
+
+describe("getMCPProxyPublication", () => {
+  it("returns null when it isn't published", async () => {
+    http.httpGET.mockRejectedValue(httpError(404));
+    await expect(getMCPProxyPublication(params)).resolves.toBeNull();
+    expect(http.httpGET).toHaveBeenCalledWith(`${base}/publication`, { token: undefined });
+  });
+});
+
+describe("definitions", () => {
+  it("returns null when the draft or the live listing has none yet", async () => {
+    http.httpGET.mockRejectedValue(httpError(404));
+    await expect(getMCPProxyPublicationDraftDefinition(params)).resolves.toBeNull();
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/draft/definition`, { token: undefined });
+    await expect(getMCPProxyPublicationDefinition(params)).resolves.toBeNull();
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/publication/definition`, {
+      token: undefined,
+    });
+    await expect(getMCPProxyListingSyncedDefinition(params, "draft")).resolves.toBeNull();
+  });
+
+  it("throws any other failure", async () => {
+    http.httpGET.mockRejectedValue(httpError(501));
+    await expect(getMCPProxyPublicationDraftDefinition(params)).rejects.toMatchObject({
+      status: 501,
+    });
+  });
+});
+
+describe("synced definitions", () => {
+  it("reads the draft's or the live listing's", async () => {
+    http.httpGET.mockImplementation(async () => json({ tools: [{ name: "ask" }] }));
+    await expect(getMCPProxyListingSyncedDefinition(params, "draft")).resolves.toEqual({
+      tools: [{ name: "ask" }],
+    });
+    expect(http.httpGET).toHaveBeenCalledWith(`${base}/draft/synced-definition`, {
+      token: undefined,
+    });
+    await getMCPProxyListingSyncedDefinition(params, "publication");
+    expect(http.httpGET).toHaveBeenCalledWith(`${base}/publication/synced-definition`, {
+      token: undefined,
+    });
+  });
+
+  it("records the draft's", async () => {
+    http.httpPUT.mockResolvedValue(new Response(null, { status: 204 }));
+    const body = { tools: [], resources: [], prompts: [] };
+    await replaceMCPProxyPublicationDraftSyncedDefinition(params, body);
+    expect(http.httpPUT).toHaveBeenCalledWith(`${base}/draft/synced-definition`, body, {
+      token: undefined,
+    });
+  });
+});
+
+describe("replaceMCPProxyPublicationDraftDefinition", () => {
+  it("sends the definition and throws a refusal", async () => {
+    // httpPUT throws the service's message, with its status and body.
+    http.httpPUT.mockRejectedValue(
+      Object.assign(httpError(400), { body: { code: "DEFINITION_INVALID" } }),
+    );
+    const body = { tools: [] };
+    await expect(replaceMCPProxyPublicationDraftDefinition(params, body)).rejects.toMatchObject({
+      status: 400,
+      body: { code: "DEFINITION_INVALID" },
+    });
+    expect(http.httpPUT).toHaveBeenCalledWith(`${base}/draft/definition`, body, {
+      token: undefined,
+    });
+  });
+});
+
+describe("deprecateMCPProxy", () => {
+  it("posts to deprecate and returns the listing", async () => {
+    http.httpPOST.mockResolvedValue(json({ status: "DEPRECATED" }));
+    await expect(deprecateMCPProxy(params)).resolves.toEqual({ status: "DEPRECATED" });
+    expect(http.httpPOST).toHaveBeenCalledWith(`${base}/deprecate`, {}, { token: undefined });
+  });
+});
+
+describe("listing content", () => {
+  it("reads a thumbnail as a Blob, and null when there is none", async () => {
+    http.httpGET.mockResolvedValueOnce(
+      new Response("png", { headers: { "Content-Type": "image/png" } }),
+    );
+    const blob = await getMCPProxyListingThumbnail(params, "publication");
+    expect(blob?.type).toBe("image/png");
+    expect(http.httpGET).toHaveBeenCalledWith(`${base}/publication/thumbnail`, { token: undefined });
+
+    http.httpGET.mockRejectedValueOnce(httpError(404));
+    await expect(getMCPProxyListingThumbnail(params, "draft")).resolves.toBeNull();
+  });
+
+  it("reads a landing page as text", async () => {
+    http.httpGET.mockResolvedValue(new Response("# Hi"));
+    await expect(getMCPProxyListingLandingPage(params, "draft")).resolves.toBe("# Hi");
+    expect(http.httpGET).toHaveBeenCalledWith(`${base}/draft/landing-page`, { token: undefined });
+  });
+
+  it("uploads a thumbnail as the multipart part file", async () => {
+    http.httpPUTRaw.mockResolvedValue(new Response(null, { status: 204 }));
+    await saveMCPProxyDraftThumbnail(params, new Blob(["png"], { type: "image/png" }), "icon.png");
+    const [path, body, opts] = http.httpPUTRaw.mock.calls[0];
+    expect(path).toBe(`${base}/draft/thumbnail`);
+    expect(body).toBeInstanceOf(FormData);
+    expect(((body as FormData).get("file") as File).name).toBe("icon.png");
+    expect(opts).toEqual({ token: undefined });
+  });
+
+  it("sends the landing page as Markdown", async () => {
+    http.httpPUTRaw.mockResolvedValue(new Response(null, { status: 204 }));
+    await saveMCPProxyDraftLandingPage(params, "# Hi");
+    expect(http.httpPUTRaw).toHaveBeenCalledWith(`${base}/draft/landing-page`, "# Hi", {
+      token: undefined,
+      contentType: "text/markdown; charset=utf-8",
+    });
+  });
+
+  it("removes content", async () => {
+    http.httpDELETE.mockResolvedValue(new Response(null, { status: 204 }));
+    await deleteMCPProxyDraftContent(params, "thumbnail");
+    expect(http.httpDELETE).toHaveBeenCalledWith(`${base}/draft/thumbnail`, { token: undefined });
+  });
+});
 
 describe("API portal documents", () => {
   const doc = {
@@ -153,6 +315,12 @@ describe("API portal documents", () => {
     expect(http.httpPOST).toHaveBeenCalledWith(`${SERVICE_BASE}/api-portals`, doc, {
       token: undefined,
     });
+
+    await listMCPProxyPublications({ orgName: "acme", proxyId: "deepwiki" });
+    expect(http.httpGET).toHaveBeenLastCalledWith(
+      `${SERVICE_BASE}/mcp-proxies/deepwiki/publications`,
+      { token: undefined },
+    );
   });
 });
 
@@ -160,7 +328,7 @@ describe("portal and webhook secret routes", () => {
   const token = async () => "tok";
   const portal = { orgName: "acme", portalHandle: "partners" };
   const secret = { orgName: "acme", secretId: "s1" };
-  const base = `${SERVICE_BASE}/api-portals/partners`;
+  const portalBase = `${SERVICE_BASE}/api-portals/partners`;
   const secretBase = `${SERVICE_BASE}/webhook-secrets/s1`;
   const refusal = { code: "API_PORTAL_NOT_FOUND", message: "API portal not found" };
 
@@ -177,13 +345,13 @@ describe("portal and webhook secret routes", () => {
     };
 
     expect(await getAPIPortal(portal, token)).toEqual({ kind: "ApiPortal" });
-    expect(http.httpGET).toHaveBeenLastCalledWith(base, { token: "tok" });
+    expect(http.httpGET).toHaveBeenLastCalledWith(portalBase, { token: "tok" });
     expect(await updateAPIPortal(portal, doc, token)).toEqual({ kind: "ApiPortal" });
-    expect(http.httpPUT).toHaveBeenLastCalledWith(base, doc, { token: "tok" });
+    expect(http.httpPUT).toHaveBeenLastCalledWith(portalBase, doc, { token: "tok" });
     await deleteAPIPortal(portal, token);
-    expect(http.httpDELETE).toHaveBeenLastCalledWith(base, { token: "tok" });
+    expect(http.httpDELETE).toHaveBeenLastCalledWith(portalBase, { token: "tok" });
     expect(await checkAPIPortalConnection(portal, token)).toEqual({ ok: true });
-    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/check-connection`, {}, { token: "tok" });
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${portalBase}/check-connection`, {}, { token: "tok" });
 
     http.httpGET.mockImplementation(async () => json({ list: [], count: 0 }));
     expect(await getPortalWebhookSecret({ orgName: "acme", portalId: "uid-1" }, token)).toBeNull();

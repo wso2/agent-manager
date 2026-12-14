@@ -259,7 +259,20 @@ func (s *publishingService) SaveDraft(
 	if in.SubscriptionPlans != nil {
 		requested = *in.SubscriptionPlans
 	}
-	plans, err := s.draftPlans(ctx, orgID, proxy.SubscriptionPlans, current, requested, in.SubscriptionPlans == nil)
+	keepPlans := in.SubscriptionPlans == nil
+	// As Platform API: once the proxy is published here, the draft may keep the plans the live listing offers
+	// and those it selects already, although since deactivated, expired or deprecated. A first draft keeps none.
+	var kept []string
+	if !keepPlans {
+		livePlans, published, lerr := s.livePlans(ctx, orgID, proxy.itemID, portal.ID)
+		if lerr != nil {
+			return nil, lerr
+		}
+		if published {
+			kept = append(livePlans, current...)
+		}
+	}
+	plans, err := s.draftPlans(ctx, orgID, proxy.SubscriptionPlans, current, kept, requested, keepPlans)
 	if err != nil {
 		return nil, err
 	}
@@ -453,6 +466,20 @@ func (s *publishingService) GetPublicationDefinition(
 	return definitionOrNotFound(live.Definition)
 }
 
+// livePlans returns the plans the live listing offers, and whether there is one.
+func (s *publishingService) livePlans(
+	ctx context.Context, orgID string, itemID, portalID uuid.UUID,
+) ([]string, bool, error) {
+	live, err := s.publications.Get(ctx, orgID, itemID, portalID, false)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, fmt.Errorf("failed to read the published listing: %w", err)
+	}
+	return live.SubscriptionPlans, true, nil
+}
+
 func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, bool, error) {
 	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
 	if err != nil {
@@ -473,7 +500,11 @@ func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, pr
 	if err != nil {
 		return nil, false, err
 	}
-	plans, err := s.publishPlans(ctx, orgID, proxy.SubscriptionPlans, draft.SubscriptionPlans)
+	livePlans, _, err := s.livePlans(ctx, orgID, proxy.itemID, portal.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	plans, err := s.publishPlans(ctx, orgID, proxy.SubscriptionPlans, livePlans, draft.SubscriptionPlans)
 	if err != nil {
 		return nil, false, err
 	}

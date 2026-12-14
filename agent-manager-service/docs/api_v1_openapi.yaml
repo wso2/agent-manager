@@ -10930,7 +10930,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: The portal refused the listing, or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
+          description: The portal refused the listing, or the draft offers a deprecated subscription plan (SUBSCRIPTION_PLAN_DEPRECATED), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -17167,12 +17167,13 @@ components:
           type: array
           description: >-
             Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as
-            Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be
-            active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated,
-            deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans,
-            none for a new draft. An empty list offers none. Every plan that
-            can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request
-            limits there.
+            Platform API's subscriptionPlanIds. Each plan must be active, not deprecated and not expired, unless the
+            live listing offers it or, once the MCP proxy is published on the portal, the draft already selects it:
+            such a plan stays after it is deactivated, deprecated or expired, and can be removed but not added back.
+            Leaving it out keeps the draft's plans, none for a new draft. An empty list offers none. Every plan that
+            can't be offered is named (400, or 409 SUBSCRIPTION_PLAN_DEPRECATED when they are all deprecated). Publishing refuses a deprecated plan (409), and an inactive or expired one the
+            live listing doesn't offer; it creates each plan on the portal if it lacks it, or updates its name and
+            request limits there.
           items:
             type: string
             maxLength: 40

@@ -26,6 +26,13 @@ import type {
   APIPortalPathParams,
   APIPortalUpdateRequest,
   ListAPIPortalsPathParams,
+  MCPProxyDefinition,
+  MCPProxyPublication,
+  MCPProxyPublicationDraft,
+  MCPProxyPublicationDraftRequest,
+  MCPProxyPublicationListResponse,
+  MCPProxyPublicationPathParams,
+  MCPProxyPublicationsPathParams,
   WebhookSecret,
   PortalWebhookSecretParams,
   WebhookSecretCreateRequest,
@@ -38,6 +45,7 @@ import {
   httpGET,
   httpPOST,
   httpPUT,
+  httpPUTRaw,
   SERVICE_BASE,
 } from "../../shared/utils";
 
@@ -172,6 +180,231 @@ export async function checkAPIPortalConnection(
   const res = await httpPOST(`${portalPath(params)}/check-connection`, {}, { token });
   if (!res.ok) throw await res.json();
   return res.json();
+}
+
+/** Where an MCP proxy is listed or drafted, one entry per portal. */
+export async function listMCPProxyPublications(
+  params: MCPProxyPublicationsPathParams,
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyPublicationListResponse> {
+  const proxyId = encodeRequired(params.proxyId, "proxyId");
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpGET(`${SERVICE_BASE}/mcp-proxies/${proxyId}/publications`, { token });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+function publicationBase(params: MCPProxyPublicationPathParams): string {
+  const portal = encodeRequired(params.portalHandle, "portalHandle");
+  const proxyId = encodeRequired(params.proxyId, "proxyId");
+  return `${SERVICE_BASE}/api-portals/${portal}/mcp-proxies/${proxyId}`;
+}
+
+export async function saveMCPProxyPublicationDraft(
+  params: MCPProxyPublicationPathParams,
+  body: MCPProxyPublicationDraftRequest,
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyPublicationDraft> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPUT(`${publicationBase(params)}/draft`, body, { token });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+/** Pushes the draft to the portal; the first publish creates the listing. */
+export async function publishMCPProxy(
+  params: MCPProxyPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyPublication> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPOST(`${publicationBase(params)}/publish`, {}, { token });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+/** Removes the listing from the portal; it is kept as a draft. */
+export async function unpublishMCPProxy(
+  params: MCPProxyPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPOST(`${publicationBase(params)}/unpublish`, {}, { token });
+  if (!res.ok) throw await res.json();
+}
+
+/** The MCP server's draft listing for a portal, or null when it has none. */
+export async function getMCPProxyPublicationDraft(
+  params: MCPProxyPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyPublicationDraft | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(`${publicationBase(params)}/draft`, { token });
+    return res.json();
+  });
+}
+
+/** The tools, resources and prompts the draft will list, or null before any are set. */
+export async function getMCPProxyPublicationDraftDefinition(
+  params: MCPProxyPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyDefinition | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(`${publicationBase(params)}/draft/definition`, { token });
+    return res.json();
+  });
+}
+
+/** Replaces what the draft lists; the server checks it lists at least one named entry. */
+export async function replaceMCPProxyPublicationDraftDefinition(
+  params: MCPProxyPublicationPathParams,
+  body: MCPProxyDefinition,
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPUT(`${publicationBase(params)}/draft/definition`, body, { token });
+  if (!res.ok) throw await res.json();
+}
+
+/**
+ * Everything the MCP server offered (listed or not) when the draft or the live listing
+ * was last synced with it; a listing saved before that was recorded returns its own
+ * definition. Null when the listing has neither.
+ */
+export async function getMCPProxyListingSyncedDefinition(
+  params: MCPProxyPublicationPathParams,
+  which: "draft" | "publication",
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyDefinition | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(`${publicationBase(params)}/${which}/synced-definition`, { token });
+    return res.json();
+  });
+}
+
+/** Records what the MCP server offered when the draft was synced with it; may be empty. */
+export async function replaceMCPProxyPublicationDraftSyncedDefinition(
+  params: MCPProxyPublicationPathParams,
+  body: MCPProxyDefinition,
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPUT(`${publicationBase(params)}/draft/synced-definition`, body, { token });
+  if (!res.ok) throw await res.json();
+}
+
+/** The live listing on a portal, or null when the MCP server isn't published there. */
+export async function getMCPProxyPublication(
+  params: MCPProxyPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyPublication | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(`${publicationBase(params)}/publication`, { token });
+    return res.json();
+  });
+}
+
+/** What the live listing lists, or null when it has no definition. */
+export async function getMCPProxyPublicationDefinition(
+  params: MCPProxyPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyDefinition | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(`${publicationBase(params)}/publication/definition`, { token });
+    return res.json();
+  });
+}
+
+/** Marks the live listing as deprecated on the portal; publishing again lifts it. */
+export async function deprecateMCPProxy(
+  params: MCPProxyPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<MCPProxyPublication> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPOST(`${publicationBase(params)}/deprecate`, {}, { token });
+  return res.json();
+}
+
+/** Which listing of a portal: the draft, or the live (published) one. */
+export type ListingTier = "draft" | "publication";
+
+/** A listing's thumbnail as a Blob, or null when it has none. */
+export async function getMCPProxyListingThumbnail(
+  params: MCPProxyPublicationPathParams,
+  tier: ListingTier,
+  getToken?: () => Promise<string>,
+): Promise<Blob | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(`${publicationBase(params)}/${tier}/thumbnail`, { token });
+    return res.blob();
+  });
+}
+
+/** A listing's Markdown landing page, or null when it has none. */
+export async function getMCPProxyListingLandingPage(
+  params: MCPProxyPublicationPathParams,
+  tier: ListingTier,
+  getToken?: () => Promise<string>,
+): Promise<string | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(`${publicationBase(params)}/${tier}/landing-page`, { token });
+    return res.text();
+  });
+}
+
+/** Sets the draft's thumbnail: a PNG or JPEG of at most 2 MiB. */
+export async function saveMCPProxyDraftThumbnail(
+  params: MCPProxyPublicationPathParams,
+  file: Blob,
+  fileName: string,
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const token = getToken ? await getToken() : undefined;
+  const form = new FormData();
+  form.append("file", file, fileName);
+  await httpPUTRaw(`${publicationBase(params)}/draft/thumbnail`, form, { token });
+}
+
+/** Sets the draft's Markdown landing page; a blank page removes it. */
+export async function saveMCPProxyDraftLandingPage(
+  params: MCPProxyPublicationPathParams,
+  markdown: string,
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const token = getToken ? await getToken() : undefined;
+  await httpPUTRaw(`${publicationBase(params)}/draft/landing-page`, markdown, {
+    token,
+    contentType: "text/markdown; charset=utf-8",
+  });
+}
+
+/** Removes the draft's thumbnail or landing page. */
+export async function deleteMCPProxyDraftContent(
+  params: MCPProxyPublicationPathParams,
+  kind: "thumbnail" | "landing-page",
+  getToken?: () => Promise<string>,
+): Promise<void> {
+  const token = getToken ? await getToken() : undefined;
+  await httpDELETE(`${publicationBase(params)}/draft/${kind}`, { token });
+}
+
+/**
+ * Runs a GET whose 404 means "there is none". httpGET throws on any non-OK
+ * status before the body can be read, so the 404 is caught here.
+ */
+async function noneOn404<T>(get: () => Promise<T>): Promise<T | null> {
+  try {
+    return await get();
+  } catch (err) {
+    if ((err as { status?: unknown } | null)?.status === 404) return null;
+    throw err;
+  }
 }
 
 function webhookSecretPath(params: WebhookSecretPathParams): string {

@@ -26,6 +26,13 @@ import type {
   APIPortalPathParams,
   APIPortalUpdateRequest,
   ListAPIPortalsPathParams,
+  MCPProxyDefinition,
+  MCPProxyPublication,
+  MCPProxyPublicationDraft,
+  MCPProxyPublicationDraftRequest,
+  MCPProxyPublicationListResponse,
+  MCPProxyPublicationPathParams,
+  MCPProxyPublicationsPathParams,
   PortalWebhookSecretParams,
   WebhookSecret,
   WebhookSecretCreateRequest,
@@ -45,10 +52,28 @@ import {
   getAPIPortal,
   listAPIPortals,
   updateAPIPortal,
+  listMCPProxyPublications,
+  getMCPProxyPublication,
+  getMCPProxyPublicationDefinition,
+  getMCPProxyPublicationDraft,
+  getMCPProxyPublicationDraftDefinition,
+  replaceMCPProxyPublicationDraftDefinition,
+  getMCPProxyListingSyncedDefinition,
+  replaceMCPProxyPublicationDraftSyncedDefinition,
+  publishMCPProxy,
+  saveMCPProxyPublicationDraft,
+  unpublishMCPProxy,
+  deprecateMCPProxy,
+  getMCPProxyListingThumbnail,
+  getMCPProxyListingLandingPage,
+  saveMCPProxyDraftThumbnail,
+  saveMCPProxyDraftLandingPage,
+  deleteMCPProxyDraftContent,
   documentFromPortalCreate,
   documentFromPortalUpdate,
   portalFromDocument,
   portalListFromDocuments,
+  type ListingTier,
 } from "../apis/api-portals";
 import {
   extractServerErrorMessage,
@@ -154,6 +179,7 @@ export function useDeleteAPIPortal() {
       queryClient.removeQueries({ queryKey: ["api-portal-connection", params] });
       // The portal's webhook secret is deleted with it.
       queryClient.invalidateQueries({ queryKey: ["webhook-secret"] });
+      queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
     },
   });
 }
@@ -223,6 +249,260 @@ export function useRotateWebhookSecret() {
     },
     mutationFn: (params) => rotateWebhookSecret(params, getToken),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: ["webhook-secret"] }),
+  });
+}
+
+export function useListMCPProxyPublications(params: MCPProxyPublicationsPathParams) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyPublicationListResponse>({
+    queryKey: ["mcp-proxy-publications", params],
+    queryFn: () => listMCPProxyPublications(params, getToken),
+    enabled: portalPresent && !!params.orgName && !!params.proxyId,
+  });
+}
+
+export function useSaveMCPProxyPublicationDraft() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    MCPProxyPublicationDraft,
+    unknown,
+    { params: MCPProxyPublicationPathParams; body: MCPProxyPublicationDraftRequest }
+  >({
+    // A step of the publish flow, which announces its own outcome.
+    action: { verb: "update", target: "listing draft" },
+    showSuccess: false,
+    // The page shows the server's full reason inline (a toast is one line and cuts it off).
+    showError: false,
+    mutationFn: ({ params, body }) => saveMCPProxyPublicationDraft(params, body, getToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+    },
+  });
+}
+
+export function usePublishMCPProxy() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<MCPProxyPublication, unknown, MCPProxyPublicationPathParams>({
+    action: { verb: "publish", target: "MCP proxy" },
+    // The page shows its own toast naming the AI Hub (e.g. "Published to <name>."), so none here.
+    showSuccess: false,
+    // The page shows the server's full reason inline (a toast is one line and cuts it off).
+    showError: false,
+    mutationFn: (params) => publishMCPProxy(params, getToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+    },
+  });
+}
+
+export function useUnpublishMCPProxy() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<void, unknown, MCPProxyPublicationPathParams>({
+    action: { verb: "unpublish", target: "MCP proxy" },
+    // The page shows its own toast naming the AI Hub (e.g. "Published to <name>."), so none here.
+    showSuccess: false,
+    // The page shows the server's full reason inline (a toast is one line and cuts it off).
+    showError: false,
+    mutationFn: (params) => unpublishMCPProxy(params, getToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+    },
+  });
+}
+
+// One MCP server's listing on one portal. The keys sit under
+// "mcp-proxy-publications", so every publishing mutation refreshes them too.
+function listingEnabled(params: MCPProxyPublicationPathParams): boolean {
+  return !!params.orgName && !!params.portalHandle && !!params.proxyId;
+}
+
+export function useGetMCPProxyPublicationDraft(params: MCPProxyPublicationPathParams) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyPublicationDraft | null>({
+    queryKey: ["mcp-proxy-publications", "draft", params],
+    queryFn: () => getMCPProxyPublicationDraft(params, getToken),
+    enabled: portalPresent && listingEnabled(params),
+  });
+}
+
+export function useGetMCPProxyPublicationDraftDefinition(
+  params: MCPProxyPublicationPathParams,
+  options?: { enabled?: boolean },
+) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyDefinition | null>({
+    queryKey: ["mcp-proxy-publications", "draft-definition", params],
+    queryFn: () => getMCPProxyPublicationDraftDefinition(params, getToken),
+    enabled: portalPresent && listingEnabled(params) && (options?.enabled ?? true),
+  });
+}
+
+export function useGetMCPProxyPublication(params: MCPProxyPublicationPathParams) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyPublication | null>({
+    queryKey: ["mcp-proxy-publications", "live", params],
+    queryFn: () => getMCPProxyPublication(params, getToken),
+    enabled: portalPresent && listingEnabled(params),
+  });
+}
+
+export function useGetMCPProxyPublicationDefinition(
+  params: MCPProxyPublicationPathParams,
+  options?: { enabled?: boolean },
+) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyDefinition | null>({
+    queryKey: ["mcp-proxy-publications", "live-definition", params],
+    queryFn: () => getMCPProxyPublicationDefinition(params, getToken),
+    enabled: portalPresent && listingEnabled(params) && (options?.enabled ?? true),
+  });
+}
+
+export function useReplaceMCPProxyPublicationDraftDefinition() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    void,
+    unknown,
+    { params: MCPProxyPublicationPathParams; body: MCPProxyDefinition }
+  >({
+    // A step of saving the draft, which announces its own outcome.
+    action: { verb: "update", target: "listing tools" },
+    showSuccess: false,
+    // The page shows the server's full reason inline (a toast is one line and cuts it off).
+    showError: false,
+    mutationFn: ({ params, body }) =>
+      replaceMCPProxyPublicationDraftDefinition(params, body, getToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+    },
+  });
+}
+
+/** What the MCP server offered when the draft or live listing was last synced with it. */
+export function useGetMCPProxyListingSyncedDefinition(
+  params: MCPProxyPublicationPathParams,
+  which: "draft" | "publication",
+  options?: { enabled?: boolean },
+) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPProxyDefinition | null>({
+    queryKey: ["mcp-proxy-publications", `${which}-synced-definition`, params],
+    queryFn: () => getMCPProxyListingSyncedDefinition(params, which, getToken),
+    enabled: portalPresent && listingEnabled(params) && (options?.enabled ?? true),
+  });
+}
+
+export function useReplaceMCPProxyPublicationDraftSyncedDefinition() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    void,
+    unknown,
+    { params: MCPProxyPublicationPathParams; body: MCPProxyDefinition }
+  >({
+    // A step of saving the draft, which announces its own outcome.
+    action: { verb: "update", target: "listing tools" },
+    showSuccess: false,
+    showError: false,
+    mutationFn: ({ params, body }) =>
+      replaceMCPProxyPublicationDraftSyncedDefinition(params, body, getToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+    },
+  });
+}
+
+export function useDeprecateMCPProxy() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<MCPProxyPublication, unknown, MCPProxyPublicationPathParams>({
+    action: { verb: "deprecate", target: "MCP proxy" },
+    // The page shows its own toast naming the AI Hub (e.g. "Published to <name>."), so none here.
+    showSuccess: false,
+    // The page shows the server's full reason inline (a toast is one line and cuts it off).
+    showError: false,
+    mutationFn: (params) => deprecateMCPProxy(params, getToken),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+    },
+  });
+}
+
+/** A listing's thumbnail (null when it has none); only fetched when the listing says it has one. */
+export function useGetMCPProxyListingThumbnail(
+  params: MCPProxyPublicationPathParams,
+  tier: ListingTier,
+  options?: { enabled?: boolean },
+) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<Blob | null>({
+    queryKey: ["mcp-proxy-publications", `${tier}-thumbnail`, params],
+    queryFn: () => getMCPProxyListingThumbnail(params, tier, getToken),
+    enabled: portalPresent && listingEnabled(params) && (options?.enabled ?? true),
+  });
+}
+
+/** A listing's Markdown landing page (null when it has none). */
+export function useGetMCPProxyListingLandingPage(
+  params: MCPProxyPublicationPathParams,
+  tier: ListingTier,
+  options?: { enabled?: boolean },
+) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<string | null>({
+    queryKey: ["mcp-proxy-publications", `${tier}-landing-page`, params],
+    queryFn: () => getMCPProxyListingLandingPage(params, tier, getToken),
+    enabled: portalPresent && listingEnabled(params) && (options?.enabled ?? true),
+  });
+}
+
+/**
+ * Saves the draft's thumbnail and landing page: a step of saving the draft,
+ * which announces its own outcome.
+ */
+export function useSaveMCPProxyDraftContent() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    void,
+    unknown,
+    {
+      params: MCPProxyPublicationPathParams;
+      /** A new thumbnail, or null to remove it; undefined leaves it. */
+      thumbnail?: { file: Blob; name: string } | null;
+      /** The landing page; blank removes it; undefined leaves it. */
+      landingPage?: string;
+    }
+  >({
+    action: { verb: "update", target: "listing content" },
+    showSuccess: false,
+    // The page shows the server's full reason inline (a toast is one line and cuts it off).
+    showError: false,
+    mutationFn: async ({ params, thumbnail, landingPage }) => {
+      if (thumbnail === null) {
+        await deleteMCPProxyDraftContent(params, "thumbnail", getToken);
+      } else if (thumbnail) {
+        await saveMCPProxyDraftThumbnail(params, thumbnail.file, thumbnail.name, getToken);
+      }
+      if (landingPage !== undefined) {
+        await saveMCPProxyDraftLandingPage(params, landingPage, getToken);
+      }
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+    },
   });
 }
 
