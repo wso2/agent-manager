@@ -166,7 +166,7 @@ func (k *A2AAgentKind) renderPlatform(
 func (k *A2AAgentKind) platformRoutes(
 	ctx context.Context, exposure *models.PlatformAgentExposure, serviceURL, releaseName string,
 ) (upstreamURL string, transports []A2ATransport, found bool, err error) {
-	upstreamURL, err = a2aUpstreamOrigin(serviceURL)
+	upstreamURL, err = a2aUpstreamURL(serviceURL)
 	if err != nil {
 		return "", nil, false, err
 	}

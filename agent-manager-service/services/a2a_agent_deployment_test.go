@@ -207,16 +207,21 @@ func TestGenerateProxiedA2AAgentYAMLCarriesTheSecretOnlyAsARef(t *testing.T) {
 	assert.NotContains(t, transports[1], "pathPrefix", "the gateway rejects an explicit empty prefix")
 }
 
-// The gateway upstream is the agent's origin: the card is read from the service root, and a path on the service URL
-// (OpenChoreo copies the endpoint's base path there, "/" for every A2A agent created without one) is never routing.
-func TestA2AUpstreamOrigin(t *testing.T) {
-	for _, serviceURL := range []string{"http://h:9099", "http://h:9099/", "http://h:9099/v1/"} {
-		origin, err := a2aUpstreamOrigin(serviceURL)
+// The gateway upstream is the agent's service URL, minus the "/" OpenChoreo copies from every endpoint without a base
+// path. A path that is more than that is a legacy agent's routing and stays.
+func TestA2AUpstreamURL(t *testing.T) {
+	for serviceURL, want := range map[string]string{
+		"http://h:9099":     "http://h:9099",
+		"http://h:9099/":    "http://h:9099",
+		"http://h:9099/v1":  "http://h:9099/v1",
+		"http://h:9099/v1/": "http://h:9099/v1",
+	} {
+		upstream, err := a2aUpstreamURL(serviceURL)
 		require.NoError(t, err, serviceURL)
-		assert.Equal(t, "http://h:9099", origin, serviceURL)
+		assert.Equal(t, want, upstream, serviceURL)
 	}
 	for _, serviceURL := range []string{"", "://bad", "/v1"} {
-		_, err := a2aUpstreamOrigin(serviceURL)
+		_, err := a2aUpstreamURL(serviceURL)
 		assert.Error(t, err, serviceURL)
 	}
 }

@@ -855,15 +855,13 @@ func buildEndpoints(req CreateComponentRequest) ([]map[string]any, error) {
 	// and renders the component's Service and HTTPRoutes from it.
 	if req.AgentType.Type == string(utils.AgentTypeAPI) &&
 		utils.IsA2AAgentSubType(req.AgentType.SubType) && req.InputInterface != nil {
-		basePath := req.InputInterface.BasePath
-		if basePath == "" {
-			basePath = "/"
-		}
+		// The service URL takes this path and the gateway forwards to it, so it stays "/"; the requested base path is
+		// the a2aBasePath build parameter.
 		endpoints = append(endpoints, map[string]any{
 			"name":       AgentEndpointName(req.Name),
 			"port":       req.InputInterface.Port,
 			"type":       req.InputInterface.Type,
-			"basePath":   basePath,
+			"basePath":   "/",
 			"visibility": DefaultEndpointVisibility,
 		})
 	}

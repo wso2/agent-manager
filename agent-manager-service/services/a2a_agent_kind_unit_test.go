@@ -272,6 +272,15 @@ func TestA2AAgentKindResolvesAGeneratedReleaseByItsImage(t *testing.T) {
 	assert.Equal(t, bothAt("/v1"), spec.A2A.OperationConfigs.Transports)
 }
 
+// An agent created through the API before the base path existed may have a path on its endpoint. It was forwarded to
+// <service URL>/rpc on main and still is.
+func TestA2AAgentKindKeepsALegacyEndpointPath(t *testing.T) {
+	spec := renderedA2ATransports(t, a2aReleaseStub{serviceURL: goldenA2APlatformURL + "/v1"})
+
+	assert.Equal(t, goldenA2APlatformURL+"/v1", spec.Upstream.URL)
+	assert.Equal(t, a2aDefaultTransports(), spec.A2A.OperationConfigs.Transports)
+}
+
 func TestA2AAgentKindPublishesAtTheRootForARootBasePath(t *testing.T) {
 	spec := renderedA2ATransports(t, generatedRelease("/"))
 	assert.Equal(t, bothAt("/"), spec.A2A.OperationConfigs.Transports)

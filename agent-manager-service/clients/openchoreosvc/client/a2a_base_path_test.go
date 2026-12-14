@@ -70,6 +70,21 @@ func TestA2ABasePathIsSavedAtCreate(t *testing.T) {
 	assert.NotContains(t, params, "a2aBasePath")
 }
 
+// The endpoint's path is the service URL's path, which the gateway forwards to: a new agent never gets one. The base
+// path lives only in the a2aBasePath parameter.
+func TestA2AEndpointIsAlwaysAtTheRoot(t *testing.T) {
+	for _, basePath := range []string{"", "/", "/v1"} {
+		endpoints, err := buildEndpoints(a2aRequest(basePath))
+		require.NoError(t, err)
+		require.Len(t, endpoints, 1)
+		assert.Equal(t, "/", endpoints[0]["basePath"], basePath)
+	}
+
+	params, err := buildWorkflowParameters(a2aRequest("/v1"))
+	require.NoError(t, err)
+	assert.Equal(t, "/v1", params["a2aBasePath"])
+}
+
 // savedA2AComponent runs UpdateComponentBuildParameters against legacyA2AComponentJSON (with extra saved workflow
 // parameters merged in) and returns the workflow parameters and component parameters it writes back.
 func savedA2AComponent(t *testing.T, saved map[string]any, req UpdateComponentBuildParametersRequest) (map[string]any, map[string]any) {
