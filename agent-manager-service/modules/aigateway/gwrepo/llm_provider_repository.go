@@ -43,6 +43,9 @@ type LLMProviderRepository interface {
 	// handle, the first time.
 	SaveGatewayConfig(ctx context.Context, p *gwmodels.LLMProvider) error
 	HasAssociatedProxies(ctx context.Context, providerUUID uuid.UUID) (bool, error)
+	// BudgetsUsing returns the names of the organization's budgets whose llmProvider filter
+	// names the provider: deleting it is refused while any does.
+	BudgetsUsing(ctx context.Context, ouID, handle string) ([]string, error)
 }
 
 // LLMProviderRepo implements LLMProviderRepository on the module's tables and the core's read API.
@@ -278,6 +281,17 @@ func (r *LLMProviderRepo) HasAssociatedProxies(ctx context.Context, providerUUID
 		return false, err
 	}
 	return count > 0, nil
+}
+
+func (r *LLMProviderRepo) BudgetsUsing(ctx context.Context, ouID, handle string) ([]string, error) {
+	return BudgetsUsing(r.db.WithContext(ctx), ouID, func(c gwmodels.BudgetConfig) bool {
+		for _, f := range c.Filters {
+			if f.Type == gwmodels.BudgetFilterLLMProvider && f.ID != nil && *f.ID == handle {
+				return true
+			}
+		}
+		return false
+	})
 }
 
 // LLMProxiesUsing lists the handles of the organization's LLM proxies that front the provider, in handle order, at

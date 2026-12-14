@@ -34,6 +34,25 @@ const (
 	ErrCodeIdentityProviderUnsupported = "IDENTITY_PROVIDER_UNSUPPORTED"
 	// ErrCodeTemplateReadOnly: a built-in LLM provider template's gateway settings cannot be changed.
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
+
+	// Budget errors
+	ErrCodeReferenceNotFound   = "REFERENCE_NOT_FOUND"
+	ErrCodeUnsupportedConsumer = "UNSUPPORTED_CONSUMER"
+	ErrCodeInvalidExpression   = "INVALID_EXPRESSION"
+	ErrCodeBudgetAlreadyExists = "BUDGET_ALREADY_EXISTS"
+	ErrCodeBudgetNotFound      = "BUDGET_NOT_FOUND"
+	ErrCodeInvalidCSV          = "INVALID_CSV"
+	ErrCodeInvalidPricing      = "INVALID_PRICING"
+	ErrCodeChannelNotAvailable = "CHANNEL_NOT_AVAILABLE"
+)
+
+// Budget errors. A refused budget request wraps one of them, which sets its status: 409
+// for ErrBudgetConflict, 404 for ErrBudgetNotFound, 400 for ErrBudgetInvalid.
+var (
+	ErrBudgetAlreadyExists = errors.New("budget already exists")
+	ErrBudgetNotFound      = errors.New("budget not found")
+	ErrBudgetConflict      = errors.New("budget conflict")
+	ErrBudgetInvalid       = errors.New("invalid budget")
 )
 
 // The core resources a gateway route addresses by name, when they do not
@@ -93,6 +112,7 @@ var (
 	ErrLLMProviderTemplateNotFound = errors.New("LLM provider template not found")
 	ErrLLMProviderNotFound         = errors.New("LLM provider not found")
 	ErrLLMProviderExists           = errors.New("LLM provider already exists")
+	ErrLLMProviderUsedByBudgets    = errors.New("cannot delete LLM provider: budgets limit spend on it")
 	ErrLLMProxyNotFound            = errors.New("LLM proxy not found")
 	ErrLLMProxyExists              = errors.New("LLM proxy already exists")
 	ErrLLMProxyManagedByAMS        = errors.New("this LLM proxy is managed by an agent or monitor; change the agent's or monitor's LLM configuration instead")
