@@ -54,6 +54,23 @@ func TestAgentIdentityConflictsWith(t *testing.T) {
 	}
 }
 
+func TestAgentIdentityRejectsRepeatedClaimNames(t *testing.T) {
+	const issuer = "https://idp.example.com/"
+	valid := idOf(issuer, "sub", "1")
+	for _, repeated := range []AgentIdentity{
+		idOf(issuer, "sub", "1", "sub", "1"),
+		idOf(issuer, "sub", "2", "sub", "1"),
+	} {
+		assert.False(t, valid.Equal(repeated))
+		assert.False(t, repeated.Equal(valid))
+		assert.False(t, valid.ConflictsWith(repeated))
+		assert.False(t, repeated.ConflictsWith(valid))
+		row := AgentIdentityRow{Claims: repeated.ClaimsJSON()}
+		_, err := row.Identity()
+		require.ErrorContains(t, err, "duplicate claim name")
+	}
+}
+
 func TestAgentIdentityCanonicalAndHash(t *testing.T) {
 	a := idOf("https://idp.example.com/", "tid", "t", "sub", "1", "azp", "b")
 	b := idOf("https://idp.example.com/", "azp", "b", "sub", "1", "tid", "t")
@@ -77,7 +94,7 @@ func TestAgentIdentityCanonicalAndHash(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, decoded.Equal(a))
 	_, err = (&AgentIdentityRow{Claims: "{"}).Identity()
-	require.Error(t, err)
+	require.ErrorContains(t, err, "decode agent identity claims")
 }
 
 func TestAgentIdentitySourceExcludesThunder(t *testing.T) {

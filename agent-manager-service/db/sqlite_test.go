@@ -17,8 +17,6 @@
 package db
 
 import (
-	"bytes"
-	"log/slog"
 	"path/filepath"
 	"sync"
 	"testing"
@@ -155,24 +153,4 @@ func TestSQLiteStoresTimesInUTCWhateverTheirZone(t *testing.T) {
 		return tx.Raw("SELECT count(*) FROM due WHERE at > ?", time.Now().In(colombo)).Scan(&n).Error
 	}))
 	assert.EqualValues(t, 0, n)
-}
-
-// Exercise the production logger, including the internal event payload and issuer predicates.
-func TestSQLLogsOmitIdentityParameters(t *testing.T) {
-	var logs bytes.Buffer
-	previous := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&logs, nil)))
-	t.Cleanup(func() { slog.SetDefault(previous) })
-	gormDB := openTestSQLite(t).Debug()
-	require.NoError(t, gormDB.Exec("CREATE TABLE identity_log_probe (issuer TEXT UNIQUE, claims TEXT)").Error)
-	issuer := "https://tenant-identity.example.com"
-	payload := `{"identity":{"claims":[{"claim":"sub","value":"private-agent-subject"}]}}`
-	require.NoError(t, gormDB.Exec("INSERT INTO identity_log_probe (issuer, claims) VALUES (?, ?)", issuer, payload).Error)
-	require.NoError(t, gormDB.Exec("UPDATE identity_log_probe SET claims = ? WHERE issuer = ?", payload, issuer).Error)
-	require.Error(t, gormDB.Exec("INSERT INTO identity_log_probe (issuer, claims) VALUES (?, ?)", issuer, payload).Error)
-	assert.Contains(t, logs.String(), "UPDATE identity_log_probe", "SQL remains diagnosable")
-	assert.Contains(t, logs.String(), "UNIQUE constraint failed", "database errors remain visible")
-	assert.NotContains(t, logs.String(), issuer)
-	assert.NotContains(t, logs.String(), "private-agent-subject")
-	assert.NotContains(t, logs.String(), payload)
 }

@@ -20,6 +20,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"sort"
 	"time"
 
@@ -100,12 +101,18 @@ func (i AgentIdentity) ExcludesThunder() bool {
 
 // Equal reports whether two identities are the same, claims compared as sets.
 func (i AgentIdentity) Equal(o AgentIdentity) bool {
+	if !i.hasUniqueClaimNames() || !o.hasUniqueClaimNames() {
+		return false
+	}
 	return i.Source == o.Source && i.Issuer == o.Issuer && i.ClaimsJSON() == o.ClaimsJSON()
 }
 
 // ConflictsWith detects identities one token could match: the issuer and every
 // shared claim agree. Disjoint claim sets conflict because a token can hold both.
 func (i AgentIdentity) ConflictsWith(o AgentIdentity) bool {
+	if !i.hasUniqueClaimNames() || !o.hasUniqueClaimNames() {
+		return false
+	}
 	if i.Issuer != o.Issuer {
 		return false
 	}
@@ -117,6 +124,17 @@ func (i AgentIdentity) ConflictsWith(o AgentIdentity) bool {
 		if v, shared := values[c.Claim]; shared && v != c.Value {
 			return false
 		}
+	}
+	return true
+}
+
+func (i AgentIdentity) hasUniqueClaimNames() bool {
+	seen := make(map[string]struct{}, len(i.Claims))
+	for _, claim := range i.Claims {
+		if _, exists := seen[claim.Claim]; exists {
+			return false
+		}
+		seen[claim.Claim] = struct{}{}
 	}
 	return true
 }
@@ -151,7 +169,11 @@ func (AgentIdentityIssuerRow) TableName() string { return "agent_external_identi
 func (r *AgentIdentityRow) Identity() (AgentIdentity, error) {
 	var claims []AgentIdentityClaim
 	if err := json.Unmarshal([]byte(r.Claims), &claims); err != nil {
-		return AgentIdentity{}, err
+		return AgentIdentity{}, fmt.Errorf("decode agent identity claims: %w", err)
 	}
-	return AgentIdentity{Source: r.Source, Issuer: r.Issuer, Claims: claims}, nil
+	identity := AgentIdentity{Source: r.Source, Issuer: r.Issuer, Claims: claims}
+	if !identity.hasUniqueClaimNames() {
+		return AgentIdentity{}, fmt.Errorf("decode agent identity claims: duplicate claim name")
+	}
+	return identity, nil
 }

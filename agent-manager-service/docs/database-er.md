@@ -354,7 +354,7 @@ erDiagram
     agents ||--o{ agent_labels : owns
     agents ||--o{ agent_identities : owns
     environments ||--o{ agent_identities : has
-    agents ||--o{ agent_external_identities : owns
+    agents ||--o| agent_external_identities : owns
     secrets ||--o{ identity_providers : has
     identity_providers ||--o{ oauth2_keys : has
     secrets ||--o{ oauth2_keys : has
