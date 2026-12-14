@@ -222,34 +222,6 @@ func TestEachPasswordOnlyInItsReadersFolder(t *testing.T) {
 	}
 }
 
-// TestWriteGivesTheSigningFolderToObservabilityQuery: the signing folder is
-// created empty, mode 0700, with observability-query's owner, and a rerun
-// leaves the key observability-query saved there.
-func TestWriteGivesTheSigningFolderToObservabilityQuery(t *testing.T) {
-	owners, gids := distinctOwners(t)
-	if owners == nil {
-		t.Log("the user is in too few groups: owners are not checked")
-	}
-	dir := t.TempDir()
-	require.NoError(t, Write(testConfig(owners), dir))
-	signing := filepath.Join(dir, SigningDir)
-	entries, err := os.ReadDir(signing)
-	require.NoError(t, err)
-	assert.Empty(t, entries, "Write put a file in the signing folder")
-	info, err := os.Stat(signing)
-	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "the signing folder's mode")
-	if owners != nil {
-		assert.Equal(t, gids[QueryDir], gidOf(t, signing), "the signing folder's group")
-	}
-
-	const saved = "a key observability-query saved"
-	file := filepath.Join(SigningDir, filepath.Base(SigningKeyFile))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte(saved), 0o600))
-	require.NoError(t, Write(testConfig(owners), dir))
-	assert.Equal(t, saved, readFile(t, dir, file), "a rerun changed observability-query's signing key")
-}
-
 func TestWriteRefusesAPasswordTheStoreWouldRead(t *testing.T) {
 	dir := t.TempDir()
 	err := Write(Config{Store: Store{Logins: []Login{{Name: "writer", Dir: StoreDir}}}}, dir)
@@ -459,7 +431,7 @@ func TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile(t *testing.T) {
 }
 
 // TestNoCollectorConfigWithoutAnExporter: with no exporter there is no
-// collector config, but observability-query still gets its signing folder.
+// collector config.
 func TestNoCollectorConfigWithoutAnExporter(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)
@@ -467,7 +439,6 @@ func TestNoCollectorConfigWithoutAnExporter(t *testing.T) {
 	require.NoError(t, Write(cfg, dir))
 	_, err := os.Stat(filepath.Join(dir, CollectorDir, CollectorConfigFile))
 	assert.ErrorIs(t, err, fs.ErrNotExist)
-	assert.DirExists(t, filepath.Join(dir, SigningDir))
 }
 
 func TestWriteRefusesACollectorConfigHoldingAPassword(t *testing.T) {

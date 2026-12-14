@@ -188,6 +188,9 @@ jobs:
               | select(startswith("STACK_") | not)' <<<"$cfg")" = ""
             test "$(jq -r '.services["amp-api"].environment | keys | map(select(startswith("AMP_"))) | join(",")' <<<"$cfg")" = AMP_CONFIG,AMP_DATA_DIR,AMP_MODULES
             test -z "$(mounts observability-query | grep -E '^amp-(data|secrets|shared-secrets):' || true)"
+            # The image gives observability-query its signing key folder, so
+            # observability-init doesn't mount it.
+            test -z "$(mounts observability-init | grep '^observability-signing:' || true)"
             # Who mounts what: each folder by its reader, read-only; the
             # credential step alone writes the credential, and
             # observability-query alone mounts its signing key folder.
@@ -273,6 +276,8 @@ jobs:
           test "$(jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE' <<<"$cfg")" = /run/secrets/observability-query-credential
           test "$(jq -r '[.services | to_entries[] | select(.value.secrets) | .key] | join(",")' <<<"$cfg")" = observability-query
           test "$(jq -r '.services["observability-query"].secrets[0] | "\(.source) \(.uid):\(.gid) \(.mode)"' <<<"$cfg")" = "observability-query-credential 1000:1000 0400"
+          # Only observability-query mounts its signing key folder, which its image makes.
+          test "$(jq -r '.services | to_entries[] | select(any(.value.volumes[]?; .source == "observability-signing")) | .key' <<<"$cfg")" = observability-query
           test -z "$(jq -r '.services[].environment // {} | tostring' <<<"$cfg" | grep sample-credential || true)"
           test "$(jq -r '[.services[].ports[]?.host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
           # The same services as the main stack's, but for their mounts,

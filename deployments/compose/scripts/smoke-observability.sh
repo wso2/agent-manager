@@ -19,8 +19,9 @@
 #     setting; observability-query never mounts amp-api's data, runs as 1000
 #     with a read-only root filesystem, and its credential is 0600, owned by
 #     1000, and kept when its step runs again;
-#   - observability-query alone mounts its signing folder, 0700, with its
-#     signing key 0600, both owned by 1000; the collector mounts no keys
+#   - observability-query alone mounts its signing folder, observability-init
+#     included, 0700, with its signing key 0600, both owned by 1000; the
+#     collector mounts no keys
 #     file, and reads observability-query's keys URL, which serves one public
 #     key and no private part;
 #   - with the bundled gateway, amp-api writes its key 0640 in a 0750
@@ -466,10 +467,11 @@ check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" ca
 check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
 check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
 check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
-# observability-query alone mounts its signing folder, and its key is its
-# user's alone; the collector mounts no keys file. The keys URL serves one
-# public key and no private part.
+# observability-query alone mounts its signing folder, observability-init
+# included, and its key is its user's alone; the collector mounts no keys
+# file. The keys URL serves one public key and no private part.
 check query-mounts-signing-folder true "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/amp/signing"}}{{.RW}}{{end}}{{end}}' "$QUERY_C")"
+check obs-init-mounts-no-signing-folder "" "$(volumes_of "$OBS_INIT_C" | grep -x observability-signing || true)"
 check collector-mounts-no-keys "" "$(volumes_of "$COLLECTOR_C" | grep -E '^observability-(keys|signing)$' | tr '\n' ' ')"
 check signing-folder "700 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing)"
 check signing-key-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing/signing-key.pem)"
