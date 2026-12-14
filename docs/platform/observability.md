@@ -117,10 +117,11 @@ On Agent Manager's machine, from the bundle's folder:
 3. Start:
 
    ```bash
+   docker compose --profile observability down
    docker compose up -d --wait
    ```
 
-   `amp-api` reads the certificate and `amp.yaml` only when it starts, and Compose recreates a running `amp-api` only when its `AMP_MODULES` changes. When it was already `ai-gateway,observability`, as with `observability` in `COMPOSE_PROFILES` on the one-machine stack, also run `docker compose restart amp-api`. `query-url` must be https unless its host is this machine (`localhost`, a name ending in `.localhost`, or a loopback address), since browsers and amctl send the user's sign-in token to it: with plain http to another host, `amp-api` does not start, and logs `failed to start the modules` with `MODULE_OBSERVABILITY_QUERY_URL` as the reason.
+   `down` stops a one-machine data plane that is running: a plain `up` leaves it running beside the new one, with a credential `amp-api` still accepts, since Compose stops no service of a profile that is off ([Turn it off](#turn-it-off)). It also starts `amp-api` again, which reads the certificate and `amp.yaml` only when it starts. `query-url` must be https unless its host is this machine (`localhost`, a name ending in `.localhost`, or a loopback address), since browsers and amctl send the user's sign-in token to it: with plain http to another host, `amp-api` does not start, and logs `failed to start the modules` with `MODULE_OBSERVABILITY_QUERY_URL` as the reason.
 
 4. Make observability-query's credential. It is printed once, and `amp-api` keeps only its hash:
 
