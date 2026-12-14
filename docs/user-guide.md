@@ -193,13 +193,13 @@ On Kubernetes:
 kubectl create namespace gateways
 kubectl -n gateways create secret generic edge-token --from-literal=token=<token>
 helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/gateway --version <version> -n gateways \
-  --set controlPlane.url=https://<internal host>:9243 \
+  --set controlPlane.url='<internal URL, with its port>' \
   --set controlPlane.token.existingSecret=edge-token \
   --set amp.jwksUrl=<public URL>/auth/external/jwks.json \
   --set listener.host=<gateway host>
 ```
 
-For a private CA, add `--set controlPlane.caSecret=<a Secret with its ca.crt>`. [The gateway chart's README](../deployments/helm/gateway/README.md) lists every setting.
+The internal URL is the one the console shows, with its port: `https://amp.example.com:9243` on the internal port, or `https://amp-internal.example.com:443` behind an Ingress. For a private CA, add `--set controlPlane.caSecret=<a Secret with its ca.crt>`. [The gateway chart's README](../deployments/helm/gateway/README.md) lists every setting.
 
 On Docker, from the release's Compose bundle:
 

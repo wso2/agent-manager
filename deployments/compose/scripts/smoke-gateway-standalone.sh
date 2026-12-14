@@ -56,7 +56,8 @@ INTERNAL_PORT="$(setting AMP_INTERNAL_PORT 9243)"
 API_PORT="$(setting AMP_API_PORT 9000)"
 # A name of its own each run, so the cleanup never removes a gateway it did not create.
 NAME="docker-remote-$(date +%s)-$$"
-PROJECT=amp-gateway-smoke
+# Its own Compose project too, so two runs never share containers or volumes.
+PROJECT="$NAME"
 registered=
 
 PASSWORD="${AMP_ADMIN_PASSWORD:-}"

@@ -64,7 +64,8 @@ render() { # render <release> [helm args]: the rendered manifests, with the toke
 none() {
 	local what="$1" text="$2"
 	shift 2
-	if grep -q "$@" <<<"$text"; then bad "$what"; else ok; fi
+	# Empty text is a failed render, not an absence.
+	if [ -z "$text" ]; then bad "$what: nothing rendered"; elif grep -q "$@" <<<"$text"; then bad "$what"; else ok; fi
 }
 
 # refuses <description> <text the error must contain> [helm args]
@@ -209,7 +210,10 @@ none "listener-cert: cert-manager" "$(job "$(render gw-a --set controlPlane.toke
 check "listener-cert: IP host" grep -q 'subjectAltName=IP:$GATEWAY_HOST' <<<"$(job "$(render gw-a --set controlPlane.token.value=t1 --set listener.host=10.0.0.5)")"
 check "token key defaults" grep -q -- '--from-literal=token="$TOKEN"' <<<"$(job "$(render gw-a --set controlPlane.token.value=t1 --set controlPlane.token.key=)")"
 sum() { grep 'checksum/token:' <<<"$1" | awk '{print $2}'; }
-check "checksum-token" test "$(sum "$inline")" != "$(sum "$(render gw-a --set controlPlane.token.value=t2)")"
+t1sum="$(sum "$inline")"
+t2sum="$(sum "$(render gw-a --set controlPlane.token.value=t2)")"
+check "checksum-token: both rendered" test -n "$t1sum" -a -n "$t2sum"
+check "checksum-token" test "$t1sum" != "$t2sum"
 check "secrets-hook: restricted" grep -q 'readOnlyRootFilesystem: true' <<<"$(job "$inline")"
 
 # --- review fixes ----------------------------------------------------------
@@ -241,6 +245,22 @@ thi="$(toml "$(render gw-a --set controlPlane.insecureSkipVerify=true --set thun
 check "thunder verified" test "$(grep -c 'skipTlsVerify = true' <<<"$thi")" = 1
 # Selector values stay strings.
 check "selector quoted" grep -q 'app.kubernetes.io/name: "123"' <<<"$(render gw-a -f "$work/name.yaml")"
+
+# --- second review ---------------------------------------------------------
+check "admin Secret apart from the product's" grep -qx 'Secret gw-a-gateway-admin-credentials' <<<"$(names "$a")"
+refuses "file credential path with .." ".." "${base[@]}" "${token[@]}" --set config.redis.enabled=true \
+	--set controller.redis.passwordSecretRef.name=r --set controller.redis.passwordSecretRef.source=file \
+	--set controller.redis.passwordSecretRef.key=db..password
+check "reserved admin-mode annotation once" test "$(grep -c 'gateway.api-platform.wso2.com/admin-credentials:' <<<"$(doc_of "$(render gw-a --set 'configMap.annotations.gateway\.api-platform\.wso2\.com/admin-credentials=x')" ConfigMap gw-a-gateway-config)")" = 1
+check "chart checksums once" test "$(grep -c '^        checksum/llm-pricing:' <<<"$(doc_of "$(render gw-a --set 'commonAnnotations.checksum/llm-pricing=fixed')" Deployment gw-a-gateway-controller)")" = 1
+check "runtime off: no traffic-log check" render gw-a --set runtime.deployment.enabled=false \
+	--set 'config.traffic_logging.outputs={file}' --set config.traffic_logging.file.path=/data/x.log
+refuses "traffic-log file path required" "config.traffic_logging.file.path is required" "${base[@]}" "${token[@]}" \
+	--set 'config.traffic_logging.outputs={file}'
+refuses "sqlite: one controller" "replicaCount" "${base[@]}" "${token[@]}" --set controller.deployment.replicaCount=2
+check "pdb: maxUnavailable alone" grep -q 'maxUnavailable: 1' <<<"$(render gw-a --set controller.podDisruptionBudget.enabled=true --set controller.podDisruptionBudget.maxUnavailable=1)"
+check "pdb: maxUnavailable 0" grep -q 'maxUnavailable: 0' <<<"$(render gw-a --set runtime.podDisruptionBudget.enabled=true --set runtime.podDisruptionBudget.maxUnavailable=0)"
+check "pdb: default minAvailable" grep -q 'minAvailable: 1' <<<"$(render gw-a --set runtime.podDisruptionBudget.enabled=true)"
 
 echo "test-gateway-chart: $pass passed, $fail failed"
 test "$fail" -eq 0

@@ -95,12 +95,16 @@ check "listener certificate host" grep -q 'value: "other-gateway-runtime"' <<<"$
 
 # A release named like a gateway: no name twice, and none shared with a
 # gateway release beside it.
-dups="$(names "$(helm template ai-gateway "$chart")" | sort | uniq -d)"
+aig="$(helm template ai-gateway "$chart")"
+dups="$(names "$aig" | sort | uniq -d)"
+check "release named like a gateway: rendered" test -n "$aig"
 check "release named like a gateway: unique names: $dups" test -z "$dups"
 gwchart="$REPO_ROOT/deployments/helm/gateway"
 beside="$(helm template amp-gateway "$gwchart" --set controlPlane.url=https://amp:9243 \
 	--set controlPlane.token.existingSecret=t --set amp.jwksUrl=http://amp:8080/j --set listener.host=h)"
-shared="$(comm -12 <(names "$(helm template amp "$chart")" | sort -u) <(names "$beside" | sort -u))"
+product="$(helm template amp "$chart")"
+check "product and gateway rendered" test -n "$product" -a -n "$beside"
+shared="$(comm -12 <(names "$product" | sort -u) <(names "$beside" | sort -u))"
 check "product amp beside gateway amp-gateway: no shared names: $shared" test -z "$shared"
 long="$(printf 'a%.0s' $(seq 53))"
 toolong="$(names "$(helm template "$long" "$chart")" | awk '$1 ~ /^(Deployment|Service|Job)$/ && length($2) > 63' | tr '\n' ' ')"

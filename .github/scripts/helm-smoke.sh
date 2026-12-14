@@ -46,8 +46,9 @@ RELEASE="${RELEASE:-amp}"
 API_PORT="${API_PORT:-9000}"
 INTERNAL_PORT="${INTERNAL_PORT:-9243}"
 VALUES="deployments/helm/amp/ci/default-values.yaml"
-# The bundled gateway's names, as its chart makes them.
-GATEWAY="$RELEASE-gateway"
+# The bundled gateway's base name, read from its controller Deployment once
+# installed (a long release name or gateway.fullnameOverride changes it).
+GATEWAY=""
 SMOKE="deployments/compose/scripts/smoke.sh"
 REMOTE_GATEWAY="${REMOTE_GATEWAY:-1}"
 GATEWAY_NAMESPACE="${GATEWAY_NAMESPACE:-gw}"
@@ -243,6 +244,10 @@ smoke() {
 # its uid, version and data.
 secrets_state() {
     local gw
+    [ -n "$GATEWAY" ] || GATEWAY="$(kubectl -n "$NAMESPACE" get deployment \
+        -l "app.kubernetes.io/instance=$RELEASE,app.kubernetes.io/component=controller" \
+        -o jsonpath='{.items[0].metadata.name}')"
+    GATEWAY="${GATEWAY%-controller}"
     kubectl -n "$NAMESPACE" get secret "$RELEASE-secrets" "$RELEASE-admin" "$RELEASE-gateway-token" \
         "$GATEWAY-encryption-key" "$GATEWAY-listener-tls" -o json |
         jq -r '.items[] | "\(.metadata.name) \(.metadata.uid) \(.metadata.resourceVersion) \(.data | tostring | @base64)"'

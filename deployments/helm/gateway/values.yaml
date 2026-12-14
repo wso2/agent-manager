@@ -963,7 +963,7 @@ controller:
   # mounted as a file, never an environment variable or the ConfigMap.
   #   - existingSecret set: the password is read from that Secret's existingSecretKey.
   #   - otherwise, on install, the chart generates a random password into the Secret
-  #     <fullname>-admin (keys username, password). Upgrades reuse it and
+  #     <fullname>-admin-credentials (keys username, password). Upgrades reuse it and
   #     helm uninstall keeps it. If that Secret is deleted, upgrades fail rather than
   #     generate a different credential.
   # Rendering without cluster access (helm template, Argo CD, --dry-run=client)
@@ -1175,12 +1175,13 @@ controller:
     # Scale-up / scale-down behavior tuning (autoscaling/v2 HorizontalPodAutoscalerBehavior).
     behavior: {}
   # Pod Disruption Budget for the controller.
-  # minAvailable and maxUnavailable are mutually exclusive; set only one.
+  # minAvailable and maxUnavailable are mutually exclusive; set only one (0 counts).
+  # With neither, minAvailable is 1.
   podDisruptionBudget:
     enabled: false
     # Minimum number of pods that must remain available during a disruption.
     # Accepts an integer or a percentage string (e.g. "50%").
-    minAvailable: 1
+    minAvailable: ""
     # Maximum number of pods that may be unavailable during a disruption.
     # Accepts an integer or a percentage string (e.g. "25%").
     maxUnavailable: ""
@@ -1213,6 +1214,8 @@ runtime:
   # bounds the file, not the kubelet — the kubelet's limit EVICTS the pod.
   trafficLogVolume:
     # enabled is auto-derived from whether traffic_logging.outputs contains "file".
+    # The file output also needs config.traffic_logging.file.path, a path under mountPath
+    # (for example /var/log/wso2/traffic.log): the chart refuses it without one.
     # Uncomment only to override; leaving it commented is what keeps the auto-provisioning working.
     # enabled: true
     mountPath: /var/log/wso2
@@ -1416,12 +1419,13 @@ runtime:
     # Scale-up / scale-down behavior tuning (autoscaling/v2 HorizontalPodAutoscalerBehavior).
     behavior: {}
   # Pod Disruption Budget for the gateway runtime.
-  # minAvailable and maxUnavailable are mutually exclusive; set only one.
+  # minAvailable and maxUnavailable are mutually exclusive; set only one (0 counts).
+  # With neither, minAvailable is 1.
   podDisruptionBudget:
     enabled: false
     # Minimum number of pods that must remain available during a disruption.
     # Accepts an integer or a percentage string (e.g. "50%").
-    minAvailable: 1
+    minAvailable: ""
     # Maximum number of pods that may be unavailable during a disruption.
     # Accepts an integer or a percentage string (e.g. "25%").
     maxUnavailable: ""

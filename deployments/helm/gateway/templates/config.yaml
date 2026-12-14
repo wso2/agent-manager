@@ -47,8 +47,10 @@ metadata:
   annotations:
     {{- /* Read back on upgrade by gateway.adminCredentials; do not remove. */}}
     gateway.api-platform.wso2.com/admin-credentials: {{ $adminCredentials.mode | quote }}
-    {{- with (include "gateway.annotations" (list . .Values.configMap.annotations)) }}
-    {{- . | nindent 4 }}
+    {{- with (include "gateway.annotations" (list . (omit (default (dict) .Values.configMap.annotations) "gateway.api-platform.wso2.com/admin-credentials"))) | fromYaml | default (dict) }}
+    {{- with omit . "gateway.api-platform.wso2.com/admin-credentials" }}
+    {{- include "gateway.renderStringMap" . | nindent 4 }}
+    {{- end }}
     {{- end }}
 data:
   config.toml: |

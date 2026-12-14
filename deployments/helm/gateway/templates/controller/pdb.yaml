@@ -18,11 +18,11 @@ under the License.
 {{- $controller := .Values.controller -}}
 {{- $pdb := $controller.podDisruptionBudget -}}
 {{- if and $controller.deployment.enabled $pdb.enabled }}
-{{- if and $pdb.minAvailable $pdb.maxUnavailable }}
+{{- /* Set means given, 0 included; with neither, minAvailable 1. */}}
+{{- $hasMin := and (not (kindIs "invalid" $pdb.minAvailable)) (ne (toString $pdb.minAvailable) "") }}
+{{- $hasMax := and (not (kindIs "invalid" $pdb.maxUnavailable)) (ne (toString $pdb.maxUnavailable) "") }}
+{{- if and $hasMin $hasMax }}
 {{- fail "controller.podDisruptionBudget: only one of minAvailable or maxUnavailable may be set" }}
-{{- end }}
-{{- if not (or $pdb.minAvailable $pdb.maxUnavailable) }}
-{{- fail "controller.podDisruptionBudget: one of minAvailable or maxUnavailable must be set" }}
 {{- end }}
 apiVersion: policy/v1
 kind: PodDisruptionBudget
@@ -38,9 +38,9 @@ spec:
   selector:
     matchLabels:
       {{- include "gateway.componentSelectorLabels" (list . "controller") | nindent 6 }}
-  {{- if $pdb.minAvailable }}
-  minAvailable: {{ $pdb.minAvailable }}
-  {{- else if $pdb.maxUnavailable }}
+  {{- if $hasMax }}
   maxUnavailable: {{ $pdb.maxUnavailable }}
+  {{- else }}
+  minAvailable: {{ ternary $pdb.minAvailable 1 $hasMin }}
   {{- end }}
 {{- end }}

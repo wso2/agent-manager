@@ -51,7 +51,7 @@ never share one.
 {{- end -}}
 
 {{/*
-A Secret's name: <fullname>-<suffix>, for token, encryption-key, listener-tls, admin.
+A Secret's name: <fullname>-<suffix>, for token, encryption-key, listener-tls, admin-credentials.
 Usage: include "gateway.secretName" (list . "token")
 */}}
 {{- define "gateway.secretName" -}}
@@ -346,6 +346,9 @@ inUse, token (the quoted TOML value config.toml assigns: an env or file token).
 {{- if or (eq $mountPath "/etc/gateway-controller") (hasPrefix "/etc/gateway-controller/config.toml" $mountPath) (hasPrefix "/etc/gateway-controller/controller-secrets.toml" $mountPath) -}}
 {{- fail (printf "%s.mountPath must not be /etc/gateway-controller or overlap its config files; use a directory such as /secrets/gateway-controller/<name>." $s.field) -}}
 {{- end -}}
+{{- if contains ".." $path -}}
+{{- fail (printf "%s: the file path %q contains \"..\", which the gateway refuses to read; rename the key or the mountPath." $s.field $path) -}}
+{{- end -}}
 {{- end -}}
 {{- $token := printf `'{{ env "%s" "" }}'` $s.envVar -}}
 {{- if eq $s.source "file" -}}
@@ -412,7 +415,7 @@ and the Secret mounts render it like a user given in values.
 Modes:
   none      basic auth is disabled, users are given in values, or generate is false.
   existing  adminCredentials.existingSecret names the Secret holding the password.
-  generated the chart's Secret <fullname>-admin. Reused when it exists; otherwise
+  generated the chart's Secret <fullname>-admin-credentials. Reused when it exists; otherwise
             generated, on a fresh install or a render without cluster access.
 The mode is recorded on the gateway ConfigMap (annotation
 gateway.api-platform.wso2.com/admin-credentials), so an upgrade whose generated Secret
@@ -441,7 +444,7 @@ UID yet.
 {{- $existing := lookup "v1" "Secret" .Release.Namespace $ac.existingSecret -}}
 {{- with $existing.metadata -}}{{- $_ := set $r "checksum" (sha256sum (printf "%s/%s" .uid .resourceVersion)) -}}{{- end -}}
 {{- else if not (and (hasKey $ac "generate") (eq (toString $ac.generate) "false")) -}}
-{{- $name := include "gateway.secretName" (list . "admin") -}}
+{{- $name := include "gateway.secretName" (list . "admin-credentials") -}}
 {{- /* kube-root-ca.crt exists in every namespace, so an empty lookup means the chart is
        rendered without cluster access (helm template, Argo CD, --dry-run=client). */ -}}
 {{- $online := lookup "v1" "ConfigMap" .Release.Namespace "kube-root-ca.crt" -}}
@@ -524,6 +527,9 @@ volume, token) and byIndex (the same entries keyed by the user's index as a stri
 {{- end -}}
 {{- if or (not (regexMatch `^(/[-_a-zA-Z0-9.]+)+$` $s.mountPath)) (regexMatch `(^|/)\.\.?(/|$)` $s.mountPath) -}}
 {{- fail (printf "%s.mountPath must be an absolute directory path of plain segments (no '.' or '..'), got %q" $field $s.mountPath) -}}
+{{- end -}}
+{{- if contains ".." $s.mountPath -}}
+{{- fail (printf "%s.mountPath %q contains \"..\", which the gateway refuses to read." $field $s.mountPath) -}}
 {{- end -}}
 {{- if or (eq $s.mountPath "/etc/gateway-controller") (hasPrefix "/etc/gateway-controller/config.toml" $s.mountPath) (hasPrefix "/etc/gateway-controller/controller-secrets.toml" $s.mountPath) -}}
 {{- fail (printf "%s.mountPath must not be /etc/gateway-controller or overlap its config files; use a directory such as /secrets/gateway-controller/<name>." $field) -}}

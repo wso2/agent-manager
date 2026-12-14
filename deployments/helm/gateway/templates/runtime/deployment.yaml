@@ -35,9 +35,12 @@ under the License.
   {{- $tlvEnabled = $trafficLogVolume.enabled -}}
 {{- end -}}
 {{- $trafficLogVolume = set $trafficLogVolume "enabled" $tlvEnabled -}}
-{{- if and $trafficLogVolume.enabled $fileSinkSelected -}}
+{{- if and $deployment.enabled $trafficLogVolume.enabled $fileSinkSelected -}}
   {{- $logPath := "" -}}
   {{- if $config.traffic_logging.file -}}{{- $logPath = $config.traffic_logging.file.path | default "" -}}{{- end -}}
+  {{- if not $logPath -}}
+    {{- fail (printf "config.traffic_logging.file.path is required with the file output: a path under runtime.trafficLogVolume.mountPath (%q), for example %s/traffic.log." $trafficLogVolume.mountPath (trimSuffix "/" $trafficLogVolume.mountPath)) -}}
+  {{- end -}}
   {{- /*
     Normalize before comparing. hasPrefix on the raw string would accept
     "/var/log/wso2/../../etc/x.log", which shares the mount prefix textually but
@@ -76,7 +79,7 @@ spec:
     metadata:
       labels:
         {{- include "gateway.componentPodLabels" (list . "gateway-runtime" $deployment.podLabels) | nindent 8 }}
-      {{- $podAnnotations := omit (merge (dict) (default (dict) $deployment.podAnnotations) (default (dict) .Values.commonAnnotations)) "checksum/config" }}
+      {{- $podAnnotations := omit (merge (dict) (default (dict) $deployment.podAnnotations) (default (dict) .Values.commonAnnotations)) "checksum/config" "checksum/llm-pricing" }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
         {{- if and $policies.llmPricing.enabled (not $policies.llmPricing.configMapName) }}

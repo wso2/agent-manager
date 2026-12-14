@@ -127,6 +127,7 @@ describe("SelfHostedSetupSteps", () => {
     expect(screen.getByText("1. Download the gateway")).toBeInTheDocument();
     expect(screen.getByText(/gateway-standalone/, { selector: "pre" })).toBeInTheDocument();
     expect(screen.getByText(/GATEWAY_TOKEN=<your-gateway-token>/)).toBeInTheDocument();
+    expect(screen.getByText(/GATEWAY_CONTROLPLANE_CA_DIR/)).toBeInTheDocument();
     expect(screen.getByText("docker compose up -d --force-recreate --wait")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy configure command" }));

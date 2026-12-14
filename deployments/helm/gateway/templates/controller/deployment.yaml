@@ -52,6 +52,9 @@ under the License.
 {{- $sqlSecret := include "gateway.controllerSecret" (dict "root" . "which" "sqlserver") | fromYaml -}}
 {{- $redisSecret := include "gateway.controllerSecret" (dict "root" . "which" "redis") | fromYaml -}}
 {{- $secretMounts := (include "gateway.controllerSecretMounts" . | fromYaml).mounts -}}
+{{- if and $deployment.enabled (eq .Values.config.controller.storage.type "sqlite") (gt (int $deployment.replicaCount) 1) (not $controller.hpa.enabled) }}
+{{- fail "controller.deployment.replicaCount: the controller runs one replica on SQLite; use PostgreSQL or SQL Server (config.controller.storage.type) for more." }}
+{{- end }}
 {{- if $deployment.enabled }}
 apiVersion: apps/v1
 kind: Deployment
@@ -82,7 +85,7 @@ spec:
     metadata:
       labels:
         {{- include "gateway.componentPodLabels" (list . "controller" $deployment.podLabels) | nindent 8 }}
-      {{- $podAnnotations := omit (merge (dict) (default (dict) $deployment.podAnnotations) (default (dict) .Values.commonAnnotations)) "checksum/config" }}
+      {{- $podAnnotations := omit (merge (dict) (default (dict) $deployment.podAnnotations) (default (dict) .Values.commonAnnotations)) "checksum/config" "checksum/llm-pricing" "checksum/token" "checksum/admin-credentials" }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
         {{- if and $llmPricing.enabled (not $llmPricing.configMapName) }}
