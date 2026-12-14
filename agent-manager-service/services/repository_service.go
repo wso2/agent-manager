@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/gitprovider"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
@@ -38,8 +39,26 @@ type RepositoryService interface {
 	// SetCommitProvider installs an optional deployment-specific commit source.
 	// It is called once during startup, before the HTTP server begins serving.
 	SetCommitProvider(provider RepositoryCommitProvider)
-	// GetLatestCommit returns the latest commit SHA for a given branch
-	GetLatestCommit(ctx context.Context, owner, repo, branch string) (string, error)
+	// GetLatestCommit returns the SHA of the newest commit on the query's branch
+	// that touches its AppPath, or the newest commit on the branch when AppPath is
+	// the repository root. It reads the repository the way ListCommits does.
+	GetLatestCommit(ctx context.Context, ouID string, query LatestCommitQuery) (string, error)
+}
+
+// LatestCommitQuery names the repository, branch and app path of a component
+// whose newest commit GetLatestCommit returns.
+type LatestCommitQuery struct {
+	Owner   string
+	Repo    string
+	Branch  string
+	AppPath string
+	// SecretRef names the Git credentials of a private repository; empty for
+	// a public one.
+	SecretRef string
+	// ProjectName and ComponentName let a deployment-specific commit source
+	// answer for the component (see RepositoryCommitProvider).
+	ProjectName   string
+	ComponentName string
 }
 
 type repositoryService struct {
@@ -301,27 +320,46 @@ func mapListCommitsResponse(result *gitprovider.ListCommitsResponse, limit, offs
 	return response
 }
 
-// GetLatestCommit returns the latest commit SHA for a given branch
-func (s *repositoryService) GetLatestCommit(ctx context.Context, owner, repo, branch string) (string, error) {
-	// Create provider with server-side token configuration
-	provider, err := gitprovider.NewProvider(gitprovider.ProviderGitHub, getGitProviderConfig())
+// GetLatestCommit returns the SHA of the newest commit on the query's branch
+// that touches its AppPath. Filtering by the app path keeps a build of one app in
+// a repository with several from being pinned to a commit that only changed
+// another app. The lookup goes through ListCommits, so it reads the repository
+// with the same source and credentials the commit listing does.
+func (s *repositoryService) GetLatestCommit(ctx context.Context, ouID string, query LatestCommitQuery) (string, error) {
+	req := spec.NewListCommitsRequest(query.Owner, query.Repo)
+	if query.Branch != "" {
+		req.SetBranch(query.Branch)
+	}
+	if path := commitPathFilter(query.AppPath); path != "" {
+		req.SetPath(path)
+	}
+	if query.SecretRef != "" {
+		req.SetSecretRef(query.SecretRef)
+	}
+	if query.ProjectName != "" && query.ComponentName != "" {
+		req.SetProjectName(query.ProjectName)
+		req.SetComponentName(query.ComponentName)
+	}
+
+	result, err := s.ListCommits(ctx, *req, ouID, gitprovider.ProviderGitHub, 1, 0)
 	if err != nil {
 		return "", err
 	}
-
-	// Get only the first commit (latest)
-	result, err := provider.ListCommits(ctx, owner, repo, gitprovider.ListCommitsOptions{
-		SHA:     branch,
-		Page:    1,
-		PerPage: 1,
-	})
-	if err != nil {
-		return "", err
-	}
-
 	if len(result.Commits) == 0 {
 		return "", gitprovider.ErrNotFound
 	}
+	return result.Commits[0].Sha, nil
+}
 
-	return result.Commits[0].SHA, nil
+// commitPathFilter turns an agent's appPath ("/", "./agents/a", "/agents/a/")
+// into the repository-relative path a commit listing filters by ("agents/a").
+// The repository root gives no filter, since every commit touches it.
+func commitPathFilter(appPath string) string {
+	p := strings.TrimSpace(appPath)
+	p = strings.TrimPrefix(p, "./")
+	p = strings.Trim(p, "/")
+	if p == "." {
+		return ""
+	}
+	return p
 }
