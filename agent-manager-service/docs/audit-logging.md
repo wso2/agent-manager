@@ -342,6 +342,7 @@ The operations below emit a record describing what actually changed, not just th
 | Membership | `group:add-member` / `:remove-member` | Fail-closed |
 | Users | `user:invite` / `:create` / `:delete` | Fail-closed |
 | Agent lifecycle | `agent:delete`, `project:delete` | Fail-closed |
+| Subscription plans | `subscription_plan:delete` (a plan is deprecated, by the API or by a deletion at the developer portal it was copied from) | Fail-open |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
 | Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
 | AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
@@ -415,6 +416,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `role:grant-permission` | identity | 4 critical | `permissionCount`, `permissions`, `resourceServerId`, `roleName` |
 | `role:revoke-permission` | identity | 4 critical | `permissionCount`, `permissions`, `resourceServerId`, `roleName` |
 | `role:unassign` | identity | 4 critical | `assigneeCount`, `assigneeTypes`, `assignees`, `roleName` |
+| `subscription_plan:delete` | config | 3 warning | `origin`, `planHandle` |
 | `system:agent-identity-exhausted` | credential | 3 warning | `agentName`, `environment`, `reason` |
 | `system:agent-identity-provisioned` | credential | 2 notice | `agentName`, `clientId`, `environment` |
 | `system:audit-dropped` | system | 4 critical | `droppedTotal`, `sink` |

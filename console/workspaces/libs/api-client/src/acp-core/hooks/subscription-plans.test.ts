@@ -140,6 +140,36 @@ describe("plan queries", () => {
     expect(state?.data).toBeUndefined();
   });
 
+  it("reads the plans again when a page repeats one, and fails when they keep shifting", async () => {
+    const plans = (ids: string[], total: number) =>
+      ({
+        list: ids.map((id) => ({ id })),
+        count: ids.length,
+        pagination: { total, offset: 0, limit: 100 },
+      }) as never;
+    const first = Array.from({ length: 100 }, (_, i) => `p${i}`);
+    const shifted = ["p0", ...Array.from({ length: 99 }, (_, i) => `x${i}`)];
+    const rest = Array.from({ length: 50 }, (_, i) => `p${100 + i}`);
+    vi.mocked(listSubscriptionPlans).mockReset()
+      .mockResolvedValueOnce(plans(first, 150))
+      .mockResolvedValueOnce(plans(shifted, 150))
+      .mockResolvedValueOnce(plans(first, 150))
+      .mockResolvedValueOnce(plans(rest, 150));
+    const { qc } = await settle(() => useListAllSubscriptionPlans(org));
+    for (let i = 0; i < 5; i++) await flush();
+    const all = qc.getQueryData([...subscriptionPlanKeys.lists(), org, "all"]) as { list: { id: string }[] };
+    expect(listSubscriptionPlans).toHaveBeenCalledTimes(4);
+    expect(new Set(all.list.map((p) => p.id)).size).toBe(150);
+
+    vi.mocked(listSubscriptionPlans).mockReset().mockImplementation(async (_p, q) =>
+      plans((q?.offset ?? 0) === 0 ? first : shifted, 150));
+    const again = await settle(() => useListAllSubscriptionPlans({ orgName: "other" } as never));
+    for (let i = 0; i < 10; i++) await flush();
+    const state = again.qc.getQueryState([...subscriptionPlanKeys.lists(), { orgName: "other" }, "all"]);
+    expect(state?.status).toBe("error");
+    expect(listSubscriptionPlans).toHaveBeenCalledTimes(6);
+  });
+
   it("gets one plan", async () => {
     const { qc } = await settle(() => useGetSubscriptionPlan({ orgName: "o", planId: "gold" }));
     expect(getSubscriptionPlan).toHaveBeenCalledWith({ orgName: "o", planId: "gold" }, expect.any(Function));

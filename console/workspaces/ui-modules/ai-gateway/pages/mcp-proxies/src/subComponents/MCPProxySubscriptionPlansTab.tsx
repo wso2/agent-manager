@@ -147,6 +147,21 @@ export function nextExpiry(
   return next;
 }
 
+/**
+ * The plans ticked on this tab (selected, not yet offered) that can no longer be offered
+ * anew, checked at the moment of saving: one may have expired since it was ticked.
+ */
+export function newlyUnavailable(
+  selected: string[],
+  offered: string[],
+  options: PlanOption[],
+  now: number = Date.now(),
+): PlanOption[] {
+  return options.filter(
+    (o) => selected.includes(o.id) && !offered.includes(o.id) && !o.unknown && !isAvailable(o, now),
+  );
+}
+
 // setTimeout's longest delay; an expiry further off is waited for in steps.
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -450,6 +465,16 @@ export function MCPProxySubscriptionPlansTab({
   };
   const save = async () => {
     setSaveError(undefined);
+    // A plan ticked while it was available may have expired since; the offered ones may stay
+    // as they are.
+    const unavailable = newlyUnavailable(selected, offered, options);
+    if (unavailable.length > 0) {
+      setSaveError(
+        `${unavailable.map((o) => o.displayName).join(", ")} can't be offered any more. ` +
+          "Untick it and save again.",
+      );
+      return;
+    }
     try {
       await onSave(selected, policiesChanged ? endpoints : undefined);
     } catch (e) {

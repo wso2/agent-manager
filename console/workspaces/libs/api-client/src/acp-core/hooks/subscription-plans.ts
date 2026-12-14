@@ -70,39 +70,69 @@ export function useListSubscriptionPlans(
   });
 }
 
-/** The page size, and the most pages, useListAllSubscriptionPlans reads. */
+/**
+ * The page size, the most pages, and the most reads from the first page that
+ * useListAllSubscriptionPlans makes.
+ */
 const ALL_PLANS_PAGE = 100;
 const ALL_PLANS_MAX_PAGES = 50;
+const ALL_PLANS_ATTEMPTS = 3;
 
 /**
  * Every plan of the organization, read a page at a time, for views that need each plan's
  * conditions whatever page it would fall on (the plans an MCP proxy offers, for instance).
+ * Each page is its own request, so a plan created or deprecated meanwhile can shift the pages:
+ * one plan then comes twice and another not at all. A repeated plan or a changed total starts
+ * the read over; when that keeps happening, the query fails instead of returning part of the plans.
  */
 export function useListAllSubscriptionPlans(params: ListSubscriptionPlansPathParams) {
   const { getToken } = useAuthHooks();
   return useApiQuery<SubscriptionPlanListResponse>({
     queryKey: [...subscriptionPlanKeys.lists(), params, "all"] as const,
     queryFn: async () => {
-      const list: SubscriptionPlan[] = [];
-      let total = 0;
-      for (let page = 0; page < ALL_PLANS_MAX_PAGES; page++) {
-        const res = await listSubscriptionPlans(
-          params,
-          { limit: ALL_PLANS_PAGE, offset: page * ALL_PLANS_PAGE },
-          getToken,
-        );
-        list.push(...res.list);
-        total = res.pagination.total;
-        if (res.list.length < ALL_PLANS_PAGE || list.length >= total) {
-          return { list, count: list.length, pagination: { total, offset: 0, limit: list.length } };
+      for (let attempt = 0; attempt < ALL_PLANS_ATTEMPTS; attempt++) {
+        const list: SubscriptionPlan[] = [];
+        const seen = new Set<string>();
+        let total: number | undefined;
+        let shifted = false;
+        for (let page = 0; page < ALL_PLANS_MAX_PAGES && !shifted; page++) {
+          const res = await listSubscriptionPlans(
+            params,
+            { limit: ALL_PLANS_PAGE, offset: page * ALL_PLANS_PAGE },
+            getToken,
+          );
+          if (total !== undefined && res.pagination.total !== total) {
+            shifted = true;
+            break;
+          }
+          total = res.pagination.total;
+          for (const plan of res.list) {
+            if (seen.has(plan.id)) {
+              shifted = true;
+              break;
+            }
+            seen.add(plan.id);
+            list.push(plan);
+          }
+          if (shifted) break;
+          if (res.list.length < ALL_PLANS_PAGE || list.length >= total) {
+            return {
+              list,
+              count: list.length,
+              pagination: { total, offset: 0, limit: list.length },
+            };
+          }
+        }
+        if (!shifted) {
+          // A partial list would read the conditions of the plans past it as none: fail
+          // instead, so the view shows that the plans couldn't be loaded.
+          throw new Error(
+            `The organization has more than ${ALL_PLANS_PAGE * ALL_PLANS_MAX_PAGES} subscription plans; ` +
+              "they can't all be loaded.",
+          );
         }
       }
-      // A partial list would read the conditions of the plans past it as none: fail instead, so the
-      // view shows that the plans couldn't be loaded.
-      throw new Error(
-        `The organization has more than ${ALL_PLANS_PAGE * ALL_PLANS_MAX_PAGES} subscription plans; ` +
-          "they can't all be loaded.",
-      );
+      throw new Error("The subscription plans kept changing while they were read; try again.");
     },
     enabled: !!params.orgName,
   });
