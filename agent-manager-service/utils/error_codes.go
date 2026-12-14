@@ -64,6 +64,7 @@ const (
 	ErrCodeUnsupportedConsumer = "UNSUPPORTED_CONSUMER"
 	ErrCodeInvalidExpression   = "INVALID_EXPRESSION"
 	ErrCodeChannelNotAvailable = "CHANNEL_NOT_AVAILABLE"
+	ErrCodeBudgetNameRepeated  = "BUDGET_NAME_REPEATED"
 	ErrCodeInvalidCSV          = "INVALID_CSV"
 	ErrCodeInvalidPricing      = "INVALID_PRICING"
 

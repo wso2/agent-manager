@@ -17,7 +17,7 @@ import (
 // checks if the BudgetSplit type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &BudgetSplit{}
 
-// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 type BudgetSplit struct {
 	Type string `json:"type"`
 	// attribute only, required: CEL returning a string or list(string)
