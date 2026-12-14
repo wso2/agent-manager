@@ -327,7 +327,8 @@ The operations below emit a record describing what actually changed, not just th
 | Shadow Agent Discovery | `shadow-inventory:upload` (a signed-in user uploading a Bring your own inventory file, `POST .../shadow-agents/connections/{connectionId}/inventory`: a finished scan of the connection whose agents replace the ones it listed; the file's name and contents are never recorded, its format and agent counts are) | Fail-closed |
 | Gateways | `gateway:delete`, `gateway:set-identity-provider`, `gateway:remove-identity-provider` | Fail-closed |
 | Gateways | `gateway:create` / `:update` / `:assign-environment` / `:unassign-environment` | Fail-open |
-| Internal | `gateway:push-manifest`, `api-key:sync` (bulk sync, coalesced per gateway) | Fail-open |
+| Budgets | `budget:create` / `:update` / `:delete` / `:import` | Fail-open |
+| Internal | `gateway:push-manifest`, `gateway:push-pricing`, `api-key:sync` (bulk sync, coalesced per gateway) | Fail-open |
 | Agent config | `agent-config:update` / `:delete` | Fail-open |
 | A2A card source | `agent:set-card-source` / `agent:remove-card-source` | Fail-open |
 | A2A proxy | `agent:set-a2a-proxy` / `agent:remove-a2a-proxy` | Fail-closed |
@@ -376,6 +377,10 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `authn:failure` | authn | 3 warning | `authHeader`, `reason` |
 | `authz:deny` | authz | 3 warning | `grantedScopes`, `imageId`, `missingScope`, `reason` |
 | `authz:root-ou-bypass` | authz | 4 critical | `rootOUBypass` |
+| `budget:create` | config | 1 info | `action`, `budgetName`, `period` |
+| `budget:delete` | config | 2 notice | `budgetName` |
+| `budget:import` | config | 2 notice | `createdCount`, `dryRun`, `onExisting`, `skippedCount`, `updatedCount` |
+| `budget:update` | config | 1 info | `action`, `budgetName`, `period` |
 | `build-token:issue` | credential | 4 critical | `clientId` |
 | `build-workload:publish` | deployment | 2 notice | `agentName`, `buildName`, `imageId` |
 | `environment:read` | read | 1 info | — |
@@ -393,6 +398,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `gateway:create` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `vhost` |
 | `gateway:delete` | config | 3 warning | `environment`, `gatewayName`, `gatewayType`, `vhost` |
 | `gateway:push-manifest` | config | 1 info | `policyCount` |
+| `gateway:push-pricing` | config | 1 info | `addedCount`, `modelCount`, `updatedCount` |
 | `gateway:remove-identity-provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `gateway:set-identity-provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `gateway:unassign-environment` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `vhost` |
