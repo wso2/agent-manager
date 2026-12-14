@@ -254,6 +254,20 @@ const (
 	LabelKeyBuildSource          LabelKeys = "openchoreo.dev/build-source"
 	LabelKeyAgentKindName        LabelKeys = "openchoreo.dev/agent-kind-name"
 	LabelKeyAgentKindVersion     LabelKeys = "openchoreo.dev/agent-kind-version"
+	// LabelKeyBuildTrigger records on a build's WorkflowRun what started it (see BuildTrigger).
+	LabelKeyBuildTrigger LabelKeys = "openchoreo.dev/build-trigger"
+)
+
+// BuildTrigger is what started a build, stamped onto its WorkflowRun as
+// LabelKeyBuildTrigger. Agent Manager starts a build only on create and from
+// the build API; it never builds on a git push, so it has no automatic trigger.
+type BuildTrigger string
+
+const (
+	// BuildTriggerInitial is the build started when the agent is created.
+	BuildTriggerInitial BuildTrigger = "initial"
+	// BuildTriggerManual is a build started through the build API.
+	BuildTriggerManual BuildTrigger = "manual"
 )
 
 const (

@@ -76,7 +76,7 @@ func withRunEnvVars(params map[string]interface{}, envVars []EnvVar) map[string]
 // to the JSON workload object (including spec.container.image).
 const workflowRunWorkloadAnnotationKey = "openchoreo.dev/workload"
 
-func (c *openChoreoClient) TriggerBuild(ctx context.Context, ouID, projectName, componentName, commitID, workflowRunName string, runEnvVars []EnvVar, buildClient BuildClientSource) (*models.BuildResponse, error) {
+func (c *openChoreoClient) TriggerBuild(ctx context.Context, ouID, projectName, componentName, commitID, workflowRunName string, trigger BuildTrigger, runEnvVars []EnvVar, buildClient BuildClientSource) (*models.BuildResponse, error) {
 	if err := workloadpolicy.Check(ctx, ouID); err != nil {
 		return nil, err
 	}
@@ -111,6 +111,9 @@ func (c *openChoreoClient) TriggerBuild(ctx context.Context, ouID, projectName, 
 	// Copy language label from component if present
 	if componentLanguage := getLabel(component.Metadata.Labels, string(LabelKeyAgentLanguage)); componentLanguage != "" {
 		labels[string(LabelKeyAgentLanguage)] = componentLanguage
+	}
+	if trigger != "" {
+		labels[string(LabelKeyBuildTrigger)] = string(trigger)
 	}
 
 	// Build parameters

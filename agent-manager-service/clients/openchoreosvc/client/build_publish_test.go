@@ -833,7 +833,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 			return &BuildClientParams{SecretRefName: "cred-amp-build-token-org-1"}, nil
 		}
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, source)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, source)
 		require.NoError(t, err)
 		assert.Zero(t, stub.clusterWorkflowReads, "a ClusterWorkflow is not read before a build")
 		assert.Equal(t, 1, calls)
@@ -849,7 +849,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 			return &BuildClientParams{SecretRefName: "cred-amp-build-token-org-1"}, nil
 		}
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, source)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, source)
 		require.NoError(t, err)
 		require.NotNil(t, stub.createdRun)
 		assert.Equal(t, map[string]any{"secretRef": "cred-amp-build-token-org-1"},
@@ -865,7 +865,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 			return failing(ctx)
 		}
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, source)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, source)
 		require.NoError(t, err, "an identity provider outage must not fail a build that would never carry the token")
 		assert.Zero(t, calls, "the build token must not be issued for this workflow")
 		require.NotNil(t, stub.createdRun)
@@ -877,7 +877,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 		stub := &triggerBuildStub{t: t, workflowName: "amp-docker"}
 		c := newTestClient(t, stub)
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, failing)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, failing)
 		require.Error(t, err)
 		assert.Contains(t, err.Error(), "thunder down")
 		assert.Nil(t, stub.createdRun, "no run is started that could not publish its Workload")
@@ -890,7 +890,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 			return nil, fmt.Errorf("%w: secret reference", utils.ErrNotFound)
 		}
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, notFound)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, notFound)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, utils.ErrNotFound)
 	})
@@ -904,7 +904,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 			return &BuildClientParams{SecretRefName: "cred-amp-build-token-org-1"}, nil
 		}
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, source)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, source)
 		require.ErrorIs(t, err, utils.ErrServiceUnavailable, "the caller gets a retryable 503 now, not a failed build later")
 		assert.Zero(t, calls, "no token is issued when it is unknown whether the run takes it")
 		assert.Nil(t, stub.createdRun, "no run is started on the previous path")
@@ -918,7 +918,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 				utils.ErrServiceUnavailable)
 		}
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, outage)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, outage)
 		require.ErrorIs(t, err, utils.ErrServiceUnavailable, "answered 503, so the caller knows a retry may work")
 		assert.Contains(t, err.Error(), "could not prepare the build's credentials")
 		assert.NotContains(t, err.Error(), "idp.internal", "the upstream detail goes to the log, not the response")
@@ -929,7 +929,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 		stub := &triggerBuildStub{t: t, workflowName: "amp-docker"}
 		c := newTestClient(t, stub)
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, failing)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, failing)
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, utils.ErrServiceUnavailable)
 		assert.Nil(t, stub.createdRun)
@@ -946,7 +946,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 			stub := &triggerBuildStub{t: t, workflowName: "amp-store", workflowKind: string(kind)}
 			c := newTestClient(t, stub)
 
-			_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, source)
+			_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, source)
 			require.NoError(t, err)
 			require.NotNil(t, stub.createdRun)
 			assert.Equal(t, map[string]any{"secretRef": "cred-amp-build-token-org-1", "secretStore": "secretstore-read"},
@@ -965,7 +965,7 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 			return &BuildClientParams{SecretRefName: "cred-amp-build-token-org-1"}, nil
 		}
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, source)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, source)
 		require.NoError(t, err)
 		assert.Zero(t, calls, "no token is issued for a run that could not read it")
 		require.NotNil(t, stub.createdRun)
@@ -977,11 +977,41 @@ func TestTriggerBuild_ProvisionsTheBuildClientOnlyForAWorkflowThatTakesIt(t *tes
 		stub := &triggerBuildStub{t: t, workflowName: "amp-docker"}
 		c := newTestClient(t, stub)
 
-		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", nil, nil)
+		_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", "", nil, nil)
 		require.NoError(t, err)
 		_, attached := (*stub.createdRun.Spec.Workflow.Parameters)[workflowParamAMPBuild]
 		assert.False(t, attached)
 	})
+}
+
+// The run records what started it, so the console can tell a build made on
+// create from one made from the Build button; a caller that names no trigger
+// leaves the label off.
+func TestTriggerBuild_LabelsTheRunWithItsTrigger(t *testing.T) {
+	for _, tc := range []struct {
+		trigger BuildTrigger
+		want    string
+		labeled bool
+	}{
+		{trigger: BuildTriggerInitial, want: "initial", labeled: true},
+		{trigger: BuildTriggerManual, want: "manual", labeled: true},
+		{trigger: "", labeled: false},
+	} {
+		t.Run(string(tc.trigger), func(t *testing.T) {
+			stub := &triggerBuildStub{t: t, workflowName: "amp-docker"}
+			c := newTestClient(t, stub)
+
+			_, err := c.TriggerBuild(context.Background(), "org-1", "proj1", "my-agent", "", "my-agent-1700", tc.trigger, nil, nil)
+			require.NoError(t, err)
+			require.NotNil(t, stub.createdRun)
+			require.NotNil(t, stub.createdRun.Metadata.Labels)
+			labels := *stub.createdRun.Metadata.Labels
+			got, ok := labels["openchoreo.dev/build-trigger"]
+			assert.Equal(t, tc.labeled, ok)
+			assert.Equal(t, tc.want, got)
+			assert.Equal(t, "proj1", labels[string(LabelKeyProjectName)], "the trigger is added beside the existing labels")
+		})
+	}
 }
 
 type staticAuthProvider struct{ token string }

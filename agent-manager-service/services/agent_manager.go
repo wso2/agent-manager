@@ -3046,31 +3046,52 @@ func (s *agentManagerService) buildClientFor(ouID string) client.BuildClientSour
 	}
 }
 
+// latestAppCommit returns the newest commit on the repository's branch that
+// touches the agent's app path, so a build is pinned to the code it builds rather
+// than to whatever last changed in the repository. It returns "" when the
+// repository is not on GitHub or the lookup fails; the build then runs on the
+// branch tip.
+func (s *agentManagerService) latestAppCommit(ctx context.Context, ouID, projectName, agentName string, repository models.Repository) string {
+	if s.gitRepositoryService == nil {
+		return ""
+	}
+	owner, repo := utils.ParseGitHubURL(repository.Url)
+	if owner == "" || repo == "" {
+		return ""
+	}
+	commit, err := s.gitRepositoryService.GetLatestCommit(ctx, ouID, LatestCommitQuery{
+		Owner:         owner,
+		Repo:          repo,
+		Branch:        repository.Branch,
+		AppPath:       repository.AppPath,
+		SecretRef:     repository.SecretRef,
+		ProjectName:   projectName,
+		ComponentName: agentName,
+	})
+	if err != nil {
+		s.logger.Warn("Failed to get latest commit, building the branch tip", "agentName", agentName, "repoURL", repository.Url, "branch", repository.Branch, "appPath", repository.AppPath, "error", err)
+		return ""
+	}
+	s.logger.Debug("Got latest commit for build", "agentName", agentName, "commitId", commit, "branch", repository.Branch, "appPath", repository.AppPath)
+	return commit
+}
+
 // identityEnvVars ride on this run only, so the first ReleaseBinding the build creates
 // already carries them (see firstBindingIdentityEnvVars).
 func (s *agentManagerService) triggerInitialBuild(ctx context.Context, ouID, projectName string, req *spec.CreateAgentRequest, identityEnvVars []client.EnvVar) error {
-	// Get the latest commit from the repository
 	commitId := ""
 	if req.Provisioning.Repository != nil {
-		repoURL := req.Provisioning.Repository.Url
-		branch := req.Provisioning.Repository.Branch
-		owner, repo := utils.ParseGitHubURL(repoURL)
-		if owner != "" && repo != "" {
-			latestCommit, err := s.gitRepositoryService.GetLatestCommit(ctx, owner, repo, branch)
-			if err != nil {
-				s.logger.Warn("Failed to get latest commit, will use empty commit", "repoURL", repoURL, "branch", branch, "error", err)
-			} else {
-				commitId = latestCommit
-				s.logger.Debug("Got latest commit for build", "commitId", commitId, "branch", branch)
-			}
-		}
+		repo := req.Provisioning.Repository
+		commitId = s.latestAppCommit(ctx, ouID, projectName, req.Name, models.Repository{
+			Url: repo.Url, Branch: repo.Branch, AppPath: repo.AppPath, SecretRef: repo.GetSecretRef(),
+		})
 	}
 	workflowRunName, err := s.prepareBuild(ctx, ouID, projectName, req.Name)
 	if err != nil {
 		return fmt.Errorf("failed to prepare initial build: %w", err)
 	}
 	// Trigger build only after any deployment-specific per-run secret exists.
-	build, err := s.ocClient.TriggerBuild(ctx, ouID, projectName, req.Name, commitId, workflowRunName, identityEnvVars, s.buildClientFor(ouID))
+	build, err := s.ocClient.TriggerBuild(ctx, ouID, projectName, req.Name, commitId, workflowRunName, client.BuildTriggerInitial, identityEnvVars, s.buildClientFor(ouID))
 	if err != nil {
 		return fmt.Errorf("failed to trigger initial build: agentName %s, error: %w", req.Name, err)
 	}
@@ -4579,6 +4600,9 @@ func (s *agentManagerService) BuildAgent(ctx context.Context, ouID string, proje
 	if err := s.checkBuildEntitlement(ctx, ouID, agentName); err != nil {
 		return nil, err
 	}
+	if commitId == "" {
+		commitId = s.latestAppCommit(ctx, ouID, projectName, agentName, agent.Provisioning.Repository)
+	}
 	workflowRunName, err := s.prepareBuild(ctx, ouID, projectName, agentName)
 	if err != nil {
 		return nil, translateBuildError(err)
@@ -4593,7 +4617,7 @@ func (s *agentManagerService) BuildAgent(ctx context.Context, ouID string, proje
 	if pipeline, pipeErr := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName); pipeErr == nil {
 		identityEnvVars = s.firstBindingIdentityEnvVars(ctx, ouID, projectName, agentName, findLowestEnvironment(pipeline.PromotionPaths))
 	}
-	build, err := s.ocClient.TriggerBuild(ctx, ouID, projectName, agentName, commitId, workflowRunName, identityEnvVars, s.buildClientFor(ouID))
+	build, err := s.ocClient.TriggerBuild(ctx, ouID, projectName, agentName, commitId, workflowRunName, client.BuildTriggerManual, identityEnvVars, s.buildClientFor(ouID))
 	audit.Record(
 		ctx, audit.ActionAgentBuild,
 		audit.Org(ouID),
