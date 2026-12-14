@@ -218,7 +218,7 @@ func TestShadowPublishScanResults_RejectsBadBodies(t *testing.T) {
 // Results over a publish limit are refused while the body is read, with
 // their real count and what to do, before the service is called.
 func TestShadowPublishScanResults_RefusesResultsOverTheLimits(t *testing.T) {
-	body := `{"agents":[` + strings.TrimSuffix(strings.Repeat(`{"externalId":"e"},`, 1200), ",") + `]}`
+	body := `{"agents":[` + strings.TrimSuffix(strings.Repeat(`{"externalId":"e"},`, 5200), ",") + `]}`
 	routes := map[string]func(string) (*httptest.ResponseRecorder, bool){
 		"publish": func(body string) (*httptest.ResponseRecorder, bool) {
 			svc := &publishScanService{}
@@ -234,7 +234,7 @@ func TestShadowPublishScanResults_RefusesResultsOverTheLimits(t *testing.T) {
 			w, called := post(body)
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 			assert.False(t, called)
-			assert.Equal(t, "These results list 1200 agents. One scan can take at most 1000. "+
+			assert.Equal(t, "These results list 5200 agents. One scan can take at most 5000. "+
 				"Split the repositories across more than one GitHub source.", errorMessage(t, w))
 		})
 	}

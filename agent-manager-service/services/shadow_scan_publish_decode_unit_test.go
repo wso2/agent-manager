@@ -36,8 +36,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
-// fullShadowPublishBody is a valid publish at every limit: 1000 agents with
-// 50 pieces of evidence each, and 5000 names in each repository list.
+// fullShadowPublishBody is a valid publish at every limit: 5000 agents with
+// 10 pieces of evidence each, and 5000 names in each repository list.
 func fullShadowPublishBody(t *testing.T) []byte {
 	t.Helper()
 	req := models.PublishShadowScanRequest{Complete: true}
@@ -120,9 +120,9 @@ func TestDecodeShadowScanPublish_RepeatedListsReplace(t *testing.T) {
 // many agents, or an agent with too much evidence, is refused either way.
 func TestDecodeShadowScanPublish_ReplacedListOverALimitIsRefused(t *testing.T) {
 	for name, body := range map[string]string{
-		"agents":     manyJSON(`{"agents":[`, `{}`, 1001, `],"agents":[]}`),
+		"agents":     manyJSON(`{"agents":[`, `{}`, maxShadowPublishAgents+1, `],"agents":[]}`),
 		"repository": manyJSON(`{"scannedRepositories":[`, `"r"`, 5001, `],"scannedRepositories":[]}`),
-		"evidence":   manyJSON(`{"agents":[{"evidence":[`, `{}`, 51, `]}],"agents":[]}`),
+		"evidence":   manyJSON(`{"agents":[{"evidence":[`, `{}`, maxShadowPublishEvidence+1, `]}],"agents":[]}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := DecodeShadowScanPublish(strings.NewReader(body))
@@ -138,7 +138,7 @@ func TestDecodeShadowScanPublish_RefusesDeepNesting(t *testing.T) {
 	for name, body := range map[string]string{
 		"unknown field":         `{"x":` + deep + `}`,
 		"unknown agent field":   `{"agents":[{"x":` + deep + `}]}`,
-		"an agent past a limit": manyJSON(`{"agents":[`, `{}`, 1000, `,`+deep+`]}`),
+		"an agent past a limit": manyJSON(`{"agents":[`, `{}`, maxShadowPublishAgents, `,`+deep+`]}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			var want models.PublishShadowScanRequest
@@ -165,8 +165,8 @@ func TestDecodeShadowScanPublish_RefusesWithTheRealCount(t *testing.T) {
 		want string
 	}{
 		"agents": {
-			manyJSON(`{"complete":true,"agents":[`, `{"externalId":"e"}`, 5000, `]}`),
-			"These results list 5000 agents. One scan can take at most 1000. " +
+			manyJSON(`{"complete":true,"agents":[`, `{"externalId":"e"}`, 6000, `]}`),
+			"These results list 6000 agents. One scan can take at most 5000. " +
 				"Split the repositories across more than one GitHub source.",
 		},
 		"scanned repositories": {
@@ -181,13 +181,13 @@ func TestDecodeShadowScanPublish_RefusesWithTheRealCount(t *testing.T) {
 		},
 		"evidence, named by an externalId that comes after it": {
 			manyJSON(`{"agents":[{"externalId":"a"},{"evidence":[`, `{"code":"c"}`, 80, `],"externalId":"bot"}]}`),
-			`Agent 1 ("bot") has 80 pieces of evidence; at most 50 are accepted per agent. ` +
-				"Keep the first 50, as the scan command does.",
+			`Agent 1 ("bot") has 80 pieces of evidence; at most 10 are accepted per agent. ` +
+				"Keep the first 10, as the scan command does.",
 		},
 		"the agent count before an agent's evidence": {
 			`{"agents":[` + manyJSON(`{"externalId":"x","evidence":[`, `{}`, 60, `]},`) +
-				manyJSON(``, `{"externalId":"e"}`, 1500, `]}`),
-			"These results list 1501 agents. One scan can take at most 1000. " +
+				manyJSON(``, `{"externalId":"e"}`, 5500, `]}`),
+			"These results list 5501 agents. One scan can take at most 5000. " +
 				"Split the repositories across more than one GitHub source.",
 		},
 		"a repository list after the agents before an agent's evidence": {
@@ -197,10 +197,10 @@ func TestDecodeShadowScanPublish_RefusesWithTheRealCount(t *testing.T) {
 				"Split the repositories across more than one GitHub source.",
 		},
 		"the first agent with too much evidence": {
-			`{"agents":[` + manyJSON(`{"externalId":"one","evidence":[`, `{}`, 51, `]},`) +
+			`{"agents":[` + manyJSON(`{"externalId":"one","evidence":[`, `{}`, 11, `]},`) +
 				manyJSON(`{"externalId":"two","evidence":[`, `{}`, 70, `]}]}`),
-			`Agent 0 ("one") has 51 pieces of evidence; at most 50 are accepted per agent. ` +
-				"Keep the first 50, as the scan command does.",
+			`Agent 0 ("one") has 11 pieces of evidence; at most 10 are accepted per agent. ` +
+				"Keep the first 10, as the scan command does.",
 		},
 	}
 	for name, tc := range cases {
@@ -213,10 +213,11 @@ func TestDecodeShadowScanPublish_RefusesWithTheRealCount(t *testing.T) {
 		})
 	}
 	// At the limits nothing is refused.
-	body := manyJSON(`{"agents":[`, manyJSON(`{"externalId":"e","evidence":[`, `{}`, 50, `]}`), 1000, `]}`)
+	body := manyJSON(`{"agents":[`, manyJSON(`{"externalId":"e","evidence":[`, `{}`, maxShadowPublishEvidence, `]}`),
+		maxShadowPublishAgents, `]}`)
 	got, _, err := DecodeShadowScanPublish(strings.NewReader(body))
 	require.NoError(t, err)
-	assert.Len(t, got.Agents, 1000)
+	assert.Len(t, got.Agents, maxShadowPublishAgents)
 }
 
 func TestDecodeShadowScanPublish_RefusesBadBodies(t *testing.T) {
@@ -232,7 +233,7 @@ func TestDecodeShadowScanPublish_RefusesBadBodies(t *testing.T) {
 		"agents not a list":         `{"agents":{}}`,
 		"an agent not an object":    `{"agents":["a"]}`,
 		"wrong type":                `{"complete":"yes"}`,
-		"malformed past a limit":    manyJSON(`{"agents":[`, `{}`, 1001, `,]}`),
+		"malformed past a limit":    manyJSON(`{"agents":[`, `{}`, maxShadowPublishAgents+1, `,]}`),
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, _, err := DecodeShadowScanPublish(bytes.NewReader([]byte(body)))

@@ -36,10 +36,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
-// Limits of one source code scan publish.
+// Limits of one source code scan publish. Saving cost follows the evidence
+// rows, so the most agents times the most evidence per agent stays 50,000.
 const (
-	maxShadowPublishAgents       = 1000
-	maxShadowPublishEvidence     = 50
+	maxShadowPublishAgents       = 5000
+	maxShadowPublishEvidence     = 10
 	maxShadowPublishRepositories = 5000
 )
 

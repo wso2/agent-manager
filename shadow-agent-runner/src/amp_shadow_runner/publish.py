@@ -23,11 +23,12 @@ attributes and its evidence, with codes prefixed by the provider (``github.``). 
 source code, prompt or secret is ever sent.
 
 The body (``build_body``) is also what the results file holds (see ``results``), so the file and a direct
-upload always send the same thing. The server's limits are checked first. Evidence past the 50th of an
-agent is left out (the first 50 are kept, in the finding's order). When the scanned repositories have more
-agents than Agent Manager takes in one scan (MAX_AGENTS), whole repositories are kept in scan order while
-they fit, and each one that does not is sent as failed (``LEFT_OUT_REASON``, or ``TOO_MANY_REASON`` for
-one with more agents than that on its own), not left out of the lists:
+upload always send the same thing. The server's limits are checked first. Evidence past the 10th of an
+agent is left out (the first 10 are kept, in the finding's order). When the scanned repositories have more
+agents than Agent Manager takes in one scan (MAX_AGENTS), or more than fit in its body limit
+(MAX_BODY_BYTES), whole repositories are kept in scan order while they fit, and each one that does not is
+sent as failed (``LEFT_OUT_REASON``, or ``TOO_MANY_REASON`` or ``TOO_LARGE_REASON`` for one that does not
+fit on its own), not left out of the lists:
 Agent Manager keeps the agents it already has of a failed repository, while a repository missing from a
 complete list would have its agents marked gone. A body over the list or size limits is refused.
 
@@ -52,15 +53,17 @@ from amp_shadow_runner.httpclient import HttpClient, HttpError
 from amp_shadow_runner.report import Report, RepositoryReport, RepositoryStatus
 
 PUBLISH_PATH = "/api/v1/shadow-agent-publisher/scans/{scan_id}/results"
-MAX_AGENTS = 1000
-MAX_EVIDENCE = 50
+MAX_AGENTS = 5000
+MAX_EVIDENCE = 10
 MAX_REPOSITORY_NAMES = 5000
 MAX_BODY_BYTES = 8 * 1024 * 1024
+MAX_BODY_LABEL = "8 MiB"
+"""MAX_BODY_BYTES as messages state it."""
 MAX_REASON_CHARS = 300
 """Agent Manager keeps this many characters of a failed repository's reason."""
 PUBLISH_TIMEOUT = 300.0
 """Seconds to wait for each read of the publish's answer: Agent Manager may take up to 5 minutes to save up to
-1000 agents. Waiting less would give up on a save that still commits, and the retry would only find it done."""
+5000 agents. Waiting less would give up on a save that still commits, and the retry would only find it done."""
 PUBLISH_DEADLINE = 360.0
 """Seconds one attempt of the publish may take in all, the body's upload included."""
 
@@ -74,11 +77,13 @@ PUBLISHED_ATTRIBUTES = frozenset({"framework", "model", "tools", "labels", "bran
 _FEWER = "Scan fewer repositories in each platform."
 LEFT_OUT_REASON = (
     "Not uploaded: its agents did not fit with those of the other repositories in what Agent Manager takes "
-    "in one scan ({limit})."
+    "in one scan ({limit} agents, " + MAX_BODY_LABEL + ")."
 )
 """The failed reason of a scanned repository whose agents did not fit in the upload with the others."""
 TOO_MANY_REASON = "Not uploaded: it has {count} agents, more than Agent Manager takes in one scan ({limit})."
 """The failed reason of a scanned repository with more agents than one upload takes on its own."""
+TOO_LARGE_REASON = "Not uploaded: its agents are larger than Agent Manager takes in one scan (" + MAX_BODY_LABEL + ")."
+"""The failed reason of a scanned repository whose agents are over the body limit on their own."""
 
 
 @dataclass(frozen=True)
@@ -87,6 +92,8 @@ class LeftOut:
 
     name: str
     agents: int
+    fits_alone: bool = True
+    """False when its agents do not fit in any scan (``TOO_MANY_REASON`` or ``TOO_LARGE_REASON``)."""
 
 
 class PublishError(Exception):
@@ -133,11 +140,13 @@ def reviewed_by(finding: Finding) -> str | None:
 
 def build_body(report: Report) -> dict[str, Any]:
     """The publish request body for ``report``. A scanned repository whose agents do not fit in MAX_AGENTS
-    with those of the repositories before it is sent as failed (see the module docstring). Raises
-    PublishError when the body is over the server's other limits."""
+    or MAX_BODY_BYTES with those of the repositories before it is sent as failed (see the module docstring).
+    Raises PublishError when the body is over the server's other limits."""
     scanned: list[str] = []
     failed: list[dict[str, str]] = []
     agents: list[dict[str, Any]] = []
+    budget = MAX_BODY_BYTES - _most_other_bytes(report)  # What the agents may take, their separators included.
+    used = 0
     for repo in report.repositories:
         if repo.status == RepositoryStatus.FAILED:
             failed.append({"name": repo.name, "reason": _reason(repo.reason)})
@@ -146,15 +155,20 @@ def build_body(report: Report) -> dict[str, Any]:
         if repo.status != RepositoryStatus.SCANNED:
             continue
         found = _publishable(repo, report.provider)
+        size = sum(len(_encode(agent)) + _SEPARATOR_BYTES for agent in found)
         if len(found) > MAX_AGENTS:
             reason = TOO_MANY_REASON.format(count=len(found), limit=MAX_AGENTS)
             failed.append({"name": repo.name, "reason": reason})
             continue
-        if len(agents) + len(found) > MAX_AGENTS:
+        if size > MAX_BODY_BYTES - _envelope_bytes() - _entry_bytes(repo):  # Too large even scanned alone.
+            failed.append({"name": repo.name, "reason": TOO_LARGE_REASON})
+            continue
+        if len(agents) + len(found) > MAX_AGENTS or used + size > budget:
             failed.append({"name": repo.name, "reason": LEFT_OUT_REASON.format(limit=MAX_AGENTS)})
             continue
         scanned.append(repo.name)
         agents.extend(found)
+        used += size
     for noun, names in (("scanned", scanned), ("failed", failed)):
         if len(names) > MAX_REPOSITORY_NAMES:
             raise PublishError(
@@ -164,12 +178,45 @@ def build_body(report: Report) -> dict[str, Any]:
     return {"complete": report.complete, "scannedRepositories": scanned, "failedRepositories": failed, "agents": agents}
 
 
-def encode_body(body: Mapping[str, Any]) -> bytes:
-    """``body`` as the UTF-8 JSON the HTTP client sends. Raises PublishError when it is over 8 MiB or unencodable."""
+_SEPARATOR_BYTES = len(", ")
+"""What ``json.dumps`` writes between two list items."""
+
+
+def _most_other_bytes(report: Report) -> int:
+    """At most how many bytes of the body for ``report`` are not its agents: the envelope, and each repository
+    as the longer of the two entries it may get."""
+    return _envelope_bytes() + sum(_entry_bytes(repo) for repo in report.repositories)
+
+
+def _envelope_bytes() -> int:
+    """The bytes of a body with empty lists."""
+    return len(_encode({"complete": False, "scannedRepositories": [], "failedRepositories": [], "agents": []}))
+
+
+def _entry_bytes(repo: RepositoryReport) -> int:
+    """At most how many bytes ``repo`` takes in the body's lists, its separator included: as a failed entry
+    with the longest reason it can have, which is longer than its name in ``scannedRepositories``."""
+    longest = max(
+        LEFT_OUT_REASON.format(limit=MAX_AGENTS),
+        TOO_MANY_REASON.format(count=10**12, limit=MAX_AGENTS),
+        TOO_LARGE_REASON,
+        key=len,
+    )
+    reason = _reason(repo.reason) if repo.status == RepositoryStatus.FAILED else longest
+    return len(_encode({"name": repo.name, "reason": reason})) + _SEPARATOR_BYTES
+
+
+def _encode(value: Any) -> bytes:
+    """``value`` as UTF-8 JSON, as the HTTP client sends it. Raises PublishError when it is unencodable."""
     try:
-        data = json.dumps(body, ensure_ascii=False, allow_nan=False).encode("utf-8")
+        return json.dumps(value, ensure_ascii=False, allow_nan=False).encode("utf-8")
     except (TypeError, ValueError):  # UnicodeEncodeError (a lone surrogate) is a ValueError.
         raise PublishError("The results cannot be written as JSON, so they cannot be uploaded.") from None
+
+
+def encode_body(body: Mapping[str, Any]) -> bytes:
+    """``body`` as the UTF-8 JSON the HTTP client sends. Raises PublishError when it is over 8 MiB or unencodable."""
+    data = _encode(body)
     if len(data) > MAX_BODY_BYTES:
         raise PublishError(
             f"The results are {len(data)} bytes, and Agent Manager takes at most {MAX_BODY_BYTES}, "
@@ -254,11 +301,12 @@ def _publishable(repo: RepositoryReport, provider: str) -> list[dict[str, Any]]:
 def left_out(report: Report, body: Mapping[str, Any]) -> tuple[LeftOut, ...]:
     """The repositories ``report`` scanned that ``body`` sends as failed: only one whose agents did not fit is
     (``build_body``), since a repository that could not be scanned is not scanned."""
-    names = {f["name"] for f in body["failedRepositories"]}
+    reasons = {f["name"]: f["reason"] for f in body["failedRepositories"]}
+    fits = LEFT_OUT_REASON.format(limit=MAX_AGENTS)
     return tuple(
-        LeftOut(r.name, len(_publishable(r, report.provider)))
+        LeftOut(r.name, len(_publishable(r, report.provider)), fits_alone=reasons[r.name] == fits)
         for r in report.repositories
-        if r.status == RepositoryStatus.SCANNED and r.name in names
+        if r.status == RepositoryStatus.SCANNED and r.name in reasons
     )
 
 

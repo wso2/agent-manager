@@ -429,8 +429,8 @@ const msgShadowInventorySuperseded = "A newer file was uploaded to this source w
 
 // Deadlines of an inventory upload and of a source code scan publish or
 // results upload, longer than the server's defaults: a 5 MB file or an 8 MB
-// publish can take a while to send on a slow link, and saving up to
-// sa.MaxInventoryAgents or 1000 agents takes a while too. Without them the
+// publish can take a while to send on a slow link, and saving thousands of
+// agents takes a while too. Without them the
 // sender can time out on a save that later commits.
 const (
 	shadowUploadReadTimeout  = 2 * time.Minute
@@ -600,7 +600,7 @@ func readShadowInventoryFile(w http.ResponseWriter, r *http.Request) (string, []
 	}
 }
 
-// maxShadowPublishBodyBytes bounds a source code scan publish: up to 1000
+// maxShadowPublishBodyBytes bounds a source code scan publish: up to 5000
 // agents with their evidence and two lists of up to 5000 repositories.
 const maxShadowPublishBodyBytes = 8 << 20
 
