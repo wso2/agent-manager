@@ -81,6 +81,32 @@ CREATE TABLE agent_identities (
 );
 CREATE INDEX idx_agent_identities_status_next_retry_at ON agent_identities (status, next_retry_at);
 
+CREATE TABLE agent_external_identities (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    source TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    claims TEXT NOT NULL,
+    claims_hash TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_agent_external_identities PRIMARY KEY (id),
+    CONSTRAINT uq_agent_external_identities_agent_id UNIQUE (agent_id),
+    CONSTRAINT uq_agent_external_identities_org_id_claims_hash UNIQUE (org_id, claims_hash),
+    CONSTRAINT fk_agent_external_identities_org_id_agent_id FOREIGN KEY (org_id, agent_id) REFERENCES agents (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_agent_external_identities_1 CHECK (json_valid(claims)),
+    CONSTRAINT ck_agent_external_identities_2 CHECK (source IN ('trusted_idp'))
+);
+CREATE INDEX idx_agent_external_identities_org_id_issuer ON agent_external_identities (org_id, issuer);
+
+CREATE TABLE agent_external_identity_issuers (
+    org_id TEXT NOT NULL,
+    issuer TEXT NOT NULL,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_agent_external_identity_issuers PRIMARY KEY (org_id, issuer)
+);
+
 CREATE TABLE llm_provider_templates (
     id TEXT NOT NULL,
     org_id TEXT NOT NULL,

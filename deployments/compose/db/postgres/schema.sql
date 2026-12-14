@@ -84,6 +84,29 @@ CREATE TABLE agent_identities (
     CONSTRAINT ck_agent_identities_1 CHECK (status IN ('pending', 'in_progress', 'completed', 'failed'))
 );
 CREATE INDEX idx_agent_identities_status_next_retry_at ON agent_identities (status, next_retry_at);
+CREATE TABLE agent_external_identities (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    agent_id UUID NOT NULL,
+    source VARCHAR(32) NOT NULL,
+    issuer VARCHAR(512) NOT NULL,
+    claims JSONB NOT NULL,
+    claims_hash VARCHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_agent_external_identities PRIMARY KEY (id),
+    CONSTRAINT uq_agent_external_identities_agent_id UNIQUE (agent_id),
+    CONSTRAINT uq_agent_external_identities_org_id_claims_hash UNIQUE (org_id, claims_hash),
+    CONSTRAINT fk_agent_external_identities_org_id_agent_id FOREIGN KEY (org_id, agent_id) REFERENCES agents (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_agent_external_identities_1 CHECK (source IN ('trusted_idp'))
+);
+CREATE INDEX idx_agent_external_identities_org_id_issuer ON agent_external_identities (org_id, issuer);
+CREATE TABLE agent_external_identity_issuers (
+    org_id UUID NOT NULL,
+    issuer VARCHAR(512) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_agent_external_identity_issuers PRIMARY KEY (org_id, issuer)
+);
 CREATE TABLE llm_provider_templates (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -967,6 +990,18 @@ CREATE TABLE mod_ai_gateway_model_prices (
 );
 CREATE INDEX idx_mod_ai_gateway_model_prices_org_id_provider ON mod_ai_gateway_model_prices (org_id, provider);
 
+-- module ai-gateway 002_gateway_span_keys
+CREATE TABLE mod_ai_gateway_gateway_span_keys (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    gateway_id UUID NOT NULL,
+    public_key VARCHAR(2000) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id),
+    CONSTRAINT fk_mod_ai_gateway_gateway_span_keys_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
+
 -- module ai-hub 001_init
 CREATE TABLE mod_ai_hub_subscription_plans (
     id UUID NOT NULL,
@@ -1274,8 +1309,9 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '8a8b69148e743ded7945bcc817abb2409f4bb4a23b8a6ece013a637324550e6d', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '64b2fe61020fbd6d11e556bcc5573c300be1dbb61acbd5f725d6ba136743ca29', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd10e3efcbdab1a1794dd600271bbb7a61d64874752d378bfdfc5226bd031660a', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_span_keys', '4eca0b4aacfda61540766e1e0edaeaa06a306e3e1a8c1863491d5fdc0eb0a92a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'cf03c94154929ef6f287c1de14101dcf1c84496d19b376cbc33f5cb2994abf70', CURRENT_TIMESTAMP);

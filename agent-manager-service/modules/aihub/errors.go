@@ -38,6 +38,9 @@ var (
 	ErrDraftNotFound = errors.New("no draft listing for this API portal")
 	// ErrDraftChanged means the draft was changed or removed while it was being published (409).
 	ErrDraftChanged = errors.New("the draft changed while it was being published; publish again")
+	// ErrListingChanged means the listing is not at the revision the request was based on, its If-Match or
+	// If-None-Match (412).
+	ErrListingChanged = errors.New("the listing was changed by another request; read it again and retry")
 	// ErrDefinitionInvalid means a listing's tools, resources and prompts are missing or malformed (400).
 	ErrDefinitionInvalid = errors.New("invalid listing definition")
 	// ErrDefinitionTooLarge means a listing's definition is over the size limit (413).
@@ -72,6 +75,7 @@ const (
 	CodeNotPublished       = "PUBLICATION_NOT_FOUND"
 	CodeDraftNotFound      = "PUBLICATION_DRAFT_NOT_FOUND"
 	CodeDraftChanged       = "PUBLICATION_DRAFT_CHANGED"
+	CodeListingChanged     = "PUBLICATION_CHANGED"
 	CodeDefinitionInvalid  = "DEFINITION_INVALID"
 	CodeDefinitionTooLarge = "DEFINITION_TOO_LARGE"
 	CodeMCPProxyNotFound   = "MCP_PROXY_NOT_FOUND"
