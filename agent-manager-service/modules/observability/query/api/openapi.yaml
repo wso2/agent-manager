@@ -12,6 +12,12 @@ info:
     `Authorization: Bearer`, with the permission to read traces. The organization comes
     from the token alone; `projectId` and `agentId` name the project and agent whose
     traces are read. Another organization's project or agent has no traces.
+
+    The score routes read what monitors scored the agent's traces. They need the
+    permission to read scores as well (`amp:observability:score:read`), since an
+    explanation can quote the trace. A monitor and its runs are named by the IDs Agent
+    Manager's monitor routes give; another organization's, project's or agent's monitor
+    has no scores.
   version: 1.0.0
   license:
     name: Apache 2.0
@@ -57,6 +63,7 @@ paths:
         - $ref: "#/components/parameters/toolError"
         - $ref: "#/components/parameters/mcpServer"
         - $ref: "#/components/parameters/missing"
+        - $ref: "#/components/parameters/includeScores"
         - name: cursor
           in: query
           description: |
@@ -159,6 +166,7 @@ paths:
         - $ref: "#/components/parameters/startTime"
         - $ref: "#/components/parameters/endTime"
         - $ref: "#/components/parameters/limit"
+        - $ref: "#/components/parameters/includeScores"
         - name: sortOrder
           in: query
           schema:
@@ -216,6 +224,225 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /traces/{traceId}/scores:
+    get:
+      tags: [scores]
+      summary: List a trace's scores
+      description: |
+        Every monitor's scores of one trace and its spans: by monitor, the trace's own scores,
+        then each span's. A skipped score has a `skipReason` and no `score`; an evaluator that
+        failed on the trace is kept as skipped, its reason starting with `error:`.
+      operationId: getTraceScores
+      parameters:
+        - $ref: "#/components/parameters/traceId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
+      responses:
+        "200":
+          description: The trace's scores
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TraceScoresResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NoScores"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /monitors/{monitorId}/runs/{runId}/scores:
+    get:
+      tags: [scores]
+      summary: List a run's scores
+      description: |
+        The scores one run of the monitor wrote, by evaluator, trace and span, a page at a time.
+        A score a later run replaced is not listed. The run's totals are in Agent Manager's run
+        routes.
+      operationId: listRunScores
+      parameters:
+        - $ref: "#/components/parameters/monitorId"
+        - name: runId
+          in: path
+          required: true
+          schema:
+            type: string
+            pattern: "^[0-9A-Za-z-]{1,64}$"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
+        - name: limit
+          in: query
+          description: Page size (default 100, at most 1000)
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 1000
+            default: 100
+        - name: cursor
+          in: query
+          description: The previous page's `pagination.nextCursor`; any other is a 400 "invalid cursor".
+          schema:
+            type: string
+            maxLength: 1024
+      responses:
+        "200":
+          description: A page of the run's scores
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunScoresResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NoScores"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /monitors/{monitorId}/scores:
+    get:
+      tags: [scores]
+      summary: Total a monitor's scores
+      description: |
+        Each evaluator's totals, at each level, over the monitor's scores of the traces that
+        start in the window: every score counted, the skipped ones, and the mean of the rest.
+      operationId: getMonitorScores
+      parameters:
+        - $ref: "#/components/parameters/monitorId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
+        - $ref: "#/components/parameters/startTime"
+        - $ref: "#/components/parameters/endTime"
+        - $ref: "#/components/parameters/evaluator"
+        - $ref: "#/components/parameters/level"
+      responses:
+        "200":
+          description: Each evaluator's totals
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorScoresResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NoScores"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /monitors/{monitorId}/scores/timeseries:
+    get:
+      tags: [scores]
+      summary: A monitor's scores over time
+      description: |
+        Each evaluator's scores of the traces that start in the window. Without `granularity`,
+        a point is one trace while there are at most 50, as on main; past that, a point is a
+        time bucket of traces (a minute up to a 3-hour window, an hour up to 7 days, a day up
+        to 28 days, else a week starting on Monday, in UTC). In a bucket, `count` and
+        `skippedCount` count traces, and the mean is the mean of the trace means. At most
+        10000 points are sent; `truncated` says when more were left out.
+      operationId: getMonitorScoresTimeSeries
+      parameters:
+        - $ref: "#/components/parameters/monitorId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
+        - $ref: "#/components/parameters/startTime"
+        - $ref: "#/components/parameters/endTime"
+        - $ref: "#/components/parameters/evaluator"
+        - $ref: "#/components/parameters/level"
+        - name: granularity
+          in: query
+          schema:
+            type: string
+            enum: [trace, minute, hour, day, week]
+      responses:
+        "200":
+          description: Each evaluator's points
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TimeSeriesResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NoScores"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /monitors/{monitorId}/scores/breakdown:
+    get:
+      tags: [scores]
+      summary: A monitor's span scores by agent or model
+      description: |
+        The monitor's agent or LLM span scores of the traces that start in the window, grouped
+        by span label (the agent's name or the model) and evaluator. Spans with no label are
+        under the label `""`.
+      operationId: getMonitorScoresBreakdown
+      parameters:
+        - $ref: "#/components/parameters/monitorId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
+        - $ref: "#/components/parameters/startTime"
+        - $ref: "#/components/parameters/endTime"
+        - $ref: "#/components/parameters/evaluator"
+        - name: level
+          in: query
+          required: true
+          schema:
+            type: string
+            enum: [agent, llm]
+      responses:
+        "200":
+          description: The span scores by label
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/BreakdownResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "501":
+          $ref: "#/components/responses/NoScores"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -223,7 +450,8 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        The token a user gets by signing in, with the scope `amp:observability:trace:read`.
+        The token a user gets by signing in, with the scope `amp:observability:trace:read`,
+        and `amp:observability:score:read` for the score routes and `includeScores`.
         An agent key or a heartbeat token is refused.
 
   parameters:
@@ -348,6 +576,42 @@ components:
       schema:
         type: string
         maxLength: 256
+    monitorId:
+      name: monitorId
+      in: path
+      required: true
+      description: The monitor's ID, as Agent Manager's monitor routes give it
+      schema:
+        type: string
+        pattern: "^[0-9A-Za-z-]{1,64}$"
+    evaluator:
+      name: evaluator
+      in: query
+      description: Keep only these evaluators, by their names in the monitor; repeat it or separate names with commas (at most 50).
+      style: form
+      explode: true
+      schema:
+        type: array
+        maxItems: 50
+        items:
+          type: string
+          maxLength: 128
+    level:
+      name: level
+      in: query
+      description: Keep only scores of this level.
+      schema:
+        type: string
+        enum: [trace, agent, llm]
+    includeScores:
+      name: includeScores
+      in: query
+      description: |
+        `true` sends the trace's scores with it, which needs the permission to read scores
+        (403 without it).
+      schema:
+        type: boolean
+        default: false
     missing:
       name: missing
       in: query
@@ -374,13 +638,13 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Forbidden:
-      description: The user may not read traces
+      description: The user may not read traces, or scores on a route that reads them
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
-      description: The agent has no such span
+      description: The agent has no such span, or the monitor or run ID is not an ID
       content:
         application/json:
           schema:
@@ -393,6 +657,12 @@ components:
             $ref: "#/components/schemas/ErrorResponse"
     InternalError:
       description: The trace store failed
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    NoScores:
+      description: The trace store keeps no scores
       content:
         application/json:
           schema:
@@ -524,6 +794,8 @@ components:
             the first 10. Empty when there are none.
           items:
             type: string
+        scores:
+          $ref: "#/components/schemas/TraceScoreSummary"
 
     TraceStatus:
       type: object
@@ -590,6 +862,8 @@ components:
             $ref: "#/components/schemas/SpanSummary"
         pagination:
           $ref: "#/components/schemas/Pagination"
+        scores:
+          $ref: "#/components/schemas/TraceScoresResponse"
 
     SpanSummary:
       type: object
@@ -859,3 +1133,279 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ToolDefinition"
+
+    ScoreValue:
+      type: object
+      required: [evaluatorName, level, runId, createdAt]
+      description: One evaluator's result. `score` and `explanation`, or `skipReason`.
+      properties:
+        evaluatorName:
+          type: string
+          description: The evaluator's name in the monitor
+        level:
+          type: string
+          enum: [trace, agent, llm]
+        score:
+          type: number
+          format: double
+          minimum: 0
+          maximum: 1
+        explanation:
+          type: string
+          description: Why, as the evaluator said it; at most 10000 characters.
+        skipReason:
+          type: string
+          description: Why there is no score; `error:` starts it when the evaluator failed.
+        runId:
+          type: string
+          description: The run that wrote it
+        createdAt:
+          type: string
+          format: date-time
+
+    TraceScoresResponse:
+      type: object
+      required: [traceId, monitors]
+      properties:
+        traceId:
+          type: string
+        monitors:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceMonitorScores"
+
+    TraceMonitorScores:
+      type: object
+      required: [monitorId, evaluators, spans]
+      properties:
+        monitorId:
+          type: string
+        evaluators:
+          type: array
+          description: The trace's own scores
+          items:
+            $ref: "#/components/schemas/ScoreValue"
+        spans:
+          type: array
+          items:
+            $ref: "#/components/schemas/SpanScoring"
+
+    SpanScoring:
+      type: object
+      required: [spanId, evaluators]
+      properties:
+        spanId:
+          type: string
+        spanLabel:
+          type: string
+          description: The agent's name or the model
+        evaluators:
+          type: array
+          items:
+            $ref: "#/components/schemas/ScoreValue"
+
+    TraceScoreSummary:
+      type: object
+      required: [mean, count, skippedCount, evaluators]
+      description: A trace's scores in the list, sent with `includeScores=true`.
+      properties:
+        mean:
+          type: number
+          format: double
+          nullable: true
+          description: The mean of every score not skipped, over all monitors; null when none was scored.
+        count:
+          type: integer
+        skippedCount:
+          type: integer
+        evaluators:
+          type: array
+          items:
+            $ref: "#/components/schemas/TraceEvaluation"
+
+    TraceEvaluation:
+      type: object
+      required: [monitorId, evaluatorName, level, mean, count, skippedCount]
+      description: One monitor's evaluator over the trace and its spans.
+      properties:
+        monitorId:
+          type: string
+        evaluatorName:
+          type: string
+        level:
+          type: string
+          enum: [trace, agent, llm]
+        mean:
+          type: number
+          format: double
+          nullable: true
+        count:
+          type: integer
+        skippedCount:
+          type: integer
+
+    RunScoresResponse:
+      type: object
+      required: [monitorId, runId, scores, pagination]
+      properties:
+        monitorId:
+          type: string
+        runId:
+          type: string
+        scores:
+          type: array
+          items:
+            $ref: "#/components/schemas/RunScore"
+        pagination:
+          $ref: "#/components/schemas/ScorePagination"
+
+    RunScore:
+      allOf:
+        - $ref: "#/components/schemas/ScoreValue"
+        - type: object
+          required: [traceId, traceStartTime]
+          properties:
+            traceId:
+              type: string
+            spanId:
+              type: string
+            spanLabel:
+              type: string
+            traceStartTime:
+              type: string
+              format: date-time
+
+    ScorePagination:
+      type: object
+      required: [limit]
+      properties:
+        limit:
+          type: integer
+        nextCursor:
+          type: string
+          description: Send it as `cursor` for the next page; absent on the last.
+
+    TimeRange:
+      type: object
+      required: [start, end]
+      properties:
+        start:
+          type: string
+          format: date-time
+        end:
+          type: string
+          format: date-time
+
+    Aggregations:
+      type: object
+      required: [mean]
+      properties:
+        mean:
+          type: number
+          format: double
+          nullable: true
+          description: The mean of the scores not skipped; null when none was scored.
+
+    MonitorScoresResponse:
+      type: object
+      required: [monitorId, timeRange, evaluators]
+      properties:
+        monitorId:
+          type: string
+        timeRange:
+          $ref: "#/components/schemas/TimeRange"
+        evaluators:
+          type: array
+          items:
+            type: object
+            required: [evaluatorName, level, count, skippedCount, aggregations]
+            properties:
+              evaluatorName:
+                type: string
+              level:
+                type: string
+                enum: [trace, agent, llm]
+              count:
+                type: integer
+              skippedCount:
+                type: integer
+              aggregations:
+                $ref: "#/components/schemas/Aggregations"
+
+    TimeSeriesResponse:
+      type: object
+      required: [monitorId, granularity, timeRange, evaluators]
+      properties:
+        monitorId:
+          type: string
+        granularity:
+          type: string
+          enum: [trace, minute, hour, day, week]
+        timeRange:
+          $ref: "#/components/schemas/TimeRange"
+        evaluators:
+          type: array
+          description: Each evaluator asked for, even with no points, then any other with points.
+          items:
+            type: object
+            required: [evaluatorName, points]
+            properties:
+              evaluatorName:
+                type: string
+              points:
+                type: array
+                items:
+                  type: object
+                  required: [timestamp, count, skippedCount, aggregations]
+                  properties:
+                    timestamp:
+                      type: string
+                      format: date-time
+                      description: The trace's start, or the bucket's
+                    traceId:
+                      type: string
+                      description: The trace's, at `trace` granularity only
+                    count:
+                      type: integer
+                    skippedCount:
+                      type: integer
+                    aggregations:
+                      $ref: "#/components/schemas/Aggregations"
+        truncated:
+          type: boolean
+
+    BreakdownResponse:
+      type: object
+      required: [monitorId, level, timeRange, groups]
+      properties:
+        monitorId:
+          type: string
+        level:
+          type: string
+          enum: [agent, llm]
+        timeRange:
+          $ref: "#/components/schemas/TimeRange"
+        groups:
+          type: array
+          items:
+            type: object
+            required: [label, evaluators]
+            properties:
+              label:
+                type: string
+              evaluators:
+                type: array
+                items:
+                  type: object
+                  required: [evaluatorName, mean, count, skippedCount]
+                  properties:
+                    evaluatorName:
+                      type: string
+                    mean:
+                      type: number
+                      format: double
+                      nullable: true
+                    count:
+                      type: integer
+                    skippedCount:
+                      type: integer

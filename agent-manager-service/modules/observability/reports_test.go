@@ -33,9 +33,14 @@ import (
 
 // reportAs posts rep as instance of workload wl.
 func reportAs(h reports, wl, instance string, rep any) int {
+	return reportFor(h, wl, instance, "", rep)
+}
+
+// reportFor reports as instance of wl serving org, or every organization when org is empty.
+func reportFor(h reports, wl, instance, org string, rep any) int {
 	b := call(func(w http.ResponseWriter, r *http.Request) {
 		if wl != "-" {
-			r = r.WithContext(modkit.WithWorkload(r.Context(), modkit.Workload{Module: Name, Name: wl, Instance: instance}))
+			r = r.WithContext(modkit.WithWorkload(r.Context(), modkit.Workload{Module: Name, Name: wl, Instance: instance, OrgID: org}))
 		}
 		h.report(w, r)
 	}, "-", rep)
@@ -82,6 +87,94 @@ func TestReportKeepsEachInstancesLatest(t *testing.T) {
 	assert.Zero(t, rows[1].KeysFileAgeSeconds)
 }
 
+// TestReportKeepsTheRunnersState: each instance's word on the evaluation
+// runner is kept with its report, and the newest recent one is shown.
+func TestReportKeepsTheRunnersState(t *testing.T) {
+	db := queueDB(t)
+	h := reports{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	assert.Equal(t, http.StatusBadRequest, reportAs(h, QueryWorkload, "q-0", obsproto.Report{Store: "clickhouse", Runner: "busy for ever"}))
+	state := func() string {
+		s, err := runnerState(db, "", time.Now().UTC())
+		require.NoError(t, err)
+		return s
+	}
+	assert.Equal(t, RunnerUnknown, state(), "no report")
+	for _, tc := range []struct{ sent, want string }{
+		{"", RunnerNone},
+		{obsproto.RunnerUnreachable, RunnerUnreachable},
+		{obsproto.RunnerConnected, RunnerConnected},
+		{"", RunnerNone},
+	} {
+		require.Equal(t, http.StatusNoContent, reportAs(h, QueryWorkload, "q-0", obsproto.Report{Store: "clickhouse", Runner: tc.sent}))
+		assert.Equal(t, tc.want, state(), "after %q", tc.sent)
+		assert.Equal(t, tc.want, h.health(context.Background(), time.Now().UTC())[runnerLine])
+	}
+	var rows []runnerReport
+	require.NoError(t, db.Find(&rows).Error)
+	assert.Len(t, rows, 1, "one row per instance")
+	require.NoError(t, db.Model(&runnerReport{}).Where("1 = 1").Update("reported_at", time.Now().UTC().Add(-staleReport-time.Second)).Error)
+	assert.Equal(t, RunnerUnknown, state(), "a stale report")
+}
+
+// TestRunnerStateIsTheOrgs: an organization's runs see the runner as the
+// recent reports of the instances serving it (it alone, or every
+// organization) say, connected if any of them is.
+func TestRunnerStateIsTheOrgs(t *testing.T) {
+	db := queueDB(t)
+	h := reports{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	put := func(instance, org, runner string) {
+		t.Helper()
+		require.Equal(t, http.StatusNoContent, reportFor(h, QueryWorkload, instance, org, obsproto.Report{Store: "clickhouse", Runner: runner}))
+	}
+	state := func(org string) string {
+		t.Helper()
+		s, err := runnerState(db, org, time.Now().UTC())
+		require.NoError(t, err)
+		return s
+	}
+	put("q-a", "org-a", obsproto.RunnerUnreachable)
+	put("q-all", "", "")
+	put("q-b", "org-b", obsproto.RunnerConnected)
+	assert.Equal(t, RunnerUnreachable, state("org-a"), "org-a's own instance can't reach its runner")
+	assert.Equal(t, RunnerConnected, state("org-b"))
+	assert.Equal(t, RunnerNone, state("org-c"), "only the instance for every organization, with no runner")
+	assert.Equal(t, RunnerConnected, state(""), "any instance")
+
+	put("q-all", "", obsproto.RunnerConnected)
+	assert.Equal(t, RunnerConnected, state("org-a"), "the instance for every organization reaches its runner")
+	assert.Equal(t, RunnerConnected, state("org-c"))
+	var row runnerReport
+	require.NoError(t, db.Where("instance = ?", "q-a").Take(&row).Error)
+	assert.Equal(t, "org-a", row.OrgID)
+
+	require.NoError(t, db.Model(&runnerReport{}).Where("instance <> ?", "q-a").
+		Update("reported_at", time.Now().UTC().Add(-staleReport-time.Second)).Error)
+	assert.Equal(t, RunnerUnreachable, state("org-a"), "a stale report is not counted")
+	assert.Equal(t, RunnerUnknown, state("org-b"))
+}
+
+// TestRunnerStateOfSameNamedInstances: an instance of one organization named
+// like another organization's keeps its own row and leaves the other's state.
+func TestRunnerStateOfSameNamedInstances(t *testing.T) {
+	db := queueDB(t)
+	h := reports{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	put := func(org, runner string) {
+		t.Helper()
+		require.Equal(t, http.StatusNoContent, reportFor(h, QueryWorkload, "observability-query", org, obsproto.Report{Store: "clickhouse", Runner: runner}))
+	}
+	put("org-a", obsproto.RunnerConnected)
+	put("org-b", "")
+	put("org-b", obsproto.RunnerUnreachable)
+	for org, want := range map[string]string{"org-a": RunnerConnected, "org-b": RunnerUnreachable} {
+		s, err := runnerState(db, org, time.Now().UTC())
+		require.NoError(t, err)
+		assert.Equal(t, want, s, org)
+	}
+	var n int64
+	require.NoError(t, db.Model(&runnerReport{}).Count(&n).Error)
+	assert.EqualValues(t, 2, n, "one row per organization's instance")
+}
+
 func TestHealthShowsTheNewestReport(t *testing.T) {
 	db := queueDB(t)
 	h := reports{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
@@ -101,7 +194,7 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 	assert.Equal(t, map[string]any{
 		"store": "clickhouse", "instance": "q-0", "reportedAt": now.Add(-10 * time.Second), "keysFileAgeSeconds": int64(5),
 		"storeReachable": true, "newestSpan": span,
-		"otel-collector": "newest span 1 min ago", "keys": "loaded or fetched 15 s ago",
+		"otel-collector": "newest span 1 min ago", "keys": "loaded or fetched 15 s ago", "evaluationRunner": RunnerUnknown,
 	}, h.health(ctx, now))
 
 	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &yes, KeysFileAgeSeconds: 3600, ReportedAt: now.Add(-10 * time.Second)})
@@ -121,7 +214,7 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &no, ReportedAt: now})
 	assert.Equal(t, map[string]any{
 		"store": "clickhouse", "instance": "q-0", "reportedAt": now, "keysFileAgeSeconds": int64(0), "storeReachable": false,
-		"otel-collector": "unknown: the store didn't answer", "keys": "loaded or fetched 0 s ago",
+		"otel-collector": "unknown: the store didn't answer", "keys": "loaded or fetched 0 s ago", "evaluationRunner": RunnerUnknown,
 	}, h.health(ctx, now))
 
 	// A store with no reachability check and no newest span says nothing of the collector.

@@ -1265,6 +1265,13 @@ CREATE TABLE mod_observability_locks (
     CONSTRAINT pk_mod_observability_locks PRIMARY KEY (name)
 );
 INSERT INTO mod_observability_locks (name) VALUES ('scheduler');
+CREATE TABLE mod_observability_runner_reports (
+    org_id VARCHAR(255) NOT NULL,
+    instance VARCHAR(255) NOT NULL,
+    runner VARCHAR(16) NOT NULL,
+    reported_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_runner_reports PRIMARY KEY (org_id, instance)
+);
 
 -- applied migrations
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1278,6 +1285,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd10e3efcbdab1a1794dd600271bbb7a61d64874752d378bfdfc5226bd031660a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'cf03c94154929ef6f287c1de14101dcf1c84496d19b376cbc33f5cb2994abf70', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', '881002a1464b4d3c81246a58d2382bc36900f3c8e1b7e8c8a04a36a5da8b2143', CURRENT_TIMESTAMP);
 
 COMMIT;

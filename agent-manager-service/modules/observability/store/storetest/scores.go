@@ -139,10 +139,10 @@ func traceScores(t *testing.T, b ScoreBackend, s store.Scope, traceIDs ...string
 	return got
 }
 
-// runScores lists all of a run's scores in one page.
-func runScores(t *testing.T, b ScoreBackend, s store.Scope, runID string) []store.Score {
+// runScores lists all of a monitor run's scores in one page.
+func runScores(t *testing.T, b ScoreBackend, s store.Scope, monitorID, runID string) []store.Score {
 	t.Helper()
-	page, err := b.Scores.RunScores(context.Background(), s, runID, store.ScorePageQuery{})
+	page, err := b.Scores.RunScores(context.Background(), s, monitorID, runID, store.ScorePageQuery{})
 	if err != nil {
 		t.Fatalf("RunScores: %v", err)
 	}
@@ -169,8 +169,8 @@ func testScoresWriteThenRead(t *testing.T, newStore NewScoreStore) {
 	sameScores(t, "TraceScores, org only", traceScores(t, b, store.Scope{OrgID: "org-a"}, "t1", "t2"), want)
 	sameScores(t, "TraceScores of t2", traceScores(t, b, sc, "t2"), []store.Score{q2})
 	sameScores(t, "TraceScores of none", traceScores(t, b, sc), nil)
-	sameScores(t, "RunScores", runScores(t, b, sc, "r1"), []store.Score{q1, q2, tone, tool})
-	sameScores(t, "RunScores of another agent", runScores(t, b, store.Scope{OrgID: "org-a", AgentID: "agent-2"}, "r1"), nil)
+	sameScores(t, "RunScores", runScores(t, b, sc, "m1", "r1"), []store.Score{q1, q2, tone, tool})
+	sameScores(t, "RunScores of another agent", runScores(t, b, store.Scope{OrgID: "org-a", AgentID: "agent-2"}, "m1", "r1"), nil)
 	sameScores(t, "TraceScores of another project", traceScores(t, b, store.Scope{OrgID: "org-a", ProjectID: "project-2"}, "t1"), nil)
 }
 
@@ -196,9 +196,9 @@ func testScoresReplace(t *testing.T, newStore NewScoreStore) {
 	want := []store.Score{newest, span1, span2, otherMonitor}
 	sameScores(t, "TraceScores", traceScores(t, b, store.Scope{OrgID: "org-a"}, "t1"), want)
 	sameScores(t, "TraceScores, the project of the newest", traceScores(t, b, moved, "t1"), []store.Score{newest})
-	sameScores(t, "RunScores of a replaced run", runScores(t, b, sc, "r2"), nil)
-	sameScores(t, "RunScores of the first run", runScores(t, b, store.Scope{OrgID: "org-a"}, "r1"), []store.Score{span1})
-	sameScores(t, "RunScores of the newest run", runScores(t, b, store.Scope{OrgID: "org-a"}, "r3"), []store.Score{newest, span2})
+	sameScores(t, "RunScores of a replaced run", runScores(t, b, sc, "m1", "r2"), nil)
+	sameScores(t, "RunScores of the first run", runScores(t, b, store.Scope{OrgID: "org-a"}, "m1", "r1"), []store.Score{span1})
+	sameScores(t, "RunScores of the newest run", runScores(t, b, store.Scope{OrgID: "org-a"}, "m1", "r3"), []store.Score{newest, span2})
 
 	sum, err := b.Scores.MonitorSummary(ctx, store.Scope{OrgID: "org-a"}, store.MonitorScoreQuery{MonitorID: "m1"})
 	if err != nil {
@@ -234,7 +234,7 @@ func testScoresRewriteOnAnotherDay(t *testing.T, newStore NewScoreStore) {
 	newest := traceScore("m1", "r1", "Quality", "t1", after, val(0.9))
 	write(t, b, sc, newest)
 	sameScores(t, "TraceScores", traceScores(t, b, sc, "t1"), []store.Score{newest})
-	sameScores(t, "RunScores", runScores(t, b, sc, "r1"), []store.Score{newest})
+	sameScores(t, "RunScores", runScores(t, b, sc, "m1", "r1"), []store.Score{newest})
 	both := store.MonitorScoreQuery{MonitorID: "m1", StartTime: before.Add(-time.Hour), EndTime: after.Add(time.Hour)}
 	sum, err := b.Scores.MonitorSummary(ctx, sc, both)
 	if err != nil {
@@ -266,7 +266,7 @@ func testScoresOrgIsolation(t *testing.T, newStore NewScoreStore) {
 			}
 			scores := traceScores(t, b, sc, "t1")
 			check("TraceScores", len(scores), len(scores) == 2 && *scores[0].Value == v && scores[1].SpanLabel == "planner "+org)
-			run := runScores(t, b, sc, "r1")
+			run := runScores(t, b, sc, "m1", "r1")
 			check("RunScores", len(run), len(run) == 2 && *run[0].Value == v)
 			sum, err := b.Scores.MonitorSummary(ctx, sc, q)
 			if err != nil {
@@ -297,7 +297,7 @@ func testScoresEmptyOrg(t *testing.T, newStore NewScoreStore) {
 		q := store.MonitorScoreQuery{MonitorID: "m1"}
 		errs := map[string]error{"WriteScores": b.Scores.WriteScores(ctx, sc, []store.Score{traceScore("m1", "r1", "Quality", "t1", at, val(1))})}
 		_, errs["TraceScores"] = b.Scores.TraceScores(ctx, sc, []string{"t1"})
-		_, errs["RunScores"] = b.Scores.RunScores(ctx, sc, "r1", store.ScorePageQuery{})
+		_, errs["RunScores"] = b.Scores.RunScores(ctx, sc, "m1", "r1", store.ScorePageQuery{})
 		_, errs["MonitorSummary"] = b.Scores.MonitorSummary(ctx, sc, q)
 		_, errs["MonitorSeries"] = b.Scores.MonitorSeries(ctx, sc, q, store.GranularityTrace, 0)
 		_, errs["MonitorBreakdown"] = b.Scores.MonitorBreakdown(ctx, sc, q)
@@ -588,7 +588,8 @@ func testScoresDelete(t *testing.T, newStore NewScoreStore) {
 	}
 }
 
-// testScoresRunPages: a run's scores page in order, those written between pages included; a cursor is only a position.
+// testScoresRunPages: a run's scores page in order, those written between pages included, and every page but the
+// last is full though another monitor's scores carry the same run ID; a cursor is only a position.
 func testScoresRunPages(t *testing.T, newStore NewScoreStore) {
 	b := newStore(t)
 	ctx := context.Background()
@@ -600,17 +601,23 @@ func testScoresRunPages(t *testing.T, newStore NewScoreStore) {
 		spanScore("m1", "r1", "B", store.LevelAgent, "t1", "s2", "x", at, val(0.4)),
 		spanScore("m1", "r1", "B", store.LevelAgent, "t1", "s1", "x", at, val(0.3)),
 		traceScore("m1", "r1", "C", "t1", at, nil),
-		traceScore("m1", "r2", "A", "t9", at, val(1)))
+		traceScore("m1", "r2", "A", "t9", at, val(1)),
+		traceScore("m2", "r1", "A", "t5", at, val(0.9)),
+		traceScore("m2", "r1", "B", "t1", at, val(0.9)),
+		traceScore("m2", "r1", "B", "t3", at, val(0.9)))
 	want := []string{"A/t1/", "B/t1/s1", "B/t1/s2", "B/t2/", "C/t1/", "C/t2/"}
 	var got []string
 	cursor := ""
 	for page := 0; ; page++ {
-		p, err := b.Scores.RunScores(ctx, sc, "r1", store.ScorePageQuery{Limit: 2, Cursor: cursor})
+		p, err := b.Scores.RunScores(ctx, sc, "m1", "r1", store.ScorePageQuery{Limit: 2, Cursor: cursor})
 		if err != nil {
 			t.Fatalf("page %d: %v", page, err)
 		}
 		for _, s := range p.Scores {
 			got = append(got, s.Evaluator+"/"+s.TraceID+"/"+s.SpanID)
+		}
+		if p.NextCursor != "" && len(p.Scores) != 2 {
+			t.Errorf("page %d has %d scores and a next page, want 2", page, len(p.Scores))
 		}
 		if page == 0 {
 			// Written between pages: one before the cursor, one after.
@@ -620,7 +627,7 @@ func testScoresRunPages(t *testing.T, newStore NewScoreStore) {
 				sc  store.Scope
 				run string
 			}{{scoreScope("org-b"), "r1"}, {sc, "r2"}} {
-				if q, err := b.Scores.RunScores(ctx, other.sc, other.run, store.ScorePageQuery{Limit: 2, Cursor: p.NextCursor}); err != nil || len(q.Scores) != 0 {
+				if q, err := b.Scores.RunScores(ctx, other.sc, "m1", other.run, store.ScorePageQuery{Limit: 2, Cursor: p.NextCursor}); err != nil || len(q.Scores) != 0 {
 					t.Errorf("the cursor for %+v run %s = %+v, %v; want no scores", other.sc, other.run, q, err)
 				}
 			}
@@ -636,8 +643,11 @@ func testScoresRunPages(t *testing.T, newStore NewScoreStore) {
 	if fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Errorf("pages = %v, want %v", got, want)
 	}
+	if other := runScores(t, b, sc, "m2", "r1"); len(other) != 3 || other[0].MonitorID != "m2" {
+		t.Errorf("the other monitor's run = %d scores, want its 3", len(other))
+	}
 	for _, bad := range []string{"garbage", "!!", "e30", strings.Repeat("e30", 400)} {
-		if _, err := b.Scores.RunScores(ctx, sc, "r1", store.ScorePageQuery{Limit: 2, Cursor: bad}); !errors.Is(err, store.ErrInvalidCursor) {
+		if _, err := b.Scores.RunScores(ctx, sc, "m1", "r1", store.ScorePageQuery{Limit: 2, Cursor: bad}); !errors.Is(err, store.ErrInvalidCursor) {
 			t.Errorf("cursor %.20q = %v, want ErrInvalidCursor", bad, err)
 		}
 	}
@@ -700,7 +710,7 @@ func testScoresTextIsData(t *testing.T, newStore NewScoreStore) {
 		s.Explanation = text + " <script>alert(1)</script>"
 		write(t, b, sc, s)
 		sameScores(t, fmt.Sprintf("TraceScores of %q", text), traceScores(t, b, sc, text), []store.Score{s})
-		sameScores(t, fmt.Sprintf("RunScores of %q", text), runScores(t, b, sc, text), []store.Score{s})
+		sameScores(t, fmt.Sprintf("RunScores of %q", text), runScores(t, b, sc, text, text), []store.Score{s})
 		sum, err := b.Scores.MonitorSummary(ctx, sc, store.MonitorScoreQuery{MonitorID: text, Evaluators: []string{text}, Level: store.LevelAgent})
 		if err != nil || len(sum) != 1 || sum[0].Evaluator != text || sum[0].Count != 1 {
 			t.Errorf("MonitorSummary of %q = %s, %v; want its one score", text, describeSummary(sum), err)

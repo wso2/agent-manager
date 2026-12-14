@@ -48,8 +48,8 @@ type ScoreStore interface {
 	WriteScores(ctx context.Context, s Scope, scores []Score) error
 	// TraceScores lists the Scope's scores of traceIDs, by trace, monitor, evaluator and span.
 	TraceScores(ctx context.Context, s Scope, traceIDs []string) ([]Score, error)
-	// RunScores pages one run's scores in the Scope by evaluator, trace and span; a replaced score is not listed.
-	RunScores(ctx context.Context, s Scope, runID string, q ScorePageQuery) (*ScorePage, error)
+	// RunScores pages one monitor run's scores in the Scope by evaluator, trace and span; a replaced score is not listed.
+	RunScores(ctx context.Context, s Scope, monitorID, runID string, q ScorePageQuery) (*ScorePage, error)
 	// MonitorSummary totals each evaluator's scores of one monitor.
 	MonitorSummary(ctx context.Context, s Scope, q MonitorScoreQuery) ([]EvaluatorSummary, error)
 	// MonitorSeries is each evaluator's scores of one monitor over time, at most limit points (zero for all).

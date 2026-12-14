@@ -51,6 +51,10 @@ var serveSettings = []backends.Setting{
 	{Key: "query.heartbeat-url", Description: "serve: the core's workload heartbeat URL on its internal port, https only (https://amp-api:9243/api/internal/v1/workloads/heartbeat); observability-query heartbeats, leases span deletes and reports the store's health there."},
 	{Key: "query.credential-file", Description: "serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out)."},
 	{Key: "query.core-insecure-skip-verify", Default: "false", Description: "serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the heartbeat URL's host."},
+	{Key: "query.runner-url", Description: "serve: the evaluation runner's address, http or https with no login (http://evaluation-runner:8080). Set, observability-query leases monitor runs and has the runner score them; unset, it runs none and asks for none. Batches carry the judge key: keep the runner on a closed network, or use https."},
+	{Key: "query.runner-batch-traces", Default: "20", Description: "serve: the most traces one batch sends the runner, 1 to 20; no more than the runner's EVALUATION_RUNNER_MAX_TRACES."},
+	{Key: "query.runner-batch-mb", Default: "8", Description: "serve: the most MiB one batch's body may be, 1 to 64; no more than the runner's EVALUATION_RUNNER_MAX_BODY_MB. A trace larger than this is not scored."},
+	{Key: "query.runner-timeout-seconds", Default: "660", Description: "serve: how long one batch may take, 1 to 3600 seconds; longer than the runner's EVALUATION_RUNNER_BATCH_SECONDS, so the runner's own timeout answers first."},
 }
 
 // settings are every key the data plane reads: each backend's, then the

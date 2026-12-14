@@ -102,10 +102,12 @@ type ScoreSummary struct {
 	Aggregations  map[string]any `json:"aggregations"`
 }
 
-// RunListResponse is a page of a monitor's runs, newest first.
+// RunListResponse is a page of a monitor's runs, newest first, and whether an evaluation runner is connected to score them.
 type RunListResponse struct {
 	Runs  []RunResponse `json:"runs"`
 	Total int           `json:"total"`
+	// EvaluationRunner is RunnerConnected, RunnerUnreachable, RunnerNone or RunnerUnknown.
+	EvaluationRunner string `json:"evaluationRunner"`
 }
 
 // response is the run's response, with totals when it has them.
@@ -188,7 +190,12 @@ func (e evaluation) listRuns(w http.ResponseWriter, r *http.Request) {
 		e.fail(w, r, "listing runs", err)
 		return
 	}
-	resp := RunListResponse{Runs: make([]RunResponse, 0, len(rows)), Total: int(total)}
+	runner, err := runnerState(db, mon.OrgID, dbx.Now())
+	if err != nil {
+		e.fail(w, r, "listing runs", err)
+		return
+	}
+	resp := RunListResponse{Runs: make([]RunResponse, 0, len(rows)), Total: int(total), EvaluationRunner: runner}
 	for _, row := range rows {
 		resp.Runs = append(resp.Runs, row.response(mon.Name, totals[row.ID]))
 	}

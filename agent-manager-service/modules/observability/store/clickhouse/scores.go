@@ -158,13 +158,13 @@ func (s *Store) TraceScores(ctx context.Context, sc store.Scope, traceIDs []stri
 	return out, nil
 }
 
-// RunScores lists one run's scores in the Scope, a page at a time after the cursor's position.
-func (s *Store) RunScores(ctx context.Context, sc store.Scope, runID string, q store.ScorePageQuery) (*store.ScorePage, error) {
+// RunScores lists one monitor run's scores in the Scope, a page at a time after the cursor's position.
+func (s *Store) RunScores(ctx context.Context, sc store.Scope, monitorID, runID string, q store.ScorePageQuery) (*store.ScorePage, error) {
 	if err := sc.Validate(); err != nil {
 		return nil, err
 	}
-	params := map[string]string{"run": strParam(runID)}
-	where := scopeFilter(sc, params) + " AND run_id = {run:String}"
+	params := map[string]string{"monitor": strParam(monitorID), "run": strParam(runID)}
+	where := scopeFilter(sc, params) + " AND monitor_id = {monitor:String} AND run_id = {run:String}"
 	if q.Cursor != "" {
 		k, err := store.DecodeScoreCursor(q.Cursor)
 		if err != nil {

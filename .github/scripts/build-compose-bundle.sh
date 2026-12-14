@@ -3,7 +3,7 @@
 #
 # The bundle is deployments/compose without the overlays that build from
 # source (docker-compose.build.yml, docker-compose.dev.yml,
-# docker-compose.core.yml), so
+# docker-compose.core.yml, docker-compose.observability-evaluation.yml), so
 # `tar xzf <dist>-<version>.tar.gz && cd <dist>-<version> && cp .env.example .env && docker compose up -d --wait`
 # runs the released images with nothing else to download from this repository.
 # It also holds observability/, the observability data plane on its own for
@@ -36,7 +36,7 @@ done
 command -v zip >/dev/null 2>&1 || { echo "zip is needed to build the .zip bundle" >&2; exit 1; }
 sha() { if command -v sha256sum >/dev/null 2>&1; then sha256sum "$@"; else shasum -a 256 "$@"; fi; }
 
-EXCLUDED=(docker-compose.dev.yml docker-compose.build.yml docker-compose.core.yml .env observability/.env)
+EXCLUDED=(docker-compose.dev.yml docker-compose.build.yml docker-compose.core.yml docker-compose.observability-evaluation.yml .env observability/.env)
 NAME="${DIST}-${VERSION}"
 OUT_ABS="$(cd "$OUT_DIR" && pwd)"
 

@@ -1601,6 +1601,30 @@ func (e MonitorResponseType) Valid() bool {
 	}
 }
 
+// Defines values for MonitorRunListResponseEvaluationRunner.
+const (
+	MonitorRunListResponseEvaluationRunnerConnected   MonitorRunListResponseEvaluationRunner = "connected"
+	MonitorRunListResponseEvaluationRunnerNone        MonitorRunListResponseEvaluationRunner = "none"
+	MonitorRunListResponseEvaluationRunnerUnknown     MonitorRunListResponseEvaluationRunner = "unknown"
+	MonitorRunListResponseEvaluationRunnerUnreachable MonitorRunListResponseEvaluationRunner = "unreachable"
+)
+
+// Valid indicates whether the value is a known member of the MonitorRunListResponseEvaluationRunner enum.
+func (e MonitorRunListResponseEvaluationRunner) Valid() bool {
+	switch e {
+	case MonitorRunListResponseEvaluationRunnerConnected:
+		return true
+	case MonitorRunListResponseEvaluationRunnerNone:
+		return true
+	case MonitorRunListResponseEvaluationRunnerUnknown:
+		return true
+	case MonitorRunListResponseEvaluationRunnerUnreachable:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for MonitorRunResponseStatus.
 const (
 	MonitorRunResponseStatusFailed  MonitorRunResponseStatus = "failed"
@@ -5445,9 +5469,20 @@ type MonitorResponseType string
 
 // MonitorRunListResponse defines model for MonitorRunListResponse.
 type MonitorRunListResponse struct {
-	Runs  []MonitorRunResponse `json:"runs"`
-	Total int                  `json:"total"`
+	// EvaluationRunner Whether an evaluation runner can score runs, as observability-query last reported:
+	// `connected`; `unreachable`, set up but not answering; `none`, not set up, so runs wait
+	// until they fail at their 30-minute deadline; `unknown`, observability-query hasn't
+	// reported in the last 90 seconds.
+	EvaluationRunner MonitorRunListResponseEvaluationRunner `json:"evaluationRunner"`
+	Runs             []MonitorRunResponse                   `json:"runs"`
+	Total            int                                    `json:"total"`
 }
+
+// MonitorRunListResponseEvaluationRunner Whether an evaluation runner can score runs, as observability-query last reported:
+// `connected`; `unreachable`, set up but not answering; `none`, not set up, so runs wait
+// until they fail at their 30-minute deadline; `unknown`, observability-query hasn't
+// reported in the last 90 seconds.
+type MonitorRunListResponseEvaluationRunner string
 
 // MonitorRunResponse defines model for MonitorRunResponse.
 type MonitorRunResponse struct {

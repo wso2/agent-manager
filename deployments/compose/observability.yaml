@@ -34,3 +34,12 @@ query.core-insecure-skip-verify: true
 #query.key-manager-jwks-url: https://idp.example.com/oauth2/jwks
 #query.key-manager-issuer: https://idp.example.com/oauth2/token
 #query.key-manager-audience: urn:wso2:amp
+
+# The evaluation runner that scores monitor runs: unset, observability-query
+# runs none. In a source checkout, docker-compose.observability-evaluation.yml
+# sets the address beside the runner. Each batch stays within the runner's
+# own limits (evaluation-job/README.md).
+#query.runner-url: http://evaluation-runner:8080
+#query.runner-batch-traces: 20
+#query.runner-batch-mb: 8
+#query.runner-timeout-seconds: 660

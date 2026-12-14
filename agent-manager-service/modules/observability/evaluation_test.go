@@ -631,13 +631,16 @@ func TestRunsWithTheirTotals(t *testing.T) {
 	var runs RunListResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", "/runs"), nil, &runs))
 	require.Equal(t, 2, runs.Total)
+	assert.Equal(t, RunnerUnknown, runs.EvaluationRunner, "observability-query never reported")
 	assert.Equal(t, []string{newer, older}, []string{runs.Runs[0].ID, runs.Runs[1].ID}, "newest first")
 	assert.Nil(t, runs.Runs[0].Scores[0].Aggregations["mean"], "nothing scored: mean is null")
 	assert.Equal(t, 0.75, runs.Runs[1].Scores[0].Aggregations["mean"])
 	assert.Equal(t, ScoreSummary{EvaluatorName: "Accuracy", Level: "trace", Count: 10, SkippedCount: 2, FailedCount: 1, Aggregations: map[string]any{"mean": 0.75}}, runs.Runs[1].Scores[0])
 
+	require.NoError(t, w.db.Create(&runnerReport{Instance: "q-0", Runner: RunnerConnected, ReportedAt: dbx.Now()}).Error)
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", "/runs")+"&limit=1&offset=1", nil, &runs))
 	assert.Equal(t, older, runs.Runs[0].ID)
+	assert.Equal(t, RunnerConnected, runs.EvaluationRunner)
 
 	var run RunResponse
 	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", "/runs/"+older), nil, &run))

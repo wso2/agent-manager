@@ -87,7 +87,7 @@ func TestReplacedScoresStayUntilMerged(t *testing.T) {
 	if err != nil || len(got) != 1 || *got[0].Value != 0.9 || got[0].RunID != "r1" {
 		t.Errorf("TraceScores = %+v, %v; want only the newest score", got, err)
 	}
-	page, err := s.RunScores(ctx, sc, "r0", store.ScorePageQuery{})
+	page, err := s.RunScores(ctx, sc, "m1", "r0", store.ScorePageQuery{})
 	if err != nil || len(page.Scores) != 0 {
 		t.Errorf("RunScores of the replaced run = %+v, %v; want none", page, err)
 	}

@@ -1245,6 +1245,21 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="2134" y="3356" width="89" height="18" rx="9" fill="#e0e7ff"/>
 <text x="2179" y="3369" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
+<g class="card" id="card-obsrunrep">
+<rect x="2480" y="3180" width="320" height="200" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2480" y="3180" width="6" height="200" rx="3" fill="#4d7c0f"/>
+<text x="2494" y="3204" class="ctitle" fill="#0f172a">Runner health</text>
+<text x="2494" y="3218" class="ctable">runner_reports</text>
+<text x="2494" y="3240" class="cpurpose" fill="#0f172a">observability-query's last report of the</text>
+<text x="2494" y="3256" class="cpurpose" fill="#0f172a">evaluation runner, one row per instance:</text>
+<text x="2494" y="3272" class="cpurpose" fill="#0f172a">connected or unreachable, or empty with no</text>
+<text x="2494" y="3288" class="cpurpose" fill="#0f172a">runner.</text>
+<line x1="2494" y1="3297" x2="2788" y2="3297" stroke="#e2e8f0"/>
+<text x="2494" y="3314"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="2494" y="3330"><tspan class="fkey">instance</tspan><tspan class="fnote" dx="7">PK with org_id</tspan></text>
+<text x="2494" y="3346"><tspan class="fkey">runner</tspan></text>
+<text x="2494" y="3362"><tspan class="fkey">reported_at</tspan></text>
+</g>
 </svg>
 </body>
 </html>

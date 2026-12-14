@@ -38,12 +38,14 @@ import (
 //go:embed api/openapi.yaml
 var openAPI []byte
 
-// OpenAPI describes the trace routes.
+// OpenAPI describes the trace and score routes.
 func OpenAPI() []byte { return openAPI }
 
-// Server serves the trace routes.
+// Server serves the trace and score routes.
 type Server struct {
-	traces  store.TraceStore
+	traces store.TraceStore
+	// scores is nil when the trace store keeps no scores.
+	scores  store.ScoreStore
 	users   UserTokens
 	origins []string
 	log     *slog.Logger
@@ -51,9 +53,10 @@ type Server struct {
 	module  moduleState
 }
 
-// NewServer serves traces to users' tokens, for browsers at origins.
+// NewServer serves traces, and their scores if the store keeps them, to users' tokens, for browsers at origins.
 func NewServer(traces store.TraceStore, users UserTokens, origins []string, log *slog.Logger) *Server {
-	return &Server{traces: traces, users: users, origins: origins, log: log, now: time.Now}
+	scores, _ := traces.(store.ScoreStore)
+	return &Server{traces: traces, scores: scores, users: users, origins: origins, log: log, now: time.Now}
 }
 
 // RefuseWhileOff makes the server refuse every read while module is off.
@@ -69,12 +72,12 @@ func (s *Server) Handler() http.Handler {
 	return s.logged(s.cors(mux))
 }
 
-// observabilityQueryRoutes registers the trace routes, each needing a user
-// token, and /healthz, which needs none and says only that the server answers.
+// observabilityQueryRoutes registers the trace and score routes, each needing
+// a user token, and /healthz, which needs none and says only that the server answers.
 func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
-	h := handlers{traces: s.traces, log: s.log}
-	for pattern, route := range h.routes() {
-		mux.HandleFunc("GET "+pattern, s.authorized(route))
+	h := handlers{traces: s.traces, scores: s.scores, log: s.log}
+	for pattern, rt := range h.routes() {
+		mux.HandleFunc("GET "+pattern, s.authorized(rt.h, rt.scores))
 		mux.HandleFunc("OPTIONS "+pattern, s.preflight)
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
@@ -83,19 +86,33 @@ func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 	})
 }
 
-// routes are the trace routes by path, each a GET, as the OpenAPI document
-// describes them.
-func (h handlers) routes() map[string]http.HandlerFunc {
-	return map[string]http.HandlerFunc{
-		"/traces":                          h.listTraces,
-		"/traces/export":                   h.exportTraces,
-		"/traces/{traceId}/spans":          h.listSpans,
-		"/traces/{traceId}/spans/{spanId}": h.getSpan,
+// route is a GET route's handler, and whether it reads scores, which needs the permission to read them too.
+type route struct {
+	h      http.HandlerFunc
+	scores bool
+}
+
+// routes are the trace and score routes by path, each a GET, as the OpenAPI
+// document describes them.
+func (h handlers) routes() map[string]route {
+	return map[string]route{
+		"/traces":                                   {h: h.listTraces},
+		"/traces/export":                            {h: h.exportTraces},
+		"/traces/{traceId}/spans":                   {h: h.listSpans},
+		"/traces/{traceId}/spans/{spanId}":          {h: h.getSpan},
+		"/traces/{traceId}/scores":                  {h: h.traceScores, scores: true},
+		"/monitors/{monitorId}/runs/{runId}/scores": {h: h.runScores, scores: true},
+		"/monitors/{monitorId}/scores":              {h: h.monitorSummary, scores: true},
+		"/monitors/{monitorId}/scores/timeseries":   {h: h.monitorSeries, scores: true},
+		"/monitors/{monitorId}/scores/breakdown":    {h: h.monitorBreakdown, scores: true},
 	}
 }
 
-// scopeKey carries a request's scope.
-type scopeKey struct{}
+// scopeKey carries a request's scope; grantKey carries its token's grant.
+type (
+	scopeKey struct{}
+	grantKey struct{}
+)
 
 // scopeFrom is the request's scope, its organization from its verified token.
 func scopeFrom(ctx context.Context) store.Scope {
@@ -103,22 +120,27 @@ func scopeFrom(ctx context.Context) store.Scope {
 	return s
 }
 
+// mayReadScores reports whether the request's token may read scores.
+func mayReadScores(ctx context.Context) bool {
+	g, _ := ctx.Value(grantKey{}).(tokenGrant)
+	return g.Scores
+}
+
 // authorized runs h with the scope of the request: the organization of its
 // user token, and the project and agent it names. It answers 503 while the
 // module is off or it has no keys to check a token with, 401 without a valid
-// token, 403 to one that may not read traces, and 400 when the project or
-// agent is missing.
-func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
+// token, 403 to one that may not read traces, or scores when scores is set,
+// and 400 when the project or agent is missing.
+func (s *Server) authorized(h http.HandlerFunc, scores bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.module != nil && s.module.Off() {
 			writeError(w, http.StatusServiceUnavailable, "the observability module is off")
 			return
 		}
-		orgID, err := s.users.verify(bearer(r), s.now())
+		g, err := s.users.grant(bearer(r), s.now())
 		switch {
 		case errors.Is(err, errPermission):
-			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
-			writeError(w, http.StatusForbidden, "the permission to read traces is required")
+			forbidden(w, "the permission to read traces is required")
 			return
 		case errors.Is(err, errNoKeys):
 			writeError(w, http.StatusServiceUnavailable, "the identity provider's public keys could not be downloaded yet")
@@ -127,13 +149,16 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			writeError(w, http.StatusUnauthorized, "a valid user token is required")
 			return
+		case scores && !g.Scores:
+			forbidden(w, errNoScorePermission)
+			return
 		}
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {
 			writeError(w, http.StatusBadRequest, "invalid query")
 			return
 		}
-		sc := store.Scope{OrgID: orgID, ProjectID: query.Get("projectId"), AgentID: query.Get("agentId")}
+		sc := store.Scope{OrgID: g.OrgID, ProjectID: query.Get("projectId"), AgentID: query.Get("agentId")}
 		if !idPattern.MatchString(sc.ProjectID) || !idPattern.MatchString(sc.AgentID) {
 			writeError(w, http.StatusBadRequest, "projectId and agentId are required, as IDs")
 			return
@@ -141,8 +166,18 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 		if e, ok := r.Context().Value(logEntryKey{}).(*logEntry); ok {
 			e.org, e.agent = sc.OrgID, sc.AgentID
 		}
-		h(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, sc)))
+		ctx := context.WithValue(context.WithValue(r.Context(), scopeKey{}, sc), grantKey{}, g)
+		h(w, r.WithContext(ctx))
 	}
+}
+
+// errNoScorePermission is the 403 to a token that may read traces but not scores.
+const errNoScorePermission = "the permission to read scores is required"
+
+// forbidden answers 403 with a bearer challenge for a missing scope.
+func forbidden(w http.ResponseWriter, msg string) {
+	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+	writeError(w, http.StatusForbidden, msg)
 }
 
 // idPattern is a project's or agent's ID.

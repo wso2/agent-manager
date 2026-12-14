@@ -24,6 +24,7 @@ import (
 	"log/slog"
 	"net/http"
 	"regexp"
+	"slices"
 	"time"
 
 	"gorm.io/gorm"
@@ -59,6 +60,8 @@ const (
 const (
 	collector = "otel-collector"
 	keysLine  = "keys"
+	// runnerLine is the evaluation runner's state, as runnerState gives it.
+	runnerLine = "evaluationRunner"
 )
 
 // storeName is a store's name as observability-query reports it.
@@ -77,6 +80,30 @@ type healthReport struct {
 
 func (healthReport) TableName() string { return "mod_observability_reports" }
 
+// runnerReport is what observability-query's last report said of the
+// evaluation runner, one row per instance of the organization it serves
+// (empty for every organization).
+type runnerReport struct {
+	OrgID      string    `gorm:"column:org_id;primaryKey"`
+	Instance   string    `gorm:"column:instance;primaryKey"`
+	Runner     string    `gorm:"column:runner"`
+	ReportedAt time.Time `gorm:"column:reported_at"`
+}
+
+func (runnerReport) TableName() string { return "mod_observability_runner_reports" }
+
+// What the console is told of the evaluation runner.
+const (
+	// RunnerConnected: a runner answered observability-query's last check.
+	RunnerConnected = obsproto.RunnerConnected
+	// RunnerUnreachable: a runner is set up but didn't answer.
+	RunnerUnreachable = obsproto.RunnerUnreachable
+	// RunnerNone: observability-query has no runner set up, so runs wait until their deadline.
+	RunnerNone = "none"
+	// RunnerUnknown: observability-query hasn't reported in the last 90 seconds.
+	RunnerUnknown = "unknown"
+)
+
 // reports keeps observability-query's reports and shows the newest in Health.
 type reports struct {
 	db  func() *gorm.DB
@@ -94,7 +121,8 @@ func (h reports) report(w http.ResponseWriter, r *http.Request) {
 	var rep obsproto.Report
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxInternalBody)).Decode(&rep); err != nil ||
 		!storeName.MatchString(rep.Store) ||
-		(rep.Error != "" && rep.Error != obsproto.ErrorUnreachable && rep.Error != obsproto.ErrorTimeout) {
+		(rep.Error != "" && rep.Error != obsproto.ErrorUnreachable && rep.Error != obsproto.ErrorTimeout) ||
+		(rep.Runner != "" && rep.Runner != obsproto.RunnerConnected && rep.Runner != obsproto.RunnerUnreachable) {
 		writeError(w, http.StatusBadRequest, "not a health report")
 		return
 	}
@@ -109,21 +137,56 @@ func (h reports) report(w http.ResponseWriter, r *http.Request) {
 		t := rep.NewestSpan.UTC().Truncate(time.Microsecond)
 		row.NewestSpan = &t
 	}
+	runner := runnerReport{Instance: row.Instance, OrgID: wl.OrgID, Runner: rep.Runner, ReportedAt: row.ReportedAt}
 	db := h.db().WithContext(r.Context())
-	if _, err := dbx.Upsert(db, &row, func(db *gorm.DB) error {
+	_, err := dbx.Upsert(db, &row, func(db *gorm.DB) error {
 		return db.Model(&healthReport{}).Where("instance = ?", row.Instance).Updates(map[string]any{
 			"store": row.Store, "store_reachable": row.StoreReachable, "newest_span": row.NewestSpan,
 			"keys_file_age_seconds": row.KeysFileAgeSeconds, "error": row.Error, "reported_at": row.ReportedAt,
 		}).Error
-	}); err != nil {
+	})
+	if err == nil {
+		_, err = dbx.Upsert(db, &runner, func(db *gorm.DB) error {
+			return db.Model(&runnerReport{}).Where("org_id = ? AND instance = ?", runner.OrgID, runner.Instance).
+				Updates(map[string]any{"runner": runner.Runner, "reported_at": runner.ReportedAt}).Error
+		})
+	}
+	if err != nil {
 		h.log.ErrorContext(r.Context(), "observability: keeping a health report failed", "error", err)
 		writeError(w, http.StatusInternalServerError, "keeping the report failed")
 		return
 	}
-	if err := db.Where("reported_at < ?", row.ReportedAt.Add(-keepReports)).Delete(&healthReport{}).Error; err != nil {
-		h.log.WarnContext(r.Context(), "observability: removing old health reports failed", "error", err)
+	old := row.ReportedAt.Add(-keepReports)
+	for _, table := range []any{&healthReport{}, &runnerReport{}} {
+		if err := db.Where("reported_at < ?", old).Delete(table).Error; err != nil {
+			h.log.WarnContext(r.Context(), "observability: removing old health reports failed", "error", err)
+		}
 	}
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// runnerState is what recent reports say of the evaluation runner for org's
+// runs, or for any run when org is empty: connected when an instance serving
+// org (it alone, or every organization) says so, else unreachable, else none;
+// RunnerUnknown when no such instance reported in the last 90 seconds.
+func runnerState(db *gorm.DB, org string, now time.Time) (string, error) {
+	q := db.Model(&runnerReport{}).Where("reported_at >= ?", now.Add(-staleReport))
+	if org != "" {
+		q = q.Where("org_id IN ?", []string{org, ""})
+	}
+	var states []string
+	if err := q.Pluck("runner", &states).Error; err != nil {
+		return "", err
+	}
+	switch {
+	case slices.Contains(states, RunnerConnected):
+		return RunnerConnected, nil
+	case slices.Contains(states, RunnerUnreachable):
+		return RunnerUnreachable, nil
+	case len(states) > 0:
+		return RunnerNone, nil
+	}
+	return RunnerUnknown, nil
 }
 
 // health is the newest report: the store, whether it answered, its newest
@@ -167,6 +230,9 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 	}
 	if len(notes) > 0 {
 		detail["notes"] = notes
+	}
+	if runner, err := runnerState(h.db().WithContext(ctx), "", now); err == nil {
+		detail[runnerLine] = runner
 	}
 	return detail
 }

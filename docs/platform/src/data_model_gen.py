@@ -550,6 +550,9 @@ card("obsjudge", "obs", 1760, 0, EW, "Judge connection", "judge_connections",
 card("obsscdel", "obs", 2120, 0, EW, "Score delete", "score_deletes",
      "A deleted monitor whose scores observability-query is to delete, once due_at passes and no run of it can still write.",
      [("monitor_id", "unique per org"), ("agent_id", ""), ("due_at", "")], chips=["queue"])
+card("obsrunrep", "obs", 2480, 0, EW, "Runner health", "runner_reports",
+     "observability-query's last report of the evaluation runner, one row per instance: connected or unreachable, or empty with no runner.",
+     [("instance", "PK with org_id"), ("runner", ""), ("reported_at", "")])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -608,9 +611,9 @@ cards["hpub"].y = HY + cards["hportal"].h + 44
 OY = HY + max(cards[k].h for k in ("obsdel", "obsrep")) + 44
 for k in ("obseval", "obsmon", "obsrun"):
     cards[k].y = OY
-for k in ("obsjudge", "obsscdel"):
+for k in ("obsjudge", "obsscdel", "obsrunrep"):
     cards[k].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsrun")) + 44
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsrun", "obsjudge", "obsscdel"])
+h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsrun", "obsjudge", "obsscdel", "obsrunrep"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58

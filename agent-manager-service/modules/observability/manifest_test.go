@@ -24,11 +24,14 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
-// TestUserTracesScope: the scope observability-query asks of a user token is
-// the module's permission to read traces.
+// TestUserTracesScope: the scopes observability-query asks of a user token are
+// the module's permissions to read traces and scores.
 func TestUserTracesScope(t *testing.T) {
 	if got := rbac.Permission(TracesRead).Scope(); got != obsproto.UserTracesScope {
 		t.Errorf("a user token carries %q, observability-query asks for %q", got, obsproto.UserTracesScope)
+	}
+	if got := rbac.Permission(ScoreRead).Scope(); got != obsproto.UserScoresScope {
+		t.Errorf("a user token carries %q, observability-query's score routes ask for %q", got, obsproto.UserScoresScope)
 	}
 }
 
@@ -47,12 +50,12 @@ func TestWorkloads(t *testing.T) {
 	}
 }
 
-// TestEvaluationGrants: the roles get main's evaluator and monitor
+// TestEvaluationGrants: the roles get main's evaluator, monitor and score
 // permissions, every role keeps trace:read, and only Agent Manager Admin may
 // write custom code and manage the judge connection.
 func TestEvaluationGrants(t *testing.T) {
 	grants := (module{}).Manifest().RoleGrants
-	monitors := []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
+	monitors := []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute, PermScoreRead}
 	for role, want := range map[string][]string{
 		"Agent Manager Admin": {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage},
 		"AI Lead":             {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete},

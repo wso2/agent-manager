@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 	"unicode"
@@ -101,6 +102,16 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
+	runnerCfg, err := runnerSettings(config)
+	if err != nil {
+		return err
+	}
+	var runner *query.RunWorker
+	if runnerCfg.URL != "" {
+		if runner, err = query.NewRunWorker(session, traces, runnerCfg, log); err != nil {
+			return fmt.Errorf("observability: %s: %w", backends.EnvName("query.runner-url"), err)
+		}
+	}
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
@@ -130,15 +141,66 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %w", err)
 	}
 	// The core shows a session as connected, so it starts once reads get in.
+	startWorkers(ctx, session, b.Name, traces, cleaner, keys, idpKeys, runner, log)
+	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
+	return listenAndServe(ctx, srv, ln)
+}
+
+// startWorkers starts the session and the loops that work through it: the
+// reporter, the deleter when there is a cleaner login, and the run worker
+// only when there is a runner. idpKeys are the identity provider's keys, nil
+// when none is set.
+func startWorkers(ctx context.Context, session *query.Session, name string, traces store.TraceStore,
+	cleaner store.Cleaner, keys, idpKeys *query.Keys, runner *query.RunWorker, log *slog.Logger,
+) {
 	go session.Run(ctx)
-	go query.NewReporter(session, b.Name, traces, keys, idpKeys, log).Run(ctx)
+	go query.NewReporter(session, name, traces, keys, idpKeys, runner, log).Run(ctx)
 	if cleaner != nil {
 		go query.NewDeleter(session, cleaner, log).Run(ctx)
 	} else {
 		log.Warn("observability-query: no cleaner login; a deleted agent's spans and scores, and a deleted monitor's scores, stay until they expire")
 	}
-	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
-	return listenAndServe(ctx, srv, ln)
+	if runner != nil {
+		go runner.Run(ctx)
+	}
+}
+
+// runnerSettings are the run worker's settings; a zero URL when no runner is set.
+func runnerSettings(config func(string) string) (query.RunnerSettings, error) {
+	cfg := query.RunnerSettings{URL: config("query.runner-url")}
+	if cfg.URL == "" {
+		return cfg, nil
+	}
+	if err := query.CheckRunnerURL(cfg.URL); err != nil {
+		return cfg, fmt.Errorf("observability: %s %w", backends.EnvName("query.runner-url"), err)
+	}
+	traces, err := intSetting(config, "query.runner-batch-traces", query.DefaultRunnerBatchTraces, 20)
+	if err != nil {
+		return cfg, err
+	}
+	mb, err := intSetting(config, "query.runner-batch-mb", query.DefaultRunnerBatchBytes>>20, 64)
+	if err != nil {
+		return cfg, err
+	}
+	seconds, err := intSetting(config, "query.runner-timeout-seconds", int(query.DefaultRunnerTimeout/time.Second), 3600)
+	if err != nil {
+		return cfg, err
+	}
+	cfg.BatchTraces, cfg.BatchBytes, cfg.Timeout = traces, mb<<20, time.Duration(seconds)*time.Second
+	return cfg, nil
+}
+
+// intSetting is key as a whole number from 1 to most, or def when unset.
+func intSetting(config func(string) string, key string, def, most int) (int, error) {
+	v := config(key)
+	if v == "" {
+		return def, nil
+	}
+	n, err := strconv.Atoi(v)
+	if err != nil || n < 1 || n > most {
+		return 0, fmt.Errorf("observability: %s must be a whole number from 1 to %d", backends.EnvName(key), most)
+	}
+	return n, nil
 }
 
 // version is reported in heartbeats; the image sets it at build time.

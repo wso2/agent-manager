@@ -1,0 +1,92 @@
+# Evaluation, for a source checkout: adds evaluation-runner to the
+# observability data plane, and gives observability-query the runner's
+# address. Not in the release bundle: its image is built from this checkout.
+# Add it with COMPOSE_PROFILES=observability, from this directory:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml \
+#     -f docker-compose.observability-evaluation.yml up -d --build --wait
+#
+# Without this file nothing changes: observability-query has no runner
+# address, so it leases no monitor run, and no runner container starts.
+# Build the image first with `make -C evaluation-job docker-build TAG=dev`.
+# The runner's batch settings are in observability.yaml.
+#
+# observability-query leases each run from amp-api, reads the run's traces
+# itself, and sends them to the runner in batches; the runner answers with
+# scores and holds nothing: no credential, no token, no database login. The
+# judge key is in a batch's body only while that batch is scored.
+
+services:
+  # Scores one batch at a time: built-in evaluators and LLM judges in the
+  # harness, custom code in its sandbox (a user of its own, seccomp, rlimits;
+  # see evaluation-job/README.md). The container settings are the README's.
+  # It has no published port, and reaches only the networks below.
+  evaluation-runner:
+    image: ${AMP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
+    profiles: [observability]
+    environment:
+      # off turns custom code off for the whole install; built-ins and judges
+      # still run.
+      EVALUATION_RUNNER_CUSTOM_CODE: ${EVALUATION_RUNNER_CUSTOM_CODE:-on}
+    # The harness changes user for each sandbox call, so it keeps SETUID and
+    # SETGID, and KILL to end a call's processes; nothing else.
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, KILL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    ipc: none
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 256
+    cpus: 1
+    tmpfs:
+      - /tmp:size=16m,mode=0700
+      # The sandbox's working folders, owned by its user.
+      - /sandbox:size=64m,mode=0755,uid=47110,gid=47110,nr_inodes=4096
+      # No POSIX message queues for the sandbox.
+      - /dev/mqueue:ro,size=4k,mode=0755
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [observability-evaluation, observability-judge]
+    restart: unless-stopped
+
+  # The runner's address, which only Compose knows, written into
+  # observability-query's settings beside amp-api's.
+  observability-init:
+    environment:
+      MODULE_OBSERVABILITY_QUERY_RUNNER_URL: http://evaluation-runner:8080
+
+  # Its run worker sends batches to the runner, and its report tells amp-api
+  # whether the runner answers.
+  observability-query:
+    networks: [observability-evaluation]
+
+  # The runner's way out to the judge LLM: the AI Gateway, which holds the
+  # provider's key and reaches the provider. Here too the gateway answers to
+  # its virtual host, as on the amp network, so a judge connection names an
+  # LLM proxy by the address the console shows for it,
+  # http://${GATEWAY_HOST:-default-default.gateway.localhost}:19080/<proxy context>
+  # (port 19080 inside the network), with the proxy's API key as the judge
+  # key. A proxy with a virtual host of its own needs that host instead.
+  gateway-runtime:
+    networks:
+      observability-judge:
+        aliases: ["${GATEWAY_HOST:-default-default.gateway.localhost}"]
+
+networks:
+  # The runner and observability-query only: batches in, scores out.
+  # Internal: no route out, and nothing else on it.
+  observability-evaluation:
+    internal: true
+  # The runner and the AI Gateway only, for judge calls. Internal, so the
+  # runner reaches no other container and not the internet; the gateway is
+  # also on the amp network and makes the call out. This is narrower than a
+  # way out to any judge LLM: a judge connection must name an AI Gateway
+  # proxy, and the gateway must be running. To call a provider directly
+  # instead, an override file may make this network not internal: the
+  # runner can then reach the internet, though still no AMP container.
+  observability-judge:
+    internal: true

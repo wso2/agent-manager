@@ -168,3 +168,16 @@ tables:
     primary_key: [name]
     seed:
       - {name: scheduler}
+
+  # observability-query's last word on the evaluation runner, one row per
+  # instance of an organization, kept with its health report: connected or
+  # unreachable, or empty when no runner is set up. org_id is the
+  # organization the instance serves, or empty when it serves every
+  # organization; an instance's name is unique only within it.
+  - name: mod_observability_runner_reports
+    columns:
+      - {name: org_id, type: text, size: 255}
+      - {name: instance, type: text, size: 255}
+      - {name: runner, type: text, size: 16}
+      - {name: reported_at, type: time}
+    primary_key: [org_id, instance]

@@ -239,6 +239,8 @@ var declaredButUnenforcedPermissions = map[string]string{
 	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
 	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +
 		"TestUserTracesScope checks the scope is this permission's.",
+	"observability.ScoreRead": "ENFORCED BY OBSERVABILITY-QUERY: its score routes refuse a user token without the scope, and " +
+		"TestUserTracesScope checks the scope is this permission's.",
 
 	// --- NOT SERVED --------------------------------------------------------
 	// AMP 2.x does not serve these features; their placeholder routes are gone.

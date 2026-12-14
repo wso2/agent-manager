@@ -68,7 +68,7 @@ func TestScoreStatementsFilterOnTheOrgFirst(t *testing.T) {
 	reads := map[string]func() error{
 		"TraceScores": func() error { _, err := s.TraceScores(ctx, sc, []string{"t1"}); return err },
 		"RunScores": func() error {
-			_, err := s.RunScores(ctx, sc, "r1", store.ScorePageQuery{Limit: 1})
+			_, err := s.RunScores(ctx, sc, "m1", "r1", store.ScorePageQuery{Limit: 1})
 			return err
 		},
 		"MonitorSummary":   func() error { _, err := s.MonitorSummary(ctx, sc, q); return err },
@@ -172,7 +172,7 @@ func TestRefusedScoreCallsSendNothing(t *testing.T) {
 			return err
 		}(),
 		"a bad cursor": func() error {
-			_, err := s.RunScores(ctx, store.Scope{OrgID: "org-a"}, "r1", store.ScorePageQuery{Cursor: "x"})
+			_, err := s.RunScores(ctx, store.Scope{OrgID: "org-a"}, "m1", "r1", store.ScorePageQuery{Cursor: "x"})
 			return err
 		}(),
 		"a monitor delete with no monitor": s.DeleteMonitor(ctx, "org-a", "agent-1", " "),

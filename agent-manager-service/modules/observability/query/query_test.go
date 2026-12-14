@@ -341,7 +341,7 @@ var traceFilterParams = []string{
 
 // TestOpenAPIDescribesTheRoutes: the document has exactly the served routes,
 // each a GET that takes the project and agent; the list and export take the
-// filters, and only the list a cursor.
+// filters, and only the list and a run's scores a cursor.
 func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 	var doc struct {
 		Paths map[string]map[string]struct {
@@ -364,7 +364,7 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 			var refs []string
 			for _, p := range op.Parameters {
 				refs = append(refs, p.Ref)
-				if p.Name == "cursor" && path != "/traces" {
+				if p.Name == "cursor" && path != "/traces" && path != "/monitors/{monitorId}/runs/{runId}/scores" {
 					t.Errorf("GET %s documents a cursor it refuses", path)
 				}
 			}

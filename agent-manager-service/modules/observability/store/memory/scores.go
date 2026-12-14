@@ -108,8 +108,8 @@ func (m *Store) TraceScores(_ context.Context, s store.Scope, traceIDs []string)
 	return orEmpty(out), nil
 }
 
-// RunScores lists one run's scores in the Scope, a page at a time.
-func (m *Store) RunScores(_ context.Context, s store.Scope, runID string, q store.ScorePageQuery) (*store.ScorePage, error) {
+// RunScores lists one monitor run's scores in the Scope, a page at a time.
+func (m *Store) RunScores(_ context.Context, s store.Scope, monitorID, runID string, q store.ScorePageQuery) (*store.ScorePage, error) {
 	if err := s.Validate(); err != nil {
 		return nil, err
 	}
@@ -124,7 +124,7 @@ func (m *Store) RunScores(_ context.Context, s store.Scope, runID string, q stor
 	m.mu.Lock()
 	defer m.mu.Unlock()
 	out := m.scoresIn(s, func(sc store.Score) bool {
-		return sc.RunID == runID && (after == nil || after.After(sc.Evaluator, sc.TraceID, sc.SpanID))
+		return sc.MonitorID == monitorID && sc.RunID == runID && (after == nil || after.After(sc.Evaluator, sc.TraceID, sc.SpanID))
 	})
 	slices.SortFunc(out, func(a, b store.Score) int {
 		return cmp.Or(cmp.Compare(a.Evaluator, b.Evaluator), cmp.Compare(a.TraceID, b.TraceID), cmp.Compare(a.SpanID, b.SpanID))

@@ -179,16 +179,28 @@ var parser = jwt.NewParser(jwt.WithValidMethods([]string{"RS256", "RS384", "RS51
 // errPermission for a good token that may not read traces, with errNoKeys
 // before the first keys arrive, and with errToken for any other.
 func (u UserTokens) verify(raw string, now time.Time) (orgID string, err error) {
+	g, err := u.grant(raw, now)
+	return g.OrgID, err
+}
+
+// tokenGrant is what a good user token may read: its organization's traces, and their scores if Scores.
+type tokenGrant struct {
+	OrgID  string
+	Scores bool
+}
+
+// grant checks a user token as verify does, and says whether it may also read scores.
+func (u UserTokens) grant(raw string, now time.Time) (tokenGrant, error) {
 	if raw == "" || len(raw) > maxTokenBytes {
-		return "", errToken
+		return tokenGrant{}, errToken
 	}
 	select {
 	case <-u.Keys.Ready():
 	default:
-		return "", errNoKeys
+		return tokenGrant{}, errNoKeys
 	}
 	var c userClaims
-	_, err = parser.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
+	_, err := parser.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
 		kid, _ := t.Header["kid"].(string)
 		pub, ok := u.Keys.key(kid)
 		if !ok {
@@ -197,12 +209,13 @@ func (u UserTokens) verify(raw string, now time.Time) (orgID string, err error) 
 		return pub, nil
 	})
 	if err != nil || !u.valid(c, now) {
-		return "", errToken
+		return tokenGrant{}, errToken
 	}
-	if c.OrgID == "" || !slices.Contains(strings.Fields(c.Scope), obsproto.UserTracesScope) {
-		return "", errPermission
+	scopes := strings.Fields(c.Scope)
+	if c.OrgID == "" || !slices.Contains(scopes, obsproto.UserTracesScope) {
+		return tokenGrant{}, errPermission
 	}
-	return c.OrgID, nil
+	return tokenGrant{OrgID: c.OrgID, Scores: slices.Contains(scopes, obsproto.UserScoresScope)}, nil
 }
 
 // audienceAllowed matches aud, trimmed, exactly or by prefix to an entry ending in *, as the core does.

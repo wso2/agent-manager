@@ -176,7 +176,7 @@ text("obs_sub", 1400, 620, 580, 18,
      "profile observability (COMPOSE_PROFILES) · also turns the module on · settings in observability.yaml", size=11)
 sub("o_query", 1400, 650, 280, 120,
     "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here); "
-    "heartbeats to amp-api's internal port, leases span deletes, reports the store's health",
+    "heartbeats to amp-api's internal port, leases span deletes and monitor runs, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
@@ -193,7 +193,9 @@ reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
      "once amp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
-     "credential, and observability-query fetches amp-api's public keys every 5 minutes",
+     "credential, and observability-query fetches amp-api's public keys every 5 minutes · "
+     "with docker-compose.observability-evaluation.yml, <b>evaluation-runner</b> scores each leased run's "
+     "traces in batches; its judges call LLMs through the AI Gateway",
      size=11)
 
 # ---------------------------------------------------------------- startup order

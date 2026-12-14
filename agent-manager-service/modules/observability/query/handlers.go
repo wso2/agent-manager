@@ -46,6 +46,8 @@ const (
 
 type handlers struct {
 	traces store.TraceStore
+	// scores is nil when the trace store keeps no scores.
+	scores store.ScoreStore
 	log    *slog.Logger
 }
 
@@ -87,9 +89,14 @@ func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, s
 	return scopeFrom(r.Context()), win, q, nil
 }
 
-// listTraces serves GET /traces.
+// listTraces serves GET /traces; with includeScores, each trace has its scores.
 func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 	s, window, q, err := h.traceQuery(r, defaultLimit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	withScores, err := wantsScores(r, r.URL.Query())
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -105,6 +112,20 @@ func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, t := range page.Traces {
 		resp.Traces = append(resp.Traces, overview(t))
+	}
+	if withScores {
+		ids := make([]string, len(page.Traces))
+		for i, t := range page.Traces {
+			ids[i] = t.TraceID
+		}
+		sums, err := h.traceSummaries(r, ids)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		for i := range resp.Traces {
+			resp.Traces[i].Scores = sums[resp.Traces[i].TraceID]
+		}
 	}
 	h.ok(w, r, resp)
 }
@@ -167,7 +188,7 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 	h.ok(w, r, resp)
 }
 
-// listSpans serves GET /traces/{traceId}/spans.
+// listSpans serves GET /traces/{traceId}/spans; with includeScores, the trace's scores come with them.
 func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -175,6 +196,11 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	window, err := parseWindow(query, "asc", defaultLimit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	withScores, err := wantsScores(r, query)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -204,6 +230,12 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		resp.Spans = append(resp.Spans, sum)
+	}
+	if withScores {
+		if resp.Scores, err = h.scoresOfTrace(r, r.PathValue("traceId")); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	h.ok(w, r, resp)
 }
@@ -285,6 +317,8 @@ func toSpan(traceID string, d store.SpanDetails) Span {
 func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var se *statusError
 	switch {
+	case errors.As(err, &se) && se.status == http.StatusForbidden:
+		forbidden(w, se.msg)
 	case errors.As(err, &se):
 		writeError(w, se.status, se.msg)
 	case errors.Is(err, store.ErrCursorFilters):
@@ -295,11 +329,13 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusNotFound, "trace or span not found")
 	case errors.Is(err, store.ErrMissingOrg):
 		writeError(w, http.StatusUnauthorized, "the token names no organization")
+	case errors.Is(err, store.ErrInvalidScoreQuery):
+		writeError(w, http.StatusBadRequest, "invalid score query")
 	default:
 		s := scopeFrom(r.Context())
-		h.log.ErrorContext(r.Context(), "observability-query: trace read failed",
+		h.log.ErrorContext(r.Context(), "observability-query: read failed",
 			"route", r.Pattern, "org", s.OrgID, "agent", s.AgentID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to read traces")
+		writeError(w, http.StatusInternalServerError, "failed to read traces or scores")
 	}
 }
 

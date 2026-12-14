@@ -17759,7 +17759,7 @@ components:
             $ref: "#/components/schemas/EvaluatorScoreSummary"
     MonitorRunListResponse:
       type: object
-      required: [runs, total]
+      required: [runs, total, evaluationRunner]
       properties:
         runs:
           type: array
@@ -17768,6 +17768,15 @@ components:
             $ref: "#/components/schemas/MonitorRunResponse"
         total:
           type: integer
+        evaluationRunner:
+          type: string
+          enum: [connected, unreachable, none, unknown]
+          x-enum-varnames: [MonitorRunListResponseEvaluationRunnerConnected, MonitorRunListResponseEvaluationRunnerUnreachable, MonitorRunListResponseEvaluationRunnerNone, MonitorRunListResponseEvaluationRunnerUnknown]
+          description: |
+            Whether an evaluation runner can score runs, as observability-query last reported:
+            `connected`; `unreachable`, set up but not answering; `none`, not set up, so runs wait
+            until they fail at their 30-minute deadline; `unknown`, observability-query hasn't
+            reported in the last 90 seconds.
     EvaluatorScoreSummary:
       type: object
       required: [evaluatorName, level, count, skippedCount, failedCount, aggregations]

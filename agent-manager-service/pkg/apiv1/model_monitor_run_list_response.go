@@ -21,16 +21,19 @@ var _ MappedNullable = &MonitorRunListResponse{}
 type MonitorRunListResponse struct {
 	Runs  []MonitorRunResponse `json:"runs"`
 	Total int32                `json:"total"`
+	// Whether an evaluation runner can score runs, as observability-query last reported: `connected`; `unreachable`, set up but not answering; `none`, not set up, so runs wait until they fail at their 30-minute deadline; `unknown`, observability-query hasn't reported in the last 90 seconds.
+	EvaluationRunner string `json:"evaluationRunner"`
 }
 
 // NewMonitorRunListResponse instantiates a new MonitorRunListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewMonitorRunListResponse(runs []MonitorRunResponse, total int32) *MonitorRunListResponse {
+func NewMonitorRunListResponse(runs []MonitorRunResponse, total int32, evaluationRunner string) *MonitorRunListResponse {
 	this := MonitorRunListResponse{}
 	this.Runs = runs
 	this.Total = total
+	this.EvaluationRunner = evaluationRunner
 	return &this
 }
 
@@ -90,6 +93,30 @@ func (o *MonitorRunListResponse) SetTotal(v int32) {
 	o.Total = v
 }
 
+// GetEvaluationRunner returns the EvaluationRunner field value
+func (o *MonitorRunListResponse) GetEvaluationRunner() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.EvaluationRunner
+}
+
+// GetEvaluationRunnerOk returns a tuple with the EvaluationRunner field value
+// and a boolean to check if the value has been set.
+func (o *MonitorRunListResponse) GetEvaluationRunnerOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.EvaluationRunner, true
+}
+
+// SetEvaluationRunner sets field value
+func (o *MonitorRunListResponse) SetEvaluationRunner(v string) {
+	o.EvaluationRunner = v
+}
+
 func (o MonitorRunListResponse) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -102,6 +129,7 @@ func (o MonitorRunListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["runs"] = o.Runs
 	toSerialize["total"] = o.Total
+	toSerialize["evaluationRunner"] = o.EvaluationRunner
 	return toSerialize, nil
 }
 

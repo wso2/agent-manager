@@ -86,12 +86,12 @@ const (
 	Audience string = "urn:wso2:amp"
 )
 
-// User are the claims of a user of org who may read traces, signed in with
-// file login at now. The organization's ID is its name with "-id" added.
+// User are the claims of a user of org who may read traces and their scores,
+// signed in with file login at now. The organization's ID is its name with "-id" added.
 func User(org string, now time.Time) jwt.MapClaims {
 	return jwt.MapClaims{
 		"iss": Issuer, "sub": "jane@" + org, "aud": Audience, "iat": now.Unix(), "exp": now.Add(8 * time.Hour).Unix(),
-		"scope": "amp:agent:read " + obsproto.UserTracesScope, "ouId": org + "-id", "ouHandle": org,
+		"scope": "amp:agent:read " + obsproto.UserTracesScope + " " + obsproto.UserScoresScope, "ouId": org + "-id", "ouHandle": org,
 	}
 }
 
