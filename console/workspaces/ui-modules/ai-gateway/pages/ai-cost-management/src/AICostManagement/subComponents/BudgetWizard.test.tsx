@@ -381,11 +381,21 @@ describe("BudgetWizard (create)", () => {
     type("Name", "With alerts");
     next();
     fireEvent.click(screen.getByText("Alerts and exemptions"));
-    expect(
-      screen.getByText("Needs permission to view notification channels."),
-    ).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      "Needs permission to view notification channels.",
+    );
     fireEvent.mouseDown(screen.getByLabelText("Notification channels"));
     expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
+
+  it("shows no permission warning with events:read", () => {
+    renderWizard();
+    type("Name", "With alerts");
+    next();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    expect(
+      screen.queryByText("Needs permission to view notification channels."),
+    ).not.toBeInTheDocument();
   });
 
   it("offers every type for an exemption, an LLM provider among them", async () => {

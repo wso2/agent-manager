@@ -977,7 +977,7 @@ export function Channels({
             {...params}
             placeholder={value.length ? "" : "Choose channels"}
             error={!!error}
-            helperText={canAdd ? error : denied}
+            helperText={error}
             slotProps={{
               htmlInput: {
                 ...params.inputProps,
@@ -987,6 +987,11 @@ export function Channels({
           />
         )}
       />
+      {!canAdd && (
+        <Alert severity="warning" sx={{ mt: 1 }}>
+          {denied}
+        </Alert>
+      )}
     </Form.ElementWrapper>
   );
 }
