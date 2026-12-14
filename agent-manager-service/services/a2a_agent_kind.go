@@ -149,37 +149,46 @@ func (k *A2AAgentKind) renderPlatform(
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	upstreamURL, transports, found, err := k.platformRoutes(ctx, exposure, serviceURL, rollout.ReleaseName)
+	upstreamURL, err := a2aUpstreamURL(serviceURL)
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	if !found {
-		if transports, err = k.transportsWithoutABuild(ctx, artifact, exposure); err != nil {
-			return reconcile.Rendered{}, err
-		}
+	published, err := k.publishedTransports(ctx, artifact, exposure)
+	if err != nil {
+		return reconcile.Rendered{}, err
+	}
+	transports, err := k.platformTransports(ctx, exposure, rollout, published)
+	if err != nil {
+		return reconcile.Rendered{}, err
 	}
 	return k.render(ctx, artifact, exposureEnv(exposure), resolvedUpstream{url: upstreamURL, transports: transports}, false)
 }
 
-// platformRoutes is where the gateway sends a hosted agent's A2A traffic: its service URL (the origin, plus the path of
-// an agent created before the base path existed), and both bindings at the base path of the build that produced its
-// bound release's image, so the routes change only with the image.
-// found is false, and transports nil, when no build tells the base path (see releaseBasePath).
-func (k *A2AAgentKind) platformRoutes(
-	ctx context.Context, exposure *models.PlatformAgentExposure, serviceURL, releaseName string,
-) (upstreamURL string, transports []A2ATransport, found bool, err error) {
-	upstreamURL, err = a2aUpstreamURL(serviceURL)
+// platformTransports are the A2A routes the gateway publishes for a hosted agent: both bindings at the base path of
+// the build that produced its bound release's image, so the routes change only with the image. Two cases keep the
+// routes already published (none: nothing is published yet):
+//   - the release is still rolling out, so old pods may serve the old routes; the drift check moves them once it serves;
+//   - no build tells the release's base path (see releaseBasePath); before the first publish the agent's saved base
+//     path stands in.
+func (k *A2AAgentKind) platformTransports(
+	ctx context.Context, exposure *models.PlatformAgentExposure, rollout client.ReleaseBindingRollout,
+	published []A2ATransport,
+) ([]A2ATransport, error) {
+	if !rollout.Serving && len(published) > 0 {
+		return published, nil
+	}
+	basePath, found, err := k.releaseBasePath(ctx, exposure, rollout.ReleaseName)
 	if err != nil {
-		return "", nil, false, err
+		return nil, err
 	}
-	basePath, found, err := k.releaseBasePath(ctx, exposure, releaseName)
-	if err != nil {
-		return "", nil, false, err
+	switch {
+	case found:
+		return a2aTransportsFor(basePath), nil
+	case len(published) > 0:
+		return published, nil
+	default:
+		return k.savedTransports(ctx, exposure)
 	}
-	if !found {
-		return upstreamURL, nil, false, nil
-	}
-	return upstreamURL, a2aTransportsFor(basePath), true, nil
 }
 
 // releaseBasePath is the base path recorded by the build that produced the image releaseName was cut with. found is
@@ -236,26 +245,21 @@ func (k *A2AAgentKind) buildOfImage(
 	return k.builds.find(ctx, exposure.OUID, exposure.ProjectName, exposure.AgentName, kindName, image)
 }
 
-// transportsWithoutABuild stands in when no build tells the bound release's base path: the transports the
-// environment's gateway already publishes, so nothing moves, else, before the first publish, the agent's saved base
-// path.
-func (k *A2AAgentKind) transportsWithoutABuild(
+// publishedTransports are the A2A routes the environment's gateway holds for the agent; nil when nothing is published.
+func (k *A2AAgentKind) publishedTransports(
 	ctx context.Context, artifact models.ArtifactRef, exposure *models.PlatformAgentExposure,
 ) ([]A2ATransport, error) {
 	gateway, ok, err := k.exposures.target(ctx, reconcile.Record{ArtifactRef: artifact, EnvironmentUUID: exposure.EnvironmentUUID})
-	if err != nil {
+	if err != nil || !ok {
 		return nil, err
 	}
-	if ok {
-		published, err := deployedUpstream(ctx, k.deploymentRepo,
-			models.Placement{ArtifactRef: artifact, GatewayUUID: gateway}, publishedA2ARoutes)
-		if err != nil {
-			return nil, err
-		}
-		if len(published.transports) > 0 {
-			return published.transports, nil
-		}
-	}
+	published, err := deployedUpstream(ctx, k.deploymentRepo,
+		models.Placement{ArtifactRef: artifact, GatewayUUID: gateway}, publishedA2ARoutes)
+	return published.transports, err
+}
+
+// savedTransports are the routes of the base path the agent has saved.
+func (k *A2AAgentKind) savedTransports(ctx context.Context, exposure *models.PlatformAgentExposure) ([]A2ATransport, error) {
 	agent, err := k.ocClient.GetComponent(ctx, exposure.OUID, exposure.ProjectName, exposure.AgentName)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the agent's base path: %w", err)
@@ -478,8 +482,9 @@ func (k *A2AAgentKind) queueCardFetch(ctx context.Context, tx *gorm.DB, p models
 	return err
 }
 
-// Drifted reports a platform agent whose release binding now serves a URL other than the one its current
-// deployment was rendered with. A new release on the same URL needs no re-render, only its card re-fetched.
+// Drifted reports a platform agent whose release binding now serves a URL, or once its release serves, A2A routes
+// other than the ones its current deployment was rendered with (see platformTransports). A new release on the same
+// URL and routes needs no re-render, only its card re-fetched.
 func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string, bool, error) {
 	exposure, err := k.exposures.exposure(ctx, nil, p.ArtifactRef)
 	if errors.Is(err, repositories.ErrPlatformAgentExposureNotFound) {
@@ -498,12 +503,15 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 		return "", false, err
 	}
 	if rollout.ServiceURL != "" {
-		upstreamURL, transports, found, err := k.platformRoutes(ctx, exposure, rollout.ServiceURL, rollout.ReleaseName)
+		upstreamURL, err := a2aUpstreamURL(rollout.ServiceURL)
 		if err != nil {
 			return "", false, err
 		}
-		// Without a build the base path is unknown, so the published transports stand (see transportsWithoutABuild).
-		if !sameA2AUpstream(upstreamURL, deployed.upstreamURL) || (found && !slices.Equal(transports, deployed.transports)) {
+		transports, err := k.platformTransports(ctx, exposure, rollout, deployed.transports)
+		if err != nil {
+			return "", false, err
+		}
+		if !sameA2AUpstream(upstreamURL, deployed.upstreamURL) || !slices.Equal(transports, deployed.transports) {
 			return endpointChangedReason, true, nil
 		}
 	}

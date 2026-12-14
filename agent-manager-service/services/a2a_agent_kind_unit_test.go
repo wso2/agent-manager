@@ -108,11 +108,15 @@ type a2aReleaseStub struct {
 	kindVersions []models.AgentKindVersion
 	kindBuilds   map[string]*models.BuildDetailsResponse
 	saved        string
+	// notServing is a release still rolling out: old pods may still serve the previous one.
+	notServing bool
 }
 
 func (r a2aReleaseStub) mock(oc *clientmocks.OpenChoreoClientMock) {
 	oc.GetReleaseBindingRolloutFunc = func(context.Context, string, string, string) (client.ReleaseBindingRollout, error) {
-		return client.ReleaseBindingRollout{ServiceURL: r.serviceURL, ReleaseName: r.releaseName}, nil
+		return client.ReleaseBindingRollout{
+			ServiceURL: r.serviceURL, ReleaseName: r.releaseName, Serving: !r.notServing, Deployed: true,
+		}, nil
 	}
 	oc.GetComponentReleaseImageFunc = func(context.Context, string, string) (string, error) {
 		return r.image, r.releaseErr
@@ -536,4 +540,48 @@ func TestA2AAgentDriftedIgnoresAConfigureBuildEdit(t *testing.T) {
 
 	require.NoError(t, err)
 	assert.False(t, drifted)
+}
+
+// A rebuild with another base path binds its release before its pods serve: until they do, the gateway keeps the
+// routes the old pods serve, and only the service URL follows the binding.
+func TestA2AAgentKindKeepsPublishedRoutesUntilTheReleaseServes(t *testing.T) {
+	rolling := generatedRelease("/v2")
+	rolling.notServing = true
+	rolling.serviceURL = "http://elsewhere.dp-default:9099/"
+	published := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))
+
+	rendered, err := goldenA2AKindPublished(t, nil, nil, rolling, &published).Render(context.Background(), goldenA2AArtifact())
+	require.NoError(t, err)
+	var spec A2AAgentDeploymentYAML
+	require.NoError(t, yaml.Unmarshal(rendered.Content, &spec))
+	assert.Equal(t, bothAt("/v1"), spec.Spec.A2A.OperationConfigs.Transports)
+	assert.Equal(t, "http://elsewhere.dp-default:9099", spec.Spec.Upstream.URL)
+}
+
+// Nothing published yet: there are no old routes to keep, so the first publish takes the release's.
+func TestA2AAgentKindFirstPublishTakesARollingReleasesRoutes(t *testing.T) {
+	rolling := generatedRelease("/v2")
+	rolling.notServing = true
+	assert.Equal(t, bothAt("/v2"), renderedA2ATransports(t, rolling).A2A.OperationConfigs.Transports)
+}
+
+// The drift pass picks up the new routes once the release serves.
+func TestA2AAgentDriftedWaitsForTheReleaseToServe(t *testing.T) {
+	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
+	atV1 := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))
+	rolling := generatedRelease("/v2")
+	rolling.notServing = true
+
+	_, drifted, err := a2aDriftKindFrom(t, rolling, atV1).Drifted(context.Background(), placement)
+	require.NoError(t, err)
+	assert.False(t, drifted)
+
+	rolling.serviceURL = "http://elsewhere.dp-default:9099/"
+	_, drifted, err = a2aDriftKindFrom(t, rolling, atV1).Drifted(context.Background(), placement)
+	require.NoError(t, err)
+	assert.True(t, drifted, "a new service URL is drift while rolling out")
+
+	_, drifted, err = a2aDriftKindFrom(t, generatedRelease("/v2"), atV1).Drifted(context.Background(), placement)
+	require.NoError(t, err)
+	assert.True(t, drifted)
 }
