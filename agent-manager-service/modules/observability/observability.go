@@ -86,7 +86,7 @@ var workloads = []modkit.WorkloadSpec{
 			{Name: obsproto.EndpointDone, Path: obsproto.PathDone},
 			{Name: obsproto.EndpointReport, Path: obsproto.PathReport},
 		},
-		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and keeps the keys file the collector reads; the only holder of the store's reader and cleaner logins",
+		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs agents' span keys, serving the public keys the collector checks them with; the only holder of the store's reader and cleaner logins",
 	},
 }
 

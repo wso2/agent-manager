@@ -71,7 +71,7 @@ func TestReportKeepsEachInstancesLatest(t *testing.T) {
 	assert.Nil(t, rows[0].NewestSpan, "a later report clears what it no longer says")
 	assert.Equal(t, obsproto.ErrorTimeout, rows[0].Error)
 
-	// A keys file stamped ahead by the writer's clock is 0 seconds old, and a
+	// A negative keys age, from a clock that is ahead, is 0 seconds, and a
 	// report forgets an instance silent for over a day.
 	require.NoError(t, db.Save(&healthReport{Instance: "gone", Store: "clickhouse", ReportedAt: time.Now().UTC().Add(-keepReports - time.Minute)}).Error)
 	assert.Equal(t, http.StatusNoContent, reportAs(h, QueryWorkload, "q-1", obsproto.Report{Store: "clickhouse", KeysFileAgeSeconds: -2}))

@@ -15,15 +15,13 @@ extensions:
   oidc:
     # One entry per issuer.
     providers:
-      # Agent keys: the issuer must match exactly, expired keys are refused,
-      # and the audience is not checked (agent keys name none). The keys are
-      # Agent Manager's public keys from the file observability-query replaces
-      # when they change; the collector reloads it when it changes, keeps the
-      # last good keys if it is bad, and never fetches keys itself, so a token
-      # signed by any other key is refused at once. An agent key is accepted
-      # until it expires.
-      - issuer_url: {{ q .AgentKeyIssuer }}
-        public_keys_file: {{ q keysFile }}
+      # Agent keys: signed by observability-query, whose public keys the
+      # collector downloads from its keys URL and keeps for 5 minutes, with no
+      # fallback once they expire. The issuer must match exactly, expired keys
+      # are refused, and the audience is not checked (agent keys name none).
+      # An agent key is accepted until it expires.
+      - issuer_url: {{ q agentKeyIssuer }}
+        jwks_url: {{ q .KeysURL }}
         ignore_audience: true
 {{- if .GatewayKeysFile }}
   # Gateway keys: checked against the gateways' public keys file, which the AI

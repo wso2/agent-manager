@@ -54,18 +54,22 @@ const (
 	// CollectorDir is the OTel collector's: its config and the password of
 	// its login.
 	CollectorDir = "collector"
-	// KeysDir is the public keys file's, which only observability-query
-	// writes: Write gives it observability-query's owner and never writes in
-	// it. The collector reads the file too.
-	KeysDir = "keys"
+	// SigningDir is observability-query's signing key's, which it makes on
+	// its first start: Write gives it observability-query's owner and never
+	// writes in it.
+	SigningDir = "signing"
 )
 
 // privateDirs are the folders only their owner may open.
 var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
 
-// KeysFile is the public keys file observability-query writes, where every
-// container that reads it mounts the keys folder.
-const KeysFile = "/amp/keys/jwks.json"
+// SigningKeyFile is observability-query's private signing key, where it
+// mounts the signing folder.
+const SigningKeyFile = "/amp/signing/signing-key.pem"
+
+// DefaultKeysURL is where the collector reads observability-query's public
+// keys unless configured: its service name in Compose.
+const DefaultKeysURL = "http://observability-query:8080" + obsproto.PathKeys
 
 // GatewayKeysFile is where the Compose stack's collector mounts the gateways'
 // public keys file, which the AI Gateway module writes.
@@ -77,9 +81,6 @@ const CollectorMount = "/etc/otelcol-contrib"
 
 // CollectorConfigFile is the collector's config in CollectorDir.
 const CollectorConfigFile = "config.yaml"
-
-// DefaultAgentKeyIssuer is the core's agent key issuer unless configured.
-const DefaultAgentKeyIssuer = "agent-manager-service"
 
 //go:embed templates/otel-collector.yaml
 var collectorTemplate string
@@ -137,8 +138,9 @@ type Config struct {
 	// Owners are the owners of each folder and its files; a folder with none
 	// is left as created.
 	Owners map[string]*initfiles.Owner
-	// AgentKeyIssuer is the issuer of the agent keys the collector accepts.
-	AgentKeyIssuer string
+	// KeysURL is observability-query's public keys as the collector reaches
+	// them, which agent keys are checked against.
+	KeysURL string
 	// GatewayKeysFile is the gateways' public keys file the collector checks
 	// gateway keys against; empty, it takes no gateway spans.
 	GatewayKeysFile string
@@ -147,7 +149,7 @@ type Config struct {
 // Write writes the files into dir, each mode 0600 in a folder only its owner
 // may open: each login's password, generated on the first run and kept
 // afterwards, only into its reader's folder, the store's users and setup
-// files, the settings files and the collector's config. It gives the keys
+// files, the settings files and the collector's config. It gives the signing
 // folder to observability-query's owner but never writes in it.
 func Write(cfg Config, dir string) error {
 	for _, d := range privateDirs {
@@ -200,7 +202,7 @@ func Write(cfg Config, dir string) error {
 			return err
 		}
 	}
-	if err := keysDir(filepath.Join(dir, KeysDir), cfg.Owners[QueryDir]); err != nil {
+	if err := privateDir(filepath.Join(dir, SigningDir), cfg.Owners[QueryDir]); err != nil {
 		return err
 	}
 	if cfg.Store.Exporter == nil {
@@ -216,18 +218,10 @@ func Write(cfg Config, dir string) error {
 	return initfiles.WriteFile(filepath.Join(dir, CollectorDir, CollectorConfigFile), content, 0o600, cfg.Owners[CollectorDir])
 }
 
-// keysDir gives the keys folder observability-query's owner and mode 0755.
-func keysDir(dir string, o *initfiles.Owner) error {
-	if err := initfiles.ChownDir(dir, o); err != nil {
-		return err
-	}
-	return os.Chmod(dir, 0o755)
-}
-
 // RenderCollectorConfig renders the collector's config for cfg.Store.Exporter.
 func RenderCollectorConfig(cfg Config) ([]byte, error) {
-	if cfg.AgentKeyIssuer == "" {
-		return nil, errors.New("the collector needs the agent key issuer")
+	if cfg.KeysURL == "" {
+		return nil, errors.New("the collector needs observability-query's keys URL")
 	}
 	return render(CollectorConfigFile, collectorTemplate, cfg)
 }
@@ -236,8 +230,8 @@ func RenderCollectorConfig(cfg Config) ([]byte, error) {
 func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
 		"q": initfiles.Quote, "indent": indent, "labelClaims": labelClaims,
-		"keysFile": func() string { return KeysFile },
-		"gateway":  func() gatewayKey { return gatewayKeySpec },
+		"agentKeyIssuer": func() string { return obsproto.AgentKeyIssuer },
+		"gateway":        func() gatewayKey { return gatewayKeySpec },
 	}).Parse(text)
 	if err != nil {
 		return nil, err

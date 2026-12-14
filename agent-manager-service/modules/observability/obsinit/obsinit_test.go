@@ -75,12 +75,9 @@ func testStore() Store {
 	}}
 }
 
-// testConfig is testStore with owners and the agent key settings.
+// testConfig is testStore with owners and the collector's keys URL.
 func testConfig(owners map[string]*initfiles.Owner) Config {
-	return Config{
-		Store: testStore(), Owners: owners,
-		AgentKeyIssuer: DefaultAgentKeyIssuer,
-	}
+	return Config{Store: testStore(), Owners: owners, KeysURL: DefaultKeysURL}
 }
 
 // readFile reads a file under dir.
@@ -225,32 +222,32 @@ func TestEachPasswordOnlyInItsReadersFolder(t *testing.T) {
 	}
 }
 
-// TestWriteGivesTheKeysFolderToObservabilityQuery: the keys folder is
-// created empty, mode 0755, with observability-query's owner, and a rerun
-// leaves the file observability-query wrote.
-func TestWriteGivesTheKeysFolderToObservabilityQuery(t *testing.T) {
+// TestWriteGivesTheSigningFolderToObservabilityQuery: the signing folder is
+// created empty, mode 0700, with observability-query's owner, and a rerun
+// leaves the key observability-query saved there.
+func TestWriteGivesTheSigningFolderToObservabilityQuery(t *testing.T) {
 	owners, gids := distinctOwners(t)
 	if owners == nil {
 		t.Log("the user is in too few groups: owners are not checked")
 	}
 	dir := t.TempDir()
 	require.NoError(t, Write(testConfig(owners), dir))
-	keys := filepath.Join(dir, KeysDir)
-	entries, err := os.ReadDir(keys)
+	signing := filepath.Join(dir, SigningDir)
+	entries, err := os.ReadDir(signing)
 	require.NoError(t, err)
-	assert.Empty(t, entries, "Write put a file in the keys folder")
-	info, err := os.Stat(keys)
+	assert.Empty(t, entries, "Write put a file in the signing folder")
+	info, err := os.Stat(signing)
 	require.NoError(t, err)
-	assert.Equal(t, os.FileMode(0o755), info.Mode().Perm(), "the keys folder's mode")
+	assert.Equal(t, os.FileMode(0o700), info.Mode().Perm(), "the signing folder's mode")
 	if owners != nil {
-		assert.Equal(t, gids[QueryDir], gidOf(t, keys), "the keys folder's group")
+		assert.Equal(t, gids[QueryDir], gidOf(t, signing), "the signing folder's group")
 	}
 
-	const fetched = `{"keys":[{"kty":"RSA","kid":"k1","n":"AQAB","e":"AQAB"}]}`
-	file := filepath.Join(KeysDir, filepath.Base(KeysFile))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte(fetched), 0o644))
+	const saved = "a key observability-query saved"
+	file := filepath.Join(SigningDir, filepath.Base(SigningKeyFile))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, file), []byte(saved), 0o600))
 	require.NoError(t, Write(testConfig(owners), dir))
-	assert.Equal(t, fetched, readFile(t, dir, file), "a rerun changed observability-query's keys file")
+	assert.Equal(t, saved, readFile(t, dir, file), "a rerun changed observability-query's signing key")
 }
 
 func TestWriteRefusesAPasswordTheStoreWouldRead(t *testing.T) {
@@ -333,13 +330,14 @@ func dig(t *testing.T, v any, keys ...string) any {
 func TestCollectorConfig(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)
-	cfg.AgentKeyIssuer = `https://idp.example:8443/realms/a "b"`
+	cfg.KeysURL = `https://query.example:8443/keys?a="b"`
 	require.NoError(t, Write(cfg, dir))
 	var c map[string]any
 	require.NoError(t, yaml.Unmarshal([]byte(readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile))), &c))
 
-	// Keys come only from the keys file: no jwks_url, no discovery.
-	assert.Equal(t, []any{map[string]any{"issuer_url": cfg.AgentKeyIssuer, "public_keys_file": KeysFile, "ignore_audience": true}},
+	// Agent keys are observability-query's, from its keys URL: no keys file,
+	// no discovery.
+	assert.Equal(t, []any{map[string]any{"issuer_url": obsproto.AgentKeyIssuer, "jwks_url": cfg.KeysURL, "ignore_audience": true}},
 		dig(t, c, "extensions", "oidc", "providers"))
 
 	protocols := dig(t, c, "receivers", "otlp", "protocols").(map[string]any)
@@ -403,7 +401,7 @@ func TestCollectorGatewayIntake(t *testing.T) {
 	assert.Equal(t, []any{map[string]any{
 		"issuer_url": obsproto.GatewayKeyIssuer, "audience": obsproto.GatewayKeyAudience, "public_keys_file": GatewayKeysFile,
 	}}, dig(t, c, "extensions", "oidc/gateway", "providers"))
-	assert.NotEqual(t, KeysFile, GatewayKeysFile)
+	assert.NotEqual(t, obsproto.AgentKeyIssuer, obsproto.GatewayKeyIssuer)
 
 	protocols := dig(t, c, "receivers", "otlp/gateway", "protocols").(map[string]any)
 	require.Len(t, protocols, 1, "only OTLP over gRPC")
@@ -461,7 +459,7 @@ func TestCollectorTakesNoGatewaySpansWithoutTheGatewayKeysFile(t *testing.T) {
 }
 
 // TestNoCollectorConfigWithoutAnExporter: with no exporter there is no
-// collector config, but observability-query still gets its keys folder.
+// collector config, but observability-query still gets its signing folder.
 func TestNoCollectorConfigWithoutAnExporter(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)
@@ -469,7 +467,7 @@ func TestNoCollectorConfigWithoutAnExporter(t *testing.T) {
 	require.NoError(t, Write(cfg, dir))
 	_, err := os.Stat(filepath.Join(dir, CollectorDir, CollectorConfigFile))
 	assert.ErrorIs(t, err, fs.ErrNotExist)
-	assert.DirExists(t, filepath.Join(dir, KeysDir))
+	assert.DirExists(t, filepath.Join(dir, SigningDir))
 }
 
 func TestWriteRefusesACollectorConfigHoldingAPassword(t *testing.T) {

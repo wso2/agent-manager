@@ -254,9 +254,7 @@ func TestObservabilityUserTokens(t *testing.T) {
 
 	code, jwks := w.call(t, w.a.full, http.MethodGet, "/auth/external/jwks.json", nil)
 	require.Equal(t, http.StatusOK, code, string(jwks))
-	keysFile := filepath.Join(t.TempDir(), "jwks.json")
-	require.NoError(t, os.WriteFile(keysFile, jwks, 0o600))
-	keys, err := query.LoadKeys(keysFile)
+	keys, err := query.ParseKeys(jwks)
 	require.NoError(t, err)
 	traces := memory.New()
 	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)

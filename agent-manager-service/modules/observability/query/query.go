@@ -32,6 +32,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
@@ -49,6 +50,7 @@ type Server struct {
 	log     *slog.Logger
 	now     func() time.Time
 	module  moduleState
+	signer  *Signer
 }
 
 // NewServer serves traces to users' tokens, for browsers at origins.
@@ -62,6 +64,12 @@ func (s *Server) RefuseWhileOff(module moduleState) *Server {
 	return s
 }
 
+// ServeKeys serves signer's public keys at the keys URL.
+func (s *Server) ServeKeys(signer *Signer) *Server {
+	s.signer = signer
+	return s
+}
+
 // Handler is the routes, with CORS and the access log.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -70,7 +78,8 @@ func (s *Server) Handler() http.Handler {
 }
 
 // observabilityQueryRoutes registers the trace routes, each needing a user
-// token, and /healthz, which needs none and says only that the server answers.
+// token, /healthz, which needs none and says only that the server answers,
+// and the keys URL, which needs none either.
 func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 	h := handlers{traces: s.traces, log: s.log}
 	for pattern, route := range h.routes() {
@@ -81,6 +90,9 @@ func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 		w.Header().Set("Content-Type", "text/plain")
 		_, _ = w.Write([]byte("ok\n"))
 	})
+	if s.signer != nil {
+		mux.HandleFunc("GET "+obsproto.PathKeys, s.signer.serveKeys)
+	}
 }
 
 // routes are the trace routes by path, each a GET, as the OpenAPI document
@@ -121,7 +133,7 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 			writeError(w, http.StatusForbidden, "the permission to read traces is required")
 			return
 		case errors.Is(err, errNoKeys):
-			writeError(w, http.StatusServiceUnavailable, "the identity provider's public keys could not be downloaded yet")
+			writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
 			return
 		case err != nil:
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
@@ -190,12 +202,13 @@ type logEntryKey struct{}
 // logEntry is what the access log learns of a request's scope.
 type logEntry struct{ org, agent string }
 
-// logged writes one access log line per request but /healthz: the method,
+// logged writes one access log line per request but /healthz and the keys
+// URL, which the collector reads at will: the method,
 // the route pattern, the status, the duration, and the request's organization
 // and agent. Never the query string or a header.
 func (s *Server) logged(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/healthz" {
+		if r.URL.Path == "/healthz" || r.URL.Path == obsproto.PathKeys {
 			next.ServeHTTP(w, r)
 			return
 		}

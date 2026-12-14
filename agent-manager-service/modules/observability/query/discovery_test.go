@@ -76,7 +76,7 @@ func TestUserKeysAreFoundFromTheIssuer(t *testing.T) {
 	idp := querytest.NewSigner(t, "idp-1")
 	p := newProvider(t, querytest.KeySet(t, idp))
 	log, logs := jsonLog()
-	keys := NewKeys("")
+	keys := NewKeys()
 	f := newKeyFetcher("the identity provider", "", keysInterval, keys, log)
 	f.issuer = p.URL
 	f.Fetch(context.Background())
@@ -100,7 +100,7 @@ func TestUserKeysAddressIsLookedUpAgainAfterAFailedDownload(t *testing.T) {
 	idp := querytest.NewSigner(t, "idp-1")
 	p := newProvider(t, querytest.KeySet(t, idp))
 	log, logs := jsonLog()
-	keys := NewKeys("")
+	keys := NewKeys()
 	f := newKeyFetcher("the identity provider", "", keysInterval, keys, log)
 	f.issuer = p.URL
 	f.Fetch(context.Background())
@@ -129,7 +129,7 @@ func TestUserKeysAddressIsLookedUpAgainAfterABadKeySet(t *testing.T) {
 	idp := querytest.NewSigner(t, "idp-1")
 	p := newProvider(t, querytest.KeySet(t, idp))
 	log, logs := jsonLog()
-	keys := NewKeys("")
+	keys := NewKeys()
 	f := newKeyFetcher("the identity provider", "", keysInterval, keys, log)
 	f.issuer = p.URL
 	notKeys := func(issuer string) (int, string) {
@@ -148,15 +148,15 @@ func TestUserKeysAddressIsLookedUpAgainAfterABadKeySet(t *testing.T) {
 	}
 }
 
-// TestStartUserKeysWaitsForTheDiscoveryDocument: an identity provider that
+// TestStartKeysWaitsForTheDiscoveryDocument: an identity provider that
 // isn't up yet is asked again, and its keys are used once it answers.
-func TestStartUserKeysWaitsForTheDiscoveryDocument(t *testing.T) {
+func TestStartKeysWaitsForTheDiscoveryDocument(t *testing.T) {
 	idp := querytest.NewSigner(t, "idp-1")
 	p := newProvider(t, querytest.KeySet(t, idp))
 	down := func(string) (int, string) { return http.StatusServiceUnavailable, "" }
 	p.doc.Store(&down)
 	log, logs := jsonLog()
-	keys := NewKeys("")
+	keys := NewKeys()
 	f := newKeyFetcher("the identity provider", "", time.Hour, keys, log)
 	f.issuer, f.retry = p.URL, 10*time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
@@ -206,7 +206,7 @@ func TestDiscoveryRefusals(t *testing.T) {
 			p := newProvider(t, nil)
 			p.doc.Store(&tc.doc)
 			log, _ := jsonLog()
-			f := newKeyFetcher("the identity provider", "", keysInterval, NewKeys(""), log)
+			f := newKeyFetcher("the identity provider", "", keysInterval, NewKeys(), log)
 			got, err := discoverKeysURL(context.Background(), f.client, p.URL)
 			if err == nil || err.Error() != tc.want || got != "" {
 				t.Errorf("discoverKeysURL = %q, %v; want %q", got, err, tc.want)
@@ -214,7 +214,7 @@ func TestDiscoveryRefusals(t *testing.T) {
 		})
 	}
 	log, _ := jsonLog()
-	f := newKeyFetcher("the identity provider", "", keysInterval, NewKeys(""), log)
+	f := newKeyFetcher("the identity provider", "", keysInterval, NewKeys(), log)
 	if _, err := discoverKeysURL(context.Background(), f.client, "http://127.0.0.1:1"); err == nil || strings.Contains(err.Error(), "127.0.0.1:1/") {
 		t.Errorf("an unreachable issuer: %v, want an error without the URL", err)
 	}

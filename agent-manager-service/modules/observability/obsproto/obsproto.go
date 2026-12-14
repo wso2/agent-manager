@@ -46,6 +46,17 @@ const (
 	ScopeHealthReport = "health.report"
 )
 
+// AgentKeyIssuer is the issuer of the span keys observability-query signs
+// for agents, which the collector's port 4318 accepts.
+const AgentKeyIssuer = "amp-obs-plane"
+
+// PathKeys is where observability-query serves its public keys, with no
+// sign-in: the collector's keys URL.
+const PathKeys = "/keys"
+
+// MaxKeyLifetime caps a span key's lifetime, as the core caps an agent key's.
+const MaxKeyLifetime = 10 * 365 * 24 * time.Hour
+
 // The AI Gateway module's gateway keys, which the collector's port 4319
 // accepts: each names its gateway and organization.
 const (
@@ -107,10 +118,9 @@ type Report struct {
 	// NewestSpan is the start of the newest span of the last day, if the
 	// store reports it and has one.
 	NewestSpan *time.Time `json:"newestSpan,omitempty"`
-	// KeysFileAgeSeconds is how long ago the older of amp-api's keys and the
-	// identity provider's, when one is set, was last fetched and found
-	// current; before a set's first good fetch, how long ago
-	// observability-query started.
+	// KeysFileAgeSeconds is how long ago the public keys that check user
+	// tokens, amp-api's or the identity provider's, were last fetched good;
+	// before the first good fetch, how long ago observability-query started.
 	KeysFileAgeSeconds int64 `json:"keysFileAgeSeconds"`
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.

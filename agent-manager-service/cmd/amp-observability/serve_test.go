@@ -20,12 +20,11 @@ import (
 	"bytes"
 	"context"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 )
 
 // TestInitWritesTheQueryServicesSettings: observability-query's folder gets
@@ -51,7 +50,7 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"clickhouse.database":             "otel",
 		"clickhouse.user":                 "amp_reader",
 		"query.listen":                    ":8080",
-		"query.keys-file":                 "/amp/keys/jwks.json",
+		"query.signing-key-file":          "/amp/signing/signing-key.pem",
 		"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
 		"query.heartbeat-url":             "https://amp-api:9243/api/internal/v1/workloads/heartbeat",
 		"query.keys-url":                  "http://amp-api:8080/auth/external/jwks.json",
@@ -137,7 +136,7 @@ func TestCoreHostDefaults(t *testing.T) {
 		"nothing set":              {want: map[string]string{"query.heartbeat-url": "", "query.keys-url": "", "query.allowed-origins": ""}},
 		"all three and no host":    {set: explicit, want: explicit},
 		"all three and the host":   {set: merged(explicit, map[string]string{host: "amp.example.com"}), want: explicit},
-		"another setting is as is": {set: map[string]string{host: "amp.example.com", "query.listen": ":9000"}, want: map[string]string{"query.listen": ":9000", host: "amp.example.com", "query.keys-file": ""}},
+		"another setting is as is": {set: map[string]string{host: "amp.example.com", "query.listen": ":9000"}, want: map[string]string{"query.listen": ":9000", host: "amp.example.com", "query.signing-key-file": ""}},
 	}
 	for key, value := range explicit {
 		cases["an explicit "+key] = testCase{
@@ -191,16 +190,18 @@ func merged(a, b map[string]string) map[string]string {
 
 func TestServeRefusals(t *testing.T) {
 	dir := t.TempDir()
-	keys := filepath.Join(dir, "jwks.json")
-	querytest.WriteKeySet(t, keys, querytest.NewSigner(t, "k1"))
 	credential := writeFile(t, "credential", "cred-id.secret\n")
 	empty := writeFile(t, "empty", "\n")
+	shared := writeFile(t, "shared-key.pem", "a key others may read\n")
+	if err := os.Chmod(shared, 0o644); err != nil {
+		t.Fatal(err)
+	}
 	base := map[string]string{
 		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
-		"MODULE_OBSERVABILITY_QUERY_KEYS_FILE":       keys,
-		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":        "http://127.0.0.1:1/jwks.json",
-		"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL":   "https://127.0.0.1:1/api/internal/v1/workloads/heartbeat",
-		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": credential,
+		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE": filepath.Join(dir, "signing-key.pem"),
+		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":         "http://127.0.0.1:1/jwks.json",
+		"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL":    "https://127.0.0.1:1/api/internal/v1/workloads/heartbeat",
+		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":  credential,
 	}
 	for name, tc := range map[string]struct {
 		env  map[string]string
@@ -250,6 +251,12 @@ func TestServeRefusals(t *testing.T) {
 				"MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER":   "https://idp.example.com",
 			}, want: "MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_JWKS_URL must be an http or https URL",
 		},
+		"a signing key others may read": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE": shared}, want: "MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE",
+		},
+		"a signing key folder that is missing": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE": filepath.Join(dir, "missing", "signing-key.pem")}, want: "saving the signing key",
+		},
 		"no credential file":  {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": filepath.Join(dir, "missing")}, want: "MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE"},
 		"an empty credential": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": empty}, want: "is empty"},
 		"a heartbeat URL with a login": {
@@ -283,14 +290,13 @@ func TestServeRefusals(t *testing.T) {
 // TestServeWarnsOnceWhenSkippingTheCoresCertificate: the skip setting logs
 // its warning once at start; unset or false, nothing.
 func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
-	keys := filepath.Join(t.TempDir(), "jwks.json")
-	querytest.WriteKeySet(t, keys, querytest.NewSigner(t, "k1"))
+	signingKey := filepath.Join(t.TempDir(), "signing-key.pem")
 	const warning = "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY); give amp-api a real certificate in production"
 	for value, want := range map[string]int{"true": 1, "false": 0, "": 0} {
 		clearSettings(t)
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
-		t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_FILE", keys)
+		t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", signingKey)
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", "http://127.0.0.1:1/jwks.json")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL", "https://127.0.0.1:1/api/internal/v1/workloads/heartbeat")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", "cred-id.secret\n"))
