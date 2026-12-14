@@ -277,12 +277,16 @@ jobs:
           test "$(jq -r '.services | to_entries[] | select(any(.value.volumes[]?; .source == "observability-signing")) | .key' <<<"$cfg")" = observability-query
           test -z "$(jq -r '.services[].environment // {} | tostring' <<<"$cfg" | grep sample-credential || true)"
           test "$(jq -r '[.services[].ports[]?.host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
+          # The collector publishes its gateway port too, for AI gateways on
+          # other machines.
+          test "$(jq -r '.services["otel-collector"].ports[] | select(.target == 4319) | "\(.host_ip):\(.published)"' <<<"$cfg")" = 127.0.0.1:4319
           # The same services as the main stack's, but for their mounts,
-          # networks, start order, the one-machine settings and the
-          # credential.
+          # networks, start order, the one-machine settings, the credential
+          # and the collector's published gateway port.
           main="$(cd .. && COMPOSE_PROFILES=observability docker compose config --format json)"
           same() { jq -S '.services | with_entries(select(.key | test("^(observability-(init|migrate|query)|otel-collector)$")))
             | map_values(del(.volumes, .networks, .depends_on, .profiles))
+            | .["otel-collector"].ports |= map(select(.target != 4319))
             | .["observability-init"].environment |= del(.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,
                 .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER,
                 .MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS, .MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)

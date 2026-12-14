@@ -105,13 +105,14 @@ On Agent Manager's machine, from the bundle's folder:
    AMP_MODULES=ai-gateway,observability
    ```
 
-   which replaces the list the profiles give `amp-api`. In `amp.yaml`, set the observability entry's `otlp-endpoint` and `query-url` to the collector's and observability-query's addresses as agents and browsers reach them:
+   which replaces the list the profiles give `amp-api`. In `amp.yaml`, set the observability entry's `otlp-endpoint` and `query-url` to the collector's and observability-query's addresses as agents and browsers reach them, and `gateway-otlp-endpoint` to the collector's gateway port as AI gateways reach it:
 
    ```yaml
    - name: observability
      config:
        otlp-endpoint: https://otel.example.com
        query-url: https://traces.example.com
+       gateway-otlp-endpoint: https://gateway-otel.example.com:4319
    ```
 
 3. Start:
@@ -182,9 +183,9 @@ Optional: when a certificate of step 1 is from your company's CA, observability-
    docker compose up -d --wait
    ```
 
-9. Put HTTPS in front of the collector's and observability-query's ports, which listen on `127.0.0.1` only, at the addresses `amp.yaml` names in step 2 ([Before exposing the data plane beyond localhost](#before-exposing-the-data-plane-beyond-localhost)).
+9. Put TLS in front of the collector's two ports and observability-query's port, which listen on `127.0.0.1` only, at the addresses `amp.yaml` names in step 2 ([Before exposing the data plane beyond localhost](#before-exposing-the-data-plane-beyond-localhost)).
 
-The folder runs no credential step and no bundled ClickHouse. observability-query's root filesystem is writable there, since Compose gives a secret from `.env` only to such a container; it still runs as user 1000 with no capabilities. After changing `observability.yaml`, run `docker compose down` and `docker compose up -d --wait` in this folder. This folder's collector does not publish its port 4319, so it takes no AI Gateway spans ([Gateway spans](#gateway-spans)).
+The folder runs no credential step and no bundled ClickHouse. observability-query's root filesystem is writable there, since Compose gives a secret from `.env` only to such a container; it still runs as user 1000 with no capabilities. After changing `observability.yaml`, run `docker compose down` and `docker compose up -d --wait` in this folder. This folder's collector also publishes its gateway port, 4319 (`AMP_GATEWAY_OTLP_PORT`), on `127.0.0.1` only and without TLS, as it does 4318, so AI gateways on other machines can send it spans ([Gateway spans](#gateway-spans)).
 
 Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp module health observability` reports `ok` once observability-query is connected, and `degraded` while none is ([Health](#health)).
 
@@ -342,7 +343,7 @@ When an agent calls its LLM through the AI Gateway, the gateway's policy engine 
 - Port 4319 accepts only a gateway key, checked against the same keys URL as agent keys: its issuer (`agent-manager-ai-gateway`) and audience (`amp-gateway-spans`) must match, and an agent key is refused; port 4318 refuses a gateway key by its issuer. The collector deletes the identity labels and the gateway mark the gateway sent, sets the organization (`agent-manager/org-id`), the gateway's ID (`agent-manager/gateway-id`) and the key's ID (`agent-manager/gateway-key-id`) from the key, so a stored span records which gateway and which key sent it, and marks the span as the gateway's (`amp.span.source = gateway`). It keeps only the top span of each call (`external_processing.process`), without its events or status message; of its attributes only `route_name`, `api_name`, `api_version`, `api_context`, `operation_path`, `http.response.status_code`, and `terminal.reason` and `terminal.error_id`, which say how the call ended, such as a policy refusing it; and of the sender's resource only its service name and version. No header or body is stored.
 - A gateway span names no agent. It joins a trace by the trace ID the agent's call carried: reading a trace also reads the organization's gateway spans with that trace ID in the trace's time window, and keeps one only if its parent is a span of the trace, or another kept gateway span. Calls that carry no trace ID show nowhere. Trace lists, filters and token totals read only the agent's own spans.
 - Gateway spans stay until the trace store's TTL removes them, also after their agent is deleted.
-- Port 4319 is in every collector's config, but only the main `docker-compose.yml` lets a gateway reach it, on the `observability-gateway` network; the data plane on its own, from the `observability` folder, does not publish it and takes no gateway spans. With the observability module off there are no gateway keys, the keys URL serves none, and `gateway-runtime` starts without spans after waiting a minute for its key.
+- Port 4319 is in every collector's config. The main `docker-compose.yml` lets only the bundled gateway reach it, on the internal `observability-gateway` network, and never publishes it. The data plane on its own, from the `observability` folder, publishes it on `127.0.0.1` only (`AMP_GATEWAY_OTLP_PORT`, 4319 by default), for gateways on other machines. The port has no TLS of its own, and each export carries the gateway key as a bearer token, so put TLS in front of it before a gateway on another machine sends to it, as for 4318; the proxy must pass gRPC (HTTP/2). Such a gateway names that address in its own settings file, `[tracing] endpoint = "gateway-otel.example.com:4319"` with `insecure = false` for TLS, and its gateway key in `OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <gateway key>` ([Gateway keys](ai-gateway.md#gateway-keys)). With the observability module off there are no gateway keys, the keys URL serves none, and `gateway-runtime` starts without spans after waiting a minute for its key.
 - If the `observability-signing` volume is lost, every gateway key is refused: cancel the bundled gateway's key (`DELETE /gateways/{gatewayID}/span-keys/{keyID}`), wait for `amp-api` to write a new one, and restart `gateway-runtime`; make new keys for your own gateways.
 
 ## Deleted agents
@@ -368,7 +369,7 @@ In [hybrid mode](#hybrid-mode), where the heartbeats leave the machine, the chec
 
 ## Before exposing the data plane beyond localhost
 
-The collector and observability-query listen on `127.0.0.1` only. Before agents or browsers on other machines reach them, put TLS in front of both, since every request carries a span key or a user token as a bearer token, and rate limit them: the collector caps request size but not request rate, and observability-query has no rate limit. Add the console's origin to `THUNDER_CORS_ORIGINS` in `.env`, which observability-query's allowed origins follow on one machine.
+The collector's two ports and observability-query listen on `127.0.0.1` only. Before agents, gateways or browsers on other machines reach them, put TLS in front of all three, since every request carries a span key, a gateway key or a user token as a bearer token, and rate limit them: the collector caps request size but not request rate, and observability-query has no rate limit. Add the console's origin to `THUNDER_CORS_ORIGINS` in `.env`, which observability-query's allowed origins follow on one machine.
 
 ## Accepted gaps
 
