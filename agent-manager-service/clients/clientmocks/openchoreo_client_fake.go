@@ -126,6 +126,9 @@ import (
 //			GetComponentReconcileBlockFunc: func(ctx context.Context, ouID string, componentName string) (*client.ComponentReconcileBlock, error) {
 //				panic("mock out the GetComponentReconcileBlock method")
 //			},
+//			GetComponentReleaseImageFunc: func(ctx context.Context, ouID string, releaseName string) (string, error) {
+//				panic("mock out the GetComponentReleaseImage method")
+//			},
 //			GetDeploymentsFunc: func(ctx context.Context, ouID string, pipelineName string, projectName string, componentName string) ([]*models.DeploymentResponse, error) {
 //				panic("mock out the GetDeployments method")
 //			},
@@ -411,6 +414,9 @@ type OpenChoreoClientMock struct {
 
 	// GetComponentReconcileBlockFunc mocks the GetComponentReconcileBlock method.
 	GetComponentReconcileBlockFunc func(ctx context.Context, ouID string, componentName string) (*client.ComponentReconcileBlock, error)
+
+	// GetComponentReleaseImageFunc mocks the GetComponentReleaseImage method.
+	GetComponentReleaseImageFunc func(ctx context.Context, ouID string, releaseName string) (string, error)
 
 	// GetDeploymentsFunc mocks the GetDeployments method.
 	GetDeploymentsFunc func(ctx context.Context, ouID string, pipelineName string, projectName string, componentName string) ([]*models.DeploymentResponse, error)
@@ -974,6 +980,15 @@ type OpenChoreoClientMock struct {
 			OuID string
 			// ComponentName is the componentName argument value.
 			ComponentName string
+		}
+		// GetComponentReleaseImage holds details about calls to the GetComponentReleaseImage method.
+		GetComponentReleaseImage []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ReleaseName is the releaseName argument value.
+			ReleaseName string
 		}
 		// GetDeployments holds details about calls to the GetDeployments method.
 		GetDeployments []struct {
@@ -1667,6 +1682,7 @@ type OpenChoreoClientMock struct {
 	lockGetComponentEndpoints                  sync.RWMutex
 	lockGetComponentFileMounts                 sync.RWMutex
 	lockGetComponentReconcileBlock             sync.RWMutex
+	lockGetComponentReleaseImage               sync.RWMutex
 	lockGetDeployments                         sync.RWMutex
 	lockGetEnvResourceConfigs                  sync.RWMutex
 	lockGetEnvironment                         sync.RWMutex
@@ -3295,6 +3311,46 @@ func (mock *OpenChoreoClientMock) GetComponentReconcileBlockCalls() []struct {
 	mock.lockGetComponentReconcileBlock.RLock()
 	calls = mock.calls.GetComponentReconcileBlock
 	mock.lockGetComponentReconcileBlock.RUnlock()
+	return calls
+}
+
+// GetComponentReleaseImage calls GetComponentReleaseImageFunc.
+func (mock *OpenChoreoClientMock) GetComponentReleaseImage(ctx context.Context, ouID string, releaseName string) (string, error) {
+	if mock.GetComponentReleaseImageFunc == nil {
+		panic("OpenChoreoClientMock.GetComponentReleaseImageFunc: method is nil but OpenChoreoClient.GetComponentReleaseImage was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		OuID        string
+		ReleaseName string
+	}{
+		Ctx:         ctx,
+		OuID:        ouID,
+		ReleaseName: releaseName,
+	}
+	mock.lockGetComponentReleaseImage.Lock()
+	mock.calls.GetComponentReleaseImage = append(mock.calls.GetComponentReleaseImage, callInfo)
+	mock.lockGetComponentReleaseImage.Unlock()
+	return mock.GetComponentReleaseImageFunc(ctx, ouID, releaseName)
+}
+
+// GetComponentReleaseImageCalls gets all the calls that were made to GetComponentReleaseImage.
+// Check the length with:
+//
+//	len(mockedOpenChoreoClient.GetComponentReleaseImageCalls())
+func (mock *OpenChoreoClientMock) GetComponentReleaseImageCalls() []struct {
+	Ctx         context.Context
+	OuID        string
+	ReleaseName string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		OuID        string
+		ReleaseName string
+	}
+	mock.lockGetComponentReleaseImage.RLock()
+	calls = mock.calls.GetComponentReleaseImage
+	mock.lockGetComponentReleaseImage.RUnlock()
 	return calls
 }
 

@@ -136,6 +136,8 @@ type OpenChoreoClient interface {
 	// GetReleaseBindingTraits names the traits on the release bound in the environment; bound is false when the
 	// environment has no binding.
 	GetReleaseBindingTraits(ctx context.Context, ouID, componentName, environment string) (traits []TraitType, bound bool, err error)
+	// GetComponentReleaseImage returns the image a component release was cut with, or "" when it carries none.
+	GetComponentReleaseImage(ctx context.Context, ouID, releaseName string) (string, error)
 	// GetReleaseAgentAPIKeyTrait reads how the env-injection trait frozen into the release bound in the
 	// environment delivers the agent API key.
 	GetReleaseAgentAPIKeyTrait(ctx context.Context, ouID, componentName, environment string) (ReleaseAgentAPIKeyTrait, error)
