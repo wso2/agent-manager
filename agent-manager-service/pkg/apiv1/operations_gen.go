@@ -240,6 +240,7 @@ var Operations = []Operation{
 	{Method: "GET", Path: "/oauth2-keys/{keyName}", OperationID: "getOAuth2Key"},
 	{Method: "PUT", Path: "/oauth2-keys/{keyName}", OperationID: "updateOAuth2Key"},
 	{Method: "POST", Path: "/oauth2-keys/{keyName}/token", OperationID: "generateOAuth2KeyToken"},
+	{Method: "POST", Path: "/observability/agents/{agentName}/span-key", OperationID: "createSpanKey", Module: "observability"},
 	{Method: "GET", Path: "/observability/setup", OperationID: "getAgentSetup", Module: "observability"},
 	{Method: "GET", Path: "/organizations", OperationID: "listOrganizations"},
 	{Method: "GET", Path: "/organizations/current", OperationID: "getOrganization"},

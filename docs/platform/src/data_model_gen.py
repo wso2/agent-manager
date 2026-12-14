@@ -535,6 +535,10 @@ card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
+card("obskey", "obs", 1760, 0, OW, "Span key request", "key_requests",
+     "A call waiting for an agent's span key. observability-query leases it, signs the key and seals it to the call's one-time key.",
+     [("agent_id", "the agent"), ("seal_key", "the waiting call's public key"), ("sealed_key", "the signed key, sealed"),
+      ("created_at", "dropped after a minute")], chips=["queue"])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -590,7 +594,8 @@ HY = bottom + 22 + 58
 for k in ("hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
 cards["hpub"].y = HY + cards["hportal"].h + 44
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep"])
+cards["obskey"].y = HY + cards["obsdel"].h + 44
+h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58

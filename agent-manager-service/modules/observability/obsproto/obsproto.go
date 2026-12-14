@@ -44,6 +44,9 @@ const (
 	ScopeTracesDelete = "traces.delete"
 	// ScopeHealthReport is observability-query's: it reports the store's health.
 	ScopeHealthReport = "health.report"
+	// ScopeKeysSign is observability-query's: it leases key requests and
+	// returns the keys it signs.
+	ScopeKeysSign = "keys.sign"
 )
 
 // AgentKeyIssuer is the issuer of the span keys observability-query signs
@@ -70,12 +73,16 @@ const (
 // internal root. The heartbeat response gives each as an absolute URL by its
 // endpoint name.
 const (
-	EndpointLease  = "deletes-lease"
-	PathLease      = "/deletes/lease"
-	EndpointDone   = "deletes-done"
-	PathDone       = "/deletes/done"
-	EndpointReport = "report"
-	PathReport     = "/report"
+	EndpointLease     = "deletes-lease"
+	PathLease         = "/deletes/lease"
+	EndpointDone      = "deletes-done"
+	PathDone          = "/deletes/done"
+	EndpointReport    = "report"
+	PathReport        = "/report"
+	EndpointKeysLease = "key-requests-lease"
+	PathKeysLease     = "/key-requests/lease"
+	EndpointKeysDone  = "key-requests-done"
+	PathKeysDone      = "/key-requests/done"
 )
 
 // MaxLease is the most delete tasks one lease returns.

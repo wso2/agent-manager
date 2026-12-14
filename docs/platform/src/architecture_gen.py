@@ -140,8 +140,9 @@ MODS = (
      "subscription plans for MCP servers and agents; developer portal webhook secrets<br/>"
      "<i>provides subscription.plans/v1 · uses subscription.plan-offers/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
-     "tells agents where to send spans and where to read traces, and queues a deleted agent's "
-     "span deletes; never opens the trace store"),
+     "tells agents where to send spans and read traces; queues span key requests and span "
+     "deletes for observability-query<br/>"
+     "<i>provides observability.span-keys/v1 · never opens the trace store</i>"),
 )
 for mid, my, mval in MODS:
     mh = 104 if mid == "mod_gw" else 76
@@ -179,11 +180,12 @@ text("obs_sub", 1400, 620, 580, 18,
 sub("o_query", 1400, 650, 280, 120,
     "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
     "with the AI Gateway's spans joined in by trace ID; "
-    "heartbeats to amp-api's internal port, leases span deletes, reports the store's health",
+    "signs agents' span keys and serves their public key at /keys; "
+    "heartbeats to amp-api's internal port, leases span key requests and span deletes, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
-    "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each agent key against amp-api's public keys, "
+    "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each span key against observability-query's keys URL, "
     "then writes the spans<br/><br/>"
     ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the keys file the ai-gateway module writes",
     ORANGE, "#FFFFFF")
@@ -197,7 +199,8 @@ reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
      "once amp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
-     "credential, and observability-query fetches amp-api's public keys every 5 minutes",
+     "credential; observability-query makes its signing key on a first start, and with file sign-in "
+     "fetches amp-api's public keys every 5 minutes",
      size=11)
 
 # ---------------------------------------------------------------- startup order

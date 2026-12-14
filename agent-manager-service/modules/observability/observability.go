@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
@@ -65,9 +66,18 @@ func (module) Manifest() modkit.Manifest {
 			"AI Lead":             {PermTracesRead},
 			"Platform Engineer":   {PermTracesRead},
 		},
-		Workloads: workloads,
-		Settings:  controlSettings,
+		Workloads:    workloads,
+		Settings:     controlSettings,
+		AuditActions: auditActions,
 	}
+}
+
+// auditActions are the module's audit actions beside its permissions.
+var auditActions = []modkit.AuditAction{
+	{
+		Name: auditSpanKeyCreate, Class: "credential", Severity: "critical", Description: "Create (span keys)",
+		Details: map[string]string{"agentName": "name", "expiresIn": "count"},
+	},
 }
 
 // QueryWorkload is observability-query, the data plane's query service.
@@ -79,14 +89,16 @@ const QueryWorkload = "observability-query"
 var workloads = []modkit.WorkloadSpec{
 	{
 		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true, Required: true,
-		Scopes:    []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport},
+		Scopes:    []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport, obsproto.ScopeKeysSign},
 		Protocols: []string{obsproto.Protocol},
 		Endpoints: []modkit.Endpoint{
 			{Name: obsproto.EndpointLease, Path: obsproto.PathLease},
 			{Name: obsproto.EndpointDone, Path: obsproto.PathDone},
 			{Name: obsproto.EndpointReport, Path: obsproto.PathReport},
+			{Name: obsproto.EndpointKeysLease, Path: obsproto.PathKeysLease},
+			{Name: obsproto.EndpointKeysDone, Path: obsproto.PathKeysDone},
 		},
-		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs agents' span keys, serving the public keys the collector checks them with; the only holder of the store's reader and cleaner logins",
+		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs the span keys agents ask amp-api for, serving the public keys the collector checks them with; the only holder of the store's reader and cleaner logins and of the signing key",
 	},
 }
 
@@ -112,12 +124,16 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	if err != nil {
 		return err
 	}
-	observabilityControlRoutes(rt, setup)
+	keys := keyRequests{db: rt.DB, core: rt.Core(), log: rt.Logger(), wait: keyWait, poll: keyPoll}
+	observabilityControlRoutes(rt, setup, keys)
 	d := deletes{db: rt.DB, log: rt.Logger()}
 	rt.Subscribe(modkit.EventAgentDeleted, d.agentDeleted)
 	rt.HandleInternal(http.MethodPost, obsproto.PathLease, obsproto.ScopeTracesDelete, d.lease)
 	rt.HandleInternal(http.MethodPost, obsproto.PathDone, obsproto.ScopeTracesDelete, d.done)
 	rt.HandleInternal(http.MethodPost, obsproto.PathReport, obsproto.ScopeHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
+	rt.HandleInternal(http.MethodPost, obsproto.PathKeysLease, obsproto.ScopeKeysSign, keys.lease)
+	rt.HandleInternal(http.MethodPost, obsproto.PathKeysDone, obsproto.ScopeKeysSign, keys.done)
+	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))
 	return nil
 }
 

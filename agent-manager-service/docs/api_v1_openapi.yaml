@@ -11360,6 +11360,72 @@ paths:
           $ref: "#/components/responses/ObservabilityUnauthorized"
         "404":
           $ref: "#/components/responses/ObservabilityNotFound"
+  /observability/agents/{agentName}/span-key:
+    post:
+      x-amp-module: observability
+      tags: [setup]
+      summary: Make a span key for an agent
+      description: |
+        A span key for one agent of the caller's organization: the key the agent sends its
+        spans to the OTel collector with, as `Authorization: Bearer`. observability-query
+        signs it; amp-api passes the request on and waits up to 10 seconds. The key is
+        returned once and stored nowhere. The organization is the caller's; the body names
+        only the lifetime. Needs the same permission as the core's agent key route.
+      operationId: createSpanKey
+      parameters:
+        - name: agentName
+          in: path
+          required: true
+          schema:
+            type: string
+          description: Agent name
+        - name: project
+          in: query
+          required: true
+          description: Project handle.
+          schema:
+            type: string
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/TokenRequest"
+      responses:
+        "200":
+          description: The span key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TokenResponse"
+        "400":
+          description: A body field other than expires_in, or a lifetime that isn't from a second to 10 years
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "404":
+          description: The agent is not in that project of the caller's organization, or the module is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "429":
+          description: Too many span keys are waiting for the organization; try again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "503":
+          description: The observability data plane didn't answer in time; try again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
   /budgets:
     get:
       x-amp-module: ai-gateway

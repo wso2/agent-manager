@@ -277,15 +277,18 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 	checkRoutesDocumented(t, gwperm.Module, specOperations(gwperm.Module), host.Routes(gwperm.Module))
 }
 
-// TestObservabilityRoutesAreAuthorized: GET /observability/setup, the module's only
-// route for users, is for any signed-in user.
+// TestObservabilityRoutesAreAuthorized: GET /observability/setup is for any
+// signed-in user; a span key needs the core's agent key permission.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}
 	for _, meta := range public {
 		perms[meta.Pattern] = meta.Perms
 	}
-	assert.Equal(t, map[string][]rbac.Permission{"GET /observability/setup": nil}, perms)
+	assert.Equal(t, map[string][]rbac.Permission{
+		"GET /observability/setup":                        nil,
+		"POST /observability/agents/{agentName}/span-key": {rbac.AgentTokenManage},
+	}, perms)
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {

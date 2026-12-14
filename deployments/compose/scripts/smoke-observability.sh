@@ -7,8 +7,9 @@
 #
 #   scripts/smoke-observability.sh [--key-checks]
 #
-# Signs in as admin, creates a project and an external agent and issues the
-# agent's key, as smoke.sh does. Then it checks that:
+# Signs in as admin, creates a project and an external agent and gets the
+# agent's span key from amp-api, which observability-query signs. Then it
+# checks that:
 #   - the collector's and observability-query's ports are published on
 #     127.0.0.1 only and the bundled ClickHouse's on no address; the
 #     collector shares no network with amp-api, and observability-query
@@ -18,9 +19,10 @@
 #     setting; observability-query never mounts amp-api's data, runs as 1000
 #     with a read-only root filesystem, and its credential is 0600, owned by
 #     1000, and kept when its step runs again;
-#   - observability-query alone writes the keys folder, which the collector
-#     mounts read-only: the folder 0755 and the keys file 0644, both owned
-#     by 1000, and the file holds the keys amp-api serves;
+#   - observability-query alone mounts its signing folder, 0700, with its
+#     signing key 0600, both owned by 1000; the collector mounts no keys
+#     file, and reads observability-query's keys URL, which serves one public
+#     key and no private part;
 #   - with the bundled gateway, amp-api writes its key 0640 in a 0750
 #     folder, both owned by 1000, and gateway-runtime can read it;
 #   - observability-query skips the check of amp-api's self-signed
@@ -40,22 +42,24 @@
 #     and no other workload, the store answering and a newest span no older
 #     than this run, and names the collector and the keys' last fetch from
 #     its report;
-#   - the collector refuses (401) no key, a user token, a tampered key,
-#     keys from other issuers or signed by another key, an expired key and a
-#     key with an unknown kid, and drops a span whose key names no agent;
+#   - the collector refuses (401) no key, a user token, a tampered key, the
+#     key amp-api's own agent key route signs, keys from other issuers or
+#     signed by another key, an expired span key and a key with an unknown kid;
 #   - with amp-api stopped, the user token still reads; with
 #     observability-query stopped, the module is degraded;
 #   - with the module off (amp-api recreated without it in AMP_MODULES), the
-#     collector refuses the agent key and reads answer 503, and both work
-#     again once it is back on;
-#   - no store password, credential, agent key or user token is in any
-#     container's logs.
+#     span key route answers 501, the keys URL serves no key, so the
+#     collector, restarted to drop the keys it keeps for 5 minutes, refuses
+#     the span key, and reads answer 503; all work again once it is back on;
+#   - no store password, credential, span key or user token, and no private
+#     key, is in any container's logs.
 # --key-checks also checks the keys (about 3 minutes; it stops and recreates
 # amp-api, and restores its signing keys at the end): an unknown kid makes no
-# one fetch amp-api's keys sooner; while amp-api is down spans are accepted, and
-# observability-query and the collector restart from the keys file and serve;
-# observability-query reconnects once amp-api is back; and a signing key
-# rotation in the documented order reaches the keys file.
+# one fetch amp-api's keys sooner; while amp-api is down spans are accepted,
+# also after observability-query and the collector restart, while reads wait
+# for amp-api's keys; observability-query reconnects once amp-api is back; and
+# a rotation of amp-api's signing key, which signs user tokens, in the
+# documented order reaches observability-query.
 # Last, it deletes the agent and checks in ClickHouse itself that
 # observability-query deleted the agent's spans once their delete was queued.
 # Those store checks run clickhouse-client as ClickHouse's default user inside
@@ -174,25 +178,11 @@ healthy() { # CONTAINER: waits up to 2 minutes for it to be healthy
   return 1
 }
 jwks_fetches() { docker logs "$API_C" 2>&1 | grep -c 'GetJWKS request received'; }
-# The kids, sorted, in the keys file observability-query keeps, and in the key
-# set amp-api serves.
-file_kids() { docker exec "$QUERY_C" cat /amp/keys/jwks.json 2>/dev/null | jq -r '[.keys[].kid] | sort | join(",")'; }
-api_kids() { curl -s "$API/auth/external/jwks.json" | jq -r '[.keys[].kid] | sort | join(",")'; }
-keys_sum() { docker exec "$QUERY_C" sha256sum /amp/keys/jwks.json | cut -d' ' -f1; }
+# observability-query's keys URL, as the collector reads it.
+keys_url() { docker exec "$QUERY_C" wget -qO- http://127.0.0.1:8080/keys; }
+keys_count() { keys_url | jq '.keys | length'; }
 # Restarts observability-query, which downloads amp-api's keys as it starts.
 restart_query() { docker restart "$QUERY_C" >/dev/null && healthy "$QUERY_C"; }
-# Waits up to 60 seconds for the keys file to hold the keys amp-api serves,
-# then for the collector to reload it.
-keys_file_current() {
-  local want _
-  want=$(api_kids)
-  [ -n "$want" ] || return 1
-  for _ in $(seq 60); do
-    [ "$(file_kids)" = "$want" ] && { sleep 3; return 0; }
-    sleep 1
-  done
-  return 1
-}
 # Whether CONTAINER logged that it connected to the core since SINCE, waiting
 # up to 90 seconds, past observability-query's retry backoff: CONTAINER SINCE.
 reconnected() {
@@ -246,8 +236,18 @@ signin() {
 }
 api() { curl -s -o "$BODY" -w '%{http_code}' -H "@$DIR/user.h" -H 'Content-Type: application/json' "$@"; }
 
-# Issues an agent key for the smoke agent: OUT_JWT.
+# Gets a span key for the smoke agent from amp-api, which observability-query
+# signs: OUT_JWT [BODY].
 agent_key() {
+  local body=${2:-'{}'}
+  api -X POST "$API/api/v1/observability/agents/$AG/span-key?project=$P" -d "$body" >/dev/null
+  jq -r '.token // empty' "$BODY" > "$1"
+  cat "$1" >> "$DIR/tokens"
+  : > "$BODY"
+  [ -s "$1" ]
+}
+# Issues a key from amp-api's own agent key route: OUT_JWT.
+core_agent_key() {
   api -X POST "$API/api/v1/agents/$AG/token?project=$P" -d '{}' >/dev/null
   jq -r '.token // empty' "$BODY" > "$1"
   cat "$1" >> "$DIR/tokens"
@@ -389,7 +389,6 @@ cleanup() {
     "${COMPOSE[@]}" up -d --no-deps --wait amp-api >/dev/null 2>&1 || echo "WARN amp-api did not come back up" >&2
     API_C=$(container amp-api)
     restart_query
-    keys_file_current || echo "WARN observability-query did not fetch the restored keys" >&2
   fi
   if [ "$CREATED" = yes ]; then
     signin
@@ -431,6 +430,11 @@ in_collector() { docker run --rm --network "container:$COLLECTOR_C" "$CURL_IMAGE
 for target in amp-api:8080 "$API_IP:8080"; do
   check "collector-cannot-reach-api ($target)" 000 "$(in_collector -o /dev/null -w '%{http_code}' "http://$target/healthz")"
 done
+# The collector reaches observability-query's keys URL on a network only the two share.
+check collector-reaches-keys-url 200 "$(in_collector -o /dev/null -w '%{http_code}' http://observability-query:8080/keys)"
+KEYS_NET=$(comm -12 <(networks "$COLLECTOR_C") <(networks "$QUERY_C"))
+check keys-network-holds-only-query-and-collector "$(printf '%s\n' "$COLLECTOR_C" "$QUERY_C" | sort | tr '\n' ' ')" \
+  "$(members $KEYS_NET | tr '\n' ' ')"
 
 # --- What amp holds ----------------------------------------------------------------
 # amp-api and amp-init mount no data-plane folder, and hold no store setting
@@ -462,13 +466,15 @@ check query-skips-core-cert-check-by-setting true "$(in_volumes_of "$QUERY_C" ca
 check query-warned-of-skipped-cert-check-once 1 "$(docker logs --since "$(docker inspect -f '{{.State.StartedAt}}' "$QUERY_C")" "$QUERY_C" 2>&1 | grep -c "not checking amp-api's certificate (MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)")"
 check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
 check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
-# observability-query alone writes the keys folder; the collector reads it.
-keys_rw() { docker inspect -f '{{range .Mounts}}{{if eq .Destination "/amp/keys"}}{{.RW}}{{end}}{{end}}' "$1"; }
-check query-writes-keys true "$(keys_rw "$QUERY_C")"
-check collector-reads-keys false "$(keys_rw "$COLLECTOR_C")"
-check keys-folder "755 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/keys)"
-check keys-file "644 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/keys/jwks.json)"
-check keys-file-holds-api-keys "$(api_kids)" "$(file_kids)"
+# observability-query alone mounts its signing folder, and its key is its
+# user's alone; the collector mounts no keys file. The keys URL serves one
+# public key and no private part.
+check query-mounts-signing-folder true "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/amp/signing"}}{{.RW}}{{end}}{{end}}' "$QUERY_C")"
+check collector-mounts-no-keys "" "$(volumes_of "$COLLECTOR_C" | grep -E '^observability-(keys|signing)$' | tr '\n' ' ')"
+check signing-folder "700 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing)"
+check signing-key-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing/signing-key.pem)"
+check keys-url-one-key "1 EC ES256" "$(keys_url | jq -r '"\(.keys | length) \(.keys[0].kty) \(.keys[0].alg)"')"
+check keys-url-no-private-part false "$(keys_url | jq '[.keys[] | has("d")] | any')"
 # With the bundled gateway, amp-api writes its key for itself and its group
 # alone, which gateway-runtime joins.
 GATEWAY_C=$(container gateway-runtime)
@@ -492,12 +498,6 @@ check schema-step-env-holds-no-password "" "$(docker inspect -f '{{range .Config
 check schema-step-settings-hold-no-password "" "$(grep -v '^#' <<<"$MIGRATE_SETTINGS" | cut -d: -f1 | grep -iE '(PASSWORD|SECRET|TOKEN)' | tr '\n' ' ')"
 check schema-step-settings-name-store yes "$(yes_no grep -q '^clickhouse.url: ' <<<"$MIGRATE_SETTINGS")"
 
-# Spans the collector dropped for lack of an org, project or agent, from its own metrics.
-dropped() {
-  in_collector http://127.0.0.1:8888/metrics |
-    awk '/^otelcol_processor_filter_spans_filtered\{filter="filter\/no-identity"\}/ { n = $2 } END { printf "%d", n }'
-}
-
 # --- The agent ---------------------------------------------------------------------
 signin
 if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token (is AUTH_MODE file?)"; exit 1; fi
@@ -511,6 +511,7 @@ check agent-create 202 "$(api -X POST "$API/api/v1/agents" \
 CREATED=yes
 if agent_key "$DIR/agent.jwt"; then check agent-key ok ok; else check agent-key ok none; exit 1; fi
 bearer "$DIR/agent.jwt" "$DIR/agent.h"
+check agent-key-issuer amp-obs-plane "$(claims_of "$DIR/agent.jwt" | jq -r .iss)"
 HEADER=$(header_of "$DIR/agent.jwt")
 CLAIMS=$(claims_of "$DIR/agent.jwt")
 claim() { jq -r --arg c "$1" '.[$c] // empty' <<<"$CLAIMS"; }
@@ -564,20 +565,14 @@ else
 fi
 
 # --- Two organizations ------------------------------------------------------------------
-# What amp-api would sign for another organization: the same user and agent
-# IDs under another organization's ID. An agent key for it sends a span there;
-# neither organization's user reads the other's.
+# What amp-api would sign for a user of another organization: the same user
+# under another organization's ID. That user reads none of ours.
 USER_HEADER=$(header_of "$DIR/user.jwt")
 USER_CLAIMS=$(claims_of "$DIR/user.jwt")
 check user-org-is-agents "$(claim org_id)" "$(jq -r .ouId <<<"$USER_CLAIMS")"
 ORG_B=$(od -An -tx1 -N16 /dev/urandom | tr -d ' \n' | sed -E 's/^(.{8})(.{4}).(.{3}).(.{3})(.{12})$/\1-\2-4\3-8\4-\5/')
 mint "$DIR/user-b.h" "$USER_HEADER" "$(jq -c --arg o "$ORG_B" '.ouId = $o' <<<"$USER_CLAIMS")"
-mint "$DIR/agent-b.h" "$HEADER" "$(jq -c --arg o "$ORG_B" '.org_id = $o' <<<"$CLAIMS")"
-TRACE_B=$(openssl rand -hex 16)
-check other-org-span-accepted 200 "$(send "$DIR/agent-b.h" "$TRACE_B")"
-check other-org-reads-its-span yes "$(stored "$TRACE_B" 30 "$DIR/user-b.h")"
 check other-org-reads-none-of-ours no "$(stored "$TRACE" 1 "$DIR/user-b.h")"
-check ours-reads-none-of-other-org no "$(stored "$TRACE_B" 1)"
 check other-org-reads-not-our-span 404 "$(read_query "$DIR/user-b.h" "/traces/$TRACE/spans/$SPAN?$SCOPE")"
 check naming-our-org-reads-none-either no "$(LIST="$LIST&organization=$(claim org_id)&orgId=$(claim org_id)" stored "$TRACE" 1 "$DIR/user-b.h")"
 
@@ -609,20 +604,34 @@ SIG=$(cut -d. -f3 "$DIR/agent.jwt")
 printf 'Authorization: Bearer %s.%s.%s\n' "$(cut -d. -f1 "$DIR/agent.jwt")" \
   "$(jq -c '.org_id = "spoofed-org"' <<<"$CLAIMS" | b64url)" "$SIG" > "$DIR/tampered.h"
 check tampered-key 401 "$(send "$DIR/tampered.h" "$(openssl rand -hex 16)")"
-mint "$DIR/issuer.h" "$HEADER" "$(jq -c '.iss = "another-issuer"' <<<"$CLAIMS")"
-check other-issuer 401 "$(send "$DIR/issuer.h" "$(openssl rand -hex 16)")"
+# amp-api's own agent key, and one claiming the span key's issuer: signed
+# by amp-api, not observability-query.
+if core_agent_key "$DIR/core.jwt"; then
+  bearer "$DIR/core.jwt" "$DIR/core.h"
+  check core-agent-key-refused 401 "$(send "$DIR/core.h" "$(openssl rand -hex 16)")"
+else
+  check core-agent-key-refused 401 "no key from amp-api's agent key route"
+fi
+mint "$DIR/issuer.h" "$(header_of "$DIR/core.jwt")" "$(jq -c '.iss = "amp-obs-plane"' <<<"$(claims_of "$DIR/core.jwt")")"
+check plane-issuer-signed-by-api 401 "$(send "$DIR/issuer.h" "$(openssl rand -hex 16)")"
 # A workload token's issuer, signed by the same key (workload tokens are).
-mint "$DIR/workload.h" "$(jq -c '.typ = "amp-workload+jwt"' <<<"$HEADER")" \
+mint "$DIR/workload.h" "$(jq -c '.typ = "amp-workload+jwt"' <<<"$(header_of "$DIR/core.jwt")")" \
   "$(jq -c '.iss = "agent-manager-service/workload" | .aud = ["amp-module:ai-gateway"]' <<<"$CLAIMS")"
 check workload-issuer 401 "$(send "$DIR/workload.h" "$(openssl rand -hex 16)")"
-mint "$DIR/expired.h" "$HEADER" "$(jq -c --argjson t "$NOW" '.iat = $t - 7200 | .nbf = $t - 7200 | .exp = $t - 60' <<<"$CLAIMS")"
-check expired-key 401 "$(send "$DIR/expired.h" "$(openssl rand -hex 16)")"
+# A span key that lives a second, sent once it expired.
+if agent_key "$DIR/short.jwt" '{"expires_in":"1s"}'; then
+  sleep 2
+  bearer "$DIR/short.jwt" "$DIR/expired.h"
+  check expired-key 401 "$(send "$DIR/expired.h" "$(openssl rand -hex 16)")"
+else
+  check expired-key 401 "no short-lived span key"
+fi
 openssl genrsa -out "$DIR/other.pem" 2048 2>/dev/null
-forge "$DIR/other-key.h" "$HEADER" "$CLAIMS"
+forge "$DIR/other-key.h" "$(jq -c '.alg = "RS256"' <<<"$HEADER")" "$CLAIMS"
 check signed-by-another-key 401 "$(send "$DIR/other-key.h" "$(openssl rand -hex 16)")"
 # The collector tries each of its keys whatever the kid says, so a made-up kid
 # is refused when none of them signed the token.
-forge "$DIR/kid.h" "$(jq -c '.kid = "made-up-kid"' <<<"$HEADER")" "$CLAIMS"
+forge "$DIR/kid.h" "$(jq -c '.alg = "RS256" | .kid = "made-up-kid"' <<<"$HEADER")" "$CLAIMS"
 check unknown-kid 401 "$(send "$DIR/kid.h" "$(openssl rand -hex 16)")"
 
 # --- Refused user tokens --------------------------------------------------------------
@@ -645,17 +654,10 @@ check query-signed-by-another-key 401 "$(read_query "$DIR/changed.h" "$LIST")"
 printf 'Authorization: Bearer %s.%s.\n' "$(jq -cj '.alg = "none"' <<<"$USER_HEADER" | b64url)" "$(printf '%s' "$USER_CLAIMS" | b64url)" > "$DIR/changed.h"
 check query-unsigned 401 "$(read_query "$DIR/changed.h" "$LIST")"
 
-# A key with no agent claims: accepted, then dropped, even though the span
-# claims the smoke agent.
-mint "$DIR/no-agent.h" "$HEADER" "$(jq -c 'del(.component_uid, .agent)' <<<"$CLAIMS")"
-NO_AGENT=$(openssl rand -hex 16)
-before=$(dropped)
-check no-agent-key-accepted 200 "$(send "$DIR/no-agent.h" "$NO_AGENT" "" "$(claim component_uid)")"
+# A span that claims another agent is stored under the key's agent.
 LATER=$(openssl rand -hex 16)
-check later-span-accepted 200 "$(send "$DIR/agent.h" "$LATER")"
+check later-span-accepted 200 "$(send "$DIR/agent.h" "$LATER" "" "spoofed-agent")"
 check later-span-stored yes "$(stored "$LATER")"
-check no-agent-span-dropped 1 "$(($(dropped) - before))"
-check no-agent-span-not-stored-under-claimed-agent no "$(stored "$NO_AGENT" 1)"
 
 # --- amp-api down: reads go on ------------------------------------------------------------
 echo "== stopping amp-api"
@@ -683,6 +685,10 @@ OFF_MODULES=$(tr -d '[:space:]' <<<"$MODULES" | tr ',' '\n' | grep -vx observabi
 recreate_api "${OFF_MODULES:-none}"
 signin
 check off-setup-not-served 501 "$(api "$API/api/v1/observability/setup")"
+check off-span-key-not-served 501 "$(api -X POST "$API/api/v1/observability/agents/$AG/span-key?project=$P" -d '{}')"
+check off-keys-url-empty 0 "$(becomes 0 keys_count)"
+# The collector keeps the keys it read for 5 minutes; restarted, it reads none.
+docker restart "$COLLECTOR_C" >/dev/null
 check off-agent-key-refused 401 "$(becomes 401 send "$DIR/agent.h" "$(openssl rand -hex 16)")"
 check off-read-refused 503 "$(becomes 503 read_query "$DIR/user.h" "$LIST")"
 echo "== turning the observability module on again"
@@ -694,13 +700,13 @@ check on-again-span-read yes "$(stored "$BACK")"
 check on-again-health ok "$(status_becomes ok)"
 
 if [ "$KEY_CHECKS" = yes ]; then
-  # --- An unknown kid fetches nothing --------------------------------------------------
-  # observability-query fetches the keys every 5 minutes, and no sooner.
+  # --- An unknown kid fetches nothing from amp-api ----------------------------------------
+  # observability-query fetches amp-api's keys every 5 minutes, and no sooner;
+  # the collector asks observability-query's keys URL, never amp-api.
   before=$(jwks_fetches)
-  keys_before=$(keys_sum)
   refused=0 started=$SECONDS
   for i in $(seq 20); do
-    forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.kid = $k' <<<"$HEADER")" "$CLAIMS"
+    forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.alg = "RS256" | .kid = $k' <<<"$HEADER")" "$CLAIMS"
     [ "$(send "$DIR/kid.h" "$(openssl rand -hex 16)")" = 401 ] && refused=$((refused + 1))
     forge "$DIR/kid.h" "$(jq -c --arg k "made-up-$i-$RANDOM" '.kid = $k' <<<"$USER_HEADER")" "$USER_CLAIMS"
     [ "$(read_query "$DIR/kid.h" "$LIST")" = 401 ] && refused=$((refused + 1))
@@ -709,13 +715,12 @@ if [ "$KEY_CHECKS" = yes ]; then
   check unknown-kids-refused 40 "$refused"
   fetched=$(($(jwks_fetches) - before)) most=$(((SECONDS - started) / 300 + 1))
   check unknown-kids-fetch-no-more-keys yes "$(yes_no test "$fetched" -le "$most")"
-  check unknown-kids-keep-keys-file "$keys_before" "$(keys_sum)"
 
-  # --- amp-api down: the data plane carries on from the keys file -----------------------
+  # --- amp-api down: spans go on -------------------------------------------------------
   # Half a minute with amp-api stopped, then observability-query and the
-  # collector restarted while it still is: both start from the keys file,
-  # accept spans and serve reads. Then amp-api is back and observability-query
-  # reconnects.
+  # collector restarted while it still is: span keys are observability-query's,
+  # so spans are accepted throughout. Reads wait for amp-api's keys, which
+  # observability-query downloads once amp-api is back, and it reconnects.
   echo "== stopping amp-api"
   docker stop "$API_C" >/dev/null && STOPPED=yes
   DOWN=()
@@ -733,22 +738,22 @@ if [ "$KEY_CHECKS" = yes ]; then
   t=$(openssl rand -hex 16)
   DOWN+=("$t")
   check collector-accepts-with-api-down yes "$(accepts_again "$t")"
-  check read-after-restarts-with-api-down yes "$(stored "$LATER" 10)"
-  check keys-file-kept-with-api-down "$keys_before" "$(keys_sum)"
+  check read-waits-for-api-keys 503 "$(read_query "$DIR/user.h" "$LIST")"
   since=$(date -u +%Y-%m-%dT%H:%M:%SZ)
   docker start "$API_C" >/dev/null && STOPPED=no
   healthy "$API_C"
   check query-reconnects yes "$(reconnected "$QUERY_C" "$since")"
-  check keys-file-current-after-api-back ok "$(keys_file_current && echo ok)"
+  check read-after-api-back 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
   signin
   stored_down=0
   for t in "${DOWN[@]}"; do [ "$(stored "$t")" = yes ] && stored_down=$((stored_down + 1)); done
   check spans-from-downtime-stored 4 "$stored_down"
 
-  # --- Rotating the signing key, in the documented order ---------------------------------
-  # 1. Add the new key to the public keys, restart amp-api, and wait for
-  #    observability-query to write it to the keys file.
-  echo "== rotating the signing key"
+  # --- Rotating amp-api's signing key, in the documented order -------------------------
+  # It signs user tokens with file login. 1. Add the new key to the public
+  # keys, restart amp-api, then observability-query, which downloads it.
+  echo "== rotating amp-api's signing key"
+  cp "$DIR/user.h" "$DIR/old-user.h"
   docker exec "$API_C" sh -c "umask 077 && cp $JWT_DIR/public-keys-config.json $JWT_DIR/public-keys-config.json.smoke &&
     openssl genrsa -out $JWT_DIR/private-key-2.pem 2048 2>/dev/null &&
     openssl rsa -in $JWT_DIR/private-key-2.pem -pubout -out $JWT_DIR/public-key-2.pem 2>/dev/null" && ROTATING=yes
@@ -759,8 +764,7 @@ if [ "$KEY_CHECKS" = yes ]; then
   healthy "$API_C"
   restart_query
   check rotate-jwks-has-new-key yes "$(yes_no grep -q '"key-2"' <(curl -s "$API/auth/external/jwks.json"))"
-  check rotate-keys-file-has-new-key ok "$(keys_file_current && echo ok)"
-  # 2. Sign new keys with it.
+  # 2. Sign new user tokens with it.
   cat > "$DIR/signing.yml" <<EOF
 services:
   amp-api:
@@ -771,24 +775,19 @@ EOF
   "${COMPOSE[@]}" -f "$DIR/signing.yml" up -d --no-deps --wait amp-api >/dev/null 2>&1
   API_C=$(container amp-api)
   signin
-  agent_key "$DIR/new.jwt"
-  check rotate-new-key-signed-by-new-key key-2 "$(header_of "$DIR/new.jwt" | jq -r .kid)"
-  bearer "$DIR/new.jwt" "$DIR/new.h"
-  NEW=$(openssl rand -hex 16)
-  check rotate-new-key-accepted 200 "$(send "$DIR/new.h" "$NEW")"
   check rotate-new-user-token-signed-by-new-key key-2 "$(header_of "$DIR/user.jwt" | jq -r .kid)"
-  check rotate-new-key-span-read-with-new-user-token yes "$(stored "$NEW")"
-  check rotate-old-key-still-accepted 200 "$(send "$DIR/agent.h" "$(openssl rand -hex 16)")"
-  # 3. Remove the old key, restart amp-api and observability-query, and wait for
-  #    the keys file to drop it.
+  check rotate-new-user-token-reads 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
+  check rotate-old-user-token-still-reads 200 "$(read_query "$DIR/old-user.h" "$LIST")"
+  check rotate-span-key-unchanged 200 "$(send "$DIR/agent.h" "$(openssl rand -hex 16)")"
+  # 3. Remove the old key, restart amp-api and observability-query: user
+  #    tokens signed with it are refused.
   docker exec "$API_C" cat "$JWT_DIR/public-keys-config.json" | jq '.keys |= map(select(.kid != "key-1"))' |
     docker exec -i "$API_C" sh -c "cat > $JWT_DIR/public-keys-config.json.new && mv -f $JWT_DIR/public-keys-config.json.new $JWT_DIR/public-keys-config.json"
   docker restart "$API_C" >/dev/null
   healthy "$API_C"
   restart_query
-  check rotate-keys-file-drops-old-key ok "$(keys_file_current && echo ok)"
-  check rotate-old-key-refused 401 "$(send "$DIR/agent.h" "$(openssl rand -hex 16)")"
-  check rotate-new-key-still-accepted 200 "$(send "$DIR/new.h" "$(openssl rand -hex 16)")"
+  check rotate-new-user-token-reads-after 200 "$(becomes 200 read_query "$DIR/user.h" "$LIST")"
+  check rotate-old-user-token-refused 401 "$(read_query "$DIR/old-user.h" "$LIST")"
   signin
 fi
 
@@ -807,10 +806,8 @@ check agent-delete 204 "$status"
 [ "$status" = 204 ] && DELETED=yes
 if [ -n "$STORE_C" ]; then
   check agent-spans-deleted-from-store yes "$(spans_gone "$ORG_ID" "$AGENT_ID")"
-  check other-org-spans-kept yes "$(yes_no test "$(store_spans "$ORG_B" "$AGENT_ID")" -gt 0 2>/dev/null)"
 else
   skip agent-spans-deleted-from-store "$NO_STORE"
-  skip other-org-spans-kept "$NO_STORE"
 fi
 
 # --- No secret in any log -------------------------------------------------------------

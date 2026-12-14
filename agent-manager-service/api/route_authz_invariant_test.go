@@ -95,6 +95,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
 		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"observabilityControlRoutes", "Handle", "http.MethodPost"}: "the observability module's span key route, mounted with modkit.Runtime.Handle: the module host " +
+		"registers it through RouteRegistrar.HandleModuleRoute, which applies the core agent key permission it names.",
+	{"observabilityQueryRoutes", "HandleFunc", "GET obsproto.PathKeys"}: "observability-query's keys URL, outside amp: it serves only the public half of its " +
+		"signing key, which the collector reads with no credential.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +

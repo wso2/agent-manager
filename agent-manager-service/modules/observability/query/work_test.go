@@ -55,6 +55,8 @@ type fakeCore struct {
 	leases     []obsproto.LeaseResponse
 	done       []obsproto.DoneRequest
 	reports    []obsproto.Report
+	keyLeases  []obsproto.KeyLeaseResponse
+	keysDone   []obsproto.KeyDoneRequest
 	// endpoints, when set, replace the URLs the heartbeat gives.
 	endpoints map[string]string
 }
@@ -78,6 +80,7 @@ func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
 		endpoints := map[string]string{
 			"rest": f.srv.URL + "/m/observability/internal", obsproto.EndpointLease: f.srv.URL + "/lease",
 			obsproto.EndpointDone: f.srv.URL + "/done", obsproto.EndpointReport: f.srv.URL + "/report",
+			obsproto.EndpointKeysLease: f.srv.URL + "/key-lease", obsproto.EndpointKeysDone: f.srv.URL + "/key-done",
 		}
 		if f.endpoints != nil {
 			endpoints = f.endpoints
@@ -119,6 +122,23 @@ func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
 		_ = json.NewDecoder(r.Body).Decode(&rep)
 		f.mu.Lock()
 		f.reports = append(f.reports, rep)
+		f.mu.Unlock()
+		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("POST /key-lease", internal(func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		resp := obsproto.KeyLeaseResponse{Tasks: []obsproto.KeyTask{}}
+		if len(f.keyLeases) > 0 {
+			resp, f.keyLeases = f.keyLeases[0], f.keyLeases[1:]
+		}
+		_ = json.NewEncoder(w).Encode(resp)
+	}))
+	mux.HandleFunc("POST /key-done", internal(func(w http.ResponseWriter, r *http.Request) {
+		var d obsproto.KeyDoneRequest
+		_ = json.NewDecoder(r.Body).Decode(&d)
+		f.mu.Lock()
+		f.keysDone = append(f.keysDone, d)
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
 	}))

@@ -140,6 +140,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	// The core shows a session as connected, so it starts once reads get in.
 	go session.Run(ctx)
 	go query.NewReporter(session, b.Name, traces, users.Keys, log).Run(ctx)
+	go query.NewKeySigner(session, signer, log).Run(ctx)
 	if cleaner != nil {
 		go query.NewDeleter(session, cleaner, log).Run(ctx)
 	} else {

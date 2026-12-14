@@ -1,0 +1,28 @@
+module: observability
+tables:
+  # One row per call waiting for a span key. amp-api writes it from the
+  # caller's organization and the agent it looked up, with the public half of
+  # a one-time key pair the waiting call keeps in memory; observability-query
+  # leases it (claimed_by, claimed_until), signs the key and seals it to that
+  # half into sealed_key, which only the waiting call can open. The waiting
+  # call deletes the row when it reads the key or gives up; a lease skips and
+  # deletes rows older than a minute.
+  - name: mod_observability_key_requests
+    columns:
+      - {name: id, type: id}
+      - {name: kind, type: text, size: 16}
+      - {name: org_id, type: id}
+      - {name: project_id, type: id}
+      - {name: agent_id, type: id}
+      - {name: environment_id, type: id}
+      - {name: organization, type: text, size: 255}
+      - {name: project, type: text, size: 255}
+      - {name: agent, type: text, size: 255}
+      - {name: lifetime_seconds, type: bigint}
+      - {name: seal_key, type: text, size: 64}
+      - {name: sealed_key, type: longtext, nullable: true}
+      - {name: claimed_by, type: text, size: 64, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+      - {name: created_at, type: time}
+    primary_key: [id]
+    indexes: [[org_id, created_at], [created_at]]
