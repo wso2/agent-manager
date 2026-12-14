@@ -35,6 +35,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/gatewaykeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
@@ -159,6 +160,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			return modkit.PublishTx(rt, ctx, tx, mcpcatalogv1.ProxyDeleted, d)
 		})
 	}
+	// The observability module hands gateway keys' public keys to its data plane, which checks gateway spans with them.
+	modkit.Provide(rt, gatewaykeyv1.ID, gatewaykeyv1.Keys(gw.SpanKeys))
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{
@@ -217,7 +220,7 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 		{"A2A card reconciler", gw.A2ACardReconciler.Start, gw.A2ACardReconciler.Stop},
 		{"deployment timeout sweeper", gw.DeploymentTimeoutSweeper.Start, gw.DeploymentTimeoutSweeper.Stop},
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
-		{"gateway keys file writer", gw.SpanKeys.Start, gw.SpanKeys.Stop},
+		{"registered gateway's key writer", gw.SpanKeys.Start, gw.SpanKeys.Stop},
 	}
 	for i, w := range workers {
 		if err := w.start(ctx); err != nil {

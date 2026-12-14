@@ -55,6 +55,8 @@ type fakeCore struct {
 	leases     []obsproto.LeaseResponse
 	done       []obsproto.DoneRequest
 	reports    []obsproto.Report
+	// gatewayKeys is the JWK Set the gateway keys endpoint answers.
+	gatewayKeys []byte
 	// endpoints, when set, replace the URLs the heartbeat gives.
 	endpoints map[string]string
 }
@@ -62,7 +64,7 @@ type fakeCore struct {
 // newFakeCore starts a fake core and a session that trusts its certificate.
 func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
 	t.Helper()
-	f := &fakeCore{beatStatus: http.StatusOK, beatError: "module_inactive", callStatus: http.StatusOK}
+	f := &fakeCore{beatStatus: http.StatusOK, beatError: "module_inactive", callStatus: http.StatusOK, gatewayKeys: []byte(`{"keys":[]}`)}
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /hb", func(w http.ResponseWriter, r *http.Request) {
 		var body map[string]string
@@ -78,6 +80,7 @@ func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
 		endpoints := map[string]string{
 			"rest": f.srv.URL + "/m/observability/internal", obsproto.EndpointLease: f.srv.URL + "/lease",
 			obsproto.EndpointDone: f.srv.URL + "/done", obsproto.EndpointReport: f.srv.URL + "/report",
+			obsproto.EndpointGatewayKeys: f.srv.URL + "/gateway-keys",
 		}
 		if f.endpoints != nil {
 			endpoints = f.endpoints
@@ -121,6 +124,11 @@ func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
 		f.reports = append(f.reports, rep)
 		f.mu.Unlock()
 		w.WriteHeader(http.StatusNoContent)
+	}))
+	mux.HandleFunc("GET /gateway-keys", internal(func(w http.ResponseWriter, _ *http.Request) {
+		f.mu.Lock()
+		defer f.mu.Unlock()
+		_, _ = w.Write(f.gatewayKeys)
 	}))
 	f.srv = httptest.NewTLSServer(mux)
 	t.Cleanup(f.srv.Close)
@@ -414,7 +422,7 @@ func (b brokenStore) NewestSpan(context.Context, time.Time, time.Time) (time.Tim
 func TestReporterReportsOnceConnected(t *testing.T) {
 	f, s, _ := newFakeCore(t)
 	keys, _ := loadKeys(t, querytest.NewSigner(t, "k1"))
-	r := NewReporter(s, "memory", memory.New(), keys, nil, slog.New(slog.DiscardHandler))
+	r := NewReporter(s, "memory", memory.New(), []*Keys{keys}, slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go r.Run(ctx)
@@ -442,7 +450,7 @@ func TestReporterReportsAggregatesOnly(t *testing.T) {
 	now := time.Now()
 	traces := memory.New()
 	traces.Add(botScope, store.Trace{TraceID: "t"}, store.SpanDetails{SpanID: "s", StartTime: now.Add(-time.Hour), Attributes: map[string]any{"prompt": "secret-span-content"}})
-	r := NewReporter(s, "memory", traces, keys, nil, slog.New(slog.DiscardHandler))
+	r := NewReporter(s, "memory", traces, []*Keys{keys}, slog.New(slog.DiscardHandler))
 	r.now = func() time.Time { return now }
 
 	rep := r.report(context.Background())
@@ -490,7 +498,7 @@ func TestReporterCountsIdentityProviderKeysNeverFetched(t *testing.T) {
 	_, s, _ := newFakeCore(t)
 	keys, _ := loadKeys(t, querytest.NewSigner(t, "k1"))
 	userKeys := NewKeys("")
-	r := NewReporter(s, "memory", emptyStore{}, keys, userKeys, slog.New(slog.DiscardHandler))
+	r := NewReporter(s, "memory", emptyStore{}, []*Keys{keys, nil, userKeys}, slog.New(slog.DiscardHandler))
 	start := userKeys.checkedAt()
 	if since := time.Since(start); since < 0 || since > time.Minute {
 		t.Fatalf("keys never fetched count from %v, want when they were made", start)

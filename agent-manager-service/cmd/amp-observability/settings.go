@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 
@@ -36,7 +37,6 @@ var initSettings = []backends.Setting{
 	{Key: "store.file-owner", Description: "init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created."},
 	{Key: "collector.file-owner", Description: "init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created."},
 	{Key: "collector.agent-key-issuer", Default: obsinit.DefaultAgentKeyIssuer, Description: "init: the issuer of the agent keys the collector accepts. Must match the core's JWT_SIGNING_ISSUER."},
-	{Key: "collector.gateway-keys-file", Description: "init: the AI Gateway's public keys file as the collector mounts it (" + obsinit.GatewayKeysFile + " in Agent Manager's Compose stack); set, the collector takes AI gateways' spans on port 4319, checking their gateway keys against it. Unset, it takes none: amp-api writes the file, so it is there only on Agent Manager's machine."},
 }
 
 // serveSettings are the keys serve reads besides its backend's. Init copies
@@ -44,12 +44,12 @@ var initSettings = []backends.Setting{
 var serveSettings = []backends.Setting{
 	{Key: "query.listen", Default: defaultListen, Description: "serve: the address observability-query listens on, host:port."},
 	{Key: "query.allowed-origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, no browser may."},
-	{Key: "query.keys-file", Default: obsinit.KeysFile, Description: "serve: the keys file observability-query keeps, from the public keys it downloads from query.keys-url, and the collector reads. Its folder must be observability-query's to write."},
+	{Key: "query.keys-file", Default: obsinit.KeysFile, Description: "serve: the keys file observability-query keeps, from the public keys it downloads from query.keys-url, and the collector reads. Its folder must be observability-query's to write. Beside it observability-query also keeps " + filepath.Base(obsinit.GatewayKeysFile) + ", the gateway keys' public keys it downloads every 30 seconds through its heartbeat, which the collector checks gateway spans on port 4319 against."},
 	{Key: "query.keys-url", Description: "serve: the core's public keys address, http or https (http://amp-api:8080/auth/external/jwks.json); observability-query downloads them every 5 minutes, with no credential, and keeps the last good ones. Use https beyond one machine: whoever answers here decides which agent keys and user tokens are accepted."},
 	{Key: "query.key-manager-jwks-url", Description: "serve: the identity provider's public keys address, http or https, as observability-query reaches it. Unset, it is the jwks_uri of the discovery document of the issuer in query.key-manager-issuer; set it when that address can't be reached from here."},
 	{Key: "query.key-manager-issuer", Default: fileLoginIssuer, Description: "serve: the issuers of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_ISSUER. The default is file login's, whose tokens the core's public keys check. An http or https URL is an identity provider's issuer: its tokens are checked with the keys its discovery document (/.well-known/openid-configuration) names, so file login's issuer must not be one."},
 	{Key: "query.key-manager-audience", Default: fileLoginAudience, Description: "serve: the audiences of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_AUDIENCE; a token needs one of them. The default is file login's."},
-	{Key: "query.heartbeat-url", Description: "serve: the core's workload heartbeat URL on its internal port, https only (https://amp-api:9243/api/internal/v1/workloads/heartbeat); observability-query heartbeats, leases span deletes and reports the store's health there."},
+	{Key: "query.heartbeat-url", Description: "serve: the core's workload heartbeat URL on its internal port, https only (https://amp-api:9243/api/internal/v1/workloads/heartbeat); observability-query heartbeats, leases span deletes, reports the store's health and downloads the gateway keys there."},
 	{Key: "query.credential-file", Description: "serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out)."},
 	{Key: "query.core-insecure-skip-verify", Default: "false", Description: "serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the heartbeat URL's host."},
 }

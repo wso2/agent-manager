@@ -64,11 +64,14 @@ func signalled(ch <-chan struct{}) bool {
 // TestSessionTurnsOffAfterTwoRefusalsInARow: two heartbeats in a row refused
 // with module_inactive or invalid_credential turn the module off; any other
 // failure in between starts the count over; an accepted heartbeat turns it on.
+// Each change signals every listener.
 func TestSessionTurnsOffAfterTwoRefusalsInARow(t *testing.T) {
 	for _, code := range []string{obsproto.ModuleInactive, obsproto.CredentialRefused} {
 		t.Run(code, func(t *testing.T) {
 			f, s, _ := newFakeCore(t)
 			ctx := context.Background()
+			agentKeys, gatewayKeys := s.Changed(), s.Changed()
+			both := func() bool { return signalled(agentKeys) && signalled(gatewayKeys) }
 			answer := func(status int, code string) {
 				f.mu.Lock()
 				f.beatStatus, f.beatError = status, code
@@ -84,15 +87,15 @@ func TestSessionTurnsOffAfterTwoRefusalsInARow(t *testing.T) {
 				t.Fatal("off after refusals that weren't in a row")
 			}
 			_ = s.beat(ctx)
-			if !s.Off() || !signalled(s.Changed()) {
-				t.Fatalf("off = %v after two refusals in a row, want true and a signal", s.Off())
+			if !s.Off() || !both() {
+				t.Fatalf("off = %v after two refusals in a row, want true and a signal to each listener", s.Off())
 			}
 			answer(http.StatusOK, "")
 			if err := s.beat(ctx); err != nil {
 				t.Fatal(err)
 			}
-			if s.Off() || !signalled(s.Changed()) {
-				t.Fatalf("off = %v after an accepted heartbeat, want false and a signal", s.Off())
+			if s.Off() || !both() {
+				t.Fatalf("off = %v after an accepted heartbeat, want false and a signal to each listener", s.Off())
 			}
 		})
 	}

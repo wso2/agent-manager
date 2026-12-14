@@ -15,8 +15,9 @@
 # Startup order: observability-init writes each reader's files into a folder
 # of its own; observability-migrate applies the trace store's schema; then
 # observability-query starts, heartbeats to amp-api's internal port with the
-# credential and downloads Agent Manager's public keys into the keys file.
-# The collector starts after it, and restarts until that file is there.
+# credential and downloads Agent Manager's public keys and the gateway keys'
+# public keys into two keys files. The collector starts after it, and
+# restarts until those files are there.
 
 name: amp-observability
 
@@ -44,7 +45,7 @@ services:
       - observability-store-files:/out/store
       - observability-collector-files:/out/collector
       # Owned by observability-query's user, who alone writes in it; the
-      # collector reads the keys file.
+      # collector reads the agent and gateway keys files.
       - observability-keys:/out/keys
     network_mode: none
 
@@ -68,10 +69,11 @@ services:
 
   # Serves traces to signed-in users on 127.0.0.1 only (AMP_QUERY_PORT, 9098
   # by default): put HTTPS in front of it. Heartbeats to amp-api's internal
-  # port with its credential, and downloads Agent Manager's public keys into
-  # the keys file, which only it writes. The only holder of the store's
-  # reader and cleaner logins and of the credential. Its root filesystem is
-  # writable: Compose gives a secret from .env only to such a container.
+  # port with its credential, and downloads Agent Manager's public keys and
+  # the gateway keys' public keys into the keys files, which only it writes.
+  # The only holder of the store's reader and cleaner logins and of the
+  # credential. Its root filesystem is writable: Compose gives a secret from
+  # .env only to such a container.
   observability-query:
     <<: *observability
     user: *query-user
@@ -103,11 +105,13 @@ services:
     networks: [observability-query]
     restart: unless-stopped
 
-  # Checks each agent key against the keys file observability-query keeps,
-  # and writes spans as the writer login; its config and password are in its
-  # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
-  # (AMP_OTLP_PORT, 4318 by default): put HTTPS in front of it. It takes no AI
-  # Gateway spans: the gateways' keys file amp-api writes is not here.
+  # Checks each agent key and gateway key against the keys files
+  # observability-query keeps, and writes spans as the writer login; its
+  # config and password are in its own folder. Agents send spans to its
+  # OTLP/HTTP port, on 127.0.0.1 only (AMP_OTLP_PORT, 4318 by default): put
+  # HTTPS in front of it. AI gateways send theirs with their gateway key to
+  # its OTLP/gRPC port 4319 on the observability-gateway network, which is
+  # not published: no gateway on another machine reaches it yet.
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.166.0}
     ports:
@@ -120,7 +124,7 @@ services:
         condition: service_started
       observability-migrate:
         condition: service_completed_successfully
-    networks: [observability-otlp]
+    networks: [observability-otlp, observability-gateway]
     restart: unless-stopped
 
 secrets:
@@ -143,3 +147,6 @@ networks:
   observability-query: {}
   observability-migrate: {}
   observability-otlp: {}
+  # The collector's port 4319 and the gateways that send to it. Internal.
+  observability-gateway:
+    internal: true

@@ -35,10 +35,8 @@ import (
 // spanKeyStub stands in for the gateway key service, recording what it was asked.
 type spanKeyStub struct {
 	err      error
-	syncErr  error
 	org, gw  string
 	keyID    string
-	synced   int
 	madeKeys []gwspankey.Key
 }
 
@@ -58,11 +56,6 @@ func (s *spanKeyStub) List(_ context.Context, orgID, gatewayID string) ([]gwspan
 func (s *spanKeyStub) Cancel(_ context.Context, orgID, gatewayID, keyID string) error {
 	s.org, s.gw, s.keyID = orgID, gatewayID, keyID
 	return s.err
-}
-
-func (s *spanKeyStub) Sync(context.Context) error {
-	s.synced++
-	return s.syncErr
 }
 
 // spanKeyRequest targets gateway gw-1, and key keyID when set, in org ou-org.
@@ -124,20 +117,4 @@ func TestGatewaySpanKeyRoutesMapServiceErrors(t *testing.T) {
 			}
 		})
 	}
-}
-
-func TestSyncAfterRunsTheHandlerThenRewritesTheKeysFile(t *testing.T) {
-	stub := &spanKeyStub{syncErr: errors.New("disk full")}
-	c := NewGatewaySpanKeyController(stub)
-	ran := false
-	h := c.SyncAfter(func(w http.ResponseWriter, _ *http.Request) {
-		ran = true
-		w.WriteHeader(http.StatusNoContent)
-	})
-
-	rec := httptest.NewRecorder()
-	h(rec, spanKeyRequest(http.MethodDelete, ""))
-	assert.True(t, ran)
-	assert.Equal(t, http.StatusNoContent, rec.Code, "a failed rewrite doesn't change the answer")
-	assert.Equal(t, 1, stub.synced)
 }

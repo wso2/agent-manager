@@ -36,8 +36,6 @@ type GatewaySpanKeyController interface {
 	MakeGatewaySpanKey(w http.ResponseWriter, r *http.Request)
 	ListGatewaySpanKeys(w http.ResponseWriter, r *http.Request)
 	CancelGatewaySpanKey(w http.ResponseWriter, r *http.Request)
-	// SyncAfter runs h, then rewrites the gateway keys file.
-	SyncAfter(h http.HandlerFunc) http.HandlerFunc
 }
 
 // GatewaySpanKeyService is what the controller needs of the gateway key service.
@@ -45,7 +43,6 @@ type GatewaySpanKeyService interface {
 	Make(ctx context.Context, orgID, gatewayID string) (gwspankey.Made, error)
 	List(ctx context.Context, orgID, gatewayID string) ([]gwspankey.Key, error)
 	Cancel(ctx context.Context, orgID, gatewayID, keyID string) error
-	Sync(ctx context.Context) error
 }
 
 type gatewaySpanKeyController struct {
@@ -95,7 +92,7 @@ func (c *gatewaySpanKeyController) ListGatewaySpanKeys(w http.ResponseWriter, r 
 	httpx.WriteSuccessResponse(w, http.StatusOK, apiv1.GatewaySpanKeyListResponse{Count: int32(len(list)), List: list})
 }
 
-// CancelGatewaySpanKey cancels a gateway key: the collector refuses its spans from then on.
+// CancelGatewaySpanKey cancels a gateway key: the collector refuses its spans once the data plane downloads the keys again.
 func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	ouID := modkit.OrgID(ctx)
@@ -110,16 +107,6 @@ func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// SyncAfter runs h, then rewrites the gateway keys file, so a deleted gateway's keys go at once.
-func (c *gatewaySpanKeyController) SyncAfter(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		h(w, r)
-		if err := c.keys.Sync(r.Context()); err != nil {
-			logger.GetLogger(r.Context()).Error("Failed to rewrite the gateway keys file", "error", err)
-		}
-	}
 }
 
 // writeSpanKeyError maps a gateway key error to its status.

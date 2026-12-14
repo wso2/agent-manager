@@ -20,7 +20,10 @@
 #     1000, and kept when its step runs again;
 #   - observability-query alone writes the keys folder, which the collector
 #     mounts read-only: the folder 0755 and the keys file 0644, both owned
-#     by 1000, and the file holds the keys amp-api serves;
+#     by 1000, and the file holds the keys amp-api serves; beside it the
+#     gateway keys file, 0644 and owned by 1000, holds every gateway key
+#     amp-api lists for the admin's organization, or with none a key that
+#     checks nothing;
 #   - with the bundled gateway, amp-api writes its key 0640 in a 0750
 #     folder, both owned by 1000, and gateway-runtime can read it;
 #   - observability-query skips the check of amp-api's self-signed
@@ -46,8 +49,9 @@
 #   - with amp-api stopped, the user token still reads; with
 #     observability-query stopped, the module is degraded;
 #   - with the module off (amp-api recreated without it in AMP_MODULES), the
-#     collector refuses the agent key and reads answer 503, and both work
-#     again once it is back on;
+#     collector refuses the agent key, the gateway keys file holds only a key
+#     that checks nothing and reads answer 503, and all work again once it is
+#     back on;
 #   - no store password, credential, agent key or user token is in any
 #     container's logs.
 # --key-checks also checks the keys (about 3 minutes; it stops and recreates
@@ -179,6 +183,17 @@ jwks_fetches() { docker logs "$API_C" 2>&1 | grep -c 'GetJWKS request received';
 file_kids() { docker exec "$QUERY_C" cat /amp/keys/jwks.json 2>/dev/null | jq -r '[.keys[].kid] | sort | join(",")'; }
 api_kids() { curl -s "$API/auth/external/jwks.json" | jq -r '[.keys[].kid] | sort | join(",")'; }
 keys_sum() { docker exec "$QUERY_C" sha256sum /amp/keys/jwks.json | cut -d' ' -f1; }
+# The kids, sorted, in the gateway keys file, and of the gateway keys amp-api
+# lists for the admin's organization, or the key that checks nothing when it
+# lists none.
+gateway_file_kids() { docker exec "$QUERY_C" cat /amp/keys/gateway-jwks.json 2>/dev/null | jq -r '[.keys[].kid] | sort | join(",")'; }
+api_gateway_kids() {
+  local gw kids
+  kids=$(for gw in $(curl -s -H "@$DIR/user.h" "$API/api/v1/gateways" | jq -r '.list[]?.metadata.name'); do
+    curl -s -H "@$DIR/user.h" "$API/api/v1/gateways/$gw/span-keys" | jq -r '.list[]?.id'
+  done | sort | paste -sd, -)
+  printf '%s' "${kids:-no-gateway-keys}"
+}
 # Restarts observability-query, which downloads amp-api's keys as it starts.
 restart_query() { docker restart "$QUERY_C" >/dev/null && healthy "$QUERY_C"; }
 # Waits up to 60 seconds for the keys file to hold the keys amp-api serves,
@@ -501,6 +516,11 @@ dropped() {
 # --- The agent ---------------------------------------------------------------------
 signin
 if [ -s "$DIR/user.jwt" ]; then check login ok ok; else check login ok "no token (is AUTH_MODE file?)"; exit 1; fi
+# observability-query keeps the gateway keys amp-api lists beside the agent
+# keys, downloading them every 30 seconds.
+check gateway-keys-file "644 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/keys/gateway-jwks.json)"
+GATEWAY_KIDS=$(api_gateway_kids)
+check gateway-keys-file-holds-api-keys "$GATEWAY_KIDS" "$(becomes "$GATEWAY_KIDS" gateway_file_kids)"
 check setup 200 "$(api "$API/api/v1/observability/setup")"
 check setup-otlp-endpoint "$OTLP" "$(jq -r '.otlpEndpoint' "$BODY")"
 check setup-query-url "$QUERY" "$(jq -r '.queryUrl' "$BODY")"
@@ -684,12 +704,14 @@ recreate_api "${OFF_MODULES:-none}"
 signin
 check off-setup-not-served 501 "$(api "$API/api/v1/observability/setup")"
 check off-agent-key-refused 401 "$(becomes 401 send "$DIR/agent.h" "$(openssl rand -hex 16)")"
+check off-gateway-keys-file-checks-nothing observability-off "$(becomes observability-off gateway_file_kids)"
 check off-read-refused 503 "$(becomes 503 read_query "$DIR/user.h" "$LIST")"
 echo "== turning the observability module on again"
 recreate_api "$MODULES" && MODULE_OFF=no
 signin
 BACK=$(openssl rand -hex 16)
 check on-again-agent-key-accepted 200 "$(becomes 200 send "$DIR/agent.h" "$BACK")"
+check on-again-gateway-keys-file "$GATEWAY_KIDS" "$(becomes "$GATEWAY_KIDS" gateway_file_kids)"
 check on-again-span-read yes "$(stored "$BACK")"
 check on-again-health ok "$(status_becomes ok)"
 

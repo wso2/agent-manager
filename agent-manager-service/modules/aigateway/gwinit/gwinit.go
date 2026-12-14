@@ -26,7 +26,6 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gatewaytoken"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
@@ -34,26 +33,18 @@ import (
 // with; Agent Manager reads it to register the default gateway.
 const RegistrationTokenFile = "registration-token"
 
-// KeysDir is the folder amp-api writes the gateways' public keys file in, which the collector
-// reads; SpanKeyDir is the one for the bundled gateway's key, which gateway-runtime reads.
-const (
-	KeysDir    = "gateway-keys"
-	SpanKeyDir = "gateway-span-key"
-)
-
-// KeysFile is the gateways' public keys file in KeysDir.
-const KeysFile = "jwks.json"
+// SpanKeyDir is the folder amp-api writes the bundled gateway's key in, which gateway-runtime reads.
+const SpanKeyDir = "gateway-span-key"
 
 // WriteGateway writes the gateway's registration token into dir: the configured one, or one
 // generated on the first run and kept afterwards. A configured token replaces a kept one. It gives
-// the gateway key folders to amp-api, and writes a keys file no gateway key matches when there is
-// none.
+// the bundled gateway's key folder to amp-api.
 func WriteGateway(cfg *GatewayConfig, dir string) error {
 	owner, err := initfiles.ParseOwner(cfg.CoreOwner)
 	if err != nil {
 		return fmt.Errorf("AMP_FILE_OWNER: %w", err)
 	}
-	for _, sub := range []string{".", KeysDir, SpanKeyDir} {
+	for _, sub := range []string{".", SpanKeyDir} {
 		if err := initfiles.ChownDir(filepath.Join(dir, sub), owner); err != nil {
 			return err
 		}
@@ -61,10 +52,6 @@ func WriteGateway(cfg *GatewayConfig, dir string) error {
 	// gateway-runtime reaches the bundled gateway's key through amp-api's group; others cannot list it.
 	if err := os.Chmod(filepath.Join(dir, SpanKeyDir), 0o750); err != nil {
 		return fmt.Errorf("gateway key folder: %w", err)
-	}
-	// The collector needs the file to start, also before amp-api writes it or with the module off.
-	if _, err := initfiles.WriteOnce(filepath.Join(dir, KeysDir, KeysFile), 0o644, owner, gwspankey.PlaceholderKeySet); err != nil {
-		return fmt.Errorf("gateway public keys: %w", err)
 	}
 	tokenPath := filepath.Join(dir, RegistrationTokenFile)
 	if cfg.RegistrationToken != "" {

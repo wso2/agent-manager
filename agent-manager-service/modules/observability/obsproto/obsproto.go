@@ -44,6 +44,8 @@ const (
 	ScopeTracesDelete = "traces.delete"
 	// ScopeHealthReport is observability-query's: it reports the store's health.
 	ScopeHealthReport = "health.report"
+	// ScopeGatewayKeysRead is observability-query's: it downloads the gateway keys' public keys.
+	ScopeGatewayKeysRead = "gateway-keys.read"
 )
 
 // The AI Gateway module's gateway keys, which the collector's port 4319
@@ -65,6 +67,10 @@ const (
 	PathDone       = "/deletes/done"
 	EndpointReport = "report"
 	PathReport     = "/report"
+	// EndpointGatewayKeys answers GET with the gateway keys' public keys, a
+	// JWK Set: empty while no module that is on makes gateway keys.
+	EndpointGatewayKeys = "gateway-keys"
+	PathGatewayKeys     = "/gateway-keys"
 )
 
 // MaxLease is the most delete tasks one lease returns.
@@ -107,10 +113,10 @@ type Report struct {
 	// NewestSpan is the start of the newest span of the last day, if the
 	// store reports it and has one.
 	NewestSpan *time.Time `json:"newestSpan,omitempty"`
-	// KeysFileAgeSeconds is how long ago the older of amp-api's keys and the
-	// identity provider's, when one is set, was last fetched and found
-	// current; before a set's first good fetch, how long ago
-	// observability-query started.
+	// KeysFileAgeSeconds is how long ago the oldest of amp-api's keys, the
+	// gateway keys and the identity provider's, when one is set, was last
+	// fetched and found current; before a set's first good fetch, how long
+	// ago observability-query started.
 	KeysFileAgeSeconds int64 `json:"keysFileAgeSeconds"`
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.

@@ -22,6 +22,7 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
@@ -50,6 +51,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/gatewaykeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
@@ -84,10 +86,10 @@ type obsWorld struct {
 	restart func(on ...string) obsWorld
 }
 
-func newObsWorld(t *testing.T) obsWorld {
+func newObsWorld(t *testing.T, more ...modkit.Module) obsWorld {
 	t.Helper()
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
-	mods := []modkit.Module{observability.New()}
+	mods := append([]modkit.Module{observability.New()}, more...)
 	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
 	require.NoError(t, err)
 
@@ -338,7 +340,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 		Wl    string `json:"wl"`
 	}
 	require.NoError(t, json.Unmarshal(payload, &claims))
-	assert.Equal(t, obsproto.ScopeTracesDelete+" "+obsproto.ScopeHealthReport, claims.Scope)
+	assert.Equal(t, obsproto.ScopeTracesDelete+" "+obsproto.ScopeHealthReport+" "+obsproto.ScopeGatewayKeysRead, claims.Scope)
 	assert.Equal(t, observability.QueryWorkload, claims.Wl)
 
 	h, err = w.host.Health(ctx, observability.Name)
@@ -422,5 +424,60 @@ func TestObservabilitySpanDeletes(t *testing.T) {
 
 	w = w.restart()
 	code, _ = lease(token)
+	assert.Equal(t, http.StatusUnauthorized, code, "the module off")
+}
+
+// gatewayKeysModule stands in for the AI Gateway: it provides gateway.keys/v1 with keys.
+type gatewayKeysModule struct{ keys []gatewaykeyv1.JWK }
+
+const gatewayKeysModuleName = "gwkeys"
+
+func (gatewayKeysModule) Manifest() modkit.Manifest {
+	return modkit.Manifest{Name: gatewayKeysModuleName, CoreAPI: modkit.CoreAPIVersion}
+}
+func (gatewayKeysModule) Migrations() fs.FS        { return nil }
+func (gatewayKeysModule) DeleteHooks(modkit.Hooks) {}
+func (m gatewayKeysModule) Start(_ context.Context, rt modkit.Runtime) error {
+	modkit.Provide(rt, gatewaykeyv1.ID, gatewaykeyv1.Keys(m))
+	return nil
+}
+func (m gatewayKeysModule) PublicKeys(context.Context) ([]gatewaykeyv1.JWK, error) {
+	return m.keys, nil
+}
+
+// TestObservabilityGatewayKeys: GET /gateway-keys hands observability-query's
+// heartbeat token the keys of the module that provides gateway.keys/v1, none
+// while no such module is on, and answers no other token.
+func TestObservabilityGatewayKeys(t *testing.T) {
+	key := gatewaykeyv1.JWK{Kty: "RSA", Kid: uuid.NewString(), Use: "sig", Alg: "RS256", N: "n", E: "AQAB"}
+	w := newObsWorld(t, gatewayKeysModule{keys: []gatewaykeyv1.JWK{key}})
+	get := func(token string) (int, []byte) {
+		return w.call(t, w.internal, http.MethodGet, "/m/observability/internal/gateway-keys", nil, "Authorization", "Bearer "+token)
+	}
+
+	w = w.restart(observability.Name)
+	code, body := get(w.heartbeat(t))
+	require.Equal(t, http.StatusOK, code, string(body))
+	assert.JSONEq(t, `{"keys":[]}`, string(body), "no module that is on provides gateway keys")
+
+	w = w.restart(observability.Name, gatewayKeysModuleName)
+	token := w.heartbeat(t)
+	code, body = get(token)
+	require.Equal(t, http.StatusOK, code, string(body))
+	var set struct {
+		Keys []gatewaykeyv1.JWK `json:"keys"`
+	}
+	require.NoError(t, json.Unmarshal(body, &set))
+	assert.Equal(t, []gatewaykeyv1.JWK{key}, set.Keys)
+
+	code, _ = get(signIn(t, w.a))
+	assert.Equal(t, http.StatusUnauthorized, code, "a user token")
+	issued, _, err := w.signer.IssueWorkload(modkit.Workload{Module: observability.Name, Subject: "run:x", Scopes: []string{obsproto.ScopeTracesDelete}}, time.Minute)
+	require.NoError(t, err)
+	code, _ = get(issued)
+	assert.Equal(t, http.StatusForbidden, code, "a token without the scope")
+
+	w = w.restart(gatewayKeysModuleName)
+	code, _ = get(token)
 	assert.Equal(t, http.StatusUnauthorized, code, "the module off")
 }

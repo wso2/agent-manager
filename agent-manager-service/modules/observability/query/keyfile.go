@@ -35,11 +35,16 @@ import (
 	"path/filepath"
 	"slices"
 	"time"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
 const (
 	// keysInterval is how often public keys are downloaded.
 	keysInterval = 5 * time.Minute
+	// gatewayKeysInterval is how often the gateway keys are downloaded, and
+	// so about how long a cancelled gateway key keeps working.
+	gatewayKeysInterval = 30 * time.Second
 	// keysRetry is how soon a failed download is tried again.
 	keysRetry = 10 * time.Second
 	// keysTimeout bounds one download.
@@ -62,6 +67,10 @@ const (
 // offKid is the kid of the key the keys file holds while the module is off.
 const offKid = "observability-off"
 
+// noGatewayKeysKid is the kid of the key the gateway keys file holds while
+// there are no gateway keys: the collector refuses a file with no key.
+const noGatewayKeysKid = "no-gateway-keys"
+
 // moduleState is whether the core has the module on, from the heartbeats.
 type moduleState interface {
 	Off() bool
@@ -72,8 +81,18 @@ type moduleState interface {
 // module, it puts a key that verifies nothing in their place while the
 // module is off, so every token is refused.
 type KeyFetcher struct {
-	// whose names the keys in the log.
-	whose string
+	// keysName names the keys in the log.
+	keysName string
+	// file names the keys file in the log, and holds names its keys.
+	file  string
+	holds string
+	// source, when set, downloads the keys in place of the URL.
+	source func(context.Context) ([]byte, error)
+	// emptyOK takes an empty key set as no keys, stored as a key that
+	// verifies nothing, instead of a bad answer.
+	emptyOK bool
+	// waiting is set while source has no token to download with yet.
+	waiting bool
 	// url is the keys' address. Empty, the address is found: the one
 	// issuer's discovery document names, looked up again (lookUp) after a
 	// download from it fails.
@@ -89,8 +108,9 @@ type KeyFetcher struct {
 	now    func() time.Time
 	state  fetchState
 	module moduleState
-	// offKeys is the key that verifies nothing, made when first needed.
+	// offKeys and noKeys are keys that verify nothing, made when first needed.
 	offKeys map[string]*rsa.PublicKey
+	noKeys  map[string]*rsa.PublicKey
 }
 
 // newKeyFetcher downloads the JWK Set at keysURL into keys. It checks an
@@ -101,7 +121,7 @@ func newKeyFetcher(whose, keysURL string, every time.Duration, keys *Keys, log *
 		CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse },
 	}
 	return &KeyFetcher{
-		whose: whose, url: keysURL, every: every, retry: keysRetry,
+		keysName: whose + "'s public keys", file: "the keys file", holds: "agent key", url: keysURL, every: every, retry: keysRetry,
 		client: client, keys: keys, log: log, now: time.Now,
 	}
 }
@@ -148,6 +168,45 @@ func StartUserKeys(ctx context.Context, keysURL, issuer string, log *slog.Logger
 	return keys
 }
 
+// StartGatewayKeys downloads the gateway keys' public keys through session
+// into the gateway keys file at path every 30 seconds until ctx ends: none
+// while amp-api serves none, and, while the module is off, a key that
+// verifies nothing. A good file is kept until the first download; without
+// one the file holds a key that verifies nothing, so the collector can start.
+func StartGatewayKeys(ctx context.Context, session *Session, path string, log *slog.Logger) (*Keys, error) {
+	f, err := newGatewayKeyFetcher(session, path, log)
+	if err != nil {
+		return nil, err
+	}
+	go f.Run(ctx)
+	return f.keys, nil
+}
+
+// newGatewayKeyFetcher downloads the gateway keys through session into the
+// file at path, which it first writes with a key that verifies nothing unless
+// it holds good keys.
+func newGatewayKeyFetcher(session *Session, path string, log *slog.Logger) (*KeyFetcher, error) {
+	f := newKeyFetcher("", "", gatewayKeysInterval, nil, log)
+	f.keysName, f.file, f.holds = "the gateway keys' public keys", "the gateway keys file", "gateway key"
+	f.emptyOK, f.module = true, session
+	f.source = func(ctx context.Context) ([]byte, error) {
+		return session.Get(ctx, obsproto.EndpointGatewayKeys, maxKeySetBytes)
+	}
+	keys, err := LoadKeys(path)
+	if err != nil {
+		keys = NewKeys(path)
+		none, err := f.none()
+		if err != nil {
+			return nil, err
+		}
+		if _, err := keys.store(none, time.Time{}); err != nil {
+			return nil, fmt.Errorf("gateway keys file: %w", err)
+		}
+	}
+	f.keys = keys
+	return f, nil
+}
+
 // Run downloads the keys again and again until ctx ends, and at once when the
 // module turns off or on. Nothing else starts a download.
 func (f *KeyFetcher) Run(ctx context.Context) {
@@ -158,7 +217,10 @@ func (f *KeyFetcher) Run(ctx context.Context) {
 	for {
 		f.Fetch(ctx)
 		wait := f.every
-		if f.state != fetchGood && f.state != fetchOff {
+		switch {
+		case f.waiting:
+			wait = standByPoll
+		case f.state != fetchGood && f.state != fetchOff:
 			wait = f.retry
 		}
 		select {
@@ -182,11 +244,18 @@ func (f *KeyFetcher) Fetch(ctx context.Context) {
 	if ctx.Err() != nil {
 		return
 	}
+	// No token yet, or amp-api down: the session says so itself.
+	if f.waiting = errors.Is(err, errStandBy); f.waiting {
+		return
+	}
 	if err != nil {
 		f.enter(fetchFailed, err)
 		return
 	}
 	keys, err := parseKeySet(raw)
+	if err != nil && f.emptyOK && emptyKeySet(raw) {
+		keys, err = f.none()
+	}
 	if err != nil {
 		f.lookUp = true
 		f.enter(fetchInvalid, err)
@@ -198,7 +267,7 @@ func (f *KeyFetcher) Fetch(ctx context.Context) {
 		return
 	}
 	if changed {
-		f.log.Info("observability-query: wrote "+f.whose+"'s public keys to the keys file", "keys", len(keys))
+		f.log.Info("observability-query: wrote "+f.keysName+" to "+f.file, "keys", len(keys))
 	}
 	f.enter(fetchGood, nil)
 }
@@ -210,13 +279,12 @@ func (f *KeyFetcher) storeOff() {
 		return
 	}
 	if f.offKeys == nil {
-		k, err := rsa.GenerateKey(rand.Reader, minKeyBits)
+		k, err := verifiesNothing(offKid)
 		if err != nil {
 			f.enter(fetchUnwritable, err)
 			return
 		}
-		// The private key is dropped here, so nothing can sign for this key.
-		f.offKeys = map[string]*rsa.PublicKey{offKid: &k.PublicKey}
+		f.offKeys = k
 	}
 	if _, err := f.keys.store(f.offKeys, time.Time{}); err != nil {
 		f.enter(fetchUnwritable, err)
@@ -225,10 +293,43 @@ func (f *KeyFetcher) storeOff() {
 	f.enter(fetchOff, nil)
 }
 
+// none is the key that stands for no keys, the same on every call.
+func (f *KeyFetcher) none() (map[string]*rsa.PublicKey, error) {
+	if f.noKeys == nil {
+		k, err := verifiesNothing(noGatewayKeysKid)
+		if err != nil {
+			return nil, err
+		}
+		f.noKeys = k
+	}
+	return f.noKeys, nil
+}
+
+// verifiesNothing is a new public key named kid whose private key is dropped,
+// so nothing can sign for it.
+func verifiesNothing(kid string) (map[string]*rsa.PublicKey, error) {
+	k, err := rsa.GenerateKey(rand.Reader, minKeyBits)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]*rsa.PublicKey{kid: &k.PublicKey}, nil
+}
+
+// emptyKeySet reports whether b is a JWK Set with no keys.
+func emptyKeySet(b []byte) bool {
+	var set struct {
+		Keys *[]json.RawMessage `json:"keys"`
+	}
+	return json.Unmarshal(b, &set) == nil && set.Keys != nil && len(*set.Keys) == 0
+}
+
 // download is the body at the fetcher's URL, or, when it has none, at the
 // one the issuer's discovery document names. That one is kept while downloads
 // from it work, and looked up again after one fails or isn't a key set.
 func (f *KeyFetcher) download(ctx context.Context) ([]byte, error) {
+	if f.source != nil {
+		return f.source(ctx)
+	}
 	keysURL := f.url
 	if keysURL == "" {
 		if f.found == "" || f.lookUp {
@@ -237,7 +338,7 @@ func (f *KeyFetcher) download(ctx context.Context) ([]byte, error) {
 				return nil, fmt.Errorf("the discovery document of %s: %w", f.issuer, err)
 			}
 			if u != f.found {
-				f.log.Info("observability-query: found "+f.whose+"'s public keys address in its discovery document", "url", u)
+				f.log.Info("observability-query: found "+f.keysName+" address in its discovery document", "url", u)
 			}
 			f.found, f.lookUp = u, false
 		}
@@ -281,15 +382,15 @@ func (f *KeyFetcher) enter(s fetchState, err error) {
 	const kept = "; kept the last good keys"
 	switch s {
 	case fetchGood:
-		f.log.Info("observability-query: downloading " + f.whose + "'s public keys again")
+		f.log.Info("observability-query: downloading " + f.keysName + " again")
 	case fetchFailed:
-		f.log.Warn("observability-query: downloading "+f.whose+"'s public keys failed"+kept, "error", err)
+		f.log.Warn("observability-query: downloading "+f.keysName+" failed"+kept, "error", err)
 	case fetchInvalid:
-		f.log.Warn("observability-query: "+f.whose+"'s public keys hold no good key set"+kept, "error", err)
+		f.log.Warn("observability-query: "+f.keysName+" hold no good key set"+kept, "error", err)
 	case fetchUnwritable:
-		f.log.Error("observability-query: writing the keys file failed"+kept, "error", err)
+		f.log.Error("observability-query: writing "+f.file+" failed"+kept, "error", err)
 	case fetchOff:
-		f.log.Warn("observability-query: the module is off; the keys file holds a key that verifies nothing, so the collector refuses every agent key")
+		f.log.Warn("observability-query: the module is off; " + f.file + " holds a key that verifies nothing, so the collector refuses every " + f.holds)
 	}
 }
 

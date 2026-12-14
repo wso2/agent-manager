@@ -79,14 +79,15 @@ type Session struct {
 	// refusals counts heartbeats in a row refused with an off code.
 	refusals int
 	off      bool
-	changed  chan struct{}
+	// changed holds one channel per Changed caller.
+	changed []chan struct{}
 }
 
 // NewSession heartbeats to heartbeatURL with credential through client.
 func NewSession(heartbeatURL, credential, instance, version string, client *http.Client, log *slog.Logger) *Session {
 	return &Session{
 		heartbeatURL: heartbeatURL, credential: credential, instance: instance, version: version,
-		client: client, log: log, kick: make(chan struct{}, 1), changed: make(chan struct{}, 1),
+		client: client, log: log, kick: make(chan struct{}, 1),
 	}
 }
 
@@ -98,8 +99,14 @@ func (s *Session) Off() bool {
 	return s.off
 }
 
-// Changed is signalled each time Off changes.
-func (s *Session) Changed() <-chan struct{} { return s.changed }
+// Changed returns a channel of the caller's own, signalled each time Off changes.
+func (s *Session) Changed() <-chan struct{} {
+	c := make(chan struct{}, 1)
+	s.mu.Lock()
+	s.changed = append(s.changed, c)
+	s.mu.Unlock()
+	return c
+}
 
 // Run heartbeats until ctx ends.
 func (s *Session) Run(ctx context.Context) {
@@ -201,9 +208,11 @@ func (s *Session) tally(off bool) {
 // setOff sets off and signals Changed. Call it holding mu.
 func (s *Session) setOff(off bool) {
 	s.off = off
-	select {
-	case s.changed <- struct{}{}:
-	default:
+	for _, c := range s.changed {
+		select {
+		case c <- struct{}{}:
+		default:
+		}
 	}
 }
 
@@ -214,20 +223,49 @@ func (s *Session) setOff(off bool) {
 // them, keeps the token and is returned. The token is sent only to an https
 // endpoint with no login in its URL.
 func (s *Session) Call(ctx context.Context, endpoint string, in, out any) error {
-	s.mu.Lock()
-	token, target := s.token, s.endpoints[endpoint]
-	s.mu.Unlock()
-	if token == "" || target == "" {
-		return errStandBy
-	}
-	if u, err := url.Parse(target); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
-		return fmt.Errorf("the core's %s endpoint is not an https URL with no login; the token was not sent", endpoint)
+	token, target, err := s.target(endpoint)
+	if err != nil {
+		return err
 	}
 	body, err := json.Marshal(in)
 	if err != nil {
 		return err
 	}
 	status, _, err := s.post(ctx, target, token, body, out)
+	return s.answered(endpoint, status, err)
+}
+
+// Get reads the named endpoint with the session's token and returns its
+// body, at most limit bytes. It stands by and sends the token as Call does.
+func (s *Session) Get(ctx context.Context, endpoint string, limit int64) ([]byte, error) {
+	token, target, err := s.target(endpoint)
+	if err != nil {
+		return nil, err
+	}
+	status, _, body, err := s.send(ctx, http.MethodGet, target, token, nil, limit)
+	if err := s.answered(endpoint, status, err); err != nil {
+		return nil, err
+	}
+	return body, nil
+}
+
+// target is the session's token and the named endpoint's URL; errStandBy
+// without a token, and an error for a URL the token may not go to.
+func (s *Session) target(endpoint string) (token, target string, err error) {
+	s.mu.Lock()
+	token, target = s.token, s.endpoints[endpoint]
+	s.mu.Unlock()
+	if token == "" || target == "" {
+		return "", "", errStandBy
+	}
+	if u, err := url.Parse(target); err != nil || u.Scheme != "https" || u.Host == "" || u.User != nil {
+		return "", "", fmt.Errorf("the core's %s endpoint is not an https URL with no login; the token was not sent", endpoint)
+	}
+	return token, target, nil
+}
+
+// answered turns a call's outcome into its error: a 401 stands the session by.
+func (s *Session) answered(endpoint string, status int, err error) error {
 	switch {
 	case err != nil:
 		return err
@@ -262,36 +300,56 @@ func (s *Session) standBy() {
 // answer into out, and returns the error code of any other answer. Errors
 // name no token, credential or body.
 func (s *Session) post(ctx context.Context, target, token string, body []byte, out any) (int, string, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, target, bytes.NewReader(body))
-	if err != nil {
-		return 0, "", errors.New("invalid core URL")
+	status, code, b, err := s.send(ctx, http.MethodPost, target, token, body, maxResponseBytes)
+	if err != nil || status/100 != 2 {
+		return status, code, err
 	}
-	req.Header.Set("Content-Type", "application/json")
+	if out != nil && len(b) > 0 {
+		if err := json.Unmarshal(b, out); err != nil {
+			return status, "", errors.New("the core's answer is not the expected JSON")
+		}
+	}
+	return status, "", nil
+}
+
+// send sends a request, with a JSON body if any and token as a bearer if
+// any, and returns a 2xx answer's body, at most limit bytes, or any other
+// answer's error code. Errors name no token, credential or body.
+func (s *Session) send(ctx context.Context, method, target, token string, body []byte, limit int64) (int, string, []byte, error) {
+	var reader io.Reader
+	if body != nil {
+		reader = bytes.NewReader(body)
+	}
+	req, err := http.NewRequestWithContext(ctx, method, target, reader)
+	if err != nil {
+		return 0, "", nil, errors.New("invalid core URL")
+	}
+	if body != nil {
+		req.Header.Set("Content-Type", "application/json")
+	}
 	if token != "" {
 		req.Header.Set("Authorization", "Bearer "+token)
 	}
 	resp, err := s.client.Do(req)
 	if err != nil {
-		return 0, "", fmt.Errorf("calling the core: %w", redact(err))
+		return 0, "", nil, fmt.Errorf("calling the core: %w", redact(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
-	b, err := io.ReadAll(io.LimitReader(resp.Body, maxResponseBytes))
+	b, err := io.ReadAll(io.LimitReader(resp.Body, limit+1))
 	if err != nil {
-		return resp.StatusCode, "", fmt.Errorf("reading the core's answer: %w", err)
+		return resp.StatusCode, "", nil, fmt.Errorf("reading the core's answer: %w", err)
 	}
 	if resp.StatusCode/100 != 2 {
 		var refusal struct {
 			Error string `json:"error"`
 		}
 		_ = json.Unmarshal(b, &refusal)
-		return resp.StatusCode, refusal.Error, nil
+		return resp.StatusCode, refusal.Error, nil, nil
 	}
-	if out != nil && len(b) > 0 {
-		if err := json.Unmarshal(b, out); err != nil {
-			return resp.StatusCode, "", errors.New("the core's answer is not the expected JSON")
-		}
+	if int64(len(b)) > limit {
+		return resp.StatusCode, "", nil, fmt.Errorf("the core's answer is over %d bytes", limit)
 	}
-	return resp.StatusCode, "", nil
+	return resp.StatusCode, "", b, nil
 }
 
 // redact keeps a transport error's cause without the URL it was for.

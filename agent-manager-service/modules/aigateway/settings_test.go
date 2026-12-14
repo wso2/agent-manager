@@ -80,7 +80,7 @@ func TestGatewayInitWritesNoGatewayConfig(t *testing.T) {
 		}
 		return err
 	}))
-	assert.Equal(t, []string{filepath.Join(gwinit.KeysDir, gwinit.KeysFile), gwinit.RegistrationTokenFile}, files)
+	assert.Equal(t, []string{gwinit.RegistrationTokenFile}, files)
 	info, err := os.Stat(filepath.Join(dir, gwinit.RegistrationTokenFile))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o600), info.Mode().Perm())

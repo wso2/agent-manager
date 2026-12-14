@@ -54,9 +54,9 @@ const (
 	// CollectorDir is the OTel collector's: its config and the password of
 	// its login.
 	CollectorDir = "collector"
-	// KeysDir is the public keys file's, which only observability-query
+	// KeysDir is the public keys files', which only observability-query
 	// writes: Write gives it observability-query's owner and never writes in
-	// it. The collector reads the file too.
+	// it. The collector reads the files too.
 	KeysDir = "keys"
 )
 
@@ -67,9 +67,9 @@ var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
 // container that reads it mounts the keys folder.
 const KeysFile = "/amp/keys/jwks.json"
 
-// GatewayKeysFile is where the Compose stack's collector mounts the gateways'
-// public keys file, which the AI Gateway module writes.
-const GatewayKeysFile = "/amp/gateway-keys/jwks.json"
+// GatewayKeysFile is the gateway keys' public keys file observability-query
+// writes beside KeysFile, which the collector checks gateway keys against.
+const GatewayKeysFile = "/amp/keys/gateway-jwks.json"
 
 // CollectorMount is where the collector mounts CollectorDir; its image reads
 // CollectorConfigFile there.
@@ -139,9 +139,6 @@ type Config struct {
 	Owners map[string]*initfiles.Owner
 	// AgentKeyIssuer is the issuer of the agent keys the collector accepts.
 	AgentKeyIssuer string
-	// GatewayKeysFile is the gateways' public keys file the collector checks
-	// gateway keys against; empty, it takes no gateway spans.
-	GatewayKeysFile string
 }
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
@@ -236,8 +233,9 @@ func RenderCollectorConfig(cfg Config) ([]byte, error) {
 func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
 		"q": initfiles.Quote, "indent": indent, "labelClaims": labelClaims,
-		"keysFile": func() string { return KeysFile },
-		"gateway":  func() gatewayKey { return gatewayKeySpec },
+		"keysFile":        func() string { return KeysFile },
+		"gatewayKeysFile": func() string { return GatewayKeysFile },
+		"gateway":         func() gatewayKey { return gatewayKeySpec },
 	}).Parse(text)
 	if err != nil {
 		return nil, err

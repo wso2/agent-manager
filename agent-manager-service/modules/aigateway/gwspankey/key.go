@@ -16,7 +16,7 @@
 
 // Package gwspankey makes and cancels gateway keys: the pass a gateway sends
 // with its spans, which the observability collector checks against the
-// public keys this package writes to a file.
+// public keys this package lists through the gateway.keys/v1 capability.
 package gwspankey
 
 import (
@@ -99,31 +99,6 @@ func Mint(orgID, gatewayID string, now time.Time) (string, Key, error) {
 		return "", Key{}, err
 	}
 	return signed, Key{ID: id, OrgID: orgID, GatewayID: gatewayID, PublicKey: string(pub), CreatedAt: now}, nil
-}
-
-// placeholderJWK is a public key whose private key is dropped, so it checks
-// nothing; it keeps a key set with no gateway keys from being empty.
-func placeholderJWK() (JWK, error) {
-	priv, err := rsa.GenerateKey(rand.Reader, rsaBits)
-	if err != nil {
-		return JWK{}, err
-	}
-	return publicJWK("none-"+uuid.NewString(), &priv.PublicKey), nil
-}
-
-// PlaceholderKeySet is a keys file holding only a key nothing can sign for.
-func PlaceholderKeySet() ([]byte, error) {
-	p, err := placeholderJWK()
-	if err != nil {
-		return nil, err
-	}
-	data, err := json.Marshal(struct {
-		Keys []JWK `json:"keys"`
-	}{Keys: []JWK{p}})
-	if err != nil {
-		return nil, err
-	}
-	return append(data, '\n'), nil
 }
 
 // publicJWK is pub as an RS256 signing JWK named id.

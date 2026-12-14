@@ -101,17 +101,10 @@ func TestKeyIDReadsTheHeaderKid(t *testing.T) {
 	}
 }
 
-func TestPlaceholderKeyNamesNoGatewayKey(t *testing.T) {
-	p, err := placeholderJWK()
-	require.NoError(t, err)
-	assert.Regexp(t, `^none-`, p.Kid)
-	assert.Equal(t, "RS256", p.Alg)
-}
-
 func TestWriteFileReplacesTheFileWithItsMode(t *testing.T) {
 	dir := t.TempDir()
 	file := filepath.Join(dir, "jwks.json")
-	require.NoError(t, writeFile(file, []byte("one"), keysFileMode))
+	require.NoError(t, writeFile(file, []byte("one"), 0o644))
 	require.NoError(t, writeFile(file, []byte("two"), keyFileMode))
 	got, err := os.ReadFile(file)
 	require.NoError(t, err)
@@ -123,7 +116,7 @@ func TestWriteFileReplacesTheFileWithItsMode(t *testing.T) {
 	require.NoError(t, err)
 	assert.Len(t, entries, 1, "no temporary file is left behind")
 
-	err = writeFile(filepath.Join(dir, "missing", "jwks.json"), []byte("x"), keysFileMode)
+	err = writeFile(filepath.Join(dir, "missing", "jwks.json"), []byte("x"), keyFileMode)
 	assert.ErrorIs(t, err, errNoFolder)
 }
 

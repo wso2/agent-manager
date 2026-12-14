@@ -179,8 +179,7 @@ func initDir(dir string, config func(string) string) error {
 	}
 	cfg := obsinit.Config{
 		Store: s, Owners: owners,
-		AgentKeyIssuer:  cmp.Or(config("collector.agent-key-issuer"), obsinit.DefaultAgentKeyIssuer),
-		GatewayKeysFile: config("collector.gateway-keys-file"),
+		AgentKeyIssuer: cmp.Or(config("collector.agent-key-issuer"), obsinit.DefaultAgentKeyIssuer),
 	}
 	if err := obsinit.Write(cfg, dir); err != nil {
 		return fmt.Errorf("observability: %w", err)

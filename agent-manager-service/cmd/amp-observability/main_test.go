@@ -31,6 +31,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
 )
 
@@ -393,9 +394,9 @@ func TestInitRendersTheCollectorConfigFromSettings(t *testing.T) {
 	}
 }
 
-// TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile: the collector checks
-// gateway keys against the configured file, and has no gateway intake unset.
-func TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile(t *testing.T) {
+// TestInitTakesGatewaySpans: with no setting of its own, the collector takes
+// gateway spans on port 4319 and checks them against the gateway keys file.
+func TestInitTakesGatewaySpans(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
 	dir := t.TempDir()
@@ -403,25 +404,12 @@ func TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	c := collectorConfig(t, dir)
-	if _, ok := c["extensions"].(map[string]any)["oidc/gateway"]; ok {
-		t.Error("unset, the collector still checks gateway keys")
-	}
-	if _, ok := c["receivers"].(map[string]any)["otlp/gateway"]; ok {
-		t.Error("unset, the collector still takes gateway spans")
-	}
-
-	t.Setenv("MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE", "/amp/gateway-keys/jwks.json")
-	dir = t.TempDir()
-	if err := run(context.Background(), []string{"init", dir}, &bytes.Buffer{}); err != nil {
-		t.Fatal(err)
-	}
-	c = collectorConfig(t, dir)
 	providers := c["extensions"].(map[string]any)["oidc/gateway"].(map[string]any)["providers"].([]any)
-	if len(providers) != 1 || providers[0].(map[string]any)["public_keys_file"] != "/amp/gateway-keys/jwks.json" {
-		t.Errorf("gateway key providers = %v, want the configured file", providers)
+	if len(providers) != 1 || providers[0].(map[string]any)["public_keys_file"] != obsinit.GatewayKeysFile {
+		t.Errorf("gateway key providers = %v, want the gateway keys file", providers)
 	}
 	if _, ok := c["receivers"].(map[string]any)["otlp/gateway"]; !ok {
-		t.Error("set, the collector takes no gateway spans")
+		t.Error("the collector takes no gateway spans")
 	}
 }
 

@@ -21,21 +21,23 @@ package gwspankey
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"io/fs"
 	"log/slog"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/gatewaykeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -59,24 +61,19 @@ func (o *laterOrg) DefaultOrgID(context.Context) string {
 	return org
 }
 
-// newService is a service writing its keys file in a temporary folder, in a core whose default organization is org.
-func newService(t *testing.T, bundled gwconfig.DefaultGateway, org string) (*Service, string) {
+// newService is a service in a core whose default organization is org.
+func newService(t *testing.T, bundled gwconfig.DefaultGateway, org string) *Service {
 	t.Helper()
-	file := filepath.Join(t.TempDir(), "jwks.json")
-	return NewService(db.GetDB(), gwconfig.Settings{SpanKeysFile: file, DefaultGateway: bundled}, defaultOrg(org), slog.Default()), file
+	return NewService(db.GetDB(), gwconfig.Settings{DefaultGateway: bundled}, defaultOrg(org), slog.Default())
 }
 
-// fileKids are the key IDs in the keys file.
-func fileKids(t *testing.T, file string) []string {
+// listedKids are the key IDs of the public keys svc lists.
+func listedKids(t *testing.T, svc *Service) []string {
 	t.Helper()
-	data, err := os.ReadFile(file)
+	keys, err := svc.PublicKeys(context.Background())
 	require.NoError(t, err)
-	var set struct {
-		Keys []JWK `json:"keys"`
-	}
-	require.NoError(t, json.Unmarshal(data, &set))
-	kids := make([]string, 0, len(set.Keys))
-	for _, k := range set.Keys {
+	kids := make([]string, 0, len(keys))
+	for _, k := range keys {
 		kids = append(kids, k.Kid)
 	}
 	return kids
@@ -98,18 +95,18 @@ func storedKey(t *testing.T, id string) Key {
 	return k
 }
 
-func TestMakeStoresThePublicKeyAndWritesItToTheKeysFile(t *testing.T) {
+func TestMakeStoresThePublicKeyAndListsIt(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	svc, file := newService(t, gwconfig.DefaultGateway{}, "")
+	svc := newService(t, gwconfig.DefaultGateway{}, "")
 
 	made, err := svc.Make(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
 	claims := verify(t, made.Key, storedKey(t, made.ID))
 	assert.Equal(t, org, claims["org_id"])
 	assert.Equal(t, gw.UUID.String(), claims["sub"])
-	assert.Contains(t, fileKids(t, file), made.ID)
+	assert.Contains(t, listedKids(t, svc), made.ID)
 
 	keys, err := svc.List(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
@@ -120,18 +117,18 @@ func TestMakeStoresThePublicKeyAndWritesItToTheKeysFile(t *testing.T) {
 func TestMakeRefusesAGatewayOfAnotherOrganization(t *testing.T) {
 	ctx := context.Background()
 	gw := gwtest.Gateway(t, db.GetDB(), dbtest.Org(t, db.GetDB()), "both")
-	svc, _ := newService(t, gwconfig.DefaultGateway{}, "")
+	svc := newService(t, gwconfig.DefaultGateway{}, "")
 
 	_, err := svc.Make(ctx, dbtest.Org(t, db.GetDB()), gw.UUID.String())
 	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound)
 }
 
-func TestCancelRemovesTheKeyFromTheKeysFile(t *testing.T) {
+func TestCancelRemovesTheKeyFromThePublicKeys(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	other := gwtest.Gateway(t, db.GetDB(), org, "both")
-	svc, file := newService(t, gwconfig.DefaultGateway{}, "")
+	svc := newService(t, gwconfig.DefaultGateway{}, "")
 
 	kept, err := svc.Make(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
@@ -140,7 +137,7 @@ func TestCancelRemovesTheKeyFromTheKeysFile(t *testing.T) {
 
 	assert.ErrorIs(t, svc.Cancel(ctx, org, other.UUID.String(), gone.ID), ErrKeyNotFound, "another gateway's key")
 	require.NoError(t, svc.Cancel(ctx, org, gw.UUID.String(), gone.ID))
-	kids := fileKids(t, file)
+	kids := listedKids(t, svc)
 	assert.NotContains(t, kids, gone.ID)
 	assert.Contains(t, kids, kept.ID)
 	assert.ErrorIs(t, svc.Cancel(ctx, org, gw.UUID.String(), gone.ID), ErrKeyNotFound, "cancelled twice")
@@ -151,7 +148,7 @@ func TestKeysNameTheGatewayByIDOrName(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	svc, file := newService(t, gwconfig.DefaultGateway{}, "")
+	svc := newService(t, gwconfig.DefaultGateway{}, "")
 
 	made, err := svc.Make(ctx, org, gw.Name)
 	require.NoError(t, err)
@@ -160,7 +157,7 @@ func TestKeysNameTheGatewayByIDOrName(t *testing.T) {
 	require.Len(t, keys, 1)
 	assert.Equal(t, gw.UUID.String(), keys[0].GatewayID)
 	require.NoError(t, svc.Cancel(ctx, org, gw.Name, made.ID))
-	assert.NotContains(t, fileKids(t, file), made.ID)
+	assert.NotContains(t, listedKids(t, svc), made.ID)
 
 	_, err = svc.Make(ctx, org, "no-such-gateway")
 	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound)
@@ -170,27 +167,62 @@ func TestDeletingTheGatewayRemovesItsKeys(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
-	svc, file := newService(t, gwconfig.DefaultGateway{}, "")
+	svc := newService(t, gwconfig.DefaultGateway{}, "")
 	made, err := svc.Make(ctx, org, gw.UUID.String())
 	require.NoError(t, err)
 
 	require.NoError(t, gwrepo.NewGatewayRepo(db.GetDB()).Delete(gw.UUID.String(), org))
-	require.NoError(t, svc.Sync(ctx))
-	assert.NotContains(t, fileKids(t, file), made.ID)
+	assert.NotContains(t, listedKids(t, svc), made.ID)
 	var n int64
 	require.NoError(t, db.GetDB().Model(&Key{}).Where("gateway_id = ?", gw.UUID.String()).Count(&n).Error)
 	assert.Zero(t, n)
 }
 
-func TestKeysFileWithNoKeysHoldsOnlyAPlaceholder(t *testing.T) {
+func TestPublicKeysListEveryOrganizationsKeysAsJWKs(t *testing.T) {
 	ctx := context.Background()
-	require.NoError(t, db.GetDB().Where("1 = 1").Delete(&Key{}).Error)
-	svc, file := newService(t, gwconfig.DefaultGateway{}, "")
+	svc := newService(t, gwconfig.DefaultGateway{}, "")
+	var made []Made
+	for range 2 {
+		org := dbtest.Org(t, db.GetDB())
+		m, err := svc.Make(ctx, org, gwtest.Gateway(t, db.GetDB(), org, "both").UUID.String())
+		require.NoError(t, err)
+		made = append(made, m)
+	}
 
-	require.NoError(t, svc.Sync(ctx))
-	kids := fileKids(t, file)
-	require.Len(t, kids, 1)
-	assert.True(t, strings.HasPrefix(kids[0], "none-"), kids[0])
+	keys, err := svc.PublicKeys(ctx)
+	require.NoError(t, err)
+	for _, m := range made {
+		i := slices.IndexFunc(keys, func(k gatewaykeyv1.JWK) bool { return k.Kid == m.ID })
+		require.GreaterOrEqual(t, i, 0, "both organizations' keys are listed")
+		k := keys[i]
+		assert.Equal(t, []string{"RSA", "sig", "RS256"}, []string{k.Kty, k.Use, k.Alg})
+		pub := storedKey(t, m.ID)
+		verify(t, m.Key, pub)
+		assert.Contains(t, pub.PublicKey, k.N, "the stored public key")
+	}
+}
+
+func TestPublicKeysSkipAStoredKeyThatIsNoJWKAndListNoneWithoutKeys(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	var logs bytes.Buffer
+	svc := NewService(db.GetDB(), gwconfig.Settings{}, defaultOrg(""), slog.New(slog.NewTextHandler(&logs, nil)))
+	good, err := svc.Make(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	bad := Key{ID: uuid.NewString(), OrgID: org, GatewayID: gw.UUID.String(), PublicKey: "not a JWK", CreatedAt: time.Now().UTC()}
+	require.NoError(t, db.GetDB().Create(&bad).Error)
+
+	kids := listedKids(t, svc)
+	assert.Contains(t, kids, good.ID)
+	assert.NotContains(t, kids, bad.ID)
+	assert.Contains(t, logs.String(), bad.ID, "the skipped key is named")
+
+	require.NoError(t, db.GetDB().Where("1 = 1").Delete(&Key{}).Error)
+	keys, err := svc.PublicKeys(ctx)
+	require.NoError(t, err)
+	assert.NotNil(t, keys)
+	assert.Empty(t, keys)
 }
 
 func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(t *testing.T) {
@@ -199,7 +231,7 @@ func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	keyFile := filepath.Join(t.TempDir(), "span-key")
 	bundled := gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}
-	svc, keysFile := newService(t, bundled, org)
+	svc := newService(t, bundled, org)
 
 	require.NoError(t, svc.EnsureBundled(ctx))
 	first, err := os.ReadFile(keyFile)
@@ -209,11 +241,10 @@ func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(
 	firstID, ok := heldKey(keyFile)
 	require.True(t, ok)
 	verify(t, strings.TrimSpace(strings.TrimPrefix(string(first), HeaderPrefix)), storedKey(t, firstID))
-	assert.Contains(t, fileKids(t, keysFile), firstID)
+	assert.Contains(t, listedKids(t, svc), firstID)
 	assert.Equal(t, os.FileMode(0o640), mode(t, keyFile), "the key is readable by its owner and group only")
-	assert.Equal(t, os.FileMode(0o644), mode(t, keysFile), "the public keys are readable by all")
 
-	restarted, _ := newService(t, bundled, org)
+	restarted := newService(t, bundled, org)
 	require.NoError(t, restarted.EnsureBundled(ctx))
 	again, err := os.ReadFile(keyFile)
 	require.NoError(t, err)
@@ -231,13 +262,9 @@ func TestTheRegisteredGatewaysKeyIsSkippedWhenItsFolderIsMissing(t *testing.T) {
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	keyFile := filepath.Join(t.TempDir(), "missing", "span-key")
-	svc := NewService(db.GetDB(), gwconfig.Settings{
-		SpanKeysFile:   filepath.Join(t.TempDir(), "missing", "jwks.json"),
-		DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile},
-	}, defaultOrg(org), slog.Default())
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
 
 	require.NoError(t, svc.EnsureBundled(ctx))
-	require.NoError(t, svc.Sync(ctx))
 	_, err := os.Stat(keyFile)
 	assert.True(t, os.IsNotExist(err))
 	keys, err := svc.List(ctx, org, gw.UUID.String())
@@ -251,7 +278,6 @@ func TestStartTriesTheRegisteredGatewaysKeyAgainUntilItIsMade(t *testing.T) {
 	keyFile := filepath.Join(t.TempDir(), "span-key")
 	core := &laterOrg{}
 	svc := NewService(db.GetDB(), gwconfig.Settings{
-		SpanKeysFile:   filepath.Join(t.TempDir(), "jwks.json"),
 		DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile},
 	}, core, slog.Default())
 	svc.every = 20 * time.Millisecond
@@ -277,7 +303,7 @@ func TestStartReplacesACancelledKeyOnALaterTick(t *testing.T) {
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	keyFile := filepath.Join(t.TempDir(), "span-key")
-	svc, keysFile := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
 	svc.every = 20 * time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() {
@@ -298,7 +324,7 @@ func TestStartReplacesACancelledKeyOnALaterTick(t *testing.T) {
 	data, err := os.ReadFile(keyFile)
 	require.NoError(t, err)
 	verify(t, strings.TrimSpace(strings.TrimPrefix(string(data), HeaderPrefix)), storedKey(t, second))
-	kids := fileKids(t, keysFile)
+	kids := listedKids(t, svc)
 	assert.Contains(t, kids, second)
 	assert.NotContains(t, kids, first)
 }
@@ -312,7 +338,6 @@ func TestARegisteredGatewayThatIsGoneGetsNoKeyAndLogsNothing(t *testing.T) {
 	core.org.Store(org)
 	var logs bytes.Buffer
 	svc := NewService(db.GetDB(), gwconfig.Settings{
-		SpanKeysFile:   filepath.Join(t.TempDir(), "jwks.json"),
 		DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile},
 	}, core, slog.New(slog.NewTextHandler(&logs, nil)))
 	require.NoError(t, svc.EnsureBundled(ctx))
@@ -346,7 +371,7 @@ func TestTheRegisteredGatewaysKeyIsNotMadeWhenItsFolderCannotBeChecked(t *testin
 	notAFolder := filepath.Join(t.TempDir(), "file")
 	require.NoError(t, os.WriteFile(notAFolder, nil, 0o600))
 	keyFile := filepath.Join(notAFolder, "folder", "span-key")
-	svc, _ := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
 
 	err := svc.EnsureBundled(ctx)
 	require.Error(t, err, "only a missing folder is skipped")
@@ -361,7 +386,7 @@ func TestTheRegisteredGatewaysKeyFileIsNotReplacedWhenItCannotBeRead(t *testing.
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	keyFile := filepath.Join(t.TempDir(), "span-key")
-	svc, _ := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
 	require.NoError(t, svc.EnsureBundled(ctx))
 	// A link to itself in the key file's place: a file no one, root included, can read.
 	require.NoError(t, os.Remove(keyFile))
@@ -384,7 +409,7 @@ func TestAKeyTheRegisteredGatewayCouldNotBeGivenIsNotKept(t *testing.T) {
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	// A name so long that the temporary file beside it cannot be made, so the key cannot be written.
 	keyFile := filepath.Join(t.TempDir(), strings.Repeat("k", 250))
-	svc, _ := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
 
 	require.Error(t, svc.EnsureBundled(ctx))
 	keys, err := svc.List(ctx, org, gw.UUID.String())

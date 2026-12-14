@@ -70,6 +70,24 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	return addr
 }
 
+// syncBuffer is a log buffer serve's goroutines may still write to while the test reads it.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
 // testCredential is the workload credential serve presents.
 const testCredential = "cred-id.s3cret-credential"
 
@@ -79,12 +97,14 @@ type coreFake struct {
 	mu         sync.Mutex
 	heartbeats []map[string]string
 	reports    []obsproto.Report
+	// gatewayKeys is the JWK Set the gateway keys endpoint answers.
+	gatewayKeys []byte
 }
 
 // startCore starts a coreFake and points serve's heartbeat at it.
 func startCore(t *testing.T) *coreFake {
 	t.Helper()
-	c := &coreFake{}
+	c := &coreFake{gatewayKeys: []byte(`{"keys":[]}`)}
 	var srv *httptest.Server
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/internal/v1/workloads/heartbeat", func(w http.ResponseWriter, r *http.Request) {
@@ -95,7 +115,13 @@ func startCore(t *testing.T) *coreFake {
 		c.mu.Unlock()
 		_ = json.NewEncoder(w).Encode(map[string]any{"token": "workload-token", "endpoints": map[string]string{
 			obsproto.EndpointLease: srv.URL + "/lease", obsproto.EndpointDone: srv.URL + "/done", obsproto.EndpointReport: srv.URL + "/report",
+			obsproto.EndpointGatewayKeys: srv.URL + "/gateway-keys",
 		}})
+	})
+	mux.HandleFunc("GET /gateway-keys", func(w http.ResponseWriter, _ *http.Request) {
+		c.mu.Lock()
+		defer c.mu.Unlock()
+		_, _ = w.Write(c.gatewayKeys)
 	})
 	mux.HandleFunc("POST /lease", func(w http.ResponseWriter, _ *http.Request) {
 		_ = json.NewEncoder(w).Encode(obsproto.LeaseResponse{Tasks: []obsproto.DeleteTask{}})
@@ -134,10 +160,12 @@ func TestServeAgainstClickHouse(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
 	addr := serveEnv(t, core)
 	fake := startCore(t)
+	fake.gatewayKeys = querytest.KeySet(t, querytest.NewSigner(t, "gw-1"))
+	gatewayKeysFile := filepath.Join(filepath.Dir(os.Getenv("MODULE_OBSERVABILITY_QUERY_KEYS_FILE")), "gateway-jwks.json")
 	migrateStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
-	var logs bytes.Buffer
+	var logs syncBuffer
 	go func() { done <- run(ctx, []string{"serve"}, &logs) }()
 
 	// A client that gives up, so a serve that stopped fails the test: its
@@ -175,16 +203,21 @@ func TestServeAgainstClickHouse(t *testing.T) {
 	if resp.StatusCode != http.StatusOK {
 		t.Errorf("a user token: %d, want 200", resp.StatusCode)
 	}
-	// It heartbeats with its credential and reports the store as reachable.
+	// It heartbeats with its credential, reports the store as reachable and
+	// writes the gateway keys beside the keys file.
 	deadline = time.Now().Add(10 * time.Second)
 	for {
 		fake.mu.Lock()
 		ok := len(fake.reports) > 0
 		fake.mu.Unlock()
-		if ok || time.Now().After(deadline) {
+		gw, _ := os.ReadFile(gatewayKeysFile)
+		if ok && strings.Contains(string(gw), `"gw-1"`) || time.Now().After(deadline) {
 			break
 		}
 		time.Sleep(50 * time.Millisecond)
+	}
+	if gw, err := os.ReadFile(gatewayKeysFile); err != nil || !strings.Contains(string(gw), `"gw-1"`) {
+		t.Errorf("gateway keys file = %s, %v; want gateway key gw-1", gw, err)
 	}
 	cancel()
 	if err := <-done; err != nil {

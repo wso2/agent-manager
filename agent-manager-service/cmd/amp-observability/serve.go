@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -60,8 +61,9 @@ const (
 
 // serve runs observability-query until ctx ends. It refuses to start while
 // the store's schema is behind this build. It serves at once from a good keys
-// file; without one it listens only once the core's keys are downloaded.
-// While the module is off, agent keys and reads are refused.
+// file; without one it listens only once the core's keys are downloaded. It
+// keeps the gateway keys file beside the keys file. While the module is off,
+// agent keys, gateway keys and reads are refused.
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -106,9 +108,16 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), session, log)
+	keysFile := cmp.Or(config("query.keys-file"), obsinit.KeysFile)
+	keys, ok := query.StartKeys(ctx, keysURL, keysFile, session, log)
 	if !ok {
 		return nil
+	}
+	// The gateway keys file sits beside the keys file, where the collector reads it.
+	gatewayKeysFile := filepath.Join(filepath.Dir(keysFile), filepath.Base(obsinit.GatewayKeysFile))
+	gatewayKeys, err := query.StartGatewayKeys(ctx, session, gatewayKeysFile, log)
+	if err != nil {
+		return fmt.Errorf("observability: %w", err)
 	}
 	users.Keys = keys
 	var idpKeys *query.Keys
@@ -131,7 +140,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	}
 	// The core shows a session as connected, so it starts once reads get in.
 	go session.Run(ctx)
-	go query.NewReporter(session, b.Name, traces, keys, idpKeys, log).Run(ctx)
+	go query.NewReporter(session, b.Name, traces, []*query.Keys{keys, gatewayKeys, idpKeys}, log).Run(ctx)
 	if cleaner != nil {
 		go query.NewDeleter(session, cleaner, log).Run(ctx)
 	} else {

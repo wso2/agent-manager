@@ -26,6 +26,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/gatewaykeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
@@ -79,14 +80,15 @@ const QueryWorkload = "observability-query"
 var workloads = []modkit.WorkloadSpec{
 	{
 		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true, Required: true,
-		Scopes:    []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport},
+		Scopes:    []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport, obsproto.ScopeGatewayKeysRead},
 		Protocols: []string{obsproto.Protocol},
 		Endpoints: []modkit.Endpoint{
 			{Name: obsproto.EndpointLease, Path: obsproto.PathLease},
 			{Name: obsproto.EndpointDone, Path: obsproto.PathDone},
 			{Name: obsproto.EndpointReport, Path: obsproto.PathReport},
+			{Name: obsproto.EndpointGatewayKeys, Path: obsproto.PathGatewayKeys},
 		},
-		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and keeps the keys file the collector reads; the only holder of the store's reader and cleaner logins",
+		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and keeps the two keys files the collector reads; the only holder of the store's reader and cleaner logins",
 	},
 }
 
@@ -118,6 +120,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.HandleInternal(http.MethodPost, obsproto.PathLease, obsproto.ScopeTracesDelete, d.lease)
 	rt.HandleInternal(http.MethodPost, obsproto.PathDone, obsproto.ScopeTracesDelete, d.done)
 	rt.HandleInternal(http.MethodPost, obsproto.PathReport, obsproto.ScopeHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
+	keys := gatewayKeys{lookup: func() (gatewaykeyv1.Keys, bool) { return modkit.Lookup(rt, gatewaykeyv1.ID) }, log: rt.Logger()}
+	rt.HandleInternal(http.MethodGet, obsproto.PathGatewayKeys, obsproto.ScopeGatewayKeysRead, keys.serve)
 	return nil
 }
 

@@ -478,9 +478,10 @@ The `ai-gateway` module runs on this contract alone. What it does as a module, i
 The `observability` module is split as the AI Gateway is: the binary holds only its control part, and its data plane, `amp-observability`, runs outside it and links only `pkg/` and the module's own data-plane packages, never the core or the control part ([Traces](observability.md)). The control part:
 
 - serves `GET /setup` (where agents send spans and where observability-query is);
-- declares observability-query as a required service workload with the scopes `traces.delete` and `health.report`; the collector sends no heartbeat, so it isn't declared, and its Health names it from observability-query's report;
+- declares observability-query as a required service workload with the scopes `traces.delete`, `health.report` and `gateway-keys.read`; the collector sends no heartbeat, so it isn't declared, and its Health names it from observability-query's report;
 - queues a delete of a deleted agent's spans on `agent.deleted`, in its own table, which observability-query leases (`/internal/deletes/lease` and `/internal/deletes/done`) and runs as the store's cleaner login;
-- keeps observability-query's last report (`/internal/report`) and shows the newest in its Health.
+- keeps observability-query's last report (`/internal/report`) and shows the newest in its Health;
+- hands observability-query the gateway keys' public keys (`/internal/gateway-keys`), which it gets through the `gateway.keys/v1` capability the AI Gateway provides, and none while no module that is on provides it.
 
 It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
 
