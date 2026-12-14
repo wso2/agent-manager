@@ -135,7 +135,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if cleaner != nil {
 		go query.NewDeleter(session, cleaner, log).Run(ctx)
 	} else {
-		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
+		log.Warn("observability-query: no cleaner login; a deleted agent's spans and scores, and a deleted monitor's scores, stay until they expire")
 	}
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
 	return listenAndServe(ctx, srv, ln)

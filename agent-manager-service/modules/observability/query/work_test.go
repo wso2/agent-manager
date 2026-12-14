@@ -303,8 +303,8 @@ func TestDeleterMarksDoneOnlyWhatItDeleted(t *testing.T) {
 	f, s, logs := newFakeCore(t)
 	lease := time.Now().Add(time.Minute)
 	f.leases = []obsproto.LeaseResponse{{Tasks: []obsproto.DeleteTask{
-		{ID: "t1", OrgID: "org-a", AgentID: "x", LeaseID: "l1", Attempt: 1, LeaseExpires: lease},
-		{ID: "t2", OrgID: "org-b", AgentID: "y", LeaseID: "l2", Attempt: 2, LeaseExpires: lease},
+		{ID: "t1", Kind: obsproto.DeleteKindAgent, OrgID: "org-a", AgentID: "x", LeaseID: "l1", Attempt: 1, LeaseExpires: lease},
+		{ID: "t2", Kind: obsproto.DeleteKindAgent, OrgID: "org-b", AgentID: "y", LeaseID: "l2", Attempt: 2, LeaseExpires: lease},
 	}}}
 	cleaner := &failingCleaner{Store: memory.New(), fail: "y"}
 	traces := cleaner.Store
@@ -331,7 +331,7 @@ func TestDeleterMarksDoneOnlyWhatItDeleted(t *testing.T) {
 	full := func(agent string) []obsproto.DeleteTask {
 		tasks := make([]obsproto.DeleteTask, obsproto.MaxLease)
 		for i := range tasks {
-			tasks[i] = obsproto.DeleteTask{ID: fmt.Sprint("f", i), OrgID: "org-a", AgentID: agent, LeaseID: "l", LeaseExpires: lease}
+			tasks[i] = obsproto.DeleteTask{ID: fmt.Sprint("f", i), Kind: obsproto.DeleteKindAgent, OrgID: "org-a", AgentID: agent, LeaseID: "l", LeaseExpires: lease}
 		}
 		return tasks
 	}
@@ -366,6 +366,10 @@ func (c *deadlineCleaner) DeleteAgent(ctx context.Context, _, agentID string) er
 	return nil
 }
 
+func (c *deadlineCleaner) DeleteMonitor(ctx context.Context, orgID, agentID, _ string) error {
+	return c.DeleteAgent(ctx, orgID, agentID)
+}
+
 // TestDeleterKeepsWithinEachLease: a task whose lease has passed is skipped
 // and not marked done, and a delete is given no longer than its lease has
 // left.
@@ -374,9 +378,9 @@ func TestDeleterKeepsWithinEachLease(t *testing.T) {
 	now := time.Now()
 	soon := now.Add(2 * time.Second)
 	f.leases = []obsproto.LeaseResponse{{Tasks: []obsproto.DeleteTask{
-		{ID: "gone", OrgID: "org-a", AgentID: "passed", LeaseID: "l1", LeaseExpires: now.Add(-time.Second)},
-		{ID: "late", OrgID: "org-a", AgentID: "unset", LeaseID: "l2"},
-		{ID: "short", OrgID: "org-a", AgentID: "short", LeaseID: "l3", LeaseExpires: soon},
+		{ID: "gone", Kind: obsproto.DeleteKindAgent, OrgID: "org-a", AgentID: "passed", LeaseID: "l1", LeaseExpires: now.Add(-time.Second)},
+		{ID: "late", Kind: obsproto.DeleteKindAgent, OrgID: "org-a", AgentID: "unset", LeaseID: "l2"},
+		{ID: "short", Kind: obsproto.DeleteKindAgent, OrgID: "org-a", AgentID: "short", LeaseID: "l3", LeaseExpires: soon},
 	}}}
 	ctx := context.Background()
 	if err := s.beat(ctx); err != nil {
@@ -392,6 +396,106 @@ func TestDeleterKeepsWithinEachLease(t *testing.T) {
 	}
 	if !slices.Equal(f.done, []obsproto.DoneRequest{{ID: "short", LeaseID: "l3"}}) {
 		t.Errorf("done = %v, want only the task it deleted", f.done)
+	}
+}
+
+// TestDeleterDeletesAMonitorsScores: a monitor task deletes that monitor's scores only, an agent task all the agent's.
+func TestDeleterDeletesAMonitorsScores(t *testing.T) {
+	f, s, logs := newFakeCore(t)
+	ctx := context.Background()
+	lease := time.Now().Add(time.Minute)
+	m := memory.New()
+	agentX := store.Scope{OrgID: "org-a", ProjectID: "p", AgentID: "x"}
+	agentY := store.Scope{OrgID: "org-a", ProjectID: "p", AgentID: "y"}
+	v := 0.5
+	score := func(monitor string) store.Score {
+		return store.Score{
+			MonitorID: monitor, RunID: "r-" + monitor, Evaluator: "Quality", Level: store.LevelTrace,
+			TraceID: "t", Value: &v, TraceStart: lease,
+		}
+	}
+	for _, sc := range []store.Scope{agentX, agentY} {
+		if err := m.WriteScores(ctx, sc, []store.Score{score("m1"), score("m2")}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	monitors := func(sc store.Scope) []string {
+		got, err := m.TraceScores(ctx, sc, []string{"t"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		var ids []string
+		for _, g := range got {
+			ids = append(ids, g.MonitorID)
+		}
+		return ids
+	}
+	if err := s.beat(ctx); err != nil {
+		t.Fatal(err)
+	}
+	d := NewDeleter(s, m, slog.New(slog.NewJSONHandler(logs, nil)))
+
+	f.leases = []obsproto.LeaseResponse{{Tasks: []obsproto.DeleteTask{
+		{ID: "t1", Kind: obsproto.DeleteKindMonitor, OrgID: "org-a", AgentID: "x", MonitorID: "m1", LeaseID: "l1", LeaseExpires: lease},
+	}}}
+	d.once(ctx)
+	if got := monitors(agentX); !slices.Equal(got, []string{"m2"}) {
+		t.Errorf("agent x's scores after monitor m1's delete are of %v, want m2's only", got)
+	}
+	if got := monitors(agentY); !slices.Equal(got, []string{"m1", "m2"}) {
+		t.Errorf("agent y's scores after agent x's monitor delete are of %v, want both monitors'", got)
+	}
+	if !strings.Contains(logs.String(), `"monitor":"m1"`) {
+		t.Errorf("the log %s doesn't name the monitor", logs)
+	}
+
+	f.leases = []obsproto.LeaseResponse{{Tasks: []obsproto.DeleteTask{
+		{ID: "t2", Kind: obsproto.DeleteKindAgent, OrgID: "org-a", AgentID: "x", LeaseID: "l2", LeaseExpires: lease},
+	}}}
+	d.once(ctx)
+	if got := monitors(agentX); len(got) != 0 {
+		t.Errorf("agent x's scores after its delete are of %v, want none", got)
+	}
+	if got := monitors(agentY); !slices.Equal(got, []string{"m1", "m2"}) {
+		t.Errorf("agent y's scores after agent x's delete are of %v, want both monitors'", got)
+	}
+	if !slices.Equal(f.done, []obsproto.DoneRequest{{ID: "t1", LeaseID: "l1"}, {ID: "t2", LeaseID: "l2"}}) {
+		t.Errorf("done = %v, want both tasks under their leases", f.done)
+	}
+}
+
+// TestDeleterRefusesAnUnclearTask: a task of no or an unknown kind, or with a monitor it can't have or without one it needs, deletes nothing.
+func TestDeleterRefusesAnUnclearTask(t *testing.T) {
+	f, s, logs := newFakeCore(t)
+	ctx := context.Background()
+	lease := time.Now().Add(time.Minute)
+	m := memory.New()
+	sc := store.Scope{OrgID: "org-a", ProjectID: "p", AgentID: "x"}
+	v := 0.5
+	score := store.Score{MonitorID: "m1", RunID: "r1", Evaluator: "Quality", Level: store.LevelTrace, TraceID: "t", Value: &v, TraceStart: lease}
+	if err := m.WriteScores(ctx, sc, []store.Score{score}); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.beat(ctx); err != nil {
+		t.Fatal(err)
+	}
+	f.leases = []obsproto.LeaseResponse{{Tasks: []obsproto.DeleteTask{
+		{ID: "no-kind", OrgID: "org-a", AgentID: "x", LeaseID: "l1", LeaseExpires: lease},
+		{ID: "no-kind-monitor", OrgID: "org-a", AgentID: "x", MonitorID: "m1", LeaseID: "l2", LeaseExpires: lease},
+		{ID: "unknown", Kind: "project", OrgID: "org-a", AgentID: "x", LeaseID: "l3", LeaseExpires: lease},
+		{ID: "no-monitor", Kind: obsproto.DeleteKindMonitor, OrgID: "org-a", AgentID: "x", LeaseID: "l4", LeaseExpires: lease},
+		{ID: "agent-naming-monitor", Kind: obsproto.DeleteKindAgent, OrgID: "org-a", AgentID: "x", MonitorID: "m1", LeaseID: "l5", LeaseExpires: lease},
+	}}}
+	NewDeleter(s, m, slog.New(slog.NewJSONHandler(logs, nil))).once(ctx)
+	got, err := m.TraceScores(ctx, sc, []string{"t"})
+	if err != nil || len(got) != 1 {
+		t.Errorf("scores after unclear tasks = %v, %v; want the one score kept", got, err)
+	}
+	if len(f.done) != 0 {
+		t.Errorf("done = %v, want none", f.done)
+	}
+	if n := strings.Count(logs.String(), "refused a delete task"); n != 5 {
+		t.Errorf("%d refusals logged, want 5", n)
 	}
 }
 

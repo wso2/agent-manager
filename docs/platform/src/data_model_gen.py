@@ -451,7 +451,7 @@ card("locks", "internal", RX, 0, 360, "Lock", "locks, mod_ai_gateway_locks, mod_
      [("name", "e.g. agent_identity.reconciler"), ("owner", "empty = free"), ("expires_at", "")],
      rel="The gateway and observability modules keep their workers' leases in their own tables, same columns.")
 card("queues", "internal", RX + 390, 0, 380, "Queue columns", "claimed_by, claimed_until",
-     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries, span deletes, monitor runs.",
+     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries, span deletes, monitor runs, score deletes.",
      [], chips=["queue"], columns=True)
 
 card("modules", "modules", RX, 0, 240, "Applied migration", "schema_migrations",
@@ -469,7 +469,7 @@ DW = 360
 dx = 60
 deferred = [
     ("d_eval", "Evaluation alerts", "alerts",
-     "Not in AMP 2.x. Evaluators, monitors, runs and the judge connection are the observability module's tables."),
+     "Not in AMP 2.x. Evaluators, monitors, runs and the judge connection are the observability module's tables; scores are in its trace store."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
@@ -483,8 +483,8 @@ for key, t, tb, p in deferred:
 outside = [
     ("o_thunder", "Thunder", "own database",
      "Issues agent identities. Ours stores only the IDs it returns. One Thunder per install, set in config."),
-    ("o_obs", "Traces", "observability module's trace store",
-     "Span content is in ClickHouse, written by the OTel collector and read by observability-query. Logs and metrics are not stored."),
+    ("o_obs", "Traces and scores", "observability module's trace store",
+     "Span content and evaluation scores are in ClickHouse, written by the OTel collector and observability-query. Logs and metrics are not stored."),
     ("o_users", "Users and roles", "config file",
      "Console sign-in and role mapping come from a file. Tables refer to users by username."),
 ]
@@ -537,6 +537,9 @@ card("obsrun", "obs", 2480, 0, EW, "Run", "runs, run_totals",
 card("obsjudge", "obs", 1760, 0, EW, "Judge connection", "judge_connections",
      "The address and model an organization's LLM judges call, one row per organization. Its key is in the module's secret store, never here.",
      [("base_url", ""), ("model", ""), ("has_api_key", "")])
+card("obsscdel", "obs", 2120, 0, EW, "Score delete", "score_deletes",
+     "A deleted monitor whose scores observability-query is to delete, once due_at passes and no run of it can still write.",
+     [("monitor_id", "unique per org"), ("agent_id", ""), ("due_at", "")], chips=["queue"])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -595,8 +598,9 @@ cards["hpub"].y = HY + cards["hportal"].h + 44
 OY = HY + max(cards[k].h for k in ("obsdel", "obsrep")) + 44
 for k in ("obseval", "obsmon", "obsrun"):
     cards[k].y = OY
-cards["obsjudge"].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsrun")) + 44
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsrun", "obsjudge"])
+for k in ("obsjudge", "obsscdel"):
+    cards[k].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsrun")) + 44
+h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsrun", "obsjudge", "obsscdel"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -836,8 +840,8 @@ def render_svg(viewbox=None, width=None):
                                                  "Subscription keys and webhook secret",
                                                  "values are in Secrets, by path."]),
              (cards["obsrep"], area_boxes["obs"], ["Its tables are named mod_observability_<table>.",
-                                                   "Span content is in the trace store,",
-                                                   "outside this database."])]
+                                                   "Span content and scores are in the trace",
+                                                   "store, outside this database."])]
     for last, box, lines in notes:
         for i, ln in enumerate(lines):
             out.append(f'<text x="{last.x + last.w + 40}" y="{box[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')

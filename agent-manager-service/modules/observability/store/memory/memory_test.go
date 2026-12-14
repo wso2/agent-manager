@@ -37,6 +37,13 @@ func TestSuite(t *testing.T) {
 	})
 }
 
+func TestScoreSuite(t *testing.T) {
+	storetest.RunScores(t, func(*testing.T) storetest.ScoreBackend {
+		m := memory.New()
+		return storetest.ScoreBackend{Scores: m, Cleaner: m}
+	})
+}
+
 func TestEmptyOrgRunsNoQuery(t *testing.T) {
 	m := memory.New()
 	m.Add(store.Scope{OrgID: "org-a"}, store.Trace{TraceID: "trace-a"})

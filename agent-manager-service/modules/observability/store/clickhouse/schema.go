@@ -132,11 +132,10 @@ func (s *Schema) checkTable(ctx context.Context) error {
 	return nil
 }
 
-// Applied returns the version and checksum of every recorded file, or none
-// when the span table is missing, so it is not ready and migrate recreates it.
+// Applied returns each recorded file's version and checksum, or none when the span or score table is missing, so migrate recreates it.
 func (s *Schema) Applied(ctx context.Context) (map[string]string, error) {
 	out := map[string]string{}
-	for _, t := range []string{HistoryTable, Table} {
+	for _, t := range []string{HistoryTable, Table, ScoresTable} {
 		ok, err := s.exists(ctx, t)
 		if err != nil || !ok {
 			return out, err
@@ -175,17 +174,23 @@ func (s *Schema) Apply(ctx context.Context, version, checksum string, body []byt
 		map[string]string{"version": version, "checksum": checksum})
 }
 
-// Settle sets the span table's TTL from config when it differs. Existing
-// parts are not rewritten: a changed TTL applies to parts written or merged
-// after it.
+// Settle sets the span and score tables' TTL from config when it differs; parts written or merged after it use it.
 func (s *Schema) Settle(ctx context.Context) error {
 	if s.cfg.TTLDays == 0 {
 		return nil
 	}
-	ttl := "toDateTime(Timestamp) + toIntervalDay(" + strconv.Itoa(s.cfg.TTLDays) + ")"
+	spans := "toDateTime(Timestamp) + toIntervalDay(" + strconv.Itoa(s.cfg.TTLDays) + ")"
+	if err := s.settleTTL(ctx, Table, spans); err != nil {
+		return err
+	}
+	return s.settleTTL(ctx, ScoresTable, scoreTTL(s.cfg.TTLDays))
+}
+
+// settleTTL sets table's TTL to ttl when it differs.
+func (s *Schema) settleTTL(ctx context.Context, table, ttl string) error {
 	var engine string
 	err := s.server.query(ctx, "SELECT engine_full FROM system.tables WHERE database = {db:String} AND name = {t:String}",
-		map[string]string{"db": s.cfg.Database, "t": Table}, func(line []byte) error {
+		map[string]string{"db": s.cfg.Database, "t": table}, func(line []byte) error {
 			var r struct {
 				Engine string `json:"engine_full"`
 			}
@@ -197,10 +202,10 @@ func (s *Schema) Settle(ctx context.Context) error {
 		return err
 	}
 	if engine == "" {
-		return fmt.Errorf("clickhouse: table %s.%s is missing", s.cfg.Database, Table)
+		return fmt.Errorf("clickhouse: table %s.%s is missing", s.cfg.Database, table)
 	}
 	if strings.Contains(engine, "TTL "+ttl+" ") || strings.HasSuffix(engine, "TTL "+ttl) {
 		return nil
 	}
-	return s.c.exec(ctx, "ALTER TABLE "+Table+" MODIFY TTL "+ttl+" SETTINGS materialize_ttl_after_modify = 0", nil)
+	return s.c.exec(ctx, "ALTER TABLE "+table+" MODIFY TTL "+ttl+" SETTINGS materialize_ttl_after_modify = 0", nil)
 }

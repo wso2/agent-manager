@@ -51,8 +51,7 @@ type Backend struct {
 	// Open returns the store traces are read from, as the reader login. It
 	// does not connect.
 	Open func(config func(string) string) (store.TraceStore, error)
-	// Cleaner returns what deletes a deleted agent's spans, as the cleaner
-	// login, or nil when no cleaner login is configured. It does not connect.
+	// Cleaner returns what deletes spans and scores as the cleaner login, or nil when none is configured; it does not connect.
 	Cleaner func(config func(string) string) (store.Cleaner, error)
 	// SchemaReader returns the store's schema as the reader login, to check
 	// what was applied.

@@ -29,7 +29,7 @@ import (
 const (
 	// leaseInterval is how often the deleter asks for delete tasks.
 	leaseInterval = 5 * time.Second
-	// deleteTimeout bounds one agent's span delete.
+	// deleteTimeout bounds one delete task.
 	deleteTimeout = time.Minute
 	// reportInterval is how often the reporter reports the store's health.
 	reportInterval = 30 * time.Second
@@ -45,9 +45,7 @@ const (
 	storeCheckTimeout = 4 * time.Second
 )
 
-// Deleter deletes the spans of deleted agents: it leases the tasks the core
-// queues, deletes each agent's spans as the cleaner login, then marks the
-// task done. A task it doesn't finish is leased again once its lease expires.
+// Deleter leases the delete tasks the core queues, runs each as the cleaner login and marks it done; an unfinished task is leased again.
 type Deleter struct {
 	session *Session
 	cleaner store.Cleaner
@@ -76,15 +74,13 @@ func (d *Deleter) Run(ctx context.Context) {
 	}
 }
 
-// once leases tasks and runs them; true when it got a full lease and
-// deleted at least one agent's spans, so more may be waiting and the store
-// answers.
+// once leases tasks and runs them; true when a full lease ran a delete, so more may be waiting.
 func (d *Deleter) once(ctx context.Context) bool {
 	var lease obsproto.LeaseResponse
 	err := d.session.Call(ctx, obsproto.EndpointLease, obsproto.LeaseRequest{Max: obsproto.MaxLease}, &lease)
 	if err != nil {
 		if !errors.Is(err, errStandBy) && ctx.Err() == nil {
-			d.log.Warn("observability-query: leasing span deletes failed", "error", err)
+			d.log.Warn("observability-query: leasing deletes failed", "error", err)
 		}
 		return false
 	}
@@ -100,31 +96,37 @@ func (d *Deleter) once(ctx context.Context) bool {
 	return deleted && len(lease.Tasks) >= obsproto.MaxLease
 }
 
-// run deletes one task's spans and marks it done, and reports whether the
-// spans were deleted; on failure it leaves the task to be leased again. A
-// task whose lease has passed is skipped, since another instance may hold it
-// now, and a delete stops when its lease ends.
+// run runs one task's delete within its lease and marks it done; false when the delete didn't run.
 func (d *Deleter) run(ctx context.Context, task obsproto.DeleteTask) bool {
+	attrs := []any{"task", task.ID, "kind", task.Kind, "org", task.OrgID, "agent", task.AgentID, "monitor", task.MonitorID}
+	if err := task.Check(); err != nil {
+		d.log.Error("observability-query: refused a delete task; it is leased again", append(attrs, "error", err)...)
+		return false
+	}
 	left := task.LeaseExpires.Sub(d.now())
 	if left <= 0 {
-		d.log.Warn("observability-query: skipped a span delete whose lease had passed; it is leased again",
-			"task", task.ID, "org", task.OrgID, "agent", task.AgentID)
+		d.log.Warn("observability-query: skipped a delete whose lease had passed; it is leased again", attrs...)
 		return false
 	}
 	dctx, cancel := context.WithTimeout(ctx, min(deleteTimeout, left))
-	err := d.cleaner.DeleteAgent(dctx, task.OrgID, task.AgentID)
+	var err error
+	if task.Kind == obsproto.DeleteKindMonitor {
+		err = d.cleaner.DeleteMonitor(dctx, task.OrgID, task.AgentID, task.MonitorID)
+	} else {
+		err = d.cleaner.DeleteAgent(dctx, task.OrgID, task.AgentID)
+	}
 	cancel()
 	if err != nil {
-		d.log.Warn("observability-query: deleting an agent's spans failed; it is retried when its lease expires",
-			"task", task.ID, "org", task.OrgID, "agent", task.AgentID, "attempt", task.Attempt, "error", err)
+		d.log.Warn("observability-query: a delete failed; it is retried when its lease expires",
+			append(attrs, "attempt", task.Attempt, "error", err)...)
 		return false
 	}
 	if err := d.session.Call(ctx, obsproto.EndpointDone, obsproto.DoneRequest{ID: task.ID, LeaseID: task.LeaseID}, nil); err != nil {
-		d.log.Warn("observability-query: marking a span delete done failed; it is repeated when its lease expires",
+		d.log.Warn("observability-query: marking a delete done failed; it is repeated when its lease expires",
 			"task", task.ID, "error", err)
 		return true
 	}
-	d.log.Info("observability-query: deleted an agent's spans", "task", task.ID, "org", task.OrgID, "agent", task.AgentID)
+	d.log.Info("observability-query: deleted", attrs...)
 	return true
 }
 

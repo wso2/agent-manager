@@ -147,6 +147,7 @@ func TestLeaseAndDone(t *testing.T) {
 	first := leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 2}))
 	require.Len(t, first, 2)
 	for _, task := range first {
+		assert.Equal(t, obsproto.DeleteKindAgent, task.Kind)
 		assert.Equal(t, orgA, task.OrgID)
 		assert.Equal(t, 1, task.Attempt)
 		assert.NotEmpty(t, task.LeaseID)
@@ -220,4 +221,108 @@ func TestAgentDeletedDeletesItsMonitors(t *testing.T) {
 	assert.Zero(t, n)
 	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", b.ID).Count(&n).Error)
 	assert.Equal(t, int64(1), n, "orgB's agent keeps its monitor")
+	var queued []scoreDelete
+	require.NoError(t, w.db.Find(&queued).Error)
+	require.Len(t, queued, 1, "only orgA's deleted monitor's scores are queued")
+	assert.Equal(t, a.ID, queued[0].MonitorID)
+	assert.Equal(t, orgA, queued[0].OrgID)
+	assert.WithinDuration(t, time.Now().Add(scoreDeleteDelay), queued[0].DueAt, 5*time.Second, "held back like a monitor delete's")
+}
+
+// TestMonitorDeleteQueuesItsScoreDelete: a monitor delete queues its score delete, leased once due and removed by done; other orgs' stay.
+func TestMonitorDeleteQueuesItsScoreDelete(t *testing.T) {
+	w := newEvalWorld(t)
+	var a, b MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &a))
+	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &b))
+	var agentID string
+	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", a.ID).Pluck("agent_id", &agentID).Error)
+
+	require.Equal(t, http.StatusNoContent, w.call(t, orgA, admin, http.MethodDelete, monitorURL("quality", ""), nil, nil))
+	var rows []scoreDelete
+	require.NoError(t, w.db.Find(&rows).Error)
+	require.Len(t, rows, 1)
+	assert.Equal(t, orgA, rows[0].OrgID)
+	assert.Equal(t, agentID, rows[0].AgentID)
+	assert.Equal(t, a.ID, rows[0].MonitorID)
+	assert.Zero(t, rows[0].Attempts)
+	assert.WithinDuration(t, time.Now().Add(scoreDeleteDelay), rows[0].DueAt, 5*time.Second)
+	assert.Greater(t, scoreDeleteDelay, runLease+time.Minute, "past the last run lease and a write in flight")
+
+	d := deletes{db: func() *gorm.DB { return w.db }, log: slog.New(slog.DiscardHandler)}
+	assert.Empty(t, leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 10})), "a score delete is not leased before it is due")
+	makeDue(t, w.db)
+	tasks := leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 10}))
+	require.Len(t, tasks, 1)
+	assert.Equal(t, obsproto.DeleteTask{
+		ID: rows[0].ID, Kind: obsproto.DeleteKindMonitor, OrgID: orgA, AgentID: agentID, MonitorID: a.ID,
+		LeaseID: tasks[0].LeaseID, Attempt: 1, LeaseExpires: tasks[0].LeaseExpires,
+	}, tasks[0])
+	assert.Empty(t, leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 10})), "a held score delete is not leased again")
+
+	stale := obsproto.DoneRequest{ID: tasks[0].ID, LeaseID: "another-lease"}
+	assert.Equal(t, http.StatusConflict, call(d.done, QueryWorkload, stale).Code)
+	done := obsproto.DoneRequest{ID: tasks[0].ID, LeaseID: tasks[0].LeaseID}
+	assert.Equal(t, http.StatusNoContent, call(d.done, QueryWorkload, done).Code)
+	assert.Equal(t, http.StatusConflict, call(d.done, QueryWorkload, done).Code, "done twice")
+	var n int64
+	require.NoError(t, w.db.Table(scoreDeletesTable).Count(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", b.ID).Count(&n).Error)
+	assert.Equal(t, int64(1), n, "orgB keeps its monitor")
+}
+
+// makeDue makes every queued score delete due now.
+func makeDue(t *testing.T, db *gorm.DB) {
+	t.Helper()
+	require.NoError(t, db.Table(scoreDeletesTable).Where("1 = 1").Update("due_at", time.Now().UTC().Add(-time.Second)).Error)
+}
+
+// TestLeaseFillsWithScoreDeletes: a lease takes span deletes first, then due score deletes, each under its own lease.
+func TestLeaseFillsWithScoreDeletes(t *testing.T) {
+	eachDB(t, leaseFillsWithScoreDeletes)
+}
+
+func leaseFillsWithScoreDeletes(t *testing.T, db *gorm.DB) {
+	d := deletes{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	ctx := context.Background()
+	for _, agent := range []string{agent1, agent2} {
+		require.NoError(t, d.agentDeleted(ctx, agentDeletedEvent(orgA, `{"id":"`+agent+`"}`)))
+	}
+	monitors := []string{
+		"d1000000-0000-4000-8000-000000000000", "d2000000-0000-4000-8000-000000000000", "d3000000-0000-4000-8000-000000000000",
+	}
+	for _, m := range monitors {
+		require.NoError(t, queueScoreDelete(db, monitorRow{ID: m, OrgID: orgB, AgentID: agent3}))
+	}
+	require.NoError(t, queueScoreDelete(db, monitorRow{ID: monitors[0], OrgID: orgB, AgentID: agent3}), "a queued score delete is kept")
+	makeDue(t, db)
+	notDue := "d4000000-0000-4000-8000-000000000000"
+	require.NoError(t, queueScoreDelete(db, monitorRow{ID: notDue, OrgID: orgB, AgentID: agent3}))
+
+	first := leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 3}))
+	require.Len(t, first, 3)
+	for _, task := range first[:2] {
+		assert.Equal(t, obsproto.DeleteKindAgent, task.Kind)
+		assert.Empty(t, task.MonitorID)
+	}
+	assert.Equal(t, obsproto.DeleteKindMonitor, first[2].Kind)
+	assert.Equal(t, orgB, first[2].OrgID)
+	assert.Equal(t, agent3, first[2].AgentID)
+	assert.NotEmpty(t, first[2].MonitorID)
+	assert.NotEqual(t, first[0].LeaseID, first[2].LeaseID)
+
+	rest := leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 10}))
+	require.Len(t, rest, 2)
+	got := []string{first[2].MonitorID, rest[0].MonitorID, rest[1].MonitorID}
+	assert.ElementsMatch(t, monitors, got, "each monitor's score delete is leased once")
+	for _, task := range append(first, rest...) {
+		assert.Equal(t, http.StatusNoContent, call(d.done, QueryWorkload, obsproto.DoneRequest{ID: task.ID, LeaseID: task.LeaseID}).Code)
+	}
+	var n int64
+	require.NoError(t, db.Table(spanDeletesTable).Count(&n).Error)
+	assert.Zero(t, n)
+	var left []string
+	require.NoError(t, db.Table(scoreDeletesTable).Pluck("monitor_id", &left).Error)
+	assert.Equal(t, []string{notDue}, left, "the score delete not yet due waits")
 }

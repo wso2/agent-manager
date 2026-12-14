@@ -121,9 +121,9 @@ func databaseOr(db string) string {
 var clickHouseSettings = []Setting{
 	{Key: "clickhouse.url", Description: "ClickHouse HTTP URL the trace store is at: an http(s) URL with no login, query or fragment. Its certificate is verified for https; http sends the logins' passwords and spans unencrypted, so use it only on a private network."},
 	{Key: "clickhouse.database", Default: clickhouse.DefaultDatabase, Description: "The database the span table is in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it."},
-	{Key: "clickhouse.user", Description: "The reader login, which observability-query reads traces as; required with url."},
+	{Key: "clickhouse.user", Description: "The reader login, which observability-query reads traces and scores, and writes scores, as; required with url."},
 	{Key: "clickhouse.password", Description: "The reader login's password.", Secret: true},
-	{Key: "clickhouse.cleaner-user", Description: "The login observability-query deletes a deleted agent's spans as; unset, they are kept until the TTL."},
+	{Key: "clickhouse.cleaner-user", Description: "The login observability-query deletes a deleted agent's spans and scores, and a deleted monitor's scores, as; unset, they are kept until the TTL."},
 	{Key: "clickhouse.cleaner-password", Description: "The cleaner login's password.", Secret: true},
 	{Key: "clickhouse.migrator-user", Description: "The login that applies the schema; used only by `amp-observability migrate`."},
 	{Key: "clickhouse.migrator-password", Description: "The migrator login's password.", Secret: true},
@@ -164,7 +164,7 @@ func clickHouseCleaner(config func(string) string) (store.Cleaner, error) {
 	user, password := config("clickhouse.cleaner-user"), config("clickhouse.cleaner-password")
 	switch {
 	case user == "" && password == "":
-		return nil, nil //nolint:nilnil // no cleaner login: spans stay until the TTL
+		return nil, nil //nolint:nilnil // no cleaner login: spans and scores stay until the TTL
 	case user == "" || password == "":
 		return nil, errHalfCleaner
 	}

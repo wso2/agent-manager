@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package memory is an in-process store.TraceStore.
+// Package memory is an in-process store.TraceStore and store.ScoreStore.
 package memory
 
 import (
@@ -32,16 +32,19 @@ type entry struct {
 	spans []store.SpanDetails
 }
 
-// Store holds traces in memory and filters them on the Scope.
+// Store holds traces and scores in memory and filters them on the Scope.
 type Store struct {
 	mu      sync.Mutex
 	entries []entry
+	scores  []scoreEntry
 	queries int
 }
 
 var (
 	_ store.TraceStore       = (*Store)(nil)
 	_ store.NewestSpanReader = (*Store)(nil)
+	_ store.ScoreStore       = (*Store)(nil)
+	_ store.Cleaner          = (*Store)(nil)
 )
 
 // New returns an empty Store.
@@ -63,10 +66,10 @@ func (m *Store) Queries() int {
 	return m.queries
 }
 
-// DeleteAgent drops an agent's traces in an organization.
+// DeleteAgent drops an agent's traces and scores in an organization.
 func (m *Store) DeleteAgent(_ context.Context, orgID, agentID string) error {
-	if orgID == "" {
-		return store.ErrMissingOrg
+	if err := store.CheckDelete(orgID, agentID); err != nil {
+		return err
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
@@ -78,6 +81,7 @@ func (m *Store) DeleteAgent(_ context.Context, orgID, agentID string) error {
 	}
 	clear(m.entries[len(kept):])
 	m.entries = kept
+	m.dropScores(func(e scoreEntry) bool { return e.scope.OrgID == orgID && e.scope.AgentID == agentID })
 	return nil
 }
 

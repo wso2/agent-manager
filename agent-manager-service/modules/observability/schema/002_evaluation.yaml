@@ -142,6 +142,23 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [org_id]
 
+  # A deleted monitor's score delete, leased as an agent's span delete is
+  # once due_at passes, when no run of the monitor can still write scores.
+  - name: mod_observability_score_deletes
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: agent_id, type: id}
+      - {name: monitor_id, type: id}
+      - {name: due_at, type: time}
+      - {name: attempts, type: int}
+      - {name: claimed_by, type: text, size: 64, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+      - {name: created_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, monitor_id]]
+    indexes: [[due_at]]
+
   # Worker leases: the scheduler makes runs on one amp-api at a time.
   - name: mod_observability_locks
     columns:

@@ -45,9 +45,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/storetest"
 )
 
-// These tests run against the ClickHouse at CLICKHOUSE_TEST_URL, started
-// with users.xml mounted and its passwords set (see the service's CI
-// workflow), and skip when it is unset. They own its otel database.
+// These tests use the ClickHouse at CLICKHOUSE_TEST_URL, set up as CI does, skip without it, and empty its span and score tables per test.
 type testEnv struct {
 	url                                      string
 	admin, migrator, writer, reader, cleaner *client
@@ -75,8 +73,10 @@ func clickhouseEnv(tb testing.TB) testEnv {
 		cleaner:  mk("amp_cleaner", os.Getenv("AMP_CLICKHOUSE_CLEANER_PASSWORD")),
 	}
 	e.applySchema(tb)
-	if err := e.admin.exec(context.Background(), "TRUNCATE TABLE "+Table, nil); err != nil {
-		tb.Fatal(err)
+	for _, table := range []string{Table, ScoresTable} {
+		if err := e.admin.exec(context.Background(), "TRUNCATE TABLE "+table, nil); err != nil {
+			tb.Fatal(err)
+		}
 	}
 	return e
 }
@@ -235,19 +235,49 @@ func TestUserGrants(t *testing.T) {
 	}
 }
 
-// The reader's profile bounds a read below the client's timeout and cancels
-// it when the client disconnects.
+// The reader's profile bounds a read below the client's timeout, and a read-only read stops when the client leaves.
 func TestReaderProfile(t *testing.T) {
 	e := clickhouseEnv(t)
 	var got struct {
 		MaxExecutionTime int `json:"max_execution_time"`
 		CancelOnClose    int `json:"cancel_on_close"`
+		ReadOnly         int `json:"readonly"`
 	}
 	err := e.reader.query(context.Background(), "SELECT toUInt32(getSetting('max_execution_time')) AS max_execution_time, "+
-		"toUInt8(getSetting('cancel_http_readonly_queries_on_client_close')) AS cancel_on_close", nil,
+		"toUInt8(getSetting('cancel_http_readonly_queries_on_client_close')) AS cancel_on_close, "+
+		"toUInt8(getSetting('readonly')) AS readonly", nil,
 		func(line []byte) error { return json.Unmarshal(line, &got) })
-	if err != nil || got.MaxExecutionTime != 25 || got.CancelOnClose != 1 {
-		t.Errorf("reader settings = %+v, %v; want max_execution_time 25 and cancel_http_readonly_queries_on_client_close 1", got, err)
+	if err != nil || got.MaxExecutionTime != 25 || got.CancelOnClose != 1 || got.ReadOnly != 2 {
+		t.Errorf("reader settings = %+v, %v; want max_execution_time 25, cancel_http_readonly_queries_on_client_close 1 and readonly 2", got, err)
+	}
+}
+
+// A read the client gives up on stops on the server, well before its 25 s limit.
+func TestReaderReadStopsWhenTheClientLeaves(t *testing.T) {
+	e := clickhouseEnv(t)
+	ctx, cancel := context.WithTimeout(context.Background(), time.Second)
+	defer cancel()
+	err := e.reader.query(ctx, "SELECT count() FROM numbers(100000000000) WHERE NOT ignore(sipHash64(number)) /* amp-cancel-probe */", nil,
+		func([]byte) error { return nil })
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("the long read = %v, want it cut off by the client after a second", err)
+	}
+	running := func() int {
+		var got struct {
+			N int `json:"n"`
+		}
+		err := e.admin.query(context.Background(), "SELECT toUInt32(count()) AS n FROM system.processes "+
+			"WHERE user = 'amp_reader' AND query LIKE '%amp-cancel-probe%' AND query NOT LIKE '%system.processes%'", nil,
+			func(line []byte) error { return json.Unmarshal(line, &got) })
+		if err != nil {
+			t.Fatal(err)
+		}
+		return got.N
+	}
+	for deadline := time.Now().Add(5 * time.Second); running() > 0; time.Sleep(100 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("the read still runs 5 s after its client left")
+		}
 	}
 }
 

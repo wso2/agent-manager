@@ -57,8 +57,8 @@ func TestNoOrgRunsNoQuery(t *testing.T) {
 	if err := s.DeleteAgent(ctx, "", "a"); !errors.Is(err, store.ErrMissingOrg) {
 		t.Errorf("DeleteAgent with no org = %v, want ErrMissingOrg", err)
 	}
-	if err := s.DeleteAgent(ctx, "org-a", ""); !errors.Is(err, ErrMissingAgent) {
-		t.Errorf("DeleteAgent with no agent = %v, want ErrMissingAgent", err)
+	if err := s.DeleteAgent(ctx, "org-a", ""); !errors.Is(err, store.ErrNothingToDelete) {
+		t.Errorf("DeleteAgent with no agent = %v, want ErrNothingToDelete", err)
 	}
 }
 
@@ -154,7 +154,7 @@ func TestTraceBounds(t *testing.T) {
 	params := map[string]string{}
 	far := time.Date(3000, 1, 1, 0, 0, 0, 0, time.UTC)
 	f, e := store.TraceBounds(from, far)
-	if where, empty := timeFilter(f, e, "trace_from", "trace_to", params); empty || len(params) != 1 ||
+	if where, empty := timeFilter("Timestamp", f, e, "trace_from", "trace_to", params); empty || len(params) != 1 ||
 		params["trace_from"] != strconv.FormatInt(f.UnixNano(), 10) || where != " AND Timestamp >= fromUnixTimestamp64Nano({trace_from:Int64})" {
 		t.Errorf("timeFilter of a far end = %q, %v, %v; want only the start bound, as trace_from", where, empty, params)
 	}

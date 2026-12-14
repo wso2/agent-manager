@@ -1221,6 +1221,20 @@ CREATE TABLE mod_observability_judge_connections (
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_judge_connections PRIMARY KEY (org_id)
 );
+CREATE TABLE mod_observability_score_deletes (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    agent_id UUID NOT NULL,
+    monitor_id UUID NOT NULL,
+    due_at TIMESTAMPTZ NOT NULL,
+    attempts INTEGER NOT NULL,
+    claimed_by VARCHAR(64),
+    claimed_until TIMESTAMPTZ,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_score_deletes PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_score_deletes_org_id_monitor_id UNIQUE (org_id, monitor_id)
+);
+CREATE INDEX idx_mod_observability_score_deletes_due_at ON mod_observability_score_deletes (due_at);
 CREATE TABLE mod_observability_locks (
     name VARCHAR(128) NOT NULL,
     owner VARCHAR(255),
@@ -1241,6 +1255,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '59d8ed881be77bcab51b51b7dd627b9116f6368d2fa2af125f7203833e618902', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', '8405adf79fe3a1cd9f99f7df8b66c7f54b1676dd5cba08e923d6955058e4218f', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'cf03c94154929ef6f287c1de14101dcf1c84496d19b376cbc33f5cb2994abf70', CURRENT_TIMESTAMP);
 
 COMMIT;

@@ -114,6 +114,21 @@ CREATE TABLE mod_observability_judge_connections (
     CONSTRAINT ck_mod_observability_judge_connections_1 CHECK (has_api_key IN (0, 1))
 );
 
+CREATE TABLE mod_observability_score_deletes (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    agent_id TEXT NOT NULL,
+    monitor_id TEXT NOT NULL,
+    due_at TIMESTAMP NOT NULL,
+    attempts INTEGER NOT NULL,
+    claimed_by TEXT,
+    claimed_until TIMESTAMP,
+    created_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_observability_score_deletes PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_score_deletes_org_id_monitor_id UNIQUE (org_id, monitor_id)
+);
+CREATE INDEX idx_mod_observability_score_deletes_due_at ON mod_observability_score_deletes (due_at);
+
 CREATE TABLE mod_observability_locks (
     name TEXT NOT NULL,
     owner TEXT,

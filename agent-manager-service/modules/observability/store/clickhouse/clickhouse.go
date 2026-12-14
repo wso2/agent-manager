@@ -14,15 +14,12 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package clickhouse is a store.TraceStore over the span table the OTel
-// collector's clickhouse exporter writes, read through ClickHouse's HTTP
-// interface. Every query filters on the table's org_id column.
+// Package clickhouse is the trace and score store over ClickHouse's HTTP interface; every query filters on org_id.
 package clickhouse
 
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -45,9 +42,6 @@ const (
 	AttrAgentID   = "agent-manager/agent-uid"
 )
 
-// ErrMissingAgent is returned by DeleteAgent when it is not given an agent.
-var ErrMissingAgent = errors.New("clickhouse: no agent to delete")
-
 // Config locates ClickHouse and the user that reads the span table.
 type Config struct {
 	URL      string // HTTP interface, e.g. http://clickhouse:8123
@@ -56,7 +50,7 @@ type Config struct {
 	Password string
 }
 
-// Store reads, and deletes, spans of one organization at a time.
+// Store reads and deletes spans, and writes, reads and deletes scores, of one organization at a time.
 type Store struct {
 	c *client
 }
@@ -105,21 +99,21 @@ var (
 // windowFilter narrows to [from, to]. A zero bound, or one no stored span is
 // outside of, is open; empty reports a window no stored span can be in.
 func windowFilter(from, to time.Time, params map[string]string) (where string, empty bool) {
-	return timeFilter(from, to, "from", "to", params)
+	return timeFilter("Timestamp", from, to, "from", "to", params)
 }
 
-// timeFilter is windowFilter with the bounds bound as fromKey and toKey.
-func timeFilter(from, to time.Time, fromKey, toKey string, params map[string]string) (where string, empty bool) {
+// timeFilter is windowFilter on column, with the bounds bound as fromKey and toKey.
+func timeFilter(column string, from, to time.Time, fromKey, toKey string, params map[string]string) (where string, empty bool) {
 	if (!from.IsZero() && from.After(maxStored)) || (!to.IsZero() && to.Before(minStored)) {
 		return "", true
 	}
 	if !from.IsZero() && from.After(minStored) {
 		params[fromKey] = strconv.FormatInt(from.UnixNano(), 10)
-		where += " AND Timestamp >= fromUnixTimestamp64Nano({" + fromKey + ":Int64})"
+		where += " AND " + column + " >= fromUnixTimestamp64Nano({" + fromKey + ":Int64})"
 	}
 	if !to.IsZero() && to.Before(maxStored) {
 		params[toKey] = strconv.FormatInt(to.UnixNano(), 10)
-		where += " AND Timestamp <= fromUnixTimestamp64Nano({" + toKey + ":Int64})"
+		where += " AND " + column + " <= fromUnixTimestamp64Nano({" + toKey + ":Int64})"
 	}
 	return where, false
 }
@@ -221,7 +215,7 @@ func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQu
 	}
 	// Widening a window that is not empty never empties it.
 	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
-	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
+	spread, _ := timeFilter("Timestamp", traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scope + spread + " AND TraceId IN (SELECT TraceId FROM " + Table + " WHERE " + scope +
 		" AND ParentSpanId = ''" + window + ")"
 	columns, having := traceFilters(q.Filters, params)
@@ -320,7 +314,7 @@ func (s *Store) addOverviews(ctx context.Context, sc store.Scope, q store.TraceQ
 		"root_ids":  "[" + strings.Join(roots, ",") + "]",
 	}
 	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
-	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
+	spread, _ := timeFilter("Timestamp", traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scopeFilter(sc, params) + spread + " AND TraceId IN {trace_ids:Array(String)}"
 	var columns []string
 	for _, set := range [][]string{rootColumns, rootErrorColumns, tokenColumns, conversationColumns, ioColumns, nameColumns} {
@@ -586,17 +580,16 @@ func (s *Store) NewestSpan(ctx context.Context, from, to time.Time) (time.Time, 
 	return time.Unix(0, *newest).UTC(), nil
 }
 
-// DeleteAgent deletes an agent's spans in an organization. Deleting spans
-// that are already gone is not an error, so it is safe to retry.
+// DeleteAgent deletes an agent's spans, then its scores; deleting what is gone succeeds, so a retry is safe.
 func (s *Store) DeleteAgent(ctx context.Context, orgID, agentID string) error {
-	if strings.TrimSpace(orgID) == "" {
-		return store.ErrMissingOrg
+	if err := store.CheckDelete(orgID, agentID); err != nil {
+		return err
 	}
-	if strings.TrimSpace(agentID) == "" {
-		return ErrMissingAgent
+	params := map[string]string{"org": strParam(orgID), "agent": strParam(agentID)}
+	if err := s.c.exec(ctx, "DELETE FROM "+Table+" WHERE org_id = {org:String} AND agent_id = {agent:String}", params); err != nil {
+		return err
 	}
-	return s.c.exec(ctx, "DELETE FROM "+Table+" WHERE org_id = {org:String} AND agent_id = {agent:String}",
-		map[string]string{"org": strParam(orgID), "agent": strParam(agentID)})
+	return s.c.exec(ctx, "DELETE FROM "+ScoresTable+" WHERE org_id = {org:String} AND agent_id = {agent:String}", params)
 }
 
 func toAny(m map[string]string) map[string]any {

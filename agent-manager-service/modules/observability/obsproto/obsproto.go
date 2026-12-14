@@ -20,6 +20,7 @@
 package obsproto
 
 import (
+	"errors"
 	"fmt"
 	"log/slog"
 	"time"
@@ -77,15 +78,38 @@ type LeaseRequest struct {
 	Max int `json:"max"`
 }
 
-// DeleteTask is a leased task: delete one agent's spans in one
-// organization, then report it done under LeaseID before LeaseExpires.
+// The kinds of delete task.
+const (
+	// DeleteKindAgent deletes an agent's spans and scores.
+	DeleteKindAgent = "agent"
+	// DeleteKindMonitor deletes one monitor's scores.
+	DeleteKindMonitor = "monitor"
+)
+
+// DeleteTask is a leased task: delete what Kind names, then report it done under LeaseID before LeaseExpires.
 type DeleteTask struct {
-	ID           string    `json:"id"`
-	OrgID        string    `json:"orgId"`
-	AgentID      string    `json:"agentId"`
+	ID      string `json:"id"`
+	Kind    string `json:"kind"`
+	OrgID   string `json:"orgId"`
+	AgentID string `json:"agentId"`
+	// MonitorID is set on a DeleteKindMonitor task only.
+	MonitorID    string    `json:"monitorId,omitempty"`
 	LeaseID      string    `json:"leaseId"`
 	Attempt      int       `json:"attempt"`
 	LeaseExpires time.Time `json:"leaseExpires"`
+}
+
+// Check refuses a task of an unknown kind, a monitor task without its monitor, or an agent task naming one.
+func (t DeleteTask) Check() error {
+	switch {
+	case t.Kind == DeleteKindAgent && t.MonitorID == "", t.Kind == DeleteKindMonitor && t.MonitorID != "":
+		return nil
+	case t.Kind == DeleteKindAgent:
+		return errors.New("obsproto: an agent delete task names a monitor")
+	case t.Kind == DeleteKindMonitor:
+		return errors.New("obsproto: a monitor delete task names no monitor")
+	}
+	return fmt.Errorf("obsproto: unknown delete task kind %q", t.Kind)
 }
 
 // LeaseResponse is the tasks leased, possibly none.

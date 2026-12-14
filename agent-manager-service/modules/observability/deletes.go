@@ -32,8 +32,11 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
-// spanDeletesTable queues the span deletes observability-query runs.
-const spanDeletesTable = "mod_observability_span_deletes"
+// The queues of deletes observability-query runs: agents' spans and scores, and monitors' scores.
+const (
+	spanDeletesTable  = "mod_observability_span_deletes"
+	scoreDeletesTable = "mod_observability_score_deletes"
+)
 
 // deleteLease is how long a leased delete is the leaseholder's; after it,
 // the delete can be leased again.
@@ -42,6 +45,9 @@ const deleteLease = 2 * time.Minute
 // leaseOrder is the order deletes are leased and run in: least tried first,
 // then oldest.
 const leaseOrder = "attempts, created_at, id"
+
+// scoreDeleteDelay holds a monitor's score delete until no run lease of it can be live: past runLease, a write in flight and clock drift.
+const scoreDeleteDelay = 5 * time.Minute
 
 // maxInternalBody caps a body on the module's internal routes.
 const maxInternalBody = 4 << 10
@@ -59,20 +65,37 @@ type spanDelete struct {
 
 func (spanDelete) TableName() string { return spanDeletesTable }
 
-// deletes queues a deleted agent's span delete and leases it to
-// observability-query, which deletes the spans and marks it done. amp never
-// calls the data plane: the query service comes for the work.
+// scoreDelete is a queued delete of one monitor's scores.
+type scoreDelete struct {
+	ID           string     `gorm:"column:id;primaryKey"`
+	OrgID        string     `gorm:"column:org_id"`
+	AgentID      string     `gorm:"column:agent_id"`
+	MonitorID    string     `gorm:"column:monitor_id"`
+	DueAt        time.Time  `gorm:"column:due_at"`
+	Attempts     int        `gorm:"column:attempts"`
+	ClaimedBy    *string    `gorm:"column:claimed_by"`
+	ClaimedUntil *time.Time `gorm:"column:claimed_until"`
+	CreatedAt    time.Time  `gorm:"column:created_at"`
+}
+
+func (scoreDelete) TableName() string { return scoreDeletesTable }
+
+// queueScoreDelete queues in tx the delete of a deleted monitor's scores, due after scoreDeleteDelay; a queued one is kept.
+func queueScoreDelete(tx *gorm.DB, m monitorRow) error {
+	now := dbx.Now()
+	_, err := dbx.InsertIfAbsent(tx, &scoreDelete{
+		ID: uuid.NewString(), OrgID: m.OrgID, AgentID: m.AgentID, MonitorID: m.ID, DueAt: now.Add(scoreDeleteDelay), CreatedAt: now,
+	})
+	return err
+}
+
+// deletes queues agent and monitor deletes and leases them to observability-query; amp never calls the data plane.
 type deletes struct {
 	db  func() *gorm.DB
 	log *slog.Logger
 }
 
-// agentDeleted handles agent.deleted by deleting the agent's monitors, with
-// their runs, and queuing the agent's span delete. The core records the event
-// in the delete's transaction and redelivers it until this succeeds; a
-// redelivery keeps the queued row. The organization comes
-// from the event, and from its data only when the event names none. An event
-// this can never queue, unreadable or without UUIDs, is logged and dropped.
+// agentDeleted deletes the agent's monitors and queues their score deletes and its span delete; a redelivery is harmless, a bad event is dropped.
 func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 	var agent struct {
 		ID    string `json:"id"`
@@ -90,10 +113,22 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 		d.log.Error("observability: agent.deleted event names no org or agent UUID", "event", e.ID)
 		return nil
 	}
-	if err := d.db().WithContext(ctx).Where("org_id = ? AND agent_id = ?", org, agent.ID).Delete(&monitorRow{}).Error; err != nil {
+	err := d.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var monitors []monitorRow
+		if err := tx.Select("id, org_id, agent_id").Where("org_id = ? AND agent_id = ?", org, agent.ID).Find(&monitors).Error; err != nil {
+			return err
+		}
+		for _, m := range monitors {
+			if err := queueScoreDelete(tx, m); err != nil {
+				return err
+			}
+		}
+		return tx.Where("org_id = ? AND agent_id = ?", org, agent.ID).Delete(&monitorRow{}).Error
+	})
+	if err != nil {
 		return err
 	}
-	_, err := dbx.InsertIfAbsent(d.db().WithContext(ctx), &spanDelete{
+	_, err = dbx.InsertIfAbsent(d.db().WithContext(ctx), &spanDelete{
 		ID: uuid.NewString(), OrgID: org, AgentID: agent.ID, CreatedAt: dbx.Now(),
 	})
 	return err
@@ -109,13 +144,10 @@ func fromQueryService(r *http.Request) bool {
 	return ok && wl.Name == QueryWorkload
 }
 
-// lease serves POST /internal/deletes/lease: up to the asked number of
-// queued deletes no live lease holds, each under a new lease. The least
-// tried come first, then the oldest, so deletes that keep failing never hold
-// back the rest of the queue.
+// lease serves POST /internal/deletes/lease: up to max free deletes, span deletes first, least tried then oldest first in each queue.
 func (d deletes) lease(w http.ResponseWriter, r *http.Request) {
 	if !fromQueryService(r) {
-		writeError(w, http.StatusForbidden, "only observability-query leases span deletes")
+		writeError(w, http.StatusForbidden, "only observability-query leases deletes")
 		return
 	}
 	var req obsproto.LeaseRequest
@@ -124,73 +156,113 @@ func (d deletes) lease(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	limit := min(max(req.Max, 1), obsproto.MaxLease)
-	ctx := r.Context()
+	ctx, now := r.Context(), dbx.Now()
 	db := d.db().WithContext(ctx)
-	claimed, err := dbx.ClaimRows(ctx, db, dbx.Claim{
-		Table: spanDeletesTable, Key: []string{"id"}, Limit: limit, Now: dbx.Now(), Lease: deleteLease,
-		Due: func(q *gorm.DB) *gorm.DB { return q.Order(leaseOrder) },
-	})
+	resp := obsproto.LeaseResponse{Tasks: []obsproto.DeleteTask{}}
+	var spans []spanDelete
+	token, err := claimDeletes(ctx, db, spanDeletesTable, now, func(q *gorm.DB) *gorm.DB { return q }, limit, &spans)
 	if err != nil {
 		d.fail(w, r, "leasing span deletes", err)
 		return
 	}
-	resp := obsproto.LeaseResponse{Tasks: []obsproto.DeleteTask{}}
-	if len(claimed.Keys) > 0 {
-		if err := db.Table(spanDeletesTable).Where("claimed_by = ?", claimed.Token).
-			UpdateColumn("attempts", gorm.Expr("attempts + 1")).Error; err != nil {
-			d.fail(w, r, "counting span delete attempts", err)
+	for _, row := range spans {
+		resp.Tasks = append(resp.Tasks, leasedTask(obsproto.DeleteTask{
+			ID: row.ID, Kind: obsproto.DeleteKindAgent, OrgID: row.OrgID, AgentID: row.AgentID, LeaseID: token, Attempt: row.Attempts,
+		}, row.ClaimedUntil))
+	}
+	if left := limit - len(resp.Tasks); left > 0 {
+		var scores []scoreDelete
+		due := func(q *gorm.DB) *gorm.DB { return q.Where("due_at <= ?", now) }
+		token, err := claimDeletes(ctx, db, scoreDeletesTable, now, due, left, &scores)
+		if err != nil {
+			d.fail(w, r, "leasing score deletes", err)
 			return
 		}
-		var rows []spanDelete
-		if err := db.Where("claimed_by = ?", claimed.Token).Order(leaseOrder).Find(&rows).Error; err != nil {
-			d.fail(w, r, "reading leased span deletes", err)
-			return
-		}
-		for _, row := range rows {
-			task := obsproto.DeleteTask{ID: row.ID, OrgID: row.OrgID, AgentID: row.AgentID, LeaseID: claimed.Token, Attempt: row.Attempts}
-			if row.ClaimedUntil != nil {
-				task.LeaseExpires = row.ClaimedUntil.UTC()
-			}
-			resp.Tasks = append(resp.Tasks, task)
+		for _, row := range scores {
+			resp.Tasks = append(resp.Tasks, leasedTask(obsproto.DeleteTask{
+				ID: row.ID, Kind: obsproto.DeleteKindMonitor, OrgID: row.OrgID, AgentID: row.AgentID, MonitorID: row.MonitorID,
+				LeaseID: token, Attempt: row.Attempts,
+			}, row.ClaimedUntil))
 		}
 	}
 	writeJSON(w, http.StatusOK, resp)
 }
 
-// done serves POST /internal/deletes/done: the delete is removed from the
-// queue if the caller's lease still holds it; otherwise 409, and whoever
-// holds it now repeats the delete.
+// claimDeletes leases up to limit of table's free deletes that due keeps, counts the attempt and reads them into rows.
+func claimDeletes(ctx context.Context, db *gorm.DB, table string, now time.Time, due func(*gorm.DB) *gorm.DB, limit int, rows any) (string, error) {
+	claimed, err := dbx.ClaimRows(ctx, db, dbx.Claim{
+		Table: table, Key: []string{"id"}, Limit: limit, Now: now, Lease: deleteLease,
+		Due: func(q *gorm.DB) *gorm.DB { return due(q).Order(leaseOrder) },
+	})
+	if err != nil || len(claimed.Keys) == 0 {
+		return "", err
+	}
+	if err := db.Table(table).Where("claimed_by = ?", claimed.Token).
+		UpdateColumn("attempts", gorm.Expr("attempts + 1")).Error; err != nil {
+		return "", err
+	}
+	return claimed.Token, db.Where("claimed_by = ?", claimed.Token).Order(leaseOrder).Find(rows).Error
+}
+
+// leasedTask is task with the end of its lease.
+func leasedTask(task obsproto.DeleteTask, until *time.Time) obsproto.DeleteTask {
+	if until != nil {
+		task.LeaseExpires = until.UTC()
+	}
+	return task
+}
+
+// done serves POST /internal/deletes/done: it removes the delete the caller's lease still holds, else answers 409.
 func (d deletes) done(w http.ResponseWriter, r *http.Request) {
 	if !fromQueryService(r) {
-		writeError(w, http.StatusForbidden, "only observability-query completes span deletes")
+		writeError(w, http.StatusForbidden, "only observability-query completes deletes")
 		return
 	}
 	var req obsproto.DoneRequest
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxInternalBody)).Decode(&req); err != nil || !isUUID(req.ID) || req.LeaseID == "" {
-		writeError(w, http.StatusBadRequest, "a JSON body with a span delete's id and its leaseId is required")
+		writeError(w, http.StatusBadRequest, "a JSON body with a delete's id and its leaseId is required")
 		return
 	}
 	ctx := r.Context()
-	var row spanDelete
+	var msg string
+	var attrs []any
 	err := d.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("id = ? AND claimed_by = ?", req.ID, req.LeaseID).Take(&row).Error; err != nil {
+		span, err := finishDelete[spanDelete](tx, req)
+		if err == nil {
+			msg, attrs = "observability: a deleted agent's spans and scores were deleted", []any{"org", span.OrgID, "agent", span.AgentID}
+			return nil
+		}
+		if !errors.Is(err, gorm.ErrRecordNotFound) {
 			return err
 		}
-		res := tx.Where("id = ? AND claimed_by = ?", req.ID, req.LeaseID).Delete(&spanDelete{})
-		if res.Error == nil && res.RowsAffected == 0 {
-			return gorm.ErrRecordNotFound
+		score, err := finishDelete[scoreDelete](tx, req)
+		if err == nil {
+			msg, attrs = "observability: a deleted monitor's scores were deleted", []any{"org", score.OrgID, "agent", score.AgentID, "monitor", score.MonitorID}
 		}
-		return res.Error
+		return err
 	})
 	switch {
 	case errors.Is(err, gorm.ErrRecordNotFound):
-		writeError(w, http.StatusConflict, "the span delete is not held under that lease")
+		writeError(w, http.StatusConflict, "the delete is not held under that lease")
 	case err != nil:
-		d.fail(w, r, "completing a span delete", err)
+		d.fail(w, r, "completing a delete", err)
 	default:
-		d.log.InfoContext(ctx, "observability: a deleted agent's spans were deleted", "org", row.OrgID, "agent", row.AgentID)
+		d.log.InfoContext(ctx, msg, attrs...)
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// finishDelete removes and returns the delete req's lease holds; gorm.ErrRecordNotFound if none.
+func finishDelete[T spanDelete | scoreDelete](tx *gorm.DB, req obsproto.DoneRequest) (*T, error) {
+	var row T
+	if err := tx.Where("id = ? AND claimed_by = ?", req.ID, req.LeaseID).Take(&row).Error; err != nil {
+		return nil, err
+	}
+	res := tx.Where("id = ? AND claimed_by = ?", req.ID, req.LeaseID).Delete(new(T))
+	if res.Error == nil && res.RowsAffected == 0 {
+		return nil, gorm.ErrRecordNotFound
+	}
+	return &row, res.Error
 }
 
 // fail answers a database failure with 500, logging what failed.

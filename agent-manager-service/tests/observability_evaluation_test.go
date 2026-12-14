@@ -124,15 +124,22 @@ func TestObservabilityEvaluationRoutes(t *testing.T) {
 	admin := w.as(w.a, evaluationScopes...)
 	// Core admin and trace:read, but no evaluation permission.
 	none := w.a.full
+	var monitorID string
 	for _, r := range routes {
 		code, body := w.call(t, none, r.method, r.path, r.body)
 		assert.Equal(t, http.StatusForbidden, code, "without the permission: %s %s: %s", r.method, r.path, body)
 		if r.path == evalMonitors+"/quality/runs/"+runID+evalProject {
 			addEvalRun(t, w, runID)
 		}
+		if r.method == http.MethodDelete && r.path == evalMonitor("") {
+			require.NoError(t, w.db.Table("mod_observability_monitors").Where("org_id = ? AND name = ?", w.a.id, "quality").Pluck("id", &monitorID).Error)
+		}
 		code, body = w.call(t, admin, r.method, r.path, r.body)
 		assert.Equal(t, r.want, code, "%s %s: %s", r.method, r.path, body)
 	}
+	var queued int64
+	require.NoError(t, w.db.Table("mod_observability_score_deletes").Where("org_id = ? AND monitor_id = ?", w.a.id, monitorID).Count(&queued).Error)
+	assert.Equal(t, int64(1), queued, "deleting the monitor queues the delete of its scores")
 
 	w = w.restart()
 	for _, r := range routes {

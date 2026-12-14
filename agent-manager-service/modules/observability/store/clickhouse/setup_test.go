@@ -170,7 +170,7 @@ func TestSetupSQLRefusesWhatItCannotExpress(t *testing.T) {
 		{"<quota>default</quota>", "<quota>tight</quota>"},
 		{"<profile>default</profile>", "<access_management>1</access_management><profile>default</profile>"},
 		{"<query>GRANT INSERT ON otel.otel_traces</query>", "<query>GRANT INSERT ON otel.otel_traces TO amp_reader</query>"},
-		{"<readonly>2</readonly>", "<readonly>2'</readonly>"},
+		{"<max_execution_time>25</max_execution_time>", "<max_execution_time>25'</max_execution_time>"},
 	} {
 		_, err := setupSQL([]byte(strings.Replace(string(file), change[0], change[1], 1)))
 		assert.Error(t, err, change[1])
