@@ -22,7 +22,10 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -380,8 +383,7 @@ func TestA2AAgentKindRetriesWhenBuildsCannotBeListed(t *testing.T) {
 	require.Error(t, err)
 }
 
-// A release's image and a build's parameters never change, so a resolved release is not looked up again; a
-// fallback is, since the build may only be missing for now.
+// A release's image and a build's parameters never change, so a resolved release is not looked up again.
 func TestA2AAgentKindCachesAResolvedRelease(t *testing.T) {
 	ocOf := func(kind *A2AAgentKind) *clientmocks.OpenChoreoClientMock {
 		return kind.ocClient.(*clientmocks.OpenChoreoClientMock)
@@ -398,13 +400,57 @@ func TestA2AAgentKindCachesAResolvedRelease(t *testing.T) {
 	assert.Len(t, oc.ListBuildsCalls(), 1)
 	assert.Len(t, oc.GetComponentCalls(), 1)
 	assert.Len(t, oc.GetReleaseBindingRolloutCalls(), 2)
+}
 
-	fallback := goldenA2AKindFrom(t, nil, nil, noBuildRelease("/v1"))
-	for range 2 {
-		_, err := fallback.Render(context.Background(), artifact)
+// A release no build produced is looked up again only after a while, since its build may be missing for now, and its
+// warning is logged once, not on every drift pass.
+func TestA2AAgentKindCachesAReleaseWithoutABuildForAWhile(t *testing.T) {
+	var logs bytes.Buffer
+	kind := goldenA2AKindFrom(t, nil, nil, noBuildRelease("/v1"))
+	kind.logger = slog.New(slog.NewTextHandler(&logs, nil))
+	clock := time.Now()
+	kind.releaseBasePaths.now = func() time.Time { return clock }
+	oc := kind.ocClient.(*clientmocks.OpenChoreoClientMock)
+	artifact := goldenA2AArtifact()
+	render := func() {
+		t.Helper()
+		_, err := kind.Render(context.Background(), artifact)
 		require.NoError(t, err)
 	}
-	assert.Len(t, ocOf(fallback).GetComponentReleaseImageCalls(), 2)
+
+	render()
+	render()
+	assert.Len(t, oc.GetComponentReleaseImageCalls(), 1)
+
+	clock = clock.Add(releaseBasePathMissTTL + time.Second)
+	render()
+	assert.Len(t, oc.GetComponentReleaseImageCalls(), 2)
+	assert.Equal(t, 1, strings.Count(logs.String(), "No build produced"))
+}
+
+// A failed lookup is never remembered: the next render asks again.
+func TestA2AAgentKindDoesNotCacheAFailedLookup(t *testing.T) {
+	release := generatedRelease("/v1")
+	release.buildsErr = errors.New("connection refused")
+	kind := goldenA2AKindFrom(t, nil, nil, release)
+
+	for range 2 {
+		_, err := kind.Render(context.Background(), goldenA2AArtifact())
+		require.Error(t, err)
+	}
+	assert.Len(t, kind.ocClient.(*clientmocks.OpenChoreoClientMock).ListBuildsCalls(), 2)
+}
+
+func TestReleaseBasePathCacheIsBounded(t *testing.T) {
+	cache := newReleaseBasePathCache(3)
+	for i := range 5 {
+		cache.storeFound(fmt.Sprintf("ou/r%d", i), "/v1")
+	}
+	assert.Len(t, cache.entries, 3)
+	basePath, found, cached := cache.get("ou/r4")
+	assert.True(t, cached)
+	assert.True(t, found)
+	assert.Equal(t, "/v1", basePath)
 }
 
 func TestA2AAgentKindRendersTodaysYAMLForAnExternalAgent(t *testing.T) {
@@ -582,6 +628,22 @@ func TestA2AAgentDriftedWaitsForTheReleaseToServe(t *testing.T) {
 	assert.True(t, drifted, "a new service URL is drift while rolling out")
 
 	_, drifted, err = a2aDriftKindFrom(t, generatedRelease("/v2"), atV1).Drifted(context.Background(), placement)
+	require.NoError(t, err)
+	assert.True(t, drifted)
+}
+
+// A drift pass that can't read the release still reports a new service URL: the URL needs no lookup.
+func TestA2AAgentDriftedReportsANewURLWhenTheReleaseCannotBeRead(t *testing.T) {
+	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
+	atV1 := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))
+	unreadable := generatedRelease("/v1")
+	unreadable.releaseErr = errors.New("connection refused")
+
+	_, _, err := a2aDriftKindFrom(t, unreadable, atV1).Drifted(context.Background(), placement)
+	require.Error(t, err)
+
+	unreadable.serviceURL = "http://elsewhere.dp-default:9099/"
+	_, drifted, err := a2aDriftKindFrom(t, unreadable, atV1).Drifted(context.Background(), placement)
 	require.NoError(t, err)
 	assert.True(t, drifted)
 }

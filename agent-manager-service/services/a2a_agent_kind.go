@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"log/slog"
 	"slices"
-	"sync"
 	"time"
 
 	"github.com/google/uuid"
@@ -49,22 +48,20 @@ type a2aAgentEnv struct {
 // platform_agent_exposures, an external agent in a2a_proxies (joined to its artifact on the handle). Its Render
 // calls OpenChoreo, or fetches the external origin's card, so only the worker renders it.
 type A2AAgentKind struct {
-	tx              TxRunner
-	exposures       *PlatformAgentExposures
-	proxyRepo       repositories.A2AProxyRepository
-	cardRepo        repositories.A2AAgentCardRepository
-	deploymentRepo  repositories.DeploymentRepository
-	agentConfigRepo repositories.AgentConfigRepository
-	ocClient        client.OpenChoreoClient
-	builds          imageBuilds
-	fetcher         A2ACardFetcher
-	apiKeyRepo      repositories.APIKeyRepository
-	events          *GatewayEventsService
-	encryptionKey   []byte
-	logger          *slog.Logger
-	// releaseBasePaths holds the base path resolved for a release, keyed by organization and release name: a
-	// release's image and the parameters of the build that produced it never change.
-	releaseBasePaths sync.Map
+	tx               TxRunner
+	exposures        *PlatformAgentExposures
+	proxyRepo        repositories.A2AProxyRepository
+	cardRepo         repositories.A2AAgentCardRepository
+	deploymentRepo   repositories.DeploymentRepository
+	agentConfigRepo  repositories.AgentConfigRepository
+	ocClient         client.OpenChoreoClient
+	builds           imageBuilds
+	fetcher          A2ACardFetcher
+	apiKeyRepo       repositories.APIKeyRepository
+	events           *GatewayEventsService
+	encryptionKey    []byte
+	logger           *slog.Logger
+	releaseBasePaths *releaseBasePathCache
 }
 
 // NewA2AAgentKind builds the A2A agent kind.
@@ -88,6 +85,7 @@ func NewA2AAgentKind(
 		deploymentRepo: deploymentRepo, agentConfigRepo: agentConfigRepo,
 		ocClient: ocClient, builds: imageBuilds{ocClient: ocClient, kinds: kinds}, fetcher: fetcher,
 		apiKeyRepo: apiKeyRepo, events: events, encryptionKey: encryptionKey, logger: logger,
+		releaseBasePaths: newReleaseBasePathCache(releaseBasePathCacheLimit),
 	}
 }
 
@@ -202,8 +200,8 @@ func (k *A2AAgentKind) releaseBasePath(
 		return "", false, nil
 	}
 	cacheKey := exposure.OUID + "/" + releaseName
-	if cached, ok := k.releaseBasePaths.Load(cacheKey); ok {
-		return cached.(string), true, nil
+	if basePath, found, cached := k.releaseBasePaths.get(cacheKey); cached {
+		return basePath, found, nil
 	}
 	image, err := k.ocClient.GetComponentReleaseImage(ctx, exposure.OUID, releaseName)
 	switch {
@@ -217,12 +215,14 @@ func (k *A2AAgentKind) releaseBasePath(
 		return "", false, err
 	}
 	if build == nil {
-		k.logger.Warn("No build produced the A2A agent's release image; its base path is unknown",
-			"agentName", exposure.AgentName, "environment", exposure.EnvironmentName,
-			"release", releaseName, "image", image)
+		if k.releaseBasePaths.storeMiss(cacheKey) {
+			k.logger.Warn("No build produced the A2A agent's release image; its base path is unknown",
+				"agentName", exposure.AgentName, "environment", exposure.EnvironmentName,
+				"release", releaseName, "image", image)
+		}
 		return "", false, nil
 	}
-	k.releaseBasePaths.Store(cacheKey, build.A2ABasePath)
+	k.releaseBasePaths.storeFound(cacheKey, build.A2ABasePath)
 	return build.A2ABasePath, true, nil
 }
 
@@ -507,11 +507,15 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 		if err != nil {
 			return "", false, err
 		}
+		// The URL first: it needs no lookup, so a release that can't be read doesn't hide a URL change.
+		if !sameA2AUpstream(upstreamURL, deployed.upstreamURL) {
+			return endpointChangedReason, true, nil
+		}
 		transports, err := k.platformTransports(ctx, exposure, rollout, deployed.transports)
 		if err != nil {
 			return "", false, err
 		}
-		if !sameA2AUpstream(upstreamURL, deployed.upstreamURL) || !slices.Equal(transports, deployed.transports) {
+		if !slices.Equal(transports, deployed.transports) {
 			return endpointChangedReason, true, nil
 		}
 	}
