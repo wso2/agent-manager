@@ -337,8 +337,8 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
       ("hosting", "managed | self_hosted"), ("vhost", ""), ("runtime_url", "")])
 card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
      "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
-     "How the gateway authenticates, the keys it sends spans with, and the change feed it syncs from.",
-     [("token_prefix", "unique"), ("status", "active | revoked"), ("public_key", "gateway key, spans only"),
+     "How the gateway authenticates, the keys it sends spans with (listed only), and the change feed it syncs from.",
+     [("token_prefix", "unique"), ("status", "active | revoked"), ("gateway_id", "gateway key, spans only"),
       ("seq, action", "change-feed entry")])
 RY = 620
 card("apikeys", "gateway", 975, RY, 245, "API key", "api_keys",
@@ -535,10 +535,12 @@ card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
-card("obskey", "obs", 1760, 0, OW, "Span key request", "key_requests",
-     "A call waiting for an agent's span key. observability-query leases it, signs the key and seals it to the call's one-time key.",
-     [("agent_id", "the agent"), ("seal_key", "the waiting call's public key"), ("sealed_key", "the signed key, sealed"),
-      ("created_at", "dropped after a minute")], chips=["queue"])
+card("obskey", "obs", 1760, 0, OW, "Key request", "key_requests",
+     "A call waiting for an agent's span key or a gateway's key, or a gateway key cancel. observability-query leases it, "
+     "signs the key and seals it to the call's one-time key, or cancels the keys and confirms it.",
+     [("kind", "agent | gateway | gateway-cancel"), ("agent_id, gateway_id", "whom the key names"),
+      ("seal_key", "the waiting call's public key"), ("sealed_key", "the signed key, sealed"),
+      ("created_at", "dropped after a minute; cancels stay")], chips=["queue"])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
