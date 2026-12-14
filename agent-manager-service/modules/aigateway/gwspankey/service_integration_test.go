@@ -300,7 +300,14 @@ func TestCancelUnlistsTheKeyAndQueuesItsCancel(t *testing.T) {
 
 	assert.ErrorIs(t, svc.Cancel(ctx, org, gw.UUID.String(), gone.ID), ErrKeyNotFound, "cancelled twice")
 	assert.ErrorIs(t, svc.Cancel(ctx, org, gw.UUID.String(), "not-a-key-id"), ErrKeyNotFound, "not a key ID")
+	for name, spelling := range map[string]string{
+		"in braces": "{" + kept.ID + "}", "a URN": "urn:uuid:" + kept.ID,
+		"without dashes": strings.ReplaceAll(kept.ID, "-", ""), "in capitals": strings.ToUpper(kept.ID),
+	} {
+		assert.ErrorIs(t, svc.Cancel(ctx, org, gw.UUID.String(), spelling), ErrKeyNotFound, name)
+	}
 	assert.Len(t, issuer.cancelsOf(org), 1)
+	assert.Equal(t, []string{kept.ID}, listed(t, svc, org, gw.UUID.String()), "another spelling of a key ID cancelled it")
 }
 
 func TestWithObservabilityOffNoKeyIsMadeOrCancelled(t *testing.T) {

@@ -174,7 +174,8 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) e
 	if err != nil {
 		return err
 	}
-	if _, err := uuid.Parse(keyID); err != nil {
+	// Key IDs are canonical UUIDs; another spelling of one names no key.
+	if id, err := uuid.Parse(keyID); err != nil || id.String() != keyID {
 		return ErrKeyNotFound
 	}
 	issuer, ok := s.issuerOf()
