@@ -21,14 +21,12 @@ import { renderHook, waitFor, type RenderedHook } from "../../test-utils/render-
 
 const ui = vi.hoisted(() => ({
   pushSnackBar: vi.fn(),
-  observabilityPresent: true,
   getToken: async () => "tok",
 }));
 const api = vi.hoisted(() => ({ createSpanKey: vi.fn() }));
 
 vi.mock("@agent-management-platform/views", () => ({
   useSnackBar: () => ({ pushSnackBar: ui.pushSnackBar }),
-  useIsUIModuleInstalled: (id: string) => (id === "ai-observability" ? ui.observabilityPresent : true),
 }));
 vi.mock("@agent-management-platform/auth", () => ({
   useAuthHooks: () => ({ getToken: ui.getToken, isAuthenticated: true, logout: vi.fn() }),
@@ -48,7 +46,6 @@ afterEach(() => {
   rendered?.unmount();
   rendered = undefined;
   vi.resetAllMocks();
-  ui.observabilityPresent = true;
 });
 
 describe("useSpanKey", () => {
@@ -74,12 +71,5 @@ describe("useSpanKey", () => {
     await waitFor(() => hook.result.current.error != null);
     expect(api.createSpanKey).toHaveBeenCalledTimes(1);
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
-  });
-
-  it("asks for nothing while the observability module is absent", async () => {
-    ui.observabilityPresent = false;
-    const hook = await renderHook(() => useSpanKey(p, body, true));
-    rendered = hook as RenderedHook<unknown>;
-    expect(api.createSpanKey).not.toHaveBeenCalled();
   });
 });

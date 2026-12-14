@@ -58,8 +58,10 @@ export const TokenGenerationStep = ({
   const autoGenFired = useRef(false);
   const { addConfirmation } = useConfirmationDialog();
   const canManageTokens = useFeatureAccess("agent_token_manage");
-  // The key is the agent's span key, which the observability module's data plane signs.
-  const observabilityOff = useIsUIModuleInstalled("ai-observability") === false;
+  // The key is the agent's span key, which the observability module's data plane signs: asked
+  // for only once the module is known to be on.
+  const observability = useIsUIModuleInstalled("ai-observability");
+  const observabilityOff = observability === false;
 
   // Session-scoped guard so a reopen never silently re-mints (#1140). Scoped per
   // (org, project, agent, environment).
@@ -68,7 +70,7 @@ export const TokenGenerationStep = ({
   const { data, isFetching, error, refetch } = useSpanKey(
     { agentName, projName, orgName },
     { expires_in: duration },
-    enabled,
+    enabled && observability === true,
     environment,
   );
   const token = data?.token ?? null;
