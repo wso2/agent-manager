@@ -3578,7 +3578,7 @@ type BudgetListResponse struct {
 
 // BudgetMetadata defines model for BudgetMetadata.
 type BudgetMetadata struct {
-	// Annotations ai-control-plane.choreolabs.com/org-id is the handle of the organization that owns the budget: it must be the organization in the path, and is added when left out, so every returned budget has it. A budget belongs to the organization; to limit a project, list a project filter. Other annotations are ignored.
+	// Annotations ai-control-plane.choreolabs.com/org-id is the handle of the organization that owns the budget: it must be the organization in the path, and is added when left out, so every returned budget has it. A budget belongs to the organization; to limit a project, list a project filter. Other annotations are refused.
 	Annotations *map[string]string `json:"annotations,omitempty"`
 
 	// Labels One-word labels to organize and find budgets: each 1-63 characters of letters, digits, '.', '_' or '-', starting and ending with a letter or digit (no spaces); no repeats. Can change. Not sent to gateways.
