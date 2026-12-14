@@ -173,6 +173,8 @@ On the data plane's machine, from the bundle's `observability` folder:
    clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password --multiquery < observability-setup.sql
    ```
 
+Optional: when a certificate of step 1 is from your company's CA, observability-query has to trust that CA before step 8: until it downloads Agent Manager's public keys it doesn't listen, so `--wait` fails. Mount the CA bundle into observability-query and set `SSL_CERT_FILE` to it there; the folder's `docker-compose.yml` has neither, so add both to its `observability-query` service.
+
 8. Start:
 
    ```bash
@@ -180,8 +182,6 @@ On the data plane's machine, from the bundle's `observability` folder:
    ```
 
 9. Put HTTPS in front of the collector's and observability-query's ports, which listen on `127.0.0.1` only, at the addresses `amp.yaml` names in step 2 ([Before exposing the data plane beyond localhost](#before-exposing-the-data-plane-beyond-localhost)).
-
-Optional: when the certificate of step 1 is from your company's CA, observability-query has to trust that CA. Mount the CA bundle into observability-query and set `SSL_CERT_FILE` to it there; the folder's `docker-compose.yml` has neither, so add both to its `observability-query` service, then run step 8's command again.
 
 The folder runs no credential step and no bundled ClickHouse. observability-query's root filesystem is writable there, since Compose gives a secret from `.env` only to such a container; it still runs as user 1000 with no capabilities. After changing `observability.yaml`, run `docker compose down` and `docker compose up -d --wait` in this folder.
 
