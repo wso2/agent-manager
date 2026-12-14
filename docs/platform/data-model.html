@@ -1198,6 +1198,21 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="1774" y="3142" width="89" height="18" rx="9" fill="#e0e7ff"/>
 <text x="1819" y="3155" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
+<g class="card" id="card-obsplane">
+<rect x="2150" y="2922" width="360" height="200" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2150" y="2922" width="6" height="200" rx="3" fill="#4d7c0f"/>
+<text x="2164" y="2946" class="ctitle" fill="#0f172a">Own data plane</text>
+<text x="2164" y="2960" class="ctable">planes</text>
+<text x="2164" y="2982" class="cpurpose" fill="#0f172a">An organization's own observability data plane: where</text>
+<text x="2164" y="2998" class="cpurpose" fill="#0f172a">its spans go and its traces are read. Only that plane</text>
+<text x="2164" y="3014" class="cpurpose" fill="#0f172a">leases the organization's key requests and span</text>
+<text x="2164" y="3030" class="cpurpose" fill="#0f172a">deletes.</text>
+<line x1="2164" y1="3039" x2="2498" y2="3039" stroke="#e2e8f0"/>
+<text x="2164" y="3056"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="2164" y="3072"><tspan class="fkey">otlp_endpoint, query_url</tspan><tspan class="fnote" dx="7">its addresses</tspan></text>
+<text x="2164" y="3088"><tspan class="fkey">credential_id, subject</tspan><tspan class="fnote" dx="7">its credential, by ID</tspan></text>
+<text x="2164" y="3104"><tspan class="fkey">last_seen_at</tspan><tspan class="fnote" dx="7">its last report</tspan></text>
+</g>
 </svg>
 </body>
 </html>

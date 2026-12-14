@@ -11,7 +11,7 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 ## Decisions that shape the schema
 
 - AMP 2.x only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred, and evaluation (evaluators, monitors, runs, scores, alerts) is not part of AMP 2.x; if they come back, they come as modules with their own tables.
-- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 37 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's two under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
+- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 37 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's four under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
 - Multi-tenant, with the organization taken from the caller's token. No table holds organizations: every tenant-owned row carries its `org_id`, and an organization exists in the database through its `default` environment, created on its first request.
 - Environments are kept for a later version but hidden in AMP 2.x. Every org gets one `default` environment. AMP 2.x's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
 - Console login is file-based to start with: a default username and password belong to a trial org (`DEFAULT_ORG_OU_ID`); connecting an identity provider starts in the provider's own org, and the trial org's rows stay behind under its id; a file maps scopes to roles (admin, developer). No users, roles or scopes tables. Tables refer to users by username.
@@ -19,7 +19,7 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 - Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `amp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
-- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes and store health reports. Runtime logs, build logs and metrics are not stored.
+- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes, store health reports, waiting key requests and organizations' own data planes. Runtime logs, build logs and metrics are not stored.
 - Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, SQL Server 2025 or Oracle 19c.
 
 ## Database rules
@@ -707,10 +707,12 @@ Unique (org_id, publication_id, kind).
 
 ### Observability module tables
 
-The `observability` module (`modules/observability`) creates its two tables with its own migration, rendered from `modules/observability/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They hold no span content: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
+The `observability` module (`modules/observability`) creates its four tables with its own migrations, rendered from `modules/observability/schema/` by `make schema`, as the AI Gateway's are. They hold no span content: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
 
 - `mod_observability_span_deletes`: one row per deleted agent whose spans observability-query is to delete. id, org_id, agent_id (unique per org), attempts, claimed_by, claimed_until, created_at. The `agent.deleted` handler inserts it; observability-query leases it, deletes the spans and removes the row under its lease. A lease that runs out lets the row be leased again.
 - `mod_observability_reports`: observability-query's last report of the trace store's health, PK instance, one row per query instance: store, store_reachable, newest_span, keys_file_age_seconds, error, reported_at. Health shows the newest. Aggregates only.
+- `mod_observability_key_requests`: a span key, gateway key or gateway key cancel waiting for observability-query, which leases it and returns the key sealed to the waiting call. id, kind, org_id, slot, project_id, agent_id, environment_id, gateway_id, key_id, organization, project, agent, lifetime_seconds, seal_key, sealed_key, claimed_by, claimed_until, created_at. Never holds a key in plain text; the row is removed once its key is read.
+- `mod_observability_planes`: one row per organization that runs its own data plane, PK org_id: otlp_endpoint, gateway_otlp_endpoint, query_url, credential_id, subject (the credential's, checked on each of the plane's calls), connected_by, connected_at, and the plane's last report: last_seen_at, store, store_reachable, newest_span, report_error. No credential, only its ID. An organization with a row has its work leased only by its own plane.
 
 ## Known differences from the code
 

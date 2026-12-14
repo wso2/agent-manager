@@ -541,6 +541,11 @@ card("obskey", "obs", 1760, 0, OW, "Key request", "key_requests",
      [("kind", "agent | gateway | gateway-cancel"), ("agent_id, gateway_id", "whom the key names"),
       ("seal_key", "the waiting call's public key"), ("sealed_key", "the signed key, sealed"),
       ("created_at", "dropped after a minute; cancels stay")], chips=["queue"])
+card("obsplane", "obs", 2150, 0, OW, "Own data plane", "planes",
+     "An organization's own observability data plane: where its spans go and its traces are read. "
+     "Only that plane leases the organization's key requests and span deletes.",
+     [("otlp_endpoint, query_url", "its addresses"), ("credential_id, subject", "its credential, by ID"),
+      ("last_seen_at", "its last report")])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -597,7 +602,8 @@ for k in ("hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
 cards["hpub"].y = HY + cards["hportal"].h + 44
 cards["obskey"].y = HY + cards["obsdel"].h + 44
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey"])
+cards["obsplane"].y = HY + cards["obsrep"].h + 44
+h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey", "obsplane"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
