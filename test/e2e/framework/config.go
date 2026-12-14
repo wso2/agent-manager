@@ -81,7 +81,7 @@ func LoadConfig() *Config {
 		ReadinessTimeout:         envDurationOrDefault("READINESS_TIMEOUT", 5*time.Minute),
 		TavilyAPIKey:             envOrDefault("TAVILY_API_KEY", ""),
 		OpenAIAPIKey:             envOrDefault("OPENAI_API_KEY", ""),
-		OpenAIModel:              envOrDefault("OPENAI_MODEL", "gpt-5.1-mini"),
+		OpenAIModel:              envOrDefault("OPENAI_MODEL", "gpt-5.4-mini"),
 		A2ACardTestUpstreamHosts: splitHostList(os.Getenv("A2A_CARD_TEST_UPSTREAM_HOSTS")),
 	}
 }
