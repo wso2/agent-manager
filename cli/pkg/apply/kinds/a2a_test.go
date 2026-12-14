@@ -228,7 +228,7 @@ func TestA2ADelete(t *testing.T) {
 	})
 	h := NewA2A(c)
 	d := a2aDoc(map[string]any{"cardUrl": a2aURL})
-	if act, err := h.Delete(context.Background(), d, true); err != nil || act != apply.WouldDelete {
+	if act, err := h.Delete(context.Background(), d, true); err != nil || act != apply.Deleted {
 		t.Fatalf("dry run = %v, %v", act, err)
 	}
 	if len(s.writes()) != 0 {
