@@ -23,8 +23,6 @@ import type { ComponentType } from "react";
 import {
   BookOpen,
   ChartColumn,
-  KeyRound,
-  UserRoundCog,
   Cpu,
   House,
   LayoutDashboard,
@@ -54,9 +52,7 @@ interface ComingSoonEntry {
 
 const COMING_SOON: ComingSoonEntry[] = [
   { id: "catalog", label: "Catalog", icon: BookOpen, route: orgNav.catalog, section: "main", order: 7 },
-  { id: "credentials", label: "Credentials", icon: KeyRound, route: orgNav.credentials, section: "agent-identities", order: 40 },
   { id: "analytics", label: "Analytics", icon: ChartColumn, route: orgNav.analytics, section: "observability", order: 10 },
-  { id: "token-idp-configs", label: "Token IdP configs", icon: UserRoundCog, route: orgNav.tokenIdpConfigs, section: "infrastructure", order: 30 },
   { id: "models", label: "Models", icon: Cpu, route: orgNav.models, section: "resources", order: 40 },
 ];
 

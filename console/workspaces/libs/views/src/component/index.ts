@@ -54,3 +54,4 @@ export * from './UIModuleStatus';
 export * from './AgentTypes';
 export * from './ResourceSummaries';
 export * from './PageTabs';
+export * from './TabActions';

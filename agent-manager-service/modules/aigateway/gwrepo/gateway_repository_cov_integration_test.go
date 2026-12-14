@@ -32,7 +32,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // covGateway registers a gateway through the repository and returns it.
@@ -248,66 +247,6 @@ func TestCovGatewayRepoEnvironmentMappings(t *testing.T) {
 	ofA, err = repo.GetEnvironmentMappingsByGatewayID(a.UUID.String())
 	require.NoError(t, err)
 	assert.Empty(t, ofA)
-}
-
-// Identity providers upsert by gateway and name, list per gateway, environment (deduplicated) and organization, and
-// the reserved and system ones are protected.
-func TestCovGatewayRepoIdentityProviders(t *testing.T) {
-	gdb := db.GetDB()
-	repo := NewGatewayRepo(gdb)
-	ou := newOrg(t)
-	a := covGateway(t, repo, ou, gwmodels.GatewayRoleIngress, "")
-	b := covGateway(t, repo, ou, gwmodels.GatewayRoleEgress, "")
-	env := envOf(t, ou, "dev")
-	for _, g := range []uuid.UUID{a.UUID, b.UUID} {
-		require.NoError(t, repo.CreateEnvironmentMapping(&gwmodels.GatewayEnvironmentMapping{GatewayUUID: g, EnvironmentUUID: env}))
-	}
-	idp := func(gw uuid.UUID, name, issuer, typ string) *gwmodels.GatewayIdentityProvider {
-		return &gwmodels.GatewayIdentityProvider{
-			UUID: uuid.New(), GatewayUUID: gw, Name: name, Issuer: issuer, JWKSUri: issuer + "/jwks", Type: typ,
-		}
-	}
-
-	require.ErrorIs(t, repo.UpsertIdentityProvider(idp(a.UUID, gwmodels.ReservedIdentityProviderName, "https://x", gwmodels.IdentityProviderTypeCustom)),
-		httpx.ErrInvalidInput)
-	require.Error(t, repo.UpsertIdentityProvider(idp(uuid.New(), "orphan", "https://x", gwmodels.IdentityProviderTypeCustom)),
-		"a provider needs a gateway")
-	require.NoError(t, repo.UpsertIdentityProvider(idp(a.UUID, "corp", "https://old", gwmodels.IdentityProviderTypeCustom)))
-	require.NoError(t, repo.UpsertIdentityProvider(idp(a.UUID, "corp", "https://new", gwmodels.IdentityProviderTypeCustom)))
-	require.NoError(t, repo.UpsertIdentityProvider(idp(b.UUID, "corp", "https://new", gwmodels.IdentityProviderTypeCustom)))
-	require.NoError(t, repo.UpsertIdentityProvider(idp(a.UUID, "platform", "https://p", gwmodels.IdentityProviderTypeSystem)))
-
-	ofA, err := repo.ListIdentityProvidersByGateway(a.UUID.String())
-	require.NoError(t, err)
-	require.Len(t, ofA, 2)
-	assert.Equal(t, "corp", ofA[0].Name, "ordered by name")
-	assert.Equal(t, "https://new", ofA[0].Issuer, "the upsert updated the row in place")
-	inEnv, err := repo.ListIdentityProvidersByEnvironment(env.String())
-	require.NoError(t, err)
-	assert.Len(t, inEnv, 2, "one per name across the environment's gateways")
-	inOrg, err := repo.ListIdentityProvidersByOrg(ou)
-	require.NoError(t, err)
-	assert.Len(t, inOrg, 3)
-	for _, p := range inOrg {
-		assert.Equal(t, env.String(), p.EnvironmentUUID)
-		assert.NotEmpty(t, p.GatewayName)
-	}
-
-	require.ErrorIs(t, repo.DeleteIdentityProvider(a.UUID.String(), gwmodels.ReservedIdentityProviderName), httpx.ErrInvalidInput)
-	require.ErrorIs(t, repo.DeleteIdentityProvider(a.UUID.String(), "ThunderKeyManager"), httpx.ErrInvalidInput)
-	// A provider's recorded type protects it, not its name: an env-Thunder-style name
-	// recorded as system stays, one recorded as custom can be removed.
-	require.NoError(t, repo.UpsertIdentityProvider(idp(b.UUID, "amp-thunder-org-env", "https://t", gwmodels.IdentityProviderTypeSystem)))
-	require.ErrorIs(t, repo.DeleteIdentityProvider(b.UUID.String(), "amp-thunder-org-env"), httpx.ErrInvalidInput)
-	require.NoError(t, repo.UpsertIdentityProvider(idp(b.UUID, "amp-thunder-lookalike", "https://l", gwmodels.IdentityProviderTypeCustom)))
-	require.NoError(t, repo.DeleteIdentityProvider(b.UUID.String(), "amp-thunder-lookalike"))
-	require.ErrorIs(t, repo.DeleteIdentityProvider(a.UUID.String(), "platform"), httpx.ErrInvalidInput, "a system provider stays")
-	require.ErrorIs(t, repo.DeleteIdentityProvider(a.UUID.String(), "missing"), gorm.ErrRecordNotFound)
-	require.NoError(t, repo.DeleteIdentityProvider(a.UUID.String(), "corp"))
-	ofA, err = repo.ListIdentityProvidersByGateway(a.UUID.String())
-	require.NoError(t, err)
-	require.Len(t, ofA, 1)
-	assert.Equal(t, "platform", ofA[0].Name)
 }
 
 // Registration in a transaction locks, inserts and counts the environment's ingress gateways, and rolls back as one.

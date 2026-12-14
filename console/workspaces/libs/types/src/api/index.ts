@@ -48,3 +48,6 @@ export * from './monitor-alerts';
 export * from './budgets';
 export * from './pricing';
 export * from './subscription-plans';
+export * from './identity-providers';
+export * from './settings';
+export * from './oauth2-keys';

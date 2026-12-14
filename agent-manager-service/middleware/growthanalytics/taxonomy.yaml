@@ -422,26 +422,6 @@ features:
         - type: "count"
           label: "Gateway Changes"
     sub_features:
-      - code: "amp.deployment-ops.register-gateway.identity-provider"
-        name: "Gateway Identity Provider Configuration"
-        description: "Configure or remove an OIDC identity provider on a gateway. OIDC discovery is a read and is not tracked."
-        category: "deployment-ops"
-        tier: "core"
-        status: "stable"
-        availability:
-          introduced_in: "1.0.0"
-        tracking:
-          event_name: "amp.deployment-ops.register-gateway.identity-provider"
-          event_category: "engagement"
-          platforms: ["web", "api"]
-          dimensions:
-            - name: "action"
-              type: "enum"
-              values: ["configured-gateway-identity-provider", "removed-gateway-identity-provider"]
-              required: true
-          aggregations:
-            - type: "count"
-              label: "Gateway Identity Provider Changes"
       - code: "amp.deployment-ops.register-gateway.token"
         name: "Gateway Token Management"
         description: "Rotate or revoke a gateway's registration token (managed and self-hosted gateways)."

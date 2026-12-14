@@ -98,6 +98,8 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `JWT_SIGNING_DEFAULT_ENVIRONMENT` | `jwt.signing_default_environment` | `default` | Environment an agent token names when none is given. |
 | `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `00000000-0000-0000-0000-000000000001` | The trial organization file sign-in tokens name, and the organization the AI Gateway registers its default gateway in. Connecting an identity provider starts in its own organization: set this to it (its tokens' ouId) for the default gateway to be there. |
 | `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The trial organization's handle. Do not change it once in use: traces are found by it. |
+| `IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` | `identity.provider_allow_private_endpoints` | `false` | Allow the identity provider endpoints the platform calls (token, registration and discovery) on private or loopback addresses, such as an identity server inside your network. https is still required unless IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS is set. The authorization endpoint and JWKS URI are only stored and shown, for browsers and gateways, so any address is accepted for them. |
+| `IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS` | `identity.provider_allow_http_endpoints` | `false` | Allow identity provider endpoints over plain http, which sends credentials in the clear; for local development. |
 
 ## Identity provider
 

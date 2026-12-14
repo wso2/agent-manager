@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -587,15 +586,3 @@ func (c *coreReadAPI) DefaultOrgID(context.Context) string { return config.GetCo
 
 // Managed is not bound to a module here: the host binds it, so a module never writes as nobody.
 func (c *coreReadAPI) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
-
-// IdentityProvider is the platform ThunderID, where agent identities live,
-// whichever provider operators sign in through: its base URL as the issuer and
-// the key set the core dials. Without a ThunderID it is the zero value.
-func (c *coreReadAPI) IdentityProvider(context.Context) modkit.IdentityProvider {
-	cfg := config.GetConfig()
-	issuer := strings.TrimRight(strings.TrimSpace(cfg.Thunder.BaseURL), "/")
-	if issuer == "" || cfg.Thunder.JWKSURL == "" {
-		return modkit.IdentityProvider{}
-	}
-	return modkit.IdentityProvider{Issuer: issuer, JWKSURL: cfg.Thunder.JWKSURL}
-}
