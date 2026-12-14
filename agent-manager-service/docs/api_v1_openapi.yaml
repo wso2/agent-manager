@@ -16614,7 +16614,7 @@ components:
             ai-control-plane.choreolabs.com/org-id is the handle of the organization that owns the budget:
             it must be the organization in the path, and is added when left out, so every returned budget
             has it. A budget belongs to the organization; to limit a project, list a project filter.
-            Other annotations are ignored.
+            Other annotations are refused.
           additionalProperties:
             type: string
         labels:
