@@ -57,6 +57,8 @@ services:
     volumes:
       - gateway-config:/amp/gw:ro
       - gateway-data:/app/data
+      # The model prices the controller posts to Agent Manager's price catalog after it connects.
+      - ../gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
       - ${GATEWAY_CONTROLPLANE_CA_DIR:-controlplane-ca}:/etc/gateway/controlplane-ca:ro
     depends_on:
       gateway-config:

@@ -802,15 +802,16 @@ config:
     # Default (false) forwards to exactly the configured upstream path.
     append_resource_path_to_backend: false
 
-  # LLM cost tracking and budgets ([ai_cost.*]). Both keep what they count
-  # in the shared counters (counters below).
+  # LLM cost tracking and budgets ([ai_cost.*]), both on: Agent Manager uses them, as the
+  # Compose gateway does. Without redis below they count in the controller's memory and
+  # start from zero when it restarts.
   ai_cost:
     tracking:
       # Count every LLM request's cost and report it to the control plane.
-      enabled: false
+      enabled: true
     budgets:
       # Enforce budgets, serve the gateway budget APIs and sync them with the control plane.
-      enabled: false
+      enabled: true
 
   # The Redis (or Valkey) of the gateway-controller and the gateway runtime ([redis]).
   # Budgets and cost tracking count in it when enabled; without it in the controller's
