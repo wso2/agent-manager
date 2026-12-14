@@ -75,7 +75,7 @@ func TestImageBuilds_Find(t *testing.T) {
 				return k, nil
 			},
 		}
-		return imageBuilds{ocClient: oc, kinds: newKindService(kindRepo, oc), logger: discardLogger()}
+		return imageBuilds{ocClient: oc, kinds: newKindService(kindRepo, oc)}
 	}
 	find := func(b imageBuilds, kindName, image string) (*models.BuildDetailsResponse, error) {
 		return b.find(context.Background(), "acme", "proj1", "my-agent", kindName, image)

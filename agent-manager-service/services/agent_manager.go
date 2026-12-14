@@ -754,7 +754,7 @@ func (s *agentManagerService) environmentRunsImage(ctx context.Context, ouID, pr
 // rather than treated as "no build", which would quietly switch the environment to the
 // defaults; the caller decides what a failed lookup means.
 func (s *agentManagerService) healthChecksOfImageBuild(ctx context.Context, ouID, projectName, agentName, kindName, imageID string) (*models.HealthChecks, error) {
-	build, err := imageBuilds{ocClient: s.ocClient, kinds: s.agentKindService, logger: s.logger}.
+	build, err := imageBuilds{ocClient: s.ocClient, kinds: s.agentKindService}.
 		find(ctx, ouID, projectName, agentName, kindName, imageID)
 	if err != nil {
 		return nil, fmt.Errorf("failed to find the deployed image's health checks: %w", err)

@@ -95,13 +95,19 @@ func goldenA2AKindAt(t *testing.T, proxy *models.A2AProxy, fetcher A2ACardFetche
 }
 
 // a2aReleaseStub is what OpenChoreo reports for a hosted agent: its service URL, the release bound to the
-// environment, that release's build (nil: no such build), and the agent's saved base path.
+// environment and the image it was cut with, the agent's builds, its kind's catalog versions and their builds, and
+// the agent's kind and saved base path.
 type a2aReleaseStub struct {
-	serviceURL  string
-	releaseName string
-	build       *models.BuildDetailsResponse
-	buildErr    error
-	saved       string
+	serviceURL   string
+	releaseName  string
+	image        string
+	releaseErr   error
+	builds       []*models.BuildResponse
+	buildsErr    error
+	kindName     string
+	kindVersions []models.AgentKindVersion
+	kindBuilds   map[string]*models.BuildDetailsResponse
+	saved        string
 }
 
 func (r a2aReleaseStub) mock(oc *clientmocks.OpenChoreoClientMock) {
@@ -111,21 +117,50 @@ func (r a2aReleaseStub) mock(oc *clientmocks.OpenChoreoClientMock) {
 	oc.GetReleaseBindingRolloutFunc = func(context.Context, string, string, string) (client.ReleaseBindingRollout, error) {
 		return client.ReleaseBindingRollout{ServiceURL: r.serviceURL, ReleaseName: r.releaseName}, nil
 	}
-	oc.GetBuildByNameFunc = func(context.Context, string, string) (*models.BuildDetailsResponse, error) {
-		switch {
-		case r.buildErr != nil:
-			return nil, r.buildErr
-		case r.build == nil:
-			return nil, fmt.Errorf("%w: workflow run %q", utils.ErrNotFound, r.releaseName)
+	oc.GetComponentReleaseImageFunc = func(context.Context, string, string) (string, error) {
+		return r.image, r.releaseErr
+	}
+	oc.ListBuildsFunc = func(context.Context, string, string, string) ([]*models.BuildResponse, error) {
+		return r.builds, r.buildsErr
+	}
+	oc.GetBuildByNameFunc = func(_ context.Context, _, buildName string) (*models.BuildDetailsResponse, error) {
+		if build, ok := r.kindBuilds[buildName]; ok {
+			return build, nil
 		}
-		return r.build, nil
+		return nil, fmt.Errorf("%w: workflow run %q", utils.ErrNotFound, buildName)
 	}
 	oc.GetComponentFunc = func(context.Context, string, string, string) (*models.AgentResponse, error) {
-		return &models.AgentResponse{A2ABasePath: r.saved}, nil
+		return &models.AgentResponse{KindName: r.kindName, A2ABasePath: r.saved}, nil
 	}
 }
 
+// kinds is the catalog holding the agent's kind, if it has one.
+func (r a2aReleaseStub) kinds(oc *clientmocks.OpenChoreoClientMock) AgentKindService {
+	return newKindService(&repomocks.AgentKindRepositoryMock{
+		GetKindFunc: func(_ context.Context, _, name string) (*models.AgentKind, error) {
+			if name != r.kindName {
+				return nil, gorm.ErrRecordNotFound
+			}
+			return &models.AgentKind{ID: uuid.New(), Name: name, Versions: r.kindVersions}, nil
+		},
+	}, oc)
+}
+
+// a2aBuildOf is an agent's build of image, recorded with basePath.
+func a2aBuildOf(name, image, basePath string) *models.BuildResponse {
+	return &models.BuildResponse{Name: name, ImageId: image, A2ABasePath: basePath}
+}
+
 func goldenA2AKindFrom(t *testing.T, proxy *models.A2AProxy, fetcher A2ACardFetcher, release a2aReleaseStub) *A2AAgentKind {
+	t.Helper()
+	return goldenA2AKindPublished(t, proxy, fetcher, release, nil)
+}
+
+// goldenA2AKindPublished is goldenA2AKindFrom with published as the Agent the environment's gateway currently holds
+// (nil: nothing is published yet).
+func goldenA2AKindPublished(
+	t *testing.T, proxy *models.A2AProxy, fetcher A2ACardFetcher, release a2aReleaseStub, published *A2AAgentDeploymentYAML,
+) *A2AAgentKind {
 	t.Helper()
 	cfg := goldenA2AConfig()
 	exposures := &repomocks.PlatformAgentExposureRepositoryMock{
@@ -137,6 +172,22 @@ func goldenA2AKindFrom(t *testing.T, proxy *models.A2AProxy, fetcher A2ACardFetc
 				OUID: ouID, ProjectName: cfg.ProjectName, AgentName: cfg.AgentName, EnvironmentName: cfg.EnvironmentName,
 				EnvironmentUUID: goldenA2AEnvUUID, ArtifactUUID: artifactUUID, Protocol: models.AgentExposureProtocolA2A,
 			}, nil
+		},
+	}
+	ingress := &models.Gateway{UUID: uuid.New(), GatewayFunctionalityType: models.GatewayRoleIngress}
+	gateways := &repomocks.GatewayRepositoryMock{
+		ListWithFiltersFunc: func(repositories.GatewayFilterOptions) ([]*models.Gateway, error) {
+			return []*models.Gateway{ingress}, nil
+		},
+	}
+	deployments := &repomocks.DeploymentRepositoryMock{
+		GetPullableFunc: func(context.Context, string, uuid.UUID, string) (*models.Deployment, error) {
+			if published == nil {
+				return nil, nil
+			}
+			content, err := yaml.Marshal(published)
+			require.NoError(t, err)
+			return &models.Deployment{Content: content}, nil
 		},
 	}
 	proxies := &repomocks.A2AProxyRepositoryMock{
@@ -158,8 +209,8 @@ func goldenA2AKindFrom(t *testing.T, proxy *models.A2AProxy, fetcher A2ACardFetc
 	}
 	oc := &clientmocks.OpenChoreoClientMock{}
 	release.mock(oc)
-	return NewA2AAgentKind(sentinelTx, NewPlatformAgentExposures(exposures, nil, oc), proxies, cards, nil, configs, oc, fetcher, nil, nil,
-		bytes.Repeat([]byte{7}, 32), testLogger())
+	return NewA2AAgentKind(sentinelTx, NewPlatformAgentExposures(exposures, gateways, oc), proxies, cards, deployments, configs,
+		oc, release.kinds(oc), fetcher, nil, nil, bytes.Repeat([]byte{7}, 32), testLogger())
 }
 
 func goldenA2AArtifact() models.ArtifactRef {
@@ -200,47 +251,143 @@ func bothAt(prefix string) []A2ATransport {
 	return []A2ATransport{{ProtocolBinding: "JSONRPC", PathPrefix: prefix}, {ProtocolBinding: "HTTP+JSON", PathPrefix: prefix}}
 }
 
-// The routes follow the image: the base path is the one the bound release's build recorded.
-func TestA2AAgentKindPublishesTheBoundReleasesBasePath(t *testing.T) {
-	spec := renderedA2ATransports(t, a2aReleaseStub{
-		serviceURL: goldenA2APlatformURL + "/", releaseName: "trip-planner-build-7",
-		build: &models.BuildDetailsResponse{BuildResponse: models.BuildResponse{A2ABasePath: "/v1"}}, saved: "/v2",
-	})
+// generatedRelease is a release bound by deploy or promotion: OpenChoreo names it, so it is no build's name. Its
+// image is the one run-b built.
+func generatedRelease(basePath string) a2aReleaseStub {
+	return a2aReleaseStub{
+		serviceURL: goldenA2APlatformURL + "/", releaseName: "trip-planner-7f3c2", image: "img-b",
+		builds: []*models.BuildResponse{a2aBuildOf("run-a", "img-a", "/v9"), a2aBuildOf("run-b", "img-b", basePath)},
+	}
+}
+
+// The routes follow the image: the base path is the one recorded by the build that produced the bound release's
+// image, whatever the agent has saved since.
+func TestA2AAgentKindResolvesAGeneratedReleaseByItsImage(t *testing.T) {
+	release := generatedRelease("/v1")
+	release.saved = "/v2"
+
+	spec := renderedA2ATransports(t, release)
+
 	assert.Equal(t, goldenA2APlatformURL, spec.Upstream.URL)
 	assert.Equal(t, bothAt("/v1"), spec.A2A.OperationConfigs.Transports)
 }
 
 func TestA2AAgentKindPublishesAtTheRootForARootBasePath(t *testing.T) {
-	spec := renderedA2ATransports(t, a2aReleaseStub{
-		serviceURL: goldenA2APlatformURL + "/", releaseName: "trip-planner-build-7",
-		build: &models.BuildDetailsResponse{BuildResponse: models.BuildResponse{A2ABasePath: "/"}},
-	})
+	spec := renderedA2ATransports(t, generatedRelease("/"))
 	assert.Equal(t, bothAt("/"), spec.A2A.OperationConfigs.Transports)
 }
 
 // A build from before the base path existed recorded none, whatever the agent has saved since.
 func TestA2AAgentKindKeepsDefaultsForABuildWithoutABasePath(t *testing.T) {
-	spec := renderedA2ATransports(t, a2aReleaseStub{
-		serviceURL: goldenA2APlatformURL + "/", releaseName: "trip-planner-build-7",
-		build: &models.BuildDetailsResponse{}, saved: "/v1",
-	})
+	release := generatedRelease("")
+	release.saved = "/v1"
+
+	spec := renderedA2ATransports(t, release)
+
 	assert.Equal(t, a2aDefaultTransports(), spec.A2A.OperationConfigs.Transports)
 }
 
-// A kind agent's release is not a build, and a cleaned-up build is gone: the agent's saved base path stands in.
-func TestA2AAgentKindFallsBackToTheAgentsBasePathWithoutABuild(t *testing.T) {
+// A kind agent's image was built from the kind's source agent: the base path is that build's.
+func TestA2AAgentKindResolvesAKindVersionsBuild(t *testing.T) {
 	spec := renderedA2ATransports(t, a2aReleaseStub{
-		serviceURL: goldenA2APlatformURL, releaseName: "trip-planner-release", saved: "/v1",
+		serviceURL: goldenA2APlatformURL + "/", releaseName: "trip-planner-9d1e4", image: "img-k", kindName: "travel",
+		kindVersions: []models.AgentKindVersion{{Version: "1.0.0", ImageId: "img-k", BuildName: "run-k"}},
+		kindBuilds: map[string]*models.BuildDetailsResponse{
+			"run-k": {BuildResponse: *a2aBuildOf("run-k", "img-k", "/")},
+		},
+		saved: "/v2",
 	})
+	assert.Equal(t, bothAt("/"), spec.A2A.OperationConfigs.Transports)
+}
+
+// noBuildRelease is a kind agent whose kind version's source agent was deleted with its builds: no build produced
+// the bound release's image.
+func noBuildRelease(saved string) a2aReleaseStub {
+	return a2aReleaseStub{
+		serviceURL: goldenA2APlatformURL + "/", releaseName: "trip-planner-9d1e4", image: "img-k", kindName: "travel",
+		kindVersions: []models.AgentKindVersion{{Version: "1.0.0", ImageId: "img-k", BuildName: "run-k"}},
+		saved:        saved,
+	}
+}
+
+// Without a build the base path is unknown: the transports already published stay, so nothing moves.
+func TestA2AAgentKindKeepsPublishedTransportsWithoutABuild(t *testing.T) {
+	published := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))
+
+	rendered, err := goldenA2AKindPublished(t, nil, nil, noBuildRelease(""), &published).
+		Render(context.Background(), goldenA2AArtifact())
+	require.NoError(t, err)
+	var spec A2AAgentDeploymentYAML
+	require.NoError(t, yaml.Unmarshal(rendered.Content, &spec))
+	assert.Equal(t, bothAt("/v1"), spec.Spec.A2A.OperationConfigs.Transports)
+
+	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
+	_, drifted, err := a2aDriftKindFrom(t, noBuildRelease(""), published).Drifted(context.Background(), placement)
+	require.NoError(t, err)
+	assert.False(t, drifted)
+}
+
+// Only when nothing is published yet does the agent's saved base path stand in.
+func TestA2AAgentKindUsesSavedBasePathOnFirstPublishWithoutABuild(t *testing.T) {
+	spec := renderedA2ATransports(t, noBuildRelease("/v1"))
 	assert.Equal(t, bothAt("/v1"), spec.A2A.OperationConfigs.Transports)
 }
 
+// A release OpenChoreo no longer has, or one cut without an image, names no build either.
+func TestA2AAgentKindUsesSavedBasePathForAReleaseWithoutAnImage(t *testing.T) {
+	gone := generatedRelease("/v9")
+	gone.releaseErr, gone.saved = fmt.Errorf("%w: component release", utils.ErrNotFound), "/v1"
+	assert.Equal(t, bothAt("/v1"), renderedA2ATransports(t, gone).A2A.OperationConfigs.Transports)
+
+	imageless := generatedRelease("/v9")
+	imageless.image, imageless.saved = "", "/v1"
+	assert.Equal(t, bothAt("/v1"), renderedA2ATransports(t, imageless).A2A.OperationConfigs.Transports)
+}
+
 // Publishing defaults because OpenChoreo couldn't answer would break a /v1 agent; the render is retried instead.
-func TestA2AAgentKindRetriesWhenTheBuildCannotBeRead(t *testing.T) {
-	_, err := goldenA2AKindFrom(t, nil, nil, a2aReleaseStub{
-		serviceURL: goldenA2APlatformURL, releaseName: "trip-planner-build-7", buildErr: errors.New("connection refused"),
-	}).Render(context.Background(), goldenA2AArtifact())
+func TestA2AAgentKindRetriesWhenTheReleaseCannotBeRead(t *testing.T) {
+	release := generatedRelease("/v1")
+	release.releaseErr = errors.New("connection refused")
+
+	_, err := goldenA2AKindFrom(t, nil, nil, release).Render(context.Background(), goldenA2AArtifact())
+
 	require.Error(t, err)
+}
+
+func TestA2AAgentKindRetriesWhenBuildsCannotBeListed(t *testing.T) {
+	release := generatedRelease("/v1")
+	release.buildsErr = errors.New("connection refused")
+
+	_, err := goldenA2AKindFrom(t, nil, nil, release).Render(context.Background(), goldenA2AArtifact())
+
+	require.Error(t, err)
+}
+
+// A release's image and a build's parameters never change, so a resolved release is not looked up again; a
+// fallback is, since the build may only be missing for now.
+func TestA2AAgentKindCachesAResolvedRelease(t *testing.T) {
+	ocOf := func(kind *A2AAgentKind) *clientmocks.OpenChoreoClientMock {
+		return kind.ocClient.(*clientmocks.OpenChoreoClientMock)
+	}
+	artifact := goldenA2AArtifact()
+
+	resolved := goldenA2AKindFrom(t, nil, nil, generatedRelease("/v1"))
+	for range 2 {
+		_, err := resolved.Render(context.Background(), artifact)
+		require.NoError(t, err)
+	}
+	oc := ocOf(resolved)
+	assert.Len(t, oc.GetComponentReleaseImageCalls(), 1)
+	assert.Len(t, oc.ListBuildsCalls(), 1)
+	assert.Len(t, oc.GetComponentCalls(), 1)
+	assert.Len(t, oc.GetReleaseBindingRolloutCalls(), 2)
+
+	fallback := goldenA2AKindFrom(t, nil, nil, noBuildRelease("/v1"))
+	for range 2 {
+		_, err := fallback.Render(context.Background(), artifact)
+		require.NoError(t, err)
+	}
+	assert.Len(t, ocOf(fallback).GetComponentReleaseImageCalls(), 2)
 }
 
 func TestA2AAgentKindRendersTodaysYAMLForAnExternalAgent(t *testing.T) {
@@ -276,7 +423,7 @@ func TestA2AAgentKindTargetsReadThroughTheSavesTransaction(t *testing.T) {
 		assert.Same(t, txSentinel, tx)
 		return txGateways
 	}}
-	kind := NewA2AAgentKind(nil, NewPlatformAgentExposures(nil, pool, nil), nil, nil, nil, nil, nil, nil, nil, nil, nil, testLogger())
+	kind := NewA2AAgentKind(nil, NewPlatformAgentExposures(nil, pool, nil), nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, testLogger())
 
 	gateway, ok, err := kind.Targets(db.CtxWithTx(context.Background(), txSentinel), reconcile.Record{
 		ArtifactRef:     models.ArtifactRef{OUID: "ou-1", ArtifactUUID: uuid.New(), Kind: models.KindAgent},
@@ -288,33 +435,10 @@ func TestA2AAgentKindTargetsReadThroughTheSavesTransaction(t *testing.T) {
 	assert.Equal(t, ingress.UUID, gateway)
 }
 
-// a2aDriftKind is a hosted A2A agent whose release binding reports serviceURL and whose gateway copy is deployed.
-func a2aDriftKind(t *testing.T, serviceURL string, deployed A2AAgentDeploymentYAML) *A2AAgentKind {
-	t.Helper()
-	return a2aDriftKindFrom(t, a2aReleaseStub{serviceURL: serviceURL}, deployed)
-}
-
+// a2aDriftKindFrom is a hosted A2A agent whose release binding reports release and whose gateway copy is deployed.
 func a2aDriftKindFrom(t *testing.T, release a2aReleaseStub, deployed A2AAgentDeploymentYAML) *A2AAgentKind {
 	t.Helper()
-	content, err := yaml.Marshal(deployed)
-	require.NoError(t, err)
-	exposures := &repomocks.PlatformAgentExposureRepositoryMock{
-		GetByArtifactFunc: func(_ context.Context, ouID string, artifactUUID uuid.UUID) (*models.PlatformAgentExposure, error) {
-			return &models.PlatformAgentExposure{
-				OUID: ouID, ProjectName: "checkout", AgentName: "trip-planner", EnvironmentName: "dev",
-				EnvironmentUUID: goldenA2AEnvUUID, ArtifactUUID: artifactUUID, Protocol: models.AgentExposureProtocolA2A,
-			}, nil
-		},
-	}
-	oc := &clientmocks.OpenChoreoClientMock{}
-	release.mock(oc)
-	deployments := &repomocks.DeploymentRepositoryMock{
-		GetPullableFunc: func(context.Context, string, uuid.UUID, string) (*models.Deployment, error) {
-			return &models.Deployment{Content: content}, nil
-		},
-	}
-	return NewA2AAgentKind(sentinelTx, NewPlatformAgentExposures(exposures, nil, oc), nil, nil, deployments, nil, oc, nil,
-		nil, nil, bytes.Repeat([]byte{7}, 32), testLogger())
+	return goldenA2AKindPublished(t, nil, nil, release, &deployed)
 }
 
 func a2aDeployedAt(upstream string, transports []A2ATransport) A2AAgentDeploymentYAML {
@@ -327,8 +451,14 @@ func a2aDeployedAt(upstream string, transports []A2ATransport) A2AAgentDeploymen
 func TestA2AAgentDrifted(t *testing.T) {
 	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
 	release := func(serviceURL, basePath string) a2aReleaseStub {
-		return a2aReleaseStub{serviceURL: serviceURL, releaseName: "trip-planner-build-7",
-			build: &models.BuildDetailsResponse{BuildResponse: models.BuildResponse{A2ABasePath: basePath}}}
+		r := generatedRelease(basePath)
+		r.serviceURL = serviceURL
+		return r
+	}
+	noBuild := func(serviceURL string) a2aReleaseStub {
+		r := noBuildRelease("/v2")
+		r.serviceURL = serviceURL
+		return r
 	}
 	atDefaults := a2aDeployedAt(goldenA2APlatformURL, a2aDefaultTransports())
 	atV1 := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))
@@ -346,6 +476,8 @@ func TestA2AAgentDrifted(t *testing.T) {
 		{"a base path added is", release(goldenA2APlatformURL+"/", "/v1"), atDefaults, true},
 		{"another host is", release("http://elsewhere.dp-default:9099", ""), atDefaults, true},
 		{"an endpoint not ready is not", a2aReleaseStub{}, atDefaults, false},
+		{"a release without a build keeps its transports", noBuild(goldenA2APlatformURL + "/"), atV1, false},
+		{"a release without a build on another host is", noBuild("http://elsewhere.dp-default:9099"), atV1, true},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -358,4 +490,18 @@ func TestA2AAgentDrifted(t *testing.T) {
 			}
 		})
 	}
+}
+
+// The regression from deploying a generated release: a Configure Build edit changes the agent's saved base path, not
+// the bound image, so it is no drift until a release built with it is bound.
+func TestA2AAgentDriftedIgnoresAConfigureBuildEdit(t *testing.T) {
+	release := generatedRelease("/v1")
+	release.saved = "/v2"
+	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
+
+	_, drifted, err := a2aDriftKindFrom(t, release, a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))).
+		Drifted(context.Background(), placement)
+
+	require.NoError(t, err)
+	assert.False(t, drifted)
 }

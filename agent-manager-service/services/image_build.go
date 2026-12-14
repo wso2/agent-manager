@@ -20,7 +20,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -31,7 +30,6 @@ import (
 type imageBuilds struct {
 	ocClient client.OpenChoreoClient
 	kinds    AgentKindService
-	logger   *slog.Logger
 }
 
 // find returns the build that produced imageID, found in this order:
