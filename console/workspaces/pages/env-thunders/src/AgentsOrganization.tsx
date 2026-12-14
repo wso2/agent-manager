@@ -56,7 +56,7 @@ export const AgentsOrganization: React.FC = () => {
     <Routes>
       <Route index element={<AgentsListPage />} />
       <Route path=":projectName/:agentName" element={<AgentDetailWrapper />} />
-      <Route path="*" element={<Navigate to="." replace />} />
+      <Route path="*" element={<Navigate to=".." replace />} />
     </Routes>
   );
 };

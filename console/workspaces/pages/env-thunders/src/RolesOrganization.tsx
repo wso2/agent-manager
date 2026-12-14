@@ -101,7 +101,7 @@ export const RolesOrganization: React.FC = () => {
       <Route index element={<RolesListPage />} />
       <Route path="create" element={<RoleCreateWrapper />} />
       <Route path=":roleId" element={<RoleEditWrapper />} />
-      <Route path="*" element={<Navigate to="." replace />} />
+      <Route path="*" element={<Navigate to=".." replace />} />
     </Routes>
   );
 };

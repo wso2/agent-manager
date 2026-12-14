@@ -26,7 +26,6 @@ import {
   useLocation,
   useNavigate,
   useParams,
-  useResolvedPath,
   useSearchParams,
 } from "react-router-dom";
 import { PageLayout, returnToState, StateNotice } from "@agent-management-platform/views";
@@ -155,7 +154,9 @@ function ShadowOverview({
  */
 export function ShadowAgentDiscovery() {
   const { orgId } = useParams<{ orgId: string }>();
-  const listPath = useResolvedPath(".").pathname;
+  const listPath = generatePath(absoluteRouteMap.children.org.children.shadowAgentDiscovery.path, {
+    orgId: orgId ?? "",
+  });
   const access = useShadowAccess();
 
   if (!access.resolved) {

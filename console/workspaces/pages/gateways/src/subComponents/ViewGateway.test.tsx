@@ -76,7 +76,6 @@ const renderGateway = (hosting: "MANAGED" | "SELF_HOSTED") => {
     <FeatureManagementProvider featureFlags={featureFlags}>
       <MemoryRouter
         initialEntries={["/organizations/acme/gateways/gw-1"]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Routes>
           <Route path="/organizations/:orgId/gateways/:gatewayId" element={<ViewGateway />} />

@@ -238,7 +238,6 @@ const router = (ui: React.ReactNode, path = "/organizations/acme/shadow-agent-di
   render(
     <MemoryRouter
       initialEntries={[path]}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       {ui}
       <ShowLocation />
@@ -680,7 +679,6 @@ describe("FindingDetail", () => {
     view.rerender(
       <MemoryRouter
         initialEntries={["/organizations/acme/agent-registry/unmanaged/f1"]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         {detailRoutes()}
         <ShowLocation />

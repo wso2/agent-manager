@@ -248,3 +248,20 @@ func TestDeleteAgentIdentity_NotFoundIsNotAnError(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, found)
 }
+
+func TestDeleteAgentIdentity_RejectsRedirect(t *testing.T) {
+	srv := newTestThunderServer(t, func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path != "/agents/agent-uuid-1" {
+			t.Error("followed management redirect")
+			w.WriteHeader(http.StatusNoContent)
+			return
+		}
+		http.Redirect(w, r, "/other", http.StatusTemporaryRedirect)
+	})
+	defer srv.Close()
+
+	c := NewThunderClient(srv.URL, "sys-client", "sys-secret")
+	deleted, err := c.DeleteAgentIdentity(t.Context(), "agent-uuid-1")
+	require.ErrorContains(t, err, "HTTP 307")
+	assert.False(t, deleted)
+}

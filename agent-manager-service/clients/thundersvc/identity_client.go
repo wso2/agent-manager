@@ -1923,7 +1923,7 @@ func (c *thunderClient) doRequest(ctx context.Context, method, url, token string
 	if resp.StatusCode == http.StatusConflict {
 		return nil, &ConflictError{Message: string(body)}
 	}
-	if resp.StatusCode >= 400 {
+	if resp.StatusCode < http.StatusOK || resp.StatusCode >= http.StatusMultipleChoices {
 		return nil, fmt.Errorf("HTTP %d: %s", resp.StatusCode, string(body))
 	}
 
