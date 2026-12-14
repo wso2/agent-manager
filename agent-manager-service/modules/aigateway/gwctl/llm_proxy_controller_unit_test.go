@@ -18,7 +18,9 @@ package gwctl
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -38,6 +40,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 const proxyTestOrg = "ou-acme"
@@ -496,4 +499,295 @@ func TestGetPricing_CountsTheCharactersOfTheQuery(t *testing.T) {
 
 	assert.Equal(t, http.StatusOK, get(strings.Repeat("é", pricingMaxProvider)))
 	assert.Equal(t, http.StatusBadRequest, get(strings.Repeat("é", pricingMaxProvider+1)))
+}
+
+// stubBudgets answers each budget call with what its test sets.
+type stubBudgets struct {
+	gwsvc.BudgetService
+	err      error
+	imported *apiv1.BudgetImportResult
+	gotName  string
+	gotQuery []string
+}
+
+func (s *stubBudgets) Import(_ context.Context, _, _ string, file io.Reader, dryRun bool, onExisting string) (*apiv1.BudgetImportResult, error) {
+	body, _ := io.ReadAll(file)
+	s.gotQuery = []string{string(body), map[bool]string{true: "dry", false: "apply"}[dryRun], onExisting}
+	return s.imported, s.err
+}
+
+func (s *stubBudgets) Get(_ context.Context, _, name string) (*apiv1.Budget, error) {
+	s.gotName = name
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &apiv1.Budget{Kind: "Budget", Metadata: apiv1.BudgetMetadata{Name: name}}, nil
+}
+
+func (s *stubBudgets) Usage(_ context.Context, _, name string, _, _ int32) (*apiv1.BudgetUsageListResponse, error) {
+	s.gotName = name
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &apiv1.BudgetUsageListResponse{}, nil
+}
+
+func (s *stubBudgets) Update(_ context.Context, _, _ string, kind apiv1.Budget) (*apiv1.Budget, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &kind, nil
+}
+
+func (s *stubBudgets) Delete(_ context.Context, _, name string) error {
+	s.gotName = name
+	return s.err
+}
+
+// stubCosts answers a cost report with what its test sets.
+type stubCosts struct {
+	gwsvc.CostService
+	err error
+}
+
+func (s *stubCosts) Costs(_ context.Context, _, orgName, groupBy string, _ []string) (*apiv1.CostReport, error) {
+	if s.err != nil {
+		return nil, s.err
+	}
+	return &apiv1.CostReport{CostByGroup: []apiv1.CostByGroup{{Id: *apiv1.NewNullableString(apiv1.PtrString(orgName + "/" + groupBy))}}}, nil
+}
+
+func budgetRequest(method, target string, body io.Reader) *http.Request {
+	r := httptest.NewRequest(method, target, body)
+	r.SetPathValue(PathParamBudgetName, "org-daily")
+	return r.WithContext(modkit.WithOrgID(r.Context(), "ou-1"))
+}
+
+func errorCode(t *testing.T, w *httptest.ResponseRecorder) (string, map[string]any) {
+	t.Helper()
+	var body struct {
+		Code           string         `json:"code"`
+		AdditionalData map[string]any `json:"additionalData"`
+	}
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body), w.Body.String())
+	return body.Code, body.AdditionalData
+}
+
+func TestBudgetController_GetsUsesAndDeletesByName(t *testing.T) {
+	s := &stubBudgets{}
+	c := NewBudgetController(s)
+
+	w := httptest.NewRecorder()
+	c.GetBudget(w, budgetRequest(http.MethodGet, "/budgets/org-daily", nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, "org-daily", s.gotName)
+
+	w = httptest.NewRecorder()
+	c.GetBudgetUsage(w, budgetRequest(http.MethodGet, "/budgets/org-daily/usage?limit=5&offset=10", nil))
+	assert.Equal(t, http.StatusOK, w.Code)
+
+	w = httptest.NewRecorder()
+	c.GetBudgetUsage(w, budgetRequest(http.MethodGet, "/budgets/org-daily/usage?offset=x", nil))
+	assert.Equal(t, http.StatusBadRequest, w.Code, "a bad offset is refused")
+
+	w = httptest.NewRecorder()
+	c.DeleteBudget(w, budgetRequest(http.MethodDelete, "/budgets/org-daily", nil))
+	assert.Equal(t, http.StatusNoContent, w.Code)
+}
+
+func TestBudgetController_ErrorsMapToTheirStatus(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		status int
+		code   string
+		field  string
+	}{
+		{"not found", &gwsvc.BudgetError{Code: gwerr.ErrCodeBudgetNotFound, Message: "no budget"}, http.StatusNotFound, gwerr.ErrCodeBudgetNotFound, ""},
+		{"name taken", &gwsvc.BudgetError{Code: gwerr.ErrCodeBudgetAlreadyExists, Message: "taken"}, http.StatusConflict, gwerr.ErrCodeBudgetAlreadyExists, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			c := NewBudgetController(&stubBudgets{err: tc.err})
+			w := httptest.NewRecorder()
+			c.DeleteBudget(w, budgetRequest(http.MethodDelete, "/budgets/org-daily", nil))
+			assert.Equal(t, tc.status, w.Code)
+			code, extra := errorCode(t, w)
+			assert.Equal(t, tc.code, code)
+			if tc.field != "" {
+				assert.Equal(t, tc.field, extra["field"], "the form shows the message beside the field")
+			}
+			assert.NotContains(t, w.Body.String(), "database unavailable", "internal errors are not shown")
+		})
+	}
+
+	w := httptest.NewRecorder()
+	update := budgetRequest(http.MethodPut, "/budgets/org-daily", strings.NewReader(budgetKindYAML))
+	update.Header.Set("Content-Type", "application/yaml")
+	NewBudgetController(&stubBudgets{err: &gwsvc.BudgetError{Code: gwerr.ErrCodeBudgetAlreadyExists, Message: "taken"}}).
+		UpdateBudget(w, update)
+	assert.Equal(t, http.StatusConflict, w.Code)
+}
+
+func TestBudgetController_ImportTakesACSVFile(t *testing.T) {
+	csv := "name,amount\norg-daily,15.00\n"
+	post := func(c BudgetController, query, contentType string) *httptest.ResponseRecorder {
+		r := budgetRequest(http.MethodPost, "/budgets/import"+query, strings.NewReader(csv))
+		r.Header.Set("Content-Type", contentType)
+		w := httptest.NewRecorder()
+		c.ImportBudgets(w, r)
+		return w
+	}
+
+	s := &stubBudgets{imported: &apiv1.BudgetImportResult{Summary: apiv1.BudgetImportSummary{Valid: 1, Created: 1}}}
+	w := post(NewBudgetController(s), "?dryRun=true&onExisting=update", "text/csv; charset=utf-8")
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Equal(t, []string{csv, "dry", "update"}, s.gotQuery)
+
+	w = post(NewBudgetController(&stubBudgets{imported: &apiv1.BudgetImportResult{Summary: apiv1.BudgetImportSummary{Error: 1}}}), "", "text/csv")
+	assert.Equal(t, http.StatusBadRequest, w.Code, "a file with a failed row is refused, with the same result")
+
+	w = post(NewBudgetController(&stubBudgets{}), "", "application/json")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	code, _ := errorCode(t, w)
+	assert.Equal(t, gwerr.ErrCodeInvalidCSV, code)
+
+	w = post(NewBudgetController(&stubBudgets{}), "?dryRun=maybe", "text/csv")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+
+	w = post(NewBudgetController(&stubBudgets{err: &gwsvc.BudgetError{Code: gwerr.ErrCodeInvalidCSV, Message: "no header"}}), "", "text/csv")
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+}
+
+func TestCostController_ReportsByTheOrganizationsHandle(t *testing.T) {
+	core := &gwtest.Core{GetOrgFunc: func(_ context.Context, id string) (modkit.Org, error) {
+		return modkit.Org{ID: id, Handle: "acme"}, nil
+	}}
+	get := func(c CostController) *httptest.ResponseRecorder {
+		w := httptest.NewRecorder()
+		c.GetCosts(w, budgetRequest(http.MethodGet, "/costs?groupBy=organization", nil))
+		return w
+	}
+
+	w := get(NewCostController(&stubCosts{}, core))
+	assert.Equal(t, http.StatusOK, w.Code)
+	assert.Contains(t, w.Body.String(), "acme/organization")
+
+	w = get(NewCostController(&stubCosts{err: &gwsvc.BudgetError{Code: httpx.ErrCodeValidation, Message: "unknown groupBy", Field: "groupBy"}}, core))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+
+	failing := &gwtest.Core{GetOrgFunc: func(context.Context, string) (modkit.Org, error) {
+		return modkit.Org{}, errors.New("core unavailable")
+	}}
+	w = get(NewCostController(&stubCosts{}, failing))
+	assert.Equal(t, http.StatusInternalServerError, w.Code)
+}
+
+// kindCapturingBudgets records the Budget kind a create or update hands the service.
+type kindCapturingBudgets struct {
+	gwsvc.BudgetService
+	got *apiv1.Budget
+}
+
+func (k *kindCapturingBudgets) Create(_ context.Context, _, _ string, kind apiv1.Budget) (*apiv1.Budget, error) {
+	k.got = &kind
+	return &kind, nil
+}
+
+func (k *kindCapturingBudgets) Update(_ context.Context, _, _ string, kind apiv1.Budget) (*apiv1.Budget, error) {
+	k.got = &kind
+	return &kind, nil
+}
+
+const budgetKindYAML = `apiVersion: ai-control-plane.choreolabs.com/v1
+kind: Budget
+metadata:
+  name: api-platform-agents
+spec:
+  limit:
+    amount: "100.00"
+    period: month
+    action: block
+    splitBy:
+      type: agent
+status:
+  createdAt: "2026-06-01T00:00:00Z"
+  updatedAt: "2026-06-01T00:00:00Z"
+`
+
+func TestBudgetController_TakesTheKindAsYAMLOrJSON(t *testing.T) {
+	json := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"api-platform-agents"},` +
+		`"spec":{"limit":{"amount":"100.00","period":"month","action":"block"}}}`
+	for _, tc := range []struct{ name, contentType, body string }{
+		{"yaml", "application/yaml", budgetKindYAML},
+		{"json", "application/json", json},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			budgets := &kindCapturingBudgets{}
+			c := NewBudgetController(budgets)
+			req := httptest.NewRequest(http.MethodPost, "/budgets", strings.NewReader(tc.body))
+			req.Header.Set("Content-Type", tc.contentType)
+			w := httptest.NewRecorder()
+			c.CreateBudget(w, req)
+			require.Equal(t, http.StatusCreated, w.Code, w.Body.String())
+			require.NotNil(t, budgets.got)
+			assert.Equal(t, "api-platform-agents", budgets.got.Metadata.Name)
+			assert.Equal(t, "100.00", budgets.got.Spec.Limit.Amount)
+			assert.Nil(t, budgets.got.Status, "status is the server's; a client's is ignored")
+		})
+	}
+}
+
+func TestBudgetController_RefusesUnknownFields(t *testing.T) {
+	budgets := &kindCapturingBudgets{}
+	c := NewBudgetController(budgets)
+	req := httptest.NewRequest(http.MethodPut, "/budgets/x", strings.NewReader(budgetKindYAML+"extra: 1\n"))
+	req.Header.Set("Content-Type", "application/yaml")
+	w := httptest.NewRecorder()
+	c.UpdateBudget(w, req)
+	assert.Equal(t, http.StatusBadRequest, w.Code)
+	assert.Nil(t, budgets.got)
+}
+
+// errorBody is the error a refusal answered: its message is generic and there is no reason; the
+// code says what kind of refusal it is.
+func errorBody(t *testing.T, w *httptest.ResponseRecorder) map[string]any {
+	t.Helper()
+	var body map[string]any
+	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &body), w.Body.String())
+	assert.NotContains(t, body, "reason", "a refusal carries a generic message and no reason")
+	return body
+}
+
+func TestBudgetController_RefusalsAreGeneric(t *testing.T) {
+	c := NewBudgetController(&kindCapturingBudgets{})
+	post := func(contentType, query, body string, h func(http.ResponseWriter, *http.Request)) map[string]any {
+		req := httptest.NewRequest(http.MethodPost, "/budgets"+query, strings.NewReader(body))
+		req.Header.Set("Content-Type", contentType)
+		w := httptest.NewRecorder()
+		h(w, req)
+		require.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+		return errorBody(t, w)
+	}
+	assert.Equal(t, "Budget is invalid", post("application/yaml", "", ": : not yaml", c.CreateBudget)["message"])
+	assert.Equal(t, "Budget is invalid", post("application/json", "", `{"unknown": 1}`, c.CreateBudget)["message"])
+	assert.Equal(t, "CSV file is invalid", post("application/json", "", "name\nx", c.ImportBudgets)["message"])
+	assert.Equal(t, "Query is invalid", post("text/csv", "?dryRun=maybe", "name\nx", c.ImportBudgets)["message"])
+
+	for _, q := range []string{"limit=ten", "limit=0", "offset=-1"} {
+		w := httptest.NewRecorder()
+		c.ListBudgets(w, httptest.NewRequest(http.MethodGet, "/budgets?"+q, nil))
+		require.Equal(t, http.StatusBadRequest, w.Code, q)
+		assert.Equal(t, "Query is invalid", errorBody(t, w)["message"], q)
+	}
+}
+
+func TestBudgetController_RefusesALimitBelowOne(t *testing.T) {
+	c := NewBudgetController(&kindCapturingBudgets{})
+	eleven := "label=a&label=b&label=c&label=d&label=e&label=f&label=g&label=h&label=i&label=j&label=k"
+	for _, q := range []string{"limit=0", "limit=-1", "offset=-1", eleven} {
+		w := httptest.NewRecorder()
+		c.ListBudgets(w, httptest.NewRequest(http.MethodGet, "/budgets?"+q, nil))
+		assert.Equal(t, http.StatusBadRequest, w.Code, q)
+	}
 }
