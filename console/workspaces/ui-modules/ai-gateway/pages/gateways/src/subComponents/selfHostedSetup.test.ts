@@ -41,6 +41,7 @@ afterEach(() => {
 });
 
 const HELM = {
+  gateway: "edge",
   release: "edge",
   namespace: "gateways",
   cpUrl: "https://amp.example.com:9243",
@@ -55,9 +56,26 @@ describe("helmCommands", () => {
   it("creates the namespace, then puts the token in a Secret named after the release", () => {
     expect(helmCommands(HELM).secret).toBe(
       "kubectl create namespace 'gateways' --dry-run=client -o yaml | kubectl apply -f -\n" +
-        "kubectl create secret generic edge-token -n 'gateways' --from-literal=token='tok-123' " +
-        "--dry-run=client -o yaml | kubectl apply -f -",
+        "owner=\"$(kubectl get secret edge-token -n 'gateways' --ignore-not-found " +
+        "-o go-template='{{if .data.gateway}}{{base64decode .data.gateway}}{{end}}')\"\n" +
+        "if [ -n \"$owner\" ] && [ \"$owner\" != 'edge' ]; then\n" +
+        "  echo \"Secret edge-token holds the token of gateway $owner: install this one under another release name\" >&2\n" +
+        "else\n" +
+        "  kubectl create secret generic edge-token -n 'gateways' --from-literal=token='tok-123' " +
+        "--from-literal=gateway='edge' --dry-run=client -o yaml | kubectl apply -f -\n" +
+        "fi",
     );
+  });
+
+  it("records the full gateway name, so two gateways sharing a release never share a token", () => {
+    // Two names whose shortened releases collide: the Secret names the one it belongs to.
+    const a = `${"a".repeat(44)}e55mxqgvg2hoy23r`;
+    const b = `${"a".repeat(44)}eepv6t9i7w5tbvhe`;
+    expect(helmReleaseName(a)).toBe(helmReleaseName(b));
+    const release = helmReleaseName(b);
+    const { secret } = helmCommands({ ...HELM, gateway: b, release });
+    expect(secret).toContain(`[ "$owner" != '${b}' ]`);
+    expect(secret).toContain(`--from-literal=gateway='${b}'`);
   });
 
   it("installs the product chart in gateway mode at the release's version with the gateway's settings", () => {

@@ -44,6 +44,8 @@ interface GatewaySettings {
 }
 
 export interface HelmOptions extends GatewaySettings {
+  /** The gateway's full name, recorded in its token Secret. */
+  gateway: string;
   release: string;
   namespace: string;
   chartRef: string;
@@ -61,11 +63,14 @@ export interface HelmCommands {
 
 /**
  * The token goes in a Secret, never on the helm command line, where it would land in
- * the shell history and the Helm release record.
+ * the shell history and the Helm release record. The Secret also records the gateway's
+ * full name: a long name's release is shortened, and two gateways whose releases still
+ * meet must not overwrite each other's token.
  */
 export function helmCommands(opts: HelmOptions): HelmCommands {
   const tokenSecret = `${opts.release}-token`;
   const ns = shellQuote(opts.namespace);
+  const gateway = shellQuote(opts.gateway);
   const sets: [string, string][] = [
     ["mode", "gateway"],
     ["gateway.controlPlane.url", shellQuote(opts.cpUrl)],
@@ -85,9 +90,16 @@ export function helmCommands(opts: HelmOptions): HelmCommands {
   return {
     secret: [
       `kubectl create namespace ${ns} --dry-run=client -o yaml | kubectl apply -f -`,
+      `owner="$(kubectl get secret ${tokenSecret} -n ${ns} --ignore-not-found ` +
+        "-o go-template='{{if .data.gateway}}{{base64decode .data.gateway}}{{end}}')\"",
+      `if [ -n "$owner" ] && [ "$owner" != ${gateway} ]; then`,
+      `  echo "Secret ${tokenSecret} holds the token of gateway $owner: ` +
+        `install this one under another release name" >&2`,
+      "else",
       // Create or replace: after Reconfigure the Secret already holds the revoked token.
-      `kubectl create secret generic ${tokenSecret} -n ${ns} --from-literal=token=${shellQuote(opts.token)} ` +
-        "--dry-run=client -o yaml | kubectl apply -f -",
+      `  kubectl create secret generic ${tokenSecret} -n ${ns} --from-literal=token=${shellQuote(opts.token)} ` +
+        `--from-literal=gateway=${gateway} --dry-run=client -o yaml | kubectl apply -f -`,
+      "fi",
     ].join("\n"),
     install: [
       `helm install ${opts.release} ${opts.chartRef} --version ${opts.version} -n ${ns} \\`,

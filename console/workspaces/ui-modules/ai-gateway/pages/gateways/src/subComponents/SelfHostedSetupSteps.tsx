@@ -202,6 +202,7 @@ export function SelfHostedSetupSteps({
   const helm = (secret: string) =>
     helmCommands({
       ...settings,
+      gateway: gateway?.name || "gateway",
       token: secret,
       release,
       namespace: HELM_NAMESPACE,
