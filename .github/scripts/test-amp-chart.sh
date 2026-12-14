@@ -56,6 +56,8 @@ refuses() { # refuses <description> <text the error must contain> [helm args]
 		ok
 	fi
 }
+# cpskip <manifests>: the [controller.controlplane] insecure_skip_verify value
+cpskip() { awk '/^ *\[/{s=($0 ~ /^ *\[controller\.controlplane\]$/)} s && /^ *insecure_skip_verify = /{print $3}' <<<"$1"; }
 names() { # names <manifests>: "<kind> <metadata.name>" for each object
 	awk '/^kind:/{k=$2} /^metadata:/{m=1; next} m && /^  name:/{print k, $2; m=0} /^[^ ]/ && !/^metadata:/{m=0}' <<<"$1"
 }
@@ -84,7 +86,7 @@ check "names: Agent Manager" grep -qx 'Deployment other' <<<"$(names "$other")"
 check "names: gateway controller" grep -qx 'Deployment other-gateway-controller' <<<"$(names "$other")"
 check "names: gateway runtime" grep -qx 'Deployment other-gateway-runtime' <<<"$(names "$other")"
 check "gateway connects to the release's Service" grep -qx '    host = "other:9243"' <<<"$other"
-check "gateway skips verifying the self-signed certificate" grep -qx '    insecure_skip_verify = true' <<<"$other"
+check "gateway skips verifying the self-signed certificate" test "$(cpskip "$other")" = true
 check "gateway key set" grep -q 'uri = "http://other:8080/auth/external/jwks.json"' <<<"$other"
 check "gateway token from the init Job's Secret" grep -q 'secretName: "other-gateway-token"' <<<"$(doc "$other" Deployment other-gateway-controller)"
 check "gateway hook checks the init Job's Secret" grep -q 'exists other-gateway-token' <<<"$other"
@@ -138,7 +140,7 @@ dep="$(doc "$tls" Deployment amp)"
 check "internalTls: mounted" grep -q 'secretName: amp-int' <<<"$dep"
 check "internalTls: cert dir" grep -q 'value: /etc/amp-internal-tls' <<<"$(grep -A1 'name: INTERNAL_SERVER_CERT_DIR' <<<"$dep")"
 check "internalTls: cert.pem" grep -q 'path: cert.pem' <<<"$dep"
-check "internalTls: gateway verifies" grep -qx '    insecure_skip_verify = false' <<<"$tls"
+check "internalTls: gateway verifies" test "$(cpskip "$tls")" = false
 check "internalTls: gateway trusts the CA" grep -q 'secretName: "amp-ca"' <<<"$(doc "$tls" Deployment amp-gateway-controller)"
 none "internalTls off: no cert dir" "$(doc "$other" Deployment other)" INTERNAL_SERVER_CERT_DIR
 
@@ -147,6 +149,31 @@ ing="$(helm template amp "$chart" --set ingress.internal.enabled=true --set ingr
 check "ingress.internal: rule" grep -q 'host: "amp-internal.example.com"' <<<"$(doc "$ing" Ingress amp-internal)"
 check "ingress.internal: backend" grep -q 'name: internal' <<<"$(doc "$ing" Ingress amp-internal)"
 refuses "ingress.internal needs a host" ingress.internal.host --set ingress.internal.enabled=true
+
+# --- mode=gateway: the same chart runs one gateway for an AMP elsewhere ----
+gwmode=(--set mode=gateway
+	--set gateway.controlPlane.url=https://amp.example.com:9243
+	--set gateway.controlPlane.token.existingSecret=edge-token
+	--set gateway.amp.jwksUrl=https://amp.example.com/auth/external/jwks.json
+	--set gateway.listener.host=gw.example.com)
+edge="$(helm template edge "$chart" -n gateways "${gwmode[@]}")"
+check "gateway mode: rendered" test -n "$edge"
+none "gateway mode: no Agent Manager" "$(names "$edge")" -E '^(Deployment|Service|ConfigMap|PersistentVolumeClaim|Job) edge(-config|-data|-init)?$'
+none "gateway mode: no init Job" "$(names "$edge")" -x 'Job edge-init'
+check "gateway mode: controller" grep -qx 'Deployment edge-gateway-controller' <<<"$(names "$edge")"
+check "gateway mode: runtime" grep -qx 'Deployment edge-gateway-runtime' <<<"$(names "$edge")"
+check "gateway mode: Secrets hook" grep -qx 'Job edge-gateway-secrets' <<<"$(names "$edge")"
+check "gateway mode: connects to the remote AMP" grep -qx '    host = "amp.example.com:9243"' <<<"$edge"
+check "gateway mode: verifies it" test "$(cpskip "$edge")" = false
+check "full mode: the bundled hop skips verification" test "$(cpskip "$other")" = true
+refuses "gateway mode: needs the control plane URL" gateway.controlPlane.url --set mode=gateway \
+	--set gateway.controlPlane.token.existingSecret=t --set gateway.amp.jwksUrl=https://a/j
+refuses "gateway mode: needs the key set" gateway.amp.jwksUrl --set mode=gateway \
+	--set gateway.controlPlane.url=https://amp.example.com:9243 --set gateway.controlPlane.token.existingSecret=t
+refuses "gateway mode: needs a token" gateway.controlPlane.token --set mode=gateway \
+	--set gateway.controlPlane.url=https://amp.example.com:9243 --set gateway.amp.jwksUrl=https://a/j
+refuses "gateway mode: needs the gateway" gateway.enabled "${gwmode[@]:2}" --set mode=gateway --set gateway.enabled=false
+refuses "unknown mode" mode --set mode=nope
 
 echo "test-amp-chart: $pass passed, $fail failed"
 test "$fail" -eq 0

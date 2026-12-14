@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "full" }}
 {{- $s := include "amp.secretNames" . | fromYaml -}}
 # Writes the Secrets Agent Manager starts with, and the bundled gateway's
 # registration token, once: on install, and on an upgrade only those still
@@ -116,3 +117,4 @@ spec:
             medium: Memory
         - name: tmp
           emptyDir: {}
+{{- end }}

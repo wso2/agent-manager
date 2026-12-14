@@ -56,7 +56,8 @@ controlPlane:
   caSecret: ""
   # Skip verifying Agent Manager's certificate (the internal server's and the
   # key set's). Only for a self-signed certificate you cannot replace. Ignored
-  # when caSecret is set.
+  # when caSecret is set. A template is rendered first, so a parent chart can
+  # decide it from other values.
   insecureSkipVerify: false
 
 amp:

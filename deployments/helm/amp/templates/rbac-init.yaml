@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "full" }}
 {{- $s := include "amp.secretNames" . | fromYaml -}}
 # The init Job's account: it reads the Secrets it writes, by name, and
 # creates the missing ones. Hooks, removed once the Job succeeds.
@@ -50,3 +51,4 @@ subjects:
   - kind: ServiceAccount
     name: {{ include "amp.name" . }}-init
     namespace: {{ .Release.Namespace }}
+{{- end }}

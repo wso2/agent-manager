@@ -1,3 +1,12 @@
+{{- if eq .Values.mode "gateway" }}
+{{ .Chart.Name }} {{ .Chart.AppVersion }} runs one AI Gateway, {{ include "amp.gatewayFullname" . }}, in {{ .Release.Namespace }}.
+
+Its controller connects to Agent Manager at {{ tpl (toString .Values.gateway.controlPlane.url) . }}. Once it connects,
+the console shows the gateway as active. Agents call it at {{ tpl (toString .Values.gateway.listener.host) .Subcharts.gateway }},
+in the cluster through Service {{ include "amp.gatewayFullname" . }}-runtime.
+
+The {{ include "amp.gatewayFullname" . }}-* Secrets stay after helm uninstall, so a reinstall keeps the gateway's keys.
+{{- else }}
 {{ .Chart.Name }} {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
 Modules on: {{ include "amp.modules" . }}
 {{- $s := include "amp.secretNames" . | fromYaml }}
@@ -25,3 +34,4 @@ The bundled AI Gateway connects to {{ include "amp.name" . }}:{{ .Values.service
 The Secrets {{ $s.secrets }}, {{ $s.admin }} and {{ include "amp.name" . }}-gateway-* and the
 {{ include "amp.name" . }}-data volume stay after helm uninstall, so a reinstall keeps the data,
 the password and the gateway's registration token. Delete them to start afresh.
+{{- end }}

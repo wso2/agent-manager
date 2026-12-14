@@ -19,7 +19,7 @@ under the License.
 The AI Gateway {{ .Release.Name }} is installed in {{ .Release.Namespace }}.
 
 Its controller connects to Agent Manager at {{ .Values.controller.controlPlane.host }}
-{{- if .Values.controlPlane.insecureSkipVerify }}, without verifying the certificate{{ end }},
+{{- if .Values.config.controller.controlplane.insecure_skip_verify }}, without verifying the certificate{{ end }},
 with the registration token in Secret {{ .Values.controller.controlPlane.token.secretName }}.
 Once it connects, the console shows the gateway as active.
 

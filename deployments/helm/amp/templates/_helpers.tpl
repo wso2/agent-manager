@@ -155,3 +155,33 @@ host, which the gateway chart cannot read from here.
 {{- end -}}
 {{- end -}}
 {{- end -}}
+
+{{/*
+Refuses a mode other than full or gateway, and a gateway-mode release still
+pointed at an Agent Manager of its own: in mode gateway there is none, so the
+bundled defaults (this release's Service and the init Job's token) are wrong.
+*/}}
+{{- define "amp.validateMode" -}}
+{{- if not (has .Values.mode (list "full" "gateway")) -}}
+{{- fail (printf "mode is %q: set full (Agent Manager with the bundled gateway) or gateway (one gateway for an Agent Manager elsewhere)." (toString .Values.mode)) -}}
+{{- end -}}
+{{- if eq .Values.mode "gateway" -}}
+{{- $g := .Values.gateway -}}
+{{- if not $g.enabled -}}
+{{- fail "gateway.enabled is false but mode is gateway: a gateway-mode release installs only the gateway." -}}
+{{- end -}}
+{{- if .Values.ingress.enabled -}}
+{{- fail "ingress.enabled is for Agent Manager's console and API: mode gateway installs no Agent Manager. Expose the gateway with gateway.runtime.service." -}}
+{{- end -}}
+{{- $self := printf "://%s:" .Release.Name -}}
+{{- if contains $self (tpl (toString $g.controlPlane.url) .) -}}
+{{- fail "gateway.controlPlane.url is required in mode gateway: Agent Manager's internal server, https://<host>:<port>." -}}
+{{- end -}}
+{{- if contains $self (tpl (toString $g.amp.jwksUrl) .) -}}
+{{- fail "gateway.amp.jwksUrl is required in mode gateway: <Agent Manager's public URL>/auth/external/jwks.json." -}}
+{{- end -}}
+{{- if and (not $g.controlPlane.token.value) (eq (tpl (toString $g.controlPlane.token.existingSecret) (dict "Values" $g "Release" .Release "Template" .Template)) (printf "%s-gateway-token" .Release.Name)) -}}
+{{- fail "gateway.controlPlane.token is required in mode gateway: set existingSecret to a Secret holding the token from the console, or set value." -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}

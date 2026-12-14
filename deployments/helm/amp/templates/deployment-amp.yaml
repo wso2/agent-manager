@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "full" }}
 {{- $s := include "amp.secretNames" . | fromYaml -}}
 {{- include "amp.checkGateway" . -}}
 {{- $obs := index .Values.modules "observability" | default dict -}}
@@ -168,3 +169,4 @@ spec:
       affinity:
         {{- toYaml . | nindent 8 }}
       {{- end }}
+{{- end }}

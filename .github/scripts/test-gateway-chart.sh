@@ -86,6 +86,8 @@ doc_of() {
 	awk -v k="kind: $2" -v n="  name: $3" 'BEGIN{RS="\n---\n"} index($0, "\n" k "\n") && index($0, "\n" n "\n")' <<<"$1"
 }
 
+# cpskip <manifests or toml>: the [controller.controlplane] insecure_skip_verify value
+cpskip() { awk '/^ *\[/{s=($0 ~ /^ *\[controller\.controlplane\]$/)} s && /^ *insecure_skip_verify = /{print $3}' <<<"$1"; }
 # names <manifests>: "<kind> <metadata.name>" for each object
 names() {
 	awk '/^kind:/{k=$2} /^metadata:/{m=1; next} m && /^  name:/{print k, $2; m=0} /^[^ ]/ && !/^metadata:/{m=0}' <<<"$1"
@@ -123,16 +125,16 @@ check "controlplane-url-tpl" grep -qx '    host = "gw-a.ns.svc:9243"' \
 	<<<"$(toml "$(render gw-a --namespace ns --set 'controlPlane.url=https://{{ .Release.Name }}.{{ .Release.Namespace }}.svc:9243')")"
 
 # --- trust -----------------------------------------------------------------
-check "trust-default-system-store: verify" grep -qx '    insecure_skip_verify = false' <<<"$(toml "$a")"
+check "trust-default-system-store: verify" test "$(cpskip "$(toml "$a")")" = false
 none "trust-default-system-store: no CA" "$a" -e SSL_CERT_DIR -e controlplane-ca
 ca="$(render gw-a --set controlPlane.caSecret=amp-ca)"
 check "trust-ca-secret: volume" grep -q 'secretName: "amp-ca"' <<<"$ca"
 check "trust-ca-secret: mounted" grep -q 'mountPath: /etc/gateway/controlplane-ca' <<<"$ca"
 check "trust-ca-secret: trusted" grep -q 'value: "/etc/ssl/certs:/etc/gateway/controlplane-ca"' <<<"$ca"
-check "trust-ca-secret: still verifies" grep -qx '    insecure_skip_verify = false' <<<"$(toml "$ca")"
+check "trust-ca-secret: still verifies" test "$(cpskip "$(toml "$ca")")" = false
 skip="$(render gw-a --set controlPlane.insecureSkipVerify=true)"
-check "trust-skip-explicit" grep -qx '    insecure_skip_verify = true' <<<"$(toml "$skip")"
-check "trust-ca-wins-over-skip" grep -qx '    insecure_skip_verify = false' <<<"$(toml "$(render gw-a --set controlPlane.insecureSkipVerify=true --set controlPlane.caSecret=amp-ca)")"
+check "trust-skip-explicit" test "$(cpskip "$(toml "$skip")")" = true
+check "trust-ca-wins-over-skip" test "$(cpskip "$(toml "$(render gw-a --set controlPlane.insecureSkipVerify=true --set controlPlane.caSecret=amp-ca)")")" = false
 check "trust-skip-explicit: jwks" grep -q 'skipTlsVerify = true' <<<"$(toml "$skip")"
 check "trust-default: jwks verified" grep -q 'skipTlsVerify = false' <<<"$(toml "$a")"
 
