@@ -172,7 +172,7 @@ func (n *failingNotifier) Notify(_ context.Context, _ *gorm.DB, in notifyv1.Noti
 }
 
 func (*failingNotifier) Unusable(context.Context, string, string, []string) ([]notifyv1.Unusable, error) {
-	return nil, nil
+	return []notifyv1.Unusable{}, nil
 }
 
 func usagePayload(t *testing.T, usages ...GatewayUsageEntry) json.RawMessage {
@@ -1234,8 +1234,12 @@ func TestBudgetWarnings_StopWritesAfterTheParentIsCanceled(t *testing.T) {
 	env.svc.flush = time.Hour // only Stop writes
 	record := env.usage.RecordFunc
 	var writeErr error
+	var wait time.Duration
 	env.usage.RecordFunc = func(ctx context.Context, rows []gwmodels.BudgetUsage, warn gwrepo.WarnFunc, publish gwrepo.WarningPublisher) error {
 		writeErr = ctx.Err()
+		if deadline, ok := ctx.Deadline(); ok {
+			wait = time.Until(deadline)
+		}
 		return record(ctx, rows, warn, publish)
 	}
 	require.NoError(t, env.svc.Start(canceledUnseen{context.Background()}))
@@ -1245,6 +1249,8 @@ func TestBudgetWarnings_StopWritesAfterTheParentIsCanceled(t *testing.T) {
 
 	require.Len(t, env.usage.RecordCalls(), 1)
 	assert.NoError(t, writeErr, "written on a context that is still live")
+	assert.Positive(t, wait, "the final write has a deadline")
+	assert.Less(t, wait, 10*time.Second, "within the 10 s the module host waits for a stopping worker")
 }
 
 const budgetTestProjectID = "0193f1c2-0000-7000-8000-0000000000a1"
@@ -3811,3 +3817,29 @@ func assertGenericMessage(t *testing.T, message, label string) {
 var apiWording = regexp.MustCompile(
 	`\b(?:spec\.)?(?:limit|filters|exemptions|warnings|metadata)(?:\.[a-z]|\[\d)` +
 		`|\bspec\.|\bCEL\b(?:[^ ]| [^e]|$)|\bsplitBy\b|\bgroupBy\b|\bapiVersion\b|\bblockAt\b|\bllmProvider\b|\bapiKey\b`)
+
+// Text the database cannot store is refused on create, update and CSV import.
+func TestBudgetService_RefusesTextThatCannotBeStored(t *testing.T) {
+	for name, text := range map[string]string{"NUL": "a\x00b", "invalid UTF-8": "a\xffb"} {
+		env := newBudgetTestEnv(t)
+		ctx := context.Background()
+		createTestBudget(t, env, "existing")
+
+		req := budgetTestRequest()
+		req.Description = &text
+		_, err := env.create(ctx, budgetTestOrg, "alice", req)
+		assert.Equal(t, httpx.ErrCodeValidation, budgetErrorCode(t, err), "create, %s in the description", name)
+		req = budgetTestRequest()
+		req.DisplayName = &text
+		_, err = env.create(ctx, budgetTestOrg, "alice", req)
+		assert.Equal(t, httpx.ErrCodeValidation, budgetErrorCode(t, err), "create, %s in the display name", name)
+
+		_, err = env.update(ctx, budgetTestOrg, "existing", budgetUpdateRequest{
+			Limit: budgetUpdateLimit{Amount: "100", Action: "block"}, Description: &text,
+		})
+		assert.Equal(t, httpx.ErrCodeValidation, budgetErrorCode(t, err), "update, %s in the description", name)
+
+		result := importBudgets(t, env, "name,amount,period,action,description\nteam,100,month,block,"+text+"\n", true)
+		assert.Equal(t, apiv1.BudgetImportSummary{Error: 1}, result.Summary, "CSV, %s", name)
+	}
+}

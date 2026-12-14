@@ -2990,7 +2990,7 @@ type BudgetLimit struct {
 	// Period UTC calendar periods; a week starts on Monday
 	Period BudgetLimitPeriod `json:"period"`
 
-	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 	SplitBy *BudgetSplit `json:"splitBy,omitempty"`
 }
 
@@ -3045,7 +3045,7 @@ type BudgetSpec struct {
 	// Exemptions Traffic not counted or blocked by this budget
 	Exemptions *[]BudgetExemption `json:"exemptions,omitempty"`
 
-	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. An llmProvider, project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
+	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. A project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
 	Filters *[]BudgetFilter `json:"filters,omitempty"`
 	Limit   BudgetLimit     `json:"limit"`
 
@@ -3059,7 +3059,7 @@ type BudgetSpec struct {
 // BudgetSpecStatus An inactive budget is stored and listed but not enforced
 type BudgetSpecStatus string
 
-// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 type BudgetSplit struct {
 	// Expression attribute only, required: CEL returning a string or list(string)
 	Expression *string         `json:"expression,omitempty"`

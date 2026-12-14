@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -1046,15 +1047,15 @@ func budgetDisplayName(in *string, name string) (string, error) {
 		return name, nil
 	}
 	displayName := strings.TrimSpace(*in)
-	if len([]rune(displayName)) > maxBudgetDisplayName {
+	if len([]rune(displayName)) > maxBudgetDisplayName || gwutil.HasUnstorableText(displayName) {
 		return "", invalidBudget("spec.displayName", msgName)
 	}
 	return displayName, nil
 }
 
-// checkBudgetDescription refuses a description that is too long.
+// checkBudgetDescription refuses a description that is too long or cannot be stored.
 func checkBudgetDescription(in *string) error {
-	if in != nil && len([]rune(*in)) > maxBudgetDescription {
+	if in != nil && (len([]rune(*in)) > maxBudgetDescription || gwutil.HasUnstorableText(*in)) {
 		return invalidBudget("spec.description", msgDescription)
 	}
 	return nil
