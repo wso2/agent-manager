@@ -70,6 +70,7 @@ import {
   useSearchParams,
 } from "react-router-dom";
 import {
+  ManagedBadge,
   normalizeVersion,
   uniqueEnvironments,
 } from "@agent-management-platform/shared-component";
@@ -415,13 +416,22 @@ export function ViewMCPProxy() {
         backLabel="Back to MCP proxies"
         isLoading={isLoading}
         titleTail={
-          proxy?.version ? (
-            <Chip
-              label={normalizeVersion(proxy.version)}
-              size="small"
-              variant="outlined"
-              sx={{ ml: 1 }}
-            />
+          proxy?.version || proxy?.managed ? (
+            <>
+              {proxy.version ? (
+                <Chip
+                  label={normalizeVersion(proxy.version)}
+                  size="small"
+                  variant="outlined"
+                  sx={{ ml: 1 }}
+                />
+              ) : null}
+              {proxy.managed ? (
+                <Box component="span" sx={{ ml: 1 }}>
+                  <ManagedBadge managed={proxy.managed} />
+                </Box>
+              ) : null}
+            </>
           ) : undefined
         }
         description={
@@ -612,6 +622,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      managed={proxy?.managed}
                     />
                   )}
                   {activeTabSlug === "manage-tools" && (
@@ -622,6 +633,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      managed={proxy?.managed}
                     />
                   )}
                   {activeTabSlug === "security" && (
@@ -637,6 +649,7 @@ export function ViewMCPProxy() {
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
                       onDirtyChange={setHasUnsavedChanges}
+                      managed={proxy?.managed}
                     />
                   )}
                   {activeTabSlug === "rewrite" && (
@@ -647,6 +660,7 @@ export function ViewMCPProxy() {
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      managed={proxy?.managed}
                     />
                   )}
                   {activeTabSlug === "subscription-plans" && proxy && (
@@ -664,6 +678,7 @@ export function ViewMCPProxy() {
                       orgName={orgId}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
+                      managed={proxy?.managed}
                     />
                   )}
                 </Box>

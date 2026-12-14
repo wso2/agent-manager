@@ -21,7 +21,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // These pages render real MUI forms, which can be slow on a busy CI runner.
 vi.setConfig({ testTimeout: 30000 });
-import type { MCPEndpointConfig } from "@agent-management-platform/types";
+import type { ManagedStatus, MCPEndpointConfig } from "@agent-management-platform/types";
 
 type Selection = {
   name: string;
@@ -66,6 +66,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   },
 }));
 
+import { managedLockReason } from "@agent-management-platform/shared-component";
 import { MCPProxyPoliciesTab } from "./MCPProxyPoliciesTab";
 
 const onUpdate = vi.fn();
@@ -79,12 +80,13 @@ const rateLimit = {
 };
 const pii = { name: "pii-mask", version: "v2", displayName: "PII mask", params: {} };
 
-const renderTab = () =>
+const renderTab = (managed?: ManagedStatus) =>
   render(
     <MCPProxyPoliciesTab
       config={{ id: "primary", policies: [rateLimit, acl, pii] } as unknown as MCPEndpointConfig}
       selectedEndpointId="primary"
       orgName="acme"
+      managed={managed}
       onUpdate={onUpdate}
       isUpdating={false}
     />,
@@ -183,5 +185,27 @@ describe("MCPProxyPoliciesTab", () => {
     expect(hoisted.section!.readOnly).toBe(true);
     fireEvent.click(screen.getByText("Rate limit"));
     expect(onUpdate).not.toHaveBeenCalled();
+  });
+});
+
+const managedByGateway: ManagedStatus = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("MCPProxyPoliciesTab of a managed proxy", () => {
+  it("is read only and says why", () => {
+    renderTab(managedByGateway);
+    expect(hoisted.section!.readOnly).toBe(true);
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab();
+    expect(hoisted.section!.readOnly).toBe(false);
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

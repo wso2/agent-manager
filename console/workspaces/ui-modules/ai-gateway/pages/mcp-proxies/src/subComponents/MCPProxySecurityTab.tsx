@@ -24,6 +24,7 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   computeScopeToolUpdates,
+  managedLockReason,
   type ScopeToolUpdate,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
@@ -31,6 +32,7 @@ import { TextInput, useIsUIModuleInstalled } from "@agent-management-platform/vi
 import {
   type APIKeyLocation,
   type Environment,
+  type ManagedStatus,
   type MCPEndpointConfig,
   type MCPProxy,
   type MCPProxyScopeResponse,
@@ -144,6 +146,8 @@ export type MCPProxySecurityTabProps = {
   isUpdating: boolean;
   /** Reports unsaved edits so the parent can guard tab, endpoint and page switches. */
   onDirtyChange?: (dirty: boolean) => void;
+  /** Set when an AI Gateway manages the proxy; the tab is then read only. */
+  managed?: ManagedStatus;
 };
 
 export function MCPProxySecurityTab({
@@ -158,8 +162,11 @@ export function MCPProxySecurityTab({
   onUpdate,
   isUpdating,
   onDirtyChange,
+  managed,
 }: MCPProxySecurityTabProps) {
-  const { canWrite } = useResourceAccess("mcp_proxy");
+  const access = useResourceAccess("mcp_proxy");
+  // A proxy an AI Gateway manages is read only here.
+  const canWrite = access.canWrite && !managed;
   // OAuth (AgentID) security issues tokens through Agent Identity. Only a
   // module known to be off blocks it; while it is still being detected the
   // option stays as it was.
@@ -536,6 +543,7 @@ export function MCPProxySecurityTab({
 
   return (
     <Stack spacing={2}>
+      {managed && <Alert severity="info">{managedLockReason(managed)}</Alert>}
       <Typography variant="h6">Authentication</Typography>
 
       <Grid container spacing={2}>

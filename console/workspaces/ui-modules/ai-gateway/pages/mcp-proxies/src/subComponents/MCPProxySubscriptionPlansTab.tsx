@@ -49,6 +49,7 @@ import {
   type MCPProxyPolicy,
   type SubscriptionPlan,
 } from "@agent-management-platform/types";
+import { managedLockReason } from "@agent-management-platform/shared-component";
 import { StateNotice } from "@agent-management-platform/views";
 import { useFeatureAccess, useResourceAccess } from "@agent-management-platform/feature-management";
 import {
@@ -359,7 +360,8 @@ export function MCPProxySubscriptionPlansTab({
   const plansOf = (ids: string[]) =>
     ids.flatMap((id) => byId.get(id) ?? []).map((o) => ({ conditions: o.conditions ?? [] }));
 
-  const editable = canWrite && canReadPlans && !proxy.projectName;
+  // A proxy an AI Gateway manages offers the plans it was imported with, read only.
+  const editable = canWrite && canReadPlans && !proxy.projectName && !proxy.managed;
   const shown = editable ? options : options.filter((o) => offered.includes(o.id));
   const policiesChanged = endpoints !== savedEndpoints;
   const dirty = !samePlans(selected, offered) || policiesChanged;
@@ -405,6 +407,7 @@ export function MCPProxySubscriptionPlansTab({
 
   return (
     <Stack spacing={2.5} data-testid="mcp-proxy-subscription-plans">
+      {proxy.managed && <Alert severity="info">{managedLockReason(proxy.managed)}</Alert>}
       <Typography variant="body2">
         Plans agents can subscribe to on this MCP proxy, across all its endpoints.
       </Typography>

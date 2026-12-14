@@ -71,7 +71,7 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
 });
 
 import type { LLMProviderResponse } from "@agent-management-platform/types";
-import { makeProvider, renderWithProviders } from "../__test__/renderWithProviders";
+import { makeProvider, managedByGateway, renderWithProviders } from "../__test__/renderWithProviders";
 import { LLMProviderAPIKeysTab } from "./LLMProviderAPIKeysTab";
 
 const onGoToSecurityTab = vi.fn();
@@ -145,6 +145,13 @@ describe("LLMProviderAPIKeysTab", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "Go to Security Tab" }));
     expect(onGoToSecurityTab).toHaveBeenCalled();
+  });
+
+  it("says the gateway sets authentication when a managed provider has API key auth off", () => {
+    renderTab(makeProvider({ managed: managedByGateway }));
+    expect(screen.getByText("API key authentication is disabled")).toBeInTheDocument();
+    expect(screen.getByText(/gw-prod sets authentication/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Go to Security Tab" })).not.toBeInTheDocument();
   });
 
   it("shows a load error instead of the disabled message", () => {

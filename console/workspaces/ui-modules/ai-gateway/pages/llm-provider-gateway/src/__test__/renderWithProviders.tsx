@@ -22,7 +22,7 @@ import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
 import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
-import type { LLMProviderWithGatewayConfig } from "@agent-management-platform/types";
+import type { LLMProviderWithGatewayConfig, ManagedStatus } from "@agent-management-platform/types";
 
 /** Prints where the router ended up, so tests can assert navigation. */
 export const Destination = () => {
@@ -66,6 +66,15 @@ export const renderWithProviders = (
   );
   const view = render(tree(element));
   return { ...view, rerenderWith: (el: ReactElement) => view.rerender(tree(el)) };
+};
+
+/** The status of a provider an AI Gateway manages. */
+export const managedByGateway: ManagedStatus = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
 };
 
 export const makeProvider = (

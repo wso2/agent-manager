@@ -16,11 +16,12 @@
  * under the License.
  */
 
+import { act } from "react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-const modules = vi.hoisted(() => ({ installed: new Set(["ai-gateway"]) }));
+const modules = vi.hoisted(() => ({ installed: new Set(["ai-gateway"]), pushSnackBar: vi.fn() }));
 vi.mock("@agent-management-platform/views", () => ({
-  useSnackBar: () => ({ pushSnackBar: vi.fn() }),
+  useSnackBar: () => ({ pushSnackBar: modules.pushSnackBar }),
   useIsUIModuleInstalled: (id: string) => modules.installed.has(id),
 }));
 vi.mock("@agent-management-platform/auth", () => ({
@@ -58,6 +59,7 @@ import * as scopesApi from "../apis/mcp-proxy-scopes";
 import * as serversApi from "../../acp-core/apis/mcp-servers";
 import { cleanupHooks, flush, renderHook } from "../../test-utils/query-hooks";
 import { describeMutationHooks, describeQueryHooks } from "../../test-utils/hook-cases";
+import { renderHook as renderPlainHook, type RenderedHook } from "../../test-utils/render-hook";
 import {
   useCreateMCPProxy,
   useDeleteMCPProxy,
@@ -222,5 +224,44 @@ describe("useGetMCPProxy", () => {
     ]);
     expect(cached?.mcpServerUnreadable).toBe(true);
     expect(cached?.endpoints?.[0]).toEqual({ id: "primary", gateways: ["gw"], placements: [] });
+  });
+});
+
+describe("useDeleteMCPProxy errors", () => {
+  let rendered: RenderedHook<ReturnType<typeof useDeleteMCPProxy>> | undefined;
+  afterEach(() => {
+    rendered?.unmount();
+    rendered = undefined;
+    modules.pushSnackBar.mockReset();
+  });
+
+  const deleteFailing = async (error: Error) => {
+    m.deleteMCPProxy.mockReset().mockRejectedValue(error);
+    rendered = await renderPlainHook(useDeleteMCPProxy);
+    const hook = rendered;
+    await act(async () => {
+      await hook.result.current.mutateAsync(proxy).catch(() => undefined);
+    });
+  };
+  type ErrorBody = { code: string; message: string; reason?: string };
+  const serverError = (status: number, response: ErrorBody) =>
+    Object.assign(new Error(response.message), { status, body: response });
+
+  it("tells the user where to remove a proxy its gateway still runs", async () => {
+    await deleteFailing(serverError(409, {
+      code: "ARTIFACT_DEPLOYED", message: "Artifact is deployed",
+      reason: "the artifact is still deployed on the gateway that created it; remove it there first",
+    }));
+
+    expect(modules.pushSnackBar).toHaveBeenCalledWith({
+      message: "Deployed on its gateway: remove it there first", type: "error",
+    });
+  });
+
+  it("keeps the server's message for any other error", async () => {
+    const message = "cannot delete MCP proxy: it has associated MCP proxy mappings";
+    await deleteFailing(serverError(409, { code: "CONFLICT", message }));
+
+    expect(modules.pushSnackBar).toHaveBeenCalledWith({ message, type: "error" });
   });
 });

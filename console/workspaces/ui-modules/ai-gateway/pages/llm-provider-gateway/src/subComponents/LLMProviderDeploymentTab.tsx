@@ -27,6 +27,7 @@ import {
 } from "@agent-management-platform/api-client";
 import {
   EnvironmentGatewaySelector,
+  managedLockReason,
   useConfirmationDialog,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
@@ -57,7 +58,9 @@ export function LLMProviderDeploymentTab({
   onUpdate,
   isUpdating,
 }: LLMProviderDeploymentTabProps) {
-  const canWrite = useFeatureAccess("llm_provider_gateway_deploy");
+  const hasDeployAccess = useFeatureAccess("llm_provider_gateway_deploy");
+  // A provider an AI Gateway manages is deployed by the gateway, not here.
+  const canWrite = hasDeployAccess && !providerData?.managed;
   const seededRef = useRef<{ uuid: string; gateways: string[] } | null>(null);
   // Gateway handles (metadata.name), the form spec.gateways takes.
   const [selectedGatewayIds, setSelectedGatewayIds] = useState<string[]>([]);
@@ -165,7 +168,7 @@ export function LLMProviderDeploymentTab({
     }
   }, [onUpdate, selectedGatewayIds]);
 
-  useUnsavedChangesGuard(isDirty);
+  useUnsavedChangesGuard(canWrite && isDirty);
 
   const handleSave = useCallback(() => {
     if (!providerData) return;
@@ -204,6 +207,9 @@ export function LLMProviderDeploymentTab({
 
   return (
     <Stack spacing={2}>
+      {providerData.managed && (
+        <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
+      )}
       <EnvironmentGatewaySelector
         orgId={orgName ?? ""}
         value={selectedGatewayIds}

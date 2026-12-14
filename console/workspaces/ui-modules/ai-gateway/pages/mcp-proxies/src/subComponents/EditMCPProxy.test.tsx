@@ -318,3 +318,71 @@ describe("EditMCPProxy", () => {
     });
   });
 });
+
+const managedByGateway = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("EditMCPProxy of a managed proxy", () => {
+  beforeEach(() => {
+    hoisted.proxy = { ...hoisted.proxy, data: { ...proxy, managed: managedByGateway } };
+  });
+
+  it("enables only the description and locks the endpoints", () => {
+    renderPage();
+
+    expect(screen.getByLabelText("Description (optional)")).toBeEnabled();
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(screen.getByLabelText("Handle")).toBeDisabled();
+    expect(screen.getByLabelText("Version")).toBeDisabled();
+    expect(screen.getByLabelText("Context (optional)")).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Edit endpoint" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Remove endpoint" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add endpoint" })).toBeDisabled();
+  });
+
+  it("says why", () => {
+    renderPage();
+    expect(screen.getByText(/^Managed by AI Gateway from gw-prod\./)).toBeInTheDocument();
+  });
+
+  it("sends the whole document with the new description", async () => {
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText("Description (optional)"), {
+      target: { value: "New words" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalledTimes(1));
+    const call = hoisted.update.mutateAsync.mock.calls[0][0];
+    expect(call.body).toMatchObject({
+      id: "github",
+      name: "GitHub",
+      version: "1.0.0",
+      context: "/default/github",
+      description: "New words",
+      mcpServer: "github",
+    });
+    expect(call.body.endpoints).toEqual(proxy.endpoints);
+    expect(call.body.endpoints).toHaveLength(1);
+    expect(call.body.endpoints[0]).toMatchObject({
+      id: "primary",
+      policies: [aclPolicy],
+      gateways: ["dev-gw"],
+    });
+  });
+
+  it("is unchanged without managed", () => {
+    hoisted.proxy = { ...hoisted.proxy, data: proxy };
+    renderPage();
+
+    expect(screen.getByLabelText("Name")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Edit endpoint" })).toBeEnabled();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
+  });
+});

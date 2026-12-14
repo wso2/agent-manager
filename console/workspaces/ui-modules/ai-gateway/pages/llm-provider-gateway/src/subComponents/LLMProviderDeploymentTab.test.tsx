@@ -43,7 +43,10 @@ import {
   useListGateways,
   useListLLMDeployments,
 } from "@agent-management-platform/api-client";
-import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
+import {
+  ConfirmationDialogProvider,
+  managedLockReason,
+} from "@agent-management-platform/shared-component";
 import {
   LLMProviderDeploymentTab,
   type LLMProviderDeploymentTabProps,
@@ -170,6 +173,38 @@ const renderTab = (props: Partial<LLMProviderDeploymentTabProps> = {}) => {
 const getCheckbox = (name: string) =>
   screen.getByRole("checkbox", { name }) as HTMLInputElement;
 const getSaveButton = () => screen.getByRole("button", { name: /save/i });
+
+const managedStatus = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("LLMProviderDeploymentTab of a managed provider", () => {
+  beforeEach(() => {
+    vi.clearAllMocks();
+    seedSelectorData();
+    seedDeployments([]);
+  });
+
+  it("locks the placement, hides Save and Discard, and says why", () => {
+    renderTab({ providerData: { ...makeProvider(["gw-a"]), managed: managedStatus } });
+    expect(getCheckbox("Alpha")).toBeDisabled();
+    expect(getCheckbox("Beta")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: /save/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedStatus))).toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab({ providerData: makeProvider(["gw-a"]) });
+    expect(getCheckbox("Beta")).toBeEnabled();
+    expect(getSaveButton()).toBeDisabled();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
+  });
+});
 
 describe("LLMProviderDeploymentTab", () => {
   beforeEach(() => {

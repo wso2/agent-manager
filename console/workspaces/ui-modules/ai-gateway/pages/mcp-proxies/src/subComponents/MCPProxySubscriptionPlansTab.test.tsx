@@ -22,6 +22,7 @@ import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type {
   MCPProxy,
+  ManagedStatus,
   MCPProxyPolicy,
   SubscriptionPlan,
 } from "@agent-management-platform/types";
@@ -33,6 +34,7 @@ import {
   shortDate,
   togglePlan,
 } from "./MCPProxySubscriptionPlansTab";
+import { managedLockReason } from "@agent-management-platform/shared-component";
 
 const state = vi.hoisted(() => ({
   canWrite: true,
@@ -299,5 +301,38 @@ describe("MCPProxySubscriptionPlansTab", () => {
     fireEvent.mouseEnter(within(gold).getByText("Gold"));
     fireEvent.mouseEnter(within(gold).getByText("For production agents"));
     expect(gold).toBeInTheDocument();
+  });
+});
+
+const managedByGateway: ManagedStatus = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("MCPProxySubscriptionPlansTab of a managed proxy", () => {
+  beforeEach(() => {
+    state.canWrite = true;
+    state.canReadPlans = true;
+    state.isLoading = false;
+    state.error = null;
+    state.plans = [plan("gold", "Gold"), plan("silver", "Silver")];
+  });
+
+  it("shows only the offered plans, hides Save and says why", () => {
+    renderTab({ ...proxy(["gold"]), managed: managedByGateway });
+    fireEvent.click(screen.getByRole("checkbox", { name: "Gold" }));
+    expect(screen.getByRole("checkbox", { name: "Gold" })).toHaveAttribute("aria-checked", "true");
+    expect(screen.queryByRole("checkbox", { name: "Silver" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab(proxy(["gold"]));
+    expect(screen.getByRole("checkbox", { name: "Silver" })).toBeEnabled();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

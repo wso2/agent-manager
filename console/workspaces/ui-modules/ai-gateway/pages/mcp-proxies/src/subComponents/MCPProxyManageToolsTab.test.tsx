@@ -21,7 +21,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // These pages render real MUI forms, which can be slow on a busy CI runner.
 vi.setConfig({ testTimeout: 30000 });
-import type { MCPEndpointConfig } from "@agent-management-platform/types";
+import type { ManagedStatus, MCPEndpointConfig } from "@agent-management-platform/types";
 
 type PanelProps = {
   items: { key: string; method: string; path: string; summary?: string }[];
@@ -83,6 +83,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   },
 }));
 
+import { managedLockReason } from "@agent-management-platform/shared-component";
 import { MCPProxyManageToolsTab } from "./MCPProxyManageToolsTab";
 
 const onUpdate = vi.fn();
@@ -102,12 +103,16 @@ const config = {
   policies: [otherPolicy],
 } as unknown as MCPEndpointConfig;
 
-const renderTab = (tabConfig: MCPEndpointConfig | undefined = config) =>
+const renderTab = (
+  tabConfig: MCPEndpointConfig | undefined = config,
+  managed?: ManagedStatus,
+) =>
   render(
     <MCPProxyManageToolsTab
       config={tabConfig}
       selectedEndpointId="primary"
       orgName="acme"
+      managed={managed}
       onUpdate={onUpdate}
       isUpdating={false}
     />,
@@ -253,5 +258,27 @@ describe("MCPProxyManageToolsTab", () => {
     renderTab();
 
     expect(screen.getByText("read only: true")).toBeInTheDocument();
+  });
+});
+
+const managedByGateway: ManagedStatus = {
+  manager: "ai-gateway",
+  managerDisplayName: "AI Gateway",
+  managerActive: true,
+  sourceLabel: "gw-prod",
+  editableFields: ["description"],
+};
+
+describe("MCPProxyManageToolsTab of a managed proxy", () => {
+  it("is read only and says why", () => {
+    renderTab(config, managedByGateway);
+    expect(screen.getByText("read only: true")).toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("stays editable without managed", () => {
+    renderTab();
+    expect(screen.getByText("read only: false")).toBeInTheDocument();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });
