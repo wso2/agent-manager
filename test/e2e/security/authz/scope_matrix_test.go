@@ -174,6 +174,18 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"amp:ai_gateway:llm_proxy:delete"}},
 		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai_gateway:mcp_proxy:delete"}},
 
+		// --- Cost management: reading costs and budgets, a budget's creation and import, its removal, and its change (it can be switched off) ---
+		{http.MethodGet, gwBase + "/budgets", []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/budgets/" + absentName + "/usage", []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/costs", []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/pricing", []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodPost, gwBase + "/budgets", []string{"amp:ai_gateway:budget:create"}},
+		// An import can update a budget that exists, so it needs create and update together.
+		{http.MethodPost, gwBase + "/budgets/import", []string{"amp:ai_gateway:budget:create", "amp:ai_gateway:budget:update"}},
+		{http.MethodPut, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:budget:update"}},
+		{http.MethodDelete, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:budget:delete"}},
+
 		// --- Agent identity roles ---------------------------------------------
 		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"amp:ai_gateway:agent_identity:delete"}},
 
