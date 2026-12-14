@@ -79,11 +79,8 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "gateway_token:rotate", Class: "credential", Severity: "critical", Description: "Rotate (gateway tokens)"},
 	{Name: "gateway:create", Class: "config", Severity: "notice", Description: "Create (gateways)"},
 	{Name: "gateway:delete", Class: "config", Severity: "warning", Description: "Delete (gateways)"},
-	{Name: "gateway:list_identity_providers", Class: "read", Severity: "info", Description: "List identity providers (gateways)"},
 	{Name: "gateway:push_manifest", Class: "config", Severity: "info", Description: "Push manifest (gateways)"},
 	{Name: "gateway:read", Class: "read", Severity: "info", Description: "Read (gateways)"},
-	{Name: "gateway:remove_identity_provider", Class: "credential", Severity: "critical", Description: "Remove identity provider (gateways)"},
-	{Name: "gateway:set_identity_provider", Class: "credential", Severity: "critical", Description: "Set identity provider (gateways)"},
 	{Name: "gateway:update", Class: "config", Severity: "notice", Description: "Update (gateways)"},
 	{Name: "llm_provider_gateway:read", Class: "read", Severity: "info", Description: "Read the gateway settings of LLM providers"},
 	{Name: "llm_provider_gateway:restore", Class: "deployment", Severity: "notice", Description: "Restore an LLM provider's earlier deployment"},
@@ -151,11 +148,6 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A refused request whose body named another organization.
 		"requestedOrgId": "identifier",
 	}
-	// jwksUri and skipTlsVerify are the trust inputs themselves.
-	idpFields := map[string]string{
-		"gatewayName": "name", "identityProviderName": "name", "issuer": "name",
-		"jwksUri": "url", "skipTlsVerify": "flag",
-	}
 	a2aProxyFields := map[string]string{
 		"agentName": "name", "upstreamAuthHeader": "name", "upstreamAuthChanged": "flag",
 	}
@@ -172,12 +164,10 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		},
 		"gateway_token:revoke": {"gatewayName": "name", "tokenId": "identifier"},
 
-		"gateway:create":                   gatewayFields,
-		"gateway:update":                   gatewayFields,
-		"gateway:delete":                   gatewayFields,
-		"gateway:set_identity_provider":    idpFields,
-		"gateway:remove_identity_provider": idpFields,
-		"gateway:push_manifest":            {"policyCount": "count"},
+		"gateway:create":        gatewayFields,
+		"gateway:update":        gatewayFields,
+		"gateway:delete":        gatewayFields,
+		"gateway:push_manifest": {"policyCount": "count"},
 
 		"agent_config:update": {
 			"configName": "name", "configType": "enum", "agentName": "name", "updatedFields": "name-list",

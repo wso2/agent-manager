@@ -76,6 +76,12 @@ cors:
 events:
   mode: embedded
 
+identity:
+  # Identity provider endpoints must be https on a public address. The dev
+  # overlay (docker-compose.dev.yml) allows the bundled ThunderID's.
+  provider_allow_private_endpoints: ${env:STACK_IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS:-false}
+  provider_allow_http_endpoints: ${env:STACK_IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS:-false}
+
 log:
   level: INFO
 

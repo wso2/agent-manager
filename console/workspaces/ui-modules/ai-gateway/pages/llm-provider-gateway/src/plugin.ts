@@ -20,9 +20,13 @@
 // components: they are reached only through the dynamic import() in each `load`.
 //
 // The AI Gateway's parts of an LLM provider (a core resource): tabs on the provider's page,
-// locked while the gateway is off, and the gateway summary on its Overview.
+// locked while the gateway is off, and the gateway summary on its Overview. Also the providers'
+// API keys as a tab on the organization's Credentials page.
 import type { ComponentType } from "react";
-import { useFeatureManagement } from "@agent-management-platform/feature-management";
+import {
+  useCredentialsFeatures,
+  useFeatureManagement,
+} from "@agent-management-platform/feature-management";
 import {
   PLUGIN_API_VERSION,
   PLUGIN_MOUNT_POINTS,
@@ -83,6 +87,29 @@ export const llmProviderGatewayPlugin: PluginManifest = {
         import("./index").then((m) => ({
           default: m.LLMProviderGatewaySummary as ComponentType,
         })),
+    },
+  ],
+};
+
+/**
+ * LLM service providers' API keys, all together, as a tab on the organization's Credentials page:
+ * a plugin of its own, as the tab's id ("api-keys", the page's ?tab= value) is also a provider
+ * page tab's.
+ */
+export const llmProviderAPIKeysPlugin: PluginManifest = {
+  id: "llm-provider-api-keys",
+  name: "LLM service providers' API keys",
+  apiVersion: PLUGIN_API_VERSION,
+  contributions: [
+    {
+      type: "page-tab",
+      id: "api-keys",
+      page: PLUGIN_PAGE_TABS.credentials,
+      label: "API Keys",
+      order: 10,
+      useActivation: () => useCredentialsFeatures().canViewAPIKeys,
+      load: () =>
+        import("./index").then((m) => ({ default: m.CredentialsAPIKeysTab as ComponentType })),
     },
   ],
 };

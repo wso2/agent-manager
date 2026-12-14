@@ -111,7 +111,7 @@ export interface AgentCardCorsConfig {
 }
 
 export interface OAuthConfig {
-  /** Issuer names referencing gateway-side key manager entries. Empty uses the platform default. */
+  /** Token issuers the gateway accepts. */
   issuers?: string[];
   /** Accepted token audiences (aud claim). Empty disables audience validation. */
   audiences?: string[];

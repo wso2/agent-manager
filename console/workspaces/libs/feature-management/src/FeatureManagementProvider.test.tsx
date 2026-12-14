@@ -24,7 +24,7 @@ import {
   useFeatureManagement,
   type FeatureManagementProviderProps,
 } from "./FeatureManagementProvider";
-import { useGatewayFeatures } from "./features";
+import { useCredentialsFeatures, useGatewayFeatures, useIdentityProviderFeatures } from "./features";
 import { useFeatureFlag, useResourceAccess } from "./hooks";
 
 const withProvider = (props: Omit<FeatureManagementProviderProps, "children">) =>
@@ -103,6 +103,65 @@ describe("FeatureManagementProvider", () => {
       wrapper: withProvider({ featureAccess: { gateway_write: false } }),
     });
     expect(result.current).toEqual({ canView: true, canWrite: false, canManageTokens: true });
+  });
+
+  it("gates each identity provider action on its own permission", () => {
+    const { result } = renderHook(() => useIdentityProviderFeatures(), {
+      wrapper: withProvider({ featureAccess: { identity_provider_create: false } }),
+    });
+    expect(result.current).toEqual({
+      canView: true,
+      canCreate: false,
+      canUpdate: true,
+      canDelete: true,
+    });
+  });
+
+  it("denies every identity provider action without read", () => {
+    const { result } = renderHook(() => useIdentityProviderFeatures(), {
+      wrapper: withProvider({ featureAccess: { identity_provider_read: false } }),
+    });
+    expect(result.current).toEqual({
+      canView: false,
+      canCreate: false,
+      canUpdate: false,
+      canDelete: false,
+    });
+  });
+
+  // [access overrides, [view, create, update, delete, token]]
+  it.each([
+    [{}, [true, true, true, true, true]],
+    [{ oauth2_key_read: false }, [false, false, false, false, false]],
+    [{ identity_provider_read: false }, [true, false, false, true, true]],
+    [{ oauth2_key_create: false, oauth2_key_delete: false }, [true, false, true, false, true]],
+    [{ oauth2_key_update: false }, [true, true, false, true, true]],
+    [{ oauth2_key_token_manage: false }, [true, true, true, true, false]],
+  ])("gates OAuth2 keys with access %j", (featureAccess, [view, create, update, remove, token]) => {
+    const { result } = renderHook(() => useCredentialsFeatures(), {
+      wrapper: withProvider({ featureAccess }),
+    });
+    expect(result.current).toEqual({
+      canViewOAuth2Keys: view,
+      canCreateOAuth2Keys: create,
+      canUpdateOAuth2Keys: update,
+      canDeleteOAuth2Keys: remove,
+      canGetOAuth2KeyTokens: token,
+      canViewAPIKeys: true,
+    });
+  });
+
+  it.each([
+    [{}, true],
+    [{ llm_provider_read: false }, false],
+    [{ llm_provider_gateway_read: false }, false],
+    [{ llm_provider_api_key_manage: false }, false],
+    [{ oauth2_key_read: false }, true],
+  ])("gates LLM service providers' API keys with access %j", (featureAccess, view) => {
+    const { result } = renderHook(() => useCredentialsFeatures(), {
+      wrapper: withProvider({ featureAccess }),
+    });
+    expect(result.current.canViewAPIKeys).toBe(view);
   });
 
   it("reads a resource's access pair", () => {

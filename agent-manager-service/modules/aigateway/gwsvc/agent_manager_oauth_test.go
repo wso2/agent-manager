@@ -264,6 +264,9 @@ func TestValidateOAuthSecurityConfig(t *testing.T) {
 		{"oauth on with issuer", true, []string{"ThunderKeyManager"}, false},
 		{"oauth on, empty issuers rejected", true, nil, true},
 		{"oauth on, empty slice rejected", true, []string{}, true},
+		{"oauth on with an issuer URL", true, []string{"https://idp.example.com/oauth2/token"}, false},
+		{"oauth on, blank issuer rejected", true, []string{""}, true},
+		{"oauth on, whitespace issuer among good ones rejected", true, []string{"ThunderKeyManager", "  "}, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
