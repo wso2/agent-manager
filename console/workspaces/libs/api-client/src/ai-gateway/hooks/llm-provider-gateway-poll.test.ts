@@ -104,11 +104,12 @@ describe("useListLLMProvidersAPIKeys", () => {
 
 describe("useListLLMProvidersAPIKeys failures", () => {
   it.each([
-    [500, true],
-    [403, false],
-  ] as const)("a provider answering %i counts as failed: %s", async (status, failed) => {
+    [500, true, undefined],
+    [403, false, undefined],
+    [501, false, { code: "module_disabled" }],
+  ] as const)("a provider answering %i counts as failed: %s", async (status, failed, body) => {
     vi.mocked(listLLMProviderAPIKeys).mockImplementation(async ({ providerId }) => {
-      if (providerId === "u2") throw Object.assign(new Error("HTTP error"), { status });
+      if (providerId === "u2") throw Object.assign(new Error("HTTP error"), { status, body });
       return { keys: [{ name: "team-alpha-key" }] } as never;
     });
     let seen: ReturnType<typeof useListLLMProvidersAPIKeys> | undefined;

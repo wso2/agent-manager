@@ -20,7 +20,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQueries, useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
-import { POLL_INTERVAL, transitionRefetchInterval } from "../../shared/utils";
+import { isModuleDisabledError, POLL_INTERVAL, transitionRefetchInterval } from "../../shared/utils";
 import type {
   CreateLLMAPIKeyRequest,
   CreateLLMAPIKeyResponse,
@@ -152,7 +152,8 @@ export function useListLLMProviderAPIKeys(params: ListLLMProviderAPIKeysPathPara
 /**
  * The API keys of several LLM providers at once, by provider UUID, for pickers that span
  * providers (a budget's API key consumer). A provider whose keys can't be listed contributes
- * none; `failed` says so, except for one the user may not list (403), which is just empty.
+ * none; `failed` says so, except for one the user may not list (403), or whose module is off,
+ * which is just empty.
  */
 export function useListLLMProvidersAPIKeys(orgName: string | undefined, providerUuids: string[]) {
   const gatewayPresent = useUIModulePresent("ai-gateway");
@@ -183,7 +184,7 @@ export function useListLLMProvidersAPIKeys(orgName: string | undefined, provider
             ? (a.value.keys ?? []).map((key) => ({ providerId: providerUuids[i], key }))
             : [],
         ),
-        failed: errors.some((e) => e.status !== 403),
+        failed: errors.some((e) => e.status !== 403 && !isModuleDisabledError(e)),
       };
     },
     enabled: gatewayPresent && !!orgName && providerUuids.length > 0,
