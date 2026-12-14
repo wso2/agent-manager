@@ -44,7 +44,7 @@ function Probe() {
         tabs: tabs.map((t) => `${t.label}${t.requires ? " (locked)" : ""}`),
         llmProviders: item("LLM providers") ? (item("LLM providers")!.locked ? "locked" : "open") : "absent",
         mcpServers: item("MCP servers") ? (item("MCP servers")!.locked ? "locked" : "open") : "absent",
-        mcpProxies: item("MCP proxies") ? (item("MCP proxies")!.locked ? "locked" : "open") : "absent",
+        mcpProxies: item("Proxies") ? (item("Proxies")!.locked ? "locked" : "open") : "absent",
       })}
     </pre>
   );

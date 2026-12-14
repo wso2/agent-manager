@@ -304,6 +304,11 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "llmProxies": {
+          "path": "/org/:orgId/llm-proxies",
+          "wildPath": "/org/:orgId/llm-proxies/*",
+          "children": {}
+        },
         "evaluators": {
           "path": "/org/:orgId/evaluators",
           "wildPath": "/org/:orgId/evaluators/*",

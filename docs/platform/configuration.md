@@ -292,7 +292,7 @@ modules:
 | `webhook_source_name` | `MODULE_AI_HUB_WEBHOOK_SOURCE_NAME` | `developer-portal` | The origin recorded on plans the developer portal copies in. |
 | `allow_private_addresses` | `MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES` | `false` | Let API portals resolve to private or loopback addresses (an on-premises portal on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a portal URL must reach a public address. |
 | `ca_cert_path` | `MODULE_AI_HUB_CA_CERT_PATH` |  | A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA). |
-| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `30` | How long each call to an API portal may take, in seconds (1 to 300). A connection check, with its retries, stops after 60 seconds. |
+| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `5` | How long each call to an API portal may take, in seconds (1 to 300), as on the API Control Plane; uploading a listing's content may take twice as long. A failed call that can be repeated is tried once more. A connection check, with its retries, stops after 60 seconds. |
 
 ## Module: observability
 

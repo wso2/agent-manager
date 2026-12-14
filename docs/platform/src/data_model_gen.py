@@ -512,6 +512,9 @@ card("hportal", "hub", 1080, 0, HW, "API portal", "portals",
      "An API Portal & AI Hub instance the org publishes to: its address and its connection status.",
      [("handle", "unique per org"), ("url", "unique per org"), ("public_url", "shown to developers"),
       ("status", "pending | active | failed")])
+card("hpub", "hub", 1080, 0, HW, "Listing", "publications, publication_contents",
+     "An MCP proxy's draft or live listing on a portal, with its thumbnail and landing page.",
+     [("item_id", "the MCP proxy"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
      "A deleted agent whose spans observability-query is to delete. Queued by the agent.deleted handler.",
@@ -573,7 +576,8 @@ MID_BOTTOM = bottom
 HY = bottom + 22 + 58
 for k in ("hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"])
+cards["hpub"].y = HY + cards["hportal"].h + 44
+h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -713,6 +717,10 @@ ox_ = c["outbox"].x + 50
 arrow([(ox_, c["outbox"].y), (ox_, c["delivery"].y + c["delivery"].h)], "becomes",
       (ox_ + 8, (c["delivery"].y + c["delivery"].h + c["outbox"].y) / 2 + 4, "start"), "flow")
 
+# AI Hub: a portal's listings
+px = c["hportal"].x + 50
+arrow([(px, c["hportal"].y + c["hportal"].h), (px, c["hpub"].y)], "lists",
+      (px + 8, (c["hportal"].y + c["hportal"].h + c["hpub"].y) / 2 + 4, "start"), "ref")
 # AI Hub: a subscription is on a plan (plan_id, no FK)
 hy = c["hsub"].y + 50
 arrow([(c["hsub"].x, hy), (c["hplan"].x + c["hplan"].w, hy)], "on",

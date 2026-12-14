@@ -16,11 +16,12 @@
  * under the License.
  */
 
-import { useCallback, useMemo, useState } from "react";
-import { generatePath, useNavigate, useParams } from "react-router-dom";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { generatePath, useNavigate, useParams, useSearchParams } from "react-router-dom";
 import {
   useCreateMCPProxy,
   useListEnvironments,
+  useGetMCPServer,
   useListMCPServers,
 } from "@agent-management-platform/api-client";
 import {
@@ -83,7 +84,19 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
   // The proxy fronts a registered MCP server (a core resource), which gives it its upstream,
   // credential and tools.
   const { data: serversData } = useListMCPServers({ orgName: orgId ?? "" }, { limit: 100 });
-  const servers = useMemo(() => serversData?.servers ?? [], [serversData]);
+  const [searchParams] = useSearchParams();
+  const preselectedServer = searchParams.get("mcpServer");
+  // Fetched by ID too: the list returns one page, which may not include it.
+  const { data: requestedServer } = useGetMCPServer({
+    orgName: orgId ?? "",
+    mcpServerId: preselectedServer ?? undefined,
+  });
+  const servers = useMemo(() => {
+    const list = serversData?.servers ?? [];
+    return requestedServer && !list.some((s) => s.id === requestedServer.id)
+      ? [...list, requestedServer]
+      : list;
+  }, [serversData, requestedServer]);
   const [mcpServer, setMcpServer] = useState("");
 
   const [proxyName, setProxyName] = useState("");
@@ -110,13 +123,15 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
 
   const isCreating = createMCPProxy.isPending;
 
+  // Values filled in from a ?mcpServer= preselection aren't the user's changes.
+  const [baseline, setBaseline] = useState({ name: "", context: "", handle: "", server: "" });
   const isDirty =
-    Boolean(proxyName) ||
+    proxyName !== baseline.name ||
     proxyVersion !== DEFAULT_PROXY_VERSION ||
     Boolean(proxyDescription) ||
-    Boolean(proxyContext) ||
-    Boolean(handle) ||
-    Boolean(mcpServer) ||
+    proxyContext !== baseline.context ||
+    handle !== baseline.handle ||
+    mcpServer !== baseline.server ||
     endpoints.length > 0;
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
@@ -149,8 +164,11 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
 
   // Convenience: seed the proxy name/context/handle from the chosen server when the user
   // hasn't typed them yet. They remain fully editable.
+  // Set once preselection ran, or once the user picked a server themselves.
+  const preselected = useRef(false);
   const handleServerChange = useCallback(
     (serverHandle: string) => {
+      preselected.current = true;
       setMcpServer(serverHandle);
       const server = servers.find((s) => s.id === serverHandle);
       if (!proxyName && server) {
@@ -165,6 +183,29 @@ export function AddMCPProxyForm({ onCancel }: AddMCPProxyFormProps) {
     },
     [proxyContext, proxyName, handleEdited, servers],
   );
+
+  useEffect(() => {
+    if (preselected.current || !preselectedServer) return;
+    const server = servers.find((s) => s.id === preselectedServer);
+    if (!server) return;
+    preselected.current = true;
+    // Fill only what the user hasn't typed yet; their own edits stay dirty.
+    const fill = { ...baseline, server: server.id };
+    setMcpServer(server.id);
+    if (!proxyName) {
+      fill.name = server.name;
+      setProxyName(server.name);
+      if (!handle && !handleEdited) {
+        fill.handle = toHandle(server.name);
+        setHandle(fill.handle);
+      }
+    }
+    if (!proxyContext) {
+      fill.context = `/default/${toHandle(server.name)}`;
+      setProxyContext(fill.context);
+    }
+    setBaseline(fill);
+  }, [baseline, handle, handleEdited, preselectedServer, proxyContext, proxyName, servers]);
 
   const handleCreate = useCallback(async () => {
     if (!orgId || !mcpServer || endpoints.length === 0) return;

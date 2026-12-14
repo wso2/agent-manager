@@ -57,9 +57,10 @@ func MakeAppClientWithModules(t *testing.T, testClients wiring.TestClients, auth
 
 // MakeAppClientWithWorkers is MakeAppClientWithHost with the modules'
 // background workers running, for tests of a module's lifecycle. Such a test
-// should run only where packages do not share the database in parallel.
-func MakeAppClientWithWorkers(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware) (http.Handler, *modhost.Host) {
-	return makeAppClient(t, testClients, authMiddleware, true)
+// should run only where packages do not share the database in parallel. The modules
+// in names are on too, beside the AI Gateway.
+func MakeAppClientWithWorkers(t *testing.T, testClients wiring.TestClients, authMiddleware jwtassertion.Middleware, names ...string) (http.Handler, *modhost.Host) {
+	return makeAppClient(t, testClients, authMiddleware, true, names...)
 }
 
 // MakeAppClientOn builds the app with exactly the named modules compiled in, and the ones in on started.

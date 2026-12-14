@@ -251,6 +251,13 @@ describe("EnvAgentMap", () => {
     expect(map().onAddMcpServer).toBeDefined();
   });
 
+  it("shows the map's skeleton, not an empty card, while the setup state loads", () => {
+    // The setup state's one-item pages haven't answered yet.
+    state.llmList = { data: undefined, isError: false };
+    renderPanel();
+    expect(screen.getByLabelText("Loading the agent map")).toBeInTheDocument();
+  });
+
   it("shows the map as loading, not empty, until the config lists arrive", () => {
     state.fullListsPending = true;
     renderPanel();

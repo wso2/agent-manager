@@ -27,17 +27,32 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
+// mcpPublicationBase is where an MCP proxy's listing on one portal lives. The
+// organization is the caller's, from the access token, as on the AI Gateway's
+// document routes.
+const mcpPublicationBase = "/api-portals/{portalHandle}/mcp-proxies/{proxyId}"
+
 // routeOptions are the options of routes that do more than need their
 // permission. Registering, changing and removing a portal sets the shared key
-// the portal trusts, so those routes are audited fail-closed; the connection
-// check names its action.
+// the portal trusts, so those routes are audited fail-closed; routes whose
+// permission gates several operations name their action.
 var routeOptions = map[string][]modkit.RouteOption{
 	"POST /api-portals":                  {modkit.AuditFailClosed()},
 	"PUT /api-portals/{portalHandle}":    {modkit.AuditFailClosed()},
 	"DELETE /api-portals/{portalHandle}": {modkit.AuditFailClosed()},
 	// The portal page checks the connection on every view: one record per caller every 15
 	// minutes is enough.
-	"POST /api-portals/{portalHandle}/check-connection": {modkit.Audit(ActionCheckPortal), modkit.AuditCoalesce(15 * time.Minute)},
+	"POST /api-portals/{portalHandle}/check-connection":      {modkit.Audit(ActionCheckPortal), modkit.AuditCoalesce(15 * time.Minute)},
+	"PUT " + mcpPublicationBase + "/draft":                   {modkit.Audit(ActionSaveDraft)},
+	"PUT " + mcpPublicationBase + "/draft/definition":        {modkit.Audit(ActionReplaceDefinition)},
+	"PUT " + mcpPublicationBase + "/draft/synced-definition": {modkit.Audit(ActionReplaceDefinition)},
+	"POST " + mcpPublicationBase + "/publish":                {modkit.Audit(ActionPublish)},
+	"POST " + mcpPublicationBase + "/unpublish":              {modkit.Audit(ActionUnpublish)},
+	"POST " + mcpPublicationBase + "/deprecate":              {modkit.Audit(ActionDeprecate)},
+	"PUT " + mcpPublicationBase + "/draft/thumbnail":         {modkit.Audit(ActionSaveThumbnail)},
+	"DELETE " + mcpPublicationBase + "/draft/thumbnail":      {modkit.Audit(ActionDeleteThumbnail)},
+	"PUT " + mcpPublicationBase + "/draft/landing-page":      {modkit.Audit(ActionSaveLandingPage)},
+	"DELETE " + mcpPublicationBase + "/draft/landing-page":   {modkit.Audit(ActionDeleteLandingPage)},
 }
 
 // RegisterRoutes mounts the API portal registry, under /api/v1.
@@ -49,6 +64,48 @@ func RegisterRoutes(rr Router, c Controller) {
 	rr.HandleFuncWithValidationAndAuthz("DELETE /api-portals/{portalHandle}", portalperm.APIPortalDelete, c.DeleteAPIPortal)
 	rr.HandleFuncWithValidationAndAuthz("POST /api-portals/{portalHandle}/check-connection", portalperm.APIPortalRead,
 		c.CheckAPIPortalConnection)
+}
+
+// RegisterMCPRoutes mounts the publishing of organization MCP proxies to API
+// portals, below /api/v1.
+func RegisterMCPRoutes(rr Router, c MCPController) {
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/draft", portalperm.PublicationDraftRead, c.GetMCPProxyDraft)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+mcpPublicationBase+"/draft", portalperm.PublicationDraftUpdate, c.SaveMCPProxyDraft)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/draft/definition", portalperm.PublicationDraftRead,
+		c.GetMCPProxyDraftDefinition)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+mcpPublicationBase+"/draft/definition", portalperm.PublicationDraftUpdate,
+		c.ReplaceMCPProxyDraftDefinition)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/draft/synced-definition", portalperm.PublicationDraftRead,
+		c.GetMCPProxyDraftSyncedDefinition)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+mcpPublicationBase+"/draft/synced-definition", portalperm.PublicationDraftUpdate,
+		c.ReplaceMCPProxyDraftSyncedDefinition)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/draft/thumbnail", portalperm.PublicationDraftRead,
+		c.GetMCPProxyDraftThumbnail)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+mcpPublicationBase+"/draft/thumbnail", portalperm.PublicationDraftUpdate,
+		c.SaveMCPProxyDraftThumbnail)
+	rr.HandleFuncWithValidationAndAuthz("DELETE "+mcpPublicationBase+"/draft/thumbnail", portalperm.PublicationDraftUpdate,
+		c.DeleteMCPProxyDraftThumbnail)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/draft/landing-page", portalperm.PublicationDraftRead,
+		c.GetMCPProxyDraftLandingPage)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+mcpPublicationBase+"/draft/landing-page", portalperm.PublicationDraftUpdate,
+		c.SaveMCPProxyDraftLandingPage)
+	rr.HandleFuncWithValidationAndAuthz("DELETE "+mcpPublicationBase+"/draft/landing-page", portalperm.PublicationDraftUpdate,
+		c.DeleteMCPProxyDraftLandingPage)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/publication", portalperm.PublicationRead,
+		c.GetMCPProxyPublication)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/publication/definition", portalperm.PublicationRead,
+		c.GetMCPProxyPublicationDefinition)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/publication/synced-definition", portalperm.PublicationRead,
+		c.GetMCPProxyPublicationSyncedDefinition)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/publication/thumbnail", portalperm.PublicationRead,
+		c.GetMCPProxyPublicationThumbnail)
+	rr.HandleFuncWithValidationAndAuthz("GET "+mcpPublicationBase+"/publication/landing-page", portalperm.PublicationRead,
+		c.GetMCPProxyPublicationLandingPage)
+	rr.HandleFuncWithValidationAndAuthz("POST "+mcpPublicationBase+"/publish", portalperm.PublicationMCPProxyPublish, c.PublishMCPProxy)
+	rr.HandleFuncWithValidationAndAuthz("POST "+mcpPublicationBase+"/deprecate", portalperm.PublicationMCPProxyPublish, c.DeprecateMCPProxy)
+	rr.HandleFuncWithValidationAndAuthz("POST "+mcpPublicationBase+"/unpublish", portalperm.PublicationMCPProxyPublish, c.UnpublishMCPProxy)
+	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/{proxyId}/publications", portalperm.PublicationRead,
+		c.ListMCPProxyPublications)
 }
 
 // Router registers the module's routes.
