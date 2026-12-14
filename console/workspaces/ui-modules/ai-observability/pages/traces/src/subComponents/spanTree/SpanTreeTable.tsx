@@ -22,6 +22,7 @@ import {
   Alert,
   Box,
   Button,
+  Chip,
   Collapse,
   IconButton,
   ListingTable,
@@ -849,6 +850,9 @@ export function SpanTreeTable({
                                 <XCircle size={16} aria-label="Failed" />
                               </Box>
                             </Tooltip>
+                          )}
+                          {span.source === "gateway" && (
+                            <Chip label="Gateway" size="small" variant="outlined" sx={{ flexShrink: 0 }} />
                           )}
                         </Stack>
                         {hasChildren && !open && hidden.get(span.spanId) && (

@@ -336,9 +336,10 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
      [("name", "unique per org"), ("functionality_type", "ingress | egress | both"),
       ("hosting", "managed | self_hosted"), ("vhost", ""), ("runtime_url", "")])
 card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
-     "gateway_tokens, gateway_events, gateway_event_states",
-     "How the gateway authenticates, and the change feed it syncs from.",
-     [("token_prefix", "unique"), ("status", "active | revoked"), ("seq, action", "change-feed entry")])
+     "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
+     "How the gateway authenticates, the keys it sends spans with, and the change feed it syncs from.",
+     [("token_prefix", "unique"), ("status", "active | revoked"), ("public_key", "gateway key, spans only"),
+      ("seq, action", "change-feed entry")])
 RY = 620
 card("apikeys", "gateway", 975, RY, 245, "API key", "api_keys",
      "Keys that let clients call a deployed artifact.",
