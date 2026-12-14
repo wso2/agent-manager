@@ -238,5 +238,5 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	cols, err := rows.Columns()
 	require.NoError(t, rows.Close())
 	require.NoError(t, err)
-	assert.ElementsMatch(t, []string{"id", "org_id", "gateway_id", "created_at", "sent"}, cols, "the list holds no key")
+	assert.ElementsMatch(t, []string{"id", "org_id", "gateway_id", "created_at", "sent_seq"}, cols, "the list holds no key")
 }

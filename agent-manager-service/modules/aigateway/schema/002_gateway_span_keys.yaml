@@ -3,14 +3,16 @@ tables:
   # The gateway keys made for each gateway, as listed. The observability
   # module signs each key and keeps its public half; no key is stored here.
   # No foreign key: a deleted gateway's rows stay until its keys' cancel is
-  # queued with the observability module. sent marks a key amp-api made to
-  # send over the gateway's connection; the next one sent replaces it.
+  # queued with the observability module. sent_seq orders the keys amp-api
+  # made to send over the gateway's connection (Unix nanoseconds when made);
+  # it is 0 for every other key. A sent key that reaches the gateway replaces
+  # the sent keys made before it.
   - name: mod_ai_gateway_gateway_span_keys
     columns:
       - {name: id, type: id}
       - {name: org_id, type: id}
       - {name: gateway_id, type: id}
       - {name: created_at, type: time}
-      - {name: sent, type: bool}
+      - {name: sent_seq, type: bigint}
     primary_key: [id]
     indexes: [[org_id, gateway_id]]

@@ -160,7 +160,10 @@ func (s *Service) make(ctx context.Context, issuer spankeyv1.GatewayIssuer, gw g
 	if err != nil {
 		return Made{}, err
 	}
-	row := Key{ID: key.ID, OrgID: gw.OUID, GatewayID: gw.UUID.String(), CreatedAt: key.IssuedAt.UTC(), Sent: sent}
+	row := Key{ID: key.ID, OrgID: gw.OUID, GatewayID: gw.UUID.String(), CreatedAt: key.IssuedAt.UTC()}
+	if sent {
+		row.SentSeq = time.Now().UnixNano()
+	}
 	if err := s.db.WithContext(ctx).Create(&row).Error; err != nil {
 		s.cancelUnlisted(ctx, issuer, row)
 		return Made{}, fmt.Errorf("list gateway key: %w", err)
@@ -257,14 +260,17 @@ func (s *Service) ConnectionTarget(ctx context.Context, orgID, gatewayID string)
 	return Target{Endpoint: endpoint, Key: made.Key, KeyID: made.ID}, nil
 }
 
-// Delivered cancels the gateway's other sent keys, once keyID reached it.
+// Delivered cancels the gateway's sent keys made before keyID, once keyID
+// reached it. A late call for an older key leaves the newer ones alone.
 func (s *Service) Delivered(ctx context.Context, orgID, gatewayID, keyID string) error {
 	issuer, ok := s.issuerOf()
 	if !ok {
 		return nil
 	}
+	db := s.db.WithContext(ctx)
+	delivered := db.Model(&Key{}).Select("sent_seq").Where("id = ? AND org_id = ? AND gateway_id = ?", keyID, orgID, gatewayID)
 	var older []Key
-	err := s.db.WithContext(ctx).Where("org_id = ? AND gateway_id = ? AND sent = ? AND id <> ?", orgID, gatewayID, true, keyID).
+	err := db.Where("org_id = ? AND gateway_id = ? AND sent_seq > 0 AND sent_seq < (?)", orgID, gatewayID, delivered).
 		Find(&older).Error
 	if err != nil {
 		return fmt.Errorf("find the gateway's older sent keys: %w", err)

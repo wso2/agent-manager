@@ -720,7 +720,7 @@ func TestAKeyTheRegisteredGatewayCouldNotBeGivenIsCancelled(t *testing.T) {
 func sentKeys(t *testing.T, org, gateway string) []string {
 	t.Helper()
 	var ids []string
-	require.NoError(t, db.GetDB().Model(&Key{}).Where("org_id = ? AND gateway_id = ? AND sent = ?", org, gateway, true).
+	require.NoError(t, db.GetDB().Model(&Key{}).Where("org_id = ? AND gateway_id = ? AND sent_seq > 0", org, gateway).
 		Pluck("id", &ids).Error)
 	return ids
 }
@@ -804,6 +804,31 @@ func TestADeliveredKeyCancelsOnlyTheGatewaysOtherSentKeys(t *testing.T) {
 	}
 	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), second.KeyID))
 	assert.Len(t, issuer.cancelsOf(org), 1, "delivered twice cancels nothing more")
+}
+
+// A Delivered that comes late, for a key made before the one the gateway
+// already got, cancels nothing newer.
+func TestALateDeliveredForAnOlderKeyLeavesTheNewerOne(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	issuer := newFakeIssuer()
+	issuer.endpoint = "http://otel-collector:4319"
+	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+	stale, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	live, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), live.KeyID))
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), stale.KeyID))
+	assert.Equal(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw.UUID.String(), KeyID: stale.KeyID}}, issuer.cancelsOf(org))
+	assert.Equal(t, []string{live.KeyID}, listed(t, svc, org, gw.UUID.String()))
+	_, ok := issuer.verifies(live.Key)
+	assert.True(t, ok, "a late Delivered for an older key cancelled the live one")
+
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), "not-a-key-id"))
+	assert.Len(t, issuer.cancelsOf(org), 1, "a Delivered for a key not listed cancels nothing")
 }
 
 func TestAnUndeliveredKeyIsCancelled(t *testing.T) {
