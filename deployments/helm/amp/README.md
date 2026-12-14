@@ -75,7 +75,7 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `image.repository`, `image.tag`, `image.pullPolicy` | the release's `amp-api` image | The `amp` image, used by Agent Manager and by the init Job's `amp init` step. |
 | `imagePullSecrets` | `[]` | Pull secrets for every workload of this chart. Set the gateway's own as `gateway.imagePullSecrets`. |
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
-| `modules.observability.enabled`, `.otlpUrl`, `.queryUrl` | `false` | Traces: see below. |
+| `modules.observability.enabled`, `.otlpUrl`, `.queryUrl`, `.gatewayOtlpUrl` | `false` | Traces: see below. |
 | `modules.ai-hub.enabled` | `false` | Subscription plans and the API portals they are published to. It runs no workload of its own. |
 | `auth.mode` | `file` | `file`, or `idp` with `config.idp`. |
 | `auth.adminUsername`, `auth.adminPassword` | `admin`, generated | The console admin. An empty password generates one on install, kept in `amp-admin`. |
@@ -156,6 +156,8 @@ helm upgrade amp <chart> -n amp --reuse-values \
   --set modules.observability.otlpUrl=https://otlp.example.com \
   --set modules.observability.queryUrl=https://traces.example.com
 ```
+
+`modules.observability.gatewayOtlpUrl`, optional, is the collector's OTLP/gRPC port 4319 as AI gateways reach it, such as `https://gateway-otlp.example.com:4319`: `GET /api/v1/observability/setup` shows it.
 
 `observability-query` needs a workload credential. Mint it in the running pod with `kubectl -n amp exec deploy/amp -- amp module credential observability observability-query` and give it to the data plane.
 

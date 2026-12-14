@@ -2723,6 +2723,12 @@ type AgentRevokeSecretResponse struct {
 
 // AgentSetup defines model for AgentSetup.
 type AgentSetup struct {
+	// GatewayOtlpEndpoint The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319:
+	// `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send
+	// their spans there with their gateway key as `Authorization: Bearer`. Absent when
+	// the module's `gateway-otlp-endpoint` setting is unset.
+	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
+
 	// OtlpEndpoint The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to
 	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
 	OtlpEndpoint string `json:"otlpEndpoint"`

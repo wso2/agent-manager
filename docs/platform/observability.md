@@ -220,7 +220,7 @@ Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp
 | `query.credential-file` | `MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE` |  | serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out). |
 | `query.core-insecure-skip-verify` | `MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY` | `false` | serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the heartbeat URL's host. |
 
-Only the control part's own settings, `otlp-endpoint` and `query-url`, go in `amp.yaml`, under `config:` in the module's `modules:` entry; the [configuration reference](configuration.md#module-observability) lists them. In the Compose stack they follow `AMP_OTLP_PORT` and `AMP_QUERY_PORT` in `.env`, which the overlay passes to `amp-api`. The data plane's settings above never go there: `amp-api` doesn't read them.
+Only the control part's own settings, `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint`, go in `amp.yaml`, under `config:` in the module's `modules:` entry; the [configuration reference](configuration.md#module-observability) lists them. In the Compose stack the first two follow `AMP_OTLP_PORT` and `AMP_QUERY_PORT` in `.env`, which the overlay passes to `amp-api`, and `gateway-otlp-endpoint` is the collector's port 4319 on the `observability-gateway` network, `http://otel-collector:4319`. The data plane's settings above never go there: `amp-api` doesn't read them.
 
 ## Send traces
 

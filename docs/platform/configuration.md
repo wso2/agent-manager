@@ -17,7 +17,7 @@ A value in `amp.yaml` can be a reference: `${env:NAME}` or `${file:/path}`, opti
 `amp.yaml` configures Agent Manager's server and its modules. In the Compose stack (`deployments/compose`) the other files each configure one thing:
 
 - **`.env`** (optional): what Compose runs. `COMPOSE_PROFILES` names the optional modules (`observability`, `ai-hub`), which both starts their containers and turns them on; the AI Gateway is always on. `BUNDLED_GATEWAY=0` and `BUNDLED_CLICKHOUSE=0` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
-- **`observability.yaml`**: the observability data plane (collector, query service, trace store), read by `observability-init`. Only `otlp-endpoint` and `query-url` of the observability module are in `amp.yaml`.
+- **`observability.yaml`**: the observability data plane (collector, query service, trace store), read by `observability-init`. Only `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint` of the observability module are in `amp.yaml`.
 - **ThunderID**: the `thunder` and `thunder-setup` services' environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`), which `thunder/entrypoint.sh` renders into its configuration.
 - **The bundled gateway**: the `gateway-config` service's environment (`GATEWAY_*`), which `gateway/render.sh` renders into its `config.toml` from `gateway/config.toml.tmpl`.
 
@@ -313,3 +313,4 @@ modules:
 |---|---|---|---|
 | `otlp-endpoint` | `MODULE_OBSERVABILITY_OTLP_ENDPOINT` | `http://localhost:4318` | The OTLP/HTTP base URL agents send traces to, without /v1/traces: the OTel collector's, as the Set up agent drawer shows it (GET /api/v1/observability/setup). An http(s) URL with no login, query or fragment. |
 | `query-url` | `MODULE_OBSERVABILITY_QUERY_URL` | `http://localhost:9098` | observability-query's URL as browsers and amctl reach it, where they read traces with the user's sign-in token (GET /api/v1/observability/setup). A URL with no login, query or fragment: https, or http only when its host is this machine (localhost, a name ending in .localhost, or a loopback address). amp-api does not start with plain http to another host. |
+| `gateway-otlp-endpoint` | `MODULE_OBSERVABILITY_GATEWAY_OTLP_ENDPOINT` |  | The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: http://<host>:<port>, or https:// when TLS is in front of it, with no path, login, query or fragment (GET /api/v1/observability/setup). Unset, the setup leaves it out. |

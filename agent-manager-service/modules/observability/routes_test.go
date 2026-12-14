@@ -17,6 +17,8 @@
 package observability
 
 import (
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -26,10 +28,66 @@ func TestAgentSetupReadsBothURLs(t *testing.T) {
 	if err != nil || got != (AgentSetup{OTLPEndpoint: defaultOTLPEndpoint, QueryURL: defaultQueryURL}) {
 		t.Errorf("defaults = %+v, %v", got, err)
 	}
-	set := map[string]string{"otlp-endpoint": "https://otel.example.com/", "query-url": "https://traces.example.com:8443/q/"}
+	set := map[string]string{
+		"otlp-endpoint": "https://otel.example.com/", "query-url": "https://traces.example.com:8443/q/",
+		"gateway-otlp-endpoint": "https://gateway-otel.example.com:4319/",
+	}
 	got, err = agentSetup(func(k string) string { return set[k] })
-	if err != nil || got != (AgentSetup{OTLPEndpoint: "https://otel.example.com", QueryURL: "https://traces.example.com:8443/q"}) {
+	if err != nil || got != (AgentSetup{
+		OTLPEndpoint: "https://otel.example.com", QueryURL: "https://traces.example.com:8443/q",
+		GatewayOTLPEndpoint: "https://gateway-otel.example.com:4319",
+	}) {
 		t.Errorf("set = %+v, %v; want them with no trailing slash", got, err)
+	}
+}
+
+// The setup names the gateways' collector address only when it is set.
+func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
+	for _, tc := range []struct{ value, want string }{
+		{"", `{"otlpEndpoint":"http://localhost:4318","queryUrl":"http://localhost:9098"}`},
+		{"http://otel-collector:4319", `{"otlpEndpoint":"http://localhost:4318","queryUrl":"http://localhost:9098","gatewayOtlpEndpoint":"http://otel-collector:4319"}`},
+	} {
+		setup, err := agentSetup(func(k string) string {
+			if k == "gateway-otlp-endpoint" {
+				return tc.value
+			}
+			return ""
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		rec := httptest.NewRecorder()
+		setup.getSetup(rec, httptest.NewRequest(http.MethodGet, "/observability/setup", nil))
+		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != tc.want {
+			t.Errorf("gateway-otlp-endpoint=%q: %d %s, want %s", tc.value, rec.Code, got, tc.want)
+		}
+	}
+}
+
+func TestGatewayEndpointIsHostAndPortOnly(t *testing.T) {
+	for _, tc := range []struct {
+		value, want string
+	}{
+		{"http://otel-collector:4319", "http://otel-collector:4319"},
+		{"https://gateway-otel.example.com:443/", "https://gateway-otel.example.com:443"},
+		{"http://10.0.0.5:4319", "http://10.0.0.5:4319"},
+		{"http://[2001:db8::1]:4319", "http://[2001:db8::1]:4319"},
+		{"otel-collector:4319", ""},
+		{"grpc://otel-collector:4319", ""},
+		{"http://otel-collector", ""},
+		{"http://:4319", ""},
+		{"http://otel-collector:4319/v1/traces", ""},
+		{"https://user:s3cret@gateway-otel.example.com:4319", ""},
+		{"https://gateway-otel.example.com:4319?token=s3cret", ""},
+		{"https://gateway-otel.example.com:4319#s3cret", ""},
+	} {
+		got, err := gatewayEndpoint(func(string) string { return tc.value })
+		switch {
+		case tc.want != "" && (err != nil || got != tc.want):
+			t.Errorf("gateway-otlp-endpoint=%q: %q, %v, want %q", tc.value, got, err, tc.want)
+		case tc.want == "" && (err == nil || !strings.Contains(err.Error(), envName("gateway-otlp-endpoint")) || strings.Contains(err.Error(), "s3cret")):
+			t.Errorf("gateway-otlp-endpoint=%q: %v, want a refusal naming the setting and not the URL", tc.value, err)
+		}
 	}
 }
 

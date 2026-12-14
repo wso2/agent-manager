@@ -33,10 +33,13 @@ modules:
   # to read them; the observability data plane (the OTel collector,
   # observability-query and ClickHouse) runs outside this chart, for example
   # as deployments/compose/observability, at the two URLs below.
+  # gatewayOtlpUrl, optional, is the collector's port 4319 as AI gateways
+  # reach it.
   observability:
     enabled: false
     otlpUrl: ""
     queryUrl: ""
+    gatewayOtlpUrl: ""
   # Subscription plans and the API portals they are published to. It runs
   # no workload of its own.
   ai-hub:

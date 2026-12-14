@@ -483,7 +483,7 @@ The `observability` module is split as the AI Gateway is: the binary holds only 
 - serves `POST /observability/agents/{agentName}/span-key` and provides `observability.span-keys/v1` and `observability.gateway-keys/v1`: each key writes a key request in its own table and waits on it, and observability-query, which alone signs span keys and gateway keys, leases it (`/internal/key-requests/lease`), signs the key and returns it sealed to the waiting call (`/internal/key-requests/done`); a gateway key cancel is a key request too, kept until observability-query confirms it with no key;
 - keeps observability-query's last report (`/internal/report`) and shows the newest in its Health.
 
-It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
+It opens no store and holds no store setting or password: its settings are `otlp-endpoint`, `query-url` and `gateway-otlp-endpoint`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
 
 Other modules will read traces through observability-query's HTTP API as the `traces.read/v1` capability. That needs workload tokens that can name another module's audience, which the core doesn't mint yet; until then observability-query accepts only user tokens. The evaluation module adds it.
 

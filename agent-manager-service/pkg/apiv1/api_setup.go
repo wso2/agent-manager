@@ -224,12 +224,13 @@ func (r ApiGetAgentSetupRequest) Execute() (*AgentSetup, *http.Response, error) 
 }
 
 /*
-GetAgentSetup Where agents send traces, and where traces are read
+GetAgentSetup Where agents and gateways send traces, and where traces are read
 
 The OTLP/HTTP endpoint agents send their spans to, with their agent key as
-`Authorization: Bearer` (the module's `otlp-endpoint` setting), and the URL of
-observability-query, where traces are read with a sign-in token (`query-url`). Any
-signed-in user of the organization may read it.
+`Authorization: Bearer` (the module's `otlp-endpoint` setting), the URL of
+observability-query, where traces are read with a sign-in token (`query-url`), and,
+when set, the OTLP/gRPC address AI gateways send their spans to with their gateway
+key (`gateway-otlp-endpoint`). Any signed-in user of the organization may read it.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@return ApiGetAgentSetupRequest
