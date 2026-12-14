@@ -754,44 +754,15 @@ func (s *agentManagerService) environmentRunsImage(ctx context.Context, ouID, pr
 // rather than treated as "no build", which would quietly switch the environment to the
 // defaults; the caller decides what a failed lookup means.
 func (s *agentManagerService) healthChecksOfImageBuild(ctx context.Context, ouID, projectName, agentName, kindName, imageID string) (*models.HealthChecks, error) {
-	// Step 1: the agent's own builds.
-	builds, err := s.ocClient.ListBuilds(ctx, ouID, projectName, agentName)
+	build, err := imageBuilds{ocClient: s.ocClient, kinds: s.agentKindService, logger: s.logger}.
+		find(ctx, ouID, projectName, agentName, kindName, imageID)
 	if err != nil {
-		return nil, fmt.Errorf("failed to list builds to find the deployed image's health checks: %w", err)
+		return nil, fmt.Errorf("failed to find the deployed image's health checks: %w", err)
 	}
-	for _, build := range builds {
-		if build != nil && build.ImageId == imageID {
-			return build.HealthChecks, nil
-		}
+	if build != nil {
+		return build.HealthChecks, nil
 	}
 
-	// Step 2: the catalog version the agent was created from.
-	if kindName != "" {
-		kind, err := s.agentKindService.GetKind(ctx, ouID, kindName)
-		// The kind was deleted: none of its versions can name the build, so no build is found.
-		if errors.Is(err, utils.ErrAgentKindNotFound) {
-			kind = &models.AgentKindResponse{}
-		} else if err != nil {
-			return nil, fmt.Errorf("failed to read agent kind %q to find the deployed image's health checks: %w", kindName, err)
-		}
-		for _, version := range kind.Versions {
-			if version.ImageId != imageID || version.BuildName == "" {
-				continue
-			}
-			build, err := s.ocClient.GetBuildByName(ctx, ouID, version.BuildName)
-			// This version's build record is gone (e.g. its source agent was deleted). Another
-			// version published from the same image may still have its build, so keep looking.
-			if errors.Is(err, utils.ErrNotFound) {
-				continue
-			}
-			if err != nil {
-				return nil, fmt.Errorf("failed to read build %q of kind version %q: %w", version.BuildName, version.Version, err)
-			}
-			return build.HealthChecks, nil
-		}
-	}
-
-	// Step 3: no build found.
 	s.logger.Warn("No build found for the deployed image; the environment uses the default health checks",
 		"agentName", agentName, "ouID", ouID, "projectName", projectName, "imageId", imageID)
 	return nil, nil //nolint:nilnil // documented contract: nil means the default health checks
