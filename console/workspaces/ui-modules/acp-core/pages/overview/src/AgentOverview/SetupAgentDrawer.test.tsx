@@ -33,12 +33,15 @@ const state = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
-  useGenerateAgentToken: (
+  isSpanKeyNoAnswer: () => false,
+  extractServerErrorMessage: () => undefined,
+  useSpanKey: (
     params: { agentName: string },
     _body: unknown,
-    query?: { environment?: string },
+    _enabled: boolean,
+    environment?: string,
   ) => {
-    const token = state.tokens[`${params.agentName}/${query?.environment ?? ""}`];
+    const token = state.tokens[`${params.agentName}/${environment ?? ""}`];
     return {
       data: token ? { token } : undefined,
       error: null,
