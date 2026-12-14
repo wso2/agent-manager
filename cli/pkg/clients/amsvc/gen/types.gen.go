@@ -1169,6 +1169,99 @@ func (e LlmProxyDocumentKind) Valid() bool {
 	}
 }
 
+// Defines values for MCPProxyPublicationDraftRequestAgentVisibility.
+const (
+	MCPProxyPublicationDraftRequestAgentVisibilityHIDDEN  MCPProxyPublicationDraftRequestAgentVisibility = "HIDDEN"
+	MCPProxyPublicationDraftRequestAgentVisibilityVISIBLE MCPProxyPublicationDraftRequestAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationDraftRequestAgentVisibility enum.
+func (e MCPProxyPublicationDraftRequestAgentVisibility) Valid() bool {
+	switch e {
+	case MCPProxyPublicationDraftRequestAgentVisibilityHIDDEN:
+		return true
+	case MCPProxyPublicationDraftRequestAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationDraftResponseAgentVisibility.
+const (
+	MCPProxyPublicationDraftResponseAgentVisibilityHIDDEN  MCPProxyPublicationDraftResponseAgentVisibility = "HIDDEN"
+	MCPProxyPublicationDraftResponseAgentVisibilityVISIBLE MCPProxyPublicationDraftResponseAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationDraftResponseAgentVisibility enum.
+func (e MCPProxyPublicationDraftResponseAgentVisibility) Valid() bool {
+	switch e {
+	case MCPProxyPublicationDraftResponseAgentVisibilityHIDDEN:
+		return true
+	case MCPProxyPublicationDraftResponseAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationResponseAgentVisibility.
+const (
+	HIDDEN  MCPProxyPublicationResponseAgentVisibility = "HIDDEN"
+	VISIBLE MCPProxyPublicationResponseAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationResponseAgentVisibility enum.
+func (e MCPProxyPublicationResponseAgentVisibility) Valid() bool {
+	switch e {
+	case HIDDEN:
+		return true
+	case VISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationResponseStatus.
+const (
+	MCPProxyPublicationResponseStatusDEPRECATED MCPProxyPublicationResponseStatus = "DEPRECATED"
+	MCPProxyPublicationResponseStatusPUBLISHED  MCPProxyPublicationResponseStatus = "PUBLISHED"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationResponseStatus enum.
+func (e MCPProxyPublicationResponseStatus) Valid() bool {
+	switch e {
+	case MCPProxyPublicationResponseStatusDEPRECATED:
+		return true
+	case MCPProxyPublicationResponseStatusPUBLISHED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationSummaryState.
+const (
+	MCPProxyPublicationSummaryStateDEPRECATED MCPProxyPublicationSummaryState = "DEPRECATED"
+	MCPProxyPublicationSummaryStateDRAFT      MCPProxyPublicationSummaryState = "DRAFT"
+	MCPProxyPublicationSummaryStatePUBLISHED  MCPProxyPublicationSummaryState = "PUBLISHED"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationSummaryState enum.
+func (e MCPProxyPublicationSummaryState) Valid() bool {
+	switch e {
+	case MCPProxyPublicationSummaryStateDEPRECATED:
+		return true
+	case MCPProxyPublicationSummaryStateDRAFT:
+		return true
+	case MCPProxyPublicationSummaryStatePUBLISHED:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for McpProxyDocumentApiVersion.
 const (
 	McpProxyDocumentApiVersionAiControlPlaneChoreolabsComv1 McpProxyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -4058,6 +4151,27 @@ type ListAPIKeysResponse struct {
 	Keys []APIKeyInfo `json:"keys"`
 }
 
+// ListingOwners Contacts the portal shows with the listing.
+type ListingOwners struct {
+	BusinessOwner *string `json:"businessOwner,omitempty"`
+
+	// BusinessOwnerEmail An email address; "Name <a@b>" is accepted and only the address is kept.
+	BusinessOwnerEmail *string `json:"businessOwnerEmail,omitempty"`
+	TechnicalOwner     *string `json:"technicalOwner,omitempty"`
+
+	// TechnicalOwnerEmail An email address; "Name <a@b>" is accepted and only the address is kept.
+	TechnicalOwnerEmail *string `json:"technicalOwnerEmail,omitempty"`
+}
+
+// ListingPlan A subscription plan a listing offers.
+type ListingPlan struct {
+	// DisplayName The plan's name now; empty when the plan no longer exists, or when it couldn't be read after a change that succeeded.
+	DisplayName string `json:"displayName"`
+
+	// Id The plan's handle, as sent in subscriptionPlanIds.
+	Id string `json:"id"`
+}
+
 // LlmProviderDocument An LLM provider as a document; metadata.name is its handle, spec.displayName its label.
 type LlmProviderDocument struct {
 	ApiVersion LlmProviderDocumentApiVersion `json:"apiVersion"`
@@ -4221,6 +4335,13 @@ type LlmProxySpec struct {
 	Vhost *string `json:"vhost,omitempty"`
 }
 
+// MCPDefinitionSummary defines model for MCPDefinitionSummary.
+type MCPDefinitionSummary struct {
+	Prompts   int32 `json:"prompts"`
+	Resources int32 `json:"resources"`
+	Tools     int32 `json:"tools"`
+}
+
 // MCPPolicy defines model for MCPPolicy.
 type MCPPolicy struct {
 	// DisplayName Human-readable policy name
@@ -4254,6 +4375,13 @@ type MCPPolicyAvailableItem struct {
 	Version string `json:"version"`
 }
 
+// MCPProxyDefinition What the portal lists for an MCP server. Each entry is an object with at least a name.
+type MCPProxyDefinition struct {
+	Prompts   *[]map[string]interface{} `json:"prompts,omitempty"`
+	Resources *[]map[string]interface{} `json:"resources,omitempty"`
+	Tools     *[]map[string]interface{} `json:"tools,omitempty"`
+}
+
 // MCPProxyEndpoint One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies, security) the proxy's MCP server is served with on the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
 type MCPProxyEndpoint struct {
 	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
@@ -4282,6 +4410,160 @@ type MCPProxyListResponse struct {
 	// Pagination Where this page sits in the collection.
 	Pagination *Pagination `json:"pagination,omitempty"`
 }
+
+// MCPProxyPublicationDraftRequest defines model for MCPProxyPublicationDraftRequest.
+type MCPProxyPublicationDraftRequest struct {
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility *MCPProxyPublicationDraftRequestAgentVisibility `json:"agentVisibility,omitempty"`
+	Description     *string                                         `json:"description,omitempty"`
+	DisplayName     string                                          `json:"displayName"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels *[]string `json:"labels,omitempty"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners *ListingOwners `json:"owners,omitempty"`
+
+	// ProductionUrl The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; endpointUrl is the gateway URL to offer.
+	ProductionUrl *string `json:"productionUrl,omitempty"`
+
+	// SandboxUrl The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
+	SandboxUrl *string `json:"sandboxUrl,omitempty"`
+
+	// SubscriptionPlanIds Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated, deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans, none for a new draft. An empty list offers none. Every plan that can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request limits there.
+	SubscriptionPlanIds *[]string `json:"subscriptionPlanIds,omitempty"`
+	Tags                *[]string `json:"tags,omitempty"`
+	Version             string    `json:"version"`
+}
+
+// MCPProxyPublicationDraftRequestAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type MCPProxyPublicationDraftRequestAgentVisibility string
+
+// MCPProxyPublicationDraftResponse defines model for MCPProxyPublicationDraftResponse.
+type MCPProxyPublicationDraftResponse struct {
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility MCPProxyPublicationDraftResponseAgentVisibility `json:"agentVisibility"`
+	Definition      MCPDefinitionSummary                            `json:"definition"`
+	Description     string                                          `json:"description"`
+	DisplayName     string                                          `json:"displayName"`
+
+	// EndpointUrl The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
+	EndpointUrl string `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels []string `json:"labels"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners       ListingOwners `json:"owners"`
+	PortalHandle string        `json:"portalHandle"`
+
+	// ProductionUrl The production URL the listing shows, as saved; empty for none.
+	ProductionUrl string `json:"productionUrl"`
+	ProxyId       string `json:"proxyId"`
+
+	// SandboxUrl The sandbox URL the listing shows; empty for none.
+	SandboxUrl string `json:"sandboxUrl"`
+
+	// SubscriptionPlans The subscription plans the draft offers.
+	SubscriptionPlans []ListingPlan `json:"subscriptionPlans"`
+	Tags              []string      `json:"tags"`
+	UpdatedAt         time.Time     `json:"updatedAt"`
+	UpdatedBy         string        `json:"updatedBy"`
+	Version           string        `json:"version"`
+}
+
+// MCPProxyPublicationDraftResponseAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type MCPProxyPublicationDraftResponseAgentVisibility string
+
+// MCPProxyPublicationListResponse The proxy's listings, one per portal. Not paginated.
+type MCPProxyPublicationListResponse struct {
+	// Count Number of items.
+	Count int32 `json:"count"`
+
+	// GatewayUrl The gateway URL the proxy is served on now, to offer as a draft's production URL. Left out when the proxy is not deployed.
+	GatewayUrl *string                      `json:"gatewayUrl,omitempty"`
+	List       []MCPProxyPublicationSummary `json:"list"`
+}
+
+// MCPProxyPublicationResponse defines model for MCPProxyPublicationResponse.
+type MCPProxyPublicationResponse struct {
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility MCPProxyPublicationResponseAgentVisibility `json:"agentVisibility"`
+	Definition      MCPDefinitionSummary                       `json:"definition"`
+	Description     string                                     `json:"description"`
+	DisplayName     string                                     `json:"displayName"`
+	EndpointUrl     string                                     `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels []string `json:"labels"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners       ListingOwners `json:"owners"`
+	PortalHandle string        `json:"portalHandle"`
+	PortalName   string        `json:"portalName"`
+
+	// ProductionUrl The production URL the listing shows, as saved; empty for none.
+	ProductionUrl string `json:"productionUrl"`
+	ProxyId       string `json:"proxyId"`
+
+	// SandboxUrl The sandbox URL the listing shows; empty for none.
+	SandboxUrl string                            `json:"sandboxUrl"`
+	Status     MCPProxyPublicationResponseStatus `json:"status"`
+
+	// SubscriptionPlans The subscription plans the live listing offers.
+	SubscriptionPlans []ListingPlan `json:"subscriptionPlans"`
+	Tags              []string      `json:"tags"`
+
+	// UpdatedAt When the listing was last published or deprecated.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// UpdatedBy Who last published or deprecated the listing, as Platform API's updatedBy.
+	UpdatedBy string `json:"updatedBy"`
+	Version   string `json:"version"`
+
+	// ViewUrl The listing's page on the portal.
+	ViewUrl string `json:"viewUrl"`
+}
+
+// MCPProxyPublicationResponseAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type MCPProxyPublicationResponseAgentVisibility string
+
+// MCPProxyPublicationResponseStatus defines model for MCPProxyPublicationResponse.Status.
+type MCPProxyPublicationResponseStatus string
+
+// MCPProxyPublicationSummary defines model for MCPProxyPublicationSummary.
+type MCPProxyPublicationSummary struct {
+	// DisplayName The published listing's, or the draft's when not published.
+	DisplayName string `json:"displayName"`
+
+	// HasDraft A draft exists; for a published proxy, it holds changes not yet published.
+	HasDraft     bool   `json:"hasDraft"`
+	PortalHandle string `json:"portalHandle"`
+	PortalName   string `json:"portalName"`
+
+	// State PUBLISHED or DEPRECATED when the portal lists the proxy (as its status there); DRAFT when only a draft exists.
+	State MCPProxyPublicationSummaryState `json:"state"`
+
+	// UpdatedAt When the published listing was last published or deprecated.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Version   string     `json:"version"`
+	ViewUrl   *string    `json:"viewUrl,omitempty"`
+}
+
+// MCPProxyPublicationSummaryState PUBLISHED or DEPRECATED when the portal lists the proxy (as its status there); DRAFT when only a draft exists.
+type MCPProxyPublicationSummaryState string
 
 // MCPProxyScopeListResponse defines model for MCPProxyScopeListResponse.
 type MCPProxyScopeListResponse struct {
@@ -5726,6 +6008,11 @@ type ListAPIPortalsParamsSortBy string
 // ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
 type ListAPIPortalsParamsSortOrder string
 
+// SaveMCPProxyPublicationDraftThumbnailMultipartBody defines parameters for SaveMCPProxyPublicationDraftThumbnail.
+type SaveMCPProxyPublicationDraftThumbnailMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
 // ListCatalogResourcesParams defines parameters for ListCatalogResources.
 type ListCatalogResourcesParams struct {
 	// Kind Filter by resource type
@@ -6161,6 +6448,18 @@ type CreateAPIPortalJSONRequestBody = ApiPortalDocument
 
 // UpdateAPIPortalJSONRequestBody defines body for UpdateAPIPortal for application/json ContentType.
 type UpdateAPIPortalJSONRequestBody = ApiPortalDocument
+
+// SaveMCPProxyPublicationDraftJSONRequestBody defines body for SaveMCPProxyPublicationDraft for application/json ContentType.
+type SaveMCPProxyPublicationDraftJSONRequestBody = MCPProxyPublicationDraftRequest
+
+// ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody defines body for ReplaceMCPProxyPublicationDraftDefinition for application/json ContentType.
+type ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody = MCPProxyDefinition
+
+// ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody defines body for ReplaceMCPProxyPublicationDraftSyncedDefinition for application/json ContentType.
+type ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody = MCPProxyDefinition
+
+// SaveMCPProxyPublicationDraftThumbnailMultipartRequestBody defines body for SaveMCPProxyPublicationDraftThumbnail for multipart/form-data ContentType.
+type SaveMCPProxyPublicationDraftThumbnailMultipartRequestBody SaveMCPProxyPublicationDraftThumbnailMultipartBody
 
 // CreateEventDestinationJSONRequestBody defines body for CreateEventDestination for application/json ContentType.
 type CreateEventDestinationJSONRequestBody = EventDestinationRequest

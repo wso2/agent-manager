@@ -289,6 +289,10 @@ const (
 	// ResourceMCPServer is an MCP server; its ID is the server's id and
 	// Object carries its handle.
 	ResourceMCPServer = "mcp_server"
+	// ResourceEventDestination is a notification channel; its ID is the
+	// channel's id and Object carries its "name". A module that names channels
+	// may refuse its delete in Validate.
+	ResourceEventDestination = "event_destination"
 
 	ActionDelete = "delete"
 )

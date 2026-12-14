@@ -313,6 +313,11 @@ export const rootRouteMap: AppRoute = {
                         },
                     },
                 },
+                llmProxies: {
+                    path: 'llm-proxies',
+                    index: true,
+                    children: {},
+                },
                 evaluators: {
                     path: 'evaluators',
                     index: true,

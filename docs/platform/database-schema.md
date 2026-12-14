@@ -537,7 +537,7 @@ Organizations are not deleted in AMP 2.x.
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its six tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
+The `ai-hub` module (`modules/aihub`) creates its eight tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
 
 **mod_ai_hub_subscription_plans**: one row per plan of an organization. A plan is never deleted, only deprecated (`deprecated_at`).
 
@@ -614,7 +614,7 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
 
-**mod_ai_hub_portals**: the API portals an organization publishes to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
+**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -630,6 +630,52 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | created_at, updated_at | time | no | |
 
 Unique (org_id, handle), (org_id, id) and (org_id, url).
+
+**mod_ai_hub_publications**: one draft and at most one live listing per published item and portal. Deleting the item or the portal removes its rows here; as in Platform API, the portal is not called, so a published listing stays there.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id (no foreign key) |
+| portal_id | ID | no | FK (org_id, portal_id) → mod_ai_hub_portals(org_id, id) |
+| item_id | ID | no | The MCP proxy's id in the AI Gateway, or the agent's id in the core (no foreign key) |
+| kind | short text (20) | no | `mcp-proxy` or `agent` |
+| is_draft | boolean | no | |
+| status | short text (16) | yes | `PUBLISHED` or `DEPRECATED` on the live listing; null on a draft |
+| portal_ref | short text (255) | no | The listing's handle on the portal, also sent as its `referenceId` |
+| display_name | short text (255) | no | |
+| version | short text (30) | no | |
+| description | short text (1023) | yes | |
+| endpoint_url | short text (2048) | no | The gateway URL |
+| production_url | short text (255) | yes | The production URL the listing shows, null for none |
+| sandbox_url | short text (255) | yes | The sandbox URL the listing shows |
+| card_url | short text (2048) | yes | Agents: where the card is read; null means below the gateway URL |
+| definition | long text | yes | MCP tools, resources and prompts, or the agent's card, as JSON |
+| synced_definition | long text | yes | MCP proxies: the definition when the listing was last synced with the proxy |
+| agent_visibility | short text (10) | no | `VISIBLE` or `HIDDEN` |
+| tags, labels | JSON | yes | |
+| subscription_plans | JSON | yes | MCP proxies: the handles of the plans the listing offers |
+| business_owner, business_owner_email, technical_owner, technical_owner_email | short text (255) | yes | |
+| created_by, updated_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique (org_id, item_id, portal_id, is_draft) and (org_id, id).
+
+**mod_ai_hub_publication_contents**: a listing's thumbnail and landing page, at most one of each per draft or live listing.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | |
+| publication_id | ID | no | FK (org_id, publication_id) → mod_ai_hub_publications(org_id, id) ON DELETE CASCADE |
+| kind | short text (20) | no | `THUMBNAIL` or `LANDING_PAGE` |
+| media_type | short text (64) | no | |
+| file_name | short text (255) | yes | |
+| content | binary | no | |
+| updated_by | short text (255) | yes | |
+| updated_at | time | no | |
+
+Unique (org_id, publication_id, kind).
 
 ### Observability module tables
 

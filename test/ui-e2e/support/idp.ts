@@ -40,6 +40,9 @@ const ampScopes = [
   'amp:ai_hub:plan:read amp:ai_hub:plan:create amp:ai_hub:plan:update amp:ai_hub:plan:delete',
   'amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create',
   'amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete',
+  'amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete',
+  'amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update',
+  'amp:ai_hub:publication:mcp_proxy_publish',
 ].join(' ');
 
 /** A token for the API's machine client, from ThunderID's client_credentials grant. */

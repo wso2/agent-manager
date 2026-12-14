@@ -27,10 +27,12 @@ import {
   useListLLMProviderTemplates,
 } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
-import { Alert, Skeleton, Stack } from "@wso2/oxygen-ui";
+import { Alert, Stack } from "@wso2/oxygen-ui";
 import {
   AgentMap,
+  AgentMapSkeleton,
   NESTED_CARD_SX,
+  useAgentSetupState,
   type AgentMapResource,
 } from "@agent-management-platform/shared-component";
 import type {
@@ -47,7 +49,6 @@ import {
 import { summarizeAgentCard } from "./agentCardSummary";
 import { buildLLMProviderViewHref, buildMCPProxyViewHref } from "./configureTabLink";
 import { getProviderAvatarColor } from "./providerAvatar";
-import { useAgentSetupState } from "./useAgentSetupState";
 import { ViewApiKeyButton } from "./ViewApiKeyButton";
 
 interface EnvAgentMapProps {
@@ -176,6 +177,12 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
     [navigate, orgId, projectId, agentId, envId],
   );
 
+  // While the setup state is still being worked out, the page would otherwise show an empty
+  // card: show the map's shape instead. Once it settles, either the setup checklist shows
+  // ("needed", and this panel steps aside) or the map does.
+  if (status === "loading") {
+    return <AgentMapSkeleton sx={NESTED_CARD_SX} />;
+  }
   if (status !== "done") {
     return null;
   }
@@ -193,7 +200,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   ].filter(Boolean);
 
   if (modelsLoading || mcpLoading || cardLoading) {
-    return <Skeleton variant="rounded" height={720} aria-label="Loading the agent map" />;
+    return <AgentMapSkeleton sx={NESTED_CARD_SX} />;
   }
 
   return (

@@ -9313,6 +9313,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiPortalListResponse"
+        "400":
+          description: Invalid request, such as a handle or search that isn't text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -9321,6 +9327,11 @@ paths:
                 $ref: "#/components/schemas/PortalErrorResponse"
     post:
       x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.api_portal.created
+        scope: org
+        category: AI Hub
+        description: An AI Hub was added.
       tags:
         - API Portals
       summary: Add an API portal
@@ -9345,6 +9356,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiPortalDocument"
+        "413":
+          description: The body is over 64 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "400":
           description: Invalid request
           content:
@@ -9395,6 +9412,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiPortalDocument"
+        "400":
+          description: Invalid request, such as a handle or search that isn't text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "404":
           description: API portal not found
           content:
@@ -9432,6 +9455,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiPortalDocument"
+        "413":
+          description: The body is over 64 KiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "400":
           description: Invalid request
           content:
@@ -9464,22 +9493,35 @@ paths:
                 $ref: "#/components/schemas/PortalErrorResponse"
     delete:
       x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.api_portal.deleted
+        scope: org
+        category: AI Hub
+        description: An AI Hub was removed.
       tags:
         - API Portals
       summary: Remove an API portal
       description: |
-        Removes the registration and its stored key, then its webhook secrets:
-        the ones created with the portal's id (metadata.uid) as their
-        referenceId. Other webhook secrets are kept, even one whose id is the
-        portal's handle. Removing the secrets is best effort: if it fails, the
-        portal is still removed (204), and they can be deleted through
-        /webhook-secrets. The portal is not called.
+        Removes the registration with every draft and listing record made for
+        it and its stored key, then its webhook secrets: the ones created with
+        the portal's id (metadata.uid) as their referenceId. Other webhook
+        secrets are kept, even one whose id is the portal's handle. Removing
+        the secrets is best effort: if it fails, the portal is still removed
+        (204), and they can be deleted through /webhook-secrets. The portal is
+        not called: listings published to it stay there, and can be removed in
+        the portal.
       operationId: deleteAPIPortal
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: API portal removed
+        "400":
+          description: Invalid request, such as a handle or search that isn't text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "404":
           description: API portal not found
           content:
@@ -9487,7 +9529,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: The portal changed while it was being removed; nothing was removed. Try again.
+          description: The portal, or one of its listings, was being changed at the same time; nothing was removed. Try again.
           content:
             application/json:
               schema:
@@ -9535,6 +9577,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/APIPortalConnectionCheckResponse"
+        "400":
+          description: Invalid request, such as a handle or search that isn't text
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
         "404":
           description: API portal not found
           content:
@@ -9549,6 +9597,1068 @@ paths:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "500":
           description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the draft listing of an MCP proxy for a portal
+      operationId: getMCPProxyPublicationDraft
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Draft listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyPublicationDraftResponse"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Save the draft listing of an MCP proxy for a portal
+      description: |
+        Creates or replaces the draft. The proxy need not be deployed, as on the
+        API Control Plane: the endpoint URL is the gateway URL it is deployed on,
+        empty while it is not. Every field is replaced: omitted URLs, tags, labels
+        and owners are cleared; omitted subscriptionPlanIds keep the draft's plans.
+        The body is at most 10 MiB (413). A new draft holds only what is sent, even
+        when the listing is published (as on Platform API): it has no definition,
+        which publishing needs (set it with PUT .../draft/definition), and no
+        thumbnail or landing page, so publishing it clears the portal's unless they
+        are set on the draft first.
+      operationId: saveMCPProxyPublicationDraft
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPProxyPublicationDraftRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Draft saved
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyPublicationDraftResponse"
+        "400":
+          description: Invalid request, or the proxy cannot be published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal or MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: The body is over 10 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The draft changed concurrently
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/definition:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the tools, resources and prompts of the draft listing
+      operationId: getMCPProxyPublicationDraftDefinition
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Draft definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyDefinition"
+        "404":
+          description: API portal, MCP proxy or draft not found, or the listing has no definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Replace the tools, resources and prompts of the draft listing
+      description: |
+        Replaces what the portal will list. Needs at least one tool, resource
+        or prompt, each an object with a name.
+      operationId: replaceMCPProxyPublicationDraftDefinition
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPProxyDefinition"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Definition replaced
+        "400":
+          description: Invalid definition, or the MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: Definition too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The draft changed since it was read; read it again and retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/synced-definition:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get what the MCP server offered when the draft listing was last synced
+      description: |
+        Every tool, resource and prompt the MCP proxy offered (listed or not) when
+        the draft was last synced with it, so changes on the server since can be
+        shown. A listing saved before this was recorded returns its own definition.
+      operationId: getMCPProxyPublicationDraftSyncedDefinition
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The synced definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyDefinition"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Record what the MCP server offered when the draft listing was synced
+      description: |
+        Records every tool, resource and prompt the MCP proxy offered when the
+        user synced the draft with it. Each entry is an object with a name; it
+        may be empty. Nothing is sent to the portal.
+      operationId: replaceMCPProxyPublicationDraftSyncedDefinition
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/MCPProxyDefinition"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Synced definition recorded
+        "400":
+          description: Invalid definition, or the MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: Definition too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The draft changed since it was read; read it again and retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/thumbnail:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the thumbnail of the draft listing
+      operationId: getMCPProxyPublicationDraftThumbnail
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The thumbnail
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy, listing or thumbnail not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Set the thumbnail of the draft listing
+      description: |
+        A PNG or JPEG image in the multipart part "file"; the whole request is at
+        most 2 MiB, as on Platform API. The file name keeps only its last part;
+        one with nothing usable left is refused.
+        Its bytes decide its type, not the declared one. The portal shows it as
+        the listing's icon once the draft is published.
+      operationId: saveMCPProxyPublicationDraftThumbnail
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Thumbnail saved
+        "400":
+          description: Not a PNG or JPEG image, or not a multipart form, or the MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: Thumbnail too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    delete:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Remove the thumbnail of the draft listing
+      operationId: deleteMCPProxyPublicationDraftThumbnail
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Thumbnail removed (or there was none)
+        "400":
+          description: The MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft/landing-page:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the landing page of the draft listing
+      operationId: getMCPProxyPublicationDraftLandingPage
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The landing page
+          content:
+            text/markdown:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy, listing or landing page not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Set the landing page of the draft listing
+      description: |
+        Markdown of at most 1 MiB, shown on the portal in place of the
+        listing's default overview once the draft is published. HTML embedded
+        in it is removed, in code blocks too, so text in angle brackets such as
+        <API_KEY> goes with it; write placeholders another way, for example
+        YOUR_API_KEY. A blank page is kept, and the portal is sent none, as on
+        Platform API; DELETE removes it.
+      operationId: saveMCPProxyPublicationDraftLandingPage
+      requestBody:
+        required: true
+        content:
+          text/markdown:
+            schema:
+              type: string
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Landing page saved
+        "400":
+          description: Not UTF-8 text, or the MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: Landing page too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    delete:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Remove the landing page of the draft listing
+      operationId: deleteMCPProxyPublicationDraftLandingPage
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Landing page removed (or there was none)
+        "400":
+          description: The MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the published listing of an MCP proxy on a portal
+      operationId: getMCPProxyPublication
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Published listing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyPublicationResponse"
+        "404":
+          description: API portal or MCP proxy not found, or not published there
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/definition:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the tools, resources and prompts of the published listing
+      operationId: getMCPProxyPublicationDefinition
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Published definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyDefinition"
+        "404":
+          description: API portal or MCP proxy not found, or not published there, or the listing has no definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/synced-definition:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get what the MCP server offered when the published listing was last synced
+      description: |
+        As the draft's synced definition, for the published listing. A listing
+        published before this was recorded returns its own definition.
+      operationId: getMCPProxyPublicationSyncedDefinition
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The synced definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyDefinition"
+        "404":
+          description: API portal or MCP proxy not found, or not published there
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/thumbnail:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the thumbnail of the published listing
+      operationId: getMCPProxyPublicationThumbnail
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The thumbnail
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy, listing or thumbnail not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publication/landing-page:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the landing page of the published listing
+      operationId: getMCPProxyPublicationLandingPage
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The landing page
+          content:
+            text/markdown:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy, listing or landing page not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/publish:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    post:
+      x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.publication.published
+        scope: org
+        category: AI Hub
+        description: An MCP proxy was published to an AI Hub, or its listing was updated.
+      tags:
+        - API Portals
+      summary: Publish the draft listing of an MCP proxy to a portal
+      description: |
+        Pushes the draft to the portal and makes it the published listing.
+        The first publish creates the listing (201); a later one updates it
+        (200). A listing the portal already has under the
+        proxy's handle is updated, whoever made it.
+      operationId: publishMCPProxy
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Listing updated on the portal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyPublicationResponse"
+        "201":
+          description: First publish from this control plane (the portal may already have had a listing with this handle, which is updated)
+          headers:
+            Location:
+              description: The published listing
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyPublicationResponse"
+        "400":
+          description: The draft cannot be published (no definition, or a subscription plan it offers is no longer active, has expired or is no longer offered by the proxy, each named), or the MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, MCP proxy or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The portal refused the listing, or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The portal could not be reached or refused the shared key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/unpublish:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    post:
+      x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.publication.unpublished
+        scope: org
+        category: AI Hub
+        description: An MCP proxy was taken off an AI Hub.
+      tags:
+        - API Portals
+      summary: Remove an MCP proxy's listing from a portal
+      description: |
+        Deletes the listing on the portal and keeps it here as a draft, so it
+        can be published again.
+      operationId: unpublishMCPProxy
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Listing removed
+        "400":
+          description: The MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal or MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: It is not published there, or the portal refused to remove the listing (for example, it has subscriptions), or the AI Hub was edited during the request (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The portal could not be reached or refused the shared key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/mcp-proxies/{proxyId}/deprecate:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    post:
+      x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.publication.deprecated
+        scope: org
+        category: AI Hub
+        description: An MCP proxy's listing on an AI Hub was marked deprecated.
+      tags:
+        - API Portals
+      summary: Deprecate an MCP proxy's listing on a portal
+      description: |
+        Marks the published listing as deprecated on the portal. It stays
+        listed, marked as deprecated, until it is unpublished; publishing the
+        draft again lifts the deprecation.
+      operationId: deprecateMCPProxy
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Listing deprecated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyPublicationResponse"
+        "400":
+          description: The MCP proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal or MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: It is not published there or is already deprecated, or the portal refused the change, or the AI Hub was edited during the request (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The portal could not be reached or refused the shared key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /mcp-proxies/{proxyId}/publications:
+    parameters:
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy handle
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: List where an MCP proxy is published or drafted
+      description: One entry per API portal the proxy has a published listing or a draft for.
+      operationId: listMCPProxyPublications
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Publications of the MCP proxy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyPublicationListResponse"
+        "404":
+          description: MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The MCP proxy belongs to a project; only organization-level MCP proxies are published
           content:
             application/json:
               schema:
@@ -9619,7 +10729,9 @@ components:
         maximum: 100
   responses:
     ModuleDisabled:
-      description: The operation's module is off in this deployment.
+      description: >-
+        The operation's module is off in this deployment, or a module it needs is (MCP proxy publishing needs
+        ai-gateway); `module` names it.
       content:
         application/json:
           schema:
@@ -15021,6 +16133,297 @@ components:
         message:
           type: string
           description: What the call showed, and what to fix when it failed.
+    MCPProxyPublicationDraftRequest:
+      type: object
+      required: [displayName, version]
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        version:
+          type: string
+          minLength: 1
+          maxLength: 30
+        description:
+          type: string
+          maxLength: 1023
+        productionUrl:
+          type: string
+          maxLength: 255
+          description: >-
+            The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only
+            the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it
+            out shows none; endpointUrl is the gateway URL to offer.
+        sandboxUrl:
+          type: string
+          maxLength: 255
+          description: The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
+        agentVisibility:
+          type: string
+          enum: [VISIBLE, HIDDEN]
+          description: Whether AI agents in the portal may discover and call the listing.
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+        labels:
+          type: array
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
+          items:
+            type: string
+            maxLength: 255
+        owners:
+          $ref: "#/components/schemas/ListingOwners"
+        subscriptionPlanIds:
+          type: array
+          description: >-
+            Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as
+            Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be
+            active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated,
+            deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans,
+            none for a new draft. An empty list offers none. Every plan that
+            can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request
+            limits there.
+          items:
+            type: string
+            maxLength: 40
+    ListingPlan:
+      type: object
+      description: A subscription plan a listing offers.
+      required: [id, displayName]
+      properties:
+        id:
+          type: string
+          description: The plan's handle, as sent in subscriptionPlanIds.
+        displayName:
+          type: string
+          description: The plan's name now; empty when the plan no longer exists, or when it couldn't be read after a change that succeeded.
+    ListingOwners:
+      type: object
+      description: Contacts the portal shows with the listing.
+      properties:
+        businessOwner:
+          type: string
+          maxLength: 255
+        businessOwnerEmail:
+          type: string
+          maxLength: 255
+          description: An email address; "Name <a@b>" is accepted and only the address is kept.
+        technicalOwner:
+          type: string
+          maxLength: 255
+        technicalOwnerEmail:
+          type: string
+          maxLength: 255
+          description: An email address; "Name <a@b>" is accepted and only the address is kept.
+    MCPDefinitionSummary:
+      type: object
+      required: [tools, resources, prompts]
+      properties:
+        tools:
+          type: integer
+          format: int32
+        resources:
+          type: integer
+          format: int32
+        prompts:
+          type: integer
+          format: int32
+    MCPProxyDefinition:
+      type: object
+      description: What the portal lists for an MCP server. Each entry is an object with at least a name.
+      properties:
+        tools:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        resources:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+        prompts:
+          type: array
+          items:
+            type: object
+            additionalProperties: true
+    MCPProxyPublicationDraftResponse:
+      type: object
+      required: [portalHandle, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, definition, subscriptionPlans, updatedBy, updatedAt]
+      properties:
+        portalHandle:
+          type: string
+        proxyId:
+          type: string
+        displayName:
+          type: string
+        version:
+          type: string
+        description:
+          type: string
+        endpointUrl:
+          type: string
+          description: The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
+        productionUrl:
+          type: string
+          description: The production URL the listing shows, as saved; empty for none.
+        sandboxUrl:
+          type: string
+          description: The sandbox URL the listing shows; empty for none.
+        agentVisibility:
+          type: string
+          enum: [VISIBLE, HIDDEN]
+          description: Whether AI agents in the portal may discover and call the listing.
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+        labels:
+          type: array
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
+          items:
+            type: string
+            maxLength: 255
+        owners:
+          $ref: "#/components/schemas/ListingOwners"
+        definition:
+          $ref: "#/components/schemas/MCPDefinitionSummary"
+        hasThumbnail:
+          type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
+        hasLandingPage:
+          type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
+        subscriptionPlans:
+          type: array
+          description: The subscription plans the draft offers.
+          items:
+            $ref: "#/components/schemas/ListingPlan"
+        updatedBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    MCPProxyPublicationResponse:
+      type: object
+      required: [portalHandle, portalName, proxyId, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, status, definition, subscriptionPlans, viewUrl, updatedBy, updatedAt]
+      properties:
+        portalHandle:
+          type: string
+        portalName:
+          type: string
+        proxyId:
+          type: string
+        displayName:
+          type: string
+        version:
+          type: string
+        description:
+          type: string
+        endpointUrl:
+          type: string
+        productionUrl:
+          type: string
+          description: The production URL the listing shows, as saved; empty for none.
+        sandboxUrl:
+          type: string
+          description: The sandbox URL the listing shows; empty for none.
+        agentVisibility:
+          type: string
+          enum: [VISIBLE, HIDDEN]
+          description: Whether AI agents in the portal may discover and call the listing.
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+        labels:
+          type: array
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
+          items:
+            type: string
+            maxLength: 255
+        owners:
+          $ref: "#/components/schemas/ListingOwners"
+        status:
+          type: string
+          enum: [PUBLISHED, DEPRECATED]
+        definition:
+          $ref: "#/components/schemas/MCPDefinitionSummary"
+        hasThumbnail:
+          type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
+        hasLandingPage:
+          type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
+        subscriptionPlans:
+          type: array
+          description: The subscription plans the live listing offers.
+          items:
+            $ref: "#/components/schemas/ListingPlan"
+        viewUrl:
+          type: string
+          description: The listing's page on the portal.
+        updatedBy:
+          type: string
+          description: Who last published or deprecated the listing, as Platform API's updatedBy.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the listing was last published or deprecated.
+    MCPProxyPublicationSummary:
+      type: object
+      required: [portalHandle, portalName, state, hasDraft, displayName, version]
+      properties:
+        portalHandle:
+          type: string
+        portalName:
+          type: string
+        state:
+          type: string
+          enum: [DRAFT, PUBLISHED, DEPRECATED]
+          description: PUBLISHED or DEPRECATED when the portal lists the proxy (as its status there); DRAFT when only a draft exists.
+        hasDraft:
+          type: boolean
+          description: A draft exists; for a published proxy, it holds changes not yet published.
+        displayName:
+          type: string
+          description: The published listing's, or the draft's when not published.
+        version:
+          type: string
+        viewUrl:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the published listing was last published or deprecated.
+    MCPProxyPublicationListResponse:
+      type: object
+      description: The proxy's listings, one per portal. Not paginated.
+      required: [count, list]
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: Number of items.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/MCPProxyPublicationSummary"
+        gatewayUrl:
+          type: string
+          description: >-
+            The gateway URL the proxy is served on now, to offer as a draft's production URL. Left out when the proxy is not deployed.
     AgentSetup:
       type: object
       required: [otlpEndpoint, queryUrl]

@@ -17,7 +17,7 @@ AREAS = {
     "tenancy": dict(name="Tenancy", color="#2563eb", fill="#eff6ff"),
     "agents": dict(name="Agents and identity", color="#059669", fill="#ecfdf5"),
     "providers": dict(name="LLM providers and MCP servers", color="#be185d", fill="#fdf2f8"),
-    "gateway": dict(name="Gateway module: gateways, artifacts, LLM and MCP", color="#7c3aed", fill="#f5f3ff",
+    "gateway": dict(name="Gateway module: gateways, artifacts, LLM, MCP, budgets and cost", color="#7c3aed", fill="#f5f3ff",
                     module="ai_gateway"),
     "secrets": dict(name="Secrets", color="#dc2626", fill="#fef2f2"),
     "events": dict(name="Events and webhooks", color="#0891b2", fill="#ecfeff"),
@@ -384,6 +384,25 @@ card("endpoint", "gateway", 1745, BY, 232, "MCP endpoint", "mcp_proxy_endpoints,
      [("configuration", "policies, security"), ("artifact_id", "per env")],
      chips=["env"])
 
+UY = max(cards[k].y + cards[k].h for k in ("tmpl", "scopes", "endpoint")) + 70
+card("budget", "gateway", 975, UY, PW, "Budget", "budgets",
+     "A limit on LLM spend in a period: what it covers, who is exempt, and who is warned.",
+     [("name", "unique per org"), ("budget_key", "unique per org; gateways count under it"),
+      ("limit_config", "amount, period, action; JSON"), ("filters, exemptions", "JSON"),
+      ("thresholds, channels", "warnings; JSON")])
+card("busage", "gateway", 975, 0, PW, "Budget usage", "budget_usage",
+     "What gateways report a budget has spent in a period, one row per source.",
+     [("budget_id", "the budget"), ("budget_usage_id", "what is counted"), ("period_start", ""),
+      ("source", "a gateway's counter"), ("spent", "USD, as text")])
+cards["busage"].y = cards["budget"].y + cards["budget"].h + 60
+card("cost", "gateway", 1500, UY, TW, "Cost usage", "cost_usage",
+     "What LLM traffic cost per month and combination, as gateways report it. Kept 3 months.",
+     [("month", ""), ("cost_key", "the combination"), ("source", "a gateway's counter"),
+      ("dimensions", "JSON: project, user, model"), ("cost", "USD, as text")])
+card("prices", "gateway", 1745, UY, 232, "Model price", "model_prices",
+     "The org's catalog of model prices, filled from the price files gateways post. Read-only in the API.",
+     [("model", "unique per org"), ("provider", ""), ("*_per_million", "input, output, cached input; USD")])
+
 # ---------------------------------------------------------------- Right column
 RX = 2050
 card("secret", "secrets", RX, TOP, 300, "Secret", "secrets, secret_jobs",
@@ -493,6 +512,9 @@ card("hportal", "hub", 1080, 0, HW, "API portal", "portals",
      "An API Portal & AI Hub instance the org publishes to: its address and its connection status.",
      [("handle", "unique per org"), ("url", "unique per org"), ("public_url", "shown to developers"),
       ("status", "pending | active | failed")])
+card("hpub", "hub", 1080, 0, HW, "Listing", "publications, publication_contents",
+     "An MCP proxy's draft or live listing on a portal, with its thumbnail and landing page.",
+     [("item_id", "the MCP proxy"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
      "A deleted agent whose spans observability-query is to delete. Queued by the agent.deleted handler.",
@@ -525,7 +547,7 @@ t_b = bbox(["project", "org", "env"])
 area_boxes["tenancy"] = [LEFT_X0, t_b[1], LEFT_X1, t_b[3] + 104]
 ag_b = bbox(["agent", "labels", "identity", "gwset", "aiapp", "exposure", "acard", "a2a", "mconf", "mlinks"])
 gw_b = bbox(["gwenv", "gateway", "gwkids", "apikeys", "artifact", "deploy", "status", "prov", "lproxy",
-             "mproxy", "mmap", "tmpl", "scopes", "endpoint"])
+             "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices"])
 p_b = bbox(["cmcp", "cprov", "ctmpl"])
 MID_BOTTOM = max(p_b[3] + 70, gw_b[3]) + 70
 area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, ag_b[3] + 30]
@@ -554,7 +576,8 @@ MID_BOTTOM = bottom
 HY = bottom + 22 + 58
 for k in ("hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"])
+cards["hpub"].y = HY + cards["hportal"].h + 44
+h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -664,6 +687,10 @@ exx = c["mproxy"].x + c["mproxy"].w - 30
 emid = c["scopes"].y - 22
 enx = c["endpoint"].x + 60
 arrow([(exx, c["mproxy"].y + c["mproxy"].h), (exx, emid), (enx, emid), (enx, c["endpoint"].y)])
+# budget -> usage
+bux = c["budget"].x + 70
+arrow([(bux, c["budget"].y + c["budget"].h), (bux, c["busage"].y)], "has",
+      (bux + 8, (c["budget"].y + c["budget"].h + c["busage"].y) / 2 + 4, "start"), "own")
 # config bindings -> proxies (bottom route)
 R1 = MID_BOTTOM - 46
 R2 = MID_BOTTOM - 24
@@ -690,6 +717,10 @@ ox_ = c["outbox"].x + 50
 arrow([(ox_, c["outbox"].y), (ox_, c["delivery"].y + c["delivery"].h)], "becomes",
       (ox_ + 8, (c["delivery"].y + c["delivery"].h + c["outbox"].y) / 2 + 4, "start"), "flow")
 
+# AI Hub: a portal's listings
+px = c["hportal"].x + 50
+arrow([(px, c["hportal"].y + c["hportal"].h), (px, c["hpub"].y)], "lists",
+      (px + 8, (c["hportal"].y + c["hportal"].h + c["hpub"].y) / 2 + 4, "start"), "ref")
 # AI Hub: a subscription is on a plan (plan_id, no FK)
 hy = c["hsub"].y + 50
 arrow([(c["hsub"].x, hy), (c["hplan"].x + c["hplan"].w, hy)], "on",

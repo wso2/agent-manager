@@ -63,7 +63,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 33)
+	require.Len(t, tables, 37)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -104,7 +104,8 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 			assert.Equal(t, "mod_ai_gateway_mcp_proxies", table, "%s names an MCP server but the server's delete hooks do not guard its rows", table)
 		}
 		if slices.Contains(columns, "project_id") {
-			assert.True(t, slices.ContainsFunc(projectTables, func(p struct{ table, what string }) bool { return p.table == table }),
+			assert.True(t,
+				slices.ContainsFunc(projectTables, func(p struct{ table, what string }) bool { return p.table == table }),
 				"%s names a project but the project finalize hook does not guard it", table)
 		}
 	}
