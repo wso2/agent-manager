@@ -27,6 +27,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"sync"
@@ -234,7 +235,7 @@ func TestUnknownKeyIDsDownloadNothing(t *testing.T) {
 	log, _ := jsonLog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	keys := StartKeys(ctx, "amp-api", core.URL, "", log)
+	keys := StartKeys(ctx, "amp-api", core.URL, "", "", log)
 	ready(t, keys)
 	for i := range 100 {
 		made := signer
@@ -258,12 +259,12 @@ func TestStartKeysRefusesTokensUntilTheFirstGoodKeys(t *testing.T) {
 	log, _ := jsonLog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	keys := StartKeys(ctx, "amp-api", core.URL, "", log)
+	keys := StartKeys(ctx, "amp-api", core.URL, "", "", log)
 	if _, err := fileLogin(keys).verify(userToken(t, signer, "acme"), testNow); !errors.Is(err, errNoKeys) {
 		t.Errorf("a token before any keys: %v, want errNoKeys", err)
 	}
 	core.answer(http.StatusOK, querytest.KeySet(t, signer))
-	keys2 := StartKeys(ctx, "amp-api", core.URL, "", log)
+	keys2 := StartKeys(ctx, "amp-api", core.URL, "", "", log)
 	ready(t, keys2)
 	if !verifies(t, keys2, signer) {
 		t.Error("the downloaded keys aren't in use")
@@ -305,12 +306,89 @@ func TestKeysStayInMemory(t *testing.T) {
 	log, logs := jsonLog()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	keys := StartKeys(ctx, "the identity provider", srv.URL, "", log)
+	keys := StartKeys(ctx, "the identity provider", srv.URL, "", "", log)
 	ready(t, keys)
 	if !verifies(t, keys, idp) || verifies(t, keys, querytest.NewSigner(t, "k1")) {
 		t.Error("the keys in use aren't the identity provider's")
 	}
 	if files, err := os.ReadDir("."); err != nil || len(files) != 0 || logs.String() != "" {
 		t.Errorf("files %v, %v and logs %q, want none", files, err, logs.String())
+	}
+}
+
+// TestSavedKeysCheckTokensAfterARestartWhileTheCoreIsDown: a good download is
+// saved, mode 0600; a restart while amp-api is down checks tokens at once with
+// the saved keys, whose age counts from their download, and the next good
+// download replaces them.
+func TestSavedKeysCheckTokensAfterARestartWhileTheCoreIsDown(t *testing.T) {
+	first, rotated := querytest.NewSigner(t, "k1"), querytest.NewSigner(t, "k2")
+	core := newKeyServer(t, querytest.KeySet(t, first))
+	saved := filepath.Join(t.TempDir(), "amp-api-keys.json")
+	log, logs := jsonLog()
+	ctx, cancel := context.WithCancel(context.Background())
+	keys := StartKeys(ctx, "amp-api", core.URL, "", saved, log)
+	ready(t, keys)
+	fetched := keys.checkedAt()
+	cancel()
+	info, err := os.Stat(saved)
+	if err != nil || info.Mode().Perm() != 0o600 {
+		t.Fatalf("the saved keys: %v, %v, want a file with mode 0600", info, err)
+	}
+
+	core.answer(http.StatusServiceUnavailable, nil)
+	ctx, cancel = context.WithCancel(context.Background())
+	defer cancel()
+	keys = StartKeys(ctx, "amp-api", core.URL, "", saved, log)
+	select {
+	case <-keys.Ready():
+	default:
+		t.Fatal("the saved keys weren't loaded at start")
+	}
+	if !verifies(t, keys, first) {
+		t.Error("the saved keys don't check a token")
+	}
+	if !keys.checkedAt().Equal(fetched.UTC()) {
+		t.Errorf("checked at %v, want the saved download's time %v", keys.checkedAt(), fetched)
+	}
+	if !strings.Contains(logs.String(), "loaded amp-api's saved public keys") {
+		t.Errorf("the load wasn't logged:\n%s", logs.String())
+	}
+
+	core.answer(http.StatusOK, querytest.KeySet(t, rotated))
+	f := newKeyFetcher("amp-api", core.URL, keysInterval, keys, log)
+	f.saved = saved
+	f.Fetch(ctx)
+	restarted := NewKeys()
+	if _, err := loadSavedKeys(saved, core.URL, restarted); err != nil || !verifies(t, restarted, rotated) || verifies(t, restarted, first) {
+		t.Errorf("the saved keys aren't the last download's: %v", err)
+	}
+}
+
+// TestSavedKeysOnlyFromTheirAddress: saved keys from another address, or a
+// file that holds no key set, aren't loaded, and tokens wait for a download.
+func TestSavedKeysOnlyFromTheirAddress(t *testing.T) {
+	signer := querytest.NewSigner(t, "k1")
+	dir := t.TempDir()
+	other := filepath.Join(dir, "other.json")
+	if err := writeSaved(other, savedKeys{URL: "http://elsewhere/jwks.json", FetchedAt: testNow, Keys: querytest.KeySet(t, signer)}); err != nil {
+		t.Fatal(err)
+	}
+	broken := filepath.Join(dir, "broken.json")
+	if err := os.WriteFile(broken, []byte("{"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	core := newKeyServer(t, nil)
+	core.answer(http.StatusServiceUnavailable, nil)
+	for name, path := range map[string]string{"another address": other, "no key set": broken, "no file": filepath.Join(dir, "missing.json")} {
+		log, logs := jsonLog()
+		ctx, cancel := context.WithCancel(context.Background())
+		keys := StartKeys(ctx, "amp-api", core.URL, "", path, log)
+		if _, err := fileLogin(keys).verify(userToken(t, signer, "acme"), testNow); !errors.Is(err, errNoKeys) {
+			t.Errorf("%s: a token: %v, want errNoKeys", name, err)
+		}
+		if warned := strings.Contains(logs.String(), "saved public keys can't be used"); warned != (path != filepath.Join(dir, "missing.json")) {
+			t.Errorf("%s: warned %v:\n%s", name, warned, logs.String())
+		}
+		cancel()
 	}
 }

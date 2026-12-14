@@ -25,6 +25,7 @@ import (
 	"net"
 	"net/http"
 	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"time"
@@ -46,6 +47,10 @@ const (
 	fileLoginAudience = "urn:wso2:amp"
 )
 
+// savedKeysName is the file, beside the signing key in observability-query's
+// own folder, that keeps amp-api's last good public keys across restarts.
+const savedKeysName = "amp-api-keys.json"
+
 // listen opens observability-query's listener; tests hand in one already open.
 var listen = net.Listen
 
@@ -61,7 +66,8 @@ const (
 // serve runs observability-query until ctx ends. It refuses to start while
 // the store's schema is behind this build. It makes its signing key on its
 // first start and serves its public keys at once, while amp-api is down too;
-// reads wait for the keys that check user tokens. While the module is off,
+// reads wait for the keys that check user tokens, which with file login it
+// keeps beside the signing key from the last start. While the module is off,
 // the keys URL serves no key and reads are refused.
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
@@ -102,8 +108,10 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
-	// With file login, user tokens are checked with amp-api's keys.
-	whose, keysURL := "the identity provider", idp.keysURL
+	signingKeyFile := cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile)
+	// With file login, user tokens are checked with amp-api's keys, saved so
+	// a restart while amp-api is down still checks them.
+	whose, keysURL, saved := "the identity provider", idp.keysURL, ""
 	if idp == (identityProvider{}) {
 		if config("query.keys-url") == "" {
 			return coreAddressNotSet("query.keys-url")
@@ -111,9 +119,9 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		if keysURL, err = urlSetting(config, "query.keys-url"); err != nil {
 			return err
 		}
-		whose = "amp-api"
+		whose, saved = "amp-api", filepath.Join(filepath.Dir(signingKeyFile), savedKeysName)
 	}
-	signer, err := query.LoadSigner(cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile))
+	signer, err := query.LoadSigner(signingKeyFile)
 	if err != nil {
 		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
 	}
@@ -123,7 +131,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, log)
+	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, saved, log)
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
 		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(session).ServeKeys(signer).Handler(),

@@ -18,12 +18,16 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"net/http"
 	"net/url"
+	"os"
+	"path/filepath"
 	"time"
 )
 
@@ -53,7 +57,8 @@ type moduleState interface {
 	Changed() <-chan struct{}
 }
 
-// KeyFetcher keeps keys current with the public keys at a URL, in memory only.
+// KeyFetcher keeps keys current with the public keys at a URL, in memory,
+// and in a saved copy when it has one.
 type KeyFetcher struct {
 	// whose names the keys in the log.
 	whose string
@@ -71,6 +76,10 @@ type KeyFetcher struct {
 	log    *slog.Logger
 	now    func() time.Time
 	state  fetchState
+	// saved is the file that keeps the last good keys; empty, none does.
+	saved string
+	// saveFailed is whether the last save failed, so a failure logs once.
+	saveFailed bool
 }
 
 // newKeyFetcher downloads the JWK Set at keysURL into keys. It checks an
@@ -95,16 +104,90 @@ func CheckKeysURL(keysURL string) error {
 	return nil
 }
 
-// StartKeys downloads the public keys that check user tokens until ctx ends,
-// and keeps them in memory only: whose names them in the log. They come from
-// keysURL, or, when it is empty, from the address issuer's discovery document
-// names. Until the first good download every token is refused as unchecked.
-func StartKeys(ctx context.Context, whose, keysURL, issuer string, log *slog.Logger) *Keys {
+// StartKeys downloads the public keys that check user tokens until ctx ends:
+// whose names them in the log. They come from keysURL, or, when it is empty,
+// from the address issuer's discovery document names. With a saved file, it
+// starts with the keys saved there from keysURL, so tokens are checked while
+// keysURL is down, and saves each good download there; without one, or until
+// the first good download, every token is refused as unchecked.
+func StartKeys(ctx context.Context, whose, keysURL, issuer, saved string, log *slog.Logger) *Keys {
 	keys := NewKeys()
+	if saved != "" {
+		switch at, err := loadSavedKeys(saved, keysURL, keys); {
+		case err == nil:
+			log.Info("observability-query: loaded "+whose+"'s saved public keys", "fetchedAt", at)
+		case !errors.Is(err, fs.ErrNotExist):
+			log.Warn("observability-query: "+whose+"'s saved public keys can't be used; waiting for a download", "error", err)
+		}
+	}
 	f := newKeyFetcher(whose, keysURL, keysInterval, keys, log)
-	f.issuer = issuer
+	f.issuer, f.saved = issuer, saved
 	go f.Run(ctx)
 	return keys
+}
+
+// savedKeys is the file that keeps the last good keys: the set as
+// downloaded, where from and when.
+type savedKeys struct {
+	URL       string          `json:"url"`
+	FetchedAt time.Time       `json:"fetchedAt"`
+	Keys      json.RawMessage `json:"keys"`
+}
+
+// loadSavedKeys puts the keys saved at path into keys, when they came from
+// keysURL, and returns when they were downloaded.
+func loadSavedKeys(path, keysURL string, keys *Keys) (time.Time, error) {
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var s savedKeys
+	if err := json.Unmarshal(b, &s); err != nil {
+		return time.Time{}, errors.New("not a saved key set")
+	}
+	if keysURL == "" || s.URL != keysURL {
+		return time.Time{}, errors.New("they came from another address")
+	}
+	set, err := parseKeySet(s.Keys)
+	if err != nil {
+		return time.Time{}, err
+	}
+	keys.set(set, s.FetchedAt)
+	return s.FetchedAt, nil
+}
+
+// save writes raw, a good set downloaded at, to the saved file: to a new
+// file first, then renamed over the last, so a crash leaves one or the other.
+func (f *KeyFetcher) save(raw []byte, at time.Time) {
+	err := writeSaved(f.saved, savedKeys{URL: f.url, FetchedAt: at.UTC(), Keys: raw})
+	switch {
+	case err != nil && !f.saveFailed:
+		f.log.Warn("observability-query: saving "+f.whose+"'s public keys failed; they are used from memory", "error", err)
+	case err == nil && f.saveFailed:
+		f.log.Info("observability-query: saving " + f.whose + "'s public keys again")
+	}
+	f.saveFailed = err != nil
+}
+
+// writeSaved writes s to path, mode 0600.
+func writeSaved(path string, s savedKeys) error {
+	b, err := json.Marshal(s)
+	if err != nil {
+		return err
+	}
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".keys-*")
+	if err != nil {
+		return err
+	}
+	defer func() { _ = os.Remove(tmp.Name()) }()
+	if _, err := tmp.Write(b); err != nil {
+		_ = tmp.Close()
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		return err
+	}
+	return os.Rename(tmp.Name(), path)
 }
 
 // Run downloads the keys again and again until ctx ends.
@@ -140,7 +223,11 @@ func (f *KeyFetcher) Fetch(ctx context.Context) {
 		f.enter(fetchInvalid, err)
 		return
 	}
-	f.keys.set(keys, f.now())
+	at := f.now()
+	if f.saved != "" {
+		f.save(raw, at)
+	}
+	f.keys.set(keys, at)
 	f.enter(fetchGood, nil)
 }
 
