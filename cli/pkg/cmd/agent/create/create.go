@@ -18,6 +18,7 @@ package create
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -206,11 +207,16 @@ func runCreate(ctx context.Context, opts *CreateOptions, req amsvc.CreateAgentRe
 		card = applyCardURL(ctx, opts, resp.JSON202.Metadata.Name)
 	}
 
-	// The agent is already created server-side, so a post-create failure (token
-	// mint, observer discovery) is a warning, not an error — otherwise the
+	// The agent is already created server-side, so a post-create failure (span
+	// key, observer discovery) is a warning, not an error — otherwise the
 	// user retries and hits 409.
 	if err := runExternalPostCreate(ctx, opts, resp.JSON202, client, card); err != nil {
-		fmt.Fprintf(opts.IO.ErrOut, "warning: agent created but failed to generate token: %v\n", err)
+		var cliErr clierr.CLIError
+		if errors.As(err, &cliErr) && cliErr.Code == clierr.FeatureUnavailable {
+			fmt.Fprintln(opts.IO.ErrOut, "Observability is off on this server, so the agent has no API key.")
+		} else {
+			fmt.Fprintf(opts.IO.ErrOut, "warning: agent created without an API key: %v; %s\n", err, spanKeyLater(opts, resp.JSON202.Metadata.Name))
+		}
 		return renderAgentWithCard(opts, resp.JSON202, card)
 	}
 	return nil
