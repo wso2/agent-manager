@@ -18,12 +18,15 @@ package gwsvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -85,6 +88,35 @@ func (s *GatewayEventsService) PublishTracingChanged(ctx context.Context, tx *go
 	}
 	// Its own entity ID: catch-up keeps only the newest of these, and no other event.
 	return s.publish(gatewayID, websocket.TracingChangedEvent, "UPDATE", "tracing:"+gatewayID, map[string]string{}, write)
+}
+
+// PlaneChangedHandler sends each gateway of an organization that connected or
+// disconnected its own observability plane where its spans go again, through
+// publish, PublishTracingChanged, so the replica holding its connection sends
+// the new address with a new key. With publish nil, no gateway is sent
+// where its spans go, so none is sent anything.
+func PlaneChangedHandler(gateways interface {
+	GetByOrganizationID(ctx context.Context, ouID string) ([]*gwmodels.Gateway, error)
+}, publish func(ctx context.Context, tx *gorm.DB, gatewayID string) error,
+) func(context.Context, modkit.Event, spankeyv1.PlaneChange) error {
+	return func(ctx context.Context, _ modkit.Event, c spankeyv1.PlaneChange) error {
+		if publish == nil {
+			return nil
+		}
+		list, err := gateways.GetByOrganizationID(ctx, c.OrgID)
+		if err != nil {
+			return fmt.Errorf("listing the gateways of organization %s: %w", c.OrgID, err)
+		}
+		var errs []error
+		for _, gw := range list {
+			if gw != nil {
+				errs = append(errs, publish(ctx, nil, gw.UUID.String()))
+			}
+		}
+		slog.InfoContext(ctx, "Sending the organization's gateways where their spans go, after its observability plane changed",
+			"orgId", c.OrgID, "gateways", len(list))
+		return errors.Join(errs...)
+	}
 }
 
 // API key events use a unique ID per event — they are not deduplicated on replay

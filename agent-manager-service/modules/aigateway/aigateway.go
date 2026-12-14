@@ -77,7 +77,7 @@ func (module) Manifest() modkit.Manifest {
 		},
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
-			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
+			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(), spankeyv1.PlaneChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Workloads:    workloads,
@@ -145,17 +145,23 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
 	// Gateway keys are signed and cancelled by the observability module: with it off there are none to make.
+	var publishTracing func(context.Context, *gorm.DB, string) error
 	if gw.SpanKeys != nil {
 		gw.SpanKeys.Use(func() (spankeyv1.GatewayIssuer, bool) { return modkit.Lookup(rt, spankeyv1.GatewayKeys) })
 		// A controller that accepts it is sent where to send its spans, with a key for its connection, when it
 		// connects and when that key is cancelled; a cancel made on any replica reaches the one holding the connection.
 		if gw.EventHub != nil {
-			gw.SpanKeys.UseChanged(gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged)
+			events := gwsvc.NewGatewayEventsService(gw.EventHub)
+			gw.SpanKeys.UseChanged(events.PublishTracingChanged)
+			publishTracing = events.PublishTracingChanged
 		}
 		if gw.WebSocketController != nil {
 			gw.WebSocketController.UseTracing(gwtracing.New(gw.SpanKeys, rt.Logger()))
 		}
 	}
+	// An organization that connects or disconnects its own observability plane has each of its gateways sent
+	// that plane's address, with a key it signed.
+	modkit.On(rt, spankeyv1.PlaneChanged, gwsvc.PlaneChangedHandler(gwrepo.NewGatewayRepo(rt.DB()), publishTracing))
 	// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
 	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its
