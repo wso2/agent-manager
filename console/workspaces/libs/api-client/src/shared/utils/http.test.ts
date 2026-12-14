@@ -41,6 +41,7 @@ import {
   httpPATCH,
   httpPOST,
   httpPUT,
+  httpPUTRaw,
   isObserverConfigured,
   isModuleDisabledError,
   isRequestTooLargeError,
@@ -315,5 +316,37 @@ describe("serializeRequestBody", () => {
   it("tells a size refusal apart from other errors", () => {
     expect(isRequestTooLargeError(new Error("x"))).toBe(false);
     expect(isRequestTooLargeError({ code: REQUEST_TOO_LARGE_CODE })).toBe(false);
+  });
+});
+
+describe("httpPUTRaw", () => {
+  it("sends text and forms as they are, with no JSON content type for a form", async () => {
+    auth.backendFetch.mockResolvedValue(new Response(null, { status: 204 }));
+    await settle(httpPUTRaw("/md", "# Hi", { contentType: "text/markdown", token: "t" }));
+    expect(auth.backendFetch).toHaveBeenCalledWith("https://api.test/md", {
+      method: "PUT",
+      headers: { "Content-Type": "text/markdown", Authorization: "Bearer t" },
+      body: "# Hi",
+    });
+    const form = new FormData();
+    form.append("file", new Blob(["png"]), "icon.png");
+    await settle(httpPUTRaw("/img", form, {}));
+    expect(auth.backendFetch).toHaveBeenLastCalledWith("https://api.test/img", {
+      method: "PUT",
+      headers: {},
+      body: form,
+    });
+  });
+
+  it("does not send a body over the limit, counting a form's files", async () => {
+    limits.maxBody = 10;
+    const form = new FormData();
+    form.append("file", new Blob(["x".repeat(11)]), "icon.png");
+    await expect(httpPUTRaw("/img", form, {})).rejects.toMatchObject({
+      status: 413,
+      code: REQUEST_TOO_LARGE_CODE,
+    });
+    await expect(httpPUTRaw("/md", "é".repeat(6), {})).rejects.toMatchObject({ status: 413 });
+    expect(auth.backendFetch).not.toHaveBeenCalled();
   });
 });

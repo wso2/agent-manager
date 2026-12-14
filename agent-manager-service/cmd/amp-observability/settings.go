@@ -36,13 +36,15 @@ var initSettings = []backends.Setting{
 	{Key: "store.file-owner", Description: "init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created."},
 	{Key: "collector.file-owner", Description: "init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created."},
 	{Key: "collector.agent-key-issuer", Default: obsinit.DefaultAgentKeyIssuer, Description: "init: the issuer of the agent keys the collector accepts. Must match the core's JWT_SIGNING_ISSUER."},
+	{Key: "collector.gateway-keys-file", Description: "init: the AI Gateway's public keys file as the collector mounts it (" + obsinit.GatewayKeysFile + " in Agent Manager's Compose stack); set, the collector takes AI gateways' spans on port 4319, checking their gateway keys against it. Unset, it takes none: amp-api writes the file, so it is there only on Agent Manager's machine."},
 }
 
 // serveSettings are the keys serve reads besides its backend's. Init copies
 // those that are set into observability-query's settings file.
 var serveSettings = []backends.Setting{
 	{Key: "query.listen", Default: defaultListen, Description: "serve: the address observability-query listens on, host:port."},
-	{Key: "query.allowed-origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, no browser may."},
+	{Key: "query.core-host", Description: "serve: Agent Manager's host name alone, with no scheme, port or path (amp.example.com). A shortcut: where they are unset, with amp.example.com, query.heartbeat-url is https://amp.example.com:9243/api/internal/v1/workloads/heartbeat, query.keys-url is https://amp.example.com/auth/external/jwks.json and query.allowed-origins is https://amp.example.com."},
+	{Key: "query.allowed-origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, the origin query.core-host stands for when that is set, else no browser may."},
 	{Key: "query.keys-file", Default: obsinit.KeysFile, Description: "serve: the keys file observability-query keeps, from the public keys it downloads from query.keys-url, and the collector reads. Its folder must be observability-query's to write."},
 	{Key: "query.keys-url", Description: "serve: the core's public keys address, http or https (http://amp-api:8080/auth/external/jwks.json); observability-query downloads them every 5 minutes, with no credential, and keeps the last good ones. Use https beyond one machine: whoever answers here decides which agent keys and user tokens are accepted."},
 	{Key: "query.key-manager-jwks-url", Description: "serve: the identity provider's public keys address, http or https, as observability-query reaches it. Unset, it is the jwks_uri of the discovery document of the issuer in query.key-manager-issuer; set it when that address can't be reached from here."},

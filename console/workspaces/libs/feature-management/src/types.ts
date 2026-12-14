@@ -105,6 +105,14 @@ export interface FeatureAccessConfig {
   api_portal_update: boolean;
   /** Remove an API portal. */
   api_portal_delete: boolean;
+  /** See where MCP servers and agents are listed on API portals. */
+  api_portal_publications_read: boolean;
+  /** See the draft listings of MCP servers and agents for API portals. */
+  api_portal_draft_read: boolean;
+  /** Save the draft listings of MCP servers and agents for API portals. */
+  api_portal_draft_update: boolean;
+  /** Publish MCP servers to API portals, deprecate and unpublish them. */
+  api_portal_mcp_proxy_publish: boolean;
   /** See an API portal's webhook secret (masked). */
   webhook_secret_read: boolean;
   /** Issue an API portal's webhook secret. */

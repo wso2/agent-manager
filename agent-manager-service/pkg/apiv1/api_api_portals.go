@@ -544,6 +544,13 @@ type ApiDeleteMCPProxyPublicationDraftLandingPageRequest struct {
 	ApiService   *APIPortalsAPIService
 	portalHandle string
 	proxyId      string
+	ifMatch      *string
+}
+
+// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+func (r ApiDeleteMCPProxyPublicationDraftLandingPageRequest) IfMatch(ifMatch string) ApiDeleteMCPProxyPublicationDraftLandingPageRequest {
+	r.ifMatch = &ifMatch
+	return r
 }
 
 func (r ApiDeleteMCPProxyPublicationDraftLandingPageRequest) Execute() (*http.Response, error) {
@@ -605,6 +612,9 @@ func (a *APIPortalsAPIService) DeleteMCPProxyPublicationDraftLandingPageExecute(
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return nil, err
@@ -649,6 +659,17 @@ func (a *APIPortalsAPIService) DeleteMCPProxyPublicationDraftLandingPageExecute(
 			newErr.model = v
 			return localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 412 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -681,6 +702,13 @@ type ApiDeleteMCPProxyPublicationDraftThumbnailRequest struct {
 	ApiService   *APIPortalsAPIService
 	portalHandle string
 	proxyId      string
+	ifMatch      *string
+}
+
+// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+func (r ApiDeleteMCPProxyPublicationDraftThumbnailRequest) IfMatch(ifMatch string) ApiDeleteMCPProxyPublicationDraftThumbnailRequest {
+	r.ifMatch = &ifMatch
+	return r
 }
 
 func (r ApiDeleteMCPProxyPublicationDraftThumbnailRequest) Execute() (*http.Response, error) {
@@ -742,6 +770,9 @@ func (a *APIPortalsAPIService) DeleteMCPProxyPublicationDraftThumbnailExecute(r 
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return nil, err
@@ -786,6 +817,17 @@ func (a *APIPortalsAPIService) DeleteMCPProxyPublicationDraftThumbnailExecute(r 
 			newErr.model = v
 			return localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 412 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -818,6 +860,13 @@ type ApiDeprecateMCPProxyRequest struct {
 	ApiService   *APIPortalsAPIService
 	portalHandle string
 	proxyId      string
+	ifMatch      *string
+}
+
+// The published listing&#39;s ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+func (r ApiDeprecateMCPProxyRequest) IfMatch(ifMatch string) ApiDeprecateMCPProxyRequest {
+	r.ifMatch = &ifMatch
+	return r
 }
 
 func (r ApiDeprecateMCPProxyRequest) Execute() (*MCPProxyPublicationResponse, *http.Response, error) {
@@ -886,6 +935,9 @@ func (a *APIPortalsAPIService) DeprecateMCPProxyExecute(r ApiDeprecateMCPProxyRe
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -931,6 +983,17 @@ func (a *APIPortalsAPIService) DeprecateMCPProxyExecute(r ApiDeprecateMCPProxyRe
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 412 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -2972,6 +3035,13 @@ type ApiPublishMCPProxyRequest struct {
 	ApiService   *APIPortalsAPIService
 	portalHandle string
 	proxyId      string
+	ifMatch      *string
+}
+
+// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+func (r ApiPublishMCPProxyRequest) IfMatch(ifMatch string) ApiPublishMCPProxyRequest {
+	r.ifMatch = &ifMatch
+	return r
 }
 
 func (r ApiPublishMCPProxyRequest) Execute() (*MCPProxyPublicationResponse, *http.Response, error) {
@@ -3041,6 +3111,9 @@ func (a *APIPortalsAPIService) PublishMCPProxyExecute(r ApiPublishMCPProxyReques
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return localVarReturnValue, nil, err
@@ -3086,6 +3159,17 @@ func (a *APIPortalsAPIService) PublishMCPProxyExecute(r ApiPublishMCPProxyReques
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 412 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -3149,10 +3233,17 @@ type ApiReplaceMCPProxyPublicationDraftDefinitionRequest struct {
 	portalHandle       string
 	proxyId            string
 	mCPProxyDefinition *MCPProxyDefinition
+	ifMatch            *string
 }
 
 func (r ApiReplaceMCPProxyPublicationDraftDefinitionRequest) MCPProxyDefinition(mCPProxyDefinition MCPProxyDefinition) ApiReplaceMCPProxyPublicationDraftDefinitionRequest {
 	r.mCPProxyDefinition = &mCPProxyDefinition
+	return r
+}
+
+// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+func (r ApiReplaceMCPProxyPublicationDraftDefinitionRequest) IfMatch(ifMatch string) ApiReplaceMCPProxyPublicationDraftDefinitionRequest {
+	r.ifMatch = &ifMatch
 	return r
 }
 
@@ -3221,6 +3312,9 @@ func (a *APIPortalsAPIService) ReplaceMCPProxyPublicationDraftDefinitionExecute(
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	// body params
 	localVarPostBody = r.mCPProxyDefinition
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
@@ -3278,6 +3372,17 @@ func (a *APIPortalsAPIService) ReplaceMCPProxyPublicationDraftDefinitionExecute(
 			newErr.model = v
 			return localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 412 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 413 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -3322,10 +3427,17 @@ type ApiReplaceMCPProxyPublicationDraftSyncedDefinitionRequest struct {
 	portalHandle       string
 	proxyId            string
 	mCPProxyDefinition *MCPProxyDefinition
+	ifMatch            *string
 }
 
 func (r ApiReplaceMCPProxyPublicationDraftSyncedDefinitionRequest) MCPProxyDefinition(mCPProxyDefinition MCPProxyDefinition) ApiReplaceMCPProxyPublicationDraftSyncedDefinitionRequest {
 	r.mCPProxyDefinition = &mCPProxyDefinition
+	return r
+}
+
+// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+func (r ApiReplaceMCPProxyPublicationDraftSyncedDefinitionRequest) IfMatch(ifMatch string) ApiReplaceMCPProxyPublicationDraftSyncedDefinitionRequest {
+	r.ifMatch = &ifMatch
 	return r
 }
 
@@ -3395,6 +3507,9 @@ func (a *APIPortalsAPIService) ReplaceMCPProxyPublicationDraftSyncedDefinitionEx
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	// body params
 	localVarPostBody = r.mCPProxyDefinition
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
@@ -3452,6 +3567,17 @@ func (a *APIPortalsAPIService) ReplaceMCPProxyPublicationDraftSyncedDefinitionEx
 			newErr.model = v
 			return localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 412 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 413 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -3496,10 +3622,24 @@ type ApiSaveMCPProxyPublicationDraftRequest struct {
 	portalHandle                    string
 	proxyId                         string
 	mCPProxyPublicationDraftRequest *MCPProxyPublicationDraftRequest
+	ifMatch                         *string
+	ifNoneMatch                     *string
 }
 
 func (r ApiSaveMCPProxyPublicationDraftRequest) MCPProxyPublicationDraftRequest(mCPProxyPublicationDraftRequest MCPProxyPublicationDraftRequest) ApiSaveMCPProxyPublicationDraftRequest {
 	r.mCPProxyPublicationDraftRequest = &mCPProxyPublicationDraftRequest
+	return r
+}
+
+// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+func (r ApiSaveMCPProxyPublicationDraftRequest) IfMatch(ifMatch string) ApiSaveMCPProxyPublicationDraftRequest {
+	r.ifMatch = &ifMatch
+	return r
+}
+
+// * makes the draft only while there is neither a draft nor a published listing.
+func (r ApiSaveMCPProxyPublicationDraftRequest) IfNoneMatch(ifNoneMatch string) ApiSaveMCPProxyPublicationDraftRequest {
+	r.ifNoneMatch = &ifNoneMatch
 	return r
 }
 
@@ -3578,6 +3718,12 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftExecute(r ApiSaveMCPP
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
+	if r.ifNoneMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-None-Match", r.ifNoneMatch, "")
+	}
 	// body params
 	localVarPostBody = r.mCPProxyPublicationDraftRequest
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
@@ -3625,6 +3771,17 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftExecute(r ApiSaveMCPP
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 412 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -3688,10 +3845,17 @@ type ApiSaveMCPProxyPublicationDraftLandingPageRequest struct {
 	portalHandle string
 	proxyId      string
 	body         *string
+	ifMatch      *string
 }
 
 func (r ApiSaveMCPProxyPublicationDraftLandingPageRequest) Body(body string) ApiSaveMCPProxyPublicationDraftLandingPageRequest {
 	r.body = &body
+	return r
+}
+
+// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+func (r ApiSaveMCPProxyPublicationDraftLandingPageRequest) IfMatch(ifMatch string) ApiSaveMCPProxyPublicationDraftLandingPageRequest {
+	r.ifMatch = &ifMatch
 	return r
 }
 
@@ -3764,6 +3928,9 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftLandingPageExecute(r 
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	// body params
 	localVarPostBody = r.body
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
@@ -3800,6 +3967,17 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftLandingPageExecute(r 
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 412 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -3854,10 +4032,17 @@ type ApiSaveMCPProxyPublicationDraftThumbnailRequest struct {
 	portalHandle string
 	proxyId      string
 	file         *os.File
+	ifMatch      *string
 }
 
 func (r ApiSaveMCPProxyPublicationDraftThumbnailRequest) File(file *os.File) ApiSaveMCPProxyPublicationDraftThumbnailRequest {
 	r.file = file
+	return r
+}
+
+// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+func (r ApiSaveMCPProxyPublicationDraftThumbnailRequest) IfMatch(ifMatch string) ApiSaveMCPProxyPublicationDraftThumbnailRequest {
+	r.ifMatch = &ifMatch
 	return r
 }
 
@@ -3929,6 +4114,9 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftThumbnailExecute(r Ap
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	var fileLocalVarFormFileName string
 	var fileLocalVarFileName string
 	var fileLocalVarFileBytes []byte
@@ -3989,6 +4177,17 @@ func (a *APIPortalsAPIService) SaveMCPProxyPublicationDraftThumbnailExecute(r Ap
 			newErr.model = v
 			return localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 412 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 413 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -4032,6 +4231,13 @@ type ApiUnpublishMCPProxyRequest struct {
 	ApiService   *APIPortalsAPIService
 	portalHandle string
 	proxyId      string
+	ifMatch      *string
+}
+
+// The published listing&#39;s ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+func (r ApiUnpublishMCPProxyRequest) IfMatch(ifMatch string) ApiUnpublishMCPProxyRequest {
+	r.ifMatch = &ifMatch
+	return r
 }
 
 func (r ApiUnpublishMCPProxyRequest) Execute() (*http.Response, error) {
@@ -4096,6 +4302,9 @@ func (a *APIPortalsAPIService) UnpublishMCPProxyExecute(r ApiUnpublishMCPProxyRe
 	if localVarHTTPHeaderAccept != "" {
 		localVarHeaderParams["Accept"] = localVarHTTPHeaderAccept
 	}
+	if r.ifMatch != nil {
+		parameterAddToHeaderOrQuery(localVarHeaderParams, "If-Match", r.ifMatch, "")
+	}
 	req, err := a.client.prepareRequest(r.ctx, localVarPath, localVarHTTPMethod, localVarPostBody, localVarHeaderParams, localVarQueryParams, localVarFormParams, formFiles)
 	if err != nil {
 		return nil, err
@@ -4141,6 +4350,17 @@ func (a *APIPortalsAPIService) UnpublishMCPProxyExecute(r ApiUnpublishMCPProxyRe
 			return localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 409 {
+			var v PortalErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 412 {
 			var v PortalErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

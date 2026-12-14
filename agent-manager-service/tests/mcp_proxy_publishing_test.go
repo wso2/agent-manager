@@ -98,6 +98,32 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 	call(http.MethodPut, base+"/draft", map[string]any{"displayName": "Weather", "version": "v1.0"}, http.StatusOK)
 	call(http.MethodGet, base+"/draft/definition", nil, http.StatusNotFound)
 
+	// Two editors from the same revision: the first saves, the second is refused and changes nothing.
+	save := func(header, revision, version string, want int) string {
+		t.Helper()
+		raw, err := json.Marshal(map[string]any{"displayName": "Weather", "version": version})
+		require.NoError(t, err)
+		req := httptest.NewRequest(http.MethodPut, "/api/v1"+base+"/draft", bytes.NewReader(raw))
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set(header, revision)
+		rr := httptest.NewRecorder()
+		app.ServeHTTP(rr, req)
+		require.Equal(t, want, rr.Code, rr.Body.String())
+		return rr.Header().Get("ETag")
+	}
+	save("If-None-Match", "*", "v1.1", http.StatusPreconditionFailed)
+	var read struct {
+		UpdatedAt string `json:"updatedAt"`
+		Version   string `json:"version"`
+	}
+	require.NoError(t, json.Unmarshal(call(http.MethodGet, base+"/draft", nil, http.StatusOK), &read))
+	// The revision is the updatedAt the API shows, in quotes.
+	next := save("If-Match", `"`+read.UpdatedAt+`"`, "v1.1", http.StatusOK)
+	save("If-Match", `"`+read.UpdatedAt+`"`, "v9.9", http.StatusPreconditionFailed)
+	require.NoError(t, json.Unmarshal(call(http.MethodGet, base+"/draft", nil, http.StatusOK), &read))
+	assert.Equal(t, "v1.1", read.Version)
+	save("If-Match", next, "v1.2", http.StatusOK)
+
 	listings := func() int64 {
 		var n int64
 		require.NoError(t, db.GetDB().Model(&aihub.Publication{}).Where("org_id = ? AND portal_ref = ?", org, proxy).Count(&n).Error)

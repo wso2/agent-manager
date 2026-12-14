@@ -151,6 +151,127 @@ export interface APIPortalDocumentList {
   pagination: Partial<PaginationMeta>;
 }
 
+/** Counts of what a listing's definition lists. */
+export interface MCPDefinitionSummary {
+  tools: number;
+  resources: number;
+  prompts: number;
+}
+
+/** What the portal lists for an MCP server; each entry is an object with at least a name. */
+export interface MCPProxyDefinition {
+  tools?: Record<string, unknown>[];
+  resources?: Record<string, unknown>[];
+  prompts?: Record<string, unknown>[];
+}
+
+/** Whether AI agents in the portal may discover and call a listing. */
+export type ListingAgentVisibility = "VISIBLE" | "HIDDEN";
+
+/** Contacts the portal shows with a listing. */
+export interface ListingOwners {
+  businessOwner?: string;
+  businessOwnerEmail?: string;
+  technicalOwner?: string;
+  technicalOwnerEmail?: string;
+}
+
+/** A listing's details besides its name, version and description. */
+export interface ListingDetails {
+  agentVisibility: ListingAgentVisibility;
+  /** The production URL the listing shows; empty for none. */
+  productionUrl: string;
+  /** The sandbox URL the listing shows; empty for none. */
+  sandboxUrl: string;
+  tags: string[];
+  /** Handles of the portal views that show the listing; none means the portal's default view. */
+  labels: string[];
+  owners: ListingOwners;
+}
+
+/** A subscription plan a listing offers. */
+export interface ListingPlan {
+  /** The plan's handle, as sent in subscriptionPlanIds. */
+  id: string;
+  /** The plan's name now; empty when the plan no longer exists. */
+  displayName: string;
+}
+
+export interface MCPProxyPublicationDraftRequest extends Partial<ListingDetails> {
+  displayName: string;
+  version: string;
+  description?: string;
+  /**
+   * Handles of the plans the listing offers, from those the MCP server offers. Left out keeps the
+   * draft's (none for a new draft); empty offers none.
+   */
+  subscriptionPlanIds?: string[];
+}
+
+export interface MCPProxyPublicationDraft extends ListingDetails {
+  portalHandle: string;
+  proxyId: string;
+  displayName: string;
+  version: string;
+  description: string;
+  endpointUrl: string;
+  definition: MCPDefinitionSummary;
+  /** Left out when a change succeeded but the content couldn't be read back. */
+  hasThumbnail?: boolean;
+  hasLandingPage?: boolean;
+  /** The subscription plans the draft offers. */
+  subscriptionPlans: ListingPlan[];
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export type MCPProxyPublicationStatus = "PUBLISHED" | "DEPRECATED";
+
+export interface MCPProxyPublication extends ListingDetails {
+  portalHandle: string;
+  portalName: string;
+  proxyId: string;
+  displayName: string;
+  version: string;
+  description: string;
+  endpointUrl: string;
+  /** DEPRECATED: still listed, marked as deprecated, until unpublished or published again. */
+  status: MCPProxyPublicationStatus;
+  definition: MCPDefinitionSummary;
+  /** Left out when a change succeeded but the content couldn't be read back. */
+  hasThumbnail?: boolean;
+  hasLandingPage?: boolean;
+  /** The subscription plans the live listing offers. */
+  subscriptionPlans: ListingPlan[];
+  /** The listing's page on the portal. */
+  viewUrl: string;
+  /** Who last published or deprecated the listing, and when. */
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** Where an MCP proxy is listed or drafted, per portal. */
+export interface MCPProxyPublicationSummary {
+  portalHandle: string;
+  portalName: string;
+  /** PUBLISHED or DEPRECATED when the portal lists the proxy; DRAFT when only a draft exists. */
+  state: "DRAFT" | MCPProxyPublicationStatus;
+  /** A draft exists; for a published proxy, it holds changes not yet published. */
+  hasDraft: boolean;
+  displayName: string;
+  version: string;
+  viewUrl?: string;
+  /** When the published listing was last published or deprecated. */
+  updatedAt?: string;
+}
+
+export interface MCPProxyPublicationListResponse {
+  count: number;
+  list: MCPProxyPublicationSummary[];
+  /** The gateway URL the proxy is served on now; left out when it isn't deployed. */
+  gatewayUrl?: string;
+}
+
 export type ListAPIPortalsPathParams = OrgPathParams & {
   /** Case-insensitive match on the portal's name or handle. */
   query?: string;
@@ -166,3 +287,9 @@ export type WebhookSecretPathParams = OrgPathParams & { secretId: string };
 /** An API portal's webhook secret is found by the portal's id (its referenceId). */
 export type PortalWebhookSecretParams = OrgPathParams & { portalId: string };
 export type WebhookSecretVersionPathParams = WebhookSecretPathParams & { version: number };
+export type MCPProxyPublicationsPathParams = OrgPathParams & { proxyId: string };
+/** Addresses one MCP proxy's listing on one portal. */
+export type MCPProxyPublicationPathParams = OrgPathParams & {
+  portalHandle: string;
+  proxyId: string;
+};

@@ -60,6 +60,22 @@ erDiagram
         time created_at
         time updated_at
     }
+    agent_external_identities {
+        id id PK
+        id org_id FK
+        id agent_id FK
+        text source
+        text issuer
+        json claims
+        text claims_hash
+        time created_at
+        time updated_at
+    }
+    agent_external_identity_issuers {
+        id org_id PK
+        text issuer PK
+        time created_at
+    }
     llm_provider_templates {
         id id PK
         id org_id
@@ -338,6 +354,7 @@ erDiagram
     agents ||--o{ agent_labels : owns
     agents ||--o{ agent_identities : owns
     environments ||--o{ agent_identities : has
+    agents ||--o| agent_external_identities : owns
     secrets ||--o{ identity_providers : has
     identity_providers ||--o{ oauth2_keys : has
     secrets ||--o{ oauth2_keys : has
