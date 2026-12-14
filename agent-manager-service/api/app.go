@@ -169,12 +169,11 @@ func MakeHTTPHandlerWithModules(params *wiring.AppParams, extraAPIRoutes func(*h
 		)
 	}
 	mcpDeps := mcp.Dependencies{
-		InfraResourceManager:     params.InfraResourceManager,
-		AgentManagerService:      params.AgentManagerService,
-		AgentTokenManagerService: params.AgentTokenManagerService,
-		EnvironmentService:       params.EnvironmentService,
-		LLMProviderService:       params.LLMProviderService,
-		MCPServerService:         params.MCPServerService,
+		InfraResourceManager: params.InfraResourceManager,
+		AgentManagerService:  params.AgentManagerService,
+		EnvironmentService:   params.EnvironmentService,
+		LLMProviderService:   params.LLMProviderService,
+		MCPServerService:     params.MCPServerService,
 	}
 	if modules != nil {
 		mcpDeps.ModuleTools = moduleTools{modules}

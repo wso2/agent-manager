@@ -18,9 +18,7 @@ package handlers
 
 import (
 	"context"
-	"fmt"
 
-	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -28,11 +26,10 @@ import (
 
 type AgentHandler struct {
 	agentSvc services.AgentManagerService
-	tokenSvc services.AgentTokenManagerService
 }
 
-func NewAgentHandler(agentSvc services.AgentManagerService, tokenSvc services.AgentTokenManagerService) *AgentHandler {
-	return &AgentHandler{agentSvc: agentSvc, tokenSvc: tokenSvc}
+func NewAgentHandler(agentSvc services.AgentManagerService) *AgentHandler {
+	return &AgentHandler{agentSvc: agentSvc}
 }
 
 func (h *AgentHandler) ListAgents(ctx context.Context, ouID string, projName string, limit int32, offset int32) ([]*models.AgentResponse, int32, error) {
@@ -46,25 +43,4 @@ func (h *AgentHandler) GetAgent(ctx context.Context, ouID string, projectName st
 
 func (h *AgentHandler) CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error {
 	return h.agentSvc.CreateAgent(ctx, ouID, projectName, req)
-}
-
-func (h *AgentHandler) GenerateToken(ctx context.Context, ouID string, projectName string, agentName string, environment string, expiresIn string) (*apiv1.TokenResponse, error) {
-	if h.tokenSvc == nil {
-		return nil, fmt.Errorf("token service not configured")
-	}
-
-	callerClaims := jwtassertion.GetTokenClaims(ctx)
-	if callerClaims == nil || callerClaims.OuId == "" {
-		return nil, fmt.Errorf("organization identity missing from caller token")
-	}
-
-	req := services.GenerateTokenRequest{
-		OrgName:     ouID,
-		ProjectName: projectName,
-		AgentName:   agentName,
-		Environment: environment,
-		ExpiresIn:   expiresIn,
-		OrgId:       callerClaims.OuId,
-	}
-	return h.tokenSvc.GenerateToken(ctx, req)
 }

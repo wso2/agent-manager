@@ -55,7 +55,7 @@ That's it — Claude Code now sees the platform's tools alongside its own.
 | Tool | Purpose |
 | --- | --- |
 | `list_agents` | Paginated list of agents within a project |
-| `create_external_agent` | Register an externally-hosted agent. Returns the agent identity, an API token (scoped to the optional `environment`; defaults to the org's only environment, required when several exist) |
+| `create_external_agent` | Register an externally-hosted agent. Returns the agent identity and a span key, signed by the observability data plane, valid for a year (the optional `environment` defaults to the org's only environment, required when several exist). With observability off, or no answer from its data plane within 5 seconds, the agent is created without a key and a note says how to get one later |
 
 ### Environments
 
