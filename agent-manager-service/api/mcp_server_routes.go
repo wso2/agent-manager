@@ -31,4 +31,6 @@ func registerMCPServerRoutes(rr *middleware.RouteRegistrar, ctrl controllers.MCP
 	rr.HandleFuncWithValidationAndAuthz("GET /mcp-servers/{mcpServerId}", rbac.MCPServerRead, ctrl.GetMCPServer)
 	rr.HandleFuncWithValidationAndAuthz("PUT /mcp-servers/{mcpServerId}", rbac.MCPServerUpdate, ctrl.UpdateMCPServer)
 	rr.HandleFuncWithValidationAndAuthz("DELETE /mcp-servers/{mcpServerId}", rbac.MCPServerDelete, ctrl.DeleteMCPServer)
+	// Releasing and then deleting is what deleting allows, so release takes the delete permission.
+	rr.HandleFuncWithValidationAndAuthz("POST /mcp-servers/{mcpServerId}/release", rbac.MCPServerDelete, ctrl.ReleaseMCPServer)
 }

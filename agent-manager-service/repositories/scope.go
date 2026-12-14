@@ -174,7 +174,7 @@ func agentScopeFor(ctx context.Context, db *gorm.DB, ouID, projectName, agentNam
 	return agentScope{OrgID: orgID, ProjectID: row.ProjectID, AgentID: row.ID, EnvironmentID: envID}, nil
 }
 
-// defaultEnvironmentID is the org's only environment: Lite never addresses another (environment names are ignored).
+// defaultEnvironmentID is the org's only environment: AMP 2.x never addresses another (environment names are ignored).
 func defaultEnvironmentID(ctx context.Context, db *gorm.DB, orgID uuid.UUID) (uuid.UUID, error) {
 	var env models.Environment
 	err := db.WithContext(ctx).Select("id").Where("org_id = ? AND name = ?", orgID, models.DefaultEnvironmentName).First(&env).Error

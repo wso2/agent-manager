@@ -26,7 +26,6 @@ import {
   CircularProgress,
   IconButton,
   Link,
-  Skeleton,
   Stack,
 } from "@wso2/oxygen-ui";
 import { FadeIn } from "@agent-management-platform/views";
@@ -36,10 +35,10 @@ import {
 } from "@agent-management-platform/types";
 import {
   ArrowDown,
-  CheckCircle,
+  CircleCheck,
+  CircleX,
   Copy,
   Workflow,
-  XCircle,
 } from "@wso2/oxygen-ui-icons-react";
 import { DEFAULT_TRACE_COLUMNS, type TraceColumn } from "../traceColumns";
 import { formatStartTime } from "../traceTime";
@@ -68,9 +67,6 @@ interface TracesTableProps {
 // would have no effect; the sentinel is this tall instead.
 const PRELOAD_DISTANCE_PX = 200;
 
-// Placeholder rows shown while the first page loads.
-const SKELETON_ROWS = 8;
-
 const toNStoSeconds = (ns: number) => {
   return ns / 1000_000_000;
 };
@@ -83,6 +79,30 @@ const ellipsisSx = {
   maxWidth: "100%",
 } as const;
 
+// Numbers line up digit by digit down a column.
+const numericSx = { fontVariantNumeric: "tabular-nums", whiteSpace: "nowrap" } as const;
+
+// Shown in a cell that has no value, so blank cells don't read as a broken row.
+function EmptyValue() {
+  return (
+    <Typography variant="body2" component="span" color="text.disabled">
+      —
+    </Typography>
+  );
+}
+
+// One line of text, cut with an ellipsis; a dash when empty.
+function TextCell({ text, tooltip }: { text?: string; tooltip: string }) {
+  if (!text) return <EmptyValue />;
+  return (
+    <Tooltip title={tooltip}>
+      <Typography variant="body2" component="span" sx={ellipsisSx}>
+        {text}
+      </Typography>
+    </Tooltip>
+  );
+}
+
 // Header label, width and alignment per column, in display order.
 const COLUMNS: {
   field: string;
@@ -91,7 +111,7 @@ const COLUMNS: {
   align: "left" | "center" | "right";
   optional?: TraceColumn;
 }[] = [
-  { field: "status", headerName: "Status", width: 4, align: "center" },
+  { field: "status", headerName: "Status", width: 5, align: "center" },
   { field: "traceId", headerName: "Trace ID", width: 11, align: "left", optional: "traceId" },
   { field: "conversation", headerName: "Conversation", width: 11, align: "left", optional: "conversation" },
   { field: "input", headerName: "Input", width: 21, align: "left", optional: "input" },
@@ -99,7 +119,7 @@ const COLUMNS: {
   { field: "models", headerName: "Models", width: 10, align: "left", optional: "models" },
   { field: "tools", headerName: "Tools", width: 10, align: "left", optional: "tools" },
   { field: "mcpServers", headerName: "MCP servers", width: 10, align: "left", optional: "mcpServers" },
-  { field: "startTime", headerName: "Start Time", width: 10, align: "center" },
+  { field: "startTime", headerName: "Start time", width: 10, align: "left" },
   { field: "duration", headerName: "Duration", width: 6, align: "right" },
   { field: "tokens", headerName: "Tokens", width: 6, align: "right" },
   { field: "spans", headerName: "Spans", width: 5, align: "right" },
@@ -128,9 +148,9 @@ function TraceIdCell({ traceId }: { traceId: string }) {
     <Stack direction="row" alignItems="center" spacing={0.5}>
       <Tooltip title={traceId}>
         <Typography
-          variant="caption"
+          variant="body2"
           component="span"
-          sx={{ ...ellipsisSx, fontFamily: "monospace" }}
+          sx={{ ...ellipsisSx, fontFamily: "monospace", fontSize: "0.8125rem" }}
         >
           {traceId}
         </Typography>
@@ -152,13 +172,13 @@ function ConversationCell({
   conversationId?: string;
   onSelect?: (conversationId: string) => void;
 }) {
-  if (!conversationId) return null;
+  if (!conversationId) return <EmptyValue />;
   return (
     <Tooltip title={conversationId}>
       {onSelect ? (
         <Link
           component="button"
-          variant="caption"
+          variant="body2"
           underline="hover"
           aria-label={`Filter by conversation ${conversationId}`}
           onClick={(e: React.MouseEvent) => {
@@ -171,7 +191,7 @@ function ConversationCell({
           {conversationId}
         </Link>
       ) : (
-        <Typography variant="caption" component="span" sx={ellipsisSx}>
+        <Typography variant="body2" component="span" sx={ellipsisSx}>
           {conversationId}
         </Typography>
       )}
@@ -180,11 +200,11 @@ function ConversationCell({
 }
 // Names on one truncated line, with all of them in a tooltip; failed names are marked.
 function NamesCell({ names, failed }: { names?: string[]; failed?: string[] }) {
-  if (!names?.length) return null;
+  if (!names?.length) return <EmptyValue />;
   const isFailed = (name: string) => !!failed?.includes(name);
   return (
     <Tooltip title={names.map((n) => (isFailed(n) ? `${n} (failed)` : n)).join(", ")}>
-      <Typography variant="caption" component="span" sx={ellipsisSx}>
+      <Typography variant="body2" component="span" sx={ellipsisSx}>
         {names.map((n, i) => (
           <React.Fragment key={n}>
             {i > 0 && ", "}
@@ -323,24 +343,14 @@ export function TracesTable({
     <FadeIn>
       {isLoading ? (
         <ListingTable.Container>
-          <ListingTable>
-            {head}
-            <ListingTable.Body>
-              {Array.from({ length: SKELETON_ROWS }, (_, i) => (
-                <ListingTable.Row key={i}>
-                  {columns.map((c) => (
-                    <ListingTable.Cell key={c.field}>
-                      <Skeleton variant="text" />
-                    </ListingTable.Cell>
-                  ))}
-                </ListingTable.Row>
-              ))}
-            </ListingTable.Body>
-          </ListingTable>
+          <ListingTable density="standard">{head}</ListingTable>
+          <Box sx={{ display: "flex", alignItems: "center", justifyContent: "center", height: 320 }}>
+            <CircularProgress aria-label="Loading traces" />
+          </Box>
         </ListingTable.Container>
       ) : traces.length > 0 ? (
         <ListingTable.Container>
-          <ListingTable>
+          <ListingTable density="standard">
             {head}
             <ListingTable.Body>
               {traces.map((trace) => (
@@ -364,14 +374,19 @@ export function TracesTable({
                     {/* Empty when the trace store reports no status. */}
                     {trace.status && (
                       <Tooltip
-                        title={`${trace.status.errorCount} errors found`}
-                        disableHoverListener={!trace.status.errorCount}
+                        title={
+                          trace.status.errorCount > 0
+                            ? `${trace.status.errorCount} errors found`
+                            : "No errors"
+                        }
                       >
-                        {trace.status.errorCount > 0 ? (
-                          <XCircle size={16} aria-label="Errors" />
-                        ) : (
-                          <CheckCircle size={16} aria-label="No errors" />
-                        )}
+                        <Box component="span" sx={{ display: "inline-flex", verticalAlign: "middle" }}>
+                          {trace.status.errorCount > 0 ? (
+                            <CircleX size={16} aria-label="Errors" />
+                          ) : (
+                            <CircleCheck size={16} aria-label="No errors" />
+                          )}
+                        </Box>
                       </Tooltip>
                     )}
                   </ListingTable.Cell>
@@ -390,46 +405,18 @@ export function TracesTable({
                   )}
                   {showInput && (
                     <ListingTable.Cell align="left" sx={{ maxWidth: 200 }}>
-                      <Tooltip
-                        title="Preview only. Open the trace for the full input."
-                        disableHoverListener={!trace.input}
-                      >
-                        <Typography
-                          variant="caption"
-                          component="span"
-                          sx={{
-                            display: "block",
-                            textOverflow: "ellipsis",
-                            overflow: "hidden",
-                            whiteSpace: "nowrap",
-                            maxWidth: "100%",
-                          }}
-                        >
-                          {trace.input}
-                        </Typography>
-                      </Tooltip>
+                      <TextCell
+                        text={trace.input}
+                        tooltip="Preview only. Open the trace for the full input."
+                      />
                     </ListingTable.Cell>
                   )}
                   {showOutput && (
                     <ListingTable.Cell align="left" sx={{ maxWidth: 200 }}>
-                      <Tooltip
-                        title="Preview only. Open the trace for the full output."
-                        disableHoverListener={!trace.output}
-                      >
-                        <Typography
-                          variant="caption"
-                          component="span"
-                          sx={{
-                            display: "block",
-                            textOverflow: "ellipsis",
-                            overflow: "hidden",
-                            whiteSpace: "nowrap",
-                            maxWidth: "100%",
-                          }}
-                        >
-                          {trace.output}
-                        </Typography>
-                      </Tooltip>
+                      <TextCell
+                        text={trace.output}
+                        tooltip="Preview only. Open the trace for the full output."
+                      />
                     </ListingTable.Cell>
                   )}
                   {showModels && (
@@ -447,13 +434,18 @@ export function TracesTable({
                       <NamesCell names={trace.mcpServers} />
                     </ListingTable.Cell>
                   )}
-                  <ListingTable.Cell align="center">
-                    <Typography variant="caption" component="span" sx={ellipsisSx}>
+                  <ListingTable.Cell align="left">
+                    <Typography
+                      variant="body2"
+                      component="span"
+                      color="text.secondary"
+                      sx={{ ...ellipsisSx, ...numericSx }}
+                    >
                       {formatStartTime(trace.startTime)}
                     </Typography>
                   </ListingTable.Cell>
                   <ListingTable.Cell align="right">
-                    <Typography variant="caption" component="span">
+                    <Typography variant="body2" component="span" sx={numericSx}>
                       {toNStoSeconds(trace.durationInNanos).toFixed(2)}s
                     </Typography>
                   </ListingTable.Cell>
@@ -471,27 +463,19 @@ export function TracesTable({
                           ? "Approximate total. This trace has more LLM spans than the list view aggregates. Open the trace for the exact total."
                           : `${tu?.inputTokens} input tokens, ${tu?.outputTokens} output tokens`
                         : "";
+                      if (!hasTotal) return <EmptyValue />;
                       return (
-                        <Tooltip
-                          disableHoverListener={!hasTotal}
-                          title={tooltip}
-                        >
-                          <Typography variant="caption" component="span">
-                            {hasTotal ? (
-                              <>
-                                {tu?.totalTokens}
-                                {tu?.partial ? "+" : null}
-                              </>
-                            ) : (
-                              "-"
-                            )}
+                        <Tooltip title={tooltip}>
+                          <Typography variant="body2" component="span" sx={numericSx}>
+                            {tu?.totalTokens}
+                            {tu?.partial ? "+" : null}
                           </Typography>
                         </Tooltip>
                       );
                     })()}
                   </ListingTable.Cell>
                   <ListingTable.Cell align="right">
-                    <Typography variant="caption" component="span">
+                    <Typography variant="body2" component="span" sx={numericSx}>
                       {trace.spanCount}
                     </Typography>
                   </ListingTable.Cell>
@@ -527,7 +511,7 @@ export function TracesTable({
       ) : (
         <ListingTable.Container>
           {/* The header stays so the sort order can still change. */}
-          <ListingTable>{head}</ListingTable>
+          <ListingTable density="standard">{head}</ListingTable>
           <ListingTable.EmptyState
             illustration={<Workflow size={64} />}
             title="No traces found!"

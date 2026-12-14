@@ -3,7 +3,7 @@
 Re-expresses, in Python, the span shape Microsoft Agent Framework (.NET) emits —
 the same shape ``samples/dotnet-agent/`` produces — so the OTel-native contract
 is locked into the emission matrix and re-checked on every PR that touches the
-observer. There is no LLM/network call: the spans are constructed directly from
+matrix or the contract. There is no LLM/network call: the spans are constructed directly from
 a fixed, representative interaction (the weather-agent tool call documented in
 ``samples/dotnet-agent/README.md``), which keeps the cell deterministic and
 cassette-free.

@@ -37,7 +37,7 @@ import {
   absoluteRouteMap,
   type ThunderGroup,
 } from "@agent-management-platform/types";
-import { useFeatureFlag, useResourceAccess } from "@agent-management-platform/feature-management";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { ListingSkeletonRows } from "./components/ListingSkeletonRows";
 
 const AVATAR_SX = { width: 28, height: 28, fontSize: 12 } as const;
@@ -45,7 +45,6 @@ const AVATAR_SX = { width: 28, height: 28, fontSize: 12 } as const;
 export const GroupsPage: React.FC = () => {
   const { orgId } = useParams<{ orgId: string }>();
   const navigate = useNavigate();
-  const isUserManagementEnabled = useFeatureFlag("enableUserManagement");
   const { canWrite } = useResourceAccess("group");
 
   const [page, setPage] = useState(0);
@@ -121,7 +120,6 @@ export const GroupsPage: React.FC = () => {
       variant="contained"
       startIcon={<Plus />}
       onClick={() => navigate(createPath)}
-      disabled={!isUserManagementEnabled}
     >
       Create group
     </Button>

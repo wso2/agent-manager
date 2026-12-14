@@ -29,7 +29,7 @@ import (
 // is migrated by the server, PostgreSQL by its operator.
 func SchemaHint(driver string) string {
 	if driver == config.DBDriverPostgres {
-		return "apply this release's schema changes as the database owner (see deployments/standalone/db/postgres/README.md)"
+		return "apply this release's schema changes as the database owner (see deployments/compose/db/postgres/README.md)"
 	}
 	return "restart `amp serve`, which migrates SQLite on start"
 }
@@ -37,7 +37,7 @@ func SchemaHint(driver string) string {
 // MissingSchemaHint is SchemaHint for a database without Agent Manager's tables.
 func MissingSchemaHint(driver string) string {
 	if driver == config.DBDriverPostgres {
-		return "apply deployments/standalone/db/postgres/schema.sql to an empty database as its owner; " +
+		return "apply deployments/compose/db/postgres/schema.sql to an empty database as its owner; " +
 			"if it was applied, this login's search_path must resolve to the schema it was applied in"
 	}
 	return SchemaHint(driver)

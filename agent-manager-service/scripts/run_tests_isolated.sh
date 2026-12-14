@@ -56,7 +56,7 @@ TEST_DB_PORT="${DB_PORT}"
 TEST_DB_USER="${DB_USER}"
 TEST_DB_PASSWORD="${DB_PASSWORD}"
 TEST_DB_NAME="${DB_NAME}"
-SCHEMA_SQL="$PROJECT_ROOT/../deployments/standalone/db/postgres/schema.sql"
+SCHEMA_SQL="$PROJECT_ROOT/../deployments/compose/db/postgres/schema.sql"
 OWNER_ROLE="${TEST_DB_NAME}_owner"
 OWNER_PASSWORD="owner-test-password"
 APP_ROLE="${TEST_DB_NAME}_app"
@@ -177,7 +177,7 @@ bash scripts/gen_keys.sh
 echo ""
 
 # Step 3: Create the tables as the owner, then grant the app role its data
-# privileges, as deployments/standalone/db/postgres/README.md describes.
+# privileges, as deployments/compose/db/postgres/README.md describes.
 echo "Step 3: Applying schema.sql as $OWNER_ROLE"
 if ! PSQL_USER="$OWNER_ROLE" PSQL_PASSWORD="$OWNER_PASSWORD" \
     psql_exec -q -v ON_ERROR_STOP=1 -d "$TEST_DB_NAME" -f - < "$SCHEMA_SQL" >/dev/null; then

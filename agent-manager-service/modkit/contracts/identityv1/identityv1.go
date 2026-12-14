@@ -19,7 +19,7 @@
 // over without changing its consumers; a module reaches it with modkit.Lookup(rt, identityv1.ID) and needs no
 // identity-provider client of its own.
 //
-// It offers only what the AI Gateway's agent-identity pages use today. In Lite the directory is the platform
+// It offers only what the AI Gateway's agent-identity pages use today. In AMP 2.x the directory is the platform
 // ThunderID, reached for the default environment; For answers ErrNotProvisioned for any other.
 package identityv1
 

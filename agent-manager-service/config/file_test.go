@@ -38,7 +38,7 @@ key_manager:
   audience: [a, b]
 console:
   auth_client_id: my-console
-  feature_flag_enable_user_management: true
+  guardrail_cap_aws_bedrock: true
 modules:
   - gateway
   - name: widgets
@@ -53,16 +53,16 @@ func TestParseConfigFile(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{
-		"SERVER_PORT":            "9090",
-		"SERVER_PUBLIC_URL":      "http://amp.example",
-		"DB_DRIVER":              "postgres",
-		"DB_HOST":                "db",
-		"CORS_ALLOWED_ORIGIN":    "http://localhost:3000",
-		"KEY_MANAGER_AUDIENCE":   "a,b",
-		"CONSOLE_AUTH_CLIENT_ID": "my-console",
-		"CONSOLE_FEATURE_FLAG_ENABLE_USER_MANAGEMENT": "true",
-		"MODULE_WIDGETS_COLOR":                        "blue",
-		"MODULE_WIDGETS_LIMITS_MAX":                   "3",
+		"SERVER_PORT":                       "9090",
+		"SERVER_PUBLIC_URL":                 "http://amp.example",
+		"DB_DRIVER":                         "postgres",
+		"DB_HOST":                           "db",
+		"CORS_ALLOWED_ORIGIN":               "http://localhost:3000",
+		"KEY_MANAGER_AUDIENCE":              "a,b",
+		"CONSOLE_AUTH_CLIENT_ID":            "my-console",
+		"CONSOLE_GUARDRAIL_CAP_AWS_BEDROCK": "true",
+		"MODULE_WIDGETS_COLOR":              "blue",
+		"MODULE_WIDGETS_LIMITS_MAX":         "3",
 	}
 	if !reflect.DeepEqual(vars, want) {
 		t.Fatalf("vars:\n got %v\nwant %v", vars, want)

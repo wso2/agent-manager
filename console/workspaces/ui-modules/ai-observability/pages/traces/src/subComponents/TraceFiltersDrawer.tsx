@@ -336,10 +336,10 @@ export const TraceFiltersDrawer: React.FC<TraceFiltersDrawerProps> = ({
               justifyContent="space-between"
               sx={{ px: 2.5, py: 1.5, borderTop: 1, borderColor: "divider" }}
             >
-              <Button variant="text" onClick={() => onDraftChange(EMPTY_DRAFT)}>
+              <Button size="small" variant="text" onClick={() => onDraftChange(EMPTY_DRAFT)}>
                 Reset
               </Button>
-              <Button variant="contained" disabled={!valid} onClick={submit}>
+              <Button size="small" variant="contained" disabled={!valid} onClick={submit}>
                 Filter
               </Button>
             </Stack>

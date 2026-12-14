@@ -40,10 +40,9 @@ const DefaultDatabase = "otel"
 // Resource attributes on each span; the table materializes org_id,
 // project_id and agent_id from the agent-manager/* ones.
 const (
-	AttrOrgID         = "agent-manager/org-id"
-	AttrProjectID     = "agent-manager/project-uid"
-	AttrAgentID       = "agent-manager/agent-uid"
-	AttrEnvironmentID = "agent-manager/environment-uid"
+	AttrOrgID     = "agent-manager/org-id"
+	AttrProjectID = "agent-manager/project-uid"
+	AttrAgentID   = "agent-manager/agent-uid"
 )
 
 // ErrMissingAgent is returned by DeleteAgent when it is not given an agent.
@@ -82,7 +81,7 @@ func databaseOr(db string) string {
 }
 
 // scopeFilter is the WHERE clause for a Scope: always the org, and the
-// project, agent and environment when set.
+// project and agent when set.
 func scopeFilter(sc store.Scope, params map[string]string) string {
 	params["org"] = strParam(sc.OrgID)
 	where := "org_id = {org:String}"
@@ -93,10 +92,6 @@ func scopeFilter(sc store.Scope, params map[string]string) string {
 	if sc.AgentID != "" {
 		params["agent"] = strParam(sc.AgentID)
 		where += " AND agent_id = {agent:String}"
-	}
-	if sc.EnvironmentID != "" {
-		params["env"] = strParam(sc.EnvironmentID)
-		where += " AND ResourceAttributes['" + AttrEnvironmentID + "'] = {env:String}"
 	}
 	return where
 }
@@ -406,6 +401,9 @@ type spanRow struct {
 	SpanKind      string            `json:"SpanKind"`
 	StatusCode    string            `json:"StatusCode"`
 	StatusMessage string            `json:"StatusMessage"`
+	InputTokens   int64             `json:"input_tokens"`
+	OutputTokens  int64             `json:"output_tokens"`
+	Failed        uint8             `json:"failed"`
 	SpanAttrs     map[string]string `json:"SpanAttributes"`
 	ResourceAttrs map[string]string `json:"ResourceAttributes"`
 	Total         int               `json:"total"`
@@ -433,6 +431,24 @@ func (r spanRow) details() store.SpanDetails {
 const spanColumns = `SpanId, SpanName, ParentSpanId, toUnixTimestamp64Nano(Timestamp) AS start_ns,
   Duration, SpanKind, StatusCode, StatusMessage`
 
+// spanListColumns are a span list's columns: spanColumns, the span's own token
+// counts, and whether it failed (store.Attrs.IsError).
+var spanListColumns = spanColumns + ", " + spanInputTokens + " AS input_tokens, " + spanOutputTokens +
+	" AS output_tokens, toUInt8(" + spanError + ") AS failed"
+
+// span is the row as a span list entry, with its tokens when it reports any.
+func (r spanRow) span() store.Span {
+	d := r.details()
+	sp := store.Span{
+		SpanID: d.SpanID, SpanName: d.SpanName, ParentSpanID: d.ParentSpanID,
+		StartTime: d.StartTime, EndTime: d.EndTime, DurationNs: d.DurationNs,
+		Kind: d.Kind, Status: d.Status, Attributes: d.Attributes, ResourceAttributes: d.ResourceAttributes,
+	}
+	sp.Tokens = store.SpanTokens(r.InputTokens, r.OutputTokens)
+	sp.Failed = r.Failed == 1
+	return sp
+}
+
 // QueryTraceSpans lists one of the Scope's traces' spans, within
 // store.TraceBounds of the window as QueryTraces counts them.
 func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID string, q store.SpanQuery) (*store.SpanPage, error) {
@@ -445,7 +461,7 @@ func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID str
 		return &store.SpanPage{Spans: []store.Span{}}, nil
 	}
 	where := scopeFilter(sc, params) + " AND TraceId = {trace:String}" + window
-	cols := spanColumns
+	cols := spanListColumns
 	if q.IncludeAttributes {
 		cols += ", SpanAttributes, ResourceAttributes"
 	}
@@ -460,8 +476,7 @@ func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID str
 			return err
 		}
 		page.Total = r.Total
-		d := r.details()
-		page.Spans = append(page.Spans, store.Span(d))
+		page.Spans = append(page.Spans, r.span())
 		return nil
 	})
 	if err != nil {
@@ -486,7 +501,7 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 		return pages, nil
 	}
 	where := scopeFilter(sc, params) + " AND TraceId IN {traces:Array(String)}" + window
-	cols := "TraceId, " + spanColumns
+	cols := "TraceId, " + spanListColumns
 	if q.IncludeAttributes {
 		cols += ", SpanAttributes, ResourceAttributes"
 	}
@@ -509,7 +524,7 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 			page = &store.SpanPage{Spans: []store.Span{}, Total: r.Total}
 			pages[r.TraceID] = page
 		}
-		page.Spans = append(page.Spans, store.Span(r.details()))
+		page.Spans = append(page.Spans, r.span())
 		return nil
 	})
 	if err != nil {

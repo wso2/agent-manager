@@ -21,7 +21,7 @@ import { useGetMCPServer } from "@agent-management-platform/api-client";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { CreatedMetadata, PageLayout, returnToState } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
-import { getErrorMessage } from "@agent-management-platform/shared-component";
+import { getErrorMessage, ManagedBadge } from "@agent-management-platform/shared-component";
 import { Edit } from "@wso2/oxygen-ui-icons-react";
 import {
   Alert,
@@ -61,6 +61,7 @@ export function ViewMCPServer() {
       backHref={generatePath(absoluteRouteMap.children.org.children.mcpServers.path, { orgId })}
       backLabel="Back to MCP servers"
       isLoading={isLoading}
+      titleTail={server?.managed ? <ManagedBadge managed={server.managed} /> : undefined}
       meta={<CreatedMetadata createdAt={server?.createdAt} />}
       actions={
         server && canUpdate ? (

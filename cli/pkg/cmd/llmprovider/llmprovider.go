@@ -34,5 +34,7 @@ func NewLLMProviderCmd(f *cmdutil.Factory) *cobra.Command {
 	cmd.AddCommand(NewCreateCmd(f))
 	cmd.AddCommand(NewDeployCmd(f))
 	cmd.AddCommand(NewDeleteCmd(f))
+	cmd.AddCommand(NewInitCmd(f))
+	cmd.AddCommand(NewExportCmd(f))
 	return cmd
 }

@@ -45,7 +45,7 @@ func mcpServerList(raw json.RawMessage) []map[string]any {
 }
 
 // mcpServerDocument renders an MCP server as a document, with its credential redacted.
-func mcpServerDocument(s *models.MCPServerResponse) apiv1.McpServerDocument {
+func mcpServerDocument(s *models.MCPServerResponse, managed map[string]*models.ManagedStatus) apiv1.McpServerDocument {
 	doc := apiv1.McpServerDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindMCPServer,
@@ -59,7 +59,7 @@ func mcpServerDocument(s *models.MCPServerResponse) apiv1.McpServerDocument {
 			Prompts:         mcpServerList(s.Prompts),
 			Resources:       mcpServerList(s.Resources),
 		},
-		Status: &apiv1.DocumentStatus{CreatedBy: optionalString(s.CreatedBy)},
+		Status: &apiv1.ManagedDocumentStatus{CreatedBy: optionalString(s.CreatedBy), Managed: managedDocument(managed[s.UUID])},
 	}
 	if a := s.Upstream.Auth; a != nil {
 		doc.Spec.Upstream.Auth = &apiv1.UpstreamAuth{Type: a.Type, Header: optionalString(a.Header)}
@@ -83,10 +83,10 @@ func mcpServerDocument(s *models.MCPServerResponse) apiv1.McpServerDocument {
 }
 
 // mcpServerListDocument renders one page of MCP servers in the list envelope.
-func mcpServerListDocument(servers []*models.MCPServerResponse, limit, offset, total int32) apiv1.MCPServerListResponse {
+func mcpServerListDocument(servers []*models.MCPServerResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv1.MCPServerListResponse {
 	list := make([]apiv1.McpServerDocument, 0, len(servers))
 	for _, s := range servers {
-		list = append(list, mcpServerDocument(s))
+		list = append(list, mcpServerDocument(s, managed))
 	}
 	count := int32(len(list))
 	return apiv1.MCPServerListResponse{

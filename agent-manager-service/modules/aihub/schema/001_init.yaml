@@ -1,6 +1,6 @@
 module: ai-hub
-# The AI Hub's tables: subscription plans, the subscriptions copied in from developer portals, and the secrets
-# those portals sign their webhook deliveries with. They reference the organization by id (org_id) without
+# The AI Hub's tables: subscription plans, the subscriptions copied in from developer portals, the secrets
+# those portals sign their webhook deliveries with, and the API portals (AI Hubs) an organization publishes to. They reference the organization by id (org_id) without
 # foreign keys into the core. Secret values (subscription keys, webhook secrets) are kept in the module's secret
 # store under paths named after their rows, not in these tables.
 tables:
@@ -112,3 +112,23 @@ tables:
     unique: [[secret_hash]]
     foreign_keys:
       - {columns: [org_id, secret_id], references: mod_ai_hub_webhook_secrets, ref_columns: [org_id, id], on_delete: cascade}
+  # The API portals (AI Hubs) an organization publishes to. A portal's access key is kept in the module's secret
+  # store (portals/<id>/shared-key), not in these rows.
+  - name: mod_ai_hub_portals
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 40}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1023, nullable: true}
+      - {name: url, type: text, size: 500}
+      - {name: public_url, type: text, size: 500, nullable: true}
+      - {name: status, type: text, size: 16}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    # One registration per portal per organization (url is stored canonical).
+    unique: [[org_id, handle], [org_id, id], [org_id, url]]
+    checks:
+      - "status IN ('pending', 'active', 'failed')"

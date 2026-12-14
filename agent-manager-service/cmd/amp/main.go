@@ -16,12 +16,14 @@
 
 // Command amp is the full distribution: the core plus every first-party
 // module. Linking a module does not turn it on: the modules list in amp.yaml
-// (or AMP_MODULES) does, and with no list the AI Gateway is on.
+// (or AMP_MODULES) does, and with no list the default product's modules
+// (config/products.yaml) are on.
 package main
 
 import (
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/cli"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all" // link every module
 )
 
-func main() { cli.Main("amp", "ai-gateway") }
+func main() { cli.Main("amp", config.MustLookupProduct(config.DefaultProduct).Modules...) }

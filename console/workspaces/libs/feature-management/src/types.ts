@@ -23,17 +23,8 @@
 export interface FeatureFlags {
   /** Hides the environment ThunderID console link; other Agent ID features are unchanged. */
   disableThunderConsole: boolean;
-  /**
-   * Enables Profile Settings editing and the organization Settings navigation. Off for
-   * deployments where an external identity platform owns users and the organization.
-   */
-  enableProfileManagement: boolean;
-  /** Enables the Add User, Invite User, Create Role and Create Group buttons. */
-  enableUserManagement: boolean;
   /** Shows the Agent ID pages, identity groups/roles, and the agent overview section. */
   enableAgentIdentity: boolean;
-  /** Offers self-hosted gateways: registering one and issuing its tokens. */
-  enableSelfHostedGateways: boolean;
   /** Gateways are managed outside the console; hides the Gateways pages. */
   externallyManagedGateway: boolean;
 }
@@ -60,6 +51,8 @@ export interface FeatureAccessConfig {
   gateway_token_write: boolean;
   llm_provider_read: boolean;
   llm_provider_write: boolean;
+  /** Delete an LLM provider; also needed to release one a module manages. */
+  llm_provider_delete: boolean;
   /** Read an LLM provider's AI Gateway settings, deployments and consumers. */
   llm_provider_gateway_read: boolean;
   /** Change an LLM provider's AI Gateway settings (security, access control, rate limits). */
@@ -80,6 +73,8 @@ export interface FeatureAccessConfig {
   mcp_server_create: boolean;
   /** Change a registered MCP server (its URL, credential and tools). */
   mcp_server_update: boolean;
+  /** Delete a registered MCP server; also needed to release one a module manages. */
+  mcp_server_delete: boolean;
   /** MCP proxies: MCP servers served through the AI Gateway. */
   mcp_proxy_read: boolean;
   mcp_proxy_write: boolean;
@@ -91,6 +86,22 @@ export interface FeatureAccessConfig {
   subscription_plan_update: boolean;
   /** Deprecate subscription plans (a soft delete; the plan-delete scope). */
   subscription_plan_delete: boolean;
+  /** See the organization's API portals (the AI Hub module). */
+  api_portal_read: boolean;
+  /** Register an API portal. */
+  api_portal_create: boolean;
+  /** Change an API portal, including replacing its portal access key. */
+  api_portal_update: boolean;
+  /** Remove an API portal. */
+  api_portal_delete: boolean;
+  /** See an API portal's webhook secret (masked). */
+  webhook_secret_read: boolean;
+  /** Issue an API portal's webhook secret. */
+  webhook_secret_create: boolean;
+  /** Rotate an API portal's webhook secret. */
+  webhook_secret_rotate: boolean;
+  /** Delete an old version of an API portal's webhook secret. */
+  webhook_secret_delete: boolean;
   evaluator_read: boolean;
   evaluator_write: boolean;
   monitor_read: boolean;

@@ -22,9 +22,12 @@ import (
 
 	"github.com/wso2/agent-manager/cli/pkg/cmd/agent"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/api"
+	amapply "github.com/wso2/agent-manager/cli/pkg/cmd/apply"
 	amcontext "github.com/wso2/agent-manager/cli/pkg/cmd/context"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/gateway"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/llmprovider"
+	"github.com/wso2/agent-manager/cli/pkg/cmd/mcpproxy"
+	"github.com/wso2/agent-manager/cli/pkg/cmd/mcpserver"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/project"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/skills"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
@@ -51,7 +54,11 @@ func NewRootCmd(f *cmdutil.Factory) (*cobra.Command, error) {
 	cmd.AddCommand(amcontext.NewContextCmd(f))
 	cmd.AddCommand(gateway.NewGatewayCmd(f))
 	cmd.AddCommand(llmprovider.NewLLMProviderCmd(f))
+	cmd.AddCommand(mcpserver.NewMCPServerCmd(f))
+	cmd.AddCommand(mcpproxy.NewMCPProxyCmd(f))
 	cmd.AddCommand(project.NewProjectCmd(f))
+	cmd.AddCommand(amapply.NewApplyCmd(f))
+	cmd.AddCommand(amapply.NewDeleteCmd(f))
 	cmd.AddCommand(NewVersionCmd())
 	cmd.AddCommand(skills.NewSkillsCmd(f))
 

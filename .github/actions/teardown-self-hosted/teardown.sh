@@ -18,9 +18,9 @@ have() { command -v "$1" >/dev/null 2>&1; }
 echo "::group::Teardown — compose stack"
 
 # --- compose --------------------------------------------------------------
-# In case a job started the docker compose stack (deployments/standalone).
-if have docker && [ -f deployments/standalone/docker-compose.yml ]; then
-  ( cd deployments/standalone \
+# In case a job started the docker compose stack (deployments/compose).
+if have docker && [ -f deployments/compose/docker-compose.yml ]; then
+  ( cd deployments/compose \
     && docker compose --profile console-image down -v --remove-orphans >/dev/null 2>&1 ) \
     && log "Compose stack removed" || true
 fi

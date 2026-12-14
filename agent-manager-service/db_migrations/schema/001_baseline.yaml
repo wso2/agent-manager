@@ -1,10 +1,10 @@
-# AMP Lite database schema, in logical types. Source of truth for the per-database baselines:
-# edit this file, then run `make schema`. Rules and decisions: the AMP Lite schema design.
+# AMP 2.x database schema, in logical types. Source of truth for the per-database baselines:
+# edit this file, then run `make schema`. Rules and decisions: the AMP 2.x schema design.
 #
 # Types: id (UUID v7 from the app), text (needs size), longtext, json, bool, int, bigint, time (UTC), binary.
 # Every column is NOT NULL unless `nullable: true`. on_delete is `cascade` or omitted (no action).
 #
-# Every table is in the baseline (001): while AMP Lite is in development the baseline is edited in place, so a schema
+# Every table is in the baseline (001): while AMP 2.x is in development the baseline is edited in place, so a schema
 # change needs a fresh database. From 2.0.0 on, a change goes into a new migration (`migrations:` plus
 # `migration: "NNN"` on the table) instead.
 
@@ -157,6 +157,22 @@ tables:
       - {name: updated_at, type: time}
     primary_key: [id]
     unique: [[org_id, handle]]
+
+  # --- Managed resources -------------------------------------------------------------------
+
+  # Which module manages a core row it keeps in sync with an outside system: users may not change or delete the
+  # row's locked fields while it is managed. A row absent here was created in Agent Manager.
+  - name: managed_resources
+    columns:
+      - {name: kind, type: text, size: 64}
+      - {name: resource_id, type: id}
+      - {name: org_id, type: id}
+      - {name: manager, type: text, size: 24}
+      - {name: source_label, type: text, size: 255}
+      - {name: revision, type: bigint}
+      - {name: updated_at, type: time}
+    primary_key: [kind, resource_id]
+    indexes: [[org_id, kind, manager]]
 
   # --- Secrets ------------------------------------------------------------------------------
 

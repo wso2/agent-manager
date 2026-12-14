@@ -134,6 +134,18 @@ CREATE TABLE mcp_servers (
     CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle)
 );
 
+CREATE TABLE managed_resources (
+    kind VARCHAR(64) NOT NULL,
+    resource_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    manager VARCHAR(24) NOT NULL,
+    source_label VARCHAR(255) NOT NULL,
+    revision BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_managed_resources PRIMARY KEY (kind, resource_id)
+);
+CREATE INDEX idx_managed_resources_org_id_kind_manager ON managed_resources (org_id, kind, manager);
+
 CREATE TABLE secrets (
     id UUID NOT NULL,
     org_id UUID NOT NULL,

@@ -42,10 +42,10 @@ import (
 const (
 	bootstrapDir = "../ampinit/templates/thunder/bootstrap"
 	// The catalog is advertised a second time, as OAUTH_SCOPES_SUPPORTED on the
-	// amp-api service of the standalone stack. It used to live in the
+	// amp-api service of the Compose stack. It used to live in the
 	// agent-manager Helm chart; the charts went with the OpenChoreo removal and
 	// the Compose stack is now the only place that declares it.
-	standaloneComposePath = "../../deployments/standalone/docker-compose.yml"
+	composePath = "../../deployments/compose/docker-compose.yml"
 
 	resourceServerDoc = "60-amp-resource-server.yaml"
 )
@@ -122,9 +122,9 @@ func TestResourceServerTreeMatchesCatalog(t *testing.T) {
 // with nothing wrong anywhere the error points. It is a single comma-separated
 // string in a deployment file, so nothing else checks it.
 func TestAdvertisedScopesMatchCatalog(t *testing.T) {
-	raw, err := os.ReadFile(standaloneComposePath)
+	raw, err := os.ReadFile(composePath)
 	if err != nil {
-		t.Skipf("standalone stack not present at %s: %v", standaloneComposePath, err)
+		t.Skipf("Compose stack not present at %s: %v", composePath, err)
 	}
 
 	var compose struct {
@@ -133,13 +133,13 @@ func TestAdvertisedScopesMatchCatalog(t *testing.T) {
 		} `yaml:"services"`
 	}
 	if err := yaml.Unmarshal(raw, &compose); err != nil {
-		t.Fatalf("parse %s: %v", standaloneComposePath, err)
+		t.Fatalf("parse %s: %v", composePath, err)
 	}
 
 	advertised := compose.Services["amp-api"].Environment["OAUTH_SCOPES_SUPPORTED"]
 	if strings.TrimSpace(advertised) == "" {
 		// Unset, the API advertises the whole catalog (api.catalogScopes).
-		t.Skipf("%s: amp-api leaves OAUTH_SCOPES_SUPPORTED to the API's default, the catalog", standaloneComposePath)
+		t.Skipf("%s: amp-api leaves OAUTH_SCOPES_SUPPORTED to the API's default, the catalog", composePath)
 	}
 
 	chartSide := make(map[Permission]bool)
@@ -154,7 +154,7 @@ func TestAdvertisedScopesMatchCatalog(t *testing.T) {
 
 // distributionModules are the modules the full distribution's configuration
 // advertises scopes for; their manifests, not this package, declare them.
-var distributionModules = []string{"ai-gateway"}
+var distributionModules = []string{"ai-gateway", "ai-hub"}
 
 // withoutModuleOwned drops the permissions of the distribution's modules.
 func withoutModuleOwned(chartSide map[Permission]bool) map[Permission]bool {

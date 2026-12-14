@@ -25,6 +25,7 @@ import {
   getLLMProviderTemplate,
   listLLMProviderTemplates,
   templateDocumentFromRequest,
+  releaseLLMProviderTemplate,
   templateFromDocument,
   templateListFromDocuments,
   updateLLMProviderTemplate,
@@ -115,7 +116,28 @@ describe("template document conversion", () => {
   });
 });
 
+const MANAGED = {
+    manager: "ai-gateway",
+    managerDisplayName: "AI Gateway",
+    managerActive: true,
+    sourceLabel: "prod-eu",
+    editableFields: ["description"],
+  };
+const releasedTemplate = {
+  apiVersion: "ai-control-plane.choreolabs.com/v1" as const,
+  kind: "LlmProviderTemplate" as const,
+  metadata: { name: "t" },
+  status: { managed: MANAGED },
+  spec: { displayName: "T" },
+};
+
 describeHttpCases("LLM provider template API", httpMocks, [
+  {
+    name: "releaseLLMProviderTemplate posts to the release route and returns the template",
+    call: () => releaseLLMProviderTemplate({ ...org, templateId: "t/1" }, getToken),
+    method: "POST", url: `${TEMPLATES}/t%2F1/release`,
+    response: releasedTemplate, expected: templateFromDocument(releasedTemplate),
+  },
   {
     name: "listLLMProviderTemplates with paging",
     call: () => listLLMProviderTemplates(org, { limit: 5, offset: 10 }, getToken),
@@ -147,3 +169,11 @@ describeHttpCases("LLM provider template API", httpMocks, [
     method: "DELETE", url: `${TEMPLATES}/t%2F1`, returnsBody: false,
   },
 ]);
+
+describe("managed templates", () => {
+  it("carries status.managed onto the flat template", () => {
+    expect(templateFromDocument(releasedTemplate).managed).toEqual(MANAGED);
+    expect(templateFromDocument({ ...releasedTemplate, status: undefined }).managed)
+      .toBeUndefined();
+  });
+});

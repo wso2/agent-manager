@@ -28,7 +28,7 @@ import {
 import { generatePath, Outlet, useNavigate, useParams } from "react-router-dom";
 import { Boxes, LogOut, Settings } from "@wso2/oxygen-ui-icons-react";
 import { ProfileDrawer } from "./ProfileDrawer";
-import { useAuthHooks } from "@agent-management-platform/auth";
+import { hasIdentityProvider, useAuthHooks } from "@agent-management-platform/auth";
 import { AgentFrameProvider, Logo, PageFooterProvider, useExternalComponentModules } from "@agent-management-platform/views";
 import { globalConfig, absoluteRouteMap } from "@agent-management-platform/types";
 import { LeftNavigation, combineNavItems, flattenWithChildren } from "./LeftNavigation";
@@ -38,7 +38,6 @@ import { TopNavigation } from "./TopNavigation";
 import { orgRouteId, useGetUserProfile, useListOrganizations } from "@agent-management-platform/api-client";
 import { MountPoints } from "../../types";
 import { isMarketplaceEnabled, MODULE_MANAGER_ROUTE } from "../../pages/ModuleManager";
-import { useFeatureFlag } from "@agent-management-platform/feature-management";
 
 // Oxygen UI's UserMenu treats a non-URL `avatar` string as literal initials
 // text (see getUserMenuAvatarProps), so this doubles as the no-picture
@@ -55,7 +54,6 @@ export function OxygenLayout() {
   const { userInfo, logout } = useAuthHooks();
   const navigate = useNavigate();
   const { orgId } = useParams();
-  const profileManagementEnabled = useFeatureFlag("enableProfileManagement");
   // Only for the avatar's picture: a missing profile keeps the initial rather
   // than popping an error over a page that loaded fine.
   const { data: userProfile } = useGetUserProfile(
@@ -244,7 +242,7 @@ export function OxygenLayout() {
                   avatar={avatar}
                 />
                 <UserMenu.Divider />
-                {orgId && profileManagementEnabled && (
+                {orgId && hasIdentityProvider && (
                   <UserMenu.Item
                     icon={<Settings />}
                     label="Profile settings"

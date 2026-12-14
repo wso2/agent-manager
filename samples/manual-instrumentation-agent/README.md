@@ -5,8 +5,8 @@ Traceloop SDK's auto-instrumentation, it emits OpenTelemetry GenAI spans directl
 against Choreo Agent Manager's **manual instrumentation contract**.
 
 > [!NOTE]
-> AMP Lite stores traces when its observability data plane runs
-> (`make up-observability`, see [Traces](../../docs/amp-lite/observability.md)).
+> AMP 2.x stores traces when its observability data plane runs
+> (`COMPOSE_PROFILES=observability make up`, see [Traces](../../docs/platform/observability.md)).
 > Without it, run your own OpenTelemetry backend and point `AMP_OTEL_ENDPOINT`
 > at its OTLP/HTTP endpoint.
 
@@ -80,16 +80,16 @@ whether it's required, is [the contract](https://choreolabs.com/agent-platform/d
 
 - Python 3.10 to 3.13.
 - An OpenAI API key. The LLM and embedding spans make real OpenAI calls.
-- Agent Manager running. From the repository root, `make up-observability`
+- Agent Manager running. From the repository root, `COMPOSE_PROFILES=observability make up`
   starts it with the observability data plane (see
-  [`deployments/standalone`](../../deployments/standalone/README.md)).
+  [`deployments/compose`](../../deployments/compose/README.md)).
 
 ## Register it in Agent Manager
 
 You run the agent yourself; Agent Manager registers it and issues its API key.
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin` with the password
+   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
    `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
@@ -104,7 +104,7 @@ You run the agent yourself; Agent Manager registers it and issues its API key.
 
 Set the two AMP environment variables yourself and run the agent.
 `AMP_OTEL_ENDPOINT` is the OTLP/HTTP base URL without `/v1/traces`: with
-`make up-observability`, the OTel collector at `http://localhost:4318`, which
+`COMPOSE_PROFILES=observability make up`, the OTel collector at `http://localhost:4318`, which
 the **Setup Agent** panel shows; otherwise your own OpenTelemetry collector.
 The exporter sends `AMP_AGENT_API_KEY` as `Authorization: Bearer` and as
 `x-amp-api-key`, so use a collector you control, and an `https://` URL when it
@@ -157,7 +157,7 @@ span, and the trace shows an error.
 
 ## Observe the traces
 
-With `make up-observability`, open the agent in the console and choose
+With `COMPOSE_PROFILES=observability make up`, open the agent in the console and choose
 **Traces**, or run `amctl agent traces <agent>`; otherwise open them in the
 backend behind your collector. A `/chat` call produces one trace. Its spans carry the span kind, the model and
 token usage, the input and output, and an error status on a failed run.

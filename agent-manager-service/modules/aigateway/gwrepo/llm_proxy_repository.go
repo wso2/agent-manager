@@ -363,7 +363,7 @@ func (r *LLMProxyRepo) Exists(proxyID, ouID string) (bool, error) {
 }
 
 // IsAgentOrMonitorProxy reports whether an agent LLM configuration references the proxy. Evaluation monitors are
-// not part of Lite, so none can.
+// not part of AMP 2.x, so none can.
 func (r *LLMProxyRepo) IsAgentOrMonitorProxy(ctx context.Context, proxyHandle, ouID string) (bool, error) {
 	var n int64
 	err := r.db.WithContext(ctx).Table("mod_ai_gateway_artifacts a").

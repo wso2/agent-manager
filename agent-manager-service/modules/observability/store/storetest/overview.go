@@ -274,10 +274,10 @@ func numbered(prefix string, n int) []string {
 // output and names, and checks that the filters agree with what the list shows.
 func testOverview(t *testing.T, newStore NewStore) {
 	ctx := context.Background()
-	orgA := scopeFor("org-a", "acme")
+	orgA := scopeFor("org-a")
 	seeds, want := overviewTraces(orgA)
 	// Another org's trace with a colliding ID has its own overview.
-	orgB := scopeFor("org-b", "globex")
+	orgB := scopeFor("org-b")
 	seeds = append(seeds, traceSeed(orgB, "none", windowStart.Add(13*time.Minute),
 		spanSpec{
 			id: "r", name: "invoke_agent bot", dur: time.Second, status: "Error",

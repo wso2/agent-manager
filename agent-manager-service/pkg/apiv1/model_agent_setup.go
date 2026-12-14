@@ -21,7 +21,7 @@ var _ MappedNullable = &AgentSetup{}
 type AgentSetup struct {
 	// The OTLP/HTTP base URL, without `/v1/traces`. Agents send spans to `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
 	OtlpEndpoint string `json:"otlpEndpoint"`
-	// observability-query's URL, where traces are read with a read token.
+	// observability-query's URL, where traces are read with the sign-in token.
 	QueryUrl string `json:"queryUrl"`
 }
 

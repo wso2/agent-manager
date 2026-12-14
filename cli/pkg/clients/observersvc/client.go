@@ -35,6 +35,8 @@ type Client struct {
 	apiPrefix  string
 	httpClient *http.Client
 	editor     RequestEditorFn
+	projectID  string
+	agentID    string
 }
 
 type Option func(*Client)
@@ -59,6 +61,12 @@ func WithAPIPrefix(prefix string) Option {
 	return func(c *Client) { c.apiPrefix = strings.TrimRight(prefix, "/") }
 }
 
+// WithAgent names the project and agent every request reads, by ID, as
+// observability-query needs.
+func WithAgent(projectID, agentID string) Option {
+	return func(c *Client) { c.projectID, c.agentID = projectID, agentID }
+}
+
 // NewClient returns a Client for the observer at baseURL.
 func NewClient(baseURL string, opts ...Option) (*Client, error) {
 	if baseURL == "" {
@@ -80,6 +88,13 @@ func (c *Client) URL() string { return c.baseURL }
 
 // do sends a request and decodes the JSON response into out.
 func (c *Client) do(ctx context.Context, method, path string, q url.Values, out any) error {
+	if c.agentID != "" {
+		if q == nil {
+			q = url.Values{}
+		}
+		q.Set("projectId", c.projectID)
+		q.Set("agentId", c.agentID)
+	}
 	u := c.baseURL + c.apiPrefix + path
 	if len(q) > 0 {
 		u += "?" + q.Encode()
@@ -121,17 +136,8 @@ func (c *Client) do(ctx context.Context, method, path string, q url.Values, out 
 	return nil
 }
 
-// setCommonParams sets the scope, paging and filter params ListTraces and ExportTraces share.
+// setCommonParams sets the window, paging and filter params ListTraces and ExportTraces share.
 func setCommonParams(q url.Values, p *ListTracesParams) {
-	if p.Organization != "" {
-		q.Set("organization", p.Organization)
-	}
-	if p.Project != "" {
-		q.Set("project", p.Project)
-	}
-	if p.Agent != "" {
-		q.Set("agent", p.Agent)
-	}
 	setTimeRange(q, p.StartTime, p.EndTime)
 	if p.Limit != nil {
 		q.Set("limit", strconv.Itoa(*p.Limit))
@@ -237,11 +243,6 @@ func (c *Client) ExportTraces(ctx context.Context, p *ExportTracesParams) (*Trac
 // GetTraceSpans lists a trace's spans.
 func (c *Client) GetTraceSpans(ctx context.Context, traceID string, p *GetTraceSpansParams) (*SpanListResponse, error) {
 	q := url.Values{}
-	if p.Organization != "" {
-		q.Set("organization", p.Organization)
-	}
-	setOptionalString(q, "project", p.Project)
-	setOptionalString(q, "agent", p.Agent)
 	setTimeRange(q, p.StartTime, p.EndTime)
 	if p.Limit != nil {
 		q.Set("limit", strconv.Itoa(*p.Limit))
@@ -275,66 +276,4 @@ func setOptionalString(q url.Values, key string, val *string) {
 	if val != nil && *val != "" {
 		q.Set(key, *val)
 	}
-}
-
-// GetRuntimeLogs returns an agent's runtime logs.
-func (c *Client) GetRuntimeLogs(ctx context.Context, p RuntimeLogsParams) (*LogsResponse, error) {
-	q := url.Values{}
-	q.Set("organization", p.Organization)
-	q.Set("project", p.Project)
-	q.Set("agent", p.Agent)
-	if p.StartTime != "" {
-		q.Set("startTime", p.StartTime)
-	}
-	if p.EndTime != "" {
-		q.Set("endTime", p.EndTime)
-	}
-	if p.SearchPhrase != "" {
-		q.Set("searchPhrase", p.SearchPhrase)
-	}
-	if len(p.LogLevels) > 0 {
-		q.Set("logLevels", strings.Join(p.LogLevels, ","))
-	}
-	if p.Limit != nil {
-		q.Set("limit", strconv.Itoa(*p.Limit))
-	}
-	if p.SortOrder != "" {
-		q.Set("sortOrder", p.SortOrder)
-	}
-	var out LogsResponse
-	if err := c.do(ctx, http.MethodGet, "/logs", q, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetBuildLogs returns a build's logs.
-func (c *Client) GetBuildLogs(ctx context.Context, p BuildLogsParams) (*LogsResponse, error) {
-	q := url.Values{}
-	q.Set("organization", p.Organization)
-	q.Set("buildName", p.BuildName)
-	var out LogsResponse
-	if err := c.do(ctx, http.MethodGet, "/build-logs", q, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
-}
-
-// GetMetrics returns an agent's resource metrics.
-func (c *Client) GetMetrics(ctx context.Context, p MetricsParams) (*MetricsResponse, error) {
-	q := url.Values{}
-	q.Set("organization", p.Organization)
-	q.Set("project", p.Project)
-	q.Set("agent", p.Agent)
-	if p.StartTime != "" {
-		q.Set("startTime", p.StartTime)
-	}
-	if p.EndTime != "" {
-		q.Set("endTime", p.EndTime)
-	}
-	var out MetricsResponse
-	if err := c.do(ctx, http.MethodGet, "/metrics", q, &out); err != nil {
-		return nil, err
-	}
-	return &out, nil
 }

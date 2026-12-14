@@ -34,6 +34,7 @@ import { PageLayout, TextInput, useReturnTo } from "@agent-management-platform/v
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
   getErrorMessage,
+  managedLockReason,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
@@ -190,9 +191,12 @@ function EditMCPServerForm({
   const canSave =
     Boolean(name.trim() && url.trim()) && (!urlChanged || Boolean(info)) && !update.isPending;
   const capabilities = info ?? server;
+  // A module manages the server: only its description can change here.
+  const locked = Boolean(server.managed);
 
   return (
     <Form.Stack spacing={3}>
+      {server.managed && <Alert severity="info">{managedLockReason(server.managed)}</Alert>}
       <Grid container spacing={2}>
         <Grid size={{ xs: 12, md: 6, xl: 4 }}>
           <TextInput
@@ -200,6 +204,7 @@ function EditMCPServerForm({
             maxLength={INPUT_LIMITS.NAME}
             value={name}
             onChange={(e) => setName(e.target.value)}
+            disabled={locked}
             helperText={`Handle: ${server.id}`}
           />
         </Grid>
@@ -219,6 +224,7 @@ function EditMCPServerForm({
             maxLength={INPUT_LIMITS.URL}
             value={url}
             onChange={(e) => setUrl(e.target.value)}
+            disabled={locked}
             helperText={urlChanged && !info ? "Fetch the tools from the new URL to save it." : undefined}
           />
         </Grid>
@@ -229,6 +235,7 @@ function EditMCPServerForm({
             maxLength={INPUT_LIMITS.KEY}
             value={authHeader}
             onChange={(e) => setAuthHeader(e.target.value)}
+            disabled={locked}
             helperText={storedAuth?.header && !authHeader.trim() ? "The credential is removed on save." : undefined}
           />
         </Grid>
@@ -239,7 +246,7 @@ function EditMCPServerForm({
             showPasswordToggle
             maxLength={INPUT_LIMITS.SECRET}
             value={authValue}
-            disabled={!authHeader.trim()}
+            disabled={locked || !authHeader.trim()}
             onChange={(e) => setAuthValue(e.target.value)}
             helperText={storedAuth?.header ? "Leave empty to keep the stored value." : undefined}
           />
@@ -249,7 +256,7 @@ function EditMCPServerForm({
         <Button
           variant="outlined"
           onClick={() => void handleFetch()}
-          disabled={!canFetch || !url.trim() || fetchInfo.isPending}
+          disabled={locked || !canFetch || !url.trim() || fetchInfo.isPending}
           startIcon={fetchInfo.isPending ? <CircularProgress size={16} /> : undefined}
         >
           Fetch tools again

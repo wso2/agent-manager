@@ -30,7 +30,7 @@ var (
 	// ErrMissingOrg is returned when a query's Scope names no organization.
 	ErrMissingOrg = errors.New("store: scope has no organization")
 	// ErrNotFound is returned when a trace or span is not in the Scope, or
-	// the Scope's project, agent or environment does not exist.
+	// the Scope's project or agent does not exist.
 	ErrNotFound = errors.New("store: not found")
 	// ErrInvalidCursor is returned for a cursor the store did not issue for
 	// the Scope and sort order.
@@ -86,26 +86,16 @@ func TraceBounds(from, to time.Time) (time.Time, time.Time) {
 	return from, to
 }
 
-// Names are the names a Scope's IDs resolve to.
-type Names struct {
-	Org         string
-	Project     string
-	Agent       string
-	Environment string
-}
-
-// Scope is who a query is for: the IDs and the names they resolve to.
+// Scope is who a query is for.
 type Scope struct {
-	OrgID         string
-	ProjectID     string
-	AgentID       string
-	EnvironmentID string
-	Names         Names
+	OrgID     string
+	ProjectID string
+	AgentID   string
 }
 
-// Validate rejects a Scope with no organization ID or name.
+// Validate rejects a Scope with no organization ID.
 func (s Scope) Validate() error {
-	if strings.TrimSpace(s.OrgID) == "" || strings.TrimSpace(s.Names.Org) == "" {
+	if strings.TrimSpace(s.OrgID) == "" {
 		return ErrMissingOrg
 	}
 	return nil
@@ -209,6 +199,16 @@ type TokenUsage struct {
 	TotalTokens  int64
 }
 
+// SpanTokens is a span's token usage from its counts, a negative count read as 0;
+// nil when it reports none.
+func SpanTokens(in, out int64) *TokenUsage {
+	in, out = max(in, 0), max(out, 0)
+	if in+out == 0 {
+		return nil
+	}
+	return &TokenUsage{InputTokens: in, OutputTokens: out, TotalTokens: in + out}
+}
+
 // SpanPage is one page of a trace's spans, with the trace's total.
 type SpanPage struct {
 	Spans []Span
@@ -217,16 +217,30 @@ type SpanPage struct {
 
 // Span is one span in a span list.
 type Span struct {
-	SpanID             string
-	SpanName           string
-	ParentSpanID       string
-	StartTime          time.Time
-	EndTime            time.Time
-	DurationNs         int64
-	Kind               string
-	Status             *SpanStatus
+	SpanID       string
+	SpanName     string
+	ParentSpanID string
+	StartTime    time.Time
+	EndTime      time.Time
+	DurationNs   int64
+	Kind         string
+	Status       *SpanStatus
+	// Tokens is the span's own token usage, as the trace list counts it; nil when it reports none.
+	Tokens *TokenUsage
+	// Failed is whether the span failed, by its attributes or its status code
+	// (Attrs.IsError), as its details report it.
+	Failed             bool
 	Attributes         map[string]any
 	ResourceAttributes map[string]any
+}
+
+// Details is the span without its list-only fields.
+func (s Span) Details() SpanDetails {
+	return SpanDetails{
+		SpanID: s.SpanID, SpanName: s.SpanName, ParentSpanID: s.ParentSpanID,
+		StartTime: s.StartTime, EndTime: s.EndTime, DurationNs: s.DurationNs,
+		Kind: s.Kind, Status: s.Status, Attributes: s.Attributes, ResourceAttributes: s.ResourceAttributes,
+	}
 }
 
 // SpanStatus is a span's OTel status.

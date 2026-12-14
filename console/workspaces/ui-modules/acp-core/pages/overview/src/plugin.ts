@@ -28,7 +28,6 @@ import {
   Cpu,
   House,
   LayoutDashboard,
-  Store,
 } from "@wso2/oxygen-ui-icons-react";
 import {
   absoluteRouteMap,
@@ -59,7 +58,6 @@ const COMING_SOON: ComingSoonEntry[] = [
   { id: "analytics", label: "Analytics", icon: ChartColumn, route: orgNav.analytics, section: "observability", order: 10 },
   { id: "token-idp-configs", label: "Token IdP configs", icon: UserRoundCog, route: orgNav.tokenIdpConfigs, section: "infrastructure", order: 30 },
   { id: "models", label: "Models", icon: Cpu, route: orgNav.models, section: "resources", order: 40 },
-  { id: "api-portal", label: "API Portal & AI Hub", icon: Store, route: orgNav.apiPortal, section: "infrastructure", order: 20 },
 ];
 
 // Items of optional modules (Agent identities, Groups, Roles, Evaluators, and the org-wide

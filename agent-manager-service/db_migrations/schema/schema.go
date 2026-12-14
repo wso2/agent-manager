@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package schema holds the AMP Lite database schema once, in logical types, and renders the baseline DDL for each
+// Package schema holds the AMP 2.x database schema once, in logical types, and renders the baseline DDL for each
 // supported database from it.
 package schema
 

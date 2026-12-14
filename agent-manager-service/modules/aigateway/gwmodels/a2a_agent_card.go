@@ -63,7 +63,7 @@ type A2AAgentCard struct {
 	Card      json.RawMessage `gorm:"column:card"`
 	CardHash  string          `gorm:"column:card_hash"`
 	FetchedAt *time.Time      `gorm:"column:fetched_at"`
-	// ReleaseName and AttemptedReleaseName named the binding release a platform card came from; Lite has none.
+	// ReleaseName and AttemptedReleaseName named the binding release a platform card came from; AMP 2.x has none.
 	ReleaseName          string             `gorm:"-"`
 	AttemptedReleaseName string             `gorm:"-"`
 	Status               A2AAgentCardStatus `gorm:"column:status"`

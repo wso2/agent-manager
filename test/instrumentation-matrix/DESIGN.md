@@ -13,6 +13,13 @@ validates AMP's instrumentation contract across a *matrix* of:
 
 It is an upfront design; the implementation plan is a separate artifact.
 
+> The observer this design names has since been replaced by the observability
+> module (`agent-manager-service/modules/observability`), whose `query/amp.go`
+> reads spans. The contract is generated from
+> `agent-manager-service/cmd/gen-instrumentation-contract`, and the heavy tier
+> reads spans back from observability-query; see
+> [RUNBOOK.md §7–8](./RUNBOOK.md#7-heavy-tier-run-contract--ops).
+
 ---
 
 ## 1. Why this exists
@@ -48,7 +55,7 @@ to onboard" should be **a single CI run**, not a triage epic.
 
 - Detect regressions in `(provider × provider-version × framework × framework-version × python-version)` combinations.
 - Validate emitted spans against a versioned JSON-schema contract that is itself
-  generated from `agent-manager-observer`'s parsers (no hand-maintained schema docs).
+  generated from the observer's parsers (no hand-maintained schema docs).
 - Cover both auto- and manual-instrumentation paths using the *same* contract.
 - Make adding a new framework, a new framework-version, or a new Traceloop
   version a one-line manifest change.
@@ -91,7 +98,7 @@ A Python-based, manifest-driven, two-tier compatibility harness at
    │  per-cell venv        │               │  build AMP from source     │
    │  + provider bootstrap │               │  on k3d (make setup)       │
    │  + VCR cassette       │               │  deploy agent → /chat      │
-   │  → InMemoryExporter   │               │  → amp-observer    poll    │
+   │  → InMemoryExporter   │               │  → observer        poll    │
    └──────────┬───────────┘               └──────────────┬─────────────┘
               │            captured spans                 │
               └───────────────┬────────────────────────────┘
@@ -114,18 +121,18 @@ heavy asks "do they survive the real pipeline and enrich correctly?"
 | Tier        | Question it answers                                                              | Per-cell cost | Where it runs                                                                            |
 | ---         | ---                                                                              | ---           | ---                                                                                      |
 | Emission    | Does the instrumentation provider still emit conforming spans for this combo?    | 5–15 s        | In-process, per-cell `venv`, `InMemorySpanExporter`, VCR cassette for LLM HTTP.          |
-| Heavy       | Do conforming spans flow through Obs Gateway → Collector → OpenSearch → agent-manager-observer and arrive as well-formed `AmpAttributes`? | 15–20 min     | k3d in CI (AMP built from source via `make setup`), restricted to a representative cell subset. |
+| Heavy       | Do conforming spans flow through Obs Gateway → Collector → OpenSearch → observer and arrive as well-formed `AmpAttributes`? | 15–20 min     | k3d in CI (AMP built from source via `make setup`), restricted to a representative cell subset. |
 
 ### 3.2 What each tier covers and misses
 
 - The **emission tier** exercises the SDK and the contract. It does not
   exercise the prod `sitecustomize.py`, the OTLP exporter, Obs Gateway JWT
   validation, OTel Collector batching, OpenSearch index typing, or
-  `agent-manager-observer` enrichment. Emission failures point at the
+  observer enrichment. Emission failures point at the
   provider or the framework.
 - The **heavy tier** runs the unmodified prod `sitecustomize.py` against a real
   AMP stack and asserts on the `AmpAttributes` returned by
-  `agent-manager-observer`. It does cover everything the emission tier
+  the observer. It does cover everything the emission tier
   misses, at the cost of full-cluster spin-up. Heavy failures distinguish
   between "spans never arrived" (pipeline issue) and "spans arrived but
   enrichment was wrong" (observer regression).
@@ -148,7 +155,7 @@ heavy asks "do they survive the real pipeline and enrich correctly?"
 | `agent-manager-service/instrumentation/baseline.json` | Embedded server-side catalog of known versions.  | Unchanged. Generated from `release-config.json` as today.                                        |
 | `python-instrumentation-provider/sitecustomize.py`| Production auto-instrumentation entrypoint.          | Unchanged. The test harness uses a small forked variant; a contract test prevents config drift.  |
 | `samples/manual-instrumentation-agent/`           | Published reference for manual contract.             | Becomes the source for the manual cell sample. Drift surfaces as a matrix failure.               |
-| `agent-manager-observer/opensearch/process.go`    | Parses raw OTel spans into `AmpAttributes`.          | Schema is *generated from this code* (see §6). The observer and the contract become one unit.    |
+| `agent-manager-service/modules/observability/query/amp.go` | Parses raw OTel spans into `AmpAttributes`. | Schema is *generated from a description of what this code reads* (see §6). The module and the contract become one unit. |
 | `.github/workflows/traceloop-release-watch.yaml`  | Opens an issue + Chat message on new Traceloop releases. | Unchanged. Becomes the natural trigger for the manual matrix workflow (§10).                 |
 
 ## 4. Matrix manifest
@@ -475,7 +482,7 @@ production.
 
 ### 6.5 Schema source of truth
 
-Schemas are **generated from `agent-manager-observer`'s parsing code**, not
+Schemas are **generated from the observer's parsing code**, not
 hand-written.
 
 ```
@@ -750,7 +757,7 @@ nox -s emission
 - OTel Collector batching / serialization at OTLP wire level.
 - OpenSearch index mapping (a span that's valid JSON but has a field type the
   index doesn't accept gets silently dropped — emission tier never sees this).
-- `agent-manager-observer` enrichment — the `AmpAttributes` shape AMP's
+- Observer enrichment — the `AmpAttributes` shape AMP's
   consumers actually read.
 
 ### 9.2 Cell subset
@@ -799,7 +806,7 @@ k3d on a GHA-hosted runner (default) with a self-hosted-runner escape hatch.
 │                                                                      │
 │ ┌─ k3d cluster (built from source via `make setup` / amp-dev-stack)┐│
 │ │  • agent-manager-service        • Thunder IDP                    ││
-│ │  • agent-manager-observer       • Obs Gateway                    ││
+│ │  • observer                     • Obs Gateway                    ││
 │ │  • OTel Collector               • OpenSearch                     ││
 │ │  • <agent pods under test, deployed per cell via REST API>       ││
 │ └────────────────────────────────────────────────────────────────────┘│
@@ -811,7 +818,7 @@ k3d on a GHA-hosted runner (default) with a self-hosted-runner escape hatch.
 │       deployed = amp_client.deploy_agent(cell, instr_version)        │
 │       try:                                                           │
 │           invoke_agent(deployed)                                     │
-│           traces = observer.poll_traces(deployed, timeout=120s)      │
+│           traces = traces.poll_traces(deployed, timeout=120s)        │
 │       finally:                                                       │
 │           amp_client.teardown_agent(deployed)                        │
 │       validate_against("traceloop/v1")                               │
@@ -972,7 +979,7 @@ on:
       - 'samples/manual-instrumentation-agent/**'
       - '.github/release-config.json'
       - 'test/instrumentation-matrix/**'
-      - 'agent-manager-observer/**'
+      - 'agent-manager-service/cmd/gen-instrumentation-contract/**'
   push:
     branches: [main]
     paths: <same as above>
@@ -1106,7 +1113,7 @@ triage starts with "what kind of failure am I looking at," not "which cell."
 | `missing-span-kind`     | Some spans captured, but a declared kind is absent.                              | Provider — partial instrumentation broke.                 |
 | `schema-violation`      | All kinds present, but one or more attributes fail JSON-schema validation.       | Provider OR observer — see §12.2.                         |
 | `cassette-miss`         | A recorded interaction no longer matches.                                        | Sample or provider — upstream changed what's sent.        |
-| `pipeline-error` (heavy) | Spans emitted, pipeline returned 5xx, malformed `AmpAttributes`, or timed out.   | `agent-manager-observer` or infra.                        |
+| `pipeline-error` (heavy) | Spans emitted, pipeline returned 5xx, malformed `AmpAttributes`, or timed out.   | The trace pipeline or infra.                              |
 | `infra-error` (heavy)   | k3d / helm / OpenSearch didn't come up.                                          | Suite infra — auto-retried once.                          |
 
 ### 12.2 Likely-cause heuristics
@@ -1221,7 +1228,7 @@ test/instrumentation-matrix/
 ├── heavy/                                 # heavy-tier driver (§9; deploy contract in RUNBOOK.md §7)
 │   ├── driver.py                          # orchestrator
 │   ├── amp_client.py                      # agent-manager-service REST client
-│   ├── observer.py                        # agent-manager-observer query
+│   ├── traces.py                          # observability-query reads
 │   └── k3d.py                             # per-cell OpenSearch index reset
 ├── scripts/
 │   ├── record_cassette.py                 # one-shot cassette recorder (§7.4)
@@ -1259,12 +1266,10 @@ These are deliberately deferred to a later milestone:
 5. **Migrating off Traceloop entirely.** Out of scope; the provider
    abstraction is what makes that conversation tractable when it arrives.
 6. **Heavy-tier first live run.** `heavy/amp_client.py` and
-   `heavy/observer.py` are implemented against the e2e Go reference (with
-   mocked-HTTP unit tests) but have never run against a live AMP stack. The
-   first real run needs the LLM-key secrets + a green `amp-dev-stack`
-   build-from-source bring-up, and will likely require tuning that bring-up,
-   the timing constants, and the observer `/spans` param mapping. Until then
-   the heavy jobs are `continue-on-error: true`.
+   `heavy/traces.py` are implemented (with mocked-HTTP unit tests) but have
+   never run against a live AMP stack. The first real run needs the LLM-key
+   secrets and an `amp-instrumentation` release that sends the agent key as a
+   bearer token, which the collector requires (RUNBOOK.md §7).
 7. **Per-kind triage diffs.** Today's `.diff.md` pages list the union of
    `attributes.required` across the cell's expected kinds. A richer
    per-kind diff (expected schema slice vs captured span attribute map)

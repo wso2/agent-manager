@@ -41,16 +41,27 @@ const (
 	maxRetry = time.Minute
 	// maxResponseBytes caps a body read from the core.
 	maxResponseBytes = 64 << 10
+	// refusalsToTurnOff is how many heartbeats in a row the core refuses
+	// with module_inactive or invalid_credential before the module counts
+	// as off.
+	refusalsToTurnOff = 2
 )
 
 // errStandBy is a call the core refused because the session has no live
 // token, the module is disabled, or the token was refused.
 var errStandBy = errors.New("standing by: the core refused the call")
 
+// offCode reports whether code says the module is off or the credential
+// unknown.
+func offCode(code string) bool {
+	return code == obsproto.ModuleInactive || code == obsproto.CredentialRefused
+}
+
 // Session keeps observability-query registered with the core: it heartbeats
 // with its credential and keeps the short-lived token and the endpoint URLs
-// it gets back. While the core refuses heartbeats (the module disabled, the
-// credential revoked) it stands by with no token.
+// it gets back. While the core refuses heartbeats (the module off, the
+// credential revoked) it stands by with no token, and after two such
+// refusals in a row the module counts as off until a heartbeat succeeds.
 type Session struct {
 	heartbeatURL string
 	credential   string
@@ -65,15 +76,30 @@ type Session struct {
 	connected bool
 	refused   bool
 	kick      chan struct{}
+	// refusals counts heartbeats in a row refused with an off code.
+	refusals int
+	off      bool
+	changed  chan struct{}
 }
 
 // NewSession heartbeats to heartbeatURL with credential through client.
 func NewSession(heartbeatURL, credential, instance, version string, client *http.Client, log *slog.Logger) *Session {
 	return &Session{
 		heartbeatURL: heartbeatURL, credential: credential, instance: instance, version: version,
-		client: client, log: log, kick: make(chan struct{}, 1),
+		client: client, log: log, kick: make(chan struct{}, 1), changed: make(chan struct{}, 1),
 	}
 }
+
+// Off reports whether the core says the module is off or doesn't know the
+// credential.
+func (s *Session) Off() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.off
+}
+
+// Changed is signalled each time Off changes.
+func (s *Session) Changed() <-chan struct{} { return s.changed }
 
 // Run heartbeats until ctx ends.
 func (s *Session) Run(ctx context.Context) {
@@ -82,7 +108,7 @@ func (s *Session) Run(ctx context.Context) {
 		wait := heartbeatInterval
 		if err := s.beat(ctx); err != nil {
 			failures++
-			wait = backoff(failures)
+			wait = s.retryWait(failures)
 		} else {
 			failures = 0
 		}
@@ -93,6 +119,19 @@ func (s *Session) Run(ctx context.Context) {
 		case <-time.After(wait):
 		}
 	}
+}
+
+// retryWait is the wait after failures failed heartbeats in a row: the
+// backoff, but at most heartbeatInterval after a refusal with an off code or
+// while the module is off, so turning it off or on is seen soon.
+func (s *Session) retryWait(failures int) time.Duration {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	wait := backoff(failures)
+	if s.off || s.refusals > 0 {
+		wait = min(wait, heartbeatInterval)
+	}
+	return wait
 }
 
 // backoff is the wait after n failed heartbeats in a row: doubling from
@@ -130,13 +169,42 @@ func (s *Session) beat(ctx context.Context) error {
 			s.log.Warn("observability-query: heartbeat refused, standing by", "error", err)
 		}
 		s.token, s.endpoints, s.connected = "", nil, false
+		s.tally(status == http.StatusUnauthorized && offCode(code))
 		return err
 	}
 	if !s.connected {
 		s.log.Info("observability-query: connected to the core", "instance", s.instance)
 	}
 	s.token, s.endpoints, s.connected, s.refused = resp.Token, resp.Endpoints, true, false
+	s.refusals = 0
+	if s.off {
+		s.log.Info("observability-query: amp-api accepts observability-query again; accepting agent keys and reads")
+		s.setOff(false)
+	}
 	return nil
+}
+
+// tally counts a failed heartbeat: an off refusal adds one, anything else
+// starts over. The second in a row turns the module off. Call it holding mu.
+func (s *Session) tally(off bool) {
+	if !off {
+		s.refusals = 0
+		return
+	}
+	s.refusals++
+	if s.refusals >= refusalsToTurnOff && !s.off {
+		s.log.Warn("observability-query: amp-api says the observability module is off or doesn't know observability-query's credential; refusing agent keys and reads until it accepts a heartbeat")
+		s.setOff(true)
+	}
+}
+
+// setOff sets off and signals Changed. Call it holding mu.
+func (s *Session) setOff(off bool) {
+	s.off = off
+	select {
+	case s.changed <- struct{}{}:
+	default:
+	}
 }
 
 // Call posts in to the named endpoint with the session's token and decodes

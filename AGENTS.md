@@ -1,6 +1,6 @@
 # agent-manager — agent guide
 
-Choreo Agent Manager: an enterprise control plane to register, govern and observe AI agents. This branch is AMP Lite: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `amp` (core and modules, including the AI Gateway) or `amp-core` (core only).
+Choreo Agent Manager: an enterprise control plane to register, govern and observe AI agents. This branch is AMP 2.x: no OpenChoreo, external agents only, run with Docker Compose. The API is one binary with a module host, built as `amp` (core and modules, including the AI Gateway) or `amp-core` (core only).
 
 This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` with the concrete patterns, commands, and gotchas for that stack — **read the aspect guide before working in it**. This root guide is the map and the cross-cutting rules.
 
@@ -12,13 +12,12 @@ This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` wi
 | **Web console** | `console/` | React 19, TS, Vite, pnpm workspaces, Oxygen UI (MUI 7), TanStack Query | [`console/AGENTS.md`](console/AGENTS.md) |
 | **Oxygen UI library** | `console/.ai/oxygen-ui/` | Choreo Labs React component lib | [`console/.ai/oxygen-ui/AGENTS.md`](console/.ai/oxygen-ui/AGENTS.md) |
 | **CLI (`amctl`)** | `cli/` | Go, cobra-style, factory-injected deps | [`cli/AGENTS.md`](cli/AGENTS.md) |
-| **Trace/observability API** (not in the Lite stack) | `agent-manager-observer/` | Go, stdlib `net/http`, `slog` | [`agent-manager-observer/AGENTS.md`](agent-manager-observer/AGENTS.md) |
 | **Instrumentation lib** | `libs/amp-instrumentation/` | Python, OpenTelemetry / Traceloop | [`libs/amp-instrumentation/AGENTS.md`](libs/amp-instrumentation/AGENTS.md) |
 | **Evaluation lib** | `libs/amp-evaluation/` | Python, Pydantic v2 | [`libs/amp-evaluation/AGENTS.md`](libs/amp-evaluation/AGENTS.md) |
 | **Evaluation job** | `evaluation-job/` | Python (Dockerized Argo job) | [`evaluation-job/AGENTS.md`](evaluation-job/AGENTS.md) |
 | **E2E tests** | `test/e2e/` | Go, Ginkgo + Gomega | [`test/e2e/AGENTS.md`](test/e2e/AGENTS.md) |
 
-Other dirs: `deployments/` (Docker Compose stack in `deployments/standalone`), `samples/` (example agents), `scripts/` (dev tooling). These have no dedicated guide yet. The documentation site lives in a separate repository, [wso2/docs-agent-platform](https://github.com/wso2/docs-agent-platform).
+Other dirs: `deployments/` (Docker Compose stack in `deployments/compose`), `samples/` (example agents), `scripts/` (dev tooling). These have no dedicated guide yet. The documentation site lives in a separate repository, [wso2/docs-agent-platform](https://github.com/wso2/docs-agent-platform).
 
 ## Task skills
 
@@ -43,9 +42,9 @@ console ──HTTP──▶ agent-manager-service ──▶ SQLite or PostgreSQL
 cli (amctl) ──HTTP──▶ agent-manager-service   (same API as the console)
 ```
 
-- **`agent-manager-service`** is the hub — the REST and MCP API the console and CLI both call. It also serves the built console on its own port. Its core imports no module; the AI Gateway is the `ai-gateway` module, on by default in `amp`; the modules that are on are chosen at boot from `amp.yaml`, which `AMP_MODULES` overrides (see [Writing a module](docs/amp-lite/modules.md)).
-- **Traces** are the `observability` module's: with its data plane overlay (`make up-observability`), agents instrumented with `libs/amp-instrumentation` send spans to its OTel collector and the console reads them from its query service ([Traces](docs/amp-lite/observability.md)).
-- **Not in the Lite stack:** `agent-manager-observer` (OpenSearch trace queries), `evaluation-job` and `amp-evaluation` are neither built nor run; evaluation is not part of Lite.
+- **`agent-manager-service`** is the hub — the REST and MCP API the console and CLI both call. It also serves the built console on its own port. Its core imports no module; the AI Gateway is the `ai-gateway` module, on by default in `amp`; the modules that are on are chosen at boot from `amp.yaml`, which `AMP_MODULES` overrides (see [Writing a module](docs/platform/modules.md)).
+- **Traces** are the `observability` module's: with its data plane on (`COMPOSE_PROFILES=observability`), agents instrumented with `libs/amp-instrumentation` send spans to its OTel collector and the console reads them from its query service ([Traces](docs/platform/observability.md)).
+- **Not in the AMP 2.x stack:** `evaluation-job` and `amp-evaluation` are neither built nor run; evaluation is not part of AMP 2.x.
 
 ## Local dev environment (from repo root)
 
@@ -81,7 +80,7 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 
 ## Releases
 
-- **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote an existing release): images and the Compose bundle, tagged `amp/v<version>`
+- **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote a pre-release to its final release): for one product of `agent-manager-service/config/products.yaml`, images, the product's Compose bundle and Helm chart, and the `amp` archives, tagged `amp/v<version>` (`X.Y.Z`, or `X.Y.Z-m1`, `-alpha`, `-beta`, `-rc`, numbered from 2; checked by `.github/scripts/release-version.sh`). Runs from a fork with the `AMP_REGISTRY_ORG` variable; see the developer guide's Releases section
 - **amctl** — its own version line via `.github/workflows/amctl_release.yaml`, tagged `amctl/v<version>`. The platform release does not ship amctl; see [`cli/AGENTS.md`](cli/AGENTS.md#releases-and-updates)
 - **Python libraries** — `amp_instrumentation_release.yaml`
 

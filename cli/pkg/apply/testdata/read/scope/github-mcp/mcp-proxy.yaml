@@ -1,0 +1,7 @@
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: McpProxy
+metadata:
+  name: github-mcp
+  annotations:
+    ai-control-plane.choreolabs.com/project-id: support
+spec: {}

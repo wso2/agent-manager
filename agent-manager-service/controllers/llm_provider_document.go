@@ -52,7 +52,7 @@ func llmProviderEndpointDocument(e *models.LLMProviderEndpoint) *apiv1.UpstreamE
 }
 
 // llmProviderDocument renders a provider as a document; list rows leave the OpenAPI document out.
-func llmProviderDocument(p *models.LLMProviderResponse, withOpenAPI bool) apiv1.LlmProviderDocument {
+func llmProviderDocument(p *models.LLMProviderResponse, withOpenAPI bool, managed map[string]*models.ManagedStatus) apiv1.LlmProviderDocument {
 	doc := apiv1.LlmProviderDocument{
 		ApiVersion: documentGroupVersion,
 		Kind:       kindLLMProvider,
@@ -65,7 +65,7 @@ func llmProviderDocument(p *models.LLMProviderResponse, withOpenAPI bool) apiv1.
 				Main: llmProviderEndpointDocument(p.Upstream.Main), Sandbox: llmProviderEndpointDocument(p.Upstream.Sandbox),
 			},
 		},
-		Status: &apiv1.DocumentStatus{CreatedBy: optionalString(p.CreatedBy)},
+		Status: &apiv1.ManagedDocumentStatus{CreatedBy: optionalString(p.CreatedBy), Managed: managedDocument(managed[p.UUID])},
 	}
 	if !p.CreatedAt.IsZero() {
 		created := p.CreatedAt
@@ -86,10 +86,10 @@ func llmProviderDocument(p *models.LLMProviderResponse, withOpenAPI bool) apiv1.
 }
 
 // llmProviderList renders one page of providers in the list envelope.
-func llmProviderList(providers []*models.LLMProviderResponse, limit, offset, total int32) apiv1.LLMProviderListResponse {
+func llmProviderList(providers []*models.LLMProviderResponse, managed map[string]*models.ManagedStatus, limit, offset, total int32) apiv1.LLMProviderListResponse {
 	list := make([]apiv1.LlmProviderDocument, 0, len(providers))
 	for _, p := range providers {
-		list = append(list, llmProviderDocument(p, false))
+		list = append(list, llmProviderDocument(p, false, managed))
 	}
 	count := int32(len(list))
 	return apiv1.LLMProviderListResponse{

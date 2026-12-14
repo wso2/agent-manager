@@ -61,6 +61,21 @@ describe("ViewMCPServer", () => {
     expect(screen.getByText("at /org/acme/mcp-servers/view/orders/edit")).toBeInTheDocument();
   });
 
+  it("marks a managed server in its header", () => {
+    hoisted.server = {
+      ...hoisted.server,
+      data: { ...(hoisted.server.data as object), managed: {
+        manager: "ai-gateway",
+        managerDisplayName: "AI Gateway",
+        managerActive: true,
+        sourceLabel: "prod-eu",
+        editableFields: ["description"],
+      } },
+    };
+    renderPage();
+    expect(screen.getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
+  });
+
   it("offers no edit to users who may not update servers", () => {
     renderPage({ mcp_server_update: false });
     expect(screen.queryByRole("button", { name: "Edit MCP server" })).not.toBeInTheDocument();

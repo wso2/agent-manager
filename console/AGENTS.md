@@ -69,7 +69,7 @@ export async function listAgentDocuments(params, query, getToken) {
 }
 ```
 - HTTP helpers are `httpGET/POST/PUT/PATCH/DELETE` from `shared/utils` — they read `globalConfig.apiBaseUrl` and set the `Authorization: Bearer` header. Do not hand-roll `fetch`.
-- `SERVICE_BASE = '/api/v1'` (`utils/utils.ts`), for the core's operations and every module's alike. A module that is off answers its operations with `501` and `code: module_disabled`; `useApiQuery` shows no toast for it (`isModuleDisabledError`), so a page shows the feature as off. Trace calls go to the observability module at `${SERVICE_BASE}/observability/...`. Other observer calls (logs, metrics) go through `httpGETObserver`, which needs a trace service URL set with `setObserverBaseUrl`; nothing sets it while the stack runs no trace service.
+- `SERVICE_BASE = '/api/v1'` (`utils/utils.ts`), for the core's operations and every module's alike. A module that is off answers its operations with `501` and `code: module_disabled`; `useApiQuery` shows no toast for it (`isModuleDisabledError`), so a page shows the feature as off. The console gets observability-query's address from `GET ${SERVICE_BASE}/observability/setup`, and reads traces there with the user's sign-in token, using the IDs of the project and agent it has loaded. Other observer calls (logs, metrics) go through `httpGETObserver`, which needs a trace service URL set with `setObserverBaseUrl`; nothing sets it while the stack runs no trace service.
 
 **`hooks/<resource>.ts`** — wrap with `useApiQuery` / `useApiMutation` (not raw `useQuery`/`useMutation`):
 ```ts
@@ -216,6 +216,7 @@ If a change needs `if (module X is installed)` inside another module's page, sto
 ## Conventions & gotchas
 
 - **UI/UX rules** (page actions, create/edit pages vs drawers, listing and empty states, form grid, labels) are in [`UX_GUIDELINES.md`](UX_GUIDELINES.md). Read it before building or changing a page.
+- **Loading states use a spinner, not skeletons.** Show a centred `CircularProgress` with an `aria-label`, sized to the area that is loading. See the loading rule in [`UX_GUIDELINES.md`](UX_GUIDELINES.md).
 
 - **UI imports** from `@wso2/oxygen-ui` (+ `@wso2/oxygen-ui-icons-react`), not `@mui/material`. Theme is `AcrylicOrangeTheme` via `OxygenUIThemeProvider`. Use theme tokens in `sx` (`color: "text.primary"`, `p: 2`).
 - **No floating labels on `TextField`** — don't pass `label` to `TextField` (it produces MUI's floating/shrinking label). Use a static label instead: `FormControl` + `FormLabel` above the field (see `libs/views/src/component/FormElements/TextInput.tsx`), or a `Typography` caption for read-only display cards.

@@ -29,6 +29,7 @@ import {
   listAllLLMProviders,
   listLLMProviders,
   providerFromDocument,
+  releaseLLMProvider,
   providerListFromDocuments,
   updateLLMProvider,
 } from "./llm-providers";
@@ -180,6 +181,12 @@ const httpMocks = {
 } as unknown as HttpMocks;
 
 describeHttpCases("LLM provider API cases", httpMocks, [
+  {
+    name: "releaseLLMProvider posts to the release route and returns the provider",
+    call: () => releaseLLMProvider({ orgName: "acme corp", providerId: "p/1" }, getToken),
+    method: "POST", url: `${BASE}/p%2F1/release`,
+    response: doc, expected: providerFromDocument(doc),
+  },
   {
     name: "listLLMProviders without paging",
     call: () => listLLMProviders({ orgName: "acme corp" }, undefined, getToken),

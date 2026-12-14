@@ -15,7 +15,7 @@
 // under the License.
 
 // Package ampinit writes the configuration files of the processes that run
-// beside Agent Manager in a standalone install — ThunderID and the AI
+// beside Agent Manager in a Compose install — ThunderID and the AI
 // Gateway — from environment variables. Every run regenerates the files from
 // the same inputs; key material and generated tokens are created once and
 // kept.

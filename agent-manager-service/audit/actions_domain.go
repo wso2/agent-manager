@@ -48,6 +48,17 @@ const (
 	// the server with it.
 	ActionMCPServerCredentialRead Action = "mcp_server:credential_read"
 
+	// A module wrote a core resource it manages (CoreAPI.Managed). The actions are the ones the REST routes
+	// derive, so a query finds a user's writes and a module's alike; the details say which module and source.
+	ActionLLMProviderTemplateCreate Action = "llm_provider_template:create"
+	ActionLLMProviderTemplateUpdate Action = "llm_provider_template:update"
+	ActionLLMProviderCreate         Action = "llm_provider:create"
+	ActionLLMProviderUpdate         Action = "llm_provider:update"
+	ActionMCPServerCreate           Action = "mcp_server:create"
+	ActionMCPServerUpdate           Action = "mcp_server:update"
+	// A module, or an administrator, ended a module's management of a core resource; the row stays.
+	ActionManagedResourceRelease Action = "managed_resource:release"
+
 	ActionAgentIdentityProvision         Action = "agent-identity:provision"
 	ActionAgentIdentityRegenerateSecret  Action = "agent-identity:regenerate-secret"
 	ActionAgentIdentityRevokeSecret      Action = "agent-identity:revoke-secret"
@@ -119,19 +130,20 @@ const (
 // Resource type names used in records. Kept as constants so a query written
 // against one emit site matches every other.
 const (
-	ResourceAPIKey            = "api-key"
-	ResourceGateway           = "gateway"
-	ResourceGatewayToken      = "gateway-token"
-	ResourceAgent             = "agent"
-	ResourceRole              = "role"
-	ResourceGroup             = "group"
-	ResourceUser              = "user"
-	ResourceAgentIdentity     = "agent-identity"
-	ResourceEnvironment       = "environment"
-	ResourceEventDestination  = "event-destination"
-	ResourceEventSubscription = "event-subscription"
-	ResourceLLMProvider       = "llm-provider"
-	ResourceMCPServer         = "mcp-server"
+	ResourceAPIKey              = "api-key"
+	ResourceGateway             = "gateway"
+	ResourceGatewayToken        = "gateway-token"
+	ResourceAgent               = "agent"
+	ResourceRole                = "role"
+	ResourceGroup               = "group"
+	ResourceUser                = "user"
+	ResourceAgentIdentity       = "agent-identity"
+	ResourceEnvironment         = "environment"
+	ResourceEventDestination    = "event-destination"
+	ResourceEventSubscription   = "event-subscription"
+	ResourceLLMProvider         = "llm-provider"
+	ResourceMCPServer           = "mcp-server"
+	ResourceLLMProviderTemplate = "llm-provider-template"
 )
 
 // class, severity and permitted detail keys next to the action itself keeps the
@@ -139,6 +151,18 @@ const (
 //
 //nolint:gochecknoinits // The registry is package state; declaring each action's
 func init() {
+	// Managed writes keep the class their action's name derives, as the routes' records do; only their details
+	// are declared here.
+	managed := map[string]FieldKind{"module": KindName, "managed": KindFlag, "sourceLabel": KindName}
+	for _, a := range []Action{
+		ActionLLMProviderTemplateCreate, ActionLLMProviderTemplateUpdate, ActionLLMProviderCreate,
+		ActionLLMProviderUpdate, ActionMCPServerCreate, ActionMCPServerUpdate,
+	} {
+		RegisterDetailSchema(a, managed)
+	}
+	Register(ActionManagedResourceRelease, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionManagedResourceRelease, map[string]FieldKind{"module": KindName, "kind": KindEnum})
+
 	// Credential lifecycle. All critical: these grant or withdraw access.
 	// Credential class: a successful login hands back a bearer token carrying
 	// the full scope set of the user's roles.

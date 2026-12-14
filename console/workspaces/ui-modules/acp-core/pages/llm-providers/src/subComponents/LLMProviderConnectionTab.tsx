@@ -35,7 +35,10 @@ import {
 } from "@wso2/oxygen-ui";
 import { FormGridSpacer, TextInput } from "@agent-management-platform/views";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  managedLockReason,
+  useUnsavedChangesGuard,
+} from "@agent-management-platform/shared-component";
 
 const MASKED_CREDENTIAL_VALUE = "••••••••••••";
 
@@ -67,7 +70,8 @@ export function LLMProviderConnectionTab({
   onUpdate,
   isUpdating,
 }: LLMProviderConnectionTabProps) {
-  const { canWrite } = useResourceAccess("llm_provider");
+  // A module manages the provider: its connection is read-only here.
+  const canWrite = useResourceAccess("llm_provider").canWrite && !providerData?.managed;
   const initializedProviderIdRef = useRef<string | null>(null);
 
   const [providerEndpoint, setProviderEndpoint] = useState("");
@@ -243,6 +247,9 @@ export function LLMProviderConnectionTab({
   return (
     <>
       <Stack spacing={2}>
+        {providerData?.managed && (
+          <Alert severity="info">{managedLockReason(providerData.managed)}</Alert>
+        )}
         <Grid container spacing={2}>
           <Grid size={{ xs: 12, md: 12, xl: 8 }}>
             <TextInput
@@ -272,6 +279,7 @@ export function LLMProviderConnectionTab({
             <TextInput
               select
               label="Authentication"
+                disabled={!canWrite}
                 size="small"
                 value={authenticationType || AUTH_TYPE_API_KEY}
                 onChange={(e) =>
@@ -300,6 +308,7 @@ export function LLMProviderConnectionTab({
           <Grid size={{ xs: 12, md: 12, xl: 8 }}>
             <TextInput
               label="Credentials"
+              disabled={!canWrite}
               maxLength={INPUT_LIMITS.SECRET}
               hideCharacterCount
               size="small"

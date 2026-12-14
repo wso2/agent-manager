@@ -53,11 +53,18 @@ var (
 	// <resource>:<action> in snake_case, and recorded under the module's
 	// namespace, so a route's action reads the same as its scope.
 	actionNamePattern = permissionNamePattern
+	// managedKindPattern is a kind of core resource a module manages, such as llm_provider/v1.
+	managedKindPattern = regexp.MustCompile(`^[a-z][a-z0-9_]*/v[1-9][0-9]*$`)
 )
 
 // checkManifest refuses audit actions and event types a module cannot
 // declare. It runs at boot for every compiled-in module.
 func checkManifest(mf modkit.Manifest) error {
+	for _, kind := range mf.Manages {
+		if !managedKindPattern.MatchString(kind) {
+			return fmt.Errorf("managed kind %q must be <kind>/v<n>, the kind lowercase letters, digits and underscores", kind)
+		}
+	}
 	for _, a := range mf.AuditActions {
 		// An audit action is either one of the module's permissions, which
 		// classifies the routes that permission gates, or its own name; both
@@ -363,6 +370,8 @@ func (unimplementedCore) EnsureOrg(context.Context, string) (modkit.Org, error) 
 }
 
 func (unimplementedCore) DefaultOrgID(context.Context) string { return "" }
+
+func (unimplementedCore) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
 
 func (unimplementedCore) IdentityProvider(context.Context) modkit.IdentityProvider {
 	return modkit.IdentityProvider{}

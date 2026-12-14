@@ -80,11 +80,6 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
-                apiPortal: {
-                    path: 'api-portal',
-                    index: true,
-                    children: {},
-                },
                 profile: {
                     path: 'profile',
                     index: true,
@@ -272,6 +267,27 @@ export const rootRouteMap: AppRoute = {
                                     children: {},
                                 },
                             },
+                        },
+                    },
+                },
+                apiPortals: {
+                    path: 'api-portals',
+                    index: true,
+                    children: {
+                        create: {
+                            path: 'create',
+                            index: true,
+                            children: {},
+                        },
+                        view: {
+                            path: ':portalHandle',
+                            index: true,
+                            children: {},
+                        },
+                        edit: {
+                            path: ':portalHandle/edit',
+                            index: true,
+                            children: {},
                         },
                     },
                 },

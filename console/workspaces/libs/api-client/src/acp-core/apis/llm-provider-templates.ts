@@ -109,6 +109,19 @@ export async function deleteLLMProviderTemplate(
   if (!res.ok) throw await res.json();
 }
 
+/** Ends a module's management of the template: it stays, as one users may change or delete. */
+export async function releaseLLMProviderTemplate(
+  params: DeleteLLMProviderTemplatePathParams,
+  getToken?: () => Promise<string>,
+): Promise<LLMProviderTemplateResponse> {
+  const id = encodeRequired(params.templateId, "templateId");
+  const token = getToken ? await getToken() : undefined;
+
+  const res = await httpPOST(`${TEMPLATES}/${id}/release`, {}, { token });
+  if (!res.ok) throw await res.json();
+  return templateFromDocument((await res.json()) as LLMProviderTemplateDocument);
+}
+
 // The UI works on a flat template; these convert it to and from the document the API serves.
 
 export function templateFromDocument(
@@ -124,6 +137,7 @@ export function templateFromDocument(
     createdBy: doc.status?.createdBy,
     createdAt: metadata.creationTimestamp ?? "",
     updatedAt: doc.status?.updateTimestamp ?? "",
+    managed: doc.status?.managed,
   };
 }
 
