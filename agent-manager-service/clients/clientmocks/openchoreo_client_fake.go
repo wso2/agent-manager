@@ -258,7 +258,7 @@ import (
 //			SyncEditedWorkloadSecretsFunc: func(ctx context.Context, ouID string, componentName string, envName string, editedKeys []string) error {
 //				panic("mock out the SyncEditedWorkloadSecrets method")
 //			},
-//			TriggerBuildFunc: func(ctx context.Context, ouID string, projectName string, componentName string, commitID string, workflowRunName string, trigger client.BuildTrigger, runEnvVars []client.EnvVar, buildClient client.BuildClientSource) (*models.BuildResponse, error) {
+//			TriggerBuildFunc: func(ctx context.Context, ouID string, projectName string, componentName string, commitID string, resolveCommit client.CommitResolver, workflowRunName string, trigger client.BuildTrigger, runEnvVars []client.EnvVar, buildClient client.BuildClientSource) (*models.BuildResponse, error) {
 //				panic("mock out the TriggerBuild method")
 //			},
 //			UpdateComponentBasicInfoFunc: func(ctx context.Context, ouID string, projectName string, componentName string, req client.UpdateComponentBasicInfoRequest) error {
@@ -545,7 +545,7 @@ type OpenChoreoClientMock struct {
 	SyncEditedWorkloadSecretsFunc func(ctx context.Context, ouID string, componentName string, envName string, editedKeys []string) error
 
 	// TriggerBuildFunc mocks the TriggerBuild method.
-	TriggerBuildFunc func(ctx context.Context, ouID string, projectName string, componentName string, commitID string, workflowRunName string, trigger client.BuildTrigger, runEnvVars []client.EnvVar, buildClient client.BuildClientSource) (*models.BuildResponse, error)
+	TriggerBuildFunc func(ctx context.Context, ouID string, projectName string, componentName string, commitID string, resolveCommit client.CommitResolver, workflowRunName string, trigger client.BuildTrigger, runEnvVars []client.EnvVar, buildClient client.BuildClientSource) (*models.BuildResponse, error)
 
 	// UpdateComponentBasicInfoFunc mocks the UpdateComponentBasicInfo method.
 	UpdateComponentBasicInfoFunc func(ctx context.Context, ouID string, projectName string, componentName string, req client.UpdateComponentBasicInfoRequest) error
@@ -1463,6 +1463,8 @@ type OpenChoreoClientMock struct {
 			ComponentName string
 			// CommitID is the commitID argument value.
 			CommitID string
+			// ResolveCommit is the resolveCommit argument value.
+			ResolveCommit client.CommitResolver
 			// WorkflowRunName is the workflowRunName argument value.
 			WorkflowRunName string
 			// Trigger is the trigger argument value.
@@ -5221,7 +5223,7 @@ func (mock *OpenChoreoClientMock) SyncEditedWorkloadSecretsCalls() []struct {
 }
 
 // TriggerBuild calls TriggerBuildFunc.
-func (mock *OpenChoreoClientMock) TriggerBuild(ctx context.Context, ouID string, projectName string, componentName string, commitID string, workflowRunName string, trigger client.BuildTrigger, runEnvVars []client.EnvVar, buildClient client.BuildClientSource) (*models.BuildResponse, error) {
+func (mock *OpenChoreoClientMock) TriggerBuild(ctx context.Context, ouID string, projectName string, componentName string, commitID string, resolveCommit client.CommitResolver, workflowRunName string, trigger client.BuildTrigger, runEnvVars []client.EnvVar, buildClient client.BuildClientSource) (*models.BuildResponse, error) {
 	if mock.TriggerBuildFunc == nil {
 		panic("OpenChoreoClientMock.TriggerBuildFunc: method is nil but OpenChoreoClient.TriggerBuild was just called")
 	}
@@ -5231,6 +5233,7 @@ func (mock *OpenChoreoClientMock) TriggerBuild(ctx context.Context, ouID string,
 		ProjectName     string
 		ComponentName   string
 		CommitID        string
+		ResolveCommit   client.CommitResolver
 		WorkflowRunName string
 		Trigger         client.BuildTrigger
 		RunEnvVars      []client.EnvVar
@@ -5241,6 +5244,7 @@ func (mock *OpenChoreoClientMock) TriggerBuild(ctx context.Context, ouID string,
 		ProjectName:     projectName,
 		ComponentName:   componentName,
 		CommitID:        commitID,
+		ResolveCommit:   resolveCommit,
 		WorkflowRunName: workflowRunName,
 		Trigger:         trigger,
 		RunEnvVars:      runEnvVars,
@@ -5249,7 +5253,7 @@ func (mock *OpenChoreoClientMock) TriggerBuild(ctx context.Context, ouID string,
 	mock.lockTriggerBuild.Lock()
 	mock.calls.TriggerBuild = append(mock.calls.TriggerBuild, callInfo)
 	mock.lockTriggerBuild.Unlock()
-	return mock.TriggerBuildFunc(ctx, ouID, projectName, componentName, commitID, workflowRunName, trigger, runEnvVars, buildClient)
+	return mock.TriggerBuildFunc(ctx, ouID, projectName, componentName, commitID, resolveCommit, workflowRunName, trigger, runEnvVars, buildClient)
 }
 
 // TriggerBuildCalls gets all the calls that were made to TriggerBuild.
@@ -5262,6 +5266,7 @@ func (mock *OpenChoreoClientMock) TriggerBuildCalls() []struct {
 	ProjectName     string
 	ComponentName   string
 	CommitID        string
+	ResolveCommit   client.CommitResolver
 	WorkflowRunName string
 	Trigger         client.BuildTrigger
 	RunEnvVars      []client.EnvVar
@@ -5273,6 +5278,7 @@ func (mock *OpenChoreoClientMock) TriggerBuildCalls() []struct {
 		ProjectName     string
 		ComponentName   string
 		CommitID        string
+		ResolveCommit   client.CommitResolver
 		WorkflowRunName string
 		Trigger         client.BuildTrigger
 		RunEnvVars      []client.EnvVar

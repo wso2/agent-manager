@@ -29,7 +29,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -75,9 +74,18 @@ func buildTriggerFixture(commits *latestCommitStub) (*agentManagerService, *[]tr
 		}
 		return agent, nil
 	}
-	oc.TriggerBuildFunc = func(_ context.Context, _, _, _, commitID, _ string, trigger client.BuildTrigger, _ []client.EnvVar, _ client.BuildClientSource) (*models.BuildResponse, error) {
+	// Like the real client, the commit is resolved from the component the run is
+	// made from when none is given.
+	oc.TriggerBuildFunc = func(ctx context.Context, ouID, project, name, commitID string, resolveCommit client.CommitResolver, _ string, trigger client.BuildTrigger, _ []client.EnvVar, _ client.BuildClientSource) (*models.BuildResponse, error) {
+		if commitID == "" && resolveCommit != nil {
+			agent, err := oc.GetComponentFunc(ctx, ouID, project, name)
+			if err != nil {
+				return nil, err
+			}
+			commitID = resolveCommit(ctx, agent.Provisioning.Repository)
+		}
 		builds = append(builds, triggeredBuild{commitID: commitID, trigger: trigger})
-		return &models.BuildResponse{}, nil
+		return &models.BuildResponse{BuildParameters: models.BuildParameters{CommitID: commitID}}, nil
 	}
 	return svc, &builds
 }
@@ -122,14 +130,12 @@ func TestBuildAgent_BuildsTheBranchTipWhenTheLookupFails(t *testing.T) {
 func TestTriggerInitialBuild_IsAnInitialBuildOfTheLatestCommitUnderTheAppPath(t *testing.T) {
 	commits := &latestCommitStub{sha: "abc123"}
 	svc, builds := buildTriggerFixture(commits)
-	req := createAgentRequest(utils.InternalAgent)
-	req.Provisioning.Repository = spec.NewRepositoryConfig("https://github.com/acme/monorepo", "main", "agents/weather", *spec.NewNullableString(nil))
 
-	err := svc.triggerInitialBuild(tierGrantedCtx(t), "acme", "proj1", req, nil)
+	err := svc.triggerInitialBuild(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), nil)
 
 	require.NoError(t, err)
 	assert.Equal(t, []latestCommitCall{{ouID: "acme", query: LatestCommitQuery{
-		Owner: "acme", Repo: "monorepo", Branch: "main", AppPath: "agents/weather",
+		Owner: "acme", Repo: "monorepo", Branch: "main", AppPath: "/agents/weather", SecretRef: "acme-pat",
 		ProjectName: "proj1", ComponentName: "my-agent",
 	}}}, commits.calls)
 	assert.Equal(t, []triggeredBuild{{commitID: "abc123", trigger: client.BuildTriggerInitial}}, *builds)

@@ -18,6 +18,12 @@
 
 package client
 
+import (
+	"context"
+
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+)
+
 // -----------------------------------------------------------------------------
 // Trait types
 // -----------------------------------------------------------------------------
@@ -269,6 +275,12 @@ const (
 	// BuildTriggerManual is a build started through the build API.
 	BuildTriggerManual BuildTrigger = "manual"
 )
+
+// CommitResolver returns the commit a build of repository should run, or "" to
+// build the branch tip. TriggerBuild calls it with the repository of the same
+// read of the component the run is made from, so the commit and the run's
+// repository, branch and app path always agree.
+type CommitResolver func(ctx context.Context, repository models.Repository) string
 
 const (
 	BuildSourceBuildpack = "buildpack"
