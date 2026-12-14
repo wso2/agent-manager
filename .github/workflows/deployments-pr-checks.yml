@@ -65,6 +65,10 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
+      - name: Test that a release stamps and packages both Helm charts
+        run: bash .github/scripts/test-stamp-release-charts.sh
+        shell: bash
+
       - name: Test that a product stamps and names the Compose bundle
         run: bash .github/scripts/test-stamp-product.sh
         shell: bash
