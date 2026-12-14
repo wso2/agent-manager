@@ -528,8 +528,8 @@ jobs:
           username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
           password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
 
-      # The charts as create-release pushes them.
-      - name: Package the charts
+      # The chart as create-release pushes it.
+      - name: Package the chart
         run: bash .github/scripts/package-charts.sh "$VERSION" "$RUNNER_TEMP/chart"
         env:
           VERSION: ${{ inputs.target_version }}
@@ -541,9 +541,8 @@ jobs:
         run: |
           image="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
           docker pull -q "$image"
-          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz' ! -name "gateway-${VERSION}.tgz")"
-          GATEWAY_CHART="$RUNNER_TEMP/chart/gateway-${VERSION}.tgz" IMPORT_IMAGES="$image" \
-            bash .github/scripts/helm-smoke.sh "$product"
+          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz')"
+          IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$product"
         env:
           VERSION: ${{ inputs.target_version }}
         shell: bash

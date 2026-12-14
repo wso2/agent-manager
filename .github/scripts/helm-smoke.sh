@@ -16,15 +16,14 @@
 #
 # With REMOTE_GATEWAY=1 (the default) Agent Manager's internal server gets a
 # certificate from a test CA (internalTls), the bundled gateway verifies it,
-# and two more gateways, gw-a and gw-b, run from the gateway chart in another
-# namespace with tokens minted through the API: each must connect over
+# and two more gateways, gw-a and gw-b, run from the same chart in mode gateway
+# in another namespace, with tokens minted through the API: each must connect over
 # verified TLS, before and after an upgrade that keeps their Secrets.
 #
 # Settings: CLUSTER (k3d cluster, amp-helm-smoke; created unless it exists,
 # deleted afterwards unless KEEP_CLUSTER=1), NAMESPACE (amp), RELEASE (amp),
-# GATEWAY_NAMESPACE (gw), GATEWAY_CHART (the gateway chart the remote gateways
-# install, deployments/helm/gateway), EXTRA_GATEWAY_ARGS (more helm args for
-# them),
+# GATEWAY_NAMESPACE (gw), EXTRA_GATEWAY_ARGS (more helm args for the remote
+# gateways),
 # IMPORT_IMAGES (local images to import into the cluster, space-separated),
 # SMOKE_ARGS (passed to smoke.sh, e.g. --no-console), API_PORT (9000) and
 # INTERNAL_PORT (9243), the local ends of the port-forwards.
@@ -52,7 +51,6 @@ GATEWAY=""
 SMOKE="deployments/compose/scripts/smoke.sh"
 REMOTE_GATEWAY="${REMOTE_GATEWAY:-1}"
 GATEWAY_NAMESPACE="${GATEWAY_NAMESPACE:-gw}"
-GATEWAY_CHART="${GATEWAY_CHART:-deployments/helm/gateway}"
 REMOTES=(gw-a gw-b)
 for tool in k3d kubectl helm curl jq openssl; do
     command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }
@@ -145,7 +143,7 @@ api_token() {
 
 # remote_gateways: registers gw-a and gw-b (once), mints each a token into a
 # Secret in GATEWAY_NAMESPACE (on install only), and installs or upgrades
-# them from the gateway chart, trusting Agent Manager's test CA.
+# them from the chart in mode gateway, trusting Agent Manager's test CA.
 remote_gateways() {
     local token gw code
     token="$(api_token)"
@@ -163,12 +161,13 @@ remote_gateways() {
             kubectl -n "$GATEWAY_NAMESPACE" create secret generic "$gw-token" --from-file=token="$certs/$gw-token" >/dev/null
         fi
         # shellcheck disable=SC2086 # EXTRA_GATEWAY_ARGS is a list of arguments
-        helm upgrade --install "$gw" "$GATEWAY_CHART" -n "$GATEWAY_NAMESPACE" \
-            --set "controlPlane.url=https://$RELEASE.$NAMESPACE.svc:9243" \
-            --set "controlPlane.token.existingSecret=$gw-token" \
-            --set controlPlane.caSecret=amp-ca \
-            --set "amp.jwksUrl=http://$RELEASE.$NAMESPACE.svc:8080/auth/external/jwks.json" \
-            --set "listener.host=$gw-gateway-runtime.$GATEWAY_NAMESPACE.svc" \
+        helm upgrade --install "$gw" "$CHART" -n "$GATEWAY_NAMESPACE" ${VERSION:+--version "$VERSION"} \
+            --set mode=gateway \
+            --set "gateway.controlPlane.url=https://$RELEASE.$NAMESPACE.svc:9243" \
+            --set "gateway.controlPlane.token.existingSecret=$gw-token" \
+            --set gateway.controlPlane.caSecret=amp-ca \
+            --set "gateway.amp.jwksUrl=http://$RELEASE.$NAMESPACE.svc:8080/auth/external/jwks.json" \
+            --set "gateway.listener.host=$gw-gateway-runtime.$GATEWAY_NAMESPACE.svc" \
             ${EXTRA_GATEWAY_ARGS:-} --wait --timeout 5m
     done
 }

@@ -48,6 +48,7 @@ jobs:
           helm dependency build deployments/helm/amp
           helm lint --strict deployments/helm/amp
           helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/observability-values.yaml
+          helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/gateway-values.yaml
         shell: bash
 
       # What the gateway chart renders and refuses.
@@ -67,7 +68,7 @@ jobs:
           chart=deployments/helm/amp
           # Every resource is valid Kubernetes.
           helm template amp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
-          helm template gw deployments/helm/gateway -n gw -f deployments/helm/gateway/ci/remote-values.yaml >> "$RUNNER_TEMP/chart.yaml"
+          helm template gw "$chart" -n gw -f "$chart/ci/gateway-values.yaml" >> "$RUNNER_TEMP/chart.yaml"
           go run github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7 -strict -summary "$RUNNER_TEMP/chart.yaml"
         shell: bash
 
