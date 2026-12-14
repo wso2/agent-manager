@@ -52,12 +52,12 @@ check "gateway appVersion" grep -qx "appVersion: \"$gateway_tag\"" deployments/h
 check "product chart builds at the release version" helm dependency build deployments/helm/amp >/dev/null
 
 bash .github/scripts/package-charts.sh "$version" out >/dev/null
-check "gateway package" test -f "out/gateway-$version.tgz"
 check "product package" test -f "out/amp-$version.tgz"
-if [ -f "out/gateway-$version.tgz" ]; then
-	check "gateway package appVersion" test "$(helm show chart "out/gateway-$version.tgz" | sed -n 's/^appVersion: //p' | tr -d '"')" = "$gateway_tag"
-fi
+# One chart: the gateway chart ships only inside the product chart.
+check "only the product chart is packaged" test "$(ls out)" = "amp-$version.tgz"
 if [ -f "out/amp-$version.tgz" ]; then
+	check "bundled gateway appVersion" \
+		grep -qxE "appVersion: \"?$gateway_tag\"?" <<<"$(tar -xzOf "out/amp-$version.tgz" amp/charts/gateway/Chart.yaml)"
 	check "product package bundles the gateway chart" \
 		grep -qx "version: $version" <<<"$(tar -xzOf "out/amp-$version.tgz" amp/charts/gateway/Chart.yaml)"
 	check "product package appVersion" test "$(helm show chart "out/amp-$version.tgz" | sed -n 's/^appVersion: //p')" = "$version"
@@ -65,7 +65,7 @@ fi
 
 # Packaging again at another version (a promotion) restamps both charts.
 bash .github/scripts/package-charts.sh 2.0.0 out2 >/dev/null
-check "promoted gateway package" test -f out2/gateway-2.0.0.tgz
+check "promoted: only the product chart" test "$(ls out2)" = amp-2.0.0.tgz
 if [ -f out2/amp-2.0.0.tgz ]; then
 	check "promoted product package bundles the gateway chart" \
 		grep -qx "version: 2.0.0" <<<"$(tar -xzOf out2/amp-2.0.0.tgz amp/charts/gateway/Chart.yaml)"
@@ -74,5 +74,5 @@ else
 	fail=1
 fi
 
-if [ "$fail" = 0 ]; then echo "ok: a release stamps and packages both charts"; fi
+if [ "$fail" = 0 ]; then echo "ok: a release stamps both charts and packages the product chart"; fi
 exit "$fail"

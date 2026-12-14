@@ -591,12 +591,12 @@ jobs:
 
       - uses: ./.github/actions/setup-helm-k3d
 
-      # The release commit's charts at the release version: the product's,
+      # The release commit's chart at the release version: the product's,
       # stamped with its name and modules and pinned to the images above, at
-      # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>, and
-      # the gateway chart it bundles, at .../helm-charts/gateway:<version>, for
-      # gateways of your own. A re-run pushes them again over the same version.
-      - name: Package and push the Helm charts
+      # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>. It
+      # bundles the gateway chart; its mode gateway runs gateways of your own.
+      # A re-run pushes it again over the same version.
+      - name: Package and push the Helm chart
         run: |
           bash .github/scripts/package-charts.sh "$TARGET_RELEASE" "$RUNNER_TEMP/chart"
           echo "$REGISTRY_PASSWORD" | helm registry login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
