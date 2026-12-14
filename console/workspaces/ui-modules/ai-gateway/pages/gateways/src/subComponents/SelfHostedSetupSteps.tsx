@@ -46,7 +46,7 @@ import {
   activeTokens,
   composeBundle,
   dockerCommands,
-  gatewayChartRef,
+  productChartRef,
   helmCommands,
   helmReleaseName,
   hostOf,
@@ -205,7 +205,7 @@ export function SelfHostedSetupSteps({
       token: secret,
       release,
       namespace: HELM_NAMESPACE,
-      chartRef: gatewayChartRef(),
+      chartRef: productChartRef(),
       version: chartVersion,
     });
   const docker = (secret: string) =>
@@ -298,12 +298,13 @@ export function SelfHostedSetupSteps({
           reconfigurePrompt
         )}
       </Step>
-      <Step number={2} title="Install the gateway chart">
+      <Step number={2} title="Install the chart in gateway mode">
         <StepText>
-          The chart is released with Agent Manager, at the same version. Agent Manager&apos;s
-          certificate is verified: for a private CA, add --set controlPlane.caSecret=&lt;a Secret
-          with its ca.crt&gt;. If agents sign in with a ThunderID, also add --set
-          thunder.issuer=&lt;its issuer&gt; --set thunder.jwksUrl=&lt;its key set URL&gt;.
+          The same chart Agent Manager is installed from, at its version: mode gateway installs
+          only the gateway. Agent Manager&apos;s certificate is verified: for a private CA, add
+          --set gateway.controlPlane.caSecret=&lt;a Secret with its ca.crt&gt;. If agents sign in
+          with a ThunderID, also add --set gateway.thunder.issuer=&lt;its issuer&gt; --set
+          gateway.thunder.jwksUrl=&lt;its key set URL&gt;.
         </StepText>
         <CommandField display={helmShown.install} copyLabel="install command" />
         <StepText>

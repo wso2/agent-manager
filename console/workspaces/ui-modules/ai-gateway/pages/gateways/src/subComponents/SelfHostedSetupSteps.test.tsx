@@ -90,16 +90,16 @@ beforeEach(() => {
 });
 
 describe("SelfHostedSetupSteps", () => {
-  it("shows the Helm steps first: the token Secret and the gateway chart", () => {
+  it("shows the Helm steps first: the token Secret and the chart in gateway mode", () => {
     renderSteps("tok-secret");
     expect(
       screen.getByRole("tab", { name: "Kubernetes (Helm)", selected: true }),
     ).toBeInTheDocument();
     expect(screen.getByText("1. Store the registration token")).toBeInTheDocument();
-    expect(screen.getByText("2. Install the gateway chart")).toBeInTheDocument();
+    expect(screen.getByText("2. Install the chart in gateway mode")).toBeInTheDocument();
     expect(
       screen.getByText(
-        /helm install edge oci:\/\/ghcr\.io\/wso2\/agent-manager\/helm-charts\/gateway --version/,
+        /helm install edge oci:\/\/ghcr\.io\/wso2\/agent-manager\/helm-charts\/choreo-ai-gateway /,
         { selector: "pre" },
       ),
     ).toBeInTheDocument();

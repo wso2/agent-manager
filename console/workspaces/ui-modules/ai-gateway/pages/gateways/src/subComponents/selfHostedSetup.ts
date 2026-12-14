@@ -19,12 +19,15 @@
 import type { GatewayTokenInfo } from "@agent-management-platform/types";
 import { getAmpChartRegistry, shellQuote } from "@agent-management-platform/shared-component";
 
-/** Where releases publish the gateway chart, unless the install uses a private registry. */
+/** Where releases publish the product chart, unless the install uses a private registry. */
 const PUBLIC_CHART_REGISTRY = "ghcr.io/wso2/agent-manager/helm-charts";
 
-/** The gateway Helm chart, released with Agent Manager at the same version. */
-export function gatewayChartRef(): string {
-  return `oci://${getAmpChartRegistry() || PUBLIC_CHART_REGISTRY}/gateway`;
+/** The only product's name, for its Helm chart and Compose bundle; there is no setting for it. */
+const PRODUCT_DIST = "choreo-ai-gateway";
+
+/** The product's Helm chart, whose mode gateway runs a gateway of your own. */
+export function productChartRef(): string {
+  return `oci://${getAmpChartRegistry() || PUBLIC_CHART_REGISTRY}/${PRODUCT_DIST}`;
 }
 
 /** What a gateway of your own needs to connect, from the console's settings. */
@@ -62,15 +65,18 @@ export function helmCommands(opts: HelmOptions): HelmCommands {
   const tokenSecret = `${opts.release}-token`;
   const ns = shellQuote(opts.namespace);
   const sets: [string, string][] = [
-    ["controlPlane.url", shellQuote(opts.cpUrl)],
-    ["controlPlane.token.existingSecret", tokenSecret],
-    ...(opts.caSecret ? [["controlPlane.caSecret", shellQuote(opts.caSecret)] as [string, string]] : []),
-    ["amp.jwksUrl", shellQuote(opts.jwksUrl)],
-    ["listener.host", shellQuote(opts.host)],
+    ["mode", "gateway"],
+    ["gateway.controlPlane.url", shellQuote(opts.cpUrl)],
+    ["gateway.controlPlane.token.existingSecret", tokenSecret],
+    ...(opts.caSecret
+      ? [["gateway.controlPlane.caSecret", shellQuote(opts.caSecret)] as [string, string]]
+      : []),
+    ["gateway.amp.jwksUrl", shellQuote(opts.jwksUrl)],
+    ["gateway.listener.host", shellQuote(opts.host)],
     ...(opts.thunderIssuer && opts.thunderJwksUrl
       ? ([
-          ["thunder.issuer", shellQuote(opts.thunderIssuer)],
-          ["thunder.jwksUrl", shellQuote(opts.thunderJwksUrl)],
+          ["gateway.thunder.issuer", shellQuote(opts.thunderIssuer)],
+          ["gateway.thunder.jwksUrl", shellQuote(opts.thunderJwksUrl)],
         ] as [string, string][])
       : []),
   ];
@@ -126,7 +132,7 @@ export function helmReleaseName(gatewayName: string): string {
 }
 
 /**
- * Agent Manager's internal URL with a port, as the gateway chart and the standalone
+ * Agent Manager's internal URL with a port, as the chart's gateway mode and the standalone
  * gateway take it: an https URL without one (behind an Ingress) is on 443.
  */
 export function withPort(url: string): string {
@@ -142,9 +148,6 @@ export function withPort(url: string): string {
   return trimmed;
 }
 
-/** The only product's Compose bundle name; the console has no setting for it. */
-const BUNDLE_DIST = "choreo-ai-gateway";
-
 /**
  * The release's Compose bundle and the folder it unpacks to, for a version such as
  * "v2.0.0" or "2.0.0". Placeholders for a dev build, which has no release.
@@ -152,9 +155,9 @@ const BUNDLE_DIST = "choreo-ai-gateway";
 export function composeBundle(version: string): { url: string; dir: string } {
   const bare = version.trim().replace(/^v/, "");
   if (!bare || bare.includes("dev")) {
-    return { url: "<release-bundle-url>", dir: `${BUNDLE_DIST}-<version>` };
+    return { url: "<release-bundle-url>", dir: `${PRODUCT_DIST}-<version>` };
   }
-  const dir = `${BUNDLE_DIST}-${bare}`;
+  const dir = `${PRODUCT_DIST}-${bare}`;
   return {
     url: `https://github.com/wso2/agent-manager/releases/download/amp/v${bare}/${dir}.tar.gz`,
     dir,

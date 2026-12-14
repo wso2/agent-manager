@@ -47,8 +47,8 @@ export function getAmpChartRegistry(): string {
 }
 
 /**
- * Version of the installed Agent Manager chart, which the gateway chart is
- * released at too. An update moves it past the release version
+ * Version of the installed Agent Manager chart, which a gateway of your own
+ * installs from too (in mode gateway). An update moves it past the release version
  * (2.0.0-u1 against 2.0.0), so it is preferred over AMP_VERSION when injected.
  */
 export function getInstalledChartVersion(): string {

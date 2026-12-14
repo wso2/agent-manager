@@ -21,7 +21,7 @@ import {
   activeTokens,
   composeBundle,
   dockerCommands,
-  gatewayChartRef,
+  productChartRef,
   helmCommands,
   helmReleaseName,
   hostOf,
@@ -30,7 +30,7 @@ import {
   withPort,
 } from "./selfHostedSetup";
 
-// gatewayChartRef reads window.__RUNTIME_CONFIG__ (config.js) through the object
+// productChartRef reads window.__RUNTIME_CONFIG__ (config.js) through the object
 // setupTests creates, so each case sets its keys on that same object.
 type RuntimeConfig = Record<string, string | undefined>;
 const runtimeConfig = (window as unknown as { __RUNTIME_CONFIG__: RuntimeConfig })
@@ -47,7 +47,7 @@ const HELM = {
   jwksUrl: "https://amp.example.com/auth/external/jwks.json",
   host: "gw.example.com",
   token: "tok-123",
-  chartRef: "oci://ghcr.io/wso2/agent-manager/helm-charts/gateway",
+  chartRef: "oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway",
   version: "2.0.0-m1",
 };
 
@@ -60,17 +60,18 @@ describe("helmCommands", () => {
     );
   });
 
-  it("installs the gateway chart at the release's version with the gateway's settings", () => {
+  it("installs the product chart in gateway mode at the release's version with the gateway's settings", () => {
     const { install } = helmCommands(HELM);
     expect(install).toContain(
-      "helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/gateway --version 2.0.0-m1 -n 'gateways'",
+      "helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version 2.0.0-m1 -n 'gateways'",
     );
-    expect(install).toContain("--set controlPlane.url='https://amp.example.com:9243'");
-    expect(install).toContain("--set controlPlane.token.existingSecret=edge-token");
+    expect(install).toContain("--set mode=gateway");
+    expect(install).toContain("--set gateway.controlPlane.url='https://amp.example.com:9243'");
+    expect(install).toContain("--set gateway.controlPlane.token.existingSecret=edge-token");
     expect(install).toContain(
-      "--set amp.jwksUrl='https://amp.example.com/auth/external/jwks.json'",
+      "--set gateway.amp.jwksUrl='https://amp.example.com/auth/external/jwks.json'",
     );
-    expect(install).toContain("--set listener.host='gw.example.com'");
+    expect(install).toContain("--set gateway.listener.host='gw.example.com'");
     expect(install).not.toContain("thunder");
     expect(install).not.toContain("tok-123");
   });
@@ -81,14 +82,14 @@ describe("helmCommands", () => {
       thunderIssuer: "https://thunder.example.com",
       thunderJwksUrl: "https://thunder.example.com/oauth2/jwks",
     });
-    expect(install).toContain("--set thunder.issuer='https://thunder.example.com'");
-    expect(install).toContain("--set thunder.jwksUrl='https://thunder.example.com/oauth2/jwks'");
+    expect(install).toContain("--set gateway.thunder.issuer='https://thunder.example.com'");
+    expect(install).toContain("--set gateway.thunder.jwksUrl='https://thunder.example.com/oauth2/jwks'");
   });
 
   it("adds the CA Secret only when given", () => {
     expect(helmCommands(HELM).install).not.toContain("caSecret");
     expect(helmCommands({ ...HELM, caSecret: "amp-ca" }).install).toContain(
-      "--set controlPlane.caSecret='amp-ca'",
+      "--set gateway.controlPlane.caSecret='amp-ca'",
     );
   });
 
@@ -143,14 +144,14 @@ describe("dockerCommands", () => {
   });
 });
 
-describe("gatewayChartRef", () => {
-  it("is the public chart by default", () => {
-    expect(gatewayChartRef()).toBe("oci://ghcr.io/wso2/agent-manager/helm-charts/gateway");
+describe("productChartRef", () => {
+  it("is the public product chart by default", () => {
+    expect(productChartRef()).toBe("oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway");
   });
 
   it("follows a private chart registry", () => {
     runtimeConfig.ampChartRegistry = "registry.example.com/proj/helm-charts";
-    expect(gatewayChartRef()).toBe("oci://registry.example.com/proj/helm-charts/gateway");
+    expect(productChartRef()).toBe("oci://registry.example.com/proj/helm-charts/choreo-ai-gateway");
   });
 });
 
