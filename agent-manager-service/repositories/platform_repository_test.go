@@ -235,30 +235,30 @@ func TestPlatformRepoAgents(t *testing.T) {
 	require.ErrorIs(t, err, utils.ErrProjectNotFound, "a missing project is an error, not false")
 
 	// Labels: nil keeps them, a map replaces them, an empty map clears them.
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "desc", nil))
+	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "desc", nil))
 	got, err := repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Equal(t, "Bot", got.DisplayName)
 	assert.Equal(t, "desc", got.Description)
 	assert.Equal(t, map[string]string{"team": "core", "tier": ""}, got.Labels)
 
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{"env": "prod"}))
+	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "", &map[string]string{"env": "prod"}))
 	got, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"env": "prod"}, got.Labels)
 	assert.Empty(t, got.Description)
 
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{}))
+	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "", &map[string]string{}))
 	got, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.NoError(t, err)
 	assert.Empty(t, got.Labels)
 
-	require.ErrorIs(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "ghost", "", "", nil), utils.ErrAgentNotFound)
+	require.ErrorIs(t, updateInfo(ctx, repo, ou, "p1", "ghost", "", "", nil), utils.ErrAgentNotFound)
 	require.ErrorIs(t, repo.CheckDeleteAgent(ctx, ou, "p1", "ghost"), utils.ErrAgentNotFound)
 	require.NoError(t, repo.CheckDeleteAgent(ctx, ou, "p1", "bot"))
 
 	// Deleting an agent removes its labels with it (ON DELETE CASCADE).
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "p1", "bot", "Bot", "", &map[string]string{"k": "v"}))
+	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "", &map[string]string{"k": "v"}))
 	require.NoError(t, repo.DeleteAgent(ctx, ou, "p1", "bot"))
 	_, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.ErrorIs(t, err, utils.ErrAgentNotFound)
@@ -315,10 +315,12 @@ func TestPlatformRepoAgentHooksAndEvents(t *testing.T) {
 
 	_, err = repo.CreateAgent(ctx, ou, "hooks", CreateAgentInput{Name: "a", ProvisioningType: "internal", Labels: map[string]string{"x": "1"}})
 	require.NoError(t, err)
-	require.NoError(t, repo.UpdateAgentBasicInfo(ctx, ou, "hooks", "a", "A", "", nil))
+	require.NoError(t, updateInfo(ctx, repo, ou, "hooks", "a", "A", "", nil))
 	assert.Empty(t, h.phases, "creates and updates run no hooks")
-	require.Len(t, h.events, 1)
+	require.Len(t, h.events, 2)
 	assert.Equal(t, modkit.EventAgentCreated, h.events[0].Type)
+	assert.Equal(t, modkit.EventAgentUpdated, h.events[1].Type)
+	assert.Contains(t, string(h.events[1].Data), `"identityChanged":false`)
 	assert.Equal(t, "a", h.events[0].Subject)
 	assert.Equal(t, ou, h.events[0].OrgID)
 
@@ -370,4 +372,10 @@ func deleteOrg(t *testing.T, ou string) {
 	t.Helper()
 	gdb := db.GetDB()
 	require.NoError(t, gdb.Where("org_id = ?", ou).Delete(&models.Environment{}).Error)
+}
+
+// updateInfo updates an agent's details, keeping it without an identity.
+func updateInfo(ctx context.Context, repo PlatformRepository, ou, project, agent, displayName, description string, labels *map[string]string) error {
+	_, err := repo.UpdateAgentBasicInfo(ctx, ou, project, agent, UpdateAgentInput{DisplayName: displayName, Description: description, Labels: labels})
+	return err
 }

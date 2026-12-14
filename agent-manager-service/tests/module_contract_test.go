@@ -396,8 +396,13 @@ func TestModuleContract(t *testing.T) {
 
 	t.Run("a module refuses a delete before anything is torn down", func(t *testing.T) {
 		createAgent(t, "tagged")
+		// An update raises agent.updated for the module's subscription.
+		code, body := w.call(t, w.full, http.MethodPut, agentPath("tagged", ""), agentDoc("tagged", map[string]any{
+			"displayName": "Tagged",
+		}))
+		require.Equal(t, http.StatusOK, code, string(body))
 		tagAgent(t, "tagged", "undeletable")
-		code, body := w.call(t, w.full, http.MethodDelete, agentPath("tagged", ""), nil)
+		code, body = w.call(t, w.full, http.MethodDelete, agentPath("tagged", ""), nil)
 		assert.Equal(t, http.StatusConflict, code, string(body))
 		code, _ = w.call(t, w.full, http.MethodGet, agentPath("tagged", ""), nil)
 		assert.Equal(t, http.StatusOK, code, "a refused delete keeps the agent")
@@ -445,8 +450,9 @@ func TestModuleContract(t *testing.T) {
 			require.Equal(t, http.StatusCreated, code, string(body))
 		}
 		want := map[string]bool{
-			modkit.EventAgentCreated + "/tagged": false, modkit.EventAgentDeleted + "/tagged": false,
-			testmod.WidgetCreated + "/w1": false,
+			modkit.EventAgentCreated + "/tagged": false, modkit.EventAgentUpdated + "/tagged": false,
+			modkit.EventAgentDeleted + "/tagged": false,
+			testmod.WidgetCreated + "/w1":        false,
 			// fails its first delivery, so arrives only by retry
 			testmod.WidgetCreated + "/flaky": false,
 		}

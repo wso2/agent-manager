@@ -65,7 +65,7 @@ import (
 //			PatchProjectFunc: func(ctx context.Context, ouID string, projectName string, displayName *string, description *string) error {
 //				panic("mock out the PatchProject method")
 //			},
-//			UpdateAgentBasicInfoFunc: func(ctx context.Context, ouID string, projectName string, agentName string, displayName string, description string, labels *map[string]string) error {
+//			UpdateAgentBasicInfoFunc: func(ctx context.Context, ouID string, projectName string, agentName string, in repositories.UpdateAgentInput) (bool, error) {
 //				panic("mock out the UpdateAgentBasicInfo method")
 //			},
 //		}
@@ -124,7 +124,7 @@ type PlatformRepositoryMock struct {
 	PatchProjectFunc func(ctx context.Context, ouID string, projectName string, displayName *string, description *string) error
 
 	// UpdateAgentBasicInfoFunc mocks the UpdateAgentBasicInfo method.
-	UpdateAgentBasicInfoFunc func(ctx context.Context, ouID string, projectName string, agentName string, displayName string, description string, labels *map[string]string) error
+	UpdateAgentBasicInfoFunc func(ctx context.Context, ouID string, projectName string, agentName string, in repositories.UpdateAgentInput) (bool, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -286,12 +286,8 @@ type PlatformRepositoryMock struct {
 			ProjectName string
 			// AgentName is the agentName argument value.
 			AgentName string
-			// DisplayName is the displayName argument value.
-			DisplayName string
-			// Description is the description argument value.
-			Description string
-			// Labels is the labels argument value.
-			Labels *map[string]string
+			// In is the in argument value.
+			In repositories.UpdateAgentInput
 		}
 	}
 	lockAgentExists          sync.RWMutex
@@ -962,7 +958,7 @@ func (mock *PlatformRepositoryMock) PatchProjectCalls() []struct {
 }
 
 // UpdateAgentBasicInfo calls UpdateAgentBasicInfoFunc.
-func (mock *PlatformRepositoryMock) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, displayName string, description string, labels *map[string]string) error {
+func (mock *PlatformRepositoryMock) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, in repositories.UpdateAgentInput) (bool, error) {
 	if mock.UpdateAgentBasicInfoFunc == nil {
 		panic("PlatformRepositoryMock.UpdateAgentBasicInfoFunc: method is nil but PlatformRepository.UpdateAgentBasicInfo was just called")
 	}
@@ -971,22 +967,18 @@ func (mock *PlatformRepositoryMock) UpdateAgentBasicInfo(ctx context.Context, ou
 		OuID        string
 		ProjectName string
 		AgentName   string
-		DisplayName string
-		Description string
-		Labels      *map[string]string
+		In          repositories.UpdateAgentInput
 	}{
 		Ctx:         ctx,
 		OuID:        ouID,
 		ProjectName: projectName,
 		AgentName:   agentName,
-		DisplayName: displayName,
-		Description: description,
-		Labels:      labels,
+		In:          in,
 	}
 	mock.lockUpdateAgentBasicInfo.Lock()
 	mock.calls.UpdateAgentBasicInfo = append(mock.calls.UpdateAgentBasicInfo, callInfo)
 	mock.lockUpdateAgentBasicInfo.Unlock()
-	return mock.UpdateAgentBasicInfoFunc(ctx, ouID, projectName, agentName, displayName, description, labels)
+	return mock.UpdateAgentBasicInfoFunc(ctx, ouID, projectName, agentName, in)
 }
 
 // UpdateAgentBasicInfoCalls gets all the calls that were made to UpdateAgentBasicInfo.
@@ -998,18 +990,14 @@ func (mock *PlatformRepositoryMock) UpdateAgentBasicInfoCalls() []struct {
 	OuID        string
 	ProjectName string
 	AgentName   string
-	DisplayName string
-	Description string
-	Labels      *map[string]string
+	In          repositories.UpdateAgentInput
 } {
 	var calls []struct {
 		Ctx         context.Context
 		OuID        string
 		ProjectName string
 		AgentName   string
-		DisplayName string
-		Description string
-		Labels      *map[string]string
+		In          repositories.UpdateAgentInput
 	}
 	mock.lockUpdateAgentBasicInfo.RLock()
 	calls = mock.calls.UpdateAgentBasicInfo

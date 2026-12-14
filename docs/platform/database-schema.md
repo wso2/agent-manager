@@ -504,7 +504,7 @@ The core's migrations run first, then each module's in name order, one transacti
 
 ### module_events and module_event_deliveries
 
-Events for modules: core events (`agent.created`, `agent.deleted`, `environment.created`, `llm_provider.created|updated|deleted`, `mcp_server.created|updated|deleted`) that a module subscribes to, and events modules publish. They are kept apart from `event_outbox`, which feeds external destinations.
+Events for modules: core events (`agent.created`, `agent.updated`, `agent.deleted`, `environment.created`, `llm_provider.created|updated|deleted`, `mcp_server.created|updated|deleted`) that a module subscribes to, and events modules publish. They are kept apart from `event_outbox`, which feeds external destinations.
 
 - `module_events`: id, org_id (the organization's id, no foreign key), type (short text (128)), source (core or a module name), subject (nullable), data JSON, created_at. Written in the same transaction as the change it describes.
 - `module_event_deliveries`: PK (event_id, module), event_id FK → module_events cascade. One row per subscribing module, until that module has handled it. attempts, available_at, claimed_by, last_error, failed_at. A failed delivery is retried with backoff; after the last attempt `failed_at` is set and the row is kept. Index (available_at).

@@ -2297,3 +2297,19 @@ func TestStoreCredential_PlainNotFound_IsNotRetried(t *testing.T) {
 func noExistingBindings(context.Context, string, string, string) ([]models.AgentThunderClient, error) {
 	return []models.AgentThunderClient{}, nil
 }
+
+// A write-ahead refused because the agent's identity comes from a trusted IdP
+// is not retried and starts no provisioning attempt.
+func TestProvisionForAgent_ExternalIdentitySkipsTheBinding(t *testing.T) {
+	calls := 0
+	repo := &repomocks.AgentThunderClientRepositoryMock{
+		// ClaimForAttemptFunc nil: an attempt must not start.
+		UpsertFunc: func(context.Context, *models.AgentThunderClient) error {
+			calls++
+			return utils.ErrAgentAccessDecidedByIdP
+		},
+	}
+	svc := newTestProvisioningService(repo, &clientmocks.EnvThunderResolverMock{}, &clientmocks.SecretManagementClientMock{})
+	svc.ProvisionForAgent(context.Background(), "acme", "proj1", "ext-agent", models.AgentProvisioningTypeExternal, []string{"default"}, "", "")
+	assert.Equal(t, 1, calls, "the refusal is not retried")
+}

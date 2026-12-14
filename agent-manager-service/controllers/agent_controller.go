@@ -130,6 +130,17 @@ func HandleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, utils.ErrResourceBeingDeleted):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"A resource with this name is still being deleted", err.Error(), httpx.ErrCodeConflict)
+	// The reason never names the other agent: it may be in a project the caller can't see.
+	case errors.Is(err, utils.ErrAgentIdentityConflict):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"Another agent already uses this identity", err.Error(), httpx.ErrCodeConflict)
+	case errors.Is(err, utils.ErrAgentAccessDecidedByIdP):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"This agent's access is decided by its identity provider; the control plane issues no credentials for it",
+			err.Error(), httpx.ErrCodeConflict)
+	case errors.Is(err, utils.ErrAgentHasAMPCredentials):
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
+			"The agent already has credentials the control plane issued; remove them first", err.Error(), httpx.ErrCodeConflict)
 	// Generic conflict catch-all: any unclassified conflict (e.g. a raw "already exists"
 	//) is a 409, never a 500. Keep this after the specific conflict cases
 	// above so they win; err.Error() carries the detail in the response reason.
@@ -328,7 +339,7 @@ func (c *agentController) UpdateAgentBasicInfo(w http.ResponseWriter, r *http.Re
 		HandleCommonErrors(w, err, "Failed to update agent")
 		return
 	}
-	payload, err := agentUpdateFromDocument(body, stored)
+	payload, identity, err := agentUpdateFromDocument(body, stored)
 	if err != nil {
 		log.Error("UpdateAgent: invalid document", "error", err)
 		writeDocumentError(w, err)
@@ -339,7 +350,7 @@ func (c *agentController) UpdateAgentBasicInfo(w http.ResponseWriter, r *http.Re
 		return
 	}
 
-	agent, err := c.agentService.UpdateAgentBasicInfo(ctx, ouID, projName, agentName, &payload)
+	agent, err := c.agentService.UpdateAgentBasicInfo(ctx, ouID, projName, agentName, &payload, identity)
 	if err != nil {
 		log.Error("UpdateAgent: failed to update agent", "error", err)
 		HandleCommonErrors(w, err, "Failed to update agent")
@@ -506,6 +517,12 @@ func (c *agentController) RegenerateAgentIdentitySecret(w http.ResponseWriter, r
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "Agent identity not yet provisioned for this environment")
 			return
 		}
+		if errors.Is(err, utils.ErrAgentAccessDecidedByIdP) {
+			// Expected: the control plane issues no credentials for such an agent. Not an error.
+			log.Warn("RegenerateAgentIdentitySecret: refused, the agent's access is decided by its identity provider", "orgName", orgName, "agentName", agentName)
+			HandleCommonErrors(w, err, "Failed to regenerate agent identity secret")
+			return
+		}
 		log.Error("RegenerateAgentIdentitySecret: failed to regenerate secret", "orgName", orgName, "agentName", agentName, "envID", envID, "error", err)
 		HandleCommonErrors(w, err, "Failed to regenerate agent identity secret")
 		return
@@ -558,7 +575,11 @@ func (c *agentController) RevokeAgentIdentitySecret(w http.ResponseWriter, r *ht
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "Agent identity not yet provisioned for this environment")
 			return
 		}
-		log.Error("RevokeAgentIdentitySecret: failed to revoke secret", "orgName", orgName, "agentName", agentName, "envID", envID, "error", err)
+		if errors.Is(err, utils.ErrAgentAccessDecidedByIdP) {
+			log.Warn("RevokeAgentIdentitySecret: access is decided by the identity provider", "agentName", agentName)
+		} else {
+			log.Error("RevokeAgentIdentitySecret: failed to revoke secret", "orgName", orgName, "agentName", agentName, "envID", envID, "error", err)
+		}
 		HandleCommonErrors(w, err, "Failed to revoke agent identity secret")
 		return
 	}
@@ -608,6 +629,12 @@ func (c *agentController) ProvisionAgentIdentity(w http.ResponseWriter, r *http.
 	view, alreadyExisted, err := c.agentService.ProvisionAgentIdentity(ctx, ouID, projName, agentName, envID)
 	if err != nil {
 		attempt.Complete(ctx, err)
+		if errors.Is(err, utils.ErrAgentAccessDecidedByIdP) {
+			// Expected: the control plane issues no credentials for such an agent. Not an error.
+			log.Warn("ProvisionAgentIdentity: refused, the agent's access is decided by its identity provider", "orgName", orgName, "agentName", agentName)
+			HandleCommonErrors(w, err, "Failed to provision agent identity")
+			return
+		}
 		log.Error("ProvisionAgentIdentity: failed to provision agent identity", "orgName", orgName, "agentName", agentName, "envID", envID, "error", err)
 		HandleCommonErrors(w, err, "Failed to provision agent identity")
 		return
@@ -682,6 +709,12 @@ func (c *agentController) RetryAgentIdentityProvisioning(w http.ResponseWriter, 
 		if errors.Is(err, utils.ErrAgentIdentityRetryNotAllowed) {
 			log.Warn("RetryAgentIdentityProvisioning: binding not in a failed state", "orgName", orgName, "agentName", agentName, "envID", envID)
 			httpx.WriteErrorResponse(w, http.StatusConflict, "Agent identity binding is not in a failed state and cannot be retried")
+			return
+		}
+		if errors.Is(err, utils.ErrAgentAccessDecidedByIdP) {
+			// Expected: the control plane issues no credentials for such an agent. Not an error.
+			log.Warn("RetryAgentIdentityProvisioning: refused, the agent's access is decided by its identity provider", "orgName", orgName, "agentName", agentName)
+			HandleCommonErrors(w, err, "Failed to retry agent identity provisioning")
 			return
 		}
 		log.Error("RetryAgentIdentityProvisioning: failed to retry provisioning", "orgName", orgName, "agentName", agentName, "envID", envID, "error", err)

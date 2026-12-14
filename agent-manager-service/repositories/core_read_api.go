@@ -157,6 +157,35 @@ func toAgent(a *agentWithProject) modkit.Agent {
 	}
 }
 
+// firstAgent is the first of rows, which are not empty, with its identity.
+func firstAgent(ctx context.Context, db *gorm.DB, org uuid.UUID, rows []agentWithProject) (modkit.Agent, error) {
+	agents, err := toAgents(ctx, db, org, rows[:1])
+	if err != nil {
+		return modkit.Agent{}, err
+	}
+	return agents[0], nil
+}
+
+// toAgents maps rows of one organization to agents, with their identities
+// from trusted identity providers read in one query.
+func toAgents(ctx context.Context, db *gorm.DB, org uuid.UUID, rows []agentWithProject) ([]modkit.Agent, error) {
+	ids := make([]uuid.UUID, 0, len(rows))
+	for i := range rows {
+		ids = append(ids, rows[i].ID)
+	}
+	identities, err := agentIdentities(ctx, db, org, ids)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]modkit.Agent, 0, len(rows))
+	for i := range rows {
+		a := toAgent(&rows[i])
+		a.Identity = toModkitIdentity(identities[rows[i].ID])
+		out = append(out, a)
+	}
+	return out, nil
+}
+
 func (c *coreReadAPI) ListAgents(ctx context.Context, orgID, projectID string) ([]modkit.Agent, error) {
 	if foreign(ctx, orgID) {
 		return []modkit.Agent{}, nil
@@ -178,11 +207,7 @@ func (c *coreReadAPI) ListAgents(ctx context.Context, orgID, projectID string) (
 	if err := q.Order("agents.name").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]modkit.Agent, 0, len(rows))
-	for i := range rows {
-		out = append(out, toAgent(&rows[i]))
-	}
-	return out, nil
+	return toAgents(ctx, c.db, org, rows)
 }
 
 func (c *coreReadAPI) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agent, error) {
@@ -201,7 +226,7 @@ func (c *coreReadAPI) GetAgent(ctx context.Context, orgID, agentID string) (modk
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return toAgent(&rows[0]), nil
+	return firstAgent(ctx, c.db, ids[0], rows)
 }
 
 func (c *coreReadAPI) ListEnvironments(ctx context.Context, orgID string) ([]modkit.Environment, error) {
@@ -255,7 +280,7 @@ func (c *coreReadAPI) GetAgentByName(ctx context.Context, orgID, projectName, na
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return toAgent(&rows[0]), nil
+	return firstAgent(ctx, c.db, ids[0], rows)
 }
 
 func toEnvironment(e *models.Environment) modkit.Environment {
@@ -305,7 +330,7 @@ func (c *coreReadAPI) LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return toAgent(&rows[0]), nil
+	return firstAgent(ctx, tx, ids[0], rows)
 }
 
 // EnsureOrg makes the organization ready, creating its default environment, as the core does on its first request.

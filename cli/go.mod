@@ -16,5 +16,6 @@ require (
 require (
 	github.com/apapsch/go-jsonmerge/v2 v2.0.0 // indirect
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
+	github.com/oapi-codegen/nullable v1.2.0
 	golang.org/x/sys v0.47.0 // indirect
 )

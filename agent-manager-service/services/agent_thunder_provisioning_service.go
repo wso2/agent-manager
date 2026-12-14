@@ -479,10 +479,17 @@ func (s *agentThunderProvisioningService) writeAheadBindings(
 		// not permanently drop the environment with no path to provisioning.
 		var err error
 		for attempt := 0; attempt < writeAheadUpsertAttempts; attempt++ {
-			if err = s.repo.Upsert(ctx, &b); err == nil {
+			if err = s.repo.Upsert(ctx, &b); err == nil || errors.Is(err, utils.ErrAgentAccessDecidedByIdP) {
 				break
 			}
 			time.Sleep(writeAheadUpsertRetryDelay)
+		}
+		if errors.Is(err, utils.ErrAgentAccessDecidedByIdP) {
+			// The agent's identity was set from a trusted identity provider
+			// meanwhile (the repository checks it under the agent's row lock):
+			// it gets no Thunder identity. Expected, so not an error.
+			s.logger.Info("Agent thunder binding skipped: the agent's access is decided by its identity provider", "agentName", agentName, "env", env)
+			continue
 		}
 		if err != nil {
 			s.logger.Error("Failed to write-ahead agent thunder binding after retries", "agentName", agentName, "env", env, "error", err)

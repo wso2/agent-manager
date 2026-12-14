@@ -84,8 +84,8 @@ func CreateMockPlatformRepository() *repomocks.PlatformRepositoryMock {
 				Provisioning: models.Provisioning{Type: "external"},
 			}, nil
 		},
-		UpdateAgentBasicInfoFunc: func(context.Context, string, string, string, string, string, *map[string]string) error {
-			return nil
+		UpdateAgentBasicInfoFunc: func(context.Context, string, string, string, repositories.UpdateAgentInput) (bool, error) {
+			return false, nil
 		},
 		CheckDeleteAgentFunc: func(context.Context, string, string, string) error { return nil },
 		DeleteAgentFunc:      func(context.Context, string, string, string) error { return nil },

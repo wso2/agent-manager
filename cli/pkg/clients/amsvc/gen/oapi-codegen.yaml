@@ -6,5 +6,6 @@ generate:
   client: false
   embedded-spec: false
 output-options:
+  nullable-type: true
   # Keep schemas no operation references: amctl builds agent manifests from the flat create body.
   skip-prune: true

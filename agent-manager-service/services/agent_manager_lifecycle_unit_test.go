@@ -360,7 +360,7 @@ func TestGetAgentIdentity_ShowsOnlyThePipelinesEnvironments(t *testing.T) {
 			}, nil
 		},
 	}
-	svc := &agentManagerService{agentThunderProvisioning: prov, logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: prov, logger: discardLogger()}
 	views, err := svc.GetAgentIdentity(context.Background(), "ou", "p", "a")
 	require.NoError(t, err)
 	require.Len(t, views, 1)
@@ -382,7 +382,7 @@ func TestGetAgentIdentity_ShowsOnlyThePipelinesEnvironments(t *testing.T) {
 // Without a provisioning implementation every identity operation reports the identity as not provisioned.
 func TestIdentityOperationsWithoutProvisioning(t *testing.T) {
 	ctx := context.Background()
-	svc := &agentManagerService{logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), logger: discardLogger()}
 	_, err := svc.RegenerateAgentIdentitySecret(ctx, "ou", "p", "a", "default")
 	require.ErrorIs(t, err, utils.ErrAgentIdentityNotProvisioned)
 	_, err = svc.RevokeAgentIdentitySecret(ctx, "ou", "p", "a", "default")
@@ -478,7 +478,7 @@ func TestRetryAgentIdentityProvisioning_Delegates(t *testing.T) {
 			return models.AgentIdentityEnvironmentView{EnvironmentName: env, Status: models.AgentThunderStatusPending}, nil
 		},
 	}
-	svc := &agentManagerService{agentThunderProvisioning: prov, logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: prov, logger: discardLogger()}
 	view, err := svc.RetryAgentIdentityProvisioning(context.Background(), "ou", "p", "a", "default")
 	require.NoError(t, err)
 	assert.Equal(t, models.AgentThunderStatusPending, view.Status)

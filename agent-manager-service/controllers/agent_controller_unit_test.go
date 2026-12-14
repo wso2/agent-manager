@@ -72,7 +72,7 @@ func (s *stubAgentService) CreateAgent(_ context.Context, ouID, proj string, req
 	return s.create(ouID, proj, req)
 }
 
-func (s *stubAgentService) UpdateAgentBasicInfo(_ context.Context, ouID, proj, agent string, req *apiv1.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
+func (s *stubAgentService) UpdateAgentBasicInfo(_ context.Context, ouID, proj, agent string, req *apiv1.UpdateAgentBasicInfoRequest, _ services.AgentIdentityUpdate) (*models.AgentResponse, error) {
 	return s.update(ouID, proj, agent, req)
 }
 
@@ -178,6 +178,9 @@ func TestHandleCommonErrors_MapsEverySentinel(t *testing.T) {
 		{utils.ErrProjectHasAssociatedAgents, http.StatusConflict, httpx.ErrCodeConflict, "Project has associated agents"},
 		{utils.ErrSecretPathConflict, http.StatusConflict, httpx.ErrCodeConflict, "Secret path conflict"},
 		{utils.ErrResourceBeingDeleted, http.StatusConflict, httpx.ErrCodeConflict, "A resource with this name is still being deleted"},
+		{utils.ErrAgentIdentityConflict, http.StatusConflict, httpx.ErrCodeConflict, "Another agent already uses this identity"},
+		{utils.ErrAgentAccessDecidedByIdP, http.StatusConflict, httpx.ErrCodeConflict, "This agent's access is decided by its identity provider; the control plane issues no credentials for it"},
+		{utils.ErrAgentHasAMPCredentials, http.StatusConflict, httpx.ErrCodeConflict, "The agent already has credentials the control plane issued; remove them first"},
 		{httpx.ErrConflict, http.StatusConflict, httpx.ErrCodeConflict, "Conflict"},
 		{httpx.ErrInvalidInput, http.StatusBadRequest, httpx.ErrCodeValidation, "Invalid input provided"},
 		{utils.ErrImmutableFieldChange, http.StatusBadRequest, utils.ErrCodeImmutableField, "Cannot modify immutable field"},

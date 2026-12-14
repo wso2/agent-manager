@@ -37,6 +37,9 @@ type AgentResponse struct {
 	// Nil when unknown — pre-existing agents, deployments without AgentID
 	// provisioning wired up, or when the id couldn't be resolved to a user.
 	CreatedBy *AgentCreatedBy `json:"createdBy,omitempty"`
+	// Identity is the identity the agent carries from a trusted identity
+	// provider, or nil when it has none.
+	Identity *AgentIdentity `json:"identity,omitempty"`
 }
 
 // AgentCreatedBy identifies the user who created an agent, resolved

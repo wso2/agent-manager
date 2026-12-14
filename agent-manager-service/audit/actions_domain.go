@@ -64,6 +64,12 @@ const (
 	ActionAgentIdentityRevokeSecret      Action = "agent-identity:revoke-secret"
 	ActionAgentIdentityRetryProvisioning Action = "agent-identity:retry-provisioning"
 
+	// An agent's identity from a trusted identity provider was set, changed or
+	// removed. It decides which tokens the gateway takes as the agent, so it is
+	// an identity event, recorded alongside the agent:create or agent:update
+	// record of the request.
+	ActionAgentExternalIdentityUpdate Action = "agent-external-identity:update"
+
 	// An event destination decides where event data leaves the platform and
 	// may hold a secret (a webhook's signing secret, a service URL's token).
 	ActionEventDestinationCreate       Action = "event-destination:create"
@@ -406,6 +412,16 @@ func init() {
 	registerIdentity(ActionUserUpdate, userFields)
 	registerIdentity(ActionUserDelete, map[string]FieldKind{
 		"username": KindIdentifier,
+	})
+
+	// Claim names only: the values name the agent in its IdP (often a user or
+	// tenant id), so they stay out of the trail.
+	registerIdentity(ActionAgentExternalIdentityUpdate, map[string]FieldKind{
+		"agentName":       KindName,
+		"identityChanged": KindFlag,
+		"change":          KindEnum,
+		"source":          KindEnum,
+		"claimKeys":       KindNameList,
 	})
 
 	// Agent lifecycle.

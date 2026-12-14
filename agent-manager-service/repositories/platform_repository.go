@@ -52,6 +52,21 @@ type CreateAgentInput struct {
 	ProvisioningType string
 	Labels           map[string]string
 	CreatedBy        string
+	// Identity, when set, is the identity the agent carries from a trusted
+	// identity provider, validated and canonical.
+	Identity *models.AgentIdentity
+}
+
+// UpdateAgentInput is the agent after an update.
+type UpdateAgentInput struct {
+	DisplayName string
+	Description string
+	// Labels, when non-nil, replace the agent's label set.
+	Labels *map[string]string
+	// SetIdentity, when true, makes Identity the agent's identity (nil
+	// removes it). When false the stored identity is left untouched.
+	SetIdentity bool
+	Identity    *models.AgentIdentity
 }
 
 // PlatformRepository stores organizations, projects, the per-org default
@@ -72,9 +87,10 @@ type PlatformRepository interface {
 
 	CreateAgent(ctx context.Context, ouID, projectName string, in CreateAgentInput) (*models.AgentResponse, error)
 	GetAgent(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error)
-	// UpdateAgentBasicInfo replaces display name and description; labels, when
-	// non-nil, replace the agent's label set.
-	UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName, displayName, description string, labels *map[string]string) error
+	// UpdateAgentBasicInfo replaces display name, description and identity;
+	// labels, when non-nil, replace the agent's label set. It reports whether
+	// the identity changed, and raises agent.updated in the same transaction.
+	UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName string, in UpdateAgentInput) (identityChanged bool, err error)
 	// CheckDeleteAgent asks the active modules whether the agent may be
 	// deleted; call it before tearing anything down.
 	CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) error
@@ -288,7 +304,7 @@ func (r *platformRepo) ListProjects(ctx context.Context, ouID string) ([]*models
 	return out, nil
 }
 
-func agentResponse(projectName string, a *models.Agent) *models.AgentResponse {
+func agentResponse(projectName string, a *models.Agent, identity *models.AgentIdentity) *models.AgentResponse {
 	var labels map[string]string
 	if len(a.Labels) > 0 {
 		labels = make(map[string]string, len(a.Labels))
@@ -306,6 +322,7 @@ func agentResponse(projectName string, a *models.Agent) *models.AgentResponse {
 		Provisioning: models.Provisioning{Type: a.ProvisioningType},
 		Type:         models.AgentType{Type: string(utils.AgentTypeForProvisioning(a.ProvisioningType))},
 		Labels:       labels,
+		Identity:     identity,
 	}
 }
 
@@ -360,6 +377,12 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 	}
 	op := coreext.Begin(ctx, modkit.ResourceAgent)
 	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if in.Identity != nil {
+			// Lock first (schema rule 10); writeAgentIdentity takes it again, which is a no-op.
+			if err := lockIdentityIssuer(tx, org.ID, in.Identity.Issuer); err != nil {
+				return err
+			}
+		}
 		inserted, err := dbx.InsertIfAbsent(tx, &a, "Labels")
 		if err != nil {
 			return err
@@ -372,12 +395,17 @@ func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string
 				return err
 			}
 		}
-		return emit(ctx, op, tx, modkit.EventAgentCreated, org.ID.String(), a.Name, agentObject(p.Name, &a))
+		if in.Identity != nil {
+			if _, err := writeAgentIdentity(tx, org.ID, a.ID, in.Identity); err != nil {
+				return err
+			}
+		}
+		return emit(ctx, op, tx, modkit.EventAgentCreated, org.ID.String(), a.Name, agentObject(p.Name, &a, in.Identity))
 	})
 	if err != nil {
 		return nil, err
 	}
-	return agentResponse(p.Name, &a), nil
+	return agentResponse(p.Name, &a, in.Identity), nil
 }
 
 func (r *platformRepo) GetAgent(ctx context.Context, ouID, projectName, agentName string) (*models.AgentResponse, error) {
@@ -385,17 +413,60 @@ func (r *platformRepo) GetAgent(ctx context.Context, ouID, projectName, agentNam
 	if err != nil {
 		return nil, err
 	}
-	return agentResponse(p.Name, a), nil
+	identity, err := agentIdentity(ctx, r.db, a.OrgID, a.ID)
+	if err != nil {
+		return nil, err
+	}
+	return agentResponse(p.Name, a, identity), nil
 }
 
-func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName, displayName, description string, labels *map[string]string) error {
-	_, _, a, err := r.agent(ctx, ouID, projectName, agentName)
+func (r *platformRepo) UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName string, in UpdateAgentInput) (bool, error) {
+	_, p, a, err := r.agent(ctx, ouID, projectName, agentName)
 	if err != nil {
-		return err
+		return false, err
 	}
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		return writeAgentBasicInfo(tx, a, displayName, description, labels)
+	op := coreext.Begin(ctx, modkit.ResourceAgent)
+	identityChanged := false
+	err = r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if in.SetIdentity && in.Identity != nil {
+			// Lock first (schema rule 10); writeAgentIdentity takes it again, which is a no-op.
+			if err := lockIdentityIssuer(tx, a.OrgID, in.Identity.Issuer); err != nil {
+				return err
+			}
+		}
+		if err := writeAgentBasicInfo(tx, a, in.DisplayName, in.Description, in.Labels); err != nil {
+			return err
+		}
+		identity := in.Identity
+		if in.SetIdentity {
+			changed, err := writeAgentIdentity(tx, a.OrgID, a.ID, in.Identity)
+			if err != nil {
+				return err
+			}
+			identityChanged = changed
+		} else {
+			// Kept: read inside the transaction, for the event only.
+			stored, err := agentIdentity(ctx, tx, a.OrgID, a.ID)
+			if err != nil {
+				return err
+			}
+			identity = stored
+		}
+		a.DisplayName, a.Description = in.DisplayName, optional(in.Description)
+		if in.Labels != nil {
+			a.Labels = a.Labels[:0]
+			for k, v := range *in.Labels {
+				a.Labels = append(a.Labels, models.AgentLabel{AgentID: a.ID, OrgID: a.OrgID, LabelKey: k, LabelValue: optional(v)})
+			}
+		}
+		object := agentObject(p.Name, a, identity)
+		object["identityChanged"] = identityChanged
+		return emit(ctx, op, tx, modkit.EventAgentUpdated, a.OrgID.String(), a.Name, object)
 	})
+	if err != nil {
+		return false, err
+	}
+	return identityChanged, nil
 }
 
 func writeAgentBasicInfo(tx *gorm.DB, a *models.Agent, displayName, description string, labels *map[string]string) error {
@@ -430,7 +501,11 @@ func (r *platformRepo) CheckDeleteAgent(ctx context.Context, ouID, projectName, 
 	if err != nil {
 		return err
 	}
-	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: agentObject(p.Name, a)}
+	identity, err := agentIdentity(ctx, r.db, a.OrgID, a.ID)
+	if err != nil {
+		return err
+	}
+	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: agentObject(p.Name, a, identity)}
 	return coreext.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate, req)
 }
 
@@ -441,11 +516,19 @@ func (r *platformRepo) DeleteAgent(ctx context.Context, ouID, projectName, agent
 	if err != nil {
 		return err
 	}
+	identity, err := agentIdentity(ctx, r.db, a.OrgID, a.ID)
+	if err != nil {
+		return err
+	}
 	op := coreext.Begin(ctx, modkit.ResourceAgent)
-	stored := agentObject(p.Name, a)
+	stored := agentObject(p.Name, a, identity)
 	req := modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: stored}
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		_ = op.Run(ctx, tx, modkit.Finalize, req)
+		// The foreign key cascades too; deleting it here keeps the delete explicit on every database.
+		if err := tx.Delete(&models.AgentIdentityRow{}, "org_id = ? AND agent_id = ?", a.OrgID, a.ID).Error; err != nil {
+			return err
+		}
 		if err := tx.Delete(&models.Agent{}, "id = ?", a.ID).Error; err != nil {
 			return err
 		}
@@ -453,26 +536,33 @@ func (r *platformRepo) DeleteAgent(ctx context.Context, ouID, projectName, agent
 	})
 }
 
-// agentObject is an agent as module hooks and events see it.
-func agentObject(projectName string, a *models.Agent) map[string]any {
+// agentObject is an agent as module hooks and events see it, with its
+// identity from a trusted identity provider when it has one.
+func agentObject(projectName string, a *models.Agent, identity *models.AgentIdentity) map[string]any {
 	labels := map[string]string{}
 	for _, l := range a.Labels {
 		labels[l.LabelKey] = deref(l.LabelValue)
 	}
-	return map[string]any{
+	object := map[string]any{
 		"id": a.ID.String(), "orgId": a.OrgID.String(), "projectId": a.ProjectID.String(), "projectName": projectName,
 		"name": a.Name, "displayName": a.DisplayName, "description": deref(a.Description),
 		"provisioning": a.ProvisioningType, "labels": labels,
 	}
+	if identity != nil {
+		object["identity"] = toModkitIdentity(identity)
+	}
+	return object
 }
 
-// emit records a core event for module subscribers inside tx.
+// emit records a core event for module subscribers inside tx. The payload can
+// carry an agent's identity claims, so the statement is logged without its
+// parameters.
 func emit(ctx context.Context, op coreext.Operation, tx *gorm.DB, eventType, orgID, subject string, object map[string]any) error {
 	data, err := json.Marshal(object)
 	if err != nil {
 		return err
 	}
-	return op.Emit(ctx, tx, modkit.Event{Type: eventType, OrgID: orgID, Subject: subject, Data: data})
+	return op.Emit(ctx, withoutSQLParams(tx), modkit.Event{Type: eventType, OrgID: orgID, Subject: subject, Data: data})
 }
 
 func (r *platformRepo) ListAgents(ctx context.Context, ouID, projectName string) ([]*models.AgentResponse, error) {
@@ -489,9 +579,17 @@ func (r *platformRepo) ListAgents(ctx context.Context, ouID, projectName string)
 		Where("org_id = ? AND project_id = ?", org.ID, p.ID).Order("created_at DESC, id").Find(&agents).Error; err != nil {
 		return nil, err
 	}
+	ids := make([]uuid.UUID, 0, len(agents))
+	for i := range agents {
+		ids = append(ids, agents[i].ID)
+	}
+	identities, err := agentIdentities(ctx, r.db, org.ID, ids)
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*models.AgentResponse, 0, len(agents))
 	for i := range agents {
-		out = append(out, agentResponse(p.Name, &agents[i]))
+		out = append(out, agentResponse(p.Name, &agents[i], identities[agents[i].ID]))
 	}
 	return out, nil
 }
