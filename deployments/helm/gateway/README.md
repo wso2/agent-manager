@@ -63,6 +63,33 @@ The first settings in `values.yaml` are the ones a gateway needs; the rest tune 
 
 Values that hold a name or a URL are rendered as templates, so a parent chart can set them from its release (`https://{{ .Release.Name }}:9243`).
 
+## Trusting Agent Manager
+
+The controller connects to `controlPlane.url` over TLS and verifies Agent Manager's certificate; the runtime fetches `amp.jwksUrl` (and `thunder.jwksUrl`) the same way:
+
+- A publicly trusted certificate needs nothing more: the system's CAs verify it.
+- For a private CA, put the CA certificate in a Secret with the key `ca.crt`, in the release namespace, and set `controlPlane.caSecret` to its name. The chart adds it to the system's CAs in the controller and the runtime (`SSL_CERT_DIR`). A CA Secret always turns verification on.
+- `controlPlane.insecureSkipVerify: true` skips verification, for a self-signed certificate you cannot replace. Agent Manager's own certificate is self-signed for `localhost` until it is given one: see "Gateways outside the cluster" in [the product chart's README](../amp/README.md#gateways-outside-the-cluster).
+
+## Another namespace or cluster
+
+The gateway needs to reach two addresses of Agent Manager: its internal server (port 9243 of the `<release>` Service in its namespace, or wherever you expose it, for example with the product chart's `ingress.internal`) and its public key set. In the same cluster, use the Service names, for example `https://amp.amp.svc:9243` and `http://amp.amp.svc:8080/auth/external/jwks.json`, with a certificate that names `amp.amp.svc`. From another cluster, use the addresses you exposed.
+
+## Exposing the runtime
+
+Agents call the runtime's Service, `<fullname>-runtime`, on port 8080 (HTTP) or 8443 (HTTPS, with the listener certificate). In the cluster that is `http://<fullname>-runtime.<namespace>.svc:8080`. To reach it from outside, set `runtime.service.type` to `LoadBalancer` (or `NodePort`), or put an Ingress in front of the Service, and set `listener.host` to the host agents use. Register the same address as the gateway's endpoint in the console.
+
+## A new token
+
+When you reconfigure the gateway in the console, it revokes the old token and shows a new one. With `controlPlane.token.existingSecret`, update the Secret and restart the controller:
+
+```bash
+kubectl -n gateways create secret generic edge-token --from-literal=token=<new token> --dry-run=client -o yaml | kubectl -n gateways apply -f -
+kubectl -n gateways rollout restart deployment/edge-gateway-controller
+```
+
+With `controlPlane.token.value`, run `helm upgrade` with the new value: the hook rewrites the Secret and the controller restarts.
+
 ## The gateway's Secrets
 
 A hook Job runs before every install and upgrade (weight 5, after a parent chart's own hooks) and writes, in the release namespace:
@@ -71,3 +98,7 @@ A hook Job runs before every install and upgrade (weight 5, after a parent chart
 - `<fullname>-token`, from `controlPlane.token.value`, rewritten whenever the value changes; the controller restarts with it. With `controlPlane.token.existingSecret` the Job only checks that Secret exists, and fails naming it when it does not.
 
 The Secrets do not belong to the release: `helm uninstall` leaves them, and a reinstall picks them up again. The Job's ServiceAccount may read and update only these Secrets (and create Secrets). With `existingSecret`, a changed token takes effect after `kubectl rollout restart deployment/<fullname>-controller`.
+
+## Testing
+
+`.github/scripts/test-gateway-chart.sh` renders the chart and checks names, the settings it refuses, trust and the Secrets hook. `.github/scripts/helm-smoke.sh` installs two gateways from this chart beside the product chart on k3d and checks they connect over verified TLS, before and after an upgrade.
