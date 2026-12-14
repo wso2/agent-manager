@@ -32,6 +32,8 @@ check "gateway chart version stamped" grep -qx "version: $version" deployments/h
 check "product chart version stamped" grep -qx "version: $version" deployments/helm/amp/Chart.yaml
 check "product chart's gateway dependency stamped" grep -qx "    version: $version" deployments/helm/amp/Chart.yaml
 check "gateway appVersion" grep -qx "appVersion: \"$gateway_tag\"" deployments/helm/gateway/Chart.yaml
+# The release commit's chart builds as the docs say: no stale lock to refuse it.
+check "product chart builds at the release version" helm dependency build deployments/helm/amp >/dev/null
 
 bash .github/scripts/package-charts.sh "$version" out >/dev/null
 check "gateway package" test -f "out/gateway-$version.tgz"

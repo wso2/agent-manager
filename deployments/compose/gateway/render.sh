@@ -40,7 +40,7 @@ case "$GATEWAY_CONTROLPLANE_URL" in
   *) GATEWAY_CONTROLPLANE_HOST= ;;
 esac
 case "$GATEWAY_CONTROLPLANE_HOST" in
-  '' | */* | *[!A-Za-z0-9.:_-]* | *: | :*) fail "GATEWAY_CONTROLPLANE_URL: \"$GATEWAY_CONTROLPLANE_URL\" is not https://<host>:<port>" ;;
+  '' | */* | *[!A-Za-z0-9.:_-]* | *: | :* | *:*:* | *:*[!0-9]*) fail "GATEWAY_CONTROLPLANE_URL: \"$GATEWAY_CONTROLPLANE_URL\" is not https://<host>:<port>" ;;
 esac
 case "${GATEWAY_CONTROLPLANE_INSECURE:-false}" in
   true | false) GATEWAY_CONTROLPLANE_INSECURE=${GATEWAY_CONTROLPLANE_INSECURE:-false} ;;
@@ -94,9 +94,11 @@ cert_file=$OUT_DIR/listener-certs/default-listener.crt
 cert_key=$OUT_DIR/listener-certs/default-listener.key
 if [ ! -s "$cert_file" ] || [ ! -s "$cert_key" ]; then
   echo "gateway-config: generating the listener certificate for $GATEWAY_HOST"
+  # An IP address is named as one; anything else as a DNS name.
+  case "$GATEWAY_HOST" in *[!0-9.]*) san=DNS ;; *) san=IP ;; esac
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
     -keyout "$cert_key.tmp" -out "$cert_file.tmp" -days 825 -subj "/CN=$GATEWAY_HOST" \
-    -addext "subjectAltName=DNS:$GATEWAY_HOST,DNS:localhost" \
+    -addext "subjectAltName=$san:$GATEWAY_HOST,DNS:localhost" \
     -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
   mv "$cert_key.tmp" "$cert_key"
   mv "$cert_file.tmp" "$cert_file"

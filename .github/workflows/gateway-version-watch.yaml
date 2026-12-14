@@ -6,7 +6,9 @@
 # the Compose gateway's config to them in the same pull request.
 #
 # Scheduled runs use the default branch's copy of this file; run it by hand
-# (workflow_dispatch) against another branch.
+# (workflow_dispatch) against another branch. A pull request opened with the
+# workflow's own token starts no pull_request workflows: push to its branch
+# (or close and reopen it) to run the smokes on it.
 name: Gateway version watch
 
 on:
@@ -43,13 +45,13 @@ jobs:
         run: |
           set -euo pipefail
           current="$(tr -d '[:space:]' < deployments/gateway-version)"
-          # tags <image>: the image's date tags (YYYY.MM.DD), from the
-          # registry's anonymous pull token.
+          # tags <image>: the image's release tags (YYYY.MM.DD, or with a
+          # -rN re-release suffix), from the registry's anonymous pull token.
           tags() {
             local repo="wso2/api-platform/$1" token
             token="$(curl -fsSL "https://ghcr.io/token?scope=repository:${repo}:pull" | jq -r .token)"
             curl -fsSL -H "Authorization: Bearer $token" "https://ghcr.io/v2/${repo}/tags/list?n=1000" |
-              jq -r '.tags[]' | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}$' | sort -V
+              jq -r '.tags[]' | grep -E '^[0-9]{4}\.[0-9]{2}\.[0-9]{2}(-r[0-9]+)?$' | sort -V
           }
           if [ -n "$FORCE_TAG" ]; then
             latest="$FORCE_TAG"

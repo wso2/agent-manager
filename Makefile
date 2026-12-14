@@ -24,7 +24,7 @@ help:
 	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
 	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also amp-api down and a key rotation, ~3 min)"
 	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
-	@echo "  make helm-deps               - Update the product chart's dependency on the gateway chart (and Chart.lock)"
+	@echo "  make helm-deps               - Refresh the product chart's copy of the gateway chart"
 	@echo ""
 	@echo "💻 Daily Development (API hot-reloads under air, console via vite):"
 	@echo "  make dev-up                  - Start the stack and the console dev server"

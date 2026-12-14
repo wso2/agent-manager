@@ -136,7 +136,7 @@ To try a change the way a user would, register one of the [samples](../samples) 
 
 There are two charts. The product chart is in [deployments/helm/amp](../deployments/helm/amp/README.md); it bundles the AI Gateway chart in [deployments/helm/gateway](../deployments/helm/gateway/README.md) as a `file://../gateway` dependency, and the gateway chart is also released on its own, for gateways people run themselves. The gateway chart was copied from wso2/api-platform once (see `NOTICE`) and is this repository's to maintain: it does not follow upstream.
 
-After changing the gateway chart, refresh the product chart's copy with `make helm-deps` (it rewrites `Chart.lock`). Check a change with `bash .github/scripts/test-gateway-chart.sh`, `bash .github/scripts/test-amp-chart.sh` and `helm lint --strict` on each chart. To run it end to end, build the `amp` image the chart uses by default and import it into the cluster:
+After changing the gateway chart, refresh the product chart's copy with `make helm-deps`. `Chart.lock` is not committed: the release stamps both charts' versions, and Helm writes the lock as it builds. Check a change with `bash .github/scripts/test-gateway-chart.sh`, `bash .github/scripts/test-amp-chart.sh` and `helm lint --strict` on each chart. To run it end to end, build the `amp` image the chart uses by default and import it into the cluster:
 
 ```bash
 docker build -t amp-api:dev --build-context console-src=console agent-manager-service

@@ -30,6 +30,12 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The Helm the release packages with (.github/actions/setup-helm-k3d),
+      # for the chart checks below.
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.0.5
+
       - name: Check every file runs the same gateway tag
         run: bash .github/scripts/check-gateway-version.sh
         shell: bash

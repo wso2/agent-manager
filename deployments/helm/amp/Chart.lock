@@ -1,6 +1,0 @@
-dependencies:
-- name: gateway
-  repository: file://../gateway
-  version: 0.0.0-dev
-digest: sha256:dd1b3d5b4116deea66a80a4c9ded4484bffac8f37dcc8db1cacfecc074214615
-generated: "2026-12-14T14:40:53.981104+05:30"

@@ -177,7 +177,7 @@ remote_gateways() {
 # restarts Agent Manager, the gateways reconnect with backoff, and Agent
 # Manager limits how often one gateway may connect, so that takes longer.
 remotes_active() {
-    local token gw state toml
+    local token gw state toml code
     token="$(api_token)"
     for gw in "${REMOTES[@]}"; do
         state=""
@@ -192,9 +192,21 @@ remotes_active() {
             return 1
         fi
         toml="$(kubectl -n "$GATEWAY_NAMESPACE" get configmap "$gw-gateway-config" -o jsonpath='{.data.config\.toml}')"
-        grep -qx 'insecure_skip_verify = false' <<<"$toml" ||
-            { echo "FAIL gateway $gw does not verify Agent Manager's certificate" >&2; return 1; }
+        # [controller.controlplane]'s own setting, and every key set fetch.
+        if [ "$(awk '/^ *\[/{s=($0 ~ /^ *\[controller\.controlplane\]$/)} s && /^ *insecure_skip_verify = /{print $3}' <<<"$toml")" != false ] ||
+            grep -q 'skipTlsVerify = true' <<<"$toml"; then
+            echo "FAIL gateway $gw does not verify Agent Manager's certificate" >&2
+            return 1
+        fi
         echo "PASS gateway $gw is ACTIVE over verified TLS"
+        # Its runtime answers a request (an unknown route: the router's 404).
+        code="$(kubectl -n "$GATEWAY_NAMESPACE" run "probe-$gw" --rm -i --restart=Never --quiet \
+            --image=docker.io/alpine/k8s:1.33.4 --command -- \
+            curl -s -o /dev/null -w '%{http_code}' "http://$gw-gateway-runtime:8080/helm-smoke-unknown" 2>/dev/null || true)"
+        case "$code" in
+            [1-5][0-9][0-9]) echo "PASS gateway $gw serves requests (HTTP $code)" ;;
+            *) echo "FAIL gateway $gw's runtime did not answer: '$code'" >&2; return 1 ;;
+        esac
     done
 }
 
