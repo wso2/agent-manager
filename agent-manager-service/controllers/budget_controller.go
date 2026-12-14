@@ -262,6 +262,10 @@ func isYAMLRequest(r *http.Request) bool {
 // field it is about as additionalData.field so a form can show the message beside it; anything
 // else is a 500, logged.
 func writeBudgetError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	if errors.Is(err, utils.ErrForbidden) {
+		utils.WriteErrorResponseWithReason(w, http.StatusForbidden, "Forbidden", utils.PublicReason(err), utils.ErrCodeForbidden)
+		return
+	}
 	var be *services.BudgetError
 	if !errors.As(err, &be) {
 		logger.GetLogger(r.Context()).Error(fallback, "error", err)

@@ -82,10 +82,10 @@ type costReportService struct {
 	stopOnce sync.Once
 	done     sync.WaitGroup
 
-	// keptFrom is the first kept month per organization already purged by this process: the first
-	// write of a new month deletes what no longer counts, not a schedule.
+	// sweptFrom is the first kept month every organization's older months were last deleted before:
+	// the flush does it once per new first month.
 	retentionMu sync.Mutex
-	keptFrom    map[string]time.Time
+	sweptFrom   time.Time
 
 	// skipLog limits the log lines about rows that are skipped or dropped: a gateway that keeps
 	// sending the same bad row must not fill the log.
@@ -100,7 +100,7 @@ func NewCostReportService(repo repositories.CostUsageRepository, gatewayRepo rep
 	}
 	return &costReportService{
 		repo: repo, orgs: gatewayOrgs{repo: gatewayRepo}, flush: flush, now: time.Now,
-		pending: map[string]heldCosts{}, stopCh: make(chan struct{}), keptFrom: map[string]time.Time{},
+		pending: map[string]heldCosts{}, stopCh: make(chan struct{}),
 	}
 }
 
@@ -243,6 +243,7 @@ func (s *costReportService) writePending(ctx context.Context) {
 	for ouID, held := range pending {
 		s.write(ctx, ouID, held, slog.With("orgId", ouID))
 	}
+	s.dropOldMonthsOfAllOrgs(ctx, costFirstMonth(s.now()))
 }
 
 // write stores an organization's cost totals. What could not be written because the database
@@ -272,9 +273,7 @@ func (s *costReportService) write(ctx context.Context, ouID string, held heldCos
 			mergeCost(again, row)
 		}
 		s.coalesce(ouID, again)
-		return
 	}
-	s.dropOldMonths(ctx, ouID, costFirstMonth(s.now()), log)
 }
 
 // checkCostSource validates the source of a cost row: 1 to 64 printable characters, no NUL.
@@ -396,25 +395,26 @@ func costFirstMonth(now time.Time) time.Time {
 	return monthOf(now).AddDate(0, -(costMonthsKept - 1), 0)
 }
 
-// dropOldMonths deletes the organization's months before first, once per new first month on this
-// process: when a month starts, the oldest kept one goes. A failure is tried again with the next
-// write.
-func (s *costReportService) dropOldMonths(ctx context.Context, ouID string, first time.Time, log *slog.Logger) {
+// dropOldMonthsOfAllOrgs deletes every organization's months before first, once per new first
+// month. A failure is tried again with the next flush.
+func (s *costReportService) dropOldMonthsOfAllOrgs(ctx context.Context, first time.Time) {
 	s.retentionMu.Lock()
-	done := s.keptFrom[ouID].Equal(first)
+	done := s.sweptFrom.Equal(first)
 	s.retentionMu.Unlock()
 	if done {
 		return
 	}
-	deleted, err := s.repo.DeleteBefore(ctx, ouID, first)
+	ctx, cancel := context.WithTimeout(ctx, costWriteTimeout)
+	defer cancel()
+	deleted, err := s.repo.DeleteBeforeAllOrgs(ctx, first)
 	if err != nil {
-		log.Error("Failed to delete cost usage older than the kept months", "error", err)
+		slog.Error("Failed to delete cost usage older than the kept months", "error", err)
 		return
 	}
 	s.retentionMu.Lock()
-	s.keptFrom[ouID] = first
+	s.sweptFrom = first
 	s.retentionMu.Unlock()
 	if deleted > 0 {
-		log.Info("Deleted cost usage older than the kept months", "rows", deleted)
+		slog.Info("Deleted cost usage older than the kept months", "rows", deleted)
 	}
 }

@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"math/big"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -31,6 +32,7 @@ import (
 
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -47,8 +49,9 @@ const (
 
 // BudgetWarningService warns when a budget's spend reaches a threshold of its limit. The usage
 // write's transaction calls OnUsageChange for every row it changed; the warning's delivery rows are
-// written in that same transaction, so a warning is queued if and only if the spend that caused it
-// is stored, and a write that fails is reported again by the gateway and warns again. Delivery then
+// written in that same transaction, under a savepoint: a write that fails is reported again by the
+// gateway and warns again, and a warning that cannot be queued does not undo the spend but is held
+// in memory and queued at a later flush. Delivery then
 // goes through the event dispatcher's queue, like a monitor alert's: the usage write tells the
 // service once it is stored (OnUsageWritten), so a warning is sent when the write that raised it is
 // stored, with no timer of its own.
@@ -56,8 +59,8 @@ type BudgetWarningService interface {
 	// OnUsageChange is the repositories.BudgetUsageChangeHook of the usage write: it queues a
 	// delivery to each of the budget's named channels for every threshold the change crossed.
 	OnUsageChange(ctx context.Context, tx *gorm.DB, change repositories.BudgetUsageChange) error
-	// OnUsageWritten is called after a usage write is stored. When that write queued a warning,
-	// it puts the jobs of the queued warnings on the event delivery queue; otherwise it does
+	// OnUsageWritten is called after a usage write is stored, and at every flush. It first tries
+	// again the warnings that could not be queued. When a warning was queued, it puts the jobs of the queued warnings on the event delivery queue; otherwise it does
 	// nothing. Without an event bus it does nothing: the deliveries stay queued.
 	OnUsageWritten(ctx context.Context)
 }
@@ -80,10 +83,27 @@ type budgetWarningService struct {
 	// guards it.
 	mu      sync.Mutex
 	skipped map[string]struct{}
+	// transact is inTransaction; a test replaces it. held are the usage changes whose warnings
+	// could not be queued, guarded by heldMu.
+	transact func(context.Context, *gorm.DB, func(*gorm.DB) error) error
+	heldMu   sync.Mutex
+	held     []repositories.BudgetUsageChange
 }
 
 // maxSkippedChannelLogKeys bounds skipped; when it is full the log starts over.
 const maxSkippedChannelLogKeys = 1000
+
+// maxHeldWarnings bounds the usage changes whose warnings are kept for another try.
+const maxHeldWarnings = 1000
+
+// inTransaction runs fn in a transaction: under a savepoint of tx, or in one of its own when tx
+// is nil.
+func inTransaction(ctx context.Context, tx *gorm.DB, fn func(*gorm.DB) error) error {
+	if tx == nil {
+		tx = db.DB(ctx)
+	}
+	return tx.Transaction(fn)
+}
 
 // NewBudgetWarningService creates a BudgetWarningService. bus may be nil (events off): warnings
 // are still queued as deliveries, and sent once a replica with a bus runs.
@@ -100,7 +120,7 @@ func NewBudgetWarningService(
 	return &budgetWarningService{
 		repo: repo, eventRepo: eventRepo, bus: bus, orgHandle: orgHandle,
 		logger: logger.With("component", "budget-warnings"), now: time.Now,
-		queued: map[string]time.Time{}, skipped: map[string]struct{}{},
+		queued: map[string]time.Time{}, skipped: map[string]struct{}{}, transact: inTransaction,
 	}
 }
 
@@ -151,7 +171,59 @@ func budgetCrossings(cfg *models.BudgetConfig, before, spent string) []budgetCro
 	return out
 }
 
+// OnUsageChange queues the warnings of a usage change under a savepoint of the usage write: when
+// that fails, the write keeps the spend and the warning is queued again at a later flush.
 func (s *budgetWarningService) OnUsageChange(ctx context.Context, tx *gorm.DB, change repositories.BudgetUsageChange) error {
+	err := s.transact(ctx, tx, func(sp *gorm.DB) error { return s.queueWarnings(ctx, sp, change) })
+	if err != nil {
+		s.logger.Error("Failed to queue a budget warning: it is tried again",
+			"budgetId", change.After.BudgetID, "orgId", change.After.OUID, "error", err)
+		s.hold(change)
+	}
+	return nil
+}
+
+// hold keeps a change for another try, up to maxHeldWarnings; one already held is not kept twice.
+func (s *budgetWarningService) hold(change repositories.BudgetUsageChange) {
+	s.heldMu.Lock()
+	defer s.heldMu.Unlock()
+	same := func(h repositories.BudgetUsageChange) bool {
+		return h.Before == change.Before && h.After.Spent == change.After.Spent &&
+			h.After.BudgetID == change.After.BudgetID && h.After.BudgetUsageID == change.After.BudgetUsageID &&
+			h.After.PeriodStart.Equal(change.After.PeriodStart)
+	}
+	switch {
+	case slices.ContainsFunc(s.held, same):
+	case len(s.held) >= maxHeldWarnings:
+		s.logger.Error("Budget warning dropped: too many are waiting to be queued", "budgetId", change.After.BudgetID)
+	default:
+		s.held = append(s.held, change)
+	}
+}
+
+// queueHeld tries again the warnings that could not be queued.
+func (s *budgetWarningService) queueHeld(ctx context.Context) {
+	s.heldMu.Lock()
+	held := s.held
+	s.held = nil
+	s.heldMu.Unlock()
+	var failure error
+	failed := 0
+	for _, change := range held {
+		err := s.transact(ctx, nil, func(tx *gorm.DB) error { return s.queueWarnings(ctx, tx, change) })
+		if err != nil {
+			failure, failed = err, failed+1
+			s.hold(change)
+		}
+	}
+	if failed > 0 {
+		s.logger.Error("Failed to queue budget warnings: they are tried again", "warnings", failed, "error", failure)
+	}
+}
+
+// queueWarnings queues, in tx, a delivery to each of the budget's channels for every threshold
+// the change crossed.
+func (s *budgetWarningService) queueWarnings(ctx context.Context, tx *gorm.DB, change repositories.BudgetUsageChange) error {
 	row := change.After
 	b, err := s.repo.BudgetByID(ctx, tx, row.OUID, row.BudgetID)
 	if errors.Is(err, utils.ErrBudgetNotFound) {
@@ -314,6 +386,7 @@ func budgetPeriodEnd(period string, start time.Time) time.Time {
 }
 
 func (s *budgetWarningService) OnUsageWritten(ctx context.Context) {
+	s.queueHeld(ctx)
 	if s.bus == nil || !s.unsent.Swap(false) {
 		return
 	}

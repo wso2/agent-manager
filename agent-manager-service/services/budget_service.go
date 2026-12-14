@@ -32,7 +32,9 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -219,6 +221,9 @@ func (s *budgetService) Create(ctx context.Context, ouID, orgHandle, createdBy s
 	req, reqErr := budgetFromKind(kind)
 	if reqErr != nil {
 		return nil, reqErr
+	}
+	if err := requireChannelAccess(ctx, ouID, nil, req.Warnings); err != nil {
+		return nil, err
 	}
 	budget, errs, err := s.prepareBudget(ctx, s.newReferences(), ouID, orgHandle, createdBy, req)
 	if err != nil {
@@ -531,6 +536,9 @@ func (s *budgetService) Update(ctx context.Context, ouID, orgHandle, name string
 	if fixedErr := fixedFieldsUnchanged(b, req); fixedErr != nil {
 		return nil, fixedErr
 	}
+	if err := requireChannelAccess(ctx, ouID, b.Configuration.Warnings, req.Warnings); err != nil {
+		return nil, err
+	}
 	cfg, errs := validateBudgetEdit(name, b.Configuration, req)
 	if len(errs) > 0 {
 		return nil, errs[0]
@@ -553,6 +561,37 @@ func (s *budgetService) Update(ctx context.Context, ouID, orgHandle, name string
 	}
 	s.notifier.BudgetSaved(ctx, b, false)
 	return s.response(ctx, ouID, orgHandle, b)
+}
+
+// requireChannelAccess refuses naming a notification channel the budget did not already have
+// unless the caller holds events:read, the permission that lists channels. It is checked before
+// the channels are looked up. Keeping or removing channels needs nothing more than the write.
+// Names are compared as they are stored, trimmed.
+func requireChannelAccess(ctx context.Context, ouID string, current *models.BudgetWarnings, next *spec.BudgetWarnings) error {
+	if next == nil {
+		return nil
+	}
+	perm, short := jwtassertion.FirstMissingScope(ctx, rbac.EventsRead)
+	if !short {
+		return nil
+	}
+	for _, name := range next.Channels {
+		if current != nil && slices.Contains(current.Channels, strings.TrimSpace(name)) {
+			continue
+		}
+		// Recorded as requireEnvironmentTier records a missing scope.
+		audit.RecordAncillary(
+			ctx, audit.ActionAuthzDeny,
+			audit.Org(ouID),
+			audit.OutcomeOpt(audit.OutcomeDeny),
+			audit.RequiredPermissions(perm),
+			audit.Detail("reason", "missing-channel-scope"),
+			audit.Detail("missingScope", perm.Scope()),
+			audit.Detail("grantedScopes", jwtassertion.GrantedScopeCount(ctx)),
+		)
+		return fmt.Errorf("%w: %s is required to change spec.warnings.channels", utils.ErrForbidden, perm.Scope())
+	}
+	return nil
 }
 
 // fixedFieldsUnchanged checks an update sends the fields fixed after creation as stored: period,

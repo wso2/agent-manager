@@ -325,9 +325,9 @@ func usageRow(ouID string, a models.ReportedBudgetUsage) (models.BudgetUsage, er
 }
 
 // canonicalAmount is the only form of an amount a gateway reports: a non-negative decimal without
-// sign, exponent, padding or a bare point, with at most 12 decimals. The gateway formats with
-// strconv.FormatFloat(v, 'f', -1, 64) rounded to 6 decimals, so real data always matches.
-var canonicalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]{1,12})?$`)
+// sign, exponent, padding, a trailing zero or a bare point, with at most 12 decimals. The gateway
+// formats with strconv.FormatFloat(v, 'f', -1, 64) rounded to 6 decimals, so real data always matches.
+var canonicalAmount = regexp.MustCompile(`^(0|[1-9][0-9]*)(\.[0-9]{0,11}[1-9])?$`)
 
 // checkAmount checks an amount is a canonical non-negative decimal of at most 32 characters (its
 // VARCHAR(32) column) and a count of 0 or more (an int64 is within BIGINT). The error names the
@@ -361,6 +361,20 @@ func checkText(field, v string, max int, required bool) error {
 }
 
 // keyForLog bounds a row key from a report for the log.
+// usagePeriodTolerance is how far ahead of the server a gateway's clock may run: a period
+// that starts within it is already the gateway's current one.
+const usagePeriodTolerance = 10 * time.Minute
+
+// usagePeriodAllowed reports whether start is a period start the budget has at now: the
+// current period's, the one before it (a total reported late), or the next one when it
+// starts within usagePeriodTolerance. The budget's own period gives the starts.
+func usagePeriodAllowed(period string, start, now time.Time) bool {
+	current := budgetPeriodStart(period, now)
+	return start.Equal(current) ||
+		start.Equal(budgetPeriodStart(period, current.Add(-time.Second))) ||
+		start.Equal(budgetPeriodStart(period, now.Add(usagePeriodTolerance)))
+}
+
 func keyForLog(s string) string { return utils.TruncateForLog(utils.SanitizeForLog(s), 64) }
 
 // usageValues are what a usage is separated by, as pages and warnings show it: an agent, which a
@@ -436,6 +450,10 @@ func (s *budgetUsageService) coalesce(ouID string, in *pendingUsage) {
 
 // writePending writes every organization's held totals.
 func (s *budgetUsageService) writePending(ctx context.Context) {
+	// Every flush, also one with nothing to write: a warning still waiting to be queued gets its turn.
+	if s.onWritten != nil {
+		s.onWritten(ctx)
+	}
 	s.mu.Lock()
 	pending := s.pending
 	s.pending = map[string]*pendingUsage{}
@@ -507,6 +525,7 @@ func (s *budgetUsageService) dropped(log *slog.Logger, what, key string, err err
 func (s *budgetUsageService) writeUsages(ctx context.Context, ouID string, usages map[usageKey]pendingBudgetUsage, log *slog.Logger) map[usageKey]pendingBudgetUsage {
 	budgets := map[string]*models.Budget{}
 	items := make([]pendingBudgetUsage, 0, len(usages))
+	now := s.now()
 	for _, u := range usages {
 		b, seen := budgets[u.budget]
 		if !seen {
@@ -522,6 +541,11 @@ func (s *budgetUsageService) writeUsages(ctx context.Context, ouID string, usage
 		}
 		if b == nil {
 			log.Debug("Usage for an unknown budget ignored", "budget", keyForLog(u.budget))
+			continue
+		}
+		if !usagePeriodAllowed(b.Configuration.Limit.Period, u.row.PeriodStart, now) {
+			s.logSkipped(log, "Invalid budget usage ignored",
+				"budget", keyForLog(u.budget), "reason", "periodStart is not a period of the budget")
 			continue
 		}
 		u.row.BudgetID = b.ID

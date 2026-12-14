@@ -32,7 +32,9 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -222,6 +224,9 @@ func (s *budgetService) Import(
 		if len(row.errs) > 0 {
 			continue
 		}
+		if err := s.requireImportChannelAccess(ctx, ouID, row); err != nil {
+			return nil, err
+		}
 		budget, errs, err := s.prepareBudget(ctx, refs, ouID, orgHandle, createdBy, row.req)
 		if err != nil {
 			return nil, err
@@ -276,6 +281,28 @@ func (s *budgetService) Import(
 		s.notifier.BudgetSaved(ctx, b, false)
 	}
 	return result, nil
+}
+
+// requireImportChannelAccess is requireChannelAccess for a row: a budget the file would
+// create has no channels yet, one it would update has the ones it holds now. The budget is
+// read only for a caller without events:read and a row that names channels.
+func (s *budgetService) requireImportChannelAccess(ctx context.Context, ouID string, row *importRow) error {
+	next := row.req.Warnings
+	if next == nil || len(next.Channels) == 0 {
+		return nil
+	}
+	if _, short := jwtassertion.FirstMissingScope(ctx, rbac.EventsRead); !short {
+		return nil
+	}
+	var current *models.BudgetWarnings
+	existing, err := s.budgetRepo.Get(ctx, ouID, row.name)
+	switch {
+	case err == nil:
+		current = existing.Configuration.Warnings
+	case !errors.Is(err, utils.ErrBudgetNotFound):
+		return err
+	}
+	return requireChannelAccess(ctx, ouID, current, next)
 }
 
 // auditImport records an import with what it did, in counts.
