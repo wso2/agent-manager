@@ -42,3 +42,5 @@ f789e53ae813057ab0c8fa8bfa1b488ccafd9158:agent-manager-service/internal/cli/firs
 63e77b794344c2f55bcf37cf7374aa1f336a7279:deployments/compose/db/postgres/schema.sql:generic-api-key:1217
 # SHA-256 checksum of the ai-gateway 002_gateway_span_keys migration in schema.sql after its sent column, not a credential.
 83ee5706cd9b34365be18e3448ae3a98252885d2:deployments/compose/db/postgres/schema.sql:generic-api-key:1213
+# SHA-256 checksum of the ai-gateway 002_gateway_span_keys migration in schema.sql after its sent_seq column, not a credential.
+7e216ead89ffddb2ef35840f8f3ddee355afb661:deployments/compose/db/postgres/schema.sql:generic-api-key:1213
