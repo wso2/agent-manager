@@ -172,6 +172,10 @@ refuses "gateway mode: needs the key set" gateway.amp.jwksUrl --set mode=gateway
 	--set gateway.controlPlane.url=https://amp.example.com:9243 --set gateway.controlPlane.token.existingSecret=t
 refuses "gateway mode: needs a token" gateway.controlPlane.token --set mode=gateway \
 	--set gateway.controlPlane.url=https://amp.example.com:9243 --set gateway.amp.jwksUrl=https://a/j
+check "gateway mode: an explicit <release>-gateway-token Secret is fine" helm template edge "$chart" -n gateways \
+	--set mode=gateway --set gateway.controlPlane.url=https://amp.example.com:9243 \
+	--set gateway.controlPlane.token.existingSecret=edge-gateway-token --set gateway.amp.jwksUrl=https://a/j \
+	--set gateway.listener.host=gw.example.com
 refuses "gateway mode: needs the gateway" gateway.enabled "${gwmode[@]:2}" --set mode=gateway --set gateway.enabled=false
 refuses "unknown mode" mode --set mode=nope
 

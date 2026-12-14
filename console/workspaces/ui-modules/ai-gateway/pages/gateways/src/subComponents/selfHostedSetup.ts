@@ -55,6 +55,8 @@ export interface HelmOptions extends GatewaySettings {
 export interface HelmCommands {
   secret: string;
   install: string;
+  /** Restarts the controller after a new token, by labels: a long release name is hashed. */
+  restart: string;
 }
 
 /**
@@ -91,10 +93,15 @@ export function helmCommands(opts: HelmOptions): HelmCommands {
       `helm install ${opts.release} ${opts.chartRef} --version ${opts.version} -n ${ns} \\`,
       ...sets.map(([key, value], i) => `  --set ${key}=${value}${i < sets.length - 1 ? " \\" : ""}`),
     ].join("\n"),
+    restart:
+      `kubectl rollout restart deployment -n ${ns} ` +
+      `-l app.kubernetes.io/instance=${opts.release},app.kubernetes.io/component=controller`,
   };
 }
 
 export interface DockerOptions extends GatewaySettings {
+  /** The gateway's name: its folder and Compose project. */
+  name: string;
   /** The release's Compose bundle (.tar.gz). */
   bundleUrl: string;
   /** The folder the bundle unpacks to: <dist>-<version>. */
@@ -109,7 +116,10 @@ export interface DockerCommands {
 
 /** gateway-standalone/ from the release's Compose bundle, configured in its .env. */
 export function dockerCommands(opts: DockerOptions): DockerCommands {
+  // A Compose project of its own, so another gateway on the machine never takes it over.
+  const project = `amp-gateway-${opts.name.toLowerCase().replace(/[^a-z0-9_-]/g, "-")}`;
   const env = [
+    `COMPOSE_PROJECT_NAME=${project}`,
     `GATEWAY_CONTROLPLANE_URL=${opts.cpUrl}`,
     `GATEWAY_TOKEN=${opts.token}`,
     `GATEWAY_AMP_JWKS_URL=${opts.jwksUrl}`,
@@ -119,16 +129,35 @@ export function dockerCommands(opts: DockerOptions): DockerCommands {
       : []),
   ];
   return {
-    download: `curl -fsSL ${shellQuote(opts.bundleUrl)} | tar -xz\ncd ${opts.dist}/gateway-standalone`,
+    download: [
+      `mkdir -p ${shellQuote(opts.name)} && cd ${shellQuote(opts.name)}`,
+      `curl -fsSL ${shellQuote(opts.bundleUrl)} | tar -xz`,
+      `cd ${opts.dist}/gateway-standalone`,
+    ].join("\n"),
     configure: ["cat > .env << 'ENVFILE'", ...env, "ENVFILE"].join("\n"),
     // Recreated, so a token written by Reconfigure reaches the running controller.
     start: "docker compose up -d --force-recreate --wait",
   };
 }
 
-/** A gateway's name as a Helm release name: Helm takes at most 53 characters. */
+/** FNV-1a: a short, stable fingerprint of a string, as 8 hex digits. */
+function fingerprint(value: string): string {
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < value.length; i++) {
+    hash ^= value.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
+/**
+ * A gateway's name as a Helm release name: Helm takes at most 53 characters. A longer
+ * name keeps 44 and adds a fingerprint of the whole name, so two gateways never share
+ * a release (or its token Secret), and the same gateway always gets the same one.
+ */
 export function helmReleaseName(gatewayName: string): string {
-  return gatewayName.slice(0, 53).replace(/-+$/, "");
+  if (gatewayName.length <= 53) return gatewayName;
+  return `${gatewayName.slice(0, 44).replace(/-+$/, "")}-${fingerprint(gatewayName)}`;
 }
 
 /**

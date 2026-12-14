@@ -209,7 +209,13 @@ export function SelfHostedSetupSteps({
       version: chartVersion,
     });
   const docker = (secret: string) =>
-    dockerCommands({ ...settings, token: secret, bundleUrl: bundle.url, dist: bundle.dir });
+    dockerCommands({
+      ...settings,
+      name: gateway?.name || "gateway",
+      token: secret,
+      bundleUrl: bundle.url,
+      dist: bundle.dir,
+    });
 
   const handleReconfigure = async () => {
     setReconfiguring(true);
@@ -307,10 +313,8 @@ export function SelfHostedSetupSteps({
           gateway.thunder.jwksUrl=&lt;its key set URL&gt;.
         </StepText>
         <CommandField display={helmShown.install} copyLabel="install command" />
-        <StepText>
-          After a new token, update the Secret and restart the controller: kubectl rollout restart
-          deployment/{release}-gateway-controller -n {HELM_NAMESPACE}.
-        </StepText>
+        <StepText>After a new token, update the Secret and restart the controller:</StepText>
+        <CommandField display={helmShown.restart} copyLabel="restart command" />
       </Step>
     </>
   );
@@ -320,6 +324,8 @@ export function SelfHostedSetupSteps({
       <Step number={1} title="Download the gateway">
         <StepText>
           The release&apos;s Docker Compose bundle carries the gateway in gateway-standalone.
+          Each gateway gets a folder and a Compose project of its own; a second one on the same
+          machine also needs its own GATEWAY_PORT in .env (19080 is the default).
         </StepText>
         <CommandField display={dockerShown.download} copyLabel="download command" />
       </Step>

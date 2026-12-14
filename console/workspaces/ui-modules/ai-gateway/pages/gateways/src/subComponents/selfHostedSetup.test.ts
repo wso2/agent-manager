@@ -93,6 +93,13 @@ describe("helmCommands", () => {
     );
   });
 
+  it("restarts the controller by its labels, whatever the chart names it", () => {
+    expect(helmCommands(HELM).restart).toBe(
+      "kubectl rollout restart deployment -n 'gateways' " +
+        "-l app.kubernetes.io/instance=edge,app.kubernetes.io/component=controller",
+    );
+  });
+
   it("quotes values for the shell", () => {
     expect(helmCommands({ ...HELM, token: "a'b" }).secret).toContain(
       `--from-literal=token='a'"'"'b'`,
@@ -101,6 +108,7 @@ describe("helmCommands", () => {
 });
 
 const DOCKER = {
+  name: "edge",
   bundleUrl: "https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
   dist: "choreo-ai-gateway-2.0.0-m1",
   cpUrl: "https://amp.example.com:9243",
@@ -110,10 +118,18 @@ const DOCKER = {
 };
 
 describe("dockerCommands", () => {
-  it("downloads the release's Compose bundle", () => {
+  it("downloads the release's Compose bundle into a folder of the gateway's own", () => {
     expect(dockerCommands(DOCKER).download).toBe(
-      "curl -fsSL 'https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz' | tar -xz\n" +
+      "mkdir -p 'edge' && cd 'edge'\n" +
+        "curl -fsSL 'https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz' | tar -xz\n" +
         "cd choreo-ai-gateway-2.0.0-m1/gateway-standalone",
+    );
+  });
+
+  it("gives each gateway a Compose project of its own", () => {
+    expect(dockerCommands(DOCKER).configure).toContain("COMPOSE_PROJECT_NAME=amp-gateway-edge");
+    expect(dockerCommands({ ...DOCKER, name: "Edge.West_1" }).configure).toContain(
+      "COMPOSE_PROJECT_NAME=amp-gateway-edge-west_1",
     );
   });
 
@@ -159,9 +175,23 @@ describe("helmReleaseName", () => {
   it("keeps a short gateway name", () => {
     expect(helmReleaseName("edge")).toBe("edge");
   });
-  it("cuts a name to the 53 characters Helm takes, without a trailing hyphen", () => {
+  it("keeps a name of exactly 53 characters", () => {
+    expect(helmReleaseName("a".repeat(53))).toBe("a".repeat(53));
+  });
+  it("shortens a longer name to 53 characters with a suffix from the whole name", () => {
     const name = `${"a".repeat(52)}-bcd`;
-    expect(helmReleaseName(name)).toBe("a".repeat(52));
+    const release = helmReleaseName(name);
+    expect(release.length).toBeLessThanOrEqual(53);
+    expect(release).toMatch(/^a{44}-[0-9a-f]{8}$/);
+    expect(helmReleaseName(name)).toBe(release);
+  });
+  it("gives names that share their first 53 characters different releases", () => {
+    const a = helmReleaseName(`${"a".repeat(53)}b`);
+    const b = helmReleaseName(`${"a".repeat(53)}c`);
+    expect(a).not.toBe(b);
+  });
+  it("drops a hyphen before the suffix", () => {
+    expect(helmReleaseName(`${"a".repeat(43)}--${"b".repeat(20)}`)).toMatch(/^a{43}-[0-9a-f]{8}$/);
   });
 });
 

@@ -180,7 +180,8 @@ bundled defaults (this release's Service and the init Job's token) are wrong.
 {{- if contains $self (tpl (toString $g.amp.jwksUrl) .) -}}
 {{- fail "gateway.amp.jwksUrl is required in mode gateway: <Agent Manager's public URL>/auth/external/jwks.json." -}}
 {{- end -}}
-{{- if and (not $g.controlPlane.token.value) (eq (tpl (toString $g.controlPlane.token.existingSecret) (dict "Values" $g "Release" .Release "Template" .Template)) (printf "%s-gateway-token" .Release.Name)) -}}
+{{- /* Still the default, the init Job's Secret: an explicit name, even the same one, is the user's. */ -}}
+{{- if and (not $g.controlPlane.token.value) (contains "{{ .Release.Name }}-gateway-token" (toString $g.controlPlane.token.existingSecret)) -}}
 {{- fail "gateway.controlPlane.token is required in mode gateway: set existingSecret to a Secret holding the token from the console, or set value." -}}
 {{- end -}}
 {{- end -}}

@@ -108,6 +108,11 @@ describe("SelfHostedSetupSteps", () => {
       screen.getByText(/amp\.jwksUrl='https:\/\/amp\.example\.com\/auth\/external\/jwks\.json'/),
     ).toBeInTheDocument();
     expect(screen.getByText(/listener\.host='gw\.example\.com'/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/kubectl rollout restart deployment .*component=controller/, {
+        selector: "pre",
+      }),
+    ).toBeInTheDocument();
   });
 
   it("keeps the token off screen but copies it in the Secret command", async () => {
