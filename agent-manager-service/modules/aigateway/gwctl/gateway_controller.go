@@ -98,13 +98,6 @@ type GatewayController interface {
 	// Cross-organization, platform-admin only. Not org-scoped like everything
 	// else on this interface — see the handler.
 	GetPlatformGatewayFailureSummary(w http.ResponseWriter, r *http.Request)
-
-	// Identity provider handlers
-	ListIdentityProviders(w http.ResponseWriter, r *http.Request)
-	ListGatewayIdentityProviders(w http.ResponseWriter, r *http.Request)
-	UpsertGatewayIdentityProvider(w http.ResponseWriter, r *http.Request)
-	DeleteGatewayIdentityProvider(w http.ResponseWriter, r *http.Request)
-	DiscoverOidcConfiguration(w http.ResponseWriter, r *http.Request)
 }
 
 type gatewayController struct {
@@ -140,8 +133,6 @@ func handleGatewayErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, gwerr.ErrGatewayEnvironmentFixed):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", gwerr.ErrCodeGatewayEnvironmentFixed)
-	case errors.Is(err, gwerr.ErrGatewayIdentityProviderUnsupported):
-		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, err.Error(), "", gwerr.ErrCodeIdentityProviderUnsupported)
 	case errors.Is(err, gwerr.ErrGatewayTokenLimitReached):
 		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, gwerr.ErrGatewayTokenNotFound):

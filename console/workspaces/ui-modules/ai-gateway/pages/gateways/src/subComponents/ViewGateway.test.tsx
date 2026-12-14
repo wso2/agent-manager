@@ -67,14 +67,6 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   formatRelativeTime: () => "3 days ago",
 }));
 
-vi.mock("./GatewayIdentityProvidersCard", () => ({
-  GatewayIdentityProvidersCard: ({ configMode }: { configMode: string }) => (
-    <div>
-      {configMode === "manual" ? "self-hosted identity providers card" : "identity providers card"}
-    </div>
-  ),
-}));
-
 vi.mock("./SelfHostedGatewayTokensCard", () => ({
   SelfHostedGatewayTokensCard: () => <div>tokens card</div>,
 }));
@@ -149,8 +141,6 @@ describe("ViewGateway hosting", () => {
 
     expect(screen.getByText("setup steps")).toBeInTheDocument();
     expect(screen.getByText("tokens card")).toBeInTheDocument();
-    // A self-hosted gateway registers identity providers too, by hand in its config.toml.
-    expect(screen.getByText("self-hosted identity providers card")).toBeInTheDocument();
   });
 
   it("shows the steps a token the add page left behind, and forgets it on leaving", async () => {
@@ -185,10 +175,9 @@ describe("ViewGateway hosting", () => {
     expect(screen.queryByText("Environments")).not.toBeInTheDocument();
   });
 
-  it("shows a managed gateway's identity providers", () => {
+  it("shows a managed gateway's details only", () => {
     renderGateway("MANAGED");
 
-    expect(screen.getByText("identity providers card")).toBeInTheDocument();
     expect(screen.queryByText("setup steps")).not.toBeInTheDocument();
     expect(screen.queryByText("tokens card")).not.toBeInTheDocument();
   });
@@ -246,7 +235,6 @@ describe("ViewGateway details", () => {
     expect(screen.getByText(/Failed to load gateway\. gateway not found/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "gw-1" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit gateway" })).not.toBeInTheDocument();
-    expect(screen.queryByText("identity providers card")).not.toBeInTheDocument();
   });
 
   it("shows no details while loading", () => {

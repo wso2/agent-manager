@@ -24,7 +24,6 @@ import (
 	"log/slog"
 	"os"
 	"strings"
-	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -99,10 +98,7 @@ func (s *DefaultGatewaySeeder) Seed(ctx context.Context) error {
 			"name", s.cfg.Name, "registered", gateway.Vhost, "configured", s.cfg.Vhost)
 	}
 
-	if err := s.ensureToken(ctx, gateway, token, prefix); err != nil {
-		return err
-	}
-	return s.ensureThunderKeyManager(s.platform.IdentityProvider(ctx), gateway)
+	return s.ensureToken(ctx, gateway, token, prefix)
 }
 
 // token is the configured token, or the content of the configured token file.
@@ -141,44 +137,5 @@ func (s *DefaultGatewaySeeder) ensureToken(ctx context.Context, gateway *gwmodel
 	}
 	s.gateways.InvalidateGatewayTokensCache(gateway.UUID)
 	s.logger.Info("Stored the default gateway's registration token", "name", s.cfg.Name, "gatewayID", gateway.UUID)
-	return nil
-}
-
-// ensureThunderKeyManager records the core's identity provider, the one the deployment writes
-// into the bundled gateway's config.toml, so agent OAuth, which accepts only recorded issuers,
-// accepts the one the gateway trusts. A managed gateway refuses identity providers through the
-// API, so nothing else would record it. When the core has no ThunderID it does nothing, and a
-// record that already matches is left as it is.
-func (s *DefaultGatewaySeeder) ensureThunderKeyManager(idp modkit.IdentityProvider, gateway *gwmodels.Gateway) error {
-	if idp.Issuer == "" {
-		return nil
-	}
-	name := gwmodels.ThunderKeyManagerIdentityProviderName
-	existing, err := s.repo.ListIdentityProvidersByGateway(gateway.UUID.String())
-	if err != nil {
-		return fmt.Errorf("default gateway: list its identity providers: %w", err)
-	}
-	for _, p := range existing {
-		if p.Name == name && p.Type == gwmodels.IdentityProviderTypeSystem &&
-			p.Issuer == idp.Issuer && p.JWKSUri == idp.JWKSURL {
-			return nil
-		}
-	}
-	now := time.Now()
-	if err := s.repo.UpsertIdentityProvider(&gwmodels.GatewayIdentityProvider{
-		UUID:        uuid.New(),
-		GatewayUUID: gateway.UUID,
-		Name:        name,
-		Issuer:      idp.Issuer,
-		JWKSUri:     idp.JWKSURL,
-		Description: "The platform identity provider",
-		Type:        gwmodels.IdentityProviderTypeSystem,
-		CreatedAt:   now,
-		UpdatedAt:   now,
-	}); err != nil {
-		return fmt.Errorf("default gateway: record its %s identity provider: %w", name, err)
-	}
-	s.logger.Info("Recorded the default gateway's platform identity provider",
-		"name", s.cfg.Name, "gatewayID", gateway.UUID, "issuer", idp.Issuer)
 	return nil
 }

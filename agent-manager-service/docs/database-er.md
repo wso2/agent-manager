@@ -144,6 +144,34 @@ erDiagram
         time claimed_until "nullable"
         time created_at
     }
+    identity_providers {
+        id id PK
+        id org_id FK
+        text handle
+        text display_name
+        text description "nullable"
+        text type
+        json config
+        id credential_ref FK "nullable"
+        text created_by "nullable"
+        text updated_by "nullable"
+        time created_at
+        time updated_at
+    }
+    oauth2_keys {
+        id id PK
+        id org_id FK
+        text handle
+        id identity_provider_id FK
+        text display_name
+        text consumer_key
+        json config
+        id registration_token_ref FK "nullable"
+        text created_by "nullable"
+        text updated_by "nullable"
+        time created_at
+        time updated_at
+    }
     event_destinations {
         id id PK
         id org_id FK
@@ -310,6 +338,9 @@ erDiagram
     agents ||--o{ agent_labels : owns
     agents ||--o{ agent_identities : owns
     environments ||--o{ agent_identities : has
+    secrets ||--o{ identity_providers : has
+    identity_providers ||--o{ oauth2_keys : has
+    secrets ||--o{ oauth2_keys : has
     secrets ||--o{ event_destinations : has
     event_destinations ||--o{ event_destination_projects : owns
     projects ||--o{ event_destination_projects : has

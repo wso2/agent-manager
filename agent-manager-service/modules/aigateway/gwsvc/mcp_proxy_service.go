@@ -1339,8 +1339,8 @@ func (s *MCPProxyService) validateMCPEndpointSecurity(
 }
 
 // errMCPIdentityOnSelfHostedGateway refuses Agent Identity security where the binding's gateway
-// is self-hosted. Such a gateway takes its key managers from its own static config, and AMS
-// pushes it no ThunderKeyManager, so mcp-auth would reject every identity token with a 401.
+// is self-hosted. Such a gateway takes its key managers from its operator's config.toml, which
+// has no ThunderKeyManager, so mcp-auth would reject every identity token with a 401.
 var errMCPIdentityOnSelfHostedGateway = fmt.Errorf("%w: Agent Identity isn't available on self-hosted gateways", httpx.ErrInvalidInput)
 
 // validateMCPEndpointPlacement resolves the egress gateway for every (endpoint, environment)

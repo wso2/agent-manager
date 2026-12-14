@@ -345,7 +345,17 @@ export interface PluginPageTabContribution extends PluginContributionBase {
 export const PLUGIN_PAGE_TABS = {
   /** An LLM provider's page. Props: LLMProviderTabProps. */
   llmProvider: "llm-provider",
+  /** The organization's Credentials page, after its own tabs. Props: CredentialsTabProps. */
+  credentials: "credentials",
 } as const;
+
+/**
+ * What the Credentials page's contributed tabs receive. A tab puts its create button beside the
+ * tabs with the page's TabActionsProvider slot.
+ */
+export interface CredentialsTabProps {
+  orgName: string;
+}
 
 /** What an LLM provider's contributed tabs receive. */
 export interface LLMProviderTabProps {
