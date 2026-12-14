@@ -57,6 +57,7 @@ import {
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
   useTokenScopes,
+  useCostManagementEnabled,
   useEventsEnabled,
   useShadowAgentsEnabled,
 } from "@agent-management-platform/api-client";
@@ -181,7 +182,8 @@ function useBuildNavEntries(): NavEntry[] {
   const canSeeAgentIdentities = agentIdEnabled && hasAccess("agent_identity_read");
   const canSeeEvaluators = hasAccess("evaluator_read");
   // Cost management opens with costs.read; budget actions check their own access.
-  const canSeeCosts = hasAccess("cost_read");
+  const costManagementEnabled = useCostManagementEnabled();
+  const canSeeCosts = hasAccess("cost_read") && costManagementEnabled;
   const canSeeMcpServers = hasAccess("mcp_server_read");
 
   // Memoized on plain booleans, so callers (the top bar's breadcrumb model, the

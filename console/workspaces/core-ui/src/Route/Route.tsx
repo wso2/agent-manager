@@ -102,6 +102,7 @@ import {
 import {
   legacyOrgRedirectPath,
   orgRouteId,
+  useCostManagementEnabled,
   useListOrganizations,
   useGetProject,
   useGetAgent,
@@ -265,7 +266,9 @@ export function RootRouter() {
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
   const { canView: canViewEnvironments } = useEnvironmentFeatures();
   const { canView: canViewGateways } = useGatewayFeatures();
-  const canViewCosts = useFeatureManagement().hasAccess("cost_read");
+  const costManagementEnabled = useCostManagementEnabled();
+  const canViewCosts =
+    useFeatureManagement().hasAccess("cost_read") && costManagementEnabled;
   // Off, the Shadow Agent Discovery and agent registry routes do not exist, so a
   // direct link renders the not-found page.
   const shadowAgentsEnabled = useShadowAgentsEnabled();

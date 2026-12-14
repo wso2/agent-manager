@@ -28,3 +28,13 @@ export function useRuntimeConfig() {
     retry: 1,
   });
 }
+
+/**
+ * Whether cost management is on. The service decides, through GET /api/v1/config; the
+ * console has no flag of its own. On unless the service says it is off, so a service that
+ * does not say yet keeps the Cost pages.
+ */
+export function useCostManagementEnabled(): boolean {
+  const { data } = useRuntimeConfig();
+  return data?.costManagementEnabled !== false;
+}

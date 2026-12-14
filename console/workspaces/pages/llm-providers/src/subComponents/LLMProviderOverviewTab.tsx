@@ -31,6 +31,7 @@ import {
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
+  useCostManagementEnabled,
   useCreateLLMProviderAPIKey,
   useListGateways,
   useListLLMDeployments,
@@ -106,7 +107,9 @@ export function LLMProviderOverviewTab({
 }: LLMProviderOverviewTabProps) {
   const theme = useTheme();
   const { canWrite } = useResourceAccess("llm_provider");
-  const canReadCost = useFeatureManagement().hasAccess("cost_read");
+  const costManagementEnabled = useCostManagementEnabled();
+  const canReadCost =
+    useFeatureManagement().hasAccess("cost_read") && costManagementEnabled;
   const [isDownloading, setIsDownloading] = useState(false);
   const [downloadError, setDownloadError] = useState<string | null>(null);
 
