@@ -38,7 +38,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
-	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
@@ -141,8 +140,9 @@ func (o fixedOrg) DefaultOrgID(context.Context) string { return string(o) }
 // observability-query takes: it signs each key with a key pair of its own,
 // names the gateway and its organization, and serves the public half at the
 // keys URL until a cancel reaches it, also one made while it was down. Keys
-// outlive its restart; another organization's gateway gets no key or cancel;
-// with the module off there are none to make.
+// outlive its restart; deleting a gateway cancels all its keys; another
+// organization's gateway gets no key or cancel; with the module off there are
+// none to make.
 func TestObservabilityGatewayKeys(t *testing.T) {
 	w := newObsWorld(t)
 	ctx := context.Background()
@@ -217,19 +217,15 @@ func TestObservabilityGatewayKeys(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, string(line), string(again), "a second key for a listed one")
 
-	// Deleting a gateway cancels all its keys. Other packages' sweeps would
-	// take this one's deleted gateways on PostgreSQL, where packages run in
-	// parallel.
-	if config.GetConfig().Database.Driver == "sqlite" {
-		require.NoError(t, gwrepo.NewGatewayRepo(w.db).Delete(gw.UUID.String(), w.a.id))
-		require.NoError(t, keys.CancelDeleted(ctx))
-		require.Eventually(t, func() bool {
-			_, ok := gatewayKeyAt(t, restarted, second.Key)
-			return !ok
-		}, 10*time.Second, 50*time.Millisecond, "a deleted gateway's key")
-		_, ok = gatewayKeyAt(t, restarted, token)
-		assert.True(t, ok, "deleting a gateway cancelled another gateway's key")
-	}
+	// Deleting a gateway cancels all its keys, on the gateway keys round.
+	require.NoError(t, gwrepo.NewGatewayRepo(w.db).Delete(gw.UUID.String(), w.a.id))
+	require.NoError(t, keys.CancelDeleted(ctx))
+	require.Eventually(t, func() bool {
+		_, ok := gatewayKeyAt(t, restarted, second.Key)
+		return !ok
+	}, 10*time.Second, 50*time.Millisecond, "a deleted gateway's key")
+	_, ok = gatewayKeyAt(t, restarted, token)
+	assert.True(t, ok, "deleting a gateway cancelled another gateway's key")
 
 	// Every request and cancel is answered and gone; neither table holds a key.
 	require.Eventually(t, func() bool {
