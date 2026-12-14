@@ -187,7 +187,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		Expect(proxyAPIKey).NotTo(BeEmpty(), "proxy API key must be set")
 
 		chatBody := map[string]any{
-			"model": "gpt-5-mini",
+			"model": Cfg.OpenAIModel,
 			"messages": []map[string]string{
 				{"role": "user", "content": "Say hello in one word"},
 			},
@@ -258,7 +258,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		Expect(proxyAPIKey).NotTo(BeEmpty())
 
 		chatBody := map[string]any{
-			"model": "gpt-5-mini",
+			"model": Cfg.OpenAIModel,
 			"messages": []map[string]string{
 				{"role": "user", "content": "Say hello in one word"},
 			},
