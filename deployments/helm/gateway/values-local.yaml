@@ -1,0 +1,38 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs LLC licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# Local development values for the Gateway Helm chart.
+# Usage: helm install gateway ./gateway-helm-chart -f values-local.yaml
+#
+# This file overrides default values for local development:
+# - Uses IfNotPresent pullPolicy to use locally built images
+# - Uses latest tag for local builds
+# - Enables at-rest encryption, pointing at a locally-provisioned key secret named
+#   "gateway-encryption-keys" (create it first — see the README "At-rest Encryption").
+
+gateway:
+  controller:
+    image:
+      tag: "latest"
+      pullPolicy: IfNotPresent
+    encryptionKeys:
+      enabled: true
+      secretName: gateway-encryption-keys
+
+  gatewayRuntime:
+    image:
+      tag: "latest"
+      pullPolicy: IfNotPresent

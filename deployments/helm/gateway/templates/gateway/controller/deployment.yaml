@@ -1,0 +1,395 @@
+{{- /*
+Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+
+Choreo Labs LLC licenses this file to you under the Apache License,
+Version 2.0 (the "License"); you may not use this file except
+in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/ -}}
+{{- $controller := .Values.gateway.controller -}}
+{{- $llmPricing := .Values.gateway.gatewayRuntime.policies.llmPricing -}}
+{{- $deployment := $controller.deployment -}}
+{{- $serverTls := default (dict) .Values.gateway.config.controller.server.tls -}}
+{{- $restApiTls := $controller.restApiTls -}}
+{{- $mountRestApiCerts := and $serverTls.enabled (ne $restApiTls.certificateProvider "none") -}}
+{{- $audit := .Values.gateway.config.controller.audit | default dict -}}
+{{- $auditFileSelected := false -}}
+{{- if and (kindIs "bool" $audit.enabled) $audit.enabled -}}
+  {{- range ($audit.outputs | default list) -}}
+    {{- if eq (lower (trim .)) "file" -}}{{- $auditFileSelected = true -}}{{- end -}}
+  {{- end -}}
+{{- end -}}
+{{- $auditLogVolume := merge (dict) ($controller.auditLogVolume | default dict) (dict "mountPath" "/var/log/wso2" "sizeLimit" "512Mi") -}}
+{{- /* Resolved like gatewayRuntime.trafficLogVolume: hasKey, not merge, so an explicit false is kept. */ -}}
+{{- $alvEnabled := $auditFileSelected -}}
+{{- if hasKey $auditLogVolume "enabled" -}}
+  {{- $alvEnabled = $auditLogVolume.enabled -}}
+{{- end -}}
+{{- $auditLogVolume = set $auditLogVolume "enabled" $alvEnabled -}}
+{{- if and $auditLogVolume.enabled $auditFileSelected -}}
+  {{- $logPath := "" -}}
+  {{- if $audit.file -}}{{- $logPath = $audit.file.path | default "" -}}{{- end -}}
+  {{- $mount := printf "%s/" (trimSuffix "/" (clean $auditLogVolume.mountPath)) -}}
+  {{- /* clean collapses "../" so a path cannot match the prefix and resolve outside the mount. */ -}}
+  {{- if and $logPath (not (hasPrefix $mount (clean $logPath))) -}}
+    {{- fail (printf "gateway.config.controller.audit.file.path (%q) is not under gateway.controller.auditLogVolume.mountPath (%q), so it would not land on the audit log volume: the controller would fail to start, or write the log onto its database volume. Move the path under the mount, change the mountPath, or set auditLogVolume.enabled=false if you are mounting your own volume." $logPath $auditLogVolume.mountPath) -}}
+  {{- end -}}
+{{- end -}}
+{{- /* Secrets delivered as env vars (source: env, default) or as mounted files
+       (source: file, read by config.toml's {{ file }} token, never in the env). */ -}}
+{{- $cpTokenSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "token") | fromYaml -}}
+{{- $pgSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "postgres") | fromYaml -}}
+{{- $sqlSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "sqlserver") | fromYaml -}}
+{{- $redisSecret := include "gateway-operator.controllerSecret" (dict "root" . "which" "redis") | fromYaml -}}
+{{- $secretMounts := (include "gateway-operator.controllerSecretMounts" . | fromYaml).mounts -}}
+{{- if $deployment.enabled }}
+{{- if and $serverTls.enabled (eq $restApiTls.certificateProvider "secret") (not $restApiTls.secret.name) }}
+{{- fail "gateway.controller.restApiTls.secret.name is required when gateway.config.controller.server.tls.enabled=true and restApiTls.certificateProvider=secret." }}
+{{- end }}
+{{- if not $controller.encryptionKeys.enabled }}
+{{- fail "gateway.controller.encryptionKeys must be enabled: at-rest encryption is mandatory. Provision the AES-256 key secret and set gateway.controller.encryptionKeys.enabled=true with a secretName." }}
+{{- end }}
+{{- end }}
+{{- if $deployment.enabled }}
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ include "gateway-operator.fullname" . }}-controller
+  labels:
+    {{- include "gateway-operator.componentLabels" (list . "controller" $deployment.labels) | nindent 4 }}
+  {{- with (include "gateway-operator.annotations" (list . $deployment.annotations)) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- if not $controller.hpa.enabled }}
+  replicas: {{ $deployment.replicaCount }}
+  {{- end }}
+  {{- with $deployment.strategy }}
+  strategy:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    matchLabels:
+      {{- include "gateway-operator.componentSelectorLabels" (list . "controller") | nindent 6 }}
+  template:
+    metadata:
+      labels:
+        {{- include "gateway-operator.componentPodLabels" (list . "controller" $deployment.podLabels) | nindent 8 }}
+      {{- $podAnnotations := omit (merge (dict) (default (dict) $deployment.podAnnotations) (default (dict) .Values.commonAnnotations)) "checksum/config" }}
+      annotations:
+        checksum/config: {{ include (print $.Template.BasePath "/gateway/gateway-config.yaml") . | sha256sum }}
+        {{- with (include "gateway-operator.adminCredentials" . | fromYaml).checksum }}
+        {{- /* The controller reads the mounted password only at startup, so a changed
+               password rolls the pod. */}}
+        checksum/admin-credentials: {{ . }}
+        {{- end }}
+        {{- with $podAnnotations }}
+        {{- include "gateway-operator.renderStringMap" . | nindent 8 }}
+        {{- end }}
+    spec:
+      serviceAccountName: {{ include "gateway-operator.serviceAccountName" . }}
+      {{- with (include "gateway-operator.componentImagePullSecretsBlock" (dict "root" . "componentPullSecrets" $controller.imagePullSecrets)) }}
+      {{- . | nindent 6 }}
+      {{- end }}
+      {{- with $deployment.podSecurityContext }}
+      securityContext:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $deployment.priorityClassName }}
+      priorityClassName: {{ . | quote }}
+      {{- end }}
+      {{- with $deployment.nodeSelector }}
+      nodeSelector:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $deployment.affinity }}
+      affinity:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $deployment.tolerations }}
+      tolerations:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $deployment.topologySpreadConstraints }}
+      topologySpreadConstraints:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if hasKey $deployment "terminationGracePeriodSeconds" }}
+      terminationGracePeriodSeconds: {{ $deployment.terminationGracePeriodSeconds }}
+      {{- end }}
+      {{- with $deployment.hostAliases }}
+      hostAliases:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- with $deployment.dnsPolicy }}
+      dnsPolicy: {{ . }}
+      {{- end }}
+      {{- with $deployment.dnsConfig }}
+      dnsConfig:
+        {{- toYaml . | nindent 8 }}
+      {{- end }}
+      {{- if hasKey $deployment "automountServiceAccountToken" }}
+      automountServiceAccountToken: {{ $deployment.automountServiceAccountToken }}
+      {{- end }}
+      containers:
+        - name: gateway-controller
+          image: {{ include "gateway-operator.componentImage" (dict "root" . "repository" $controller.image.repository "defaultRepository" "ghcr.io/wso2/api-platform/gateway-controller" "tag" $controller.image.tag) | quote }}
+          imagePullPolicy: {{ $controller.image.pullPolicy }}
+          {{- with $deployment.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          args:
+            - "-config"
+            - "/etc/gateway-controller/config.toml"
+            {{- if $secretMounts }}
+            {{- /* Controller-only overlay holding the {{ file }} tokens for mounted secrets;
+                   merged over config.toml (see gateway-config.yaml). */}}
+            - "-config"
+            - "/etc/gateway-controller/controller-secrets.toml"
+            {{- end }}
+          env:
+            {{- if eq $cpTokenSecret.source "env" }}
+            - name: APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN
+              {{- if $controller.controlPlane.token.secretName }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $controller.controlPlane.token.secretName }}
+                  key: {{ $controller.controlPlane.token.key | default "token" }}
+              {{- else }}
+              value: {{ $controller.controlPlane.token.value | quote }}
+              {{- end }}
+            {{- end }}
+            - name: GATEWAY_CONTROLLER_HOST
+              value: {{ default (printf "%s-controller" (include "gateway-operator.fullname" .)) $deployment.env.gatewayControllerHost | quote }}
+            {{- if and (eq .Values.gateway.config.controller.storage.type "postgres") $controller.postgres.passwordSecretRef.name (eq $pgSecret.source "env") }}
+            - name: APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $controller.postgres.passwordSecretRef.name }}
+                  key: {{ $controller.postgres.passwordSecretRef.key | default "password" }}
+            {{- end }}
+            {{- if and (eq .Values.gateway.config.controller.storage.type "sqlserver") $controller.sqlserver.passwordSecretRef.name (eq $sqlSecret.source "env") }}
+            - name: APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $controller.sqlserver.passwordSecretRef.name }}
+                  key: {{ $controller.sqlserver.passwordSecretRef.key | default "password" }}
+            {{- end }}
+            {{- if and $redisSecret.inUse (eq $redisSecret.source "env") }}
+            - name: APIP_GW_REDIS_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  name: {{ $redisSecret.name | quote }}
+                  key: {{ $redisSecret.key | quote }}
+            {{- end }}
+            {{- range (include "gateway-operator.basicAuthUserSecrets" $ | fromYaml).list }}
+            {{- if eq .source "env" }}
+            - name: {{ .envVar }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .name | quote }}
+                  key: {{ .key | quote }}
+            {{- end }}
+            {{- end }}
+            {{- range $deployment.extraEnv }}
+            - {{- toYaml . | nindent 14 }}
+            {{- end }}
+            {{- with $deployment.extraEnvFrom }}
+          envFrom:
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+          ports:
+            {{- if $serverTls.enabled }}
+            - name: rest-tls
+              containerPort: {{ $serverTls.port }}
+              protocol: TCP
+            {{- else }}
+            - name: rest
+              containerPort: {{ $controller.service.ports.rest }}
+              protocol: TCP
+            {{- end }}
+            - name: xds
+              containerPort: {{ $controller.service.ports.xds }}
+              protocol: TCP
+            - name: policy
+              containerPort: {{ $controller.service.ports.policy }}
+              protocol: TCP
+            - name: admin
+              containerPort: {{ $controller.service.ports.admin }}
+              protocol: TCP
+            - name: metrics
+              containerPort: {{ $controller.service.ports.metrics }}
+              protocol: TCP
+          {{- with $deployment.livenessProbe }}
+          livenessProbe:
+            {{- include "gateway-operator.controllerProbe" (dict "probe" . "tls" $serverTls.enabled) | nindent 12 }}
+          {{- end }}
+          {{- with $deployment.startupProbe }}
+          startupProbe:
+            {{- include "gateway-operator.controllerProbe" (dict "probe" . "tls" $serverTls.enabled) | nindent 12 }}
+          {{- end }}
+          {{- with $deployment.readinessProbe }}
+          readinessProbe:
+            {{- include "gateway-operator.controllerProbe" (dict "probe" . "tls" $serverTls.enabled) | nindent 12 }}
+          {{- end }}
+          resources:
+            {{- toYaml ($deployment.resources | default dict) | nindent 12 }}
+          volumeMounts:
+            - name: controller-data
+              mountPath: {{ $deployment.volumeMountPath }}
+            - name: controller-config
+              mountPath: /etc/gateway-controller/config.toml
+              subPath: config.toml
+            {{- if $secretMounts }}
+            - name: controller-config
+              mountPath: /etc/gateway-controller/controller-secrets.toml
+              subPath: controller-secrets.toml
+            {{- end }}
+            {{- if $llmPricing.enabled }}
+            {{- /* The price file the runtime reads, posted to the control plane after each connect when cost tracking or budgets are on. */}}
+            - name: llm-pricing
+              mountPath: /etc/policy-engine/llm-pricing/model_prices.json
+              subPath: model_prices.json
+              readOnly: true
+            {{- end }}
+            {{- if $controller.tls.enabled }}
+            - name: listener-certs
+              mountPath: /app/listener-certs
+              readOnly: true
+            {{- end }}
+            {{- if $mountRestApiCerts }}
+            - name: rest-api-certs
+              mountPath: /app/rest-api-certs
+              readOnly: true
+            {{- end }}
+            {{- if $controller.upstreamCerts.enabled }}
+            {{- if $controller.upstreamCerts.secretName }}
+            - name: upstream-certs
+              mountPath: /app/certificates
+              readOnly: true
+            {{- else if $controller.upstreamCerts.configMapName }}
+            - name: upstream-certs
+              mountPath: /app/certificates
+              readOnly: true
+            {{- end }}
+            {{- end }}
+            {{- if $controller.encryptionKeys.enabled }}
+            - name: encryption-keys
+              mountPath: {{ $controller.encryptionKeys.mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- if $auditLogVolume.enabled }}
+            - name: audit-log
+              mountPath: {{ $auditLogVolume.mountPath | quote }}
+            {{- end }}
+            {{- range $secretMounts }}
+            - name: {{ .volume }}
+              mountPath: {{ .mountPath }}
+              readOnly: true
+            {{- end }}
+            {{- with $deployment.extraVolumeMounts }}
+            {{- toYaml . | nindent 12 }}
+            {{- end }}
+      volumes:
+        - name: controller-data
+          {{- if and $controller.persistence.enabled (eq .Values.gateway.config.controller.storage.type "sqlite") }}
+          persistentVolumeClaim:
+            claimName: {{ if $controller.persistence.existingClaim }}{{ $controller.persistence.existingClaim }}{{ else }}{{ include "gateway-operator.fullname" . }}-controller-data{{ end }}
+          {{- else }}
+          emptyDir: {}
+          {{- end }}
+        - name: controller-config
+          configMap:
+            name: {{ include "gateway-operator.fullname" . }}-config
+            items:
+              - key: config.toml
+                path: config.toml
+              {{- if $secretMounts }}
+              - key: controller-secrets.toml
+                path: controller-secrets.toml
+              {{- end }}
+        {{- if $llmPricing.enabled }}
+        - name: llm-pricing
+          configMap:
+            name: {{ default (printf "%s-llm-pricing" (include "gateway-operator.fullname" .)) $llmPricing.configMapName }}
+        {{- end }}
+        {{- if $controller.tls.enabled }}
+        - name: listener-certs
+          secret:
+            {{- if eq $controller.tls.certificateProvider "cert-manager" }}
+            secretName: {{ include "gateway-operator.fullname" . }}-controller-tls
+            {{- else if eq $controller.tls.certificateProvider "secret" }}
+            secretName: {{ $controller.tls.secret.name }}
+            {{- end }}
+            items:
+              - key: {{ if eq $controller.tls.certificateProvider "cert-manager" }}tls.crt{{ else }}{{ $controller.tls.secret.certKey }}{{ end }}
+                path: default-listener.crt
+              - key: {{ if eq $controller.tls.certificateProvider "cert-manager" }}tls.key{{ else }}{{ $controller.tls.secret.keyKey }}{{ end }}
+                path: default-listener.key
+        {{- end }}
+        {{- if $mountRestApiCerts }}
+        - name: rest-api-certs
+          secret:
+            {{- if eq $restApiTls.certificateProvider "cert-manager" }}
+            secretName: {{ include "gateway-operator.fullname" . }}-controller-rest-api-tls
+            {{- else }}
+            secretName: {{ $restApiTls.secret.name }}
+            {{- end }}
+            items:
+              - key: {{ if eq $restApiTls.certificateProvider "cert-manager" }}tls.crt{{ else }}{{ $restApiTls.secret.certKey }}{{ end }}
+                path: tls.crt
+              - key: {{ if eq $restApiTls.certificateProvider "cert-manager" }}tls.key{{ else }}{{ $restApiTls.secret.keyKey }}{{ end }}
+                path: tls.key
+        {{- end }}
+        {{- if $controller.upstreamCerts.enabled }}
+        {{- if $controller.upstreamCerts.secretName }}
+        - name: upstream-certs
+          secret:
+            secretName: {{ $controller.upstreamCerts.secretName }}
+        {{- else if $controller.upstreamCerts.configMapName }}
+        - name: upstream-certs
+          configMap:
+            name: {{ $controller.upstreamCerts.configMapName }}
+        {{- end }}
+        {{- end }}
+        {{- if $controller.encryptionKeys.enabled }}
+        - name: encryption-keys
+          secret:
+            secretName: {{ $controller.encryptionKeys.secretName }}
+        {{- end }}
+        {{- if $auditLogVolume.enabled }}
+        {{- /* Per pod, so each replica rotates its own file. Keep sizeLimit above 2 x audit.file.max_size_mb. */}}
+        - name: audit-log
+          emptyDir:
+            {{- if $auditLogVolume.sizeLimit }}
+            sizeLimit: {{ $auditLogVolume.sizeLimit }}
+            {{- end }}
+            {{- if $auditLogVolume.medium }}
+            medium: {{ $auditLogVolume.medium | quote }}
+            {{- end }}
+        {{- end }}
+        {{- /* Default file mode on purpose: the chart sets no fsGroup, so a tighter
+               mode could leave the file unreadable for the non-root controller. */}}
+        {{- range $secretMounts }}
+        - name: {{ .volume }}
+          secret:
+            secretName: {{ .secretName | quote }}
+            items:
+              - key: {{ .key | quote }}
+                path: {{ .key | quote }}
+        {{- end }}
+        {{- with $deployment.extraVolumes }}
+        {{- toYaml . | nindent 8 }}
+        {{- end }}
+{{- end }}
