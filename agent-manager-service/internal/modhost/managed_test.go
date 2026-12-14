@@ -458,12 +458,19 @@ func TestModuleSecretsStageAfterRollingBackTheTransaction(t *testing.T) {
 	gdb := db.GetDB()
 	secrets := repositories.NewModuleSecretStore(gdb, store)
 	owner := uuid.New()
+	var attempts int
 	require.NoError(t, repositories.WithCredentialStaging(f.ctx, gdb, func(ctx context.Context, tx *gorm.DB) error {
+		attempts++
+		if attempts > 1 {
+			_, bounded := ctx.Deadline()
+			assert.True(t, bounded, "credential replay must have a deadline even if the caller had none")
+		}
 		if err := moduleRow(tx, f.ou, "module-staged"); err != nil {
 			return err
 		}
 		return secrets.Put(ctx, tx, f.ou, "test-module", owner, "credential")
 	}))
+	assert.Equal(t, 2, attempts)
 	var row models.Secret
 	require.NoError(t, gdb.Where("org_id = ? AND owner_id = ?", f.ou, owner).Take(&row).Error)
 	assert.Empty(t, row.Ciphertext)

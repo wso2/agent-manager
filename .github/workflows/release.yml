@@ -1,4 +1,4 @@
-name: Choreo AI Agent Management Platform Release
+name: Choreo AI Management Platform Release
 
 on:
   workflow_dispatch:
@@ -8,8 +8,15 @@ on:
         required: false
         default: "main"
         type: string
+      product:
+        description: "Product to release (agent-manager-service/config/products.yaml)"
+        required: true
+        default: "ai-gateway"
+        type: choice
+        options:
+          - ai-gateway
       target_version:
-        description: "Target release version (e.g., 0.0.1)"
+        description: "Release version: X.Y.Z-mN, X.Y.Z-alpha, -beta, -rc (numbered from 2: -alpha2, -rc2) or X.Y.Z"
         required: true
         type: string
       create_patch_branch:
@@ -18,7 +25,7 @@ on:
         default: false
         type: boolean
 
-run-name: Agent Manager Release ${{ inputs.target_version }}
+run-name: Release ${{ inputs.product }} ${{ inputs.target_version }}
 
 env:
   REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
@@ -32,24 +39,20 @@ permissions:
 jobs:
   prepare-release:
     name: Prepare Release
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     concurrency:
       group: release-${{ inputs.target_version }}
       cancel-in-progress: false
     permissions:
       contents: write
       packages: write
+    outputs:
+      prerelease: ${{ steps.version.outputs.prerelease }}
     steps:
       - name: Validate inputs
         id: validate
         run: |
-          # Validate target_version format
-          if [[ ! "$TARGET_RELEASE" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$ ]]; then
-            echo "Error: Invalid target_version format. Expected: X.Y.Z"
-            exit 1
-          fi
-
+          # target_version is checked by release-version.sh after checkout.
           # Determine if source-ref is a commit SHA or branch name
           if [[ "$SOURCE_REF" =~ ^[0-9a-f]{7,40}$ ]]; then
             echo "source-type=commit" >> $GITHUB_OUTPUT
@@ -72,6 +75,19 @@ jobs:
           persist-credentials: true
           fetch-depth: 0
           ref: ${{ steps.validate.outputs.source-ref }}
+
+      - name: Check the registry org
+        run: bash .github/scripts/check-registry-org.sh "$REGISTRY_ORG"
+        shell: bash
+
+      # Milestones, alphas, betas and release candidates are pre-releases: they
+      # leave the major tag and patch branches alone and are not marked latest.
+      - name: Check the version
+        id: version
+        run: bash .github/scripts/release-version.sh --check-tag "$TARGET_RELEASE" | tee -a "$GITHUB_OUTPUT"
+        env:
+          TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
 
       - name: Configure Git
         run: |
@@ -125,7 +141,7 @@ jobs:
         shell: bash
 
       - name: Create patch branch
-        if: ${{ inputs.create_patch_branch }}
+        if: ${{ inputs.create_patch_branch && steps.version.outputs.prerelease == 'false' }}
         run: |
           MAJOR=$(echo "$TARGET_RELEASE" | cut -d. -f1)
           MINOR=$(echo "$TARGET_RELEASE" | cut -d. -f2)
@@ -148,6 +164,17 @@ jobs:
             "$TARGET_RELEASE" "${REGISTRY}/${REGISTRY_ORG}"
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
+      # The product's default modules and name go into the release commit, so
+      # the bundle, the release notes and a later promotion all read them there.
+      - name: Make the Compose bundle the product's distribution
+        run: bash .github/scripts/stamp-product.sh "$PRODUCT"
+        env:
+          PRODUCT: ${{ inputs.product }}
         shell: bash
 
       - name: Commit version updates
@@ -191,8 +218,12 @@ jobs:
           echo "✅ Created and pushed tag: $TAG"
           echo "📝 Source: $TAG_MESSAGE"
 
-          # Extract major version and create/update major version tag
-          MAJOR_VERSION=$(echo "$TARGET_RELEASE" | cut -d. -f1)
+          if [ "$PRERELEASE" = true ]; then
+            echo "Pre-release: amp/v${MAJOR_VERSION} stays where it is"
+            exit 0
+          fi
+
+          # Create/update the major version tag
           MAJOR_TAG="amp/v${MAJOR_VERSION}"
           echo "Creating/updating major version tag: $MAJOR_TAG"
 
@@ -210,6 +241,8 @@ jobs:
           COMMIT_SHA: ${{ steps.verify-commit.outputs.commit-sha }}
           SOURCE_TYPE: ${{ steps.validate.outputs.source-type }}
           SOURCE_REF: ${{ steps.validate.outputs.source-ref }}
+          PRERELEASE: ${{ steps.version.outputs.prerelease }}
+          MAJOR_VERSION: ${{ steps.version.outputs.major }}
         shell: bash
 
       - name: Push branch
@@ -223,8 +256,7 @@ jobs:
   load-config:
     name: Load Release Configuration
     needs: prepare-release
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     outputs:
       images: ${{ steps.set-matrix.outputs.images }}
     steps:
@@ -253,8 +285,7 @@ jobs:
   build-images:
     name: Build ${{ matrix.image.name }}
     needs: load-config
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: write
@@ -323,7 +354,9 @@ jobs:
           cp .env.example .env
           # The e2e and security suites know the test stack's client secrets
           # and admin password, so they are fixed rather than generated.
-          bash ../../.github/scripts/compose-ci-settings.sh > ci-settings.yml
+          # They sign in through ThunderID, so the stack runs with idp sign-in.
+          # PRIVATE_EVENTS lets the webhook spec deliver to its sink on the host.
+          PRIVATE_EVENTS=true bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
           export COMPOSE_FILE=docker-compose.yml:ci-settings.yml
           sudo sysctl -w vm.max_map_count=262144
           docker compose up -d --wait --wait-timeout 600
@@ -387,15 +420,117 @@ jobs:
             test/e2e/security-output.log
           retention-days: 7
 
+  # Gates the draft release: the released images must start with the bundle's
+  # own settings and pass the smoke test. E2E above is informative only.
+  smoke:
+    name: Smoke
+    needs: [build-images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout the release
+        uses: actions/checkout@v6
+        with:
+          ref: amp/v${{ inputs.target_version }}
+          persist-credentials: false
+
+      - name: Log in to the container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+
+      # The release commit pins .env.example to the images built above.
+      - name: Start the released stack
+        working-directory: deployments/compose
+        run: |
+          cp .env.example .env
+          docker compose up -d --wait --wait-timeout 600
+        shell: bash
+
+      - name: Smoke checks
+        run: deployments/compose/scripts/smoke.sh amp
+        shell: bash
+
+      - name: Capture stack logs on failure
+        if: failure()
+        working-directory: deployments/compose
+        run: |
+          mkdir -p "$RUNNER_TEMP/release-smoke"
+          docker compose ps -a > "$RUNNER_TEMP/release-smoke/services.txt" 2>&1 || true
+          for service in $(docker compose config --services); do
+            docker compose logs --no-color --tail 300 "$service" > "$RUNNER_TEMP/release-smoke/${service}.log" 2>&1 || true
+          done
+        shell: bash
+
+      - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
+        if: failure()
+        with:
+          name: release-smoke
+          path: ${{ runner.temp }}/release-smoke/
+          retention-days: 7
+
+  # Gates the draft release too: the product's chart, packaged at the release
+  # version, must install on k3d with the released image, pass the smoke
+  # test, and pass it again after an upgrade that keeps its Secrets.
+  helm-smoke:
+    name: Helm smoke
+    needs: [build-images]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      packages: read
+    steps:
+      - name: Checkout the release
+        uses: actions/checkout@v6
+        with:
+          ref: amp/v${{ inputs.target_version }}
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-helm-k3d
+
+      - name: Log in to the container registry
+        uses: docker/login-action@v3
+        with:
+          registry: ${{ env.REGISTRY }}
+          username: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          password: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+
+      # The chart as create-release pushes it.
+      - name: Package the chart
+        run: |
+          helm dependency build deployments/helm/amp
+          helm package deployments/helm/amp --version "$VERSION" --app-version "$VERSION" -d "$RUNNER_TEMP/chart"
+        env:
+          VERSION: ${{ inputs.target_version }}
+        shell: bash
+
+      # The released image is pulled here, where the registry login is, and
+      # imported into the cluster: a fork's packages start private.
+      - name: Install, smoke, upgrade, smoke
+        run: |
+          image="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
+          docker pull -q "$image"
+          IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$RUNNER_TEMP"/chart/*.tgz
+        env:
+          VERSION: ${{ inputs.target_version }}
+        shell: bash
+
   create-release:
     name: Create Release
     # E2E is intentionally NOT a dependency here: it runs in parallel and reports
-    # red/green for the same run, but it does not gate the release.
-    needs: [prepare-release, build-images]
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    # red/green for the same run, but it does not gate the release. The two
+    # smoke jobs do.
+    needs: [prepare-release, build-images, smoke, helm-smoke]
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: write
+      packages: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -414,17 +549,35 @@ jobs:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
+      - name: Setup Go
+        uses: ./.github/actions/setup-go
+
       - name: Package the Compose bundle
         run: |
           bash .github/scripts/build-compose-bundle.sh \
+            --product "$(cat .github/release-product)" \
             "$TARGET_RELEASE" \
             dist/
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
         shell: bash
 
-      - name: Setup Go
-        uses: ./.github/actions/setup-go
+      - uses: ./.github/actions/setup-helm-k3d
+
+      # The release commit's chart, stamped with the product's name and
+      # modules and pinned to the images above, at the release version:
+      # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>.
+      - name: Package and push the Helm chart
+        run: |
+          helm dependency build deployments/helm/amp
+          helm package deployments/helm/amp --version "$TARGET_RELEASE" --app-version "$TARGET_RELEASE" -d "$RUNNER_TEMP/chart"
+          echo "$REGISTRY_PASSWORD" | helm registry login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+          helm push "$RUNNER_TEMP"/chart/*.tgz "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+        env:
+          TARGET_RELEASE: ${{ inputs.target_version }}
+          REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME || github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.REGISTRY_PASSWORD || secrets.GITHUB_TOKEN }}
+        shell: bash
 
       - name: Setup Node.js and pnpm
         uses: ./.github/actions/setup-console-node
@@ -449,53 +602,15 @@ jobs:
       - name: Generate release body
         id: release-body
         run: |
-          CONFIG_FILE=".github/release-config.json"
-
-          {
-            echo "## Release amp/v${VERSION}"
-            echo ""
-            echo "### Docker Images"
-
-            jq -r '.images[].name' "$CONFIG_FILE" | while read -r name; do
-              echo "- \`${REGISTRY}/${REGISTRY_ORG}/${name}:v${VERSION}\`"
-            done
-
-            echo ""
-            echo "### Run it"
-            echo "\`choreo-agent-manager-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
-            echo '```'
-            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.tar.gz"
-            echo "tar xzf choreo-agent-manager-${VERSION}.tar.gz && cd compose"
-            echo "cp .env.example .env && docker compose up -d --wait"
-            echo '```'
-            # Written after packaging, from what is in dist/: a release cut from a
-            # ref older than the .zip bundle has only the .tar.gz.
-            if [ -f "dist/choreo-agent-manager-${VERSION}.zip" ]; then
-              echo "On Windows, in PowerShell, use the \`.zip\` copy:"
-              echo '```powershell'
-              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.zip -OutFile choreo-agent-manager-${VERSION}.zip"
-              echo "Expand-Archive choreo-agent-manager-${VERSION}.zip -DestinationPath . ; Set-Location compose"
-              echo "Copy-Item .env.example .env ; docker compose up -d --wait"
-              echo '```'
-            fi
-            if ls dist/amp_v"${VERSION}"_* >/dev/null 2>&1; then
-              echo ""
-              echo "### Binaries"
-              echo "\`amp\` with the console embedded. The Linux archives are what you build your own \`amp\` image from (\`compose/image\` in the bundle):"
-              echo ""
-              for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
-                echo "- \`amp_v${VERSION}_${t}\`"
-              done
-              echo ""
-              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
-            fi
-          } > /tmp/release-body.md
-
+          bash .github/scripts/release-body.sh \
+            "$VERSION" "${REGISTRY}/${REGISTRY_ORG}" "$REPO_OWNER" dist/ > /tmp/release-body.md
+          title="$(bash .github/scripts/product-info.sh "$(cat .github/release-product)" | sed -n 's/^title=//p')"
+          echo "name=${title} ${VERSION}" >> "$GITHUB_OUTPUT"
           {
             echo "body<<RELEASE_BODY_EOF"
             cat /tmp/release-body.md
             echo "RELEASE_BODY_EOF"
-          } >> $GITHUB_OUTPUT
+          } >> "$GITHUB_OUTPUT"
         env:
           VERSION: ${{ inputs.target_version }}
           # The published URLs follow the repository, not REGISTRY_ORG, which
@@ -508,9 +623,11 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: amp/v${{ inputs.target_version }}
-          name: Release amp/v${{ inputs.target_version }}
+          name: ${{ steps.release-body.outputs.name }}
           body: ${{ steps.release-body.outputs.body }}
           draft: true
+          prerelease: ${{ needs.prepare-release.outputs.prerelease == 'true' }}
+          make_latest: ${{ needs.prepare-release.outputs.prerelease == 'true' && 'false' || 'true' }}
           files: dist/*
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

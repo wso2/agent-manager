@@ -1,0 +1,5 @@
+# What helm-smoke.sh installs with (.github/scripts/helm-smoke.sh): the
+# chart's defaults, but for the URLs, which follow its port-forwards so
+# deployments/compose/scripts/smoke.sh checks them as it does for Compose.
+publicUrl: http://localhost:9000
+internalUrl: https://localhost:9243

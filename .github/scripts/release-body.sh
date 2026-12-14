@@ -1,0 +1,82 @@
+#!/usr/bin/env bash
+# release-body.sh — write the GitHub release notes for a release or a promotion.
+#
+# Reads the product from .github/release-product (the release commit's, written
+# by stamp-product.sh) and lists what is in <dist-dir>: the images, the
+# product's Compose bundle with the commands to run it, its Helm chart with
+# the command to install it (when the release tree has one), and the amp
+# archives.
+# A release cut before products existed has no .github/release-product and is
+# described as ai-gateway.
+#
+# Usage: release-body.sh <version> <registry/org> <repo-owner> <dist-dir>   (run from the repo root)
+set -euo pipefail
+
+USAGE="usage: release-body.sh <version> <registry/org> <repo-owner> <dist-dir>"
+VERSION="${1:?$USAGE}"
+PREFIX="${2:?$USAGE}"
+REPO_OWNER="${3:?$USAGE}"
+DIST_DIR="${4:?$USAGE}"
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+
+PRODUCT="$(cat .github/release-product 2>/dev/null || echo ai-gateway)"
+info="$(bash "$SCRIPT_DIR/product-info.sh" "$PRODUCT")"
+TITLE="$(sed -n 's/^title=//p' <<<"$info")"
+DIST="$(sed -n 's/^dist=//p' <<<"$info")"
+OPTIONAL="$(sed -n 's/^optional=//p' <<<"$info")"
+NAME="${DIST}-${VERSION}"
+DOWNLOAD="https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}"
+
+echo "## ${TITLE} ${VERSION}"
+echo ""
+echo "### Docker images"
+jq -r '.images[].name' .github/release-config.json | while read -r name; do
+    echo "- \`${PREFIX}/${name}:v${VERSION}\`"
+done
+
+echo ""
+echo "### Run it with Docker Compose"
+echo "\`${NAME}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
+echo '```bash'
+echo "curl -fsSLO ${DOWNLOAD}/${NAME}.tar.gz"
+echo "tar xzf ${NAME}.tar.gz && cd ${NAME}"
+echo "cp .env.example .env && docker compose up -d --wait"
+echo '```'
+if [ -f "${DIST_DIR}/${NAME}.zip" ]; then
+    echo "On Windows, in PowerShell, use the \`.zip\` copy:"
+    echo '```powershell'
+    echo "Invoke-WebRequest -Uri ${DOWNLOAD}/${NAME}.zip -OutFile ${NAME}.zip"
+    echo "Expand-Archive ${NAME}.zip -DestinationPath . ; Set-Location ${NAME}"
+    echo "Copy-Item .env.example .env ; docker compose up -d --wait"
+    echo '```'
+fi
+if [ -n "$OPTIONAL" ]; then
+    echo "To switch on more modules, set \`COMPOSE_PROFILES\` in \`.env\` (one or more of: \`${OPTIONAL//,/\`, \`}\`) before \`docker compose up\`."
+fi
+
+if [ -d deployments/helm/amp ]; then
+    echo ""
+    echo "### Install it with Helm"
+    echo "The \`${DIST}\` chart, version \`${VERSION}\`, runs the images above on Kubernetes (one replica, on SQLite):"
+    echo '```bash'
+    echo "helm install amp oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION} -n amp --create-namespace"
+    echo "kubectl -n amp get secret amp-admin -o jsonpath='{.data.password}' | base64 -d; echo"
+    echo "kubectl -n amp port-forward svc/amp 8080:8080"
+    echo '```'
+    echo "Then sign in at http://localhost:8080 as \`admin\` with that password."
+    if [ -n "$OPTIONAL" ]; then
+        echo "More modules (\`${OPTIONAL//,/\`, \`}\`) switch on with \`modules.<name>.enabled=true\`; \`helm show readme oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION}\` describes them and every other setting."
+    fi
+fi
+
+if ls "${DIST_DIR}"/amp_v"${VERSION}"_* >/dev/null 2>&1; then
+    echo ""
+    echo "### Binaries"
+    echo "\`amp\` with the console embedded. The Linux archives are what you build your own \`amp\` image from (\`image/\` in the bundle):"
+    echo ""
+    for t in linux_amd64.tar.gz linux_arm64.tar.gz darwin_amd64.tar.gz darwin_arm64.tar.gz windows_amd64.zip; do
+        echo "- \`amp_v${VERSION}_${t}\`"
+    done
+    echo ""
+    echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
+fi

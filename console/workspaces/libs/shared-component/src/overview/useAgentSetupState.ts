@@ -37,7 +37,8 @@ export interface AgentSetupState {
 }
 
 /**
- * Whether the agent still needs its first-run setup: no LLM configuration, no MCP server
+ * Whether the agent still needs its first-run setup (configure-agent's checklist shows
+ * then, and other overview sections can step aside for it): no LLM configuration, no MCP server
  * and no A2A agent card. Counts are agent-wide, not per environment. A failed fetch is not
  * proof that nothing is configured, so it reads as "done".
  */
@@ -71,6 +72,3 @@ export function useAgentSetupState(
     (!isA2A || card === null);
   return { status: canWrite && !failed && nothingConfigured ? "needed" : "done", isA2A };
 }
-
-/** Opens the agent setup drawer (API key and connection details) via its search param. */
-export const SETUP_SEARCH_PARAM = "setup";

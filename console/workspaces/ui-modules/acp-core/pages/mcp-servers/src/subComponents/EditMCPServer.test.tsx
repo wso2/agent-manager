@@ -19,11 +19,8 @@
 import { fireEvent, screen, waitFor } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const REDACTED = "***REDACTED***";
-
 const hoisted = vi.hoisted(() => ({
   server: { data: undefined as unknown, isLoading: false, error: null as unknown },
-  fetchInfo: { mutateAsync: vi.fn(), isPending: false },
   update: { mutateAsync: vi.fn(), isPending: false },
 }));
 
@@ -31,7 +28,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useGetMCPServer: () => hoisted.server,
-  useFetchMCPServerInfo: () => hoisted.fetchInfo,
   useUpdateMCPServer: () => hoisted.update,
 }));
 
@@ -42,15 +38,9 @@ const server = {
   id: "orders",
   name: "Orders",
   description: "order tools",
-  upstream: {
-    url: "https://mcp.example.com/mcp",
-    auth: { type: "api-key", header: "X-API-Key", value: REDACTED },
-  },
-  mcpSpecVersions: ["2025-06-18"],
+  upstream: { url: "https://mcp.example.com/mcp" },
   tools: [{ name: "lookup_order" }],
-  prompts: [],
-  resources: [],
-  serverInfo: { name: "orders" },
+  serverInfo: { name: "orders", version: "v1.0.0" },
 };
 
 const renderPage = (access: Record<string, boolean> = {}) =>
@@ -64,105 +54,64 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.server = { data: server, isLoading: false, error: null };
   hoisted.update.mutateAsync.mockResolvedValue(server);
-  hoisted.fetchInfo.mutateAsync.mockResolvedValue({
-    serverInfo: { name: "orders", version: "2" },
-    tools: [{ name: "lookup_order" }, { name: "cancel_order" }],
-    prompts: [],
-    resources: [],
-    supportedVersions: ["2025-11-25"],
-  });
 });
 
 describe("EditMCPServer", () => {
-  it("keeps the stored credential by sending the redacted value back", async () => {
+  it("saves the name, version and description, then returns to the server", async () => {
     renderPage();
-    expect(screen.getByLabelText("Name")).toHaveValue("Orders");
-    expect(screen.getByLabelText("URL")).toHaveValue("https://mcp.example.com/mcp");
+    expect(screen.getByLabelText("Version")).toHaveValue("v1.0.0");
+    expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+
     fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Orders API" } });
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2.0.0" } });
     fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
 
     await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalled());
-    expect(hoisted.update.mutateAsync).toHaveBeenCalledWith({
-      params: { orgName: "acme", mcpServerId: "orders" },
-      body: {
-        ...server,
-        name: "Orders API",
-        upstream: {
-          url: "https://mcp.example.com/mcp",
-          auth: { type: "api-key", header: "X-API-Key", value: REDACTED },
-        },
-      },
-    });
-    // Back on the server's own page.
+    const { body } = hoisted.update.mutateAsync.mock.calls[0][0];
+    expect(body.name).toBe("Orders API");
+    expect(body.description).toBe("order tools");
+    expect(body.serverInfo).toEqual({ name: "orders", version: "v2.0.0" });
+    expect(body.upstream).toEqual(server.upstream);
     expect(await screen.findByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
   });
 
-  it("removes the credential with the header", async () => {
+  it("needs a name", () => {
     renderPage();
-    fireEvent.change(screen.getByLabelText("Header"), { target: { value: "" } });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalled());
-    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.upstream).toEqual({
-      url: "https://mcp.example.com/mcp",
-    });
-  });
-
-  it("re-fetches the tools with a re-entered credential and saves them", async () => {
-    renderPage();
-    fireEvent.change(screen.getByLabelText("Value"), { target: { value: "new-secret" } });
-    fireEvent.click(screen.getByRole("button", { name: "Fetch tools again" }));
-    expect(await screen.findByText("cancel_order")).toBeInTheDocument();
-    expect(hoisted.fetchInfo.mutateAsync).toHaveBeenCalledWith(
-      expect.objectContaining({
-        params: { orgName: "acme" },
-        body: {
-          url: "https://mcp.example.com/mcp",
-          auth: { type: "api-key", header: "X-API-Key", value: "new-secret" },
-        },
-      }),
-    );
-
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalled());
-    const body = hoisted.update.mutateAsync.mock.calls[0][0].body;
-    expect(body.tools).toEqual([{ name: "lookup_order" }, { name: "cancel_order" }]);
-    expect(body.mcpSpecVersions).toEqual(["2025-11-25"]);
-    expect(body.upstream.auth.value).toBe("new-secret");
-  });
-
-  it("asks for the credential before fetching with a stored one", async () => {
-    renderPage();
-    fireEvent.click(screen.getByRole("button", { name: "Fetch tools again" }));
-    expect(
-      await screen.findByText("Enter the credential value again to fetch the tools."),
-    ).toBeInTheDocument();
-    expect(hoisted.fetchInfo.mutateAsync).not.toHaveBeenCalled();
-  });
-
-  it("asks for the tools again after the URL changes", () => {
-    renderPage();
-    fireEvent.change(screen.getByLabelText("URL"), { target: { value: "https://b.example.com/mcp" } });
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "" } });
+    fireEvent.blur(screen.getByLabelText("Name"));
+    expect(screen.getByText("Enter a name")).toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Save changes" })).toBeDisabled();
+  });
+
+  it("cancels back to the server without saving", async () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(await screen.findByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
+    expect(hoisted.update.mutateAsync).not.toHaveBeenCalled();
+  });
+
+  it("lets only the description of a managed server change", () => {
+    hoisted.server = {
+      ...hoisted.server,
+      data: {
+        ...server,
+        managed: {
+          manager: "ai-gateway",
+          managerDisplayName: "AI Gateway",
+          managerActive: true,
+          sourceLabel: "prod-eu",
+          editableFields: ["description"],
+        },
+      },
+    };
+    renderPage();
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(screen.getByLabelText("Version")).toBeDisabled();
+    expect(screen.getByLabelText("Description (optional)")).toBeEnabled();
   });
 
   it("sends users who may not update servers back to the server", () => {
     renderPage({ mcp_server_update: false });
     expect(screen.getByText("at /org/acme/mcp-servers/view/orders")).toBeInTheDocument();
-  });
-
-  it("lets a user who may update but not create servers save, but not fetch tools", async () => {
-    // fetch-server-info needs mcp_server:create.
-    renderPage({ mcp_server_create: false });
-    expect(screen.getByRole("button", { name: "Fetch tools again" })).toBeDisabled();
-    expect(
-      screen.getByText("Fetching the tools needs the permission to create MCP servers."),
-    ).toBeInTheDocument();
-    fireEvent.change(screen.getByLabelText("Description (optional)"), {
-      target: { value: "all order tools" },
-    });
-    fireEvent.click(screen.getByRole("button", { name: "Save changes" }));
-    await waitFor(() => expect(hoisted.update.mutateAsync).toHaveBeenCalled());
-    expect(hoisted.update.mutateAsync.mock.calls[0][0].body.description).toBe("all order tools");
-    expect(hoisted.fetchInfo.mutateAsync).not.toHaveBeenCalled();
   });
 });

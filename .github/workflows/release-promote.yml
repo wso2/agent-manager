@@ -1,4 +1,4 @@
-name: Choreo AI Agent Management Platform Release Promotion
+name: Choreo AI Management Platform Release Promotion
 
 # Promotes an existing release to a new version without rebuilding it: images are
 # retagged by digest, and the version-stamped Compose bundle is
@@ -40,11 +40,11 @@ on:
   workflow_dispatch:
     inputs:
       source_version:
-        description: "Existing release to promote from (e.g., 1.0.0-rc3)"
+        description: "Existing pre-release to promote from (e.g., 2.0.0-rc2)"
         required: true
         type: string
       target_version:
-        description: "Target release version (e.g., 1.0.0)"
+        description: "Final release version (e.g., 2.0.0)"
         required: true
         type: string
       create_patch_branch:
@@ -56,8 +56,8 @@ on:
 run-name: Promote amp/v${{ inputs.source_version }} → amp/v${{ inputs.target_version }}
 
 env:
-  REGISTRY: ghcr.io
-  REGISTRY_ORG: wso2
+  REGISTRY: ${{ vars.AMP_REGISTRY || 'ghcr.io' }}
+  REGISTRY_ORG: ${{ vars.AMP_REGISTRY_ORG || 'wso2' }}
 
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
@@ -67,45 +67,41 @@ permissions:
 jobs:
   validate:
     name: Validate Promotion
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: read
     outputs:
       docs-version: ${{ steps.docs.outputs.docs-version }}
     steps:
-      # main, not the source tag: the docs manifest and these scripts must be read
-      # from the current state of the repo, not from the release being promoted.
-      - name: Checkout main
+      # The branch this run was started from, not the source tag: the docs
+      # manifest and these scripts must be read from the current state of the
+      # release line (main, or amp-2.x for 2.x), not from the release being promoted.
+      - name: Checkout the release line
         uses: actions/checkout@v6
         with:
-          ref: main
+          ref: ${{ github.ref }}
           fetch-depth: 0
+
+      - name: Check the registry org
+        run: bash .github/scripts/check-registry-org.sh "$REGISTRY_ORG"
+        shell: bash
 
       - name: Validate version inputs
         run: |
-          SEMVER='^[0-9]+\.[0-9]+\.[0-9]+(-[a-zA-Z0-9.]+)?$'
-          for version in "$SOURCE_VERSION" "$TARGET_VERSION"; do
-            if [[ ! "$version" =~ $SEMVER ]]; then
-              echo "Error: invalid version '$version'. Expected: X.Y.Z or X.Y.Z-<pre-release>"
-              exit 1
-            fi
-          done
+          # Both must be valid release versions (release-version.sh): the
+          # source a pre-release (usually an rc), the target its final release.
+          SOURCE="$(bash .github/scripts/release-version.sh "$SOURCE_VERSION")"
+          TARGET="$(bash .github/scripts/release-version.sh "$TARGET_VERSION")"
 
-          if [ "$SOURCE_VERSION" = "$TARGET_VERSION" ]; then
-            echo "Error: source_version and target_version must differ"
-            exit 1
-          fi
-
-          if [[ "$TARGET_VERSION" == *-* ]]; then
+          if ! grep -qx 'prerelease=false' <<<"$TARGET"; then
             echo "Error: target_version '$TARGET_VERSION' is a pre-release. Promotion targets a final release (X.Y.Z)."
             exit 1
           fi
 
-          if [ "${SOURCE_VERSION%%-*}" != "$TARGET_VERSION" ]; then
+          if ! grep -qx 'prerelease=true' <<<"$SOURCE" || ! grep -qx "base=${TARGET_VERSION}" <<<"$SOURCE"; then
             echo "Error: source_version '$SOURCE_VERSION' is not a pre-release of '$TARGET_VERSION'."
-            echo "Promotion runs within one release line, e.g. ${TARGET_VERSION}-rc1 → ${TARGET_VERSION}."
+            echo "Promotion runs within one release line, e.g. ${TARGET_VERSION}-rc → ${TARGET_VERSION}."
             exit 1
           fi
 
@@ -175,8 +171,7 @@ jobs:
   prepare-promotion:
     name: Prepare Promotion
     needs: validate
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     concurrency:
       group: release-${{ inputs.target_version }}
       cancel-in-progress: false
@@ -255,6 +250,20 @@ jobs:
           TARGET_VERSION: ${{ inputs.target_version }}
         shell: bash
 
+      - name: Setup Go
+        uses: ./.promotion-tools/.github/actions/setup-go
+
+      # The unstamped parent lost the product the source release was cut for:
+      # read it from the source tag (ai-gateway for a release from before
+      # products) and stamp it again, so the bundle and the chart keep its name.
+      - name: Stamp the product
+        run: |
+          PRODUCT="$(git show "amp/v${SOURCE_VERSION}:.github/release-product" 2>/dev/null || echo ai-gateway)"
+          bash .promotion-tools/.github/scripts/stamp-product.sh "$PRODUCT"
+        env:
+          SOURCE_VERSION: ${{ inputs.source_version }}
+        shell: bash
+
       # A promotion that stamped nothing means the placeholders were already
       # consumed, which resolve-source-commit.sh is supposed to make impossible.
       - name: Commit version updates
@@ -329,8 +338,7 @@ jobs:
   load-config:
     name: Load Release Configuration
     needs: prepare-promotion
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     outputs:
       images: ${{ steps.set-matrix.outputs.images }}
     steps:
@@ -351,8 +359,7 @@ jobs:
   retag-images:
     name: Retag ${{ matrix.image.name }}
     needs: load-config
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: read
       packages: write
@@ -429,7 +436,9 @@ jobs:
           cp .env.example .env
           # The e2e and security suites know the test stack's client secrets
           # and admin password, so they are fixed rather than generated.
-          bash ../../.github/scripts/compose-ci-settings.sh > ci-settings.yml
+          # They sign in through ThunderID, so the stack runs with idp sign-in.
+          # PRIVATE_EVENTS lets the webhook spec deliver to its sink on the host.
+          PRIVATE_EVENTS=true bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
           export COMPOSE_FILE=docker-compose.yml:ci-settings.yml
           sudo sysctl -w vm.max_map_count=262144
           docker compose up -d --wait --wait-timeout 600
@@ -498,10 +507,10 @@ jobs:
     # E2E is intentionally NOT a dependency here: it runs in parallel and reports
     # red/green for the same run, but it does not gate the release.
     needs: [prepare-promotion, retag-images]
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    runs-on: ${{ github.repository_owner == 'wso2' && format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) || 'ubuntu-24.04' }}
     permissions:
       contents: write
+      packages: write
     steps:
       - name: Checkout code
         uses: actions/checkout@v6
@@ -514,13 +523,40 @@ jobs:
         with:
           path: .promotion-tools
 
+      - name: Setup Go
+        uses: ./.promotion-tools/.github/actions/setup-go
+
+      # The product the source release was cut for, recorded in its commit.
       - name: Package the Compose bundle
         run: |
           bash .promotion-tools/.github/scripts/build-compose-bundle.sh \
+            --product "$(cat .github/release-product 2>/dev/null || echo ai-gateway)" \
             "$TARGET_RELEASE" \
             dist/
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
+        shell: bash
+
+      - uses: ./.promotion-tools/.github/actions/setup-helm-k3d
+
+      # The promotion commit's chart: the source release's, with its images
+      # pinned to the retagged ones, at the promoted version. A source release
+      # from before the chart has none.
+      - name: Package and push the Helm chart
+        run: |
+          if [ ! -d deployments/helm/amp ]; then
+            echo "::notice::amp/v${SOURCE_VERSION} has no Helm chart; the promotion publishes none."
+            exit 0
+          fi
+          helm dependency build deployments/helm/amp
+          helm package deployments/helm/amp --version "$TARGET_RELEASE" --app-version "$TARGET_RELEASE" -d "$RUNNER_TEMP/chart"
+          echo "$REGISTRY_PASSWORD" | helm registry login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
+          helm push "$RUNNER_TEMP"/chart/*.tgz "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+        env:
+          SOURCE_VERSION: ${{ inputs.source_version }}
+          TARGET_RELEASE: ${{ inputs.target_version }}
+          REGISTRY_USERNAME: ${{ github.actor }}
+          REGISTRY_PASSWORD: ${{ secrets.GITHUB_TOKEN }}
         shell: bash
 
       # The source release's binaries, verified and renamed, not rebuilt. Its asset
@@ -550,57 +586,21 @@ jobs:
       - name: Generate release body
         id: release-body
         run: |
-          CONFIG_FILE=".github/release-config.json"
-
           {
-            echo "## Release amp/v${VERSION}"
-            echo ""
             echo "Promoted from \`amp/v${SOURCE_VERSION}\`. The container images below are the"
             echo "same images published for \`amp/v${SOURCE_VERSION}\`, retagged by digest."
             echo ""
-            echo "### Docker Images"
-
-            jq -r '.images[].name' "$CONFIG_FILE" | while read -r name; do
-              echo "- \`${REGISTRY}/${REGISTRY_ORG}/${name}:v${VERSION}\`"
-            done
-
-            echo ""
-            echo "### Run it"
-            echo "\`choreo-agent-manager-${VERSION}.tar.gz\` is the Docker Compose bundle, pinned to the images above:"
-            echo '```'
-            echo "curl -fsSLO https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.tar.gz"
-            echo "tar xzf choreo-agent-manager-${VERSION}.tar.gz && cd compose"
-            echo "cp .env.example .env && docker compose up -d --wait"
-            echo '```'
-            if [ -f "dist/choreo-agent-manager-${VERSION}.zip" ]; then
-              echo "On Windows, in PowerShell, use the \`.zip\` copy:"
-              echo '```powershell'
-              echo "Invoke-WebRequest -Uri https://github.com/${REPO_OWNER}/agent-manager/releases/download/amp/v${VERSION}/choreo-agent-manager-${VERSION}.zip -OutFile choreo-agent-manager-${VERSION}.zip"
-              echo "Expand-Archive choreo-agent-manager-${VERSION}.zip -DestinationPath . ; Set-Location compose"
-              echo "Copy-Item .env.example .env ; docker compose up -d --wait"
-              echo '```'
-            fi
-            # Listed from what was carried over, so a source release without
-            # binaries gets no Binaries section.
-            if ls dist/amp_v"${VERSION}"_* >/dev/null 2>&1; then
-              echo ""
-              echo "### Binaries"
-              echo "The \`amp\` binaries published for \`amp/v${SOURCE_VERSION}\`, renamed and not rebuilt, so"
-              echo "\`amp version\` reports ${SOURCE_VERSION}."
-              echo ""
-              for f in dist/amp_v"${VERSION}"_*; do
-                echo "- \`$(basename "$f")\`"
-              done
-              echo ""
-              echo "Verify a download with \`sha256sum -c --ignore-missing checksums.txt\` (on macOS, \`shasum -a 256 -c --ignore-missing checksums.txt\`)."
-            fi
+            bash .promotion-tools/.github/scripts/release-body.sh \
+              "$VERSION" "${REGISTRY}/${REGISTRY_ORG}" "$REPO_OWNER" dist/
           } > /tmp/release-body.md
-
+          product="$(cat .github/release-product 2>/dev/null || echo ai-gateway)"
+          title="$(bash .promotion-tools/.github/scripts/product-info.sh "$product" | sed -n 's/^title=//p')"
+          echo "name=${title} ${VERSION}" >> "$GITHUB_OUTPUT"
           {
             echo "body<<RELEASE_BODY_EOF"
             cat /tmp/release-body.md
             echo "RELEASE_BODY_EOF"
-          } >> $GITHUB_OUTPUT
+          } >> "$GITHUB_OUTPUT"
         env:
           VERSION: ${{ inputs.target_version }}
           SOURCE_VERSION: ${{ inputs.source_version }}
@@ -614,7 +614,7 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: amp/v${{ inputs.target_version }}
-          name: Release amp/v${{ inputs.target_version }}
+          name: ${{ steps.release-body.outputs.name }}
           body: ${{ steps.release-body.outputs.body }}
           draft: true
           files: dist/*

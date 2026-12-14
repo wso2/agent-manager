@@ -1,6 +1,6 @@
 # AMP 2.x with Docker Compose
 
-Runs AMP 2.x with no Kubernetes, Helm or ingress controller. Every service publishes its own port, and the AI Gateway fronts agent traffic.
+Runs AMP 2.x with Docker Compose, with no Kubernetes, Helm or ingress controller ([deployments/helm/amp](../helm/amp/README.md) is the Kubernetes counterpart). Every service publishes its own port, and the AI Gateway fronts agent traffic.
 
 | Service | What it is | Default URL |
 |---|---|---|
