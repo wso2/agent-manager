@@ -27,17 +27,17 @@ import (
 	"github.com/google/uuid"
 )
 
-const (
-	// AgentIdentitySourceTrustedIdP delegates identity and access to the provider.
-	AgentIdentitySourceTrustedIdP = "trusted_idp"
-	// AgentIdentitySourceIdentityOnly uses a hidden Thunder agent for authorization (M3).
-	AgentIdentitySourceIdentityOnly = "identity_only"
-	// AgentIdentitySourceACPManaged uses the AgentID module's Thunder identity (M2).
-	AgentIdentitySourceACPManaged = "acp_managed"
-)
-
 // AgentIdentitySource is the source of an agent's identity.
 type AgentIdentitySource string
+
+const (
+	// AgentIdentitySourceTrustedIdP delegates identity and access to the provider.
+	AgentIdentitySourceTrustedIdP AgentIdentitySource = "trusted_idp"
+	// AgentIdentitySourceIdentityOnly uses a provider identity with Thunder authorization.
+	AgentIdentitySourceIdentityOnly AgentIdentitySource = "identity_only"
+	// AgentIdentitySourceACPManaged uses an identity provisioned by the AgentID module.
+	AgentIdentitySourceACPManaged AgentIdentitySource = "acp_managed"
+)
 
 // ExcludesThunder centralizes the Thunder exclusion for trusted_idp. Module-backed
 // sources allow Thunder; AgentID keeps their external-to-Thunder mapping.
@@ -53,7 +53,7 @@ type AgentIdentityClaim struct {
 
 // AgentIdentity holds the issuer and identifying claims, stored in canonical order.
 type AgentIdentity struct {
-	Source string
+	Source AgentIdentitySource
 	Issuer string
 	Claims []AgentIdentityClaim
 }
@@ -96,7 +96,7 @@ func (i AgentIdentity) ClaimKeys() []string {
 
 // ExcludesThunder applies the source policy to this identity.
 func (i AgentIdentity) ExcludesThunder() bool {
-	return AgentIdentitySource(i.Source).ExcludesThunder()
+	return i.Source.ExcludesThunder()
 }
 
 // Equal reports whether two identities are the same, claims compared as sets.
@@ -142,11 +142,11 @@ func (i AgentIdentity) hasUniqueClaimNames() bool {
 
 // AgentIdentityRow is an agent's identity as stored in agent_external_identities.
 type AgentIdentityRow struct {
-	ID      uuid.UUID `gorm:"column:id;primaryKey"`
-	OrgID   uuid.UUID `gorm:"column:org_id"`
-	AgentID uuid.UUID `gorm:"column:agent_id"`
-	Source  string    `gorm:"column:source"`
-	Issuer  string    `gorm:"column:issuer"`
+	ID      uuid.UUID           `gorm:"column:id;primaryKey"`
+	OrgID   uuid.UUID           `gorm:"column:org_id"`
+	AgentID uuid.UUID           `gorm:"column:agent_id"`
+	Source  AgentIdentitySource `gorm:"column:source"`
+	Issuer  string              `gorm:"column:issuer"`
 	// Claims is JSON text, written and read as a string so every driver scans it alike.
 	Claims     string    `gorm:"column:claims"`
 	ClaimsHash string    `gorm:"column:claims_hash"`

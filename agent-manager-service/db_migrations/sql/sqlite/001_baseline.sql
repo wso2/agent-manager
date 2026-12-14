@@ -96,7 +96,7 @@ CREATE TABLE agent_external_identities (
     CONSTRAINT uq_agent_external_identities_org_id_claims_hash UNIQUE (org_id, claims_hash),
     CONSTRAINT fk_agent_external_identities_org_id_agent_id FOREIGN KEY (org_id, agent_id) REFERENCES agents (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_agent_external_identities_1 CHECK (json_valid(claims)),
-    CONSTRAINT ck_agent_external_identities_2 CHECK (source IN ('trusted_idp', 'identity_only', 'acp_managed'))
+    CONSTRAINT ck_agent_external_identities_2 CHECK (source IN ('trusted_idp'))
 );
 CREATE INDEX idx_agent_external_identities_org_id_issuer ON agent_external_identities (org_id, issuer);
 

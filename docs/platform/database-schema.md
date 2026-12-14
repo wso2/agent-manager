@@ -256,24 +256,24 @@ External agents' client secrets are never stored, as today: regenerate creates a
 
 ### agent_external_identities
 
-Created in the core baseline. The identity an agent has (`spec.identity` on the agent document): the issuer and the claims that name the agent in that issuer's tokens. At most one per agent. A `trusted_idp` identity is not provisioned in Thunder; the other sources require the later AgentID module.
+Created in the core baseline. The identity an agent has (exposed as `spec.identity` by the follow-up API PR): the issuer and the claims that name the agent in that issuer's tokens. At most one per agent. A `trusted_idp` identity is not provisioned in Thunder. Other sources will be added with the AgentID module.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
 | id | ID | no | PK |
 | org_id | ID | no | |
 | agent_id | ID | no | FK (org_id, agent_id) → agents CASCADE. Unique. |
-| source | short text (32) | no | CHECK `trusted_idp`, `identity_only`, `acp_managed` (the last two need the AgentID module, a later milestone). Can't change once set. Only `trusted_idp` rules out anything in Thunder for the agent. |
+| source | short text (32) | no | CHECK `trusted_idp` in this phase. Can't change once set. This source rules out anything in Thunder for the agent. |
 | issuer | short text (512) | no | Exact `iss`, an https URL, kept as given. Index (org_id, issuer). |
 | claims | JSON | no | 1 to 10 `{claim, value}` rows, sorted by claim, then value. |
 | claims_hash | short text (64) | no | Hex SHA-256 of the issuer and the canonical claims. Unique (org_id, claims_hash). |
 | created_at, updated_at | time | no | |
 
-The key refuses an exact duplicate. The service also refuses two claim sets of one issuer in an org that one token could match: their values agree on every claim they share (claim sets with no claim in common always conflict).
+The key refuses an exact duplicate. The service in the follow-up API PR refuses two claim sets of one issuer in an org that one token could match: their values agree on every claim they share (claim sets with no claim in common always conflict).
 
 ### agent_external_identity_issuers
 
-Created in the core baseline. PK (org_id, issuer), created_at. The lock row for an issuer: a write of an identity inserts it if absent, then locks it (rule 10) before it checks and changes that issuer's identities, so two writes can't both pass the overlap check. Never deleted by the app.
+Created in the core baseline. PK (org_id, issuer), created_at. The follow-up API PR uses this lock row for an issuer: a write of an identity inserts it if absent, then locks it (rule 10) before it checks and changes that issuer's identities, so two writes can't both pass the overlap check. Never deleted by the app.
 
 ### agent_gateway_settings
 
