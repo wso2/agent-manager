@@ -121,7 +121,12 @@ import {
   KIND_LABEL,
   type ScopeKind,
 } from "../budgetForm";
-import { PERIOD_LABELS, allOfKind, inSentence } from "./budgetLabels";
+import {
+  PERIOD_LABELS,
+  PERIOD_RESETS,
+  allOfKind,
+  inSentence,
+} from "./budgetLabels";
 import {
   FORM_SELECT_SX,
   FORM_TOGGLE_BUTTON_SX,
@@ -1984,9 +1989,11 @@ export function BudgetWizard({
                 variant="caption"
                 color="text.secondary"
                 component="div"
+                data-testid="period-reset"
                 sx={{ mt: 1 }}
               >
-                {editing ? "Fixed once created." : "Periods use UTC."}
+                {PERIOD_RESETS[form.period]}
+                {editing && " Fixed once created."}
               </Typography>
             </Form.ElementWrapper>
           </Box>

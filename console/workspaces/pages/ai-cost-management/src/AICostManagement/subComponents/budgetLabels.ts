@@ -24,6 +24,13 @@ export const PERIOD_LABELS: Record<BudgetPeriod, string> = {
   month: "Monthly",
 };
 
+/** When each period resets: periods are calendar ones, not counted from the budget's creation. */
+export const PERIOD_RESETS: Record<BudgetPeriod, string> = {
+  day: "Resets every day at 00:00 UTC.",
+  week: "Resets every Monday at 00:00 UTC.",
+  month: "Resets on the 1st of each month at 00:00 UTC.",
+};
+
 /** A filter on a type with no one value: "All projects", "All LLM providers", "All API keys". */
 export function allOfKind(label: string): string {
   return `All ${inSentence(label)}s`;
