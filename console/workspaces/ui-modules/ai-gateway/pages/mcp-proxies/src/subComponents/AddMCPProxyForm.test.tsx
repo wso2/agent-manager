@@ -37,6 +37,7 @@ const hoisted = vi.hoisted(() => ({
   environments: { data: [] as unknown[] },
   gateways: { data: { gateways: [] as unknown[] }, isLoading: false, error: null },
   pushSnackBar: vi.fn(),
+  serverById: {} as Record<string, unknown>,
 }));
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
@@ -44,6 +45,9 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
   useCreateMCPProxy: () => hoisted.create,
   useListEnvironments: () => hoisted.environments,
   useListMCPServers: () => hoisted.servers,
+  useGetMCPServer: (params: { mcpServerId?: string }) => ({
+    data: hoisted.serverById[params.mcpServerId ?? ""],
+  }),
   useListGateways: () => hoisted.gateways,
 }));
 vi.mock("@agent-management-platform/feature-management", async (orig) => ({
@@ -65,10 +69,10 @@ const Location = () => <div data-testid="location">{useLocation().pathname}</div
 
 const onCancel = vi.fn();
 
-const renderForm = () =>
+const renderForm = (search = "") =>
   render(
     <MemoryRouter
-      initialEntries={["/org/acme/mcp-proxies/add"]}
+      initialEntries={[`/org/acme/mcp-proxies/add${search}`]}
       future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       <Routes>
@@ -252,5 +256,82 @@ describe("AddMCPProxyForm", () => {
     renderForm();
 
     expect(screen.getByRole("button", { name: "Add endpoint" })).toBeDisabled();
+  });
+});
+
+describe("AddMCPProxyForm preselection", () => {
+  it("selects the MCP server named in ?mcpServer= and fills its name and context", async () => {
+    renderForm("?mcpServer=github");
+    expect(await screen.findByText("GitHub Server")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("GitHub Server")).toBeInTheDocument();
+    expect(screen.getByDisplayValue("/default/github-server")).toBeInTheDocument();
+  });
+
+  it("selects a requested server that isn't in the first list page", async () => {
+    hoisted.serverById = {
+      "far-away": { id: "far-away", name: "Far Away", upstream: { url: "https://far.example/mcp" } },
+    };
+    renderForm("?mcpServer=far-away");
+    expect(await screen.findByDisplayValue("Far Away")).toBeInTheDocument();
+    hoisted.serverById = {};
+  });
+
+  it("keeps a name typed before the server list arrives", () => {
+    const list = hoisted.servers.data;
+    hoisted.servers.data = { servers: [], total: 0 };
+    const view = renderForm("?mcpServer=github");
+    fireEvent.change(screen.getByPlaceholderText("e.g. GitHub MCP Proxy"), {
+      target: { value: "Custom" },
+    });
+    hoisted.servers.data = list;
+    view.rerender(
+      <MemoryRouter
+        initialEntries={["/org/acme/mcp-proxies/add?mcpServer=github"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/org/:orgId/mcp-proxies/add"
+            element={<AddMCPProxyForm onCancel={onCancel} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByDisplayValue("Custom")).toBeInTheDocument();
+    expect(screen.queryByDisplayValue("GitHub Server")).not.toBeInTheDocument();
+  });
+
+  it("keeps a server picked by hand before the requested one loads", () => {
+    hoisted.servers.data = {
+      servers: [
+        { id: "github", name: "GitHub Server", upstream: { url: "https://mcp.example.com/mcp" } },
+      ],
+      total: 1,
+    };
+    const view = renderForm("?mcpServer=far-away");
+    chooseServer("GitHub Server");
+    hoisted.serverById = {
+      "far-away": { id: "far-away", name: "Far Away", upstream: { url: "https://far.example/mcp" } },
+    };
+    view.rerender(
+      <MemoryRouter
+        initialEntries={["/org/acme/mcp-proxies/add?mcpServer=far-away"]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/org/:orgId/mcp-proxies/add"
+            element={<AddMCPProxyForm onCancel={onCancel} />}
+          />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("combobox")).toHaveTextContent("GitHub Server");
+    hoisted.serverById = {};
+  });
+
+  it("leaves the selector empty for an unknown server", () => {
+    renderForm("?mcpServer=missing");
+    expect(screen.getByText("Select a registered MCP server")).toBeInTheDocument();
   });
 });

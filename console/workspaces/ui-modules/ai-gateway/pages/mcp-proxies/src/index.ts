@@ -19,6 +19,7 @@
 import { AddMCPProxyOrganization } from "./AddMCPProxy.Organization";
 import { MCPLogo } from "@agent-management-platform/shared-component";
 import { MCPProxiesOrganization } from "./MCPProxies.Organization";
+import { LLMProxiesOrganization } from "./LLMProxies.Organization";
 import { ViewMCPProxy } from "./subComponents/ViewMCPProxy";
 import {
   getCapabilityId,
@@ -42,6 +43,7 @@ export const metaData: PageMetadata = {
 
 export {
   AddMCPProxyOrganization,
+  LLMProxiesOrganization,
   MCPLogo,
   MCPProxiesOrganization,
   ViewMCPProxy,

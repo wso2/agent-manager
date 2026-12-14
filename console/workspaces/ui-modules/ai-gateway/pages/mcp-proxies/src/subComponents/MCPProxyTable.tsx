@@ -17,7 +17,7 @@
  */
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Box, Button, Stack } from "@wso2/oxygen-ui";
+import { Box, Button, SearchBar, Stack } from "@wso2/oxygen-ui";
 import { Plus, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { useDeleteMCPProxy, useListMCPProxies } from "@agent-management-platform/api-client";
@@ -42,9 +42,11 @@ import {
 interface MCPProxyTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
   createAction?: ReactNode;
+  /** Shown at the right of the search bar while the list has items. */
+  toolbarAction?: ReactNode;
 }
 
-export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
+export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProps) {
   const { orgId } = useParams<{ orgId: string }>();
   const navigate = useNavigate();
   const [searchValue, setSearchValue] = useState("");
@@ -79,6 +81,18 @@ export function MCPProxyTable({ createAction }: MCPProxyTableProps) {
       searchValue={searchValue}
       onSearchChange={setSearchValue}
       searchPlaceholder="Search MCP proxies"
+      toolbar={
+        <Stack direction="row" alignItems="center" justifyContent="space-between" spacing={2}>
+          <SearchBar
+            placeholder="Search MCP proxies"
+            size="small"
+            width="standard"
+            value={searchValue}
+            onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearchValue(e.target.value)}
+          />
+          {toolbarAction}
+        </Stack>
+      }
       error={error}
       isLoading={isLoading}
       isEmpty={!proxies.length}

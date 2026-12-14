@@ -16,8 +16,8 @@
  * under the License.
  */
 
-import { render, screen, waitFor } from "@testing-library/react";
-import { Outlet } from "react-router-dom";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { Link, Outlet } from "react-router-dom";
 import { OxygenUIThemeProvider } from "@wso2/oxygen-ui";
 import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
 import {
@@ -81,6 +81,26 @@ vi.mock("../Layouts", () => ({
 
 const page = (text: string) => () => Promise.resolve({ default: () => <div>{text}</div> });
 
+// An agent tab whose code arrives only when the test says, reached from the agent's home.
+const configureLoad = vi.hoisted(() => {
+  let release: () => void = () => undefined;
+  const promise = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  return { promise, release: () => release() };
+});
+const agentHome = () =>
+  Promise.resolve({
+    default: () => (
+      <div>
+        agent home
+        <Link to="configure">Configure</Link>
+      </div>
+    ),
+  });
+const agentConfigure = () =>
+  configureLoad.promise.then(() => ({ default: () => <div>agent configure</div> }));
+
 const testModule: UIModuleManifest = {
   id: "test",
   name: "Test",
@@ -95,7 +115,8 @@ const testModule: UIModuleManifest = {
       contributions: [
         { type: "route", id: "org-home", level: "org", index: true, load: page("org home") },
         { type: "route", id: "proj-home", level: "project", index: true, load: page("project home") },
-        { type: "route", id: "agent-home", level: "agent", index: true, load: page("agent home") },
+        { type: "route", id: "agent-home", level: "agent", index: true, load: agentHome },
+        { type: "route", id: "agent-configure", level: "agent", path: "configure", load: agentConfigure },
       ],
     },
     {
@@ -255,6 +276,19 @@ describe("RootRouter", () => {
   it("renders the agent page when the agent exists", async () => {
     renderAt("/org/acme/project/p1/agents/a1");
     expect(await screen.findByText("agent home")).toBeInTheDocument();
+  });
+
+  it("keeps the current agent tab on screen while the next one loads", async () => {
+    renderAt("/org/acme/project/p1/agents/a1");
+    expect(await screen.findByText("agent home")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "Configure" }));
+    // The next tab's code hasn't arrived: the current tab stays, with no spinner in its place.
+    expect(screen.getByText("agent home")).toBeInTheDocument();
+    expect(screen.queryByRole("progressbar")).not.toBeInTheDocument();
+
+    await act(async () => configureLoad.release());
+    expect(await screen.findByText("agent configure")).toBeInTheDocument();
   });
 
   it("shows a not-found page for a missing agent", async () => {

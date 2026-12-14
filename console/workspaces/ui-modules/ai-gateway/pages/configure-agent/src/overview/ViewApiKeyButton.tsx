@@ -19,7 +19,9 @@
 import { Button } from "@wso2/oxygen-ui";
 import { KeyRound } from "@wso2/oxygen-ui-icons-react";
 import { useSearchParams } from "react-router-dom";
-import { SETUP_SEARCH_PARAM } from "./useAgentSetupState";
+
+/** Opens the agent setup drawer (API key and connection details) via its search param. */
+const SETUP_SEARCH_PARAM = "setup";
 
 /** Opens the agent setup drawer, which the agent overview shows for `?setup=true`. */
 export function ViewApiKeyButton({ variant = "text" }: { variant?: "text" | "outlined" }) {
