@@ -19,6 +19,7 @@
 package tests
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -28,6 +29,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -86,12 +88,37 @@ type obsWorld struct {
 	as func(o obsOrg, scopes ...string) http.Handler
 	// audit keeps the audit records of the module's routes.
 	audit *auditCapture
+	// logs keeps what the module host and the default logger write.
+	logs *logBuffer
+}
+
+// logBuffer is a log destination tests read back.
+type logBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *logBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *logBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
 }
 
 func newObsWorld(t *testing.T) obsWorld {
 	t.Helper()
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	mods := []modkit.Module{observability.New()}
+	logs := &logBuffer{}
+	logger := slog.New(slog.NewTextHandler(logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
+	prev := slog.Default()
+	slog.SetDefault(logger)
+	t.Cleanup(func() { slog.SetDefault(prev) })
 	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
 	require.NoError(t, err)
 
@@ -118,7 +145,7 @@ func newObsWorld(t *testing.T) obsWorld {
 			stopCurrent()
 		}
 		ctx, cancel := context.WithCancel(context.Background())
-		host := modhost.NewWith(database, config.GetConfig().Database.Driver, slog.New(slog.DiscardHandler), mods)
+		host := modhost.NewWith(database, config.GetConfig().Database.Driver, logger, mods)
 		host.EventRetryBase = 200 * time.Millisecond
 		stop, err := app.StartModules(ctx, host, on, database, full)
 		require.NoError(t, err)
@@ -128,7 +155,7 @@ func newObsWorld(t *testing.T) obsWorld {
 			coreext.Set(nil)
 			rbac.SetCurrent(rbac.NewRegistry())
 		}
-		w := obsWorld{host: host, db: database, a: a, b: b, restart: start, audit: records}
+		w := obsWorld{host: host, db: database, a: a, b: b, restart: start, audit: records, logs: logs}
 		for _, o := range []*obsOrg{&w.a, &w.b} {
 			o.full = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle, tracesReadScope)), nil, nil, host)
 			o.limited = api.MakeHTTPHandlerWithModules(params(moduleAuth(o.id, o.handle)), nil, nil, host)
@@ -357,7 +384,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 		Wl    string `json:"wl"`
 	}
 	require.NoError(t, json.Unmarshal(payload, &claims))
-	assert.Equal(t, obsproto.ScopeTracesDelete+" "+obsproto.ScopeHealthReport, claims.Scope)
+	assert.Equal(t, obsproto.ScopeTracesDelete+" "+obsproto.ScopeHealthReport+" "+obsproto.ScopeRunsExecute, claims.Scope)
 	assert.Equal(t, observability.QueryWorkload, claims.Wl)
 
 	h, err = w.host.Health(ctx, observability.Name)

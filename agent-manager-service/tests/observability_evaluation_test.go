@@ -36,7 +36,9 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
 // Evaluation scopes: all of them, and those of a user who may create
@@ -46,7 +48,7 @@ var (
 		"amp:" + observability.EvaluatorRead, "amp:" + observability.EvaluatorCreate, "amp:" + observability.EvaluatorUpdate,
 		"amp:" + observability.EvaluatorDelete, "amp:" + observability.EvaluatorWriteCode,
 		"amp:" + observability.MonitorRead, "amp:" + observability.MonitorCreate, "amp:" + observability.MonitorUpdate,
-		"amp:" + observability.MonitorDelete, "amp:" + observability.MonitorExecute,
+		"amp:" + observability.MonitorDelete, "amp:" + observability.MonitorExecute, "amp:" + observability.JudgeManage,
 	}
 	noCodeScopes = []string{
 		"amp:" + observability.EvaluatorRead, "amp:" + observability.EvaluatorCreate, "amp:" + observability.EvaluatorUpdate,
@@ -107,8 +109,11 @@ func TestObservabilityEvaluationRoutes(t *testing.T) {
 		{http.MethodPost, evalMonitor("/start"), nil, http.StatusOK},
 		{http.MethodGet, evalMonitor("/runs"), nil, http.StatusOK},
 		{http.MethodGet, evalMonitors + "/quality/runs/" + runID + evalProject, nil, http.StatusOK},
+		{http.MethodPost, evalMonitors + "/quality/runs/" + runID + "/rerun" + evalProject, nil, http.StatusCreated},
 		{http.MethodDelete, evalMonitor(""), nil, http.StatusNoContent},
 		{http.MethodDelete, "/api/v1/observability/evaluators/polite", nil, http.StatusNoContent},
+		{http.MethodPut, "/api/v1/observability/judge-connection", map[string]any{"baseUrl": "http://fake-llm:8080/v1", "model": "small"}, http.StatusOK},
+		{http.MethodGet, "/api/v1/observability/judge-connection", nil, http.StatusOK},
 	}
 	for _, r := range routes {
 		code, body := w.call(t, w.as(w.a, evaluationScopes...), r.method, r.path, r.body)
@@ -383,4 +388,140 @@ func TestObservabilityEvaluationAudit(t *testing.T) {
 	raw, err := json.Marshal(rec.events)
 	require.NoError(t, err)
 	assert.NotContains(t, string(raw), "marker-in-source", "no record carries the source")
+}
+
+// TestObservabilityJudgeConnection: only the judge permission sets and reads
+// an organization's judge connection; the key is never in an answer or an
+// audit record, and another organization doesn't see it.
+func TestObservabilityJudgeConnection(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	const key = "sk-integration-judge-key-7d1e"
+	const path = "/api/v1/observability/judge-connection"
+	body := map[string]any{"baseUrl": "https://llm.example.com/v1", "model": "gpt-4o-mini", "apiKey": key}
+	admin, noJudge := w.as(w.a, evaluationScopes...), w.as(w.a, noCodeScopes...)
+
+	for _, method := range []string{http.MethodPut, http.MethodGet} {
+		code, _ := w.call(t, noJudge, method, path, body)
+		assert.Equal(t, http.StatusForbidden, code, method)
+	}
+	code, raw := w.call(t, admin, http.MethodPut, path, body)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	assert.NotContains(t, string(raw), key)
+	code, raw = w.call(t, admin, http.MethodGet, path, nil)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	assert.NotContains(t, string(raw), key)
+	var got observability.JudgeConnectionResponse
+	require.NoError(t, json.Unmarshal(raw, &got))
+	assert.Equal(t, observability.JudgeConnectionResponse{
+		BaseURL: "https://llm.example.com/v1", Model: "gpt-4o-mini", HasAPIKey: true, UpdatedBy: got.UpdatedBy, UpdatedAt: got.UpdatedAt,
+	}, got)
+	code, _ = w.call(t, w.as(w.b, evaluationScopes...), http.MethodGet, path, nil)
+	assert.Equal(t, http.StatusNotFound, code, "another organization has none")
+
+	set := w.audit.outcomes("observability:judge:set")
+	require.Len(t, set, 2, "the refused change and the change")
+	assert.Equal(t, http.StatusForbidden, set[0].StatusCode)
+	assert.Equal(t, http.StatusOK, set[1].StatusCode)
+	assert.Equal(t, true, set[1].Details["apiKeyChanged"])
+	assert.Equal(t, "gpt-4o-mini", set[1].Details["model"])
+	all, err := json.Marshal(w.audit.events)
+	require.NoError(t, err)
+	assert.NotContains(t, string(all), key, "no audit record carries the key")
+	assert.NotContains(t, w.logs.String(), key, "no log line carries the key")
+}
+
+// TestObservabilityRunQueue: observability-query's heartbeat token leases a
+// pending run with its monitor's organization, project and agent and the
+// judge connection, and reports it; a user token or another token is refused,
+// and with the module off both routes answer 401.
+func TestObservabilityRunQueue(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	admin := w.as(w.a, evaluationScopes...)
+	const key = "sk-integration-run-key-55aa"
+	for _, call := range []struct {
+		method, path string
+		body         any
+	}{
+		{http.MethodPost, "/api/v1/observability/evaluators", map[string]any{"displayName": "Polite", "type": "llm_judge", "level": "trace", "source": "Is it polite? {trace.output}"}},
+		{http.MethodPut, "/api/v1/observability/judge-connection", map[string]any{"baseUrl": "http://fake-llm:8080/v1", "model": "small", "apiKey": key}},
+		{http.MethodPost, evalMonitors + evalProject, map[string]any{
+			"name": "quality", "displayName": "Quality", "type": "future",
+			"evaluators": []any{map[string]any{"identifier": "polite", "displayName": "Polite"}},
+		}},
+	} {
+		code, body := w.call(t, admin, call.method, call.path, call.body)
+		require.Less(t, code, 300, "%s %s: %s", call.method, call.path, body)
+	}
+	var monitorID string
+	require.NoError(t, w.db.Table("mod_observability_monitors").Where("org_id = ? AND name = ?", w.a.id, "quality").Pluck("id", &monitorID).Error)
+	runID := uuid.NewString()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	require.NoError(t, w.db.Exec(`INSERT INTO mod_observability_runs (id, org_id, monitor_id, trace_start, trace_end, evaluators, state, attempts, created_at)
+		VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?)`, runID, w.a.id, monitorID, now.Add(-time.Hour), now,
+		`[{"identifier":"polite","displayName":"Polite","config":{"model":""}}]`, now).Error)
+
+	const leasePath, reportPath = "/m/observability/internal/runs/lease", "/m/observability/internal/runs/report"
+	code, _ := w.call(t, w.internal, http.MethodPost, leasePath, map[string]any{}, "Authorization", "Bearer "+signIn(t, w.a))
+	assert.Equal(t, http.StatusUnauthorized, code, "a user token")
+	issued, _, err := w.signer.IssueWorkload(modkit.Workload{Module: observability.Name, Subject: "run:x", OrgID: w.a.id, Scopes: []string{obsproto.ScopeRunsExecute}}, time.Minute)
+	require.NoError(t, err)
+	code, _ = w.call(t, w.internal, http.MethodPost, leasePath, map[string]any{}, "Authorization", "Bearer "+issued)
+	assert.Equal(t, http.StatusForbidden, code, "a token with the scope that names no workload")
+
+	token := w.heartbeat(t)
+	code, body := w.call(t, w.internal, http.MethodPost, leasePath, map[string]any{}, "Authorization", "Bearer "+token)
+	require.Equal(t, http.StatusOK, code, string(body))
+	var leased obsproto.RunLeaseResponse
+	require.NoError(t, json.Unmarshal(body, &leased))
+	require.NotNil(t, leased.Run)
+	run := leased.Run
+	assert.Equal(t, runID, run.ID)
+	assert.Equal(t, w.a.id, run.OrgID)
+	assert.Equal(t, w.a.projectID, run.ProjectID)
+	assert.Equal(t, w.a.agentID, run.AgentID)
+	assert.Equal(t, monitorID, run.MonitorID)
+	assert.True(t, run.TraceEnd.Equal(now), run.TraceEnd)
+	assert.Equal(t, &obsproto.JudgeConnection{BaseURL: "http://fake-llm:8080/v1", Model: "small", APIKey: key}, run.Judge)
+	require.Len(t, run.Evaluators, 1)
+	assert.Equal(t, "Is it polite? {trace.output}", run.Evaluators[0].Source)
+	assert.Equal(t, "small", run.Evaluators[0].Config["model"])
+	code, body = w.call(t, w.internal, http.MethodPost, leasePath, obsproto.RunLeaseRequest{RunID: runID, LeaseID: run.LeaseID}, "Authorization", "Bearer "+token)
+	require.Equal(t, http.StatusOK, code, string(body))
+	assert.NotContains(t, string(body), key, "an extension doesn't send the key again")
+	w.audit.mu.Lock()
+	events, err := json.Marshal(w.audit.events)
+	w.audit.mu.Unlock()
+	require.NoError(t, err)
+	assert.NotContains(t, string(events), key, "no audit record carries the key")
+	assert.Contains(t, w.logs.String(), "observability", "the module's log is captured")
+	assert.NotContains(t, w.logs.String(), key, "no log line carries the key")
+
+	mean := 0.5
+	report := obsproto.RunReport{RunID: runID, LeaseID: run.LeaseID, State: obsproto.RunSuccess, Totals: []obsproto.RunTotal{
+		{Evaluator: "Polite", Total: 4, Mean: &mean},
+	}}
+	code, _ = w.call(t, w.internal, http.MethodPost, reportPath, report, "Authorization", "Bearer "+issued)
+	assert.Equal(t, http.StatusForbidden, code)
+	code, body = w.call(t, w.internal, http.MethodPost, reportPath, report, "Authorization", "Bearer "+token)
+	require.Equal(t, http.StatusNoContent, code, string(body))
+	code, body = w.call(t, w.internal, http.MethodPost, reportPath, report, "Authorization", "Bearer "+token)
+	assert.Equal(t, http.StatusConflict, code, "a second report: %s", body)
+
+	code, body = w.call(t, admin, http.MethodGet, evalMonitors+"/quality/runs/"+runID+evalProject, nil)
+	require.Equal(t, http.StatusOK, code, string(body))
+	var got observability.RunResponse
+	require.NoError(t, json.Unmarshal(body, &got))
+	assert.Equal(t, "success", got.Status)
+	require.Len(t, got.Scores, 1)
+	assert.Equal(t, 4, got.Scores[0].Count)
+	assert.Equal(t, 0.5, got.Scores[0].Aggregations["mean"])
+
+	w = w.restart()
+	for _, path := range []string{leasePath, reportPath} {
+		code, _ = w.call(t, w.internal, http.MethodPost, path, map[string]any{}, "Authorization", "Bearer "+token)
+		assert.Equal(t, http.StatusUnauthorized, code, "the module off: %s", path)
+	}
 }

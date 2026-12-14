@@ -843,6 +843,9 @@ type ClientInterface interface {
 	// GetMonitorRun request
 	GetMonitorRun(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId openapi_types.UUID, params *GetMonitorRunParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// RerunMonitorRun request
+	RerunMonitorRun(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId openapi_types.UUID, params *RerunMonitorRunParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// StartMonitor request
 	StartMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -867,6 +870,14 @@ type ClientInterface interface {
 	UpdateEvaluatorWithBody(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateEvaluator(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, body UpdateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetJudgeConnection request
+	GetJudgeConnection(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SetJudgeConnectionWithBody request with any body
+	SetJudgeConnectionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SetJudgeConnection(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetAgentSetup request
 	GetAgentSetup(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -4275,6 +4286,18 @@ func (c *Client) GetMonitorRun(ctx context.Context, agentName ObservabilityAgent
 	return c.Client.Do(req)
 }
 
+func (c *Client) RerunMonitorRun(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId openapi_types.UUID, params *RerunMonitorRunParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewRerunMonitorRunRequest(c.Server, agentName, monitorName, runId, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) StartMonitor(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewStartMonitorRequest(c.Server, agentName, monitorName, params)
 	if err != nil {
@@ -4373,6 +4396,42 @@ func (c *Client) UpdateEvaluatorWithBody(ctx context.Context, identifier Observa
 
 func (c *Client) UpdateEvaluator(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, body UpdateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateEvaluatorRequest(c.Server, identifier, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetJudgeConnection(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetJudgeConnectionRequest(c.Server)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetJudgeConnectionWithBody(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetJudgeConnectionRequestWithBody(c.Server, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SetJudgeConnection(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSetJudgeConnectionRequest(c.Server, body)
 	if err != nil {
 		return nil, err
 	}
@@ -15264,6 +15323,72 @@ func NewGetMonitorRunRequest(server string, agentName ObservabilityAgentName, mo
 	return req, nil
 }
 
+// NewRerunMonitorRunRequest generates requests for RerunMonitorRun
+func NewRerunMonitorRunRequest(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId openapi_types.UUID, params *RerunMonitorRunParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "monitorName", monitorName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam2 string
+
+	pathParam2, err = runtime.StyleParamWithOptions("simple", false, "runId", runId, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: "uuid"})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/agents/%s/monitors/%s/runs/%s/rerun", pathParam0, pathParam1, pathParam2)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewStartMonitorRequest generates requests for StartMonitor
 func NewStartMonitorRequest(server string, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams) (*http.Request, error) {
 	var err error
@@ -15647,6 +15772,73 @@ func NewUpdateEvaluatorRequestWithBody(server string, identifier ObservabilityEv
 	}
 
 	operationPath := fmt.Sprintf("/observability/evaluators/%s", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewGetJudgeConnectionRequest generates requests for GetJudgeConnection
+func NewGetJudgeConnectionRequest(server string) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/judge-connection")
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSetJudgeConnectionRequest calls the generic SetJudgeConnection builder with application/json body
+func NewSetJudgeConnectionRequest(server string, body SetJudgeConnectionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSetJudgeConnectionRequestWithBody(server, "application/json", bodyReader)
+}
+
+// NewSetJudgeConnectionRequestWithBody generates requests for SetJudgeConnection with any type of body
+func NewSetJudgeConnectionRequestWithBody(server string, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/observability/judge-connection")
 	if operationPath[0] == '/' {
 		operationPath = "." + operationPath
 	}
@@ -18181,6 +18373,9 @@ type ClientWithResponsesInterface interface {
 	// GetMonitorRunWithResponse request
 	GetMonitorRunWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId openapi_types.UUID, params *GetMonitorRunParams, reqEditors ...RequestEditorFn) (*GetMonitorRunResp, error)
 
+	// RerunMonitorRunWithResponse request
+	RerunMonitorRunWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId openapi_types.UUID, params *RerunMonitorRunParams, reqEditors ...RequestEditorFn) (*RerunMonitorRunResp, error)
+
 	// StartMonitorWithResponse request
 	StartMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*StartMonitorResp, error)
 
@@ -18205,6 +18400,14 @@ type ClientWithResponsesInterface interface {
 	UpdateEvaluatorWithBodyWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateEvaluatorResp, error)
 
 	UpdateEvaluatorWithResponse(ctx context.Context, identifier ObservabilityEvaluatorIdentifier, body UpdateEvaluatorJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateEvaluatorResp, error)
+
+	// GetJudgeConnectionWithResponse request
+	GetJudgeConnectionWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJudgeConnectionResp, error)
+
+	// SetJudgeConnectionWithBodyWithResponse request with any body
+	SetJudgeConnectionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error)
+
+	SetJudgeConnectionWithResponse(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error)
 
 	// GetAgentSetupWithResponse request
 	GetAgentSetupWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetAgentSetupResp, error)
@@ -23633,6 +23836,33 @@ func (r GetMonitorRunResp) StatusCode() int {
 	return 0
 }
 
+type RerunMonitorRunResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON201      *MonitorRunResponse
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityResourceNotFound
+	JSON409      *ObservabilityConflict
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r RerunMonitorRunResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r RerunMonitorRunResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type StartMonitorResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -23818,6 +24048,59 @@ func (r UpdateEvaluatorResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateEvaluatorResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetJudgeConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *JudgeConnectionResponse
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON404      *ObservabilityErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetJudgeConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetJudgeConnectionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SetJudgeConnectionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *JudgeConnectionResponse
+	JSON400      *ObservabilityBadRequest
+	JSON401      *ObservabilityUnauthorized
+	JSON403      *ObservabilityForbidden
+	JSON413      *ObservabilityTooLarge
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r SetJudgeConnectionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SetJudgeConnectionResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -27075,6 +27358,15 @@ func (c *ClientWithResponses) GetMonitorRunWithResponse(ctx context.Context, age
 	return ParseGetMonitorRunResp(rsp)
 }
 
+// RerunMonitorRunWithResponse request returning *RerunMonitorRunResp
+func (c *ClientWithResponses) RerunMonitorRunWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, runId openapi_types.UUID, params *RerunMonitorRunParams, reqEditors ...RequestEditorFn) (*RerunMonitorRunResp, error) {
+	rsp, err := c.RerunMonitorRun(ctx, agentName, monitorName, runId, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseRerunMonitorRunResp(rsp)
+}
+
 // StartMonitorWithResponse request returning *StartMonitorResp
 func (c *ClientWithResponses) StartMonitorWithResponse(ctx context.Context, agentName ObservabilityAgentName, monitorName ObservabilityMonitorName, params *StartMonitorParams, reqEditors ...RequestEditorFn) (*StartMonitorResp, error) {
 	rsp, err := c.StartMonitor(ctx, agentName, monitorName, params, reqEditors...)
@@ -27152,6 +27444,32 @@ func (c *ClientWithResponses) UpdateEvaluatorWithResponse(ctx context.Context, i
 		return nil, err
 	}
 	return ParseUpdateEvaluatorResp(rsp)
+}
+
+// GetJudgeConnectionWithResponse request returning *GetJudgeConnectionResp
+func (c *ClientWithResponses) GetJudgeConnectionWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJudgeConnectionResp, error) {
+	rsp, err := c.GetJudgeConnection(ctx, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetJudgeConnectionResp(rsp)
+}
+
+// SetJudgeConnectionWithBodyWithResponse request with arbitrary body returning *SetJudgeConnectionResp
+func (c *ClientWithResponses) SetJudgeConnectionWithBodyWithResponse(ctx context.Context, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error) {
+	rsp, err := c.SetJudgeConnectionWithBody(ctx, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetJudgeConnectionResp(rsp)
+}
+
+func (c *ClientWithResponses) SetJudgeConnectionWithResponse(ctx context.Context, body SetJudgeConnectionJSONRequestBody, reqEditors ...RequestEditorFn) (*SetJudgeConnectionResp, error) {
+	rsp, err := c.SetJudgeConnection(ctx, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSetJudgeConnectionResp(rsp)
 }
 
 // GetAgentSetupWithResponse request returning *GetAgentSetupResp
@@ -38386,6 +38704,67 @@ func ParseGetMonitorRunResp(rsp *http.Response) (*GetMonitorRunResp, error) {
 	return response, nil
 }
 
+// ParseRerunMonitorRunResp parses an HTTP response from a RerunMonitorRunWithResponse call
+func ParseRerunMonitorRunResp(rsp *http.Response) (*RerunMonitorRunResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &RerunMonitorRunResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest MonitorRunResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityResourceNotFound
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ObservabilityConflict
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseStartMonitorResp parses an HTTP response from a StartMonitorWithResponse call
 func ParseStartMonitorResp(rsp *http.Response) (*StartMonitorResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -38807,6 +39186,121 @@ func ParseUpdateEvaluatorResp(rsp *http.Response) (*UpdateEvaluatorResp, error) 
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ObservabilityTooLarge
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetJudgeConnectionResp parses an HTTP response from a GetJudgeConnectionWithResponse call
+func ParseGetJudgeConnectionResp(rsp *http.Response) (*GetJudgeConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetJudgeConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest JudgeConnectionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest ObservabilityErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSetJudgeConnectionResp parses an HTTP response from a SetJudgeConnectionWithResponse call
+func ParseSetJudgeConnectionResp(rsp *http.Response) (*SetJudgeConnectionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SetJudgeConnectionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest JudgeConnectionResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest ObservabilityBadRequest
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 401:
+		var dest ObservabilityUnauthorized
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ObservabilityForbidden
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest ObservabilityTooLarge

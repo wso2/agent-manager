@@ -43,7 +43,7 @@ const (
 	PermMonitorCreate      = "monitor:create"
 	PermMonitorUpdate      = "monitor:update"
 	PermMonitorDelete      = "monitor:delete"
-	// PermMonitorExecute starts and stops a monitor.
+	// PermMonitorExecute starts, stops and reruns a monitor.
 	PermMonitorExecute = "monitor:execute"
 )
 
@@ -61,10 +61,11 @@ const (
 	MonitorExecute     = "observability:monitor:execute"
 )
 
-// Starting and stopping share monitor:execute, so each is recorded as its own action.
+// Starting, stopping and rerunning share monitor:execute, so each is recorded as its own action.
 const (
 	ActionMonitorStart = "monitor:start"
 	ActionMonitorStop  = "monitor:stop"
+	ActionMonitorRerun = "monitor:rerun"
 )
 
 // evaluationPermissions are evaluation's permissions in the manifest.
@@ -78,15 +79,16 @@ var evaluationPermissions = []modkit.Permission{
 	{Name: PermMonitorCreate, DisplayName: "Create Monitors", Description: "Create monitors"},
 	{Name: PermMonitorUpdate, DisplayName: "Update Monitors", Description: "Change monitors"},
 	{Name: PermMonitorDelete, DisplayName: "Delete Monitors", Description: "Delete monitors"},
-	{Name: PermMonitorExecute, DisplayName: "Run Monitors", Description: "Start and stop monitors"},
+	{Name: PermMonitorExecute, DisplayName: "Run Monitors", Description: "Start and stop monitors, and run them again"},
+	{Name: PermJudgeManage, DisplayName: "Manage Judge Connection", Description: "Set and read the address, model and key LLM judges call; the key is never shown"},
 }
 
 // monitorPermissions are every role's monitor permissions, as on main.
 var monitorPermissions = []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
 
-// evaluationGrants are the roles' evaluation permissions: main's grants, and writing code for the admin only.
+// evaluationGrants are the roles' evaluation permissions: main's grants, and writing code and the judge connection for the admin only.
 var evaluationGrants = map[string][]string{
-	"Agent Manager Admin": append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode}, monitorPermissions...),
+	"Agent Manager Admin": append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage}, monitorPermissions...),
 	"Developer":           append([]string{PermEvaluatorRead}, monitorPermissions...),
 	"AI Lead":             append([]string{PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete}, monitorPermissions...),
 	"Platform Engineer":   append([]string{PermEvaluatorRead}, monitorPermissions...),
@@ -98,6 +100,11 @@ var evaluatorAuditDetails = map[string]string{"evaluatorType": "enum", "level": 
 // monitorAuditDetails are what a monitor change records.
 var monitorAuditDetails = map[string]string{"projectName": "name", "agentName": "name", "monitorType": "enum", "evaluators": "name-list"}
 
+// rerunAuditDetails are what a rerun records: the monitor, the new run and the run it repeats.
+var rerunAuditDetails = map[string]string{
+	"projectName": "name", "agentName": "name", "monitorType": "enum", "runId": "identifier", "rerunOf": "identifier",
+}
+
 // evaluationAuditActions classify evaluation's changes and declare their details.
 var evaluationAuditActions = []modkit.AuditAction{
 	{Name: PermEvaluatorCreate, Severity: "notice", Description: "Create a custom evaluator", Details: evaluatorAuditDetails},
@@ -108,20 +115,23 @@ var evaluationAuditActions = []modkit.AuditAction{
 	{Name: PermMonitorDelete, Description: "Delete a monitor", Details: monitorAuditDetails},
 	{Name: ActionMonitorStart, Description: "Start a monitor", Details: monitorAuditDetails},
 	{Name: ActionMonitorStop, Description: "Stop a monitor", Details: monitorAuditDetails},
+	{Name: ActionMonitorRerun, Description: "Run a monitor again over one of its runs' window", Details: rerunAuditDetails},
+	{Name: ActionJudgeSet, Class: "credential", Description: "Set the judge connection LLM judges call", Details: judgeAuditDetails},
 }
 
 // evaluation serves the evaluator, monitor and run routes. Every query names
 // the caller's organization, from the token.
 type evaluation struct {
-	db   func() *gorm.DB
-	core func() modkit.CoreAPI
-	can  func(ctx context.Context, perm string) bool
-	log  *slog.Logger
+	db      func() *gorm.DB
+	core    func() modkit.CoreAPI
+	can     func(ctx context.Context, perm string) bool
+	secrets func() modkit.Secrets
+	log     *slog.Logger
 }
 
-// evaluationRoutes mounts the evaluator, monitor and run routes.
+// evaluationRoutes mounts the evaluator, monitor, run and judge connection routes.
 func evaluationRoutes(rt modkit.Runtime) {
-	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, log: rt.Logger()}
+	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger()}
 	const evaluators = "/observability/evaluators"
 	const monitors = "/observability/agents/{agentName}/monitors"
 	const monitor = monitors + "/{monitorName}"
@@ -146,6 +156,9 @@ func evaluationRoutes(rt modkit.Runtime) {
 		{http.MethodPost, monitor + "/stop", PermMonitorExecute, e.stopMonitor, []modkit.RouteOption{modkit.Audit(ActionMonitorStop)}},
 		{http.MethodGet, monitor + "/runs", PermMonitorRead, e.listRuns, nil},
 		{http.MethodGet, monitor + "/runs/{runId}", PermMonitorRead, e.getRun, nil},
+		{http.MethodPost, monitor + "/runs/{runId}/rerun", PermMonitorExecute, e.rerunRun, []modkit.RouteOption{modkit.Audit(ActionMonitorRerun)}},
+		{http.MethodGet, "/observability/judge-connection", PermJudgeManage, e.getJudge, nil},
+		{http.MethodPut, "/observability/judge-connection", PermJudgeManage, e.putJudge, []modkit.RouteOption{modkit.Audit(ActionJudgeSet), modkit.AuditFailClosed()}},
 	} {
 		rt.Handle(r.method, r.path, r.perm, r.h, r.opts...)
 	}

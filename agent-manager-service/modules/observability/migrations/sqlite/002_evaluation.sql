@@ -86,6 +86,8 @@ CREATE TABLE mod_observability_runs (
 );
 CREATE INDEX idx_mod_observability_runs_monitor_id_created_at ON mod_observability_runs (monitor_id, created_at);
 CREATE INDEX idx_mod_observability_runs_state_created_at ON mod_observability_runs (state, created_at);
+CREATE INDEX idx_mod_observability_runs_monitor_id_state ON mod_observability_runs (monitor_id, state);
+CREATE INDEX idx_mod_observability_runs_monitor_id_trace_end ON mod_observability_runs (monitor_id, trace_end);
 
 CREATE TABLE mod_observability_run_totals (
     org_id TEXT NOT NULL,
@@ -100,3 +102,22 @@ CREATE TABLE mod_observability_run_totals (
     CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, display_name),
     CONSTRAINT fk_mod_observability_run_totals_org_id_run_id FOREIGN KEY (org_id, run_id) REFERENCES mod_observability_runs (org_id, id) ON DELETE CASCADE
 );
+
+CREATE TABLE mod_observability_judge_connections (
+    org_id TEXT NOT NULL,
+    base_url TEXT NOT NULL,
+    model TEXT NOT NULL,
+    has_api_key INTEGER NOT NULL,
+    updated_by TEXT NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    CONSTRAINT pk_mod_observability_judge_connections PRIMARY KEY (org_id),
+    CONSTRAINT ck_mod_observability_judge_connections_1 CHECK (has_api_key IN (0, 1))
+);
+
+CREATE TABLE mod_observability_locks (
+    name TEXT NOT NULL,
+    owner TEXT,
+    expires_at TIMESTAMP,
+    CONSTRAINT pk_mod_observability_locks PRIMARY KEY (name)
+);
+INSERT INTO mod_observability_locks (name) VALUES ('scheduler');

@@ -29,7 +29,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 </style>
 </head>
 <body>
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 3174" width="100%" role="img" aria-labelledby="dtitle ddesc">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 2880 3402" width="100%" role="img" aria-labelledby="dtitle ddesc">
 <title id="dtitle">AMP 2.x data model</title>
 <desc id="ddesc">Main tables of AMP 2.x grouped into tenancy, agents, LLM providers and MCP servers, AI gateway, secrets, events, audit, internals, and the AI Hub and observability modules, with labelled relationships.</desc>
 <defs>
@@ -39,7 +39,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <marker id="arrowp" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="9" markerHeight="9" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#ffffff" stroke="#7c3aed" stroke-width="1.5"/></marker>
 <marker id="arrowc" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="8" markerHeight="8" orient="auto-start-reverse"><path d="M0 0 L10 5 L0 10 z" fill="#0891b2"/></marker>
 </defs>
-<rect x="0" y="0" width="2880" height="3174" fill="#ffffff"/>
+<rect x="0" y="0" width="2880" height="3402" fill="#ffffff"/>
 <text x="30" y="52" class="title">AMP 2.x data model</text>
 <text x="32" y="80" class="subtitle">Choreo Agent Manager without OpenChoreo. One database holds everything the control plane manages; environments exist but stay hidden.</text>
 <rect x="1560" y="14" width="1290" height="112" rx="8" fill="#f8fafc" stroke="#cbd5e1"/>
@@ -80,21 +80,21 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2040" y="554" class="aname" fill="#0891b2">EVENTS AND WEBHOOKS</text>
 <rect x="2022" y="1144" width="828" height="288" rx="14" fill="#fffbeb" stroke="#b45309" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="2040" y="1174" class="aname" fill="#b45309">AUDIT LOG AND CONSOLE USAGE</text>
-<rect x="2022" y="1454" width="828" height="270" rx="14" fill="#f8fafc" stroke="#475569" stroke-opacity="0.45" stroke-width="1.5"/>
+<rect x="2022" y="1454" width="828" height="284" rx="14" fill="#f8fafc" stroke="#475569" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="2040" y="1484" class="aname" fill="#475569">INTERNALS (WORKERS)</text>
-<rect x="2022" y="1746" width="828" height="638" rx="14" fill="#f0fdfa" stroke="#0f766e" stroke-opacity="0.45" stroke-width="1.5"/>
-<text x="2040" y="1776" class="aname" fill="#0f766e">MODULE HOST</text>
-<rect x="30" y="2406" width="1670" height="516" rx="14" fill="#fff7ed" stroke="#c2410c" stroke-opacity="0.45" stroke-width="1.5"/>
+<rect x="2022" y="1760" width="828" height="624" rx="14" fill="#f0fdfa" stroke="#0f766e" stroke-opacity="0.45" stroke-width="1.5"/>
+<text x="2040" y="1790" class="aname" fill="#0f766e">MODULE HOST</text>
+<rect x="30" y="2406" width="1670" height="744" rx="14" fill="#fff7ed" stroke="#c2410c" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="48" y="2436" class="aname" fill="#c2410c">AI HUB MODULE: SUBSCRIPTION PLANS, API PORTALS AND PORTAL WEBHOOKS</text>
-<rect x="1730" y="2406" width="1120" height="516" rx="14" fill="#f7fee7" stroke="#4d7c0f" stroke-opacity="0.45" stroke-width="1.5"/>
+<rect x="1730" y="2406" width="1120" height="744" rx="14" fill="#f7fee7" stroke="#4d7c0f" stroke-opacity="0.45" stroke-width="1.5"/>
 <text x="1748" y="2436" class="aname" fill="#4d7c0f">OBSERVABILITY MODULE: CONTROL PART</text>
-<rect x="30" y="2944" width="2820" height="200" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
-<text x="48" y="2974" class="aname" fill="#64748b">NOT IN AMP 2.X YET, OR KEPT OUTSIDE THIS DATABASE</text>
+<rect x="30" y="3172" width="2820" height="200" rx="14" fill="#ffffff" stroke="#64748b" stroke-opacity="0.45" stroke-width="1.5" stroke-dasharray="8 6"/>
+<text x="48" y="3202" class="aname" fill="#64748b">NOT IN AMP 2.X YET, OR KEPT OUTSIDE THIS DATABASE</text>
 <text x="320" y="546" class="anote">With file sign-in, core creates the trial org's default environment at startup;</text>
 <text x="320" y="564" class="anote">the gateway module seeds the bundled gateway and its token.</text>
 <text x="975" y="510" class="anote">amp.yaml turns the gateway module on by default; amp-core lacks it.</text>
 <text x="975" y="528" class="anote">Its tables are named mod_ai_gateway_&lt;table&gt;.</text>
-<text x="2202" y="1776" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>
+<text x="2202" y="1790" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>
 <text x="1420" y="2496" class="anote">Its tables are named mod_ai_hub_&lt;table&gt;.</text>
 <text x="1420" y="2514" class="anote">Subscription keys and webhook secret</text>
 <text x="1420" y="2532" class="anote">values are in Secrets, by path.</text>
@@ -903,18 +903,19 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2454" y="1368"><tspan class="fkey">dimensions</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
 </g>
 <g class="card" id="card-locks">
-<rect x="2050" y="1512" width="360" height="182" rx="9" fill="#ffffff" stroke="#475569" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="2050" y="1512" width="6" height="182" rx="3" fill="#475569"/>
+<rect x="2050" y="1512" width="360" height="196" rx="9" fill="#ffffff" stroke="#475569" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2050" y="1512" width="6" height="196" rx="3" fill="#475569"/>
 <text x="2064" y="1536" class="ctitle" fill="#0f172a">Lock</text>
-<text x="2064" y="1550" class="ctable">locks, mod_ai_gateway_locks</text>
-<text x="2064" y="1572" class="cpurpose" fill="#0f172a">A lease that lets only one instance run a singleton</text>
-<text x="2064" y="1588" class="cpurpose" fill="#0f172a">worker.</text>
-<text x="2064" y="1606" class="crel" fill="#475569">The gateway module keeps its drift-scan lease in its own</text>
-<text x="2064" y="1620" class="crel" fill="#475569">table, same columns.</text>
-<line x1="2064" y1="1627" x2="2398" y2="1627" stroke="#e2e8f0"/>
-<text x="2064" y="1644"><tspan class="fkey">name</tspan><tspan class="fnote" dx="7">e.g. agent_identity.reconciler</tspan></text>
-<text x="2064" y="1660"><tspan class="fkey">owner</tspan><tspan class="fnote" dx="7">empty = free</tspan></text>
-<text x="2064" y="1676"><tspan class="fkey">expires_at</tspan></text>
+<text x="2064" y="1550" class="ctable">locks, mod_ai_gateway_locks,</text>
+<text x="2064" y="1564" class="ctable">mod_observability_locks</text>
+<text x="2064" y="1586" class="cpurpose" fill="#0f172a">A lease that lets only one instance run a singleton</text>
+<text x="2064" y="1602" class="cpurpose" fill="#0f172a">worker.</text>
+<text x="2064" y="1620" class="crel" fill="#475569">The gateway and observability modules keep their</text>
+<text x="2064" y="1634" class="crel" fill="#475569">workers' leases in their own tables, same columns.</text>
+<line x1="2064" y1="1641" x2="2398" y2="1641" stroke="#e2e8f0"/>
+<text x="2064" y="1658"><tspan class="fkey">name</tspan><tspan class="fnote" dx="7">e.g. agent_identity.reconciler</tspan></text>
+<text x="2064" y="1674"><tspan class="fkey">owner</tspan><tspan class="fnote" dx="7">empty = free</tspan></text>
+<text x="2064" y="1690"><tspan class="fkey">expires_at</tspan></text>
 </g>
 <g class="card" id="card-queues">
 <rect x="2440" y="1512" width="380" height="156" rx="9" fill="#ffffff" stroke="#475569" stroke-width="1.6" filter="url(#shadow)"/>
@@ -924,111 +925,111 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2454" y="1572" class="cpurpose" fill="#0f172a">Rows a worker claims carry a lease instead of a lock:</text>
 <text x="2454" y="1588" class="cpurpose" fill="#0f172a">agent identities, agent cards, deployment status, secret</text>
 <text x="2454" y="1604" class="cpurpose" fill="#0f172a">jobs, event outbox, event deliveries, module event</text>
-<text x="2454" y="1620" class="cpurpose" fill="#0f172a">deliveries, span deletes.</text>
+<text x="2454" y="1620" class="cpurpose" fill="#0f172a">deliveries, span deletes, monitor runs.</text>
 <rect x="2454" y="1634" width="89" height="18" rx="9" fill="#e0e7ff"/>
 <text x="2499" y="1647" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
 <g class="card" id="card-modules">
-<rect x="2050" y="1804" width="240" height="184" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="2050" y="1804" width="6" height="184" rx="3" fill="#0f766e"/>
-<text x="2064" y="1828" class="ctitle" fill="#0f172a">Applied migration</text>
-<text x="2064" y="1842" class="ctable">schema_migrations</text>
-<text x="2064" y="1864" class="cpurpose" fill="#0f172a">The core's and each module's</text>
-<text x="2064" y="1880" class="cpurpose" fill="#0f172a">applied migrations. Which modules</text>
-<text x="2064" y="1896" class="cpurpose" fill="#0f172a">are on comes from amp.yaml. Module</text>
-<text x="2064" y="1912" class="cpurpose" fill="#0f172a">tables are named</text>
-<text x="2064" y="1928" class="cpurpose" fill="#0f172a">mod_&lt;module&gt;_&lt;table&gt;.</text>
-<line x1="2064" y1="1937" x2="2278" y2="1937" stroke="#e2e8f0"/>
-<text x="2064" y="1954"><tspan class="fkey">component, version</tspan></text>
-<text x="2064" y="1970"><tspan class="fkey">checksum</tspan><tspan class="fnote" dx="7">sha256</tspan></text>
+<rect x="2050" y="1818" width="240" height="184" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2050" y="1818" width="6" height="184" rx="3" fill="#0f766e"/>
+<text x="2064" y="1842" class="ctitle" fill="#0f172a">Applied migration</text>
+<text x="2064" y="1856" class="ctable">schema_migrations</text>
+<text x="2064" y="1878" class="cpurpose" fill="#0f172a">The core's and each module's</text>
+<text x="2064" y="1894" class="cpurpose" fill="#0f172a">applied migrations. Which modules</text>
+<text x="2064" y="1910" class="cpurpose" fill="#0f172a">are on comes from amp.yaml. Module</text>
+<text x="2064" y="1926" class="cpurpose" fill="#0f172a">tables are named</text>
+<text x="2064" y="1942" class="cpurpose" fill="#0f172a">mod_&lt;module&gt;_&lt;table&gt;.</text>
+<line x1="2064" y1="1951" x2="2278" y2="1951" stroke="#e2e8f0"/>
+<text x="2064" y="1968"><tspan class="fkey">component, version</tspan></text>
+<text x="2064" y="1984"><tspan class="fkey">checksum</tspan><tspan class="fnote" dx="7">sha256</tspan></text>
 </g>
 <g class="card" id="card-modev">
-<rect x="2315" y="1804" width="240" height="226" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="2315" y="1804" width="6" height="226" rx="3" fill="#0f766e"/>
-<text x="2329" y="1828" class="ctitle" fill="#0f172a">Module event</text>
-<text x="2329" y="1842" class="ctable">module_events,</text>
-<text x="2329" y="1856" class="ctable">module_event_deliveries</text>
-<text x="2329" y="1878" class="cpurpose" fill="#0f172a">Events for modules, one delivery</text>
-<text x="2329" y="1894" class="cpurpose" fill="#0f172a">per subscribing module, retried</text>
-<text x="2329" y="1910" class="cpurpose" fill="#0f172a">with backoff.</text>
-<line x1="2329" y1="1919" x2="2543" y2="1919" stroke="#e2e8f0"/>
-<text x="2329" y="1936"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="2329" y="1952"><tspan class="fkey">type</tspan><tspan class="fnote" dx="7">e.g. agent.created</tspan></text>
-<text x="2329" y="1968"><tspan class="fkey">source</tspan><tspan class="fnote" dx="7">core or a module</tspan></text>
-<text x="2329" y="1984"><tspan class="fkey">attempts</tspan></text>
-<rect x="2329" y="1994" width="89" height="18" rx="9" fill="#e0e7ff"/>
-<text x="2374" y="2007" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
+<rect x="2315" y="1818" width="240" height="226" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2315" y="1818" width="6" height="226" rx="3" fill="#0f766e"/>
+<text x="2329" y="1842" class="ctitle" fill="#0f172a">Module event</text>
+<text x="2329" y="1856" class="ctable">module_events,</text>
+<text x="2329" y="1870" class="ctable">module_event_deliveries</text>
+<text x="2329" y="1892" class="cpurpose" fill="#0f172a">Events for modules, one delivery</text>
+<text x="2329" y="1908" class="cpurpose" fill="#0f172a">per subscribing module, retried</text>
+<text x="2329" y="1924" class="cpurpose" fill="#0f172a">with backoff.</text>
+<line x1="2329" y1="1933" x2="2543" y2="1933" stroke="#e2e8f0"/>
+<text x="2329" y="1950"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="2329" y="1966"><tspan class="fkey">type</tspan><tspan class="fnote" dx="7">e.g. agent.created</tspan></text>
+<text x="2329" y="1982"><tspan class="fkey">source</tspan><tspan class="fnote" dx="7">core or a module</tspan></text>
+<text x="2329" y="1998"><tspan class="fkey">attempts</tspan></text>
+<rect x="2329" y="2008" width="89" height="18" rx="9" fill="#e0e7ff"/>
+<text x="2374" y="2021" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
 <g class="card" id="card-wlcred">
-<rect x="2050" y="2054" width="240" height="246" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="2050" y="2054" width="6" height="246" rx="3" fill="#0f766e"/>
-<text x="2064" y="2078" class="ctitle" fill="#0f172a">Workload credential</text>
-<text x="2064" y="2092" class="ctable">workload_credentials,</text>
-<text x="2064" y="2106" class="ctable">workload_instances</text>
-<text x="2064" y="2128" class="cpurpose" fill="#0f172a">A module workload's credential,</text>
-<text x="2064" y="2144" class="cpurpose" fill="#0f172a">presented in heartbeats for</text>
-<text x="2064" y="2160" class="cpurpose" fill="#0f172a">short-lived tokens, and the</text>
-<text x="2064" y="2176" class="cpurpose" fill="#0f172a">instances that heartbeat. Only a</text>
-<text x="2064" y="2192" class="cpurpose" fill="#0f172a">hash is kept.</text>
-<line x1="2064" y1="2201" x2="2278" y2="2201" stroke="#e2e8f0"/>
-<text x="2064" y="2218"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, optional</tspan></text>
-<text x="2064" y="2234"><tspan class="fkey">module, workload</tspan></text>
-<text x="2064" y="2250"><tspan class="fkey">subject</tspan></text>
-<text x="2064" y="2266"><tspan class="fkey">revoked_at</tspan></text>
-<text x="2064" y="2282"><tspan class="fkey">last_seen</tspan><tspan class="fnote" dx="7">per instance</tspan></text>
+<rect x="2050" y="2068" width="240" height="246" rx="9" fill="#ffffff" stroke="#0f766e" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2050" y="2068" width="6" height="246" rx="3" fill="#0f766e"/>
+<text x="2064" y="2092" class="ctitle" fill="#0f172a">Workload credential</text>
+<text x="2064" y="2106" class="ctable">workload_credentials,</text>
+<text x="2064" y="2120" class="ctable">workload_instances</text>
+<text x="2064" y="2142" class="cpurpose" fill="#0f172a">A module workload's credential,</text>
+<text x="2064" y="2158" class="cpurpose" fill="#0f172a">presented in heartbeats for</text>
+<text x="2064" y="2174" class="cpurpose" fill="#0f172a">short-lived tokens, and the</text>
+<text x="2064" y="2190" class="cpurpose" fill="#0f172a">instances that heartbeat. Only a</text>
+<text x="2064" y="2206" class="cpurpose" fill="#0f172a">hash is kept.</text>
+<line x1="2064" y1="2215" x2="2278" y2="2215" stroke="#e2e8f0"/>
+<text x="2064" y="2232"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, optional</tspan></text>
+<text x="2064" y="2248"><tspan class="fkey">module, workload</tspan></text>
+<text x="2064" y="2264"><tspan class="fkey">subject</tspan></text>
+<text x="2064" y="2280"><tspan class="fkey">revoked_at</tspan></text>
+<text x="2064" y="2296"><tspan class="fkey">last_seen</tspan><tspan class="fnote" dx="7">per instance</tspan></text>
 </g>
 <g class="card" id="card-d_eval">
-<rect x="60" y="3002" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="74" y="3026" class="ctitle" fill="#64748b">Evaluation</text>
-<text x="74" y="3040" class="ctable">monitors, runs, scores, evaluators, alerts,</text>
-<text x="74" y="3054" class="ctable">eval credentials</text>
-<text x="74" y="3076" class="cpurpose" fill="#64748b">Not in AMP 2.x; returns as a module. Its credentials</text>
-<text x="74" y="3092" class="cpurpose" fill="#64748b">would live in secrets.</text>
+<rect x="60" y="3230" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="74" y="3254" class="ctitle" fill="#64748b">Evaluation alerts</text>
+<text x="74" y="3268" class="ctable">alerts</text>
+<text x="74" y="3290" class="cpurpose" fill="#64748b">Not in AMP 2.x. Evaluators, monitors, runs and the</text>
+<text x="74" y="3306" class="cpurpose" fill="#64748b">judge connection are the observability module's</text>
+<text x="74" y="3322" class="cpurpose" fill="#64748b">tables.</text>
 </g>
 <g class="card" id="card-d_host">
-<rect x="444" y="3002" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="458" y="3026" class="ctitle" fill="#64748b">Hosted-agent runtime</text>
-<text x="458" y="3040" class="ctable">builds, deployments, env vars, resources,</text>
-<text x="458" y="3054" class="ctable">git credentials, agent kinds</text>
-<text x="458" y="3076" class="cpurpose" fill="#64748b">AMP 2.x only connects external agents. Added if</text>
-<text x="458" y="3092" class="cpurpose" fill="#64748b">hosted agents come to AMP 2.x.</text>
+<rect x="444" y="3230" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="458" y="3254" class="ctitle" fill="#64748b">Hosted-agent runtime</text>
+<text x="458" y="3268" class="ctable">builds, deployments, env vars, resources,</text>
+<text x="458" y="3282" class="ctable">git credentials, agent kinds</text>
+<text x="458" y="3304" class="cpurpose" fill="#64748b">AMP 2.x only connects external agents. Added if</text>
+<text x="458" y="3320" class="cpurpose" fill="#64748b">hosted agents come to AMP 2.x.</text>
 </g>
 <g class="card" id="card-d_pmcp">
-<rect x="828" y="3002" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="842" y="3026" class="ctitle" fill="#64748b">Project MCP proxies</text>
-<text x="842" y="3040" class="ctable">mcp_proxies.project_id</text>
-<text x="842" y="3062" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. AMP 2.x</text>
-<text x="842" y="3078" class="cpurpose" fill="#64748b">can read and delete one, but nothing creates one.</text>
+<rect x="828" y="3230" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="842" y="3254" class="ctitle" fill="#64748b">Project MCP proxies</text>
+<text x="842" y="3268" class="ctable">mcp_proxies.project_id</text>
+<text x="842" y="3290" class="cpurpose" fill="#64748b">Exposing a hosted agent's own MCP endpoint. AMP 2.x</text>
+<text x="842" y="3306" class="cpurpose" fill="#64748b">can read and delete one, but nothing creates one.</text>
 </g>
 <g class="card" id="card-d_envs">
-<rect x="1212" y="3002" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="1226" y="3026" class="ctitle" fill="#64748b">More environments</text>
-<text x="1226" y="3040" class="ctable">environment rows, deployment pipeline,</text>
-<text x="1226" y="3054" class="ctable">per-env Thunder</text>
-<text x="1226" y="3076" class="cpurpose" fill="#64748b">Full product only. Per-environment tables already</text>
-<text x="1226" y="3092" class="cpurpose" fill="#64748b">carry environment_id.</text>
+<rect x="1212" y="3230" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="1226" y="3254" class="ctitle" fill="#64748b">More environments</text>
+<text x="1226" y="3268" class="ctable">environment rows, deployment pipeline,</text>
+<text x="1226" y="3282" class="ctable">per-env Thunder</text>
+<text x="1226" y="3304" class="cpurpose" fill="#64748b">Full product only. Per-environment tables already</text>
+<text x="1226" y="3320" class="cpurpose" fill="#64748b">carry environment_id.</text>
 </g>
 <g class="card" id="card-o_thunder">
-<rect x="1626" y="3002" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="1640" y="3026" class="ctitle" fill="#64748b">Thunder</text>
-<text x="1640" y="3040" class="ctable">own database</text>
-<text x="1640" y="3062" class="cpurpose" fill="#64748b">Issues agent identities. Ours stores only the IDs it</text>
-<text x="1640" y="3078" class="cpurpose" fill="#64748b">returns. One Thunder per install, set in config.</text>
+<rect x="1626" y="3230" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="1640" y="3254" class="ctitle" fill="#64748b">Thunder</text>
+<text x="1640" y="3268" class="ctable">own database</text>
+<text x="1640" y="3290" class="cpurpose" fill="#64748b">Issues agent identities. Ours stores only the IDs it</text>
+<text x="1640" y="3306" class="cpurpose" fill="#64748b">returns. One Thunder per install, set in config.</text>
 </g>
 <g class="card" id="card-o_obs">
-<rect x="2010" y="3002" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="2024" y="3026" class="ctitle" fill="#64748b">Traces</text>
-<text x="2024" y="3040" class="ctable">observability module's trace store</text>
-<text x="2024" y="3062" class="cpurpose" fill="#64748b">Span content is in ClickHouse, written by the OTel</text>
-<text x="2024" y="3078" class="cpurpose" fill="#64748b">collector and read by observability-query. Logs and</text>
-<text x="2024" y="3094" class="cpurpose" fill="#64748b">metrics are not stored.</text>
+<rect x="2010" y="3230" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="2024" y="3254" class="ctitle" fill="#64748b">Traces</text>
+<text x="2024" y="3268" class="ctable">observability module's trace store</text>
+<text x="2024" y="3290" class="cpurpose" fill="#64748b">Span content is in ClickHouse, written by the OTel</text>
+<text x="2024" y="3306" class="cpurpose" fill="#64748b">collector and read by observability-query. Logs and</text>
+<text x="2024" y="3322" class="cpurpose" fill="#64748b">metrics are not stored.</text>
 </g>
 <g class="card" id="card-o_users">
-<rect x="2394" y="3002" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
-<text x="2408" y="3026" class="ctitle" fill="#64748b">Users and roles</text>
-<text x="2408" y="3040" class="ctable">config file</text>
-<text x="2408" y="3062" class="cpurpose" fill="#64748b">Console sign-in and role mapping come from a file.</text>
-<text x="2408" y="3078" class="cpurpose" fill="#64748b">Tables refer to users by username.</text>
+<rect x="2394" y="3230" width="360" height="112" rx="9" fill="#fafafa" stroke="#94a3b8" stroke-width="1.6" stroke-dasharray="7 5" filter="url(#shadow)"/>
+<text x="2408" y="3254" class="ctitle" fill="#64748b">Users and roles</text>
+<text x="2408" y="3268" class="ctable">config file</text>
+<text x="2408" y="3290" class="cpurpose" fill="#64748b">Console sign-in and role mapping come from a file.</text>
+<text x="2408" y="3306" class="cpurpose" fill="#64748b">Tables refer to users by username.</text>
 </g>
 <g class="card" id="card-hplan">
 <rect x="60" y="2464" width="300" height="230" rx="9" fill="#ffffff" stroke="#c2410c" stroke-width="1.6" filter="url(#shadow)"/>
@@ -1179,6 +1180,20 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2494" y="2810"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
 <text x="2494" y="2826"><tspan class="fkey">monitor_id</tspan><tspan class="fnote" dx="7">its monitor</tspan></text>
 <text x="2494" y="2842"><tspan class="fkey">state</tspan><tspan class="fnote" dx="7">pending | running | success | failed</tspan></text>
+</g>
+<g class="card" id="card-obsjudge">
+<rect x="1760" y="2936" width="320" height="184" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1760" y="2936" width="6" height="184" rx="3" fill="#4d7c0f"/>
+<text x="1774" y="2960" class="ctitle" fill="#0f172a">Judge connection</text>
+<text x="1774" y="2974" class="ctable">judge_connections</text>
+<text x="1774" y="2996" class="cpurpose" fill="#0f172a">The address and model an organization's LLM</text>
+<text x="1774" y="3012" class="cpurpose" fill="#0f172a">judges call, one row per organization. Its key</text>
+<text x="1774" y="3028" class="cpurpose" fill="#0f172a">is in the module's secret store, never here.</text>
+<line x1="1774" y1="3037" x2="2068" y2="3037" stroke="#e2e8f0"/>
+<text x="1774" y="3054"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1774" y="3070"><tspan class="fkey">base_url</tspan></text>
+<text x="1774" y="3086"><tspan class="fkey">model</tspan></text>
+<text x="1774" y="3102"><tspan class="fkey">has_api_key</tspan></text>
 </g>
 </svg>
 </body>

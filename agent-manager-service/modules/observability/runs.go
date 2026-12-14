@@ -18,10 +18,15 @@ package observability
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"time"
 
+	"github.com/google/uuid"
 	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 const (
@@ -29,8 +34,13 @@ const (
 	runTotalsTable = "mod_observability_run_totals"
 )
 
-// runFailed is the state of a run that ended in an error; the others are pending, running and success.
-const runFailed = "failed"
+// A run's states: made and waiting, leased to observability-query, and how it ended.
+const (
+	runPending = "pending"
+	runRunning = "running"
+	runSuccess = "success"
+	runFailed  = "failed"
+)
 
 // runRow is one run of a monitor over one window. evaluators is the monitor's evaluators when the run was made.
 type runRow struct {
@@ -213,4 +223,74 @@ func (e evaluation) getRun(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusOK, row.response(mon.Name, totals[row.ID]))
+}
+
+// Why a rerun is refused.
+var (
+	errRunNotFound    = errors.New("run not found")
+	errTooManyWaiting = errors.New("too many runs waiting")
+)
+
+// addPendingRun adds run as pending, unless its monitor already has maxWaitingRuns runs waiting.
+// The caller has locked the monitor's row, so no other run is added between the count and the insert.
+func addPendingRun(tx *gorm.DB, run runRow) error {
+	var waiting int64
+	if err := tx.Model(&runRow{}).Where("org_id = ? AND monitor_id = ? AND state = ?", run.OrgID, run.MonitorID, runPending).
+		Count(&waiting).Error; err != nil {
+		return err
+	}
+	if waiting >= maxWaitingRuns {
+		return errTooManyWaiting
+	}
+	run.State = runPending
+	return tx.Create(&run).Error
+}
+
+// rerunRun serves POST .../{monitorName}/runs/{runId}/rerun?project=: a new pending run over the same
+// window with the same evaluators, as main does; 409 while the monitor has maxWaitingRuns runs waiting.
+func (e evaluation) rerunRun(w http.ResponseWriter, r *http.Request) {
+	t, mon, ok := e.monitor(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("runId")
+	if !isUUID(id) {
+		writeError(w, http.StatusNotFound, "run not found")
+		return
+	}
+	var run runRow
+	err := e.db().WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		// Locked for addPendingRun.
+		if err := dbx.LockRow(tx, monitorsTable, "updated_at", "org_id = ? AND id = ?", mon.OrgID, mon.ID); err != nil {
+			return err
+		}
+		var orig runRow
+		err := tx.Where("org_id = ? AND monitor_id = ? AND id = ?", mon.OrgID, mon.ID, id).Take(&orig).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errRunNotFound
+		}
+		if err != nil {
+			return err
+		}
+		run = runRow{
+			ID: uuid.NewString(), OrgID: mon.OrgID, MonitorID: mon.ID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
+			Evaluators: nonNil(orig.Evaluators), State: runPending, CreatedAt: dbx.Now(),
+		}
+		return addPendingRun(tx, run)
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		writeError(w, http.StatusNotFound, "monitor not found")
+	case errors.Is(err, errRunNotFound):
+		writeError(w, http.StatusNotFound, "run not found")
+	case errors.Is(err, errTooManyWaiting):
+		writeError(w, http.StatusConflict, fmt.Sprintf("the monitor already has %d runs waiting; rerun once one has started", maxWaitingRuns))
+	case err != nil:
+		e.fail(w, r, "rerunning the run", err)
+	default:
+		auditMonitor(r, t, mon, nil)
+		modkit.AuditDetail(r.Context(), "runId", run.ID)
+		modkit.AuditDetail(r.Context(), "rerunOf", id)
+		writeJSON(w, http.StatusCreated, run.response(mon.Name, nil))
+	}
 }

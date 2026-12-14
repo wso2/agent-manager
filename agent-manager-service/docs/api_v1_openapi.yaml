@@ -11034,7 +11034,9 @@ paths:
       x-amp-module: observability
       tags: [monitors]
       summary: Stop a future monitor
-      description: It makes no more runs until it is started.
+      description: |
+        It makes no more runs until it is started. Its runs still waiting fail with "the monitor
+        was stopped before the run started"; a run already running finishes.
       operationId: stopMonitor
       responses:
         "501":
@@ -11120,6 +11122,107 @@ paths:
           $ref: "#/components/responses/ObservabilityForbidden"
         "404":
           $ref: "#/components/responses/ObservabilityResourceNotFound"
+  /observability/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun:
+    parameters:
+      - $ref: "#/components/parameters/ObservabilityAgentName"
+      - $ref: "#/components/parameters/ObservabilityMonitorName"
+      - $ref: "#/components/parameters/ObservabilityProject"
+      - name: runId
+        in: path
+        required: true
+        description: The ID of the run to repeat.
+        schema:
+          type: string
+          format: uuid
+    post:
+      x-amp-module: observability
+      tags: [monitors]
+      summary: Run a monitor again over one of its runs' window
+      description: |
+        Adds a pending run over the same time window, with the same evaluators and settings, as
+        the run named. Needs `observability:monitor:execute`. A monitor has at most 5 runs
+        waiting to start; a rerun beyond that answers 409.
+      operationId: rerunMonitorRun
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: The new run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MonitorRunResponse"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          $ref: "#/components/responses/ObservabilityResourceNotFound"
+        "409":
+          $ref: "#/components/responses/ObservabilityConflict"
+  /observability/judge-connection:
+    get:
+      x-amp-module: observability
+      tags: [judge]
+      summary: Get the judge connection
+      description: |
+        The address and model the organization's LLM judges call, and whether a key is stored.
+        The key is never returned. Needs `observability:judge:manage`, which only Agent Manager
+        Admin has.
+      operationId: getJudgeConnection
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The judge connection
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JudgeConnectionResponse"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "404":
+          description: No judge connection is set
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+    put:
+      x-amp-module: observability
+      tags: [judge]
+      summary: Set the judge connection
+      description: |
+        Sets the address and model the organization's LLM judges call. A body with `apiKey`
+        replaces the stored key; one without it keeps the stored key, and is refused (400) if the
+        address moves to another scheme, host or port. The key is kept in the
+        module's secret store, and is never returned, logged or recorded in the audit trail. Needs
+        `observability:judge:manage`, which only Agent Manager Admin has.
+      operationId: setJudgeConnection
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/JudgeConnectionRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The judge connection, without its key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JudgeConnectionResponse"
+        "400":
+          $ref: "#/components/responses/ObservabilityBadRequest"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          $ref: "#/components/responses/ObservabilityForbidden"
+        "413":
+          $ref: "#/components/responses/ObservabilityTooLarge"
 components:
   securitySchemes:
     bearerAuth:
@@ -17347,3 +17450,46 @@ components:
           type: object
           additionalProperties: true
           description: '"mean" is always present: a number from 0 to 1, or null when nothing was scored.'
+    JudgeConnectionRequest:
+      type: object
+      required: [baseUrl, model]
+      properties:
+        baseUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: |
+            The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https,
+            with no login, query or fragment.
+          example: https://llm.example.com/v1
+        model:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: The model an LLM judge uses when its monitor leaves `model` empty.
+          example: gpt-4o-mini
+        apiKey:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          writeOnly: true
+          description: |
+            The key the judge sends. Left out, the stored key is kept; it must be sent again when
+            the address moves to another scheme, host or port.
+    JudgeConnectionResponse:
+      type: object
+      required: [baseUrl, model, hasApiKey, updatedBy, updatedAt]
+      properties:
+        baseUrl:
+          type: string
+          format: uri
+        model:
+          type: string
+        hasApiKey:
+          type: boolean
+          description: Whether a key is stored. The key itself is never returned.
+        updatedBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time

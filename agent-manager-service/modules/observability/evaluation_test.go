@@ -69,13 +69,73 @@ type grantsKey struct{}
 // testRuntime mounts the routes on a mux, refusing a caller without the route's permission as the host does.
 type testRuntime struct {
 	modkit.Runtime
-	db  *gorm.DB
-	mux *http.ServeMux
+	db      *gorm.DB
+	mux     *http.ServeMux
+	secrets *memSecrets
+	logs    *syncBuffer
 }
 
-func (rt *testRuntime) DB() *gorm.DB         { return rt.db }
-func (rt *testRuntime) Core() modkit.CoreAPI { return twoOrgCore{} }
-func (rt *testRuntime) Logger() *slog.Logger { return slog.New(slog.DiscardHandler) }
+func (rt *testRuntime) DB() *gorm.DB            { return rt.db }
+func (rt *testRuntime) Core() modkit.CoreAPI    { return twoOrgCore{} }
+func (rt *testRuntime) Logger() *slog.Logger    { return slog.New(slog.NewTextHandler(rt.logs, nil)) }
+func (rt *testRuntime) Secrets() modkit.Secrets { return rt.secrets }
+
+// memSecrets is the module's secret store in memory, by organization and path; fail makes every call fail.
+type memSecrets struct {
+	mu   sync.Mutex
+	m    map[string]string
+	fail error
+}
+
+func (s *memSecrets) Put(_ context.Context, orgID, path, value string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return s.fail
+	}
+	s.m[orgID+"/"+path] = value
+	return nil
+}
+
+func (s *memSecrets) Get(_ context.Context, orgID, path string) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.fail != nil {
+		return "", s.fail
+	}
+	v, ok := s.m[orgID+"/"+path]
+	if !ok {
+		return "", modkit.ErrNotFound
+	}
+	return v, nil
+}
+
+func (s *memSecrets) Delete(_ context.Context, orgID, path string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.m, orgID+"/"+path)
+	return nil
+}
+
+func (s *memSecrets) In(*gorm.DB) modkit.Secrets { return s }
+
+// syncBuffer is a log sink safe for concurrent writes.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
 
 func (rt *testRuntime) Can(ctx context.Context, perm string) bool {
 	grants, _ := ctx.Value(grantsKey{}).(map[string]bool)
@@ -92,17 +152,20 @@ func (rt *testRuntime) Handle(method, path, perm string, h http.HandlerFunc, _ .
 	})
 }
 
-// evalWorld is the evaluation routes over a fresh database.
+// evalWorld is the evaluation routes over a fresh database, with the secret store and log lines they use.
 type evalWorld struct {
-	db  *gorm.DB
-	mux *http.ServeMux
+	db      *gorm.DB
+	mux     *http.ServeMux
+	rt      *testRuntime
+	secrets *memSecrets
+	logs    *syncBuffer
 }
 
 func newEvalWorld(t *testing.T) evalWorld {
 	t.Helper()
-	rt := &testRuntime{db: queueDB(t), mux: http.NewServeMux()}
+	rt := &testRuntime{db: queueDB(t), mux: http.NewServeMux(), secrets: &memSecrets{m: map[string]string{}}, logs: &syncBuffer{}}
 	evaluationRoutes(rt)
-	return evalWorld{db: rt.db, mux: rt.mux}
+	return evalWorld{db: rt.db, mux: rt.mux, rt: rt, secrets: rt.secrets, logs: rt.logs}
 }
 
 // admin holds every evaluation permission; lead lacks writing code, as AI Lead does.
@@ -123,6 +186,18 @@ func grants(perms ...string) map[string]bool {
 // call sends a request as a caller of org with perms, and decodes a JSON answer into out when given.
 func (w evalWorld) call(t *testing.T, org string, perms map[string]bool, method, target string, body any, out any) int {
 	t.Helper()
+	rec := w.raw(t, org, perms, method, target, body)
+	if out != nil && rec.Body.Len() > 0 {
+		v := reflect.ValueOf(out).Elem()
+		v.Set(reflect.Zero(v.Type()))
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), out), rec.Body.String())
+	}
+	return rec.Code
+}
+
+// raw sends a request as a caller of org with perms and returns the recorded answer.
+func (w evalWorld) raw(t *testing.T, org string, perms map[string]bool, method, target string, body any) *httptest.ResponseRecorder {
+	t.Helper()
 	var rd *bytes.Reader
 	if s, ok := body.(string); ok {
 		rd = bytes.NewReader([]byte(s))
@@ -135,12 +210,7 @@ func (w evalWorld) call(t *testing.T, org string, perms map[string]bool, method,
 	ctx := modkit.WithPrincipal(modkit.WithOrgID(req.Context(), org), modkit.Principal{User: "user-" + org})
 	rec := httptest.NewRecorder()
 	w.mux.ServeHTTP(rec, req.WithContext(context.WithValue(ctx, grantsKey{}, perms)))
-	if out != nil && rec.Body.Len() > 0 {
-		v := reflect.ValueOf(out).Elem()
-		v.Set(reflect.Zero(v.Type()))
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), out), rec.Body.String())
-	}
-	return rec.Code
+	return rec
 }
 
 const (

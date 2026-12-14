@@ -39,7 +39,7 @@ func TestWorkloads(t *testing.T) {
 	if len(ws) != 1 || ws[0].Name != QueryWorkload || !ws[0].Required {
 		t.Fatalf("workloads = %+v, want only observability-query, required", ws)
 	}
-	if !slices.Equal(ws[0].Scopes, []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport}) {
+	if !slices.Equal(ws[0].Scopes, []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport, obsproto.ScopeRunsExecute}) {
 		t.Errorf("observability-query's scopes = %v", ws[0].Scopes)
 	}
 	if !slices.Equal(ws[0].Protocols, []string{obsproto.Protocol}) {
@@ -49,12 +49,12 @@ func TestWorkloads(t *testing.T) {
 
 // TestEvaluationGrants: the roles get main's evaluator and monitor
 // permissions, every role keeps trace:read, and only Agent Manager Admin may
-// write custom code.
+// write custom code and manage the judge connection.
 func TestEvaluationGrants(t *testing.T) {
 	grants := (module{}).Manifest().RoleGrants
 	monitors := []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
 	for role, want := range map[string][]string{
-		"Agent Manager Admin": {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode},
+		"Agent Manager Admin": {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage},
 		"AI Lead":             {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete},
 		"Developer":           {PermEvaluatorRead},
 		"Platform Engineer":   {PermEvaluatorRead},

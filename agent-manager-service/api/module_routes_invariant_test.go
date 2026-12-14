@@ -68,6 +68,8 @@ func mountedModule(t *testing.T, m modkit.Module) (*modhost.Host, []audit.RouteM
 	require.NoError(t, err)
 	require.NoError(t, migrate.ApplyAll(context.Background(), g, "sqlite", []modkit.Module{m}))
 	host := modhost.NewWith(g, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{m})
+	// Workers stop before the database folder is removed.
+	t.Cleanup(func() { cancel(); host.StopWorkers() })
 	// Every activation (the trial one included) mounts afresh, as the host
 	// does; the ledgers keep each pattern's last registration. The host's
 	// follow loop can re-mount while Install does, so the ledgers are locked.
@@ -278,8 +280,8 @@ func TestGatewaySpecMatchesRoutes(t *testing.T) {
 }
 
 // TestObservabilityRoutesAreAuthorized: GET /observability/setup is for any
-// signed-in user; each evaluation route needs its evaluator or monitor
-// permission.
+// signed-in user; each evaluation route needs its evaluator, monitor or
+// judge permission.
 func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	_, public, _ := mountedModule(t, observability.New())
 	perms := map[string][]rbac.Permission{}
@@ -305,11 +307,14 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 		"POST " + monitor + "/stop":                     perm(observability.MonitorExecute),
 		"GET " + monitor + "/runs":                      perm(observability.MonitorRead),
 		"GET " + monitor + "/runs/{runId}":              perm(observability.MonitorRead),
+		"POST " + monitor + "/runs/{runId}/rerun":       perm(observability.MonitorExecute),
+		"GET /observability/judge-connection":           perm(observability.JudgeManage),
+		"PUT /observability/judge-connection":           perm(observability.JudgeManage),
 	}, perms)
 }
 
 // TestObservabilityRoutesAreAudited holds the module's routes to the audit
-// invariant; starting and stopping a monitor are recorded as their own actions.
+// invariant; starting, stopping and rerunning a monitor are recorded as their own actions.
 func TestObservabilityRoutesAreAudited(t *testing.T) {
 	m := observability.New()
 	_, public, _ := mountedModule(t, m)
@@ -337,9 +342,12 @@ func TestObservabilityRoutesAreAudited(t *testing.T) {
 	const monitor = "/observability/agents/{agentName}/monitors/{monitorName}"
 	assert.Equal(t, audit.Action("observability:monitor:start"), actions["POST "+monitor+"/start"])
 	assert.Equal(t, audit.Action("observability:monitor:stop"), actions["POST "+monitor+"/stop"])
+	assert.Equal(t, audit.Action("observability:monitor:rerun"), actions["POST "+monitor+"/runs/{runId}/rerun"])
 	for _, pattern := range []string{"POST /observability/evaluators", "PUT /observability/evaluators/{identifier}", "DELETE /observability/evaluators/{identifier}"} {
 		assert.True(t, failClosed[pattern], "%s changes a custom evaluator, so it refuses to run unrecorded", pattern)
 	}
+	assert.Equal(t, audit.Action("observability:judge:set"), actions["PUT /observability/judge-connection"])
+	assert.True(t, failClosed["PUT /observability/judge-connection"], "setting the judge key refuses to run unrecorded")
 }
 
 func TestObservabilitySpecMatchesRoutes(t *testing.T) {

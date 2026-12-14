@@ -1197,6 +1197,8 @@ CREATE TABLE mod_observability_runs (
 );
 CREATE INDEX idx_mod_observability_runs_monitor_id_created_at ON mod_observability_runs (monitor_id, created_at);
 CREATE INDEX idx_mod_observability_runs_state_created_at ON mod_observability_runs (state, created_at);
+CREATE INDEX idx_mod_observability_runs_monitor_id_state ON mod_observability_runs (monitor_id, state);
+CREATE INDEX idx_mod_observability_runs_monitor_id_trace_end ON mod_observability_runs (monitor_id, trace_end);
 CREATE TABLE mod_observability_run_totals (
     org_id UUID NOT NULL,
     run_id UUID NOT NULL,
@@ -1210,6 +1212,22 @@ CREATE TABLE mod_observability_run_totals (
     CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, display_name),
     CONSTRAINT fk_mod_observability_run_totals_org_id_run_id FOREIGN KEY (org_id, run_id) REFERENCES mod_observability_runs (org_id, id) ON DELETE CASCADE
 );
+CREATE TABLE mod_observability_judge_connections (
+    org_id UUID NOT NULL,
+    base_url VARCHAR(2048) NOT NULL,
+    model VARCHAR(255) NOT NULL,
+    has_api_key BOOLEAN NOT NULL,
+    updated_by VARCHAR(255) NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_judge_connections PRIMARY KEY (org_id)
+);
+CREATE TABLE mod_observability_locks (
+    name VARCHAR(128) NOT NULL,
+    owner VARCHAR(255),
+    expires_at TIMESTAMPTZ,
+    CONSTRAINT pk_mod_observability_locks PRIMARY KEY (name)
+);
+INSERT INTO mod_observability_locks (name) VALUES ('scheduler');
 
 -- applied migrations
 CREATE TABLE IF NOT EXISTS schema_migrations (
@@ -1223,6 +1241,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '59d8ed881be77bcab51b51b7dd627b9116f6368d2fa2af125f7203833e618902', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', '6a07e013ab261a1ad6ee34e470e72366d29a7a10fc13a0a9d44d713781eb1f10', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', '8405adf79fe3a1cd9f99f7df8b66c7f54b1676dd5cba08e923d6955058e4218f', CURRENT_TIMESTAMP);
 
 COMMIT;

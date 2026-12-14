@@ -395,7 +395,10 @@ func (e evaluation) stopMonitor(w http.ResponseWriter, r *http.Request) {
 	e.setScheduled(w, r, false)
 }
 
-// setScheduled starts or stops a future monitor; 409 when it already is.
+// errMonitorStopped is why stopping a monitor fails its waiting runs.
+const errMonitorStopped = "the monitor was stopped before the run started"
+
+// setScheduled starts or stops a future monitor; 409 when it already is. Stopping fails its waiting runs.
 func (e evaluation) setScheduled(w http.ResponseWriter, r *http.Request, on bool) {
 	t, row, ok := e.monitor(w, r)
 	if !ok {
@@ -406,19 +409,35 @@ func (e evaluation) setScheduled(w http.ResponseWriter, r *http.Request, on bool
 		return
 	}
 	now := dbx.Now()
-	q := e.db().WithContext(r.Context()).Model(&monitorRow{}).Where("org_id = ? AND id = ?", row.OrgID, row.ID)
 	var next *time.Time
 	if on {
-		q, next = q.Where("next_run_at IS NULL"), &now
-	} else {
-		q = q.Where("next_run_at IS NOT NULL")
+		next = &now
 	}
-	res := q.Updates(map[string]any{"next_run_at": next, "updated_at": now})
-	if res.Error != nil {
-		e.fail(w, r, "changing the monitor", res.Error)
+	var changed bool
+	err := e.db().WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		q := tx.Model(&monitorRow{}).Where("org_id = ? AND id = ?", row.OrgID, row.ID)
+		if on {
+			q = q.Where("next_run_at IS NULL")
+		} else {
+			q = q.Where("next_run_at IS NOT NULL")
+		}
+		res := q.Updates(map[string]any{"next_run_at": next, "updated_at": now})
+		if res.Error != nil {
+			return res.Error
+		}
+		changed = res.RowsAffected > 0
+		if !changed || on {
+			return nil
+		}
+		// Its waiting runs end too, so none is leased after the stop.
+		return tx.Model(&runRow{}).Where("org_id = ? AND monitor_id = ? AND state = ?", row.OrgID, row.ID, runPending).
+			Updates(map[string]any{"state": runFailed, "error": errMonitorStopped, "completed_at": now}).Error
+	})
+	if err != nil {
+		e.fail(w, r, "changing the monitor", err)
 		return
 	}
-	if res.RowsAffected == 0 {
+	if !changed {
 		state := map[bool]string{true: "running", false: "stopped"}[on]
 		writeError(w, http.StatusConflict, "the monitor is already "+state)
 		return

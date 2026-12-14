@@ -446,12 +446,12 @@ card("usage", "audit", RX + 390, 0, 380, "Usage event", "usage_events",
      "Console and API feature usage. Store and export only.",
      [("occurred_at", ""), ("source", "api | console"), ("feature_code", ""), ("username", ""),
       ("dimensions", "JSON")])
-card("locks", "internal", RX, 0, 360, "Lock", "locks, mod_ai_gateway_locks",
+card("locks", "internal", RX, 0, 360, "Lock", "locks, mod_ai_gateway_locks, mod_observability_locks",
      "A lease that lets only one instance run a singleton worker.",
      [("name", "e.g. agent_identity.reconciler"), ("owner", "empty = free"), ("expires_at", "")],
-     rel="The gateway module keeps its drift-scan lease in its own table, same columns.")
+     rel="The gateway and observability modules keep their workers' leases in their own tables, same columns.")
 card("queues", "internal", RX + 390, 0, 380, "Queue columns", "claimed_by, claimed_until",
-     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries, span deletes.",
+     "Rows a worker claims carry a lease instead of a lock: agent identities, agent cards, deployment status, secret jobs, event outbox, event deliveries, module event deliveries, span deletes, monitor runs.",
      [], chips=["queue"], columns=True)
 
 card("modules", "modules", RX, 0, 240, "Applied migration", "schema_migrations",
@@ -468,8 +468,8 @@ card("wlcred", "modules", RX, 0, 240, "Workload credential", "workload_credentia
 DW = 360
 dx = 60
 deferred = [
-    ("d_eval", "Evaluation", "monitors, runs, scores, evaluators, alerts, eval credentials",
-     "Not in AMP 2.x; returns as a module. Its credentials would live in secrets."),
+    ("d_eval", "Evaluation alerts", "alerts",
+     "Not in AMP 2.x. Evaluators, monitors, runs and the judge connection are the observability module's tables."),
     ("d_host", "Hosted-agent runtime", "builds, deployments, env vars, resources, git credentials, agent kinds",
      "AMP 2.x only connects external agents. Added if hosted agents come to AMP 2.x."),
     ("d_pmcp", "Project MCP proxies", "mcp_proxies.project_id",
@@ -534,6 +534,9 @@ card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators",
 card("obsrun", "obs", 2480, 0, EW, "Run", "runs, run_totals",
      "One run of a monitor over a time window, with its totals for each evaluator. Per-trace scores are never kept here.",
      [("monitor_id", "its monitor"), ("state", "pending | running | success | failed")])
+card("obsjudge", "obs", 1760, 0, EW, "Judge connection", "judge_connections",
+     "The address and model an organization's LLM judges call, one row per organization. Its key is in the module's secret store, never here.",
+     [("base_url", ""), ("model", ""), ("has_api_key", "")])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -589,10 +592,11 @@ HY = bottom + 22 + 58
 for k in ("hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
 cards["hpub"].y = HY + cards["hportal"].h + 44
-EY = HY + max(cards[k].h for k in ("obsdel", "obsrep")) + 44
+OY = HY + max(cards[k].h for k in ("obsdel", "obsrep")) + 44
 for k in ("obseval", "obsmon", "obsrun"):
-    cards[k].y = EY
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsrun"])
+    cards[k].y = OY
+cards["obsjudge"].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsrun")) + 44
+h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsrun", "obsjudge"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58

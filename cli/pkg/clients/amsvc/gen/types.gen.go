@@ -4251,6 +4251,31 @@ type JWKS struct {
 	Keys []JWK `json:"keys"`
 }
 
+// JudgeConnectionRequest defines model for JudgeConnectionRequest.
+type JudgeConnectionRequest struct {
+	// ApiKey The key the judge sends. Left out, the stored key is kept; it must be sent again when
+	// the address moves to another scheme, host or port.
+	ApiKey *string `json:"apiKey,omitempty"`
+
+	// BaseUrl The base URL of an OpenAI-style API, such as an AI gateway's proxy: http or https,
+	// with no login, query or fragment.
+	BaseUrl string `json:"baseUrl"`
+
+	// Model The model an LLM judge uses when its monitor leaves `model` empty.
+	Model string `json:"model"`
+}
+
+// JudgeConnectionResponse defines model for JudgeConnectionResponse.
+type JudgeConnectionResponse struct {
+	BaseUrl string `json:"baseUrl"`
+
+	// HasApiKey Whether a key is stored. The key itself is never returned.
+	HasApiKey bool      `json:"hasApiKey"`
+	Model     string    `json:"model"`
+	UpdatedAt time.Time `json:"updatedAt"`
+	UpdatedBy string    `json:"updatedBy"`
+}
+
 // LLMAccessControl defines model for LLMAccessControl.
 type LLMAccessControl struct {
 	Exceptions *[]RouteException `json:"exceptions,omitempty"`
@@ -6844,6 +6869,12 @@ type GetMonitorRunParams struct {
 	Project ObservabilityProject `form:"project" json:"project"`
 }
 
+// RerunMonitorRunParams defines parameters for RerunMonitorRun.
+type RerunMonitorRunParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
 // StartMonitorParams defines parameters for StartMonitor.
 type StartMonitorParams struct {
 	// Project The name of the agent's project.
@@ -7168,6 +7199,9 @@ type CreateEvaluatorJSONRequestBody = CreateEvaluatorRequest
 
 // UpdateEvaluatorJSONRequestBody defines body for UpdateEvaluator for application/json ContentType.
 type UpdateEvaluatorJSONRequestBody = UpdateEvaluatorRequest
+
+// SetJudgeConnectionJSONRequestBody defines body for SetJudgeConnection for application/json ContentType.
+type SetJudgeConnectionJSONRequestBody = JudgeConnectionRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

@@ -107,7 +107,7 @@ tables:
       - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}
     checks:
       - "state IN ('pending', 'running', 'success', 'failed')"
-    indexes: [[monitor_id, created_at], [state, created_at]]
+    indexes: [[monitor_id, created_at], [state, created_at], [monitor_id, state], [monitor_id, trace_end]]
 
   # A run's totals for one of its evaluators, by its display name: how many
   # traces or spans it scored, skipped and failed, and the mean score. Never
@@ -128,3 +128,26 @@ tables:
     primary_key: [run_id, display_name]
     foreign_keys:
       - {columns: [org_id, run_id], references: mod_observability_runs, ref_columns: [org_id, id], on_delete: cascade}
+
+  # The organization's judge connection: the address and model LLM judges
+  # call. Its key is kept in the module's secret store (judge/api-key), never
+  # here; has_api_key says whether one is stored.
+  - name: mod_observability_judge_connections
+    columns:
+      - {name: org_id, type: id}
+      - {name: base_url, type: text, size: 2048}
+      - {name: model, type: text, size: 255}
+      - {name: has_api_key, type: bool}
+      - {name: updated_by, type: text, size: 255}
+      - {name: updated_at, type: time}
+    primary_key: [org_id]
+
+  # Worker leases: the scheduler makes runs on one amp-api at a time.
+  - name: mod_observability_locks
+    columns:
+      - {name: name, type: text, size: 128}
+      - {name: owner, type: text, size: 255, nullable: true}
+      - {name: expires_at, type: time, nullable: true}
+    primary_key: [name]
+    seed:
+      - {name: scheduler}

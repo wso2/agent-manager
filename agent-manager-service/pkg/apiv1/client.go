@@ -86,6 +86,8 @@ type APIClient struct {
 
 	IdentityUsersAPI *IdentityUsersAPIService
 
+	JudgeAPI *JudgeAPIService
+
 	LLMAPIKeysAPI *LLMAPIKeysAPIService
 
 	LLMDeploymentsAPI *LLMDeploymentsAPIService
@@ -146,6 +148,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.IdentityGroupsAPI = (*IdentityGroupsAPIService)(&c.common)
 	c.IdentityRolesAPI = (*IdentityRolesAPIService)(&c.common)
 	c.IdentityUsersAPI = (*IdentityUsersAPIService)(&c.common)
+	c.JudgeAPI = (*JudgeAPIService)(&c.common)
 	c.LLMAPIKeysAPI = (*LLMAPIKeysAPIService)(&c.common)
 	c.LLMDeploymentsAPI = (*LLMDeploymentsAPIService)(&c.common)
 	c.LLMProviderTemplatesAPI = (*LLMProviderTemplatesAPIService)(&c.common)

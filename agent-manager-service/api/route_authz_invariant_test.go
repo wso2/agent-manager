@@ -165,6 +165,7 @@ var observabilityHostEnforced = []string{
 	"observability.EvaluatorRead", "observability.EvaluatorCreate", "observability.EvaluatorUpdate",
 	"observability.EvaluatorDelete", "observability.MonitorRead", "observability.MonitorCreate",
 	"observability.MonitorUpdate", "observability.MonitorDelete", "observability.MonitorExecute",
+	"observability.JudgeManage",
 }
 
 func init() {
