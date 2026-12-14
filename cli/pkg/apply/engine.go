@@ -30,7 +30,8 @@ import (
 // Action is what happened (or, in a dry run, would happen) to one document.
 type Action string
 
-// Row actions. Planned actions carry the "would-" prefix in dry runs.
+// Row actions. A dry run reports the actions it would take; Report.DryRun
+// says so.
 const (
 	// Created: the resource did not exist and was created.
 	Created Action = "created"
@@ -46,12 +47,6 @@ const (
 	Kept Action = "kept"
 	// Failed: the request, or the wait for it to settle, failed.
 	Failed Action = "failed"
-	// WouldCreate is Created in a dry run.
-	WouldCreate Action = "would-create"
-	// WouldUpdate is Updated in a dry run.
-	WouldUpdate Action = "would-update"
-	// WouldDelete is Deleted in a dry run.
-	WouldDelete Action = "would-delete"
 )
 
 // Change is a handler's plan for one document. Before Apply, Created and
@@ -135,6 +130,8 @@ type Options struct {
 type Report struct {
 	Rows []Row
 	Keys []KeyOut
+	// DryRun marks a report of what a dry run would do: nothing was written.
+	DryRun bool
 }
 
 // Failed reports whether any row failed, so the command can exit non-zero.
@@ -270,7 +267,7 @@ func handlerFor(reg Registry, d Doc) (Handler, error) {
 // A disabled AI Gateway also skips the wait: every poll would fail the same
 // way, so the rows already written keep what their write reported.
 func Apply(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
-	var rep Report
+	rep := Report{DryRun: o.DryRun}
 	written := map[int]Doc{} // row index -> doc, for Wait
 	secrets := secretsOf(docs)
 	halted := false
@@ -316,13 +313,9 @@ func foldConfigSetRows(rows []Row) []Row {
 			r.Detail = "removing " + set.what + " not in the file: " + r.Detail
 			r.Kind, r.Name = KindAgent, r.Owner
 			out = append(out, r)
-		case Updated, WouldUpdate:
-			act := Deleted
-			if r.Action == WouldUpdate {
-				act = WouldDelete
-			}
+		case Updated:
 			for _, name := range r.removed {
-				out = append(out, Row{Kind: set.kind, Name: name, Project: r.Project, Owner: r.Owner, Action: act})
+				out = append(out, Row{Kind: set.kind, Name: name, Project: r.Project, Owner: r.Owner, Action: Deleted})
 			}
 		}
 	}
@@ -366,11 +359,6 @@ func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, 
 		return row, false
 	}
 	if o.DryRun {
-		if c.Action == Created {
-			row.Action = WouldCreate
-		} else {
-			row.Action = WouldUpdate
-		}
 		return row, false
 	}
 	res, err := h.Apply(ctx, d, c)
@@ -500,7 +488,7 @@ func markFailed(rep *Report, idx int, detail string, err error) {
 // Delete removes docs in reverse dependency order so dependents go before
 // what they depend on. Error policy matches Apply.
 func Delete(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
-	var rep Report
+	rep := Report{DryRun: o.DryRun}
 	sorted := Sort(docs)
 	secrets := secretsOf(docs)
 	var rowDocs []Doc

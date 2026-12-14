@@ -313,7 +313,7 @@ func (h *configHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) (a
 		return apply.Absent, nil
 	}
 	if dryRun {
-		return apply.WouldDelete, nil
+		return apply.Deleted, nil
 	}
 	u, err := parseUID(have.uid)
 	if err != nil {

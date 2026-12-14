@@ -65,7 +65,7 @@ func (f *fakeHandler) Delete(_ context.Context, d Doc, dryRun bool) (Action, err
 		return "", err
 	}
 	if dryRun {
-		return WouldDelete, nil
+		return Deleted, nil
 	}
 	if f.delAct != "" {
 		return f.delAct, nil
@@ -148,7 +148,10 @@ func TestApplyDryRunWritesNothing(t *testing.T) {
 		t.Fatalf("applied %v", applied)
 	}
 	got := []Action{rep.Rows[0].Action, rep.Rows[1].Action, rep.Rows[2].Action}
-	want := []Action{WouldCreate, WouldUpdate, Unchanged}
+	want := []Action{Created, Updated, Unchanged}
+	if !rep.DryRun {
+		t.Fatal("report not marked dry run")
+	}
 	for i := range want {
 		if got[i] != want[i] {
 			t.Fatalf("actions %v", got)
@@ -612,7 +615,7 @@ func TestConfigSetRowBecomesDeletedConfigRows(t *testing.T) {
 		want       Action
 	}{
 		{KindAgentMcpConfigSet, KindAgentMcpConfig, false, Deleted},
-		{KindAgentMcpConfigSet, KindAgentMcpConfig, true, WouldDelete},
+		{KindAgentMcpConfigSet, KindAgentMcpConfig, true, Deleted},
 		{KindAgentModelConfigSet, KindAgentModelConfig, false, Deleted},
 	}
 	for _, c := range cases {

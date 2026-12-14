@@ -195,7 +195,7 @@ func TestModelConfigDeleteByName(t *testing.T) {
 	h := NewModelConfig(c)
 	d := modelDoc(nil)
 	act, err := h.Delete(context.Background(), d, true)
-	if err != nil || act != apply.WouldDelete || s.count("DELETE /agents/triage-bot/model-configs/"+cfgUID) != 0 {
+	if err != nil || act != apply.Deleted || s.count("DELETE /agents/triage-bot/model-configs/"+cfgUID) != 0 {
 		t.Fatalf("dry = %v, %v", act, err)
 	}
 	act, err = h.Delete(context.Background(), d, false)
