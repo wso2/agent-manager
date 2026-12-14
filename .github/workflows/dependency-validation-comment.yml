@@ -71,10 +71,10 @@ jobs:
               ? fs.readFileSync('result/outcome.txt', 'utf8').trim()
               : '';
 
-            // Module names and versions come from the PR's go.mod. Show them as inline code,
-            // and escape the rest, so they can't add links, mentions or formatting to the comment.
+            // Every field comes from the PR's run, so each is shown as inline code: a code span
+            // can't hold links, mentions or formatting, which backslash escaping misses for bare
+            // URLs and domains.
             const code = (value) => '`' + String(value ?? '').replace(/[`\r\n]/g, '') + '`';
-            const text = (value) => String(value ?? '').replace(/[\r\n]+/g, ' ').replace(/[\\`*_{}\[\]()<>#+!|~@:]/g, '\\$&');
 
             let comment = '## Dependency Validation Results\n\n';
             let hasUnapproved = false;
@@ -94,7 +94,7 @@ jobs:
                     hasUnapproved = true;
                     comment += `**Dependency name:** ${code(module)}\n`;
                     comment += `**Version:** ${code(version)}\n`;
-                    comment += `**Approved:** ❌ No - ${text(reason)}\n\n`;
+                    comment += `**Approved:** ❌ No - ${code(reason)}\n\n`;
                   } else if (status === 'APPROVED') {
                     let allowedRange = '';
                     if (reason && reason.includes('constraint:')) {
@@ -106,7 +106,7 @@ jobs:
                     comment += `**Dependency name:** ${code(module)}\n`;
                     comment += `**Version:** ${code(version)}\n`;
                     if (allowedRange) {
-                      comment += `**Allowed range:** ${text(allowedRange)}\n`;
+                      comment += `**Allowed range:** ${code(allowedRange)}\n`;
                     }
                     comment += `**Approved:** ✅ Yes\n\n`;
                   }
