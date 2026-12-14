@@ -372,7 +372,3 @@ func (unimplementedCore) EnsureOrg(context.Context, string) (modkit.Org, error) 
 func (unimplementedCore) DefaultOrgID(context.Context) string { return "" }
 
 func (unimplementedCore) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
-
-func (unimplementedCore) IdentityProvider(context.Context) modkit.IdentityProvider {
-	return modkit.IdentityProvider{}
-}
