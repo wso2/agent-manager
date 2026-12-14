@@ -38,8 +38,6 @@ type GatewaySpanKeyController interface {
 	MakeGatewaySpanKey(w http.ResponseWriter, r *http.Request)
 	ListGatewaySpanKeys(w http.ResponseWriter, r *http.Request)
 	CancelGatewaySpanKey(w http.ResponseWriter, r *http.Request)
-	// CancelKeysAfter runs h, then cancels the keys of gateways that are gone.
-	CancelKeysAfter(h http.HandlerFunc) http.HandlerFunc
 }
 
 // GatewaySpanKeyService is what the controller needs of the gateway key service.
@@ -47,7 +45,6 @@ type GatewaySpanKeyService interface {
 	Make(ctx context.Context, orgID, gatewayID string) (gwspankey.Made, error)
 	List(ctx context.Context, orgID, gatewayID string) ([]gwspankey.Key, error)
 	Cancel(ctx context.Context, orgID, gatewayID, keyID string) error
-	CancelDeleted(ctx context.Context) error
 }
 
 type gatewaySpanKeyController struct {
@@ -113,17 +110,6 @@ func (c *gatewaySpanKeyController) CancelGatewaySpanKey(w http.ResponseWriter, r
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// CancelKeysAfter runs h, then cancels the keys of gateways that are gone, so a deleted gateway's keys are
-// cancelled at once; the service's next round retries what fails here.
-func (c *gatewaySpanKeyController) CancelKeysAfter(h http.HandlerFunc) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		h(w, r)
-		if err := c.keys.CancelDeleted(context.WithoutCancel(r.Context())); err != nil {
-			logger.GetLogger(r.Context()).Error("Failed to cancel a deleted gateway's gateway keys", "error", err)
-		}
-	}
 }
 
 // observabilityModule is the module that signs and cancels gateway keys.

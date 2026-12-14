@@ -332,6 +332,8 @@ func TestWithObservabilityOffNoKeyIsMadeOrCancelled(t *testing.T) {
 	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound, "an unknown gateway is not found first")
 }
 
+// TestDeletingTheGatewayCancelsAllItsKeys: a round after the gateway is
+// deleted cancels all its keys, once, and keeps another gateway's.
 func TestDeletingTheGatewayCancelsAllItsKeys(t *testing.T) {
 	ctx := context.Background()
 	org := dbtest.Org(t, db.GetDB())
@@ -355,8 +357,16 @@ func TestDeletingTheGatewayCancelsAllItsKeys(t *testing.T) {
 	require.NoError(t, db.GetDB().Model(&Key{}).Where("gateway_id = ?", gw.UUID.String()).Count(&n).Error)
 	assert.EqualValues(t, 2, n)
 
-	require.NoError(t, svc.CancelDeleted(ctx))
-	assert.Equal(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw.UUID.String()}}, issuer.cancelsOf(org), "one cancel of all its keys")
+	svc.every = 20 * time.Millisecond
+	runCtx, cancel := context.WithCancel(ctx)
+	require.NoError(t, svc.Start(runCtx))
+	require.Eventually(t, func() bool { return len(issuer.cancelsOf(org)) > 0 }, 5*time.Second, 10*time.Millisecond,
+		"a round cancels the deleted gateway's keys")
+	time.Sleep(100 * time.Millisecond)
+	cancel()
+	require.NoError(t, svc.Stop())
+	assert.Equal(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw.UUID.String()}}, issuer.cancelsOf(org),
+		"one cancel of all its keys, once")
 	for _, token := range tokens {
 		_, ok := issuer.verifies(token)
 		assert.False(t, ok, "a deleted gateway's key verifies")
@@ -365,9 +375,6 @@ func TestDeletingTheGatewayCancelsAllItsKeys(t *testing.T) {
 	assert.True(t, ok, "another gateway's key was cancelled")
 	require.NoError(t, db.GetDB().Model(&Key{}).Where("gateway_id = ?", gw.UUID.String()).Count(&n).Error)
 	assert.Zero(t, n)
-
-	require.NoError(t, svc.CancelDeleted(ctx))
-	assert.Len(t, issuer.cancelsOf(org), 1, "cancelled once")
 }
 
 func TestAKeyThatCannotBeListedIsCancelled(t *testing.T) {

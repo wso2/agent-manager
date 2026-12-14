@@ -36,12 +36,10 @@ import (
 
 // spanKeyStub stands in for the gateway key service, recording what it was asked.
 type spanKeyStub struct {
-	err       error
-	cancelErr error
-	org, gw   string
-	keyID     string
-	cancelled int
-	madeKeys  []gwspankey.Key
+	err      error
+	org, gw  string
+	keyID    string
+	madeKeys []gwspankey.Key
 }
 
 func (s *spanKeyStub) Make(_ context.Context, orgID, gatewayID string) (gwspankey.Made, error) {
@@ -60,11 +58,6 @@ func (s *spanKeyStub) List(_ context.Context, orgID, gatewayID string) ([]gwspan
 func (s *spanKeyStub) Cancel(_ context.Context, orgID, gatewayID, keyID string) error {
 	s.org, s.gw, s.keyID = orgID, gatewayID, keyID
 	return s.err
-}
-
-func (s *spanKeyStub) CancelDeleted(context.Context) error {
-	s.cancelled++
-	return s.cancelErr
 }
 
 // spanKeyRequest targets gateway gw-1, and key keyID when set, in org ou-org.
@@ -161,20 +154,4 @@ func TestSpanKeyRoutesAskToTryAgainWhenTheDataPlaneDoesNotAnswer(t *testing.T) {
 	assert.Equal(t, "5", rec.Header().Get("Retry-After"))
 	assert.Contains(t, rec.Body.String(), "didn't answer")
 	assert.Contains(t, rec.Body.String(), "try again")
-}
-
-func TestCancelKeysAfterRunsTheHandlerThenCancelsDeletedGatewaysKeys(t *testing.T) {
-	stub := &spanKeyStub{cancelErr: errors.New("database down")}
-	c := NewGatewaySpanKeyController(stub)
-	ran := false
-	h := c.CancelKeysAfter(func(w http.ResponseWriter, _ *http.Request) {
-		ran = true
-		w.WriteHeader(http.StatusNoContent)
-	})
-
-	rec := httptest.NewRecorder()
-	h(rec, spanKeyRequest(http.MethodDelete, ""))
-	assert.True(t, ran)
-	assert.Equal(t, http.StatusNoContent, rec.Code, "a failed cancel doesn't change the answer")
-	assert.Equal(t, 1, stub.cancelled)
 }

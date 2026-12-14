@@ -174,10 +174,7 @@ func newGatewayFixture(t *testing.T) *gatewayFixture {
 }
 
 // fakeSpanKeys is a gateway key service holding one key, "key-1", of the self-hosted gateway.
-type fakeSpanKeys struct {
-	mu     sync.Mutex
-	sweeps int
-}
+type fakeSpanKeys struct{}
 
 func (k *fakeSpanKeys) Make(_ context.Context, orgID, _ string) (gwspankey.Made, error) {
 	if orgID != gatewayTestOU {
@@ -194,13 +191,6 @@ func (k *fakeSpanKeys) Cancel(_ context.Context, _, _, keyID string) error {
 	if keyID != "key-1" {
 		return gwspankey.ErrKeyNotFound
 	}
-	return nil
-}
-
-func (k *fakeSpanKeys) CancelDeleted(context.Context) error {
-	k.mu.Lock()
-	defer k.mu.Unlock()
-	k.sweeps++
 	return nil
 }
 
@@ -280,11 +270,6 @@ func TestGatewayRoutes_GatewayKeys(t *testing.T) {
 
 	rec = f.call(http.MethodPost, path, "", gwperm.Read)
 	assert.Equal(t, http.StatusForbidden, rec.Code, "making a key needs token_manage")
-
-	before := f.spanKeys.sweeps
-	rec = f.call(http.MethodDelete, "/"+f.selfHosted.UUID.String(), "", gwperm.Delete)
-	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
-	assert.Equal(t, before+1, f.spanKeys.sweeps, "deleting a gateway cancels the deleted gateways' keys")
 }
 
 func TestGatewayRoutes_CreateReturnsNoToken(t *testing.T) {
