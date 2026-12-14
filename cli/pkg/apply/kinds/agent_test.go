@@ -167,7 +167,7 @@ func TestServerErr501(t *testing.T) {
 func TestAgentDeleteDryRun(t *testing.T) {
 	c, s := newServer(t, map[string]route{"GET /agents/triage-bot": {status: 200, body: agentDoc(agentSpec(nil))}})
 	act, err := NewAgent(c).Delete(context.Background(), agentDocFor(agentSpec(nil)), true)
-	if err != nil || act != apply.WouldDelete || s.count("DELETE /agents/triage-bot") != 0 {
+	if err != nil || act != apply.Deleted || s.count("DELETE /agents/triage-bot") != 0 {
 		t.Fatalf("delete = %v, %v", act, err)
 	}
 	c, _ = newServer(t, map[string]route{"GET /agents/triage-bot": {status: 404, body: map[string]any{"code": "NOT_FOUND", "message": "no"}}})

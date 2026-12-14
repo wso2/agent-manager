@@ -226,6 +226,8 @@ services:
     volumes:
       - gateway-config:/amp/gw:ro
       - gateway-data:/app/data
+      # The model prices the controller posts to Agent Manager's price catalog after it connects.
+      - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-config:
         condition: service_completed_successfully
@@ -300,6 +302,10 @@ services:
       MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL: https://amp-api:9243/api/internal/v1/workloads/heartbeat
       MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://amp-api:8080/auth/external/jwks.json
       MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /amp/credential/observability-query
+      # The consoles that may read traces: the ones ThunderID takes sign-ins from.
+      MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS: ${THUNDER_CORS_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
+      # amp-api's internal certificate is self-signed for localhost.
+      MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY: "true"
     volumes:
       - ./observability.yaml:/etc/amp/observability.yaml:ro
       - observability-query-files:/out/query
