@@ -135,13 +135,14 @@ MODS = (
     ("mod_gw", 476, "<b>ai-gateway</b> · on by default<br/>"
      "gateways, LLM and MCP proxies, A2A, agent API keys and identities, gateway keys for spans; keeps each LLM provider's "
      "gateway configuration; its MCP proxies front the core's MCP servers<br/>"
-     "<i>provides subscription.plan-offers/v1 · uses subscription.plans/v1, identity.directory/v1</i>"),
+     "<i>provides subscription.plan-offers/v1, gateway.keys/v1 · uses subscription.plans/v1, identity.directory/v1</i>"),
     ("mod_hub", 588, "<b>ai-hub</b> · on when COMPOSE_PROFILES names it<br/>"
      "subscription plans for MCP servers and agents; developer portal webhook secrets<br/>"
      "<i>provides subscription.plans/v1 · uses subscription.plan-offers/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
-     "tells agents where to send spans and where to read traces, and queues a deleted agent's "
-     "span deletes; never opens the trace store"),
+     "tells agents where to send spans and where to read traces, queues a deleted agent's "
+     "span deletes and hands the data plane the gateway keys; never opens the trace store · "
+     "<i>uses gateway.keys/v1</i>"),
 )
 for mid, my, mval in MODS:
     mh = 104 if mid == "mod_gw" else 76
@@ -179,13 +180,13 @@ text("obs_sub", 1400, 620, 580, 18,
 sub("o_query", 1400, 650, 280, 120,
     "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
     "with the AI Gateway's spans joined in by trace ID; "
-    "heartbeats to amp-api's internal port, leases span deletes, reports the store's health",
+    "heartbeats to amp-api's internal port, leases span deletes, downloads the gateway keys, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
     "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each agent key against amp-api's public keys, "
     "then writes the spans<br/><br/>"
-    ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the keys file the ai-gateway module writes",
+    ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the gateway keys observability-query downloads",
     ORANGE, "#FFFFFF")
 reg("o_coll", 1700, 650, 280, 120)
 comp("o_ch", 1400, 800, 580, 74, BLUE, "ClickHouse · trace store",
@@ -197,7 +198,7 @@ reg("o_ch", 1400, 800, 580, 74)
 text("obs_helpers", 1400, 886, 580, 76,
      "<b>observability-init</b> writes each reader's files · <b>observability-migrate</b> applies the trace store's schema · "
      "once amp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
-     "credential, and observability-query fetches amp-api's public keys every 5 minutes",
+     "credential, and observability-query fetches amp-api's public keys every 5 minutes and the gateway keys every 30 seconds",
      size=11)
 
 # ---------------------------------------------------------------- startup order
