@@ -18,9 +18,11 @@ package create
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"net/http"
 	"net/url"
+	"time"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -31,6 +33,10 @@ import (
 
 // 1 year — matches the MCP create_agent flow.
 const externalTokenExpiresIn = "8760h"
+
+// spanKeyWait caps the wait for the agent's span key, as the MCP tool's: the
+// agent exists by then, and a key can be got later.
+const spanKeyWait = 5 * time.Second
 
 // cardOutcome is the "card" field of create's JSON output, present whenever --card-url was given.
 type cardOutcome struct {
@@ -43,8 +49,13 @@ func runExternalPostCreate(ctx context.Context, opts *CreateOptions, agent *amsv
 	body := amsvc.TokenRequest{ExpiresIn: &expires}
 	params := &amsvc.CreateSpanKeyParams{Project: opts.Proj}
 
-	tokenResp, err := client.CreateSpanKeyWithResponse(ctx, agent.Metadata.Name, params, body)
+	keyCtx, cancel := context.WithTimeout(ctx, spanKeyWait)
+	defer cancel()
+	tokenResp, err := client.CreateSpanKeyWithResponse(keyCtx, agent.Metadata.Name, params, body)
 	if err != nil {
+		if errors.Is(keyCtx.Err(), context.DeadlineExceeded) && ctx.Err() == nil {
+			return clierr.Newf(clierr.Transport, "the observability data plane didn't answer within %d seconds", int(spanKeyWait/time.Second))
+		}
 		return clierr.Newf(clierr.Transport, "get the agent's span key: %v", err)
 	}
 	if tokenResp.JSON200 == nil {

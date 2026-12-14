@@ -72,6 +72,8 @@ func newTestClient(t *testing.T, status int, respBody any) (func(context.Context
 type routeResponse struct {
 	Status int
 	Body   any
+	// Block answers nothing until the caller gives up.
+	Block bool
 }
 
 // newTestRouter mounts multiple routes on one httptest server. Each captured
@@ -100,6 +102,10 @@ func newTestRouter(t *testing.T, routes map[string]routeResponse) (func(context.
 			}
 			cap.count++
 			captured[pattern] = cap
+			if route.Block {
+				<-r.Context().Done()
+				return
+			}
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(route.Status)
 			if route.Body != nil {
@@ -737,6 +743,45 @@ func TestCreate_External_TokenFailure_TextMode(t *testing.T) {
 		t.Errorf("stderr should not show a key when none came: %q", stderr)
 	}
 	for _, sub := range []string{"didn't answer", "/api/v1/observability/agents/testing/span-key?project=triage"} {
+		if !strings.Contains(stderr, sub) {
+			t.Errorf("stderr missing %q: %q", sub, stderr)
+		}
+	}
+}
+
+// When the data plane doesn't answer, create waits 5 seconds for the key, then
+// warns and says how to get one later.
+func TestCreate_External_SpanKeyWaitIsCapped(t *testing.T) {
+	ios, _, errOut := newTestIO(false)
+	routes := map[string]routeResponse{
+		"/observability/agents/testing/span-key": {Block: true},
+		"/agents": {
+			Status: 202,
+			Body:   testAgentDoc("testing", "Testing", "", amsvc.AgentType{Type: "external-agent-api"}, amsvc.External),
+		},
+	}
+	clientFn, _, cleanup := newTestRouter(t, routes)
+	defer cleanup()
+
+	cmd := testCreateCmd(t, ios, clientFn)
+	cmd.SetArgs([]string{
+		"agent", "create", "testing",
+		"--project", "triage",
+		"--display-name", "Testing",
+		"--provisioning", "external",
+	})
+	start := time.Now()
+	if err := cmd.Execute(); err != nil {
+		t.Fatalf("expected nil error (post-create failure is a warning), got %v", err)
+	}
+	if took := time.Since(start); took < spanKeyWait || took > spanKeyWait+2*time.Second {
+		t.Errorf("create took %v, want about %v", took, spanKeyWait)
+	}
+	if spanKeyWait != 5*time.Second {
+		t.Errorf("the span key wait is %v, want 5s", spanKeyWait)
+	}
+	stderr := errOut.String()
+	for _, sub := range []string{"warning:", "didn't answer within 5 seconds", "/api/v1/observability/agents/testing/span-key?project=triage"} {
 		if !strings.Contains(stderr, sub) {
 			t.Errorf("stderr missing %q: %q", sub, stderr)
 		}
