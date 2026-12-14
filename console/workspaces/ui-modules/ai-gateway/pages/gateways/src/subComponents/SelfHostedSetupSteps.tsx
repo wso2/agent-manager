@@ -330,16 +330,17 @@ export function SelfHostedSetupSteps({
               Write the gateway&apos;s settings to .env. If agents sign in with a ThunderID, also
               set GATEWAY_THUNDER_ISSUER and GATEWAY_THUNDER_JWKS_URL.
             </StepText>
-            <StepText>
-              The gateway verifies Agent Manager&apos;s certificate. If it is self-signed or from a
-              private CA, put the CA&apos;s PEM file in a folder and add
-              GATEWAY_CONTROLPLANE_CA_DIR=&lt;that folder&gt; to .env.
-            </StepText>
             <CommandField
               display={dockerShown.configure}
               copyValue={dockerCopied.configure}
               copyLabel="configure command"
             />
+            <StepText>
+              The gateway verifies Agent Manager&apos;s certificate, which must name the host in
+              GATEWAY_CONTROLPLANE_URL. If it is self-signed or from a private CA, put the
+              CA&apos;s PEM file in a folder and, after running the command above (it rewrites
+              .env), add GATEWAY_CONTROLPLANE_CA_DIR=./ca (or the folder&apos;s full path) to .env.
+            </StepText>
           </>
         ) : (
           reconfigurePrompt

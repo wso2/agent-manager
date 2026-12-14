@@ -48,16 +48,17 @@ Secrets:
 | `amp-gateway-listener-tls` | `tls.crt`, `tls.key` | the gateway chart's hook | the gateway's HTTPS listener |
 | `amp-gateway-admin-credentials` | `username`, `password` | the gateway chart | the gateway's management API |
 
-The hooks create these Secrets and Helm doesn't own them, so `helm upgrade` never replaces them and the gateway's registration token never rotates. They stay after `helm uninstall`, and so does the `amp-data` volume, so a reinstall with the same release name keeps the data, the password and the token. A Secret you delete is generated again on the next `helm upgrade`. A new `amp-admin` doesn't change the admin account, which was written to the data volume on the first start. A new `amp-gateway-token` reaches Agent Manager and the gateway only when they restart, Agent Manager first, since Agent Manager registers the token as it starts:
+The hooks create these Secrets and Helm doesn't own them, so `helm upgrade` never replaces them and the gateway's registration token never rotates. They stay after `helm uninstall`, and so does the `amp-data` volume, so a reinstall with the same release name keeps the data, the password and the token. A Secret you delete is generated again on the next `helm upgrade`, except `amp-gateway-admin-credentials`: the gateway chart refuses to replace that one on upgrade, so a lost admin credential is never rotated silently. A new `amp-admin` doesn't change the admin account, which was written to the data volume on the first start. A new `amp-gateway-token` reaches Agent Manager and the gateway only when they restart, Agent Manager first, since Agent Manager registers the token as it starts:
 
 ```bash
 kubectl -n amp rollout restart deployment/amp && kubectl -n amp rollout status deployment/amp
 kubectl -n amp rollout restart deployment/amp-gateway-controller
 ```
 
-To start afresh, delete them all:
+To start afresh, uninstall the release, delete them all, then install again:
 
 ```bash
+helm uninstall amp -n amp
 kubectl -n amp delete secret amp-admin amp-secrets amp-gateway-token amp-gateway-encryption-key amp-gateway-listener-tls amp-gateway-admin-credentials
 kubectl -n amp delete pvc amp-data
 ```

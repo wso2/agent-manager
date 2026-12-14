@@ -127,7 +127,12 @@ describe("SelfHostedSetupSteps", () => {
     expect(screen.getByText("1. Download the gateway")).toBeInTheDocument();
     expect(screen.getByText(/gateway-standalone/, { selector: "pre" })).toBeInTheDocument();
     expect(screen.getByText(/GATEWAY_TOKEN=<your-gateway-token>/)).toBeInTheDocument();
-    expect(screen.getByText(/GATEWAY_CONTROLPLANE_CA_DIR/)).toBeInTheDocument();
+    // After the command that writes .env, which would otherwise erase it.
+    const caNote = screen.getByText(/GATEWAY_CONTROLPLANE_CA_DIR=\.\/ca/);
+    expect(caNote).toHaveTextContent(/the host in GATEWAY_CONTROLPLANE_URL/);
+    const configure = screen.getByText(/cat > \.env/, { selector: "pre" });
+    const order = configure.compareDocumentPosition(caNote);
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(screen.getByText("docker compose up -d --force-recreate --wait")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy configure command" }));

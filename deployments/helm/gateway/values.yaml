@@ -1280,6 +1280,9 @@ runtime:
       enabled: true
       # Override with an existing ConfigMap containing a key "model_prices.json".
       # When set, the built-in ConfigMap is not created and this one is used instead.
+      # The pods mount the file with subPath, so they don't see a change to your
+      # ConfigMap: restart both after changing it (kubectl rollout restart
+      # deployment/<fullname>-controller deployment/<fullname>-runtime).
       configMapName: ""
 
   deployment:

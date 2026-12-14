@@ -205,13 +205,18 @@ refuses "token-required" controlPlane.token "${base[@]}"
 refuses "token-one-way" controlPlane.token "${base[@]}" --set controlPlane.token.value=t1 --set controlPlane.token.existingSecret=mytok
 check "listener-cert-sans" grep -q 'subjectAltName=DNS:$GATEWAY_HOST,DNS:localhost' <<<"$(job "$inline")"
 check "listener-cert-host" grep -q 'value: "gw.example.com"' <<<"$(grep -A1 'name: GATEWAY_HOST' <<<"$(job "$inline")")"
-none "listener-cert: own Secret" "$(job "$(render gw-a --set controlPlane.token.value=t1 --set listener.tls.existingSecret=mine)")" -e 'listener-tls tls' -e 'openssl req'
-none "listener-cert: cert-manager" "$(job "$(render gw-a --set controlPlane.token.value=t1 --set certManager.enabled=true)")" -e 'listener-tls tls' -e 'openssl req'
-check "listener-cert: IP host" grep -q 'subjectAltName=IP:$GATEWAY_HOST' <<<"$(job "$(render gw-a --set controlPlane.token.value=t1 --set listener.host=10.0.0.5)")"
-check "token key defaults" grep -q -- '--from-literal=token="$TOKEN"' <<<"$(job "$(render gw-a --set controlPlane.token.value=t1 --set controlPlane.token.key=)")"
+r1="$(render gw-a --set controlPlane.token.value=t1 --set listener.tls.existingSecret=mine)" # a failed render stops the test (set -e)
+none "listener-cert: own Secret" "$(job "$r1")" -e 'listener-tls tls' -e 'openssl req'
+r2="$(render gw-a --set controlPlane.token.value=t1 --set certManager.enabled=true)" # a failed render stops the test (set -e)
+none "listener-cert: cert-manager" "$(job "$r2")" -e 'listener-tls tls' -e 'openssl req'
+r3="$(render gw-a --set controlPlane.token.value=t1 --set listener.host=10.0.0.5)" # a failed render stops the test (set -e)
+check "listener-cert: IP host" grep -q 'subjectAltName=IP:$GATEWAY_HOST' <<<"$(job "$r3")"
+r4="$(render gw-a --set controlPlane.token.value=t1 --set controlPlane.token.key=)" # a failed render stops the test (set -e)
+check "token key defaults" grep -q -- '--from-literal=token="$TOKEN"' <<<"$(job "$r4")"
 sum() { grep 'checksum/token:' <<<"$1" | awk '{print $2}'; }
 t1sum="$(sum "$inline")"
-t2sum="$(sum "$(render gw-a --set controlPlane.token.value=t2)")"
+r5="$(render gw-a --set controlPlane.token.value=t2)" # a failed render stops the test (set -e)
+t2sum="$(sum "$r5")"
 check "checksum-token: both rendered" test -n "$t1sum" -a -n "$t2sum"
 check "checksum-token" test "$t1sum" != "$t2sum"
 check "secrets-hook: restricted" grep -q 'readOnlyRootFilesystem: true' <<<"$(job "$inline")"
@@ -232,8 +237,8 @@ check "controller-recreate type" grep -q 'type: Recreate' <<<"$(doc_of "$a" Depl
 # A listener Secret template that renders empty still gets the self-signed one.
 printf 'listener:\n  tls:\n    existingSecret: "{{ \\"\\" }}"\n' >"$work/review.yaml"
 printf 'nameOverride: "123"\n' >"$work/name.yaml"
-check "listener-tls template empty" grep -q 'create_missing gw-a-gateway-listener-tls tls' \
-	<<<"$(job "$(render gw-a --set controlPlane.token.value=t1 -f "$work/review.yaml")")"
+r6="$(render gw-a --set controlPlane.token.value=t1 -f "$work/review.yaml")" # a failed render stops the test (set -e)
+check "listener-tls template empty" grep -q 'create_missing gw-a-gateway-listener-tls tls' <<<"$(job "$r6")"
 # The bundled price catalog rolls both workloads when it changes.
 check "pricing checksum: controller" grep -q 'checksum/llm-pricing:' <<<"$(doc_of "$a" Deployment gw-a-gateway-controller)"
 check "pricing checksum: runtime" grep -q 'checksum/llm-pricing:' <<<"$(doc_of "$a" Deployment gw-a-gateway-runtime)"
