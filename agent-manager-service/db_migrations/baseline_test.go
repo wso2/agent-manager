@@ -68,7 +68,7 @@ func TestEveryDialectHasTheSameMigrations(t *testing.T) {
 	for _, got := range ids[1:] {
 		assert.Equal(t, ids[0], got, "schema rule 11: same versions on every database")
 	}
-	assert.Equal(t, "001", ids[0][0])
+	assert.Equal(t, []string{"001"}, ids[0], "the unreleased core schema has one baseline migration")
 }
 
 func openMigratedSQLite(t *testing.T) *gorm.DB {
@@ -101,6 +101,8 @@ func TestSQLiteBaselineAppliesOnce(t *testing.T) {
 	s, err := schema.Core()
 	require.NoError(t, err)
 	assert.EqualValues(t, len(s.Tables), tables)
+	assert.True(t, gormDB.Migrator().HasTable("agent_external_identities"))
+	assert.True(t, gormDB.Migrator().HasTable("agent_external_identity_issuers"))
 
 	var locks []string
 	require.NoError(t, gormDB.Raw("SELECT name FROM locks ORDER BY name").Scan(&locks).Error)
