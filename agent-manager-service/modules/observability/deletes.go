@@ -98,20 +98,14 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 // isUUID reports whether s is a UUID in the 36-character form the core writes.
 func isUUID(s string) bool { return len(s) == 36 && uuid.Validate(s) == nil }
 
-// fromQueryService reports whether the caller is observability-query's
-// heartbeat token. A token minted with IssueToken names no workload.
-func fromQueryService(r *http.Request) bool {
-	wl, ok := modkit.WorkloadFrom(r.Context())
-	return ok && wl.Name == QueryWorkload
-}
-
 // lease serves POST /internal/deletes/lease: up to the asked number of
-// queued deletes no live lease holds, each under a new lease. The least
-// tried come first, then the oldest, so deletes that keep failing never hold
-// back the rest of the queue.
+// queued deletes no live lease holds, each under a new lease, of the
+// organizations the calling plane serves. The least tried come first, then
+// the oldest, so deletes that keep failing never hold back the rest of the
+// queue.
 func (d deletes) lease(w http.ResponseWriter, r *http.Request) {
-	if !fromQueryService(r) {
-		writeError(w, http.StatusForbidden, "only observability-query leases span deletes")
+	s, ok := servedBy(w, r, d.db, d.log, "only observability-query leases span deletes")
+	if !ok {
 		return
 	}
 	var req obsproto.LeaseRequest
@@ -124,7 +118,7 @@ func (d deletes) lease(w http.ResponseWriter, r *http.Request) {
 	db := d.db().WithContext(ctx)
 	claimed, err := dbx.ClaimRows(ctx, db, dbx.Claim{
 		Table: spanDeletesTable, Key: []string{"id"}, Limit: limit, Now: dbx.Now(), Lease: deleteLease,
-		Due: func(q *gorm.DB) *gorm.DB { return q.Order(leaseOrder) },
+		Due: func(q *gorm.DB) *gorm.DB { return s.only(q).Order(leaseOrder) },
 	})
 	if err != nil {
 		d.fail(w, r, "leasing span deletes", err)
@@ -154,11 +148,11 @@ func (d deletes) lease(w http.ResponseWriter, r *http.Request) {
 }
 
 // done serves POST /internal/deletes/done: the delete is removed from the
-// queue if the caller's lease still holds it; otherwise 409, and whoever
-// holds it now repeats the delete.
+// queue if the caller's lease still holds it and the calling plane serves its
+// organization; otherwise 409, and whoever holds it now repeats the delete.
 func (d deletes) done(w http.ResponseWriter, r *http.Request) {
-	if !fromQueryService(r) {
-		writeError(w, http.StatusForbidden, "only observability-query completes span deletes")
+	s, ok := servedBy(w, r, d.db, d.log, "only observability-query completes span deletes")
+	if !ok {
 		return
 	}
 	var req obsproto.DoneRequest
@@ -169,10 +163,10 @@ func (d deletes) done(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	var row spanDelete
 	err := d.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		if err := tx.Where("id = ? AND claimed_by = ?", req.ID, req.LeaseID).Take(&row).Error; err != nil {
+		if err := s.only(tx.Where("id = ? AND claimed_by = ?", req.ID, req.LeaseID)).Take(&row).Error; err != nil {
 			return err
 		}
-		res := tx.Where("id = ? AND claimed_by = ?", req.ID, req.LeaseID).Delete(&spanDelete{})
+		res := s.only(tx.Where("id = ? AND claimed_by = ?", req.ID, req.LeaseID)).Delete(&spanDelete{})
 		if res.Error == nil && res.RowsAffected == 0 {
 			return gorm.ErrRecordNotFound
 		}

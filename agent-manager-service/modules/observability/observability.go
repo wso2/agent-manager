@@ -58,10 +58,18 @@ func (module) Manifest() modkit.Manifest {
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: []modkit.Permission{
 			{Name: PermTracesRead, DisplayName: "Read Traces", Description: "Read the organization's traces"},
+			{
+				Name: PermPlaneManage, DisplayName: "Manage Observability Plane",
+				Description: "Connect, read and disconnect the organization's own observability plane, and make its credential",
+			},
+		},
+		Events: []modkit.EventType{
+			{Name: spankeyv1.PlaneChanged.Name(), Description: "An organization connected or disconnected its own observability plane."},
 		},
 		Subscribes: []string{modkit.EventAgentDeleted},
+		// Only an organization's admin connects its own plane.
 		RoleGrants: map[string][]string{
-			"Agent Manager Admin": {PermTracesRead},
+			"Agent Manager Admin": {PermTracesRead, PermPlaneManage},
 			"Developer":           {PermTracesRead},
 			"AI Lead":             {PermTracesRead},
 			"Platform Engineer":   {PermTracesRead},
@@ -77,6 +85,20 @@ var auditActions = []modkit.AuditAction{
 	{
 		Name: auditSpanKeyCreate, Class: "credential", Severity: "critical", Description: "Create (span keys)",
 		Details: map[string]string{"agentName": "name", "expiresIn": "count"},
+	},
+	{
+		Name: auditPlaneCreate, Class: "credential", Severity: "critical", Description: "Connect (own observability plane)",
+		Details: map[string]string{
+			"otlpEndpoint": "url", "gatewayOtlpEndpoint": "url", "queryUrl": "url", "credentialId": "identifier",
+		},
+	},
+	{
+		Name: auditPlaneRotate, Class: "credential", Severity: "critical", Description: "New credential (own observability plane)",
+		Details: map[string]string{"credentialId": "identifier", "revokedCredentialId": "identifier"},
+	},
+	{
+		Name: auditPlaneDelete, Class: "credential", Severity: "critical", Description: "Disconnect (own observability plane)",
+		Details: map[string]string{"revokedCredentialId": "identifier"},
 	},
 }
 
@@ -98,7 +120,7 @@ var workloads = []modkit.WorkloadSpec{
 			{Name: obsproto.EndpointKeysLease, Path: obsproto.PathKeysLease},
 			{Name: obsproto.EndpointKeysDone, Path: obsproto.PathKeysDone},
 		},
-		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs the span keys and gateway keys amp-api asks for, serving the public keys the collector checks them with; the only holder of the store's reader and cleaner logins and of the signing key",
+		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs the span keys and gateway keys amp-api asks for, serving the public keys the collector checks them with; the only holder of the store's reader and cleaner logins and of the signing key. An organization's own plane heartbeats with a credential for that organization and gets only its work",
 	},
 }
 
@@ -125,7 +147,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		return err
 	}
 	keys := keyRequests{db: rt.DB, core: rt.Core(), log: rt.Logger(), wait: keyWait, poll: keyPoll}
-	observabilityControlRoutes(rt, setup, keys)
+	observabilityControlRoutes(rt, setupRoute{shared: setup, db: rt.DB, log: rt.Logger()}, keys,
+		planes{db: rt.DB, host: rt, log: rt.Logger()})
 	d := deletes{db: rt.DB, log: rt.Logger()}
 	rt.Subscribe(modkit.EventAgentDeleted, d.agentDeleted)
 	rt.HandleInternal(http.MethodPost, obsproto.PathLease, obsproto.ScopeTracesDelete, d.lease)

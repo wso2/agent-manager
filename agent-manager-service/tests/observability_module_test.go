@@ -98,6 +98,12 @@ type obsWorld struct {
 
 func newObsWorld(t *testing.T) obsWorld {
 	t.Helper()
+	return newObsWorldWith(t, nil)
+}
+
+// newObsWorldWith is newObsWorld recording audits to recorder, when set.
+func newObsWorldWith(t *testing.T, recorder audit.Recorder) obsWorld {
+	t.Helper()
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
 	mods := []modkit.Module{observability.New()}
 	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
@@ -107,6 +113,9 @@ func newObsWorld(t *testing.T) obsWorld {
 		p, err := wiring.InitializeTestAppParamsWithClientMocks(config.GetConfig(), database, auth,
 			wiring.TestClients{PlatformRepository: repositories.NewPlatformRepo(database)})
 		require.NoError(t, err)
+		if recorder != nil {
+			p.AuditRecorder = recorder
+		}
 		return p
 	}
 	newOrg := func() obsOrg {
@@ -153,7 +162,7 @@ func newObsWorld(t *testing.T) obsWorld {
 		// Emptied, so the next test finds no queued deletes, reports or live
 		// credentials of this one.
 		_, _ = w.host.RevokeAllCredentials(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name)
-		for _, table := range []string{"mod_observability_span_deletes", "mod_observability_reports", "mod_observability_key_requests"} {
+		for _, table := range []string{"mod_observability_span_deletes", "mod_observability_reports", "mod_observability_key_requests", "mod_observability_planes"} {
 			_ = database.Exec("DELETE FROM " + table).Error
 		}
 	})
@@ -229,7 +238,7 @@ func TestObservabilitySetup(t *testing.T) {
 		require.Equal(t, http.StatusOK, code, string(body))
 		var setup map[string]string
 		require.NoError(t, json.Unmarshal(body, &setup))
-		assert.Equal(t, map[string]string{"otlpEndpoint": "https://otel.example.com", "queryUrl": "https://traces.example.com"}, setup)
+		assert.Equal(t, map[string]string{"otlpEndpoint": "https://otel.example.com", "queryUrl": "https://traces.example.com", "plane": "shared"}, setup)
 	}
 
 	w = w.restart()

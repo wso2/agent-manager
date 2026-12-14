@@ -377,11 +377,12 @@ func (k keyRequests) createSpanKey(w http.ResponseWriter, r *http.Request) {
 
 // lease serves POST /internal/key-requests/lease: up to the asked number of
 // waiting key requests and cancels no live lease holds, each under a new
-// lease. Requests older than a minute are deleted first: no call waits for
-// them. Cancels stay until they are confirmed.
+// lease, of the organizations the calling plane serves. Requests older than
+// a minute are deleted first: no call waits for them. Cancels stay until they
+// are confirmed.
 func (k keyRequests) lease(w http.ResponseWriter, r *http.Request) {
-	if !fromQueryService(r) {
-		writeError(w, http.StatusForbidden, "only observability-query leases key requests")
+	s, ok := servedBy(w, r, k.db, k.log, "only observability-query leases key requests")
+	if !ok {
 		return
 	}
 	var req obsproto.LeaseRequest
@@ -394,14 +395,15 @@ func (k keyRequests) lease(w http.ResponseWriter, r *http.Request) {
 	db := k.db().WithContext(ctx)
 	now := dbx.Now()
 	oldest := now.Add(-keyRequestMaxAge)
-	if err := db.Where("kind <> ? AND created_at < ?", obsproto.KeyKindGatewayCancel, oldest).Delete(&keyRequest{}).Error; err != nil {
+	if err := s.only(db.Where("kind <> ? AND created_at < ?", obsproto.KeyKindGatewayCancel, oldest)).
+		Delete(&keyRequest{}).Error; err != nil {
 		k.fail(w, r, "dropping old key requests", err)
 		return
 	}
 	claimed, err := dbx.ClaimRows(ctx, db, dbx.Claim{
 		Table: keyRequestsTable, Key: []string{"id"}, Limit: limit, Now: now, Lease: keyRequestLease,
 		Due: func(q *gorm.DB) *gorm.DB {
-			return q.Where("sealed_key IS NULL AND (kind = ? OR created_at >= ?)", obsproto.KeyKindGatewayCancel, oldest).
+			return s.only(q.Where("sealed_key IS NULL AND (kind = ? OR created_at >= ?)", obsproto.KeyKindGatewayCancel, oldest)).
 				Order("created_at, id")
 		},
 	})
@@ -435,11 +437,13 @@ func (k keyRequests) lease(w http.ResponseWriter, r *http.Request) {
 
 // done serves POST /internal/key-requests/done: the sealed key is written
 // into the request if the caller's lease still holds it and hasn't run out,
-// and no key was returned for it yet; otherwise 409, so one request gets one
-// key. With no key it confirms a cancel the same way, which deletes it.
+// no key was returned for it yet, and the calling plane serves its
+// organization; otherwise 409, so one request gets one key, from a plane
+// allowed to sign it. With no key it confirms a cancel the same way, which
+// deletes it.
 func (k keyRequests) done(w http.ResponseWriter, r *http.Request) {
-	if !fromQueryService(r) {
-		writeError(w, http.StatusForbidden, "only observability-query returns span keys")
+	s, ok := servedBy(w, r, k.db, k.log, "only observability-query returns span keys")
+	if !ok {
 		return
 	}
 	var req obsproto.KeyDoneRequest
@@ -449,7 +453,7 @@ func (k keyRequests) done(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	ctx := r.Context()
-	held := k.db().WithContext(ctx).Where("id = ? AND claimed_by = ? AND claimed_until > ?", req.ID, req.LeaseID, dbx.Now())
+	held := s.only(k.db().WithContext(ctx).Where("id = ? AND claimed_by = ? AND claimed_until > ?", req.ID, req.LeaseID, dbx.Now()))
 	var res *gorm.DB
 	if req.SealedKey == "" {
 		res = held.Where("kind = ?", obsproto.KeyKindGatewayCancel).Delete(&keyRequest{})
@@ -461,7 +465,7 @@ func (k keyRequests) done(w http.ResponseWriter, r *http.Request) {
 	case res.Error != nil:
 		k.fail(w, r, "returning a key", res.Error)
 	case res.RowsAffected == 0:
-		writeError(w, http.StatusConflict, "the key request is not held under that lease, its lease ran out, it was answered, it is gone or it is of another kind")
+		writeError(w, http.StatusConflict, "the key request is not held under that lease, its lease ran out, it was answered, it is gone, it is of another kind or of an organization this plane doesn't serve")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

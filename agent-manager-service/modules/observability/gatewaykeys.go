@@ -43,10 +43,17 @@ type gatewayKeys struct {
 	endpoint string
 }
 
-// GatewayEndpoint is the module's gateway-otlp-endpoint setting, the same for
-// every organization.
-func (g gatewayKeys) GatewayEndpoint(context.Context, string) (string, error) {
-	return g.endpoint, nil
+// GatewayEndpoint is the organization's own plane's gateway address when it
+// connected one, else the module's gateway-otlp-endpoint setting.
+func (g gatewayKeys) GatewayEndpoint(ctx context.Context, orgID string) (string, error) {
+	row, err := findPlane(ctx, g.db(), orgID)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return g.endpoint, nil
+	case err != nil:
+		return "", fmt.Errorf("reading the organization's plane: %w", err)
+	}
+	return row.GatewayOTLPEndpoint, nil
 }
 
 // GatewayKey writes a gateway key request for the gateway and waits for its

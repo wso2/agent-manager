@@ -25,16 +25,21 @@ type AgentSetup struct {
 	QueryUrl string `json:"queryUrl"`
 	// The OTel collector's OTLP/gRPC address as AI gateways reach it, its port 4319: `http://<host>:<port>`, or `https://` when TLS is in front of it. Gateways send their spans there with their gateway key as `Authorization: Bearer`. Absent when the module's `gateway-otlp-endpoint` setting is unset.
 	GatewayOtlpEndpoint *string `json:"gatewayOtlpEndpoint,omitempty"`
+	// `own` when the addresses are those of the plane the organization connected, `shared` when they are the module's settings.
+	Plane string `json:"plane"`
+	// With `plane` `own`, the shared plane's query URL, where the organization's traces from before it connected its own plane are read.
+	SharedQueryUrl *string `json:"sharedQueryUrl,omitempty"`
 }
 
 // NewAgentSetup instantiates a new AgentSetup object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewAgentSetup(otlpEndpoint string, queryUrl string) *AgentSetup {
+func NewAgentSetup(otlpEndpoint string, queryUrl string, plane string) *AgentSetup {
 	this := AgentSetup{}
 	this.OtlpEndpoint = otlpEndpoint
 	this.QueryUrl = queryUrl
+	this.Plane = plane
 	return &this
 }
 
@@ -126,6 +131,62 @@ func (o *AgentSetup) SetGatewayOtlpEndpoint(v string) {
 	o.GatewayOtlpEndpoint = &v
 }
 
+// GetPlane returns the Plane field value
+func (o *AgentSetup) GetPlane() string {
+	if o == nil {
+		var ret string
+		return ret
+	}
+
+	return o.Plane
+}
+
+// GetPlaneOk returns a tuple with the Plane field value
+// and a boolean to check if the value has been set.
+func (o *AgentSetup) GetPlaneOk() (*string, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return &o.Plane, true
+}
+
+// SetPlane sets field value
+func (o *AgentSetup) SetPlane(v string) {
+	o.Plane = v
+}
+
+// GetSharedQueryUrl returns the SharedQueryUrl field value if set, zero value otherwise.
+func (o *AgentSetup) GetSharedQueryUrl() string {
+	if o == nil || IsNil(o.SharedQueryUrl) {
+		var ret string
+		return ret
+	}
+	return *o.SharedQueryUrl
+}
+
+// GetSharedQueryUrlOk returns a tuple with the SharedQueryUrl field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *AgentSetup) GetSharedQueryUrlOk() (*string, bool) {
+	if o == nil || IsNil(o.SharedQueryUrl) {
+		return nil, false
+	}
+	return o.SharedQueryUrl, true
+}
+
+// HasSharedQueryUrl returns a boolean if a field has been set.
+func (o *AgentSetup) HasSharedQueryUrl() bool {
+	if o != nil && !IsNil(o.SharedQueryUrl) {
+		return true
+	}
+
+	return false
+}
+
+// SetSharedQueryUrl gets a reference to the given string and assigns it to the SharedQueryUrl field.
+func (o *AgentSetup) SetSharedQueryUrl(v string) {
+	o.SharedQueryUrl = &v
+}
+
 func (o AgentSetup) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -140,6 +201,10 @@ func (o AgentSetup) ToMap() (map[string]interface{}, error) {
 	toSerialize["queryUrl"] = o.QueryUrl
 	if !IsNil(o.GatewayOtlpEndpoint) {
 		toSerialize["gatewayOtlpEndpoint"] = o.GatewayOtlpEndpoint
+	}
+	toSerialize["plane"] = o.Plane
+	if !IsNil(o.SharedQueryUrl) {
+		toSerialize["sharedQueryUrl"] = o.SharedQueryUrl
 	}
 	return toSerialize, nil
 }

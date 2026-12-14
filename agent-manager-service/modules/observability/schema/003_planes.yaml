@@ -1,0 +1,27 @@
+module: observability
+tables:
+  # One row per organization that runs its own observability plane; an
+  # organization with none uses the plane the module's settings name. The
+  # organization's admin connects it, which makes the observability-query
+  # credential credential_id, for the organization, with the subject
+  # subject: a call from that plane is served only while its token names this
+  # row's subject, so a replaced or disconnected credential's tokens get
+  # nothing. The three addresses are shown to users and sent to gateways;
+  # amp-api never calls them. The plane's last health report is kept here,
+  # and last_seen_at is when it last reported.
+  - name: mod_observability_planes
+    columns:
+      - {name: org_id, type: id}
+      - {name: otlp_endpoint, type: text, size: 2048}
+      - {name: gateway_otlp_endpoint, type: text, size: 2048}
+      - {name: query_url, type: text, size: 2048}
+      - {name: credential_id, type: id}
+      - {name: subject, type: text, size: 255}
+      - {name: connected_by, type: text, size: 255, nullable: true}
+      - {name: connected_at, type: time}
+      - {name: last_seen_at, type: time, nullable: true}
+      - {name: store, type: text, size: 64, nullable: true}
+      - {name: store_reachable, type: bool, nullable: true}
+      - {name: newest_span, type: time, nullable: true}
+      - {name: report_error, type: text, size: 32, nullable: true}
+    primary_key: [org_id]

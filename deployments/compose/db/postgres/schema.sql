@@ -1200,6 +1200,24 @@ CREATE TABLE mod_observability_key_requests (
 CREATE INDEX idx_mod_observability_key_requests_org_id_created_at ON mod_observability_key_requests (org_id, created_at);
 CREATE INDEX idx_mod_observability_key_requests_created_at ON mod_observability_key_requests (created_at);
 
+-- module observability 003_planes
+CREATE TABLE mod_observability_planes (
+    org_id UUID NOT NULL,
+    otlp_endpoint VARCHAR(2048) NOT NULL,
+    gateway_otlp_endpoint VARCHAR(2048) NOT NULL,
+    query_url VARCHAR(2048) NOT NULL,
+    credential_id UUID NOT NULL,
+    subject VARCHAR(255) NOT NULL,
+    connected_by VARCHAR(255),
+    connected_at TIMESTAMPTZ NOT NULL,
+    last_seen_at TIMESTAMPTZ,
+    store VARCHAR(64),
+    store_reachable BOOLEAN,
+    newest_span TIMESTAMPTZ,
+    report_error VARCHAR(32),
+    CONSTRAINT pk_mod_observability_planes PRIMARY KEY (org_id)
+);
+
 -- applied migrations
 CREATE TABLE IF NOT EXISTS schema_migrations (
     component VARCHAR(63) NOT NULL,
@@ -1214,5 +1232,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_key_requests', '32c5916904065eb120639bb99ba45bc57702ba4c61f3b0d01d8bcbdf8c5529bb', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '003_planes', '1a8c71eb9ab015b5e1ae050fe002f2d3e2ccbb41b02ff493ae4b9b8cfea1a23b', CURRENT_TIMESTAMP);
 
 COMMIT;

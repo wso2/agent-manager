@@ -95,8 +95,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
 		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
-	{"observabilityControlRoutes", "Handle", "http.MethodPost"}: "the observability module's span key route, mounted with modkit.Runtime.Handle: the module host " +
-		"registers it through RouteRegistrar.HandleModuleRoute, which applies the core agent key permission it names.",
+	{"observabilityControlRoutes", "Handle", "http.MethodPost"}: "the observability module's span key and plane routes, mounted with modkit.Runtime.Handle: the module host " +
+		"registers each through RouteRegistrar.HandleModuleRoute, which applies the permission it names.",
+	{"observabilityControlRoutes", "Handle", "http.MethodDelete"}: "the observability module's plane disconnect route, mounted with modkit.Runtime.Handle: the module host " +
+		"registers it through RouteRegistrar.HandleModuleRoute, which applies the plane permission it names.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET obsproto.PathKeys"}: "observability-query's keys URL, outside amp: it serves only the public half of its " +
 		"signing key, which the collector reads with no credential.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
@@ -227,6 +229,8 @@ var declaredButUnenforcedPermissions = map[string]string{
 	// --- ENFORCED OUTSIDE AMP ----------------------------------------------
 	"observability.TracesRead": "ENFORCED BY OBSERVABILITY-QUERY: it refuses a user token without the scope, and " +
 		"TestUserTracesScope checks the scope is this permission's.",
+	"observability.PlaneManage": "ENFORCED BY THE MODULE HOST: the plane routes name it by its short name through " +
+		"modkit.Runtime.Handle, which this walk can't read; TestObservabilityRoutesAreAuthorized checks each one.",
 
 	// --- NOT SERVED --------------------------------------------------------
 	// AMP 2.x does not serve these features; their placeholder routes are gone.

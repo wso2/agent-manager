@@ -85,17 +85,23 @@ type reports struct {
 
 // report serves POST /internal/report: the reporting instance's view of the
 // trace store, kept until its next report. A negative keys age is kept as 0.
+// An organization's own plane's report is kept in its row instead, and
+// Health, the shared plane's, never shows it.
 func (h reports) report(w http.ResponseWriter, r *http.Request) {
-	wl, ok := modkit.WorkloadFrom(r.Context())
-	if !ok || wl.Name != QueryWorkload {
-		writeError(w, http.StatusForbidden, "only observability-query reports the trace store's health")
+	s, ok := servedBy(w, r, h.db, h.log, "only observability-query reports the trace store's health")
+	if !ok {
 		return
 	}
+	wl, _ := modkit.WorkloadFrom(r.Context())
 	var rep obsproto.Report
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxInternalBody)).Decode(&rep); err != nil ||
 		!storeName.MatchString(rep.Store) ||
 		(rep.Error != "" && rep.Error != obsproto.ErrorUnreachable && rep.Error != obsproto.ErrorTimeout) {
 		writeError(w, http.StatusBadRequest, "not a health report")
+		return
+	}
+	if s.org != "" {
+		h.planeReport(w, r, s, rep)
 		return
 	}
 	row := healthReport{
@@ -122,6 +128,29 @@ func (h reports) report(w http.ResponseWriter, r *http.Request) {
 	}
 	if err := db.Where("reported_at < ?", row.ReportedAt.Add(-keepReports)).Delete(&healthReport{}).Error; err != nil {
 		h.log.WarnContext(r.Context(), "observability: removing old health reports failed", "error", err)
+	}
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// planeReport keeps an own plane's report in its organization's row, as
+// when the plane was last seen.
+func (h reports) planeReport(w http.ResponseWriter, r *http.Request, s served, rep obsproto.Report) {
+	fields := map[string]any{
+		"last_seen_at": dbx.Now(), "store": rep.Store, "store_reachable": rep.StoreReachable,
+		"newest_span": nil, "report_error": nil,
+	}
+	if rep.NewestSpan != nil {
+		fields["newest_span"] = rep.NewestSpan.UTC().Truncate(time.Microsecond)
+	}
+	if rep.Error != "" {
+		fields["report_error"] = rep.Error
+	}
+	err := h.db().WithContext(r.Context()).Model(&plane{}).Where("org_id = ? AND subject = ?", s.org, s.subject).
+		Updates(fields).Error
+	if err != nil {
+		h.log.ErrorContext(r.Context(), "observability: keeping an own plane's health report failed", "org", s.org, "error", err)
+		writeError(w, http.StatusInternalServerError, "keeping the report failed")
+		return
 	}
 	w.WriteHeader(http.StatusNoContent)
 }

@@ -39,6 +39,17 @@ var ID = modkit.Cap[Issuer]("observability.span-keys/v1")
 // GatewayKeys is the gateway key capability.
 var GatewayKeys = modkit.Cap[GatewayIssuer]("observability.gateway-keys/v1")
 
+// PlaneChange names an organization that connected or disconnected an
+// observability plane of its own.
+type PlaneChange struct {
+	OrgID string `json:"orgId"`
+}
+
+// PlaneChanged is published by the observability module, with a PlaneChange,
+// when an organization connects or disconnects its own plane: where its
+// gateways send spans, and who signs their keys, changes.
+var PlaneChanged = modkit.ContractTopic[PlaneChange]("observability.plane_changed")
+
 var (
 	// ErrNoAnswer means the data plane didn't return the key in time.
 	ErrNoAnswer = errors.New("the observability data plane didn't answer")
@@ -108,7 +119,8 @@ type GatewayIssuer interface {
 	// cancel, which it does as soon as it runs.
 	CancelGatewayKeys(ctx context.Context, tx *gorm.DB, c GatewayKeyCancel) error
 	// GatewayEndpoint is the collector's OTLP/gRPC address the organization's
-	// gateways send their spans to, http(s)://<host>:<port>, or "" when none
-	// is set and gateways keep their own settings.
+	// gateways send their spans to, http(s)://<host>:<port>: its own plane's
+	// when it connected one, else the module's setting, or "" when none is set
+	// and gateways keep their own settings.
 	GatewayEndpoint(ctx context.Context, orgID string) (string, error)
 }

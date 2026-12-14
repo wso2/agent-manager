@@ -17,15 +17,20 @@
 package observability
 
 import (
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
 func TestAgentSetupReadsBothURLs(t *testing.T) {
 	got, err := agentSetup(func(string) string { return "" })
-	if err != nil || got != (AgentSetup{OTLPEndpoint: defaultOTLPEndpoint, QueryURL: defaultQueryURL}) {
+	if err != nil || got != (AgentSetup{OTLPEndpoint: defaultOTLPEndpoint, QueryURL: defaultQueryURL, Plane: sharedPlane}) {
 		t.Errorf("defaults = %+v, %v", got, err)
 	}
 	set := map[string]string{
@@ -35,7 +40,7 @@ func TestAgentSetupReadsBothURLs(t *testing.T) {
 	got, err = agentSetup(func(k string) string { return set[k] })
 	if err != nil || got != (AgentSetup{
 		OTLPEndpoint: "https://otel.example.com", QueryURL: "https://traces.example.com:8443/q",
-		GatewayOTLPEndpoint: "https://gateway-otel.example.com:4319",
+		GatewayOTLPEndpoint: "https://gateway-otel.example.com:4319", Plane: sharedPlane,
 	}) {
 		t.Errorf("set = %+v, %v; want them with no trailing slash", got, err)
 	}
@@ -43,9 +48,10 @@ func TestAgentSetupReadsBothURLs(t *testing.T) {
 
 // The setup names the gateways' collector address only when it is set.
 func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
+	db := queueDB(t)
 	for _, tc := range []struct{ value, want string }{
-		{"", `{"otlpEndpoint":"http://localhost:4318","queryUrl":"http://localhost:9098"}`},
-		{"http://otel-collector:4319", `{"otlpEndpoint":"http://localhost:4318","queryUrl":"http://localhost:9098","gatewayOtlpEndpoint":"http://otel-collector:4319"}`},
+		{"", `{"otlpEndpoint":"http://localhost:4318","queryUrl":"http://localhost:9098","plane":"shared"}`},
+		{"http://otel-collector:4319", `{"otlpEndpoint":"http://localhost:4318","queryUrl":"http://localhost:9098","gatewayOtlpEndpoint":"http://otel-collector:4319","plane":"shared"}`},
 	} {
 		setup, err := agentSetup(func(k string) string {
 			if k == "gateway-otlp-endpoint" {
@@ -57,7 +63,9 @@ func TestSetupNamesTheGatewayAddressOnlyWhenSet(t *testing.T) {
 			t.Fatal(err)
 		}
 		rec := httptest.NewRecorder()
-		setup.getSetup(rec, httptest.NewRequest(http.MethodGet, "/observability/setup", nil))
+		r := httptest.NewRequest(http.MethodGet, "/observability/setup", nil)
+		route := setupRoute{shared: setup, db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+		route.getSetup(rec, r.WithContext(modkit.WithOrgID(r.Context(), orgA)))
 		if got := strings.TrimSpace(rec.Body.String()); rec.Code != http.StatusOK || got != tc.want {
 			t.Errorf("gateway-otlp-endpoint=%q: %d %s, want %s", tc.value, rec.Code, got, tc.want)
 		}

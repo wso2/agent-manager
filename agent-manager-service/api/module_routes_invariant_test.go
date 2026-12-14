@@ -285,9 +285,14 @@ func TestObservabilityRoutesAreAuthorized(t *testing.T) {
 	for _, meta := range public {
 		perms[meta.Pattern] = meta.Perms
 	}
+	plane := []rbac.Permission{observability.PlaneManage}
 	assert.Equal(t, map[string][]rbac.Permission{
 		"GET /observability/setup":                        nil,
 		"POST /observability/agents/{agentName}/span-key": {rbac.AgentTokenManage},
+		"GET /observability/plane":                        plane,
+		"POST /observability/plane":                       plane,
+		"POST /observability/plane/rotate-credential":     plane,
+		"DELETE /observability/plane":                     plane,
 	}, perms)
 }
 

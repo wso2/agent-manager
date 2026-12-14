@@ -18,11 +18,15 @@ package observability
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/url"
 	"strings"
+
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
@@ -48,16 +52,26 @@ func baseURL(config func(string) string, key, def string) (string, error) {
 	if raw == "" {
 		return def, nil
 	}
+	u, err := checkBaseURL(key, raw)
+	if err != nil {
+		return "", fmt.Errorf("observability: %s %w", envName(key), err)
+	}
+	return u, nil
+}
+
+// checkBaseURL is raw, a URL as setting key holds it, with no trailing
+// slash. The error says what is wrong, never the URL.
+func checkBaseURL(key, raw string) (string, error) {
 	u, err := url.Parse(strings.TrimRight(raw, "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
 		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", fmt.Errorf("observability: %s must be an http(s) URL with no login, query or fragment", envName(key))
+		return "", errors.New("must be an http(s) URL with no login, query or fragment")
 	}
 	if key == "otlp-endpoint" && strings.HasSuffix(u.Path, "/v1/traces") {
-		return "", fmt.Errorf("observability: %s must be the base URL, without /v1/traces", envName(key))
+		return "", errors.New("must be the base URL, without /v1/traces")
 	}
 	if key == "query-url" && u.Scheme != "https" && !onThisMachine(u.Hostname()) {
-		return "", fmt.Errorf("observability: %s must be https unless its host is this machine: localhost, a .localhost name or a loopback address", envName(key))
+		return "", errors.New("must be https unless its host is this machine: localhost, a .localhost name or a loopback address")
 	}
 	return u.String(), nil
 }
@@ -86,20 +100,34 @@ func gatewayEndpoint(config func(string) string) (string, error) {
 	if raw == "" {
 		return "", nil
 	}
+	u, err := checkGatewayURL(raw)
+	if err != nil {
+		return "", fmt.Errorf("observability: %s %w", envName(key), err)
+	}
+	return u, nil
+}
+
+// checkGatewayURL is raw, a gateway collector address, with no trailing
+// slash. The error says what is wrong, never the URL.
+func checkGatewayURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSuffix(raw, "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Port() == "" ||
 		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
-		return "", fmt.Errorf("observability: %s must be http(s)://<host>:<port>, with no path, login, query or fragment", envName(key))
+		return "", errors.New("must be http(s)://<host>:<port>, with no path, login, query or fragment")
 	}
 	return u.String(), nil
 }
 
 // AgentSetup is where agents and gateways send traces and where traces are
+// read. Plane says whose plane that is: the shared one the settings name, or
+// the organization's own, when SharedQueryURL is where its older traces are
 // read.
 type AgentSetup struct {
 	OTLPEndpoint        string `json:"otlpEndpoint"`
 	QueryURL            string `json:"queryUrl"`
 	GatewayOTLPEndpoint string `json:"gatewayOtlpEndpoint,omitempty"`
+	Plane               string `json:"plane"`
+	SharedQueryURL      string `json:"sharedQueryUrl,omitempty"`
 }
 
 // agentSetup reads the trace endpoints and the query URL from config.
@@ -116,21 +144,52 @@ func agentSetup(config func(string) string) (AgentSetup, error) {
 	if err != nil {
 		return AgentSetup{}, err
 	}
-	return AgentSetup{OTLPEndpoint: otlp, QueryURL: query, GatewayOTLPEndpoint: gateway}, nil
+	return AgentSetup{OTLPEndpoint: otlp, QueryURL: query, GatewayOTLPEndpoint: gateway, Plane: sharedPlane}, nil
 }
 
 // observabilityControlRoutes mounts the module's routes for signed-in users.
-func observabilityControlRoutes(rt modkit.Runtime, setup AgentSetup, keys keyRequests) {
+func observabilityControlRoutes(rt modkit.Runtime, setup setupRoute, keys keyRequests, p planes) {
 	// Any signed-in user of the organization, as the Set up agent drawer needs.
 	rt.Handle(http.MethodGet, "/observability/setup", "", setup.getSetup)
 	// A credential: the core's agent key permission, recorded before it runs.
 	rt.Handle(http.MethodPost, "/observability/agents/{agentName}/span-key", permAgentTokenManage, keys.createSpanKey,
 		modkit.Audit(auditSpanKeyCreate), modkit.AuditFailClosed())
+	// The organization's own plane: its admin's alone. A credential is
+	// recorded before it is made or revoked.
+	rt.Handle(http.MethodGet, "/observability/plane", PermPlaneManage, p.getPlane)
+	rt.Handle(http.MethodPost, "/observability/plane", PermPlaneManage, p.connect,
+		modkit.Audit(auditPlaneCreate), modkit.AuditFailClosed())
+	rt.Handle(http.MethodPost, "/observability/plane/rotate-credential", PermPlaneManage, p.rotate,
+		modkit.Audit(auditPlaneRotate), modkit.AuditFailClosed())
+	rt.Handle(http.MethodDelete, "/observability/plane", PermPlaneManage, p.disconnect,
+		modkit.Audit(auditPlaneDelete), modkit.AuditFailClosed())
 }
 
-// getSetup serves GET /observability/setup.
-func (s AgentSetup) getSetup(w http.ResponseWriter, _ *http.Request) {
-	writeJSON(w, http.StatusOK, s)
+// setupRoute serves GET /observability/setup: the settings' shared plane,
+// or the caller's organization's own.
+type setupRoute struct {
+	shared AgentSetup
+	db     func() *gorm.DB
+	log    *slog.Logger
+}
+
+// getSetup serves GET /observability/setup: the caller's organization's own
+// plane when it connected one, else the shared plane.
+func (s setupRoute) getSetup(w http.ResponseWriter, r *http.Request) {
+	ctx := r.Context()
+	row, err := findPlane(ctx, s.db(), modkit.OrgID(ctx))
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		writeJSON(w, http.StatusOK, s.shared)
+	case err != nil:
+		s.log.ErrorContext(ctx, "observability: reading the organization's plane failed", "org", modkit.OrgID(ctx), "error", err)
+		writeError(w, http.StatusInternalServerError, "reading the organization's plane failed")
+	default:
+		writeJSON(w, http.StatusOK, AgentSetup{
+			OTLPEndpoint: row.OTLPEndpoint, QueryURL: row.QueryURL, GatewayOTLPEndpoint: row.GatewayOTLPEndpoint,
+			Plane: ownPlane, SharedQueryURL: s.shared.QueryURL,
+		})
+	}
 }
 
 // writeJSON writes v with status.

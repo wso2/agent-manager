@@ -287,6 +287,24 @@ func (e AgentProvisioningKind) Valid() bool {
 	}
 }
 
+// Defines values for AgentSetupPlane.
+const (
+	Own    AgentSetupPlane = "own"
+	Shared AgentSetupPlane = "shared"
+)
+
+// Valid indicates whether the value is a known member of the AgentSetupPlane enum.
+func (e AgentSetupPlane) Valid() bool {
+	switch e {
+	case Own:
+		return true
+	case Shared:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for AgentThunderStatus.
 const (
 	AgentThunderStatusCompleted  AgentThunderStatus = "completed"
@@ -2733,9 +2751,21 @@ type AgentSetup struct {
 	// `<otlpEndpoint>/v1/traces` with the `http/protobuf` protocol.
 	OtlpEndpoint string `json:"otlpEndpoint"`
 
+	// Plane `own` when the addresses are those of the plane the organization connected,
+	// `shared` when they are the module's settings.
+	Plane AgentSetupPlane `json:"plane"`
+
 	// QueryUrl observability-query's URL, where traces are read with the sign-in token.
 	QueryUrl string `json:"queryUrl"`
+
+	// SharedQueryUrl With `plane` `own`, the shared plane's query URL, where the organization's
+	// traces from before it connected its own plane are read.
+	SharedQueryUrl *string `json:"sharedQueryUrl,omitempty"`
 }
+
+// AgentSetupPlane `own` when the addresses are those of the plane the organization connected,
+// `shared` when they are the module's settings.
+type AgentSetupPlane string
 
 // AgentSpec defines model for AgentSpec.
 type AgentSpec struct {
@@ -5712,6 +5742,59 @@ type ObservabilityErrorResponse struct {
 	Message string `json:"message"`
 }
 
+// ObservabilityPlane defines model for ObservabilityPlane.
+type ObservabilityPlane struct {
+	// Connected Whether the plane reported in the last 90 seconds.
+	Connected   bool      `json:"connected"`
+	ConnectedAt time.Time `json:"connectedAt"`
+
+	// ConnectedBy Who connected the plane.
+	ConnectedBy *string `json:"connectedBy,omitempty"`
+
+	// CredentialId The ID of the plane's credential; the credential itself is never shown again.
+	CredentialId        string `json:"credentialId"`
+	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
+
+	// LastSeenAt When the plane last reported. Absent until it first does.
+	LastSeenAt   *time.Time `json:"lastSeenAt,omitempty"`
+	OtlpEndpoint string     `json:"otlpEndpoint"`
+	QueryUrl     string     `json:"queryUrl"`
+
+	// Report What the plane's observability-query said in its last report.
+	Report *ObservabilityPlaneReport `json:"report,omitempty"`
+}
+
+// ObservabilityPlaneAddresses defines model for ObservabilityPlaneAddresses.
+type ObservabilityPlaneAddresses struct {
+	// GatewayOtlpEndpoint The plane's OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
+	GatewayOtlpEndpoint string `json:"gatewayOtlpEndpoint"`
+
+	// OtlpEndpoint The plane's OTLP/HTTP base URL, without `/v1/traces`, as agents reach it.
+	OtlpEndpoint string `json:"otlpEndpoint"`
+
+	// QueryUrl The plane's observability-query URL, as the console reaches it.
+	QueryUrl string `json:"queryUrl"`
+}
+
+// ObservabilityPlaneCredential defines model for ObservabilityPlaneCredential.
+type ObservabilityPlaneCredential struct {
+	// Credential The plane's credential, shown this once: observability-query presents it to
+	// amp-api. Keep it as a secret.
+	Credential string             `json:"credential"`
+	Plane      ObservabilityPlane `json:"plane"`
+}
+
+// ObservabilityPlaneReport What the plane's observability-query said in its last report.
+type ObservabilityPlaneReport struct {
+	// Error Why the store couldn't be read, as a short code.
+	Error      *string    `json:"error,omitempty"`
+	NewestSpan *time.Time `json:"newestSpan,omitempty"`
+
+	// Store The trace store it reads.
+	Store          string `json:"store"`
+	StoreReachable *bool  `json:"storeReachable,omitempty"`
+}
+
 // OrganizationListItem defines model for OrganizationListItem.
 type OrganizationListItem struct {
 	// CreatedAt When the organization was created. Not recorded, so omitted.
@@ -7649,6 +7732,9 @@ type GenerateOAuth2KeyTokenJSONRequestBody = OAuth2KeyTokenRequest
 
 // CreateSpanKeyJSONRequestBody defines body for CreateSpanKey for application/json ContentType.
 type CreateSpanKeyJSONRequestBody = TokenRequest
+
+// ConnectObservabilityPlaneJSONRequestBody defines body for ConnectObservabilityPlane for application/json ContentType.
+type ConnectObservabilityPlaneJSONRequestBody = ObservabilityPlaneAddresses
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

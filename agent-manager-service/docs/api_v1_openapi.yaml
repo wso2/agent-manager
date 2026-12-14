@@ -11373,7 +11373,9 @@ paths:
         `Authorization: Bearer` (the module's `otlp-endpoint` setting), the URL of
         observability-query, where traces are read with a sign-in token (`query-url`), and,
         when set, the OTLP/gRPC address AI gateways send their spans to with their gateway
-        key (`gateway-otlp-endpoint`). Any signed-in user of the organization may read it.
+        key (`gateway-otlp-endpoint`). When the caller's organization connected its own
+        observability plane, the three addresses are that plane's instead, and `plane` says
+        which. Any signed-in user of the organization may read it.
       operationId: getAgentSetup
       responses:
         "501":
@@ -11454,6 +11456,146 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ObservabilityErrorResponse"
+  /observability/plane:
+    get:
+      x-amp-module: observability
+      tags: [setup]
+      summary: Read the organization's own observability plane
+      description: |
+        The observability plane the caller's organization runs itself: its three addresses,
+        the ID of its credential (never the credential), who connected it and when, and
+        whether it reported in the last 90 seconds. amp-api never calls the plane: it only
+        hears from it. Needs the permission to manage the organization's plane.
+      operationId: getObservabilityPlane
+      responses:
+        "200":
+          description: The organization's own plane
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityPlane"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          description: The caller may not manage the organization's plane
+        "404":
+          description: The organization uses the shared plane, or the module is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+    post:
+      x-amp-module: observability
+      tags: [setup]
+      summary: Connect the organization's own observability plane
+      description: |
+        Saves the three addresses of an observability plane the caller's organization runs
+        itself and makes its credential, bound to the organization. The credential is
+        returned once and can't be read again. From then on the organization's span keys
+        and gateway keys are signed there, its agents and gateways are sent its addresses,
+        and the shared plane does none of the organization's work. Older traces stay on the
+        shared plane. Each address is checked only for its shape: http or https, a host, and
+        no login inside. The organization is the caller's; the body can't name another.
+      operationId: connectObservabilityPlane
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ObservabilityPlaneAddresses"
+      responses:
+        "201":
+          description: The plane, and its credential, shown once
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityPlaneCredential"
+        "400":
+          description: A missing or badly shaped address, or a field other than the three addresses
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          description: The caller may not manage the organization's plane
+        "404":
+          $ref: "#/components/responses/ObservabilityNotFound"
+        "409":
+          description: The organization already connected a plane; disconnect it first
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+    delete:
+      x-amp-module: observability
+      tags: [setup]
+      summary: Disconnect the organization's own observability plane
+      description: |
+        Revokes the plane's credential and removes it, so the organization goes back to the
+        shared plane: its keys are signed there again and its gateways are sent the shared
+        addresses. Traces kept on the organization's plane are not moved.
+      operationId: disconnectObservabilityPlane
+      responses:
+        "204":
+          description: Disconnected
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          description: The caller may not manage the organization's plane
+        "404":
+          description: The organization uses the shared plane, or the module is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "409":
+          description: The plane's credential changed meanwhile; try again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+  /observability/plane/rotate-credential:
+    post:
+      x-amp-module: observability
+      tags: [setup]
+      summary: Make a new credential for the organization's own observability plane
+      description: |
+        Revokes the plane's credential and makes a new one, returned once. The plane gets
+        no more work with the old credential, nor with a token made from it.
+      operationId: rotateObservabilityPlaneCredential
+      responses:
+        "200":
+          description: The plane, and its new credential, shown once
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityPlaneCredential"
+        "401":
+          $ref: "#/components/responses/ObservabilityUnauthorized"
+        "403":
+          description: The caller may not manage the organization's plane
+        "404":
+          description: The organization uses the shared plane, or the module is not active
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "409":
+          description: The plane's credential changed meanwhile; try again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ObservabilityErrorResponse"
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
   /budgets:
     get:
       x-amp-module: ai-gateway
@@ -17810,7 +17952,7 @@ components:
             The gateway URL the proxy is served on now, to offer as a draft's production URL. Left out when the proxy is not deployed.
     AgentSetup:
       type: object
-      required: [otlpEndpoint, queryUrl]
+      required: [otlpEndpoint, queryUrl, plane]
       properties:
         otlpEndpoint:
           type: string
@@ -17833,6 +17975,99 @@ components:
             their spans there with their gateway key as `Authorization: Bearer`. Absent when
             the module's `gateway-otlp-endpoint` setting is unset.
           example: http://otel-collector:4319
+        plane:
+          type: string
+          enum: [shared, own]
+          description: |
+            `own` when the addresses are those of the plane the organization connected,
+            `shared` when they are the module's settings.
+        sharedQueryUrl:
+          type: string
+          format: uri
+          description: |
+            With `plane` `own`, the shared plane's query URL, where the organization's
+            traces from before it connected its own plane are read.
+    ObservabilityPlaneAddresses:
+      type: object
+      additionalProperties: false
+      required: [otlpEndpoint, gatewayOtlpEndpoint, queryUrl]
+      properties:
+        otlpEndpoint:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: The plane's OTLP/HTTP base URL, without `/v1/traces`, as agents reach it.
+          example: https://otel.example.com
+        gatewayOtlpEndpoint:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: The plane's OTLP/gRPC address as AI gateways reach it, `http(s)://<host>:<port>`.
+          example: https://otel-grpc.example.com:4319
+        queryUrl:
+          type: string
+          format: uri
+          maxLength: 2048
+          description: The plane's observability-query URL, as the console reaches it.
+          example: https://traces.example.com
+    ObservabilityPlaneReport:
+      type: object
+      required: [store]
+      description: What the plane's observability-query said in its last report.
+      properties:
+        store:
+          type: string
+          description: The trace store it reads.
+        storeReachable:
+          type: boolean
+        newestSpan:
+          type: string
+          format: date-time
+        error:
+          type: string
+          description: Why the store couldn't be read, as a short code.
+    ObservabilityPlane:
+      type: object
+      required: [otlpEndpoint, gatewayOtlpEndpoint, queryUrl, credentialId, connectedAt, connected]
+      properties:
+        otlpEndpoint:
+          type: string
+          format: uri
+        gatewayOtlpEndpoint:
+          type: string
+          format: uri
+        queryUrl:
+          type: string
+          format: uri
+        credentialId:
+          type: string
+          description: The ID of the plane's credential; the credential itself is never shown again.
+        connectedBy:
+          type: string
+          description: Who connected the plane.
+        connectedAt:
+          type: string
+          format: date-time
+        connected:
+          type: boolean
+          description: Whether the plane reported in the last 90 seconds.
+        lastSeenAt:
+          type: string
+          format: date-time
+          description: When the plane last reported. Absent until it first does.
+        report:
+          $ref: "#/components/schemas/ObservabilityPlaneReport"
+    ObservabilityPlaneCredential:
+      type: object
+      required: [plane, credential]
+      properties:
+        plane:
+          $ref: "#/components/schemas/ObservabilityPlane"
+        credential:
+          type: string
+          description: |
+            The plane's credential, shown this once: observability-query presents it to
+            amp-api. Keep it as a secret.
     ObservabilityErrorResponse:
       type: object
       required: [error, message]

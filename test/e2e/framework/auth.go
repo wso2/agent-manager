@@ -69,7 +69,7 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:ai_gateway:agent_identity:create amp:ai_gateway:agent_identity:read amp:ai_gateway:agent_identity:update amp:ai_gateway:agent_identity:delete " +
 	"amp:ai_gateway:agent_api_key:manage amp:ai_gateway:deploy:non_production amp:ai_gateway:deploy:production " +
 	// The observability module's permissions.
-	"amp:observability:trace:read " +
+	"amp:observability:trace:read amp:observability:plane:manage " +
 	// The AI Hub module's permissions.
 	"amp:ai_hub:plan:read amp:ai_hub:plan:create amp:ai_hub:plan:update amp:ai_hub:plan:delete " +
 	"amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete " +
