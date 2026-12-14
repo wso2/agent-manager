@@ -89,8 +89,8 @@ interface ConfigureBuildFormValues {
 }
 
 // An A2A agent listens on its own port like a custom API, but serves its own
-// agent card at the well-known path — so it declares no OpenAPI document and no
-// base path.
+// agent card at the well-known path — so it declares no OpenAPI document, and its
+// base path is optional (see a2aBasePath below).
 const interfacesNeedingPort = new Set<InputInterfaceType>(["CUSTOM", "A2A"]);
 
 const A2A_BASE_PATH_HELP =
