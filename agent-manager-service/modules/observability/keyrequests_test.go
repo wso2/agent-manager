@@ -424,13 +424,17 @@ func TestSpanKeyRoute(t *testing.T) {
 	}{
 		"no project":                   {orgA, "/observability/agents/bot/span-key", "", http.StatusBadRequest},
 		"another organization's agent": {orgA, "/observability/agents/other/span-key?project=shop", "", http.StatusNotFound},
-		"a body naming the organization": {orgA, "/observability/agents/bot/span-key?project=shop",
-			`{"org_id":"` + orgB + `"}`, http.StatusBadRequest},
+		"a body naming the organization": {
+			orgA, "/observability/agents/bot/span-key?project=shop",
+			`{"org_id":"` + orgB + `"}`, http.StatusBadRequest,
+		},
 		"a body naming a claim": {orgA, "/observability/agents/bot/span-key?project=shop", `{"component_uid":"` + agent2 + `"}`, http.StatusBadRequest},
 		"100 years":             {orgA, "/observability/agents/bot/span-key?project=shop", `{"expires_in":"876000h"}`, http.StatusBadRequest},
 		"a bad lifetime":        {orgA, "/observability/agents/bot/span-key?project=shop", `{"expires_in":"soon"}`, http.StatusBadRequest},
-		"an unknown organization": {"0d000000-0000-4000-8000-000000000000",
-			"/observability/agents/bot/span-key?project=shop", "", http.StatusNotFound},
+		"an unknown organization": {
+			"0d000000-0000-4000-8000-000000000000",
+			"/observability/agents/bot/span-key?project=shop", "", http.StatusNotFound,
+		},
 	} {
 		w := spanKeyCall(k, tc.org, tc.path, tc.body)
 		assert.Equal(t, tc.want, w.Code, name+": "+w.Body.String())

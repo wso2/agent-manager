@@ -200,7 +200,11 @@ func TestKeysURLShowsOnlyThePublicKey(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := base64.RawURLEncoding.EncodeToString(s.key.D.Bytes())
+	raw, err := s.key.Bytes()
+	if err != nil {
+		t.Fatal(err)
+	}
+	d := base64.RawURLEncoding.EncodeToString(raw)
 	for _, secret := range []string{d, base64.StdEncoding.EncodeToString(block.Bytes), base64.StdEncoding.EncodeToString(der)} {
 		if strings.Contains(string(body), secret) {
 			t.Error("the keys URL holds the private key")
