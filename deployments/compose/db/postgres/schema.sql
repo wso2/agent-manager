@@ -184,6 +184,45 @@ CREATE TABLE secret_jobs (
 CREATE INDEX idx_secret_jobs_available_at_id ON secret_jobs (available_at, id);
 CREATE INDEX idx_secret_jobs_secret_id ON secret_jobs (secret_id);
 CREATE INDEX idx_secret_jobs_provider_external_ref ON secret_jobs (provider, external_ref);
+CREATE TABLE identity_providers (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    type VARCHAR(40) NOT NULL,
+    config JSONB NOT NULL,
+    credential_ref UUID,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_identity_providers PRIMARY KEY (id),
+    CONSTRAINT uq_identity_providers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_identity_providers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_identity_providers_org_id_credential_ref FOREIGN KEY (org_id, credential_ref) REFERENCES secrets (org_id, id)
+);
+CREATE INDEX idx_identity_providers_credential_ref ON identity_providers (credential_ref);
+CREATE TABLE oauth2_keys (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    identity_provider_id UUID NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    consumer_key VARCHAR(255) NOT NULL,
+    config JSONB NOT NULL,
+    registration_token_ref UUID,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_oauth2_keys PRIMARY KEY (id),
+    CONSTRAINT uq_oauth2_keys_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_oauth2_keys_org_id_identity_provider_id_consumer_key UNIQUE (org_id, identity_provider_id, consumer_key),
+    CONSTRAINT fk_oauth2_keys_org_id_identity_provider_id FOREIGN KEY (org_id, identity_provider_id) REFERENCES identity_providers (org_id, id),
+    CONSTRAINT fk_oauth2_keys_org_id_registration_token_ref FOREIGN KEY (org_id, registration_token_ref) REFERENCES secrets (org_id, id)
+);
+CREATE INDEX idx_oauth2_keys_registration_token_ref ON oauth2_keys (registration_token_ref);
 CREATE TABLE event_destinations (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -498,22 +537,6 @@ CREATE TABLE mod_ai_gateway_gateway_tokens (
     CONSTRAINT ck_mod_ai_gateway_gateway_tokens_2 CHECK (revoked_at IS NULL OR status = 'revoked')
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_tokens_gateway_id_status ON mod_ai_gateway_gateway_tokens (gateway_id, status);
-CREATE TABLE mod_ai_gateway_gateway_identity_providers (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    gateway_id UUID NOT NULL,
-    name VARCHAR(255) NOT NULL,
-    issuer VARCHAR(2048),
-    jwks_uri VARCHAR(2048),
-    description VARCHAR(1000),
-    type VARCHAR(32) NOT NULL,
-    jwks_skip_tls_verify BOOLEAN NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_identity_providers PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_gateway_identity_providers_gateway_id_name UNIQUE (gateway_id, name),
-    CONSTRAINT fk_mod_ai_gateway_gateway_identity_providers_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
-);
 CREATE TABLE mod_ai_gateway_gateway_event_states (
     gateway_id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1125,8 +1148,8 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '015b7627cd5cbc144acdbb673aab70ea2026f7128e762c90ee157e76dedaa9b7', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '59d8ed881be77bcab51b51b7dd627b9116f6368d2fa2af125f7203833e618902', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '8a8b69148e743ded7945bcc817abb2409f4bb4a23b8a6ece013a637324550e6d', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd10e3efcbdab1a1794dd600271bbb7a61d64874752d378bfdfc5226bd031660a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

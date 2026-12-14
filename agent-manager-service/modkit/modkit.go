@@ -557,21 +557,9 @@ type CoreAPI interface {
 	// the trial organization file sign-in names, or the identity provider's
 	// organization a deployment sets it to.
 	DefaultOrgID(ctx context.Context) string
-	// IdentityProvider is the platform ThunderID, where agent identities
-	// live, whichever provider operators sign in through: thunder.base_url
-	// as the issuer and the key set the core dials. It is the zero value
-	// when there is no ThunderID.
-	IdentityProvider(ctx context.Context) IdentityProvider
 	// Managed writes the calling module's managed resources (see ManagedResources). The core's own, unbound
 	// value answers ErrNotImplemented; the host binds it to the module.
 	Managed() ManagedResources
-}
-
-// IdentityProvider is the platform ThunderID: the issuer its tokens name and
-// the key set they are checked with, as a server dials it.
-type IdentityProvider struct {
-	Issuer  string
-	JWKSURL string
 }
 
 // OrgID is the organization of the request ctx belongs to, set on every module

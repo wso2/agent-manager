@@ -45,6 +45,11 @@ const (
 	// credential in its own syntax — userinfo, or a token in the query — so
 	// this kind is enforced rather than descriptive: see sanitizeURL.
 	KindURL FieldKind = "url"
+	// KindURIList is a list of operator-supplied URIs, such as OAuth2 resource
+	// indicators. Each is reduced as KindURL reduces a URL; a URI with no host,
+	// such as a URN, keeps its scheme and opaque part but loses its query and
+	// fragment. Enforced, as KindURL is: see sanitizeURI.
+	KindURIList FieldKind = "uri-list"
 )
 
 // baseFields are permitted on every action. They describe the request rather

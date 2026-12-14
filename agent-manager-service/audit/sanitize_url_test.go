@@ -116,6 +116,39 @@ func TestURLFieldsAreSanitizedAtRedaction(t *testing.T) {
 	}
 }
 
+// TestURIListFieldsAreSanitizedEntryByEntry covers resource indicators: a list
+// of URIs, each of which can carry a token in its query, and some of which are
+// URNs with no host to keep.
+func TestURIListFieldsAreSanitizedEntryByEntry(t *testing.T) {
+	// Built at runtime so the secret scan sees no token-shaped literal.
+	fakeToken := strings.Repeat("ab12", 4)
+	e := Event{
+		Action: ActionOAuth2KeyGenerateToken,
+		Details: map[string]any{
+			"resources": []string{
+				"https://user:p@ssw0rd@api.example.com/orders?token=" + fakeToken,
+				"urn:example:api?token=" + fakeToken + "#frag",
+				"urn:example:billing",
+			},
+		},
+	}
+
+	redact(&e)
+
+	got, ok := e.Details["resources"].([]string)
+	if !ok {
+		t.Fatalf("resources missing or not a list: %#v", e.Details["resources"])
+	}
+	want := []string{
+		"https://api.example.com/orders[redacted-components]",
+		"urn:example:api[redacted-components]",
+		"urn:example:billing",
+	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("recorded resources = %q, want %q", got, want)
+	}
+}
+
 // TestURLKindIsDeclaredWhereItIsNeeded stops a future URL-valued detail from
 // being declared as a plain name, which would silently opt it out of
 // sanitisation. The check is by key suffix because that is what a reviewer
