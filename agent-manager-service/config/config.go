@@ -234,6 +234,12 @@ type Config struct {
 	// between writes, keeping the higher total. BUDGET_USAGE_FLUSH_SECONDS.
 	BudgetUsageFlushSeconds int
 
+	// CostManagementDisabled is COST_MANAGEMENT_ENABLED false: budgets, AI costs and the price
+	// catalog are off. The console hides the Cost pages (it asks GET /api/v1/config), their REST
+	// APIs answer 404, and what gateways report is ignored. Stated as off so that a Config
+	// built without it keeps cost management on.
+	CostManagementDisabled bool
+
 	// TLS Configurations
 	TLSConfig TLSConfig
 

@@ -154,6 +154,10 @@ func (s *costReportService) logSkipped(log *slog.Logger, msg string, args ...any
 // started. Before Start it writes inline, so a caller without the flush worker (a test) still sees
 // the totals written.
 func (s *costReportService) HandleGatewayMessage(ctx context.Context, gatewayID string, payload json.RawMessage) {
+	// Budgets and AI costs are off (COST_MANAGEMENT_ENABLED): nothing a gateway reports is kept.
+	if config.GetConfig().CostManagementDisabled {
+		return
+	}
 	log := slog.With("gatewayID", utils.SanitizeForLog(gatewayID))
 	var msg models.CostReportMessage
 	if err := json.Unmarshal(payload, &msg); err != nil {

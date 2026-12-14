@@ -232,6 +232,10 @@ func (s *budgetUsageService) Stop() error {
 // started, which does no database work. Before Start it writes inline, so a caller without the
 // flush worker (a test) still sees the totals written.
 func (s *budgetUsageService) HandleGatewayMessage(ctx context.Context, gatewayID string, payload json.RawMessage) {
+	// Budgets and AI costs are off (COST_MANAGEMENT_ENABLED): nothing a gateway reports is kept.
+	if config.GetConfig().CostManagementDisabled {
+		return
+	}
 	log := slog.With("gatewayID", utils.SanitizeForLog(gatewayID))
 	var msg models.BudgetUsageMessage
 	if err := json.Unmarshal(payload, &msg); err != nil {

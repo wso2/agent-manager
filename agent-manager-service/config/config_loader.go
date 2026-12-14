@@ -417,6 +417,7 @@ func loadEnvs() {
 
 	config.BudgetUsageFlushSeconds = int(r.readOptionalInt64("BUDGET_USAGE_FLUSH_SECONDS", 5))
 	requirePositive(r, positiveField{"BUDGET_USAGE_FLUSH_SECONDS", config.BudgetUsageFlushSeconds})
+	config.CostManagementDisabled = !r.readOptionalBool("COST_MANAGEMENT_ENABLED", true)
 
 	// Events default to off, so an install without a bus behaves as before.
 	config.Events = EventsConfig{

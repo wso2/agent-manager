@@ -17294,6 +17294,13 @@ components:
             destinations, that is, whether it runs an event bus (EVENTS_MODE is
             not off). The console hides Events when false. Absent is treated as
             false.
+        costManagementEnabled:
+          type: boolean
+          description: |
+            Whether this deployment has cost management on: budgets, AI costs and
+            the price catalog (COST_MANAGEMENT_ENABLED is not false). The console
+            hides the Cost pages when false, and their REST APIs answer 404. Absent
+            is treated as true.
         identityControlPlaneEnabled:
           type: boolean
           description: Whether this deployment manages agent identities through the identity control plane. Absent is treated as false.

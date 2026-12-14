@@ -53,9 +53,13 @@ func registerAPIRoutes(rr *middleware.RouteRegistrar, params *wiring.AppParams) 
 	if config.GetConfig().ShadowAgentsEnabled {
 		registerShadowAgentRoutes(rr, params.ShadowAgentController)
 	}
-	registerBudgetRoutes(rr, params.BudgetController)
-	registerCostRoutes(rr, params.CostController)
-	registerPricingRoutes(rr, params.PricingController)
+	// Not registered while COST_MANAGEMENT_ENABLED is off, so every budget, cost and price
+	// route answers 404 as if it did not exist.
+	if !config.GetConfig().CostManagementDisabled {
+		registerBudgetRoutes(rr, params.BudgetController)
+		registerCostRoutes(rr, params.CostController)
+		registerPricingRoutes(rr, params.PricingController)
+	}
 	registerMonitorAlertRoutes(rr, params.MonitorAlertController)
 	registerEvaluatorRoutes(rr, params.EvaluatorController)
 	registerCatalogRoutes(rr, params.CatalogController)

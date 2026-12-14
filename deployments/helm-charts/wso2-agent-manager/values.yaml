@@ -139,6 +139,9 @@ agentManagerService:
     serverHost: "0.0.0.0"
     logLevel: "INFO"
     autoMaxProcsEnabled: "true"
+    # Budgets, AI costs and the price catalog. "false" hides the Cost pages (the console asks the
+    # service), makes their REST APIs answer 404 and ignores what gateways report.
+    costManagementEnabled: "true"
     authHeader: "Authorization"
     dbOperationTimeout: 30
     healthCheckTimeout: 5
