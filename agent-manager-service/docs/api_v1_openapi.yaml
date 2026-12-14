@@ -17714,7 +17714,9 @@ components:
         currentPeriod:
           allOf:
             - $ref: "#/components/schemas/BudgetCurrentPeriod"
-          description: Spend this period; always returned, zero before any usage.
+          description: |
+            Spend this period, zero before any usage. Left out of the reply to a create or update
+            when it cannot be read.
         createdBy:
           type: string
         createdAt:

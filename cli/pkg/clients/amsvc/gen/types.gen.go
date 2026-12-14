@@ -3025,7 +3025,8 @@ type BudgetServerStatus struct {
 	CreatedAt time.Time `json:"createdAt"`
 	CreatedBy *string   `json:"createdBy,omitempty"`
 
-	// CurrentPeriod Spend this period; always returned, zero before any usage.
+	// CurrentPeriod Spend this period, zero before any usage. Left out of the reply to a create or update
+	// when it cannot be read.
 	CurrentPeriod *BudgetCurrentPeriod `json:"currentPeriod,omitempty"`
 	UpdatedAt     time.Time            `json:"updatedAt"`
 }

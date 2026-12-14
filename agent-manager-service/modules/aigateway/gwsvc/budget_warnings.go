@@ -671,7 +671,7 @@ func warningNotice(b *gwmodels.Budget, row gwmodels.BudgetUsage, threshold int, 
 	return notifyv1.Notification{
 		OrgID: b.OrgID, OrgName: b.OrgName, Channels: channels, Type: BudgetWarningEvent,
 		// The threshold amount exactly: two of them can round to the same cent.
-		ID:      fmt.Sprintf("budget:%s:%s:%s:%s", b.ID, period.Format(time.DateOnly), row.BudgetUsageID, at.RatString()),
+		ID:      fmt.Sprintf("budget:%s:%s:%s:%s", b.ID, period.Format(time.DateOnly), row.BudgetUsageID, gwutil.CanonicalDecimal(at)),
 		Project: project, Agent: agent, Subject: b.Name,
 		Data: map[string]any{
 			"budget":      b.Name,

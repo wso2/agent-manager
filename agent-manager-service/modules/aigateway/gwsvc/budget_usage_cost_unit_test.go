@@ -1065,6 +1065,8 @@ func TestWarningNotice_ThresholdsInTheSameCentKeepTheirOwnIDs(t *testing.T) {
 	more := warningNotice(b, row, 51, at(51), at(60))
 
 	assert.NotEqual(t, half.ID, more.ID)
+	assert.True(t, strings.HasSuffix(half.ID, ":0.025"), half.ID)
+	assert.True(t, strings.HasSuffix(more.ID, ":0.0255"), more.ID)
 }
 
 // A stored write is answered even when its spend cannot be read.
