@@ -348,7 +348,7 @@ The collector and observability-query listen on `127.0.0.1` only. Before agents 
 - A key removed from the core stops working only once observability-query downloads the new list and writes it into the keys file: within 5 minutes after `amp-api` serves it, or at once after observability-query restarts. While its downloads fail it keeps the old list, even across a restart, so check the keys file and restart the collector as in step 4 above. A new signing key must be in the keys file before keys are signed with it (step 2 above).
 - A user token reads traces until it expires (8 hours with file login), even after the user loses the permission to.
 - A deleted agent's key works until it expires; spans it sends after the delete are kept until the TTL removes them, and only someone who may read the organization's traces and knows the agent's ID can read them.
-- In the Compose stack, observability-query doesn't check `amp-api`'s internal certificate unless `observability.yaml` turns the check on ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
+- On one machine, observability-query doesn't check `amp-api`'s internal certificate: the stack's `docker-compose.yml` skips the check, and only hybrid mode makes it ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
 - After the module is turned off, a running data plane accepts agent keys and serves reads until `amp-api` has refused two of observability-query's heartbeats in a row, a few seconds after it starts with the module off; while `amp-api` is down or can't be reached, nothing is refused, since only its answer says the module is off.
 
 ## The trace store
