@@ -68,6 +68,8 @@ type APIClient struct {
 
 	EnvironmentsAPI *EnvironmentsAPIService
 
+	EvaluatorsAPI *EvaluatorsAPIService
+
 	EventsAPI *EventsAPIService
 
 	GatewayIdentityProvidersAPI *GatewayIdentityProvidersAPIService
@@ -102,6 +104,8 @@ type APIClient struct {
 
 	MCPServersAPI *MCPServersAPIService
 
+	MonitorsAPI *MonitorsAPIService
+
 	SetupAPI *SetupAPIService
 
 	TelemetryAPI *TelemetryAPIService
@@ -133,6 +137,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.ConfigAPI = (*ConfigAPIService)(&c.common)
 	c.DefaultAPI = (*DefaultAPIService)(&c.common)
 	c.EnvironmentsAPI = (*EnvironmentsAPIService)(&c.common)
+	c.EvaluatorsAPI = (*EvaluatorsAPIService)(&c.common)
 	c.EventsAPI = (*EventsAPIService)(&c.common)
 	c.GatewayIdentityProvidersAPI = (*GatewayIdentityProvidersAPIService)(&c.common)
 	c.GatewayTokensAPI = (*GatewayTokensAPIService)(&c.common)
@@ -150,6 +155,7 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
 	c.MCPServersAPI = (*MCPServersAPIService)(&c.common)
+	c.MonitorsAPI = (*MonitorsAPIService)(&c.common)
 	c.SetupAPI = (*SetupAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)
 

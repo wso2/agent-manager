@@ -95,6 +95,8 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityControlRoutes", "Handle", "http.MethodGet"}: "the observability module's control routes, mounted with modkit.Runtime.Handle: the module host " +
 		"registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
+	{"evaluationRoutes", "Handle", "r.method"}: "the observability module's evaluator, monitor and run routes, mounted with modkit.Runtime.Handle: " +
+		"the module host registers each route through RouteRegistrar.HandleModuleRoute, which applies the permission the route names.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET pattern"}: "observability-query's trace routes, in the amp-observability binary, never linked into amp: " +
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
@@ -156,7 +158,22 @@ var gatewayInternalRoutes = []string{
 	"GET /agents/{agentId}",
 }
 
+// observabilityHostEnforced are the observability module's evaluation permissions. Its routes name them by short
+// name to modkit.Runtime.Handle, which this scan doesn't read; TestObservabilityRoutesAreAuthorized pins the
+// permission of each route instead.
+var observabilityHostEnforced = []string{
+	"observability.EvaluatorRead", "observability.EvaluatorCreate", "observability.EvaluatorUpdate",
+	"observability.EvaluatorDelete", "observability.MonitorRead", "observability.MonitorCreate",
+	"observability.MonitorUpdate", "observability.MonitorDelete", "observability.MonitorExecute",
+}
+
 func init() {
+	for _, perm := range observabilityHostEnforced {
+		declaredButUnenforcedPermissions[perm] = "ENFORCED BY THE MODULE HOST: the route's permission is applied by " +
+			"RouteRegistrar.HandleModuleRoute, and TestObservabilityRoutesAreAuthorized checks which route it gates."
+	}
+	declaredButUnenforcedPermissions["observability.EvaluatorWriteCode"] = "ENFORCED BY THE OBSERVABILITY MODULE: " +
+		"creating or changing a code evaluator needs it besides the route's own permission (evaluation.mayWrite)."
 	for _, pattern := range gatewayInternalRoutes {
 		unguardedRouteAllowlist[routeKey{"RegisterGatewayInternalRoutes", "HandleFuncWithValidation", pattern}] = "gateway-to-control-plane endpoint on the separately exposed internal listener."
 	}

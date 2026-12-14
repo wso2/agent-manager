@@ -1,0 +1,130 @@
+module: observability
+# Evaluation's control rows: an organization's custom evaluators, its
+# monitors with their evaluators, the runs of each monitor and each run's
+# totals for each evaluator. Built-in evaluators are compiled in (catalog/).
+# Per-trace scores and explanations are never kept here, only totals.
+# Fractions are stored as parts per million in int columns.
+tables:
+
+  # A custom evaluator: an LLM judge's prompt or Python code, by the
+  # identifier the API and monitors name it with, unique in its organization.
+  - name: mod_observability_evaluators
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: identifier, type: text, size: 128}
+      - {name: display_name, type: text, size: 128}
+      - {name: description, type: text, size: 512}
+      - {name: version, type: text, size: 16}
+      # code or llm_judge.
+      - {name: kind, type: text, size: 16}
+      # trace, agent or llm: what one score is for.
+      - {name: level, type: text, size: 16}
+      # The Python code or the judge's prompt.
+      - {name: source, type: longtext}
+      # The settings a monitor may give it, as EvaluatorConfigParam objects.
+      - {name: config_schema, type: json}
+      - {name: tags, type: json}
+      - {name: created_by, type: text, size: 255}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, identifier], [org_id, id]]
+    checks:
+      - "kind IN ('code', 'llm_judge')"
+      - "level IN ('trace', 'agent', 'llm')"
+
+  # A monitor: a saved choice of evaluators for one agent, run every
+  # interval_minutes (future) or once over trace_start to trace_end (past).
+  # next_run_at is when the scheduler next makes a run; null while stopped.
+  - name: mod_observability_monitors
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: project_id, type: id}
+      - {name: agent_id, type: id}
+      - {name: name, type: text, size: 63}
+      - {name: display_name, type: text, size: 128}
+      - {name: description, type: text, size: 512}
+      # future or past.
+      - {name: kind, type: text, size: 16}
+      - {name: interval_minutes, type: int, nullable: true}
+      - {name: trace_start, type: time, nullable: true}
+      - {name: trace_end, type: time, nullable: true}
+      # The share of traces scored, 1 to 1,000,000.
+      - {name: sampling_ppm, type: int}
+      - {name: next_run_at, type: time, nullable: true}
+      - {name: created_by, type: text, size: 255}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, agent_id, name], [org_id, id]]
+    checks:
+      - "kind IN ('future', 'past')"
+      - "sampling_ppm BETWEEN 1 AND 1000000"
+    indexes: [[next_run_at]]
+
+  # A monitor's evaluators, in order. display_name names the evaluator in the
+  # monitor and in its scores; identifier is a built-in's or a custom
+  # evaluator's. config holds the settings, checked against its schema.
+  - name: mod_observability_monitor_evaluators
+    columns:
+      - {name: org_id, type: id}
+      - {name: monitor_id, type: id}
+      - {name: sort_order, type: int}
+      - {name: identifier, type: text, size: 128}
+      - {name: display_name, type: text, size: 128}
+      - {name: config, type: json}
+    primary_key: [monitor_id, sort_order]
+    unique: [[monitor_id, display_name]]
+    foreign_keys:
+      - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[org_id, identifier]]
+
+  # One execution of a monitor over one time window. The scheduler adds it
+  # pending; observability-query leases it (claimed_by, claimed_until, one
+  # more attempt) and reports how it ended. evaluators is the monitor's
+  # evaluators when the run was made.
+  - name: mod_observability_runs
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: monitor_id, type: id}
+      - {name: trace_start, type: time}
+      - {name: trace_end, type: time}
+      - {name: evaluators, type: json}
+      - {name: state, type: text, size: 16}
+      - {name: attempts, type: int}
+      - {name: claimed_by, type: text, size: 64, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+      - {name: started_at, type: time, nullable: true}
+      - {name: completed_at, type: time, nullable: true}
+      - {name: error, type: text, size: 1024, nullable: true}
+      - {name: created_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}
+    checks:
+      - "state IN ('pending', 'running', 'success', 'failed')"
+    indexes: [[monitor_id, created_at], [state, created_at]]
+
+  # A run's totals for one of its evaluators, by its display name: how many
+  # traces or spans it scored, skipped and failed, and the mean score. Never
+  # a single score.
+  - name: mod_observability_run_totals
+    columns:
+      - {name: org_id, type: id}
+      - {name: run_id, type: id}
+      - {name: display_name, type: text, size: 128}
+      - {name: identifier, type: text, size: 128}
+      - {name: level, type: text, size: 16}
+      # Every trace or span it was given, skipped and failed ones included.
+      - {name: total, type: int}
+      - {name: skipped, type: int}
+      - {name: failed, type: int}
+      # The mean of its scores, 0 to 1,000,000; null when none was scored.
+      - {name: mean_ppm, type: int, nullable: true}
+    primary_key: [run_id, display_name]
+    foreign_keys:
+      - {columns: [org_id, run_id], references: mod_observability_runs, ref_columns: [org_id, id], on_delete: cascade}

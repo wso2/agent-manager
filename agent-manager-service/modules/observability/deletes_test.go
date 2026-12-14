@@ -36,13 +36,14 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
 
-// queueDB is a SQLite database with the module's tables.
+// queueDB is a SQLite database with the module's tables, foreign keys on as amp has them.
 func queueDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
+	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
 	db, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
 	files, err := fs.Glob(migrations, "migrations/sqlite/*.sql")
@@ -195,4 +196,28 @@ func TestLeaseTakesTheLeastTriedFirst(t *testing.T) {
 			Update("claimed_until", time.Now().UTC().Add(-time.Second)).Error)
 	}
 	assert.Len(t, seen, 3, "each delete is leased once before any is leased twice")
+}
+
+// TestAgentDeletedDeletesItsMonitors: a deleted agent's monitors go, with their runs; other agents' stay.
+func TestAgentDeletedDeletesItsMonitors(t *testing.T) {
+	w := newEvalWorld(t)
+	var a, b MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &a))
+	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &b))
+	run := addRun(t, w.db, orgA, a.ID, "success", dbx.Now(), nil)
+
+	d := deletes{db: func() *gorm.DB { return w.db }, log: slog.New(slog.DiscardHandler)}
+	data, err := json.Marshal(map[string]string{"id": agent1, "orgId": orgA})
+	require.NoError(t, err)
+	require.NoError(t, d.agentDeleted(context.Background(), modkit.Event{ID: "e1", Type: modkit.EventAgentDeleted, OrgID: orgA, Data: data}))
+
+	var n int64
+	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", a.ID).Count(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("monitor_id = ?", a.ID).Count(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, w.db.Table(runsTable).Where("id = ?", run).Count(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", b.ID).Count(&n).Error)
+	assert.Equal(t, int64(1), n, "orgB's agent keeps its monitor")
 }

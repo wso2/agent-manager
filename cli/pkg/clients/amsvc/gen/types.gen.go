@@ -440,6 +440,63 @@ func (e CatalogLLMProviderEntryKind) Valid() bool {
 	}
 }
 
+// Defines values for CreateEvaluatorRequestLevel.
+const (
+	CreateEvaluatorRequestLevelAgent CreateEvaluatorRequestLevel = "agent"
+	CreateEvaluatorRequestLevelLlm   CreateEvaluatorRequestLevel = "llm"
+	CreateEvaluatorRequestLevelTrace CreateEvaluatorRequestLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the CreateEvaluatorRequestLevel enum.
+func (e CreateEvaluatorRequestLevel) Valid() bool {
+	switch e {
+	case CreateEvaluatorRequestLevelAgent:
+		return true
+	case CreateEvaluatorRequestLevelLlm:
+		return true
+	case CreateEvaluatorRequestLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateEvaluatorRequestType.
+const (
+	CreateEvaluatorRequestTypeCode     CreateEvaluatorRequestType = "code"
+	CreateEvaluatorRequestTypeLlmJudge CreateEvaluatorRequestType = "llm_judge"
+)
+
+// Valid indicates whether the value is a known member of the CreateEvaluatorRequestType enum.
+func (e CreateEvaluatorRequestType) Valid() bool {
+	switch e {
+	case CreateEvaluatorRequestTypeCode:
+		return true
+	case CreateEvaluatorRequestTypeLlmJudge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for CreateMonitorRequestType.
+const (
+	CreateMonitorRequestTypeFuture CreateMonitorRequestType = "future"
+	CreateMonitorRequestTypePast   CreateMonitorRequestType = "past"
+)
+
+// Valid indicates whether the value is a known member of the CreateMonitorRequestType enum.
+func (e CreateMonitorRequestType) Valid() bool {
+	switch e {
+	case CreateMonitorRequestTypeFuture:
+		return true
+	case CreateMonitorRequestTypePast:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for DeploymentDetailsResponseGatewayStatus.
 const (
 	DeploymentDetailsResponseGatewayStatusDEPLOYED    DeploymentDetailsResponseGatewayStatus = "DEPLOYED"
@@ -524,6 +581,96 @@ const (
 func (e DockerBuildType) Valid() bool {
 	switch e {
 	case Docker:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorConfigParamType.
+const (
+	EvaluatorConfigParamTypeArray   EvaluatorConfigParamType = "array"
+	EvaluatorConfigParamTypeBoolean EvaluatorConfigParamType = "boolean"
+	EvaluatorConfigParamTypeEnum    EvaluatorConfigParamType = "enum"
+	EvaluatorConfigParamTypeFloat   EvaluatorConfigParamType = "float"
+	EvaluatorConfigParamTypeInteger EvaluatorConfigParamType = "integer"
+	EvaluatorConfigParamTypeString  EvaluatorConfigParamType = "string"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorConfigParamType enum.
+func (e EvaluatorConfigParamType) Valid() bool {
+	switch e {
+	case EvaluatorConfigParamTypeArray:
+		return true
+	case EvaluatorConfigParamTypeBoolean:
+		return true
+	case EvaluatorConfigParamTypeEnum:
+		return true
+	case EvaluatorConfigParamTypeFloat:
+		return true
+	case EvaluatorConfigParamTypeInteger:
+		return true
+	case EvaluatorConfigParamTypeString:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorResponseLevel.
+const (
+	EvaluatorResponseLevelAgent EvaluatorResponseLevel = "agent"
+	EvaluatorResponseLevelLlm   EvaluatorResponseLevel = "llm"
+	EvaluatorResponseLevelTrace EvaluatorResponseLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorResponseLevel enum.
+func (e EvaluatorResponseLevel) Valid() bool {
+	switch e {
+	case EvaluatorResponseLevelAgent:
+		return true
+	case EvaluatorResponseLevelLlm:
+		return true
+	case EvaluatorResponseLevelTrace:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorResponseType.
+const (
+	EvaluatorResponseTypeCode     EvaluatorResponseType = "code"
+	EvaluatorResponseTypeLlmJudge EvaluatorResponseType = "llm_judge"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorResponseType enum.
+func (e EvaluatorResponseType) Valid() bool {
+	switch e {
+	case EvaluatorResponseTypeCode:
+		return true
+	case EvaluatorResponseTypeLlmJudge:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for EvaluatorScoreSummaryLevel.
+const (
+	EvaluatorScoreSummaryLevelAgent EvaluatorScoreSummaryLevel = "agent"
+	EvaluatorScoreSummaryLevelLlm   EvaluatorScoreSummaryLevel = "llm"
+	EvaluatorScoreSummaryLevelTrace EvaluatorScoreSummaryLevel = "trace"
+)
+
+// Valid indicates whether the value is a known member of the EvaluatorScoreSummaryLevel enum.
+func (e EvaluatorScoreSummaryLevel) Valid() bool {
+	switch e {
+	case EvaluatorScoreSummaryLevelAgent:
+		return true
+	case EvaluatorScoreSummaryLevelLlm:
+		return true
+	case EvaluatorScoreSummaryLevelTrace:
 		return true
 	default:
 		return false
@@ -1367,6 +1514,72 @@ func (e ModuleDisabledResponseCode) Valid() bool {
 	}
 }
 
+// Defines values for MonitorResponseStatus.
+const (
+	MonitorResponseStatusActive    MonitorResponseStatus = "Active"
+	MonitorResponseStatusFailed    MonitorResponseStatus = "Failed"
+	MonitorResponseStatusSuspended MonitorResponseStatus = "Suspended"
+	MonitorResponseStatusUnknown   MonitorResponseStatus = "Unknown"
+)
+
+// Valid indicates whether the value is a known member of the MonitorResponseStatus enum.
+func (e MonitorResponseStatus) Valid() bool {
+	switch e {
+	case MonitorResponseStatusActive:
+		return true
+	case MonitorResponseStatusFailed:
+		return true
+	case MonitorResponseStatusSuspended:
+		return true
+	case MonitorResponseStatusUnknown:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorResponseType.
+const (
+	MonitorResponseTypeFuture MonitorResponseType = "future"
+	MonitorResponseTypePast   MonitorResponseType = "past"
+)
+
+// Valid indicates whether the value is a known member of the MonitorResponseType enum.
+func (e MonitorResponseType) Valid() bool {
+	switch e {
+	case MonitorResponseTypeFuture:
+		return true
+	case MonitorResponseTypePast:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MonitorRunResponseStatus.
+const (
+	MonitorRunResponseStatusFailed  MonitorRunResponseStatus = "failed"
+	MonitorRunResponseStatusPending MonitorRunResponseStatus = "pending"
+	MonitorRunResponseStatusRunning MonitorRunResponseStatus = "running"
+	MonitorRunResponseStatusSuccess MonitorRunResponseStatus = "success"
+)
+
+// Valid indicates whether the value is a known member of the MonitorRunResponseStatus enum.
+func (e MonitorRunResponseStatus) Valid() bool {
+	switch e {
+	case MonitorRunResponseStatusFailed:
+		return true
+	case MonitorRunResponseStatusPending:
+		return true
+	case MonitorRunResponseStatusRunning:
+		return true
+	case MonitorRunResponseStatusSuccess:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectDocumentApiVersion.
 const (
 	ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1 ProjectDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -1727,6 +1940,27 @@ func (e GetLLMProxyDeploymentsParamsStatus) Valid() bool {
 	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYED:
 		return true
 	case GetLLMProxyDeploymentsParamsStatusUNDEPLOYING:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ListEvaluatorsParamsSource.
+const (
+	ListEvaluatorsParamsSourceAll     ListEvaluatorsParamsSource = "all"
+	ListEvaluatorsParamsSourceBuiltin ListEvaluatorsParamsSource = "builtin"
+	ListEvaluatorsParamsSourceCustom  ListEvaluatorsParamsSource = "custom"
+)
+
+// Valid indicates whether the value is a known member of the ListEvaluatorsParamsSource enum.
+func (e ListEvaluatorsParamsSource) Valid() bool {
+	switch e {
+	case ListEvaluatorsParamsSourceAll:
+		return true
+	case ListEvaluatorsParamsSourceBuiltin:
+		return true
+	case ListEvaluatorsParamsSourceCustom:
 		return true
 	default:
 		return false
@@ -2792,6 +3026,28 @@ type CreateAgentRequest struct {
 	Provisioning Provisioning `json:"provisioning"`
 }
 
+// CreateEvaluatorRequest defines model for CreateEvaluatorRequest.
+type CreateEvaluatorRequest struct {
+	ConfigSchema *[]EvaluatorConfigParam `json:"configSchema,omitempty"`
+	Description  *string                 `json:"description,omitempty"`
+	DisplayName  string                  `json:"displayName"`
+
+	// Identifier The identifier; made from the display name when left out.
+	Identifier *string                     `json:"identifier,omitempty"`
+	Level      CreateEvaluatorRequestLevel `json:"level"`
+
+	// Source The Python code or the prompt, at most 64 KiB.
+	Source string                     `json:"source"`
+	Tags   *[]string                  `json:"tags,omitempty"`
+	Type   CreateEvaluatorRequestType `json:"type"`
+}
+
+// CreateEvaluatorRequestLevel defines model for CreateEvaluatorRequest.Level.
+type CreateEvaluatorRequestLevel string
+
+// CreateEvaluatorRequestType defines model for CreateEvaluatorRequest.Type.
+type CreateEvaluatorRequestType string
+
 // CreateGroupRequest defines model for CreateGroupRequest.
 type CreateGroupRequest struct {
 	// Description Group description
@@ -2847,6 +3103,34 @@ type CreateLLMProxyRequest struct {
 	// ProviderUuid UUID of the LLM provider
 	ProviderUuid openapi_types.UUID `json:"providerUuid"`
 }
+
+// CreateMonitorRequest defines model for CreateMonitorRequest.
+type CreateMonitorRequest struct {
+	Description *string            `json:"description,omitempty"`
+	DisplayName string             `json:"displayName"`
+	Evaluators  []MonitorEvaluator `json:"evaluators"`
+
+	// IntervalMinutes A future monitor's interval; 60 when left out.
+	IntervalMinutes *int `json:"intervalMinutes,omitempty"`
+
+	// Name A DNS label, unique among the agent's monitors.
+	Name string `json:"name"`
+
+	// SamplingRate The share of traces scored, above 0 and at most 1; 1 when left out.
+	SamplingRate *float64 `json:"samplingRate,omitempty"`
+
+	// TraceEnd The end of a past monitor's window, not in the future.
+	TraceEnd *time.Time `json:"traceEnd,omitempty"`
+
+	// TraceStart The start of a past monitor's window, within the last 30 days.
+	TraceStart *time.Time `json:"traceStart,omitempty"`
+
+	// Type `future` runs every interval from now on; `past` runs once over a past window.
+	Type CreateMonitorRequestType `json:"type"`
+}
+
+// CreateMonitorRequestType `future` runs every interval from now on; `past` runs once over a past window.
+type CreateMonitorRequestType string
 
 // CreateProjectRequest The create input a Project document maps to.
 type CreateProjectRequest struct {
@@ -3060,6 +3344,95 @@ type ErrorResponse struct {
 	// Reason Sanitized technical reason for debugging (must not include secrets, credentials, stack traces, or PII)
 	Reason *string `json:"reason,omitempty"`
 }
+
+// EvaluatorConfigParam One setting an evaluator takes.
+type EvaluatorConfigParam struct {
+	// Default The value a monitor gets when it sets none.
+	Default     interface{} `json:"default,omitempty"`
+	Description string      `json:"description"`
+
+	// EnumValues The values an enum, or a string, may take.
+	EnumValues *[]string `json:"enumValues,omitempty"`
+
+	// Key The setting's name, a Python identifier.
+	Key string `json:"key"`
+
+	// Max The greatest value of a number.
+	Max *float64 `json:"max,omitempty"`
+
+	// Min The least value of a number.
+	Min      *float64                 `json:"min,omitempty"`
+	Required bool                     `json:"required"`
+	Type     EvaluatorConfigParamType `json:"type"`
+}
+
+// EvaluatorConfigParamType defines model for EvaluatorConfigParam.Type.
+type EvaluatorConfigParamType string
+
+// EvaluatorListResponse defines model for EvaluatorListResponse.
+type EvaluatorListResponse struct {
+	Evaluators []EvaluatorResponse `json:"evaluators"`
+	Limit      int                 `json:"limit"`
+	Offset     int                 `json:"offset"`
+
+	// Total How many evaluators match the filters.
+	Total int `json:"total"`
+}
+
+// EvaluatorResponse defines model for EvaluatorResponse.
+type EvaluatorResponse struct {
+	// ConfigSchema The settings a monitor may give the evaluator. A judge's starts with the settings
+	// every judge takes.
+	ConfigSchema []EvaluatorConfigParam `json:"configSchema"`
+	Description  string                 `json:"description"`
+	DisplayName  string                 `json:"displayName"`
+
+	// Id The evaluator's ID; a built-in evaluator's is the same in every organization.
+	Id string `json:"id"`
+
+	// Identifier The name monitors use for the evaluator.
+	Identifier string `json:"identifier"`
+	IsBuiltin  bool   `json:"isBuiltin"`
+
+	// Level What one score is for.
+	Level EvaluatorResponseLevel `json:"level"`
+
+	// Provider `standard` or `llm_judge` for a built-in evaluator, `custom_code` or
+	// `custom_llm_judge` for a custom one.
+	Provider string `json:"provider"`
+
+	// Source The Python code or the prompt.
+	Source *string  `json:"source,omitempty"`
+	Tags   []string `json:"tags"`
+
+	// Type Python code, or a prompt an LLM judge answers.
+	Type    *EvaluatorResponseType `json:"type,omitempty"`
+	Version string                 `json:"version"`
+}
+
+// EvaluatorResponseLevel What one score is for.
+type EvaluatorResponseLevel string
+
+// EvaluatorResponseType Python code, or a prompt an LLM judge answers.
+type EvaluatorResponseType string
+
+// EvaluatorScoreSummary defines model for EvaluatorScoreSummary.
+type EvaluatorScoreSummary struct {
+	// Aggregations "mean" is always present: a number from 0 to 1, or null when nothing was scored.
+	Aggregations map[string]interface{} `json:"aggregations"`
+
+	// Count Every trace or span the evaluator was given, skipped and failed ones included.
+	Count int `json:"count"`
+
+	// EvaluatorName The evaluator's display name in the monitor.
+	EvaluatorName string                     `json:"evaluatorName"`
+	FailedCount   int                        `json:"failedCount"`
+	Level         EvaluatorScoreSummaryLevel `json:"level"`
+	SkippedCount  int                        `json:"skippedCount"`
+}
+
+// EvaluatorScoreSummaryLevel defines model for EvaluatorScoreSummary.Level.
+type EvaluatorScoreSummaryLevel string
 
 // EventDeliveryCounts defines model for EventDeliveryCounts.
 type EventDeliveryCounts struct {
@@ -4786,6 +5159,86 @@ type ModuleDisabledResponse struct {
 // ModuleDisabledResponseCode defines model for ModuleDisabledResponse.Code.
 type ModuleDisabledResponseCode string
 
+// MonitorEvaluator defines model for MonitorEvaluator.
+type MonitorEvaluator struct {
+	// Config The evaluator's settings.
+	Config *map[string]interface{} `json:"config,omitempty"`
+
+	// DisplayName The name the evaluator's scores go under, unique in the monitor.
+	DisplayName string `json:"displayName"`
+
+	// Identifier A built-in evaluator's or one of the organization's custom evaluators.
+	Identifier string `json:"identifier"`
+}
+
+// MonitorListResponse defines model for MonitorListResponse.
+type MonitorListResponse struct {
+	Monitors []MonitorResponse `json:"monitors"`
+	Total    int               `json:"total"`
+}
+
+// MonitorResponse defines model for MonitorResponse.
+type MonitorResponse struct {
+	AgentId     string             `json:"agentId"`
+	AgentName   string             `json:"agentName"`
+	CreatedAt   time.Time          `json:"createdAt"`
+	Description string             `json:"description"`
+	DisplayName string             `json:"displayName"`
+	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	Id          string             `json:"id"`
+
+	// IntervalMinutes A future monitor's interval.
+	IntervalMinutes *int                `json:"intervalMinutes,omitempty"`
+	LatestRun       *MonitorRunResponse `json:"latestRun,omitempty"`
+	Name            string              `json:"name"`
+
+	// NextRunTime When a future monitor next runs; left out while it is stopped.
+	NextRunTime  *time.Time `json:"nextRunTime,omitempty"`
+	ProjectName  string     `json:"projectName"`
+	SamplingRate float64    `json:"samplingRate"`
+
+	// Status A future monitor is Active while it runs and Suspended while stopped. A past monitor
+	// is Active until its run fails, then Failed.
+	Status     MonitorResponseStatus `json:"status"`
+	TraceEnd   *time.Time            `json:"traceEnd,omitempty"`
+	TraceStart *time.Time            `json:"traceStart,omitempty"`
+	Type       MonitorResponseType   `json:"type"`
+}
+
+// MonitorResponseStatus A future monitor is Active while it runs and Suspended while stopped. A past monitor
+// is Active until its run fails, then Failed.
+type MonitorResponseStatus string
+
+// MonitorResponseType defines model for MonitorResponse.Type.
+type MonitorResponseType string
+
+// MonitorRunListResponse defines model for MonitorRunListResponse.
+type MonitorRunListResponse struct {
+	Runs  []MonitorRunResponse `json:"runs"`
+	Total int                  `json:"total"`
+}
+
+// MonitorRunResponse defines model for MonitorRunResponse.
+type MonitorRunResponse struct {
+	CompletedAt  *time.Time `json:"completedAt,omitempty"`
+	ErrorMessage *string    `json:"errorMessage,omitempty"`
+
+	// Evaluators The monitor's evaluators when the run was made.
+	Evaluators  []MonitorEvaluator `json:"evaluators"`
+	Id          string             `json:"id"`
+	MonitorName *string            `json:"monitorName,omitempty"`
+
+	// Scores The run's totals for each evaluator, once it has them.
+	Scores     *[]EvaluatorScoreSummary `json:"scores,omitempty"`
+	StartedAt  *time.Time               `json:"startedAt,omitempty"`
+	Status     MonitorRunResponseStatus `json:"status"`
+	TraceEnd   time.Time                `json:"traceEnd"`
+	TraceStart time.Time                `json:"traceStart"`
+}
+
+// MonitorRunResponseStatus defines model for MonitorRunResponse.Status.
+type MonitorRunResponseStatus string
+
 // OAuthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 type OAuthConfig struct {
 	// Audiences Accepted token audiences (aud claim). Validation succeeds only when at least one configured audience is present in the token. Empty disables audience validation.
@@ -5436,6 +5889,15 @@ type UpdateAgentDeploySettingsRequest struct {
 	ResilienceTimeoutSeconds *int `json:"resilienceTimeoutSeconds,omitempty"`
 }
 
+// UpdateEvaluatorRequest defines model for UpdateEvaluatorRequest.
+type UpdateEvaluatorRequest struct {
+	ConfigSchema *[]EvaluatorConfigParam `json:"configSchema,omitempty"`
+	Description  *string                 `json:"description,omitempty"`
+	DisplayName  *string                 `json:"displayName,omitempty"`
+	Source       *string                 `json:"source,omitempty"`
+	Tags         *[]string               `json:"tags,omitempty"`
+}
+
 // UpdateGroupRequest defines model for UpdateGroupRequest.
 type UpdateGroupRequest struct {
 	// Description Group description
@@ -5457,6 +5919,17 @@ type UpdateLLMProxyRequest struct {
 
 	// ProviderUuid Updated provider UUID
 	ProviderUuid *openapi_types.UUID `json:"providerUuid,omitempty"`
+}
+
+// UpdateMonitorRequest defines model for UpdateMonitorRequest.
+type UpdateMonitorRequest struct {
+	Description     *string             `json:"description,omitempty"`
+	DisplayName     *string             `json:"displayName,omitempty"`
+	Evaluators      *[]MonitorEvaluator `json:"evaluators,omitempty"`
+	IntervalMinutes *int                `json:"intervalMinutes,omitempty"`
+	SamplingRate    *float64            `json:"samplingRate,omitempty"`
+	TraceEnd        *time.Time          `json:"traceEnd,omitempty"`
+	TraceStart      *time.Time          `json:"traceStart,omitempty"`
 }
 
 // UpdateProjectRequest The update input a Project document maps to.
@@ -5630,14 +6103,47 @@ type AgentIdentityOffset = int
 // AgentIdentityRoleID defines model for AgentIdentityRoleID.
 type AgentIdentityRoleID = string
 
+// ObservabilityAgentName defines model for ObservabilityAgentName.
+type ObservabilityAgentName = string
+
+// ObservabilityEvaluatorIdentifier defines model for ObservabilityEvaluatorIdentifier.
+type ObservabilityEvaluatorIdentifier = string
+
+// ObservabilityLimit defines model for ObservabilityLimit.
+type ObservabilityLimit = int
+
+// ObservabilityMonitorName defines model for ObservabilityMonitorName.
+type ObservabilityMonitorName = string
+
+// ObservabilityOffset defines model for ObservabilityOffset.
+type ObservabilityOffset = int
+
+// ObservabilityProject defines model for ObservabilityProject.
+type ObservabilityProject = string
+
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
 
 // ModuleDisabled defines model for ModuleDisabled.
 type ModuleDisabled = ModuleDisabledResponse
 
+// ObservabilityBadRequest defines model for ObservabilityBadRequest.
+type ObservabilityBadRequest = ObservabilityErrorResponse
+
+// ObservabilityConflict defines model for ObservabilityConflict.
+type ObservabilityConflict = ObservabilityErrorResponse
+
+// ObservabilityForbidden defines model for ObservabilityForbidden.
+type ObservabilityForbidden = ObservabilityErrorResponse
+
 // ObservabilityNotFound defines model for ObservabilityNotFound.
 type ObservabilityNotFound = ObservabilityErrorResponse
+
+// ObservabilityResourceNotFound defines model for ObservabilityResourceNotFound.
+type ObservabilityResourceNotFound = ObservabilityErrorResponse
+
+// ObservabilityTooLarge defines model for ObservabilityTooLarge.
+type ObservabilityTooLarge = ObservabilityErrorResponse
 
 // ObservabilityUnauthorized defines model for ObservabilityUnauthorized.
 type ObservabilityUnauthorized = ObservabilityErrorResponse
@@ -6290,6 +6796,91 @@ type ListMCPServersParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListMonitorsParams defines parameters for ListMonitors.
+type ListMonitorsParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// CreateMonitorParams defines parameters for CreateMonitor.
+type CreateMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// DeleteMonitorParams defines parameters for DeleteMonitor.
+type DeleteMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// GetMonitorParams defines parameters for GetMonitor.
+type GetMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// UpdateMonitorParams defines parameters for UpdateMonitor.
+type UpdateMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// ListMonitorRunsParams defines parameters for ListMonitorRuns.
+type ListMonitorRunsParams struct {
+	// Limit How many to return, at most 100.
+	Limit *ObservabilityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset How many to skip.
+	Offset *ObservabilityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// GetMonitorRunParams defines parameters for GetMonitorRun.
+type GetMonitorRunParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// StartMonitorParams defines parameters for StartMonitor.
+type StartMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// StopMonitorParams defines parameters for StopMonitor.
+type StopMonitorParams struct {
+	// Project The name of the agent's project.
+	Project ObservabilityProject `form:"project" json:"project"`
+}
+
+// ListEvaluatorsParams defines parameters for ListEvaluators.
+type ListEvaluatorsParams struct {
+	// Limit How many to return, at most 100.
+	Limit *ObservabilityLimit `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset How many to skip.
+	Offset *ObservabilityOffset `form:"offset,omitempty" json:"offset,omitempty"`
+
+	// Tags Comma-separated tags; an evaluator must have all of them.
+	Tags *string `form:"tags,omitempty" json:"tags,omitempty"`
+
+	// Search Text the display name or description contains, ignoring case.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// Provider `standard` or `llm_judge` for built-in evaluators, `custom_code` or
+	// `custom_llm_judge` for custom ones.
+	Provider *string `form:"provider,omitempty" json:"provider,omitempty"`
+
+	// Source Which evaluators to list.
+	Source *ListEvaluatorsParamsSource `form:"source,omitempty" json:"source,omitempty"`
+}
+
+// ListEvaluatorsParamsSource defines parameters for ListEvaluators.
+type ListEvaluatorsParamsSource string
+
 // ListOrganizationsParams defines parameters for ListOrganizations.
 type ListOrganizationsParams struct {
 	// Limit Maximum number of results to return
@@ -6565,6 +7156,18 @@ type FetchMCPServerInfoJSONRequestBody = FetchMCPServerInfoRequest
 
 // UpdateMCPServerJSONRequestBody defines body for UpdateMCPServer for application/json ContentType.
 type UpdateMCPServerJSONRequestBody = McpServerDocument
+
+// CreateMonitorJSONRequestBody defines body for CreateMonitor for application/json ContentType.
+type CreateMonitorJSONRequestBody = CreateMonitorRequest
+
+// UpdateMonitorJSONRequestBody defines body for UpdateMonitor for application/json ContentType.
+type UpdateMonitorJSONRequestBody = UpdateMonitorRequest
+
+// CreateEvaluatorJSONRequestBody defines body for CreateEvaluator for application/json ContentType.
+type CreateEvaluatorJSONRequestBody = CreateEvaluatorRequest
+
+// UpdateEvaluatorJSONRequestBody defines body for UpdateEvaluator for application/json ContentType.
+type UpdateEvaluatorJSONRequestBody = UpdateEvaluatorRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

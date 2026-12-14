@@ -46,3 +46,28 @@ func TestWorkloads(t *testing.T) {
 		t.Errorf("observability-query speaks %v", ws[0].Protocols)
 	}
 }
+
+// TestEvaluationGrants: the roles get main's evaluator and monitor
+// permissions, every role keeps trace:read, and only Agent Manager Admin may
+// write custom code.
+func TestEvaluationGrants(t *testing.T) {
+	grants := (module{}).Manifest().RoleGrants
+	monitors := []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
+	for role, want := range map[string][]string{
+		"Agent Manager Admin": {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode},
+		"AI Lead":             {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete},
+		"Developer":           {PermEvaluatorRead},
+		"Platform Engineer":   {PermEvaluatorRead},
+	} {
+		want = append(append([]string{PermTracesRead}, want...), monitors...)
+		got := slices.Clone(grants[role])
+		slices.Sort(got)
+		slices.Sort(want)
+		if !slices.Equal(got, want) {
+			t.Errorf("%s gets %v, want %v", role, got, want)
+		}
+	}
+	if len(grants) != 4 {
+		t.Errorf("grants to %d roles, want 4", len(grants))
+	}
+}
