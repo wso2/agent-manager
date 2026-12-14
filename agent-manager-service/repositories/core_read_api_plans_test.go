@@ -38,21 +38,27 @@ import (
 func TestCoreReadAPISubscriptionPlans(t *testing.T) {
 	ctx := context.Background()
 	api := NewCoreReadAPI(db.GetDB(), nil, nil)
-	ou, other := newOrg(t), newOrg(t)
-	own := modkit.WithOrgID(ctx, ou)
 	at := time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)
 	requests := []modkit.SubscriptionPlanCondition{{
 		Type: subscriptionplan.ConditionTypeRequestCount, Params: json.RawMessage(`{"limits":[{"count":10,"timeUnit":"MINUTE"}]}`),
 	}}
-	change := func(handle, name string, created bool, when time.Time) modkit.SubscriptionPlanSourceChange {
+	change := func(ou, handle, name string, created bool, when time.Time) modkit.SubscriptionPlanSourceChange {
 		return modkit.SubscriptionPlanSourceChange{
 			OrgID: ou, Origin: "developer-portal", Handle: handle, DisplayName: name, Created: created,
 			Conditions: &requests, OccurredAt: when,
 		}
 	}
+	// Each subtest has its own organization, and one with a plan copied in starts by copying it, so a subtest
+	// run on its own (-run) passes as it does with the others.
+	withGold := func(t *testing.T) (string, context.Context) {
+		ou := newOrg(t)
+		own := modkit.WithOrgID(ctx, ou)
+		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, change(ou, "portal-gold", "Gold", true, at)))
+		return ou, own
+	}
 
 	t.Run("a plan copied in is read back, dated at its source", func(t *testing.T) {
-		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, change("portal-gold", "Gold", true, at)))
+		ou, own := withGold(t)
 		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err)
 		assert.Equal(t, "Gold", p.DisplayName)
@@ -70,52 +76,58 @@ func TestCoreReadAPISubscriptionPlans(t *testing.T) {
 	})
 
 	t.Run("an older change changes nothing; a newer one does", func(t *testing.T) {
-		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, change("portal-gold", "Old", false, at.Add(-time.Hour))))
+		ou, own := withGold(t)
+		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, change(ou, "portal-gold", "Old", false, at.Add(-time.Hour))))
 		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err)
 		assert.Equal(t, "Gold", p.DisplayName)
-		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, change("portal-gold", "Gold 2", false, at.Add(time.Hour))))
+		require.NoError(t, api.ApplySubscriptionPlanSourceChange(own, change(ou, "portal-gold", "Gold 2", false, at.Add(time.Hour))))
 		p, err = api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err)
 		assert.Equal(t, "Gold 2", p.DisplayName)
 	})
 
 	t.Run("invalid conditions are refused with a validation error", func(t *testing.T) {
+		ou := newOrg(t)
 		bad := []modkit.SubscriptionPlanCondition{{Type: "unknown", Params: json.RawMessage(`{}`)}}
-		c := change("portal-bad", "Bad", true, at)
+		c := change(ou, "portal-bad", "Bad", true, at)
 		c.Conditions = &bad
 		var v *subscriptionplan.ValidationError
-		require.ErrorAs(t, api.ApplySubscriptionPlanSourceChange(own, c), &v)
+		require.ErrorAs(t, api.ApplySubscriptionPlanSourceChange(modkit.WithOrgID(ctx, ou), c), &v)
 	})
 
 	t.Run("a plan made here can't be created at the source", func(t *testing.T) {
+		ou := newOrg(t)
 		_, err := NewSubscriptionPlanRepo(db.GetDB()).Create(ctx, ou, "alice", &models.SubscriptionPlan{
 			Handle: "made-here", Name: "Made here",
 		})
 		require.NoError(t, err)
-		err = api.ApplySubscriptionPlanSourceChange(own, change("made-here", "From portal", true, at))
+		err = api.ApplySubscriptionPlanSourceChange(modkit.WithOrgID(ctx, ou), change(ou, "made-here", "From portal", true, at))
 		require.ErrorIs(t, err, modkit.ErrSubscriptionPlanOriginConflict)
 	})
 
 	t.Run("a deletion at the source deprecates; a later creation with its handle is refused", func(t *testing.T) {
+		ou, own := withGold(t)
 		require.NoError(t, api.DeprecateSubscriptionPlanFromSource(own, ou, "portal-gold", at.Add(2*time.Hour)))
 		p, err := api.GetSubscriptionPlan(own, ou, "portal-gold")
 		require.NoError(t, err)
 		require.NotNil(t, p.DeprecatedAt)
 		require.NoError(t, api.DeprecateSubscriptionPlanFromSource(own, ou, "portal-gold", at.Add(3*time.Hour)), "a repeat succeeds")
 		require.NoError(t, api.DeprecateSubscriptionPlanFromSource(own, ou, "missing", at), "a plan that is gone stays gone")
-		err = api.ApplySubscriptionPlanSourceChange(own, change("portal-gold", "Gold again", true, at.Add(4*time.Hour)))
+		err = api.ApplySubscriptionPlanSourceChange(own, change(ou, "portal-gold", "Gold again", true, at.Add(4*time.Hour)))
 		require.ErrorIs(t, err, modkit.ErrSubscriptionPlanDeprecated)
 	})
 
 	t.Run("only the context's organization", func(t *testing.T) {
+		ou, own := withGold(t)
+		other := newOrg(t)
 		foreign := modkit.WithOrgID(ctx, other)
 		_, err := api.GetSubscriptionPlan(foreign, ou, "portal-gold")
 		require.ErrorIs(t, err, modkit.ErrNotFound)
 		_, err = api.ListSubscriptionPlans(foreign, ou)
 		require.ErrorIs(t, err, modkit.ErrNotFound)
-		require.ErrorIs(t, api.ApplySubscriptionPlanSourceChange(foreign, change("x", "X", true, at)), modkit.ErrNotFound)
-		require.ErrorIs(t, api.DeprecateSubscriptionPlanFromSource(foreign, ou, "made-here", at), modkit.ErrNotFound)
+		require.ErrorIs(t, api.ApplySubscriptionPlanSourceChange(foreign, change(ou, "x", "X", true, at)), modkit.ErrNotFound)
+		require.ErrorIs(t, api.DeprecateSubscriptionPlanFromSource(foreign, ou, "portal-gold", at), modkit.ErrNotFound)
 		_, err = api.GetSubscriptionPlan(own, other, "portal-gold")
 		require.ErrorIs(t, err, modkit.ErrNotFound, "another org's plans are not found")
 		_, err = api.GetSubscriptionPlanByID(own, ou, "not-a-uuid")

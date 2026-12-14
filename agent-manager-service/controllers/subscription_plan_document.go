@@ -17,6 +17,7 @@
 package controllers
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"mime"
@@ -271,7 +272,8 @@ func planYAMLValue(n *yaml.Node) (any, error) {
 		}
 		return list, nil
 	case yaml.AliasNode:
-		return planYAMLValue(n.Alias)
+		// An alias can point back at a mapping that holds it, which would never finish; plans have no use for one.
+		return nil, fmt.Errorf("line %d: YAML aliases are not supported", n.Line)
 	case yaml.ScalarNode:
 		if n.Tag == "!!timestamp" {
 			return n.Value, nil
@@ -286,15 +288,40 @@ func planYAMLValue(n *yaml.Node) (any, error) {
 }
 
 // planJSONToYAML renders v as YAML through its JSON form, so the field names and omissions are the JSON ones. Keys
-// come out sorted, which puts apiVersion, kind, metadata, spec and status in that order.
+// come out sorted, which puts apiVersion, kind, metadata, spec and status in that order. Numbers keep the text
+// JSON wrote, so an integer past float64's precision comes out unchanged.
 func planJSONToYAML(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err
 	}
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
 	var generic any
-	if err := json.Unmarshal(raw, &generic); err != nil {
+	if err := dec.Decode(&generic); err != nil {
 		return nil, err
 	}
-	return yaml.Marshal(generic)
+	return yaml.Marshal(planYAMLNumbers(generic))
+}
+
+// planYAMLNumbers replaces each json.Number in v with a YAML number of the same text: yaml.v3 would quote a
+// json.Number as a string.
+func planYAMLNumbers(v any) any {
+	switch t := v.(type) {
+	case map[string]any:
+		for k, e := range t {
+			t[k] = planYAMLNumbers(e)
+		}
+	case []any:
+		for i, e := range t {
+			t[i] = planYAMLNumbers(e)
+		}
+	case json.Number:
+		tag := "!!int"
+		if strings.ContainsAny(string(t), ".eE") {
+			tag = "!!float"
+		}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: tag, Value: string(t)}
+	}
+	return v
 }

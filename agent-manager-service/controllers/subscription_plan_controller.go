@@ -198,7 +198,7 @@ func (a *planController) CreateSubscriptionPlan(w http.ResponseWriter, r *http.R
 
 // ListSubscriptionPlans handles GET /subscription-plans?limit&offset&query&status.
 func (a *planController) ListSubscriptionPlans(w http.ResponseWriter, r *http.Request) {
-	org, _, ok := a.caller(w, r)
+	org, _, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -237,7 +237,7 @@ func (a *planController) ListSubscriptionPlans(w http.ResponseWriter, r *http.Re
 // GetSubscriptionPlan handles GET /subscription-plans/{subscriptionPlanId}. Only this read carries usage, so a client can show
 // a change of name, conditions or expiry as refused before it is tried.
 func (a *planController) GetSubscriptionPlan(w http.ResponseWriter, r *http.Request) {
-	org, _, ok := a.caller(w, r)
+	org, _, ok := a.writer(w, r)
 	if !ok {
 		return
 	}
@@ -420,8 +420,9 @@ func normalizePlanLimit(l *planLimitRequest) string {
 	return ""
 }
 
-// writer is caller for a write, which makes sure the organization exists first, as the core's own write
-// routes do. It runs before the plan is read, so a failure answers 500 before anything changes.
+// writer is caller, and makes sure the organization exists first, as the core's own routes do. The list and the
+// read of one plan use it too, so a new organization's first request already sees its default plans. It runs
+// before the plan is read, so a failure answers 500 before anything changes.
 func (a *planController) writer(w http.ResponseWriter, r *http.Request) (org, actor string, ok bool) {
 	if org, actor, ok = a.caller(w, r); !ok {
 		return "", "", false

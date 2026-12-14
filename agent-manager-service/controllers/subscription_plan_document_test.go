@@ -113,3 +113,19 @@ spec:
 		assert.False(t, prefersPlanYAML(""))
 	})
 }
+
+func TestYAMLAliasesAreRefused(t *testing.T) {
+	_, err := planYAMLToJSON([]byte("spec: &s {displayName: Gold, extra: *s}\n"))
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "aliases are not supported")
+}
+
+func TestYAMLKeepsNumbers(t *testing.T) {
+	out, err := planJSONToYAML(map[string]any{"count": json.RawMessage(`9007199254740993`), "f": 1.5, "s": "12"})
+	require.NoError(t, err)
+	assert.Equal(t, "count: 9007199254740993\nf: 1.5\ns: \"12\"\n", string(out))
+
+	back, err := planYAMLToJSON(out)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"count":9007199254740993,"f":1.5,"s":"12"}`, string(back))
+}
