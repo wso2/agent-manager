@@ -133,6 +133,15 @@ format = "json"
 [controller.metrics]
 enabled = false
 port = 9091
+# Spend limits on LLM traffic, and what every LLM request costs, reported to Agent Manager.
+# This gateway runs alone, so the counters stay in the controller's memory; turn on [redis]
+# for spend that survives a restart, or for several gateways that share one total.
+[ai_cost.tracking]
+enabled = true
+
+[ai_cost.budgets]
+enabled = true
+
 [policy_engine]
 tracing_service_name = "policy-engine"
 [policy_engine.request_body]

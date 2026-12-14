@@ -34,14 +34,15 @@ import {
 import { mcpProxiesPlugin } from "@agent-management-platform/mcp-proxies/plugin";
 import { agentSecurityPlugin } from "@agent-management-platform/agent-security/plugin";
 import { configureAgentPlugin } from "@agent-management-platform/configure-agent/plugin";
+import { aiCostManagementPlugin } from "@agent-management-platform/ai-cost-management/plugin";
 
 export const aiGatewayModule: UIModuleManifest = {
   id: "ai-gateway",
   name: "AI Gateway",
   serverModule: "ai-gateway",
   description:
-    "Gateways, LLM providers' gateway settings, MCP proxies, agent credentials, and each " +
-    "agent's LLM, MCP and A2A configuration.",
+    "Gateways, LLM providers' gateway settings, MCP proxies, agent credentials, each " +
+    "agent's LLM, MCP and A2A configuration, and cost and budgets.",
   apiVersion: PLUGIN_API_VERSION,
   plugins: [
     gatewaysPlugin,
@@ -50,5 +51,6 @@ export const aiGatewayModule: UIModuleManifest = {
     mcpProxiesPlugin,
     agentSecurityPlugin,
     configureAgentPlugin,
+    aiCostManagementPlugin,
   ],
 };
