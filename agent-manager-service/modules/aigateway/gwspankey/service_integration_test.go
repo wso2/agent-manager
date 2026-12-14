@@ -19,6 +19,7 @@
 package gwspankey
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
@@ -269,15 +270,73 @@ func TestStartTriesTheRegisteredGatewaysKeyAgainUntilItIsMade(t *testing.T) {
 		_, ok := heldKey(keyFile)
 		return ok
 	}, 5*time.Second, 10*time.Millisecond, "a later tick makes the key")
-	asked := core.asked.Load()
-	assert.Greater(t, asked, int32(1))
-	kid, _ := heldKey(keyFile)
+	assert.Greater(t, core.asked.Load(), int32(1))
+}
 
-	require.NoError(t, svc.Cancel(ctx, org, gw.UUID.String(), kid))
-	time.Sleep(10 * svc.every)
-	assert.Equal(t, asked, core.asked.Load(), "no more tries once the key is made")
-	again, _ := heldKey(keyFile)
-	assert.Equal(t, kid, again, "a cancelled key is replaced only on the next start")
+func TestStartReplacesACancelledKeyOnALaterTick(t *testing.T) {
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	keyFile := filepath.Join(t.TempDir(), "span-key")
+	svc, keysFile := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org)
+	svc.every = 20 * time.Millisecond
+	ctx, cancel := context.WithCancel(context.Background())
+	t.Cleanup(func() {
+		cancel()
+		_ = svc.Stop()
+	})
+
+	require.NoError(t, svc.Start(ctx))
+	first, ok := heldKey(keyFile)
+	require.True(t, ok, "the first try makes the key")
+
+	require.NoError(t, svc.Cancel(ctx, org, gw.UUID.String(), first))
+	require.Eventually(t, func() bool {
+		kid, ok := heldKey(keyFile)
+		return ok && kid != first
+	}, 5*time.Second, 10*time.Millisecond, "a later tick writes a new key")
+	second, _ := heldKey(keyFile)
+	data, err := os.ReadFile(keyFile)
+	require.NoError(t, err)
+	verify(t, strings.TrimSpace(strings.TrimPrefix(string(data), HeaderPrefix)), storedKey(t, second))
+	kids := fileKids(t, keysFile)
+	assert.Contains(t, kids, second)
+	assert.NotContains(t, kids, first)
+}
+
+func TestARegisteredGatewayThatIsGoneGetsNoKeyAndLogsNothing(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	keyFile := filepath.Join(t.TempDir(), "span-key")
+	core := &laterOrg{}
+	core.org.Store(org)
+	var logs bytes.Buffer
+	svc := NewService(db.GetDB(), gwconfig.Settings{
+		SpanKeysFile:   filepath.Join(t.TempDir(), "jwks.json"),
+		DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile},
+	}, core, slog.New(slog.NewTextHandler(&logs, nil)))
+	require.NoError(t, svc.EnsureBundled(ctx))
+	held, err := os.ReadFile(keyFile)
+	require.NoError(t, err)
+	require.NoError(t, gwrepo.NewGatewayRepo(db.GetDB()).Delete(gw.UUID.String(), org))
+	logs.Reset()
+
+	require.NoError(t, svc.EnsureBundled(ctx))
+	svc.every = 20 * time.Millisecond
+	runCtx, cancel := context.WithCancel(ctx)
+	require.NoError(t, svc.Start(runCtx))
+	asked := core.asked.Load()
+	require.Eventually(t, func() bool { return core.asked.Load() >= asked+3 }, 5*time.Second, 10*time.Millisecond, "three more ticks")
+	cancel()
+	require.NoError(t, svc.Stop())
+
+	again, err := os.ReadFile(keyFile)
+	require.NoError(t, err)
+	assert.Equal(t, string(held), string(again), "no new key is written")
+	var n int64
+	require.NoError(t, db.GetDB().Model(&Key{}).Where("gateway_id = ?", gw.UUID.String()).Count(&n).Error)
+	assert.Zero(t, n)
+	assert.Empty(t, logs.String())
 }
 
 func TestTheRegisteredGatewaysKeyIsNotMadeWhenItsFolderCannotBeChecked(t *testing.T) {
