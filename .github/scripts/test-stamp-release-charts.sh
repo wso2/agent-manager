@@ -12,7 +12,7 @@ work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 mkdir "$work/repo"
 cp -R "$REPO_ROOT/deployments" "$REPO_ROOT/.github" "$work/repo/"
-rm -rf "$work/repo/deployments/helm/amp/charts"
+rm -rf "$work/repo/deployments/helm/amp/charts" "$work/repo/deployments/helm/amp/Chart.lock"
 cd "$work/repo"
 fail=0
 check() { # check <description> <command...>
