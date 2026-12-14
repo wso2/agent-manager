@@ -863,7 +863,7 @@ type ApiDeprecateMCPProxyRequest struct {
 	ifMatch      *string
 }
 
-// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+// The published listing&#39;s ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
 func (r ApiDeprecateMCPProxyRequest) IfMatch(ifMatch string) ApiDeprecateMCPProxyRequest {
 	r.ifMatch = &ifMatch
 	return r
@@ -4234,7 +4234,7 @@ type ApiUnpublishMCPProxyRequest struct {
 	ifMatch      *string
 }
 
-// The ETag the change is based on: the draft&#39;s or, while there is no draft, the published listing&#39;s. Without it the change is made whatever the listing&#39;s revision is.
+// The published listing&#39;s ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
 func (r ApiUnpublishMCPProxyRequest) IfMatch(ifMatch string) ApiUnpublishMCPProxyRequest {
 	r.ifMatch = &ifMatch
 	return r

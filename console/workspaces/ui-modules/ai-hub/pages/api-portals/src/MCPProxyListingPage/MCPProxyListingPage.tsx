@@ -738,7 +738,8 @@ function ListingEditor() {
     } finally {
       await queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
       // A save tells its revision; the other actions leave the page.
-      if (worked && name !== "saving") ownRevision.current = true;
+      // Kept when a save already told it (Publish that stops after saving, for a retired plan).
+      if (worked && name !== "saving" && ownRevision.current === undefined) ownRevision.current = true;
       setAction(undefined);
     }
     if (worked) onDone();

@@ -6494,6 +6494,9 @@ type ListingIfMatch = string
 // ListingIfNoneMatch defines model for ListingIfNoneMatch.
 type ListingIfNoneMatch = string
 
+// LiveListingIfMatch defines model for LiveListingIfMatch.
+type LiveListingIfMatch = string
+
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
 
@@ -6877,8 +6880,8 @@ type ListAPIPortalsParamsSortOrder string
 
 // DeprecateMCPProxyParams defines parameters for DeprecateMCPProxy.
 type DeprecateMCPProxyParams struct {
-	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
-	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
 }
 
 // SaveMCPProxyPublicationDraftParams defines parameters for SaveMCPProxyPublicationDraft.
@@ -6939,8 +6942,8 @@ type PublishMCPProxyParams struct {
 
 // UnpublishMCPProxyParams defines parameters for UnpublishMCPProxy.
 type UnpublishMCPProxyParams struct {
-	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
-	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
 }
 
 // ListBudgetsParams defines parameters for ListBudgets.

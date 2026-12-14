@@ -11036,7 +11036,7 @@ paths:
         can be published again.
       operationId: unpublishMCPProxy
       parameters:
-        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/LiveListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -11104,7 +11104,7 @@ paths:
         draft again lifts the deprecation.
       operationId: deprecateMCPProxy
       parameters:
-        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/LiveListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -11871,6 +11871,15 @@ components:
       description: >-
         The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it
         the change is made whatever the listing's revision is.
+      schema:
+        type: string
+    LiveListingIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        The published listing's ETag (GET .../publication), also when there is a draft. Without it the published
+        listing is changed whatever its revision is.
       schema:
         type: string
     ListingIfNoneMatch:

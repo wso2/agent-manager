@@ -526,6 +526,36 @@ describe("MCPProxyListingPage", () => {
     expect(screen.getByText(/Someone else changed this listing.*not an image/)).toBeInTheDocument();
   });
 
+  it("keeps its own revision when Publish only saves, for a retired plan", async () => {
+    state.plans = [{ ...gold, deprecated: true }];
+    state.live = {
+      ...listing, portalName: "Partners", status: "PUBLISHED",
+      subscriptionPlans: [{ id: "gold", displayName: "Gold" }],
+    };
+    state.liveDefinition = definition;
+    state.draft = { ...listing, subscriptionPlans: [{ id: "gold", displayName: "Gold" }] };
+    state.draftDefinition = definition;
+    state.definition.mockResolvedValue("r2");
+    state.synced.mockResolvedValue("r3");
+    state.save.mockImplementation(() => {
+      state.draftState = { isSuccess: false, isError: true, error: new Error("away") };
+      return Promise.resolve({ updatedAt: "r1" });
+    });
+    const { rerender } = renderPage();
+    fireEvent.click(button("Draft"));
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+    fireEvent.click(button("Republish"));
+    expect(await screen.findByText(/Clear it in Subscription plans/)).toBeInTheDocument();
+    expect(state.publish).not.toHaveBeenCalled();
+    openTab("Details");
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v3" } });
+    state.draftState = undefined;
+    state.draft = { ...theirs, subscriptionPlans: [{ id: "gold", displayName: "Gold" }] };
+    rerender(page());
+    expect(screen.getByLabelText("Version")).toHaveValue("v3");
+    expect(screen.getByText("This listing was changed elsewhere")).toBeInTheDocument();
+  });
+
   it.each([
     ["Unpublish", "unpublish"],
     ["Deprecate", "deprecate"],

@@ -211,11 +211,11 @@ describe("API Control Plane parity helpers", () => {
 });
 
 describe("urlProblem", () => {
-  it.each(["https:example.com", "https:///path", "https://example.com/%zz", "ftp://example.com", "example.com"])(
+  it.each(["https:example.com", "https:///path", "https://example.com/%zz", "https://example.com/?a=b#%zz", "ftp://example.com", "example.com"])(
     "refuses %s, as the service does",
     (url) => expect(urlProblem(url)).toMatch(/full URL/),
   );
-  it.each(["https://example.com", "HTTP://localhost:8080/mcp", "https://example.com/a%20b", ""])(
+  it.each(["https://example.com", "HTTP://localhost:8080/mcp", "https://example.com/a%20b", "https://example.com/?q=100%", ""])(
     "takes %s",
     (url) => expect(urlProblem(url)).toBeUndefined(),
   );
