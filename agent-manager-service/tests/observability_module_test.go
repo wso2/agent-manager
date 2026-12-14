@@ -372,7 +372,7 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, true, h.Detail["storeReachable"])
 	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
 	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
-	assert.Equal(t, "loaded or fetched 12 s ago", h.Detail["keys"])
+	assert.Equal(t, "fetched 12 s ago", h.Detail["keys"])
 }
 
 // TestObservabilitySpanDeletes: deleting an agent queues its span delete,

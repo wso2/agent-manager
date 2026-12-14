@@ -38,8 +38,8 @@ const (
 	// observability-query reports every 30 seconds.
 	staleReport = 90 * time.Second
 	// staleKeys is how long before its report observability-query may have
-	// last loaded or fetched the keys good before Health says so; it fetches
-	// them every 5 minutes.
+	// last fetched the keys that check user tokens good before Health says
+	// so; it fetches them every 5 minutes.
 	staleKeys = 10 * time.Minute
 	// keepReports is how long an instance's last report is kept: an instance
 	// silent for longer, such as a replaced container, is forgotten.
@@ -50,7 +50,7 @@ const (
 const (
 	noReport      = "observability-query has not reported yet"
 	reportIsStale = "observability-query has not reported in the last 90 seconds"
-	keysAreStale  = "observability-query has not fetched the older of amp-api's keys and the identity provider's in the last 10 minutes: a key added or removed may not be in use yet"
+	keysAreStale  = "observability-query has not fetched the keys that check user tokens in the last 10 minutes: a key added or removed may not be in use yet"
 	noRecentSpans = "no spans in the last day: the collector may be down, or no agent is sending"
 )
 
@@ -127,9 +127,8 @@ func (h reports) report(w http.ResponseWriter, r *http.Request) {
 }
 
 // health is the newest report: the store, whether it answered, its newest
-// span of the last day, how long ago the older of amp-api's keys and the
-// identity provider's were last loaded or fetched good, a line each for the
-// collector and the keys, and notes for what looks wrong. The core adds the
+// span of the last day, how long ago the keys that check user tokens were
+// last fetched good, a line each for the collector and the keys, and notes for what looks wrong. The core adds the
 // workload registry: the module is degraded while no observability-query
 // instance is connected.
 func (h reports) health(ctx context.Context, now time.Time) map[string]any {
@@ -190,17 +189,17 @@ func collectorLine(r healthReport, now time.Time) string {
 	}
 }
 
-// keysAgeLine says when the keys were last loaded or fetched good; past a
-// stale report, only as it was reported.
+// keysAgeLine says when the keys were last fetched good; past a stale
+// report, only as it was reported.
 func keysAgeLine(r healthReport, now time.Time) string {
-	line := "loaded or fetched " + age(keysFileAge(r, now)) + " ago"
+	line := "fetched " + age(keysFileAge(r, now)) + " ago"
 	if now.Sub(r.ReportedAt) > staleReport {
 		line += " at the last report"
 	}
 	return line
 }
 
-// keysFileAge is how long ago the keys were last loaded or fetched good when
+// keysFileAge is how long ago the keys were last fetched good when
 // reported, plus the time since a report that isn't stale; past that they may
 // have been fetched since.
 func keysFileAge(r healthReport, now time.Time) time.Duration {
