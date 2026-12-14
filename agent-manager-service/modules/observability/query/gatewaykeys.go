@@ -147,20 +147,31 @@ func (s *Signer) gatewayKeys() ([]gatewayKeyFile, error) {
 	var out []gatewayKeyFile
 	for _, e := range entries {
 		id, ok := strings.CutSuffix(e.Name(), ".json")
-		if !ok || !isUUID(id) || !e.Type().IsRegular() {
+		if !ok || !e.Type().IsRegular() {
 			continue
 		}
-		b, err := os.ReadFile(filepath.Join(s.gatewayDir, e.Name()))
-		if err != nil {
-			continue
+		if f, ok := s.gatewayKey(id); ok {
+			out = append(out, f)
 		}
-		var f gatewayKeyFile
-		if json.Unmarshal(b, &f) != nil || f.ID != id || f.Key.Kid != id {
-			continue
-		}
-		out = append(out, f)
 	}
 	return out, nil
+}
+
+// gatewayKey reads the public half saved for id, if there is one that can be
+// read as one.
+func (s *Signer) gatewayKey(id string) (gatewayKeyFile, bool) {
+	if !isUUID(id) {
+		return gatewayKeyFile{}, false
+	}
+	b, err := os.ReadFile(filepath.Join(s.gatewayDir, id+".json"))
+	if err != nil {
+		return gatewayKeyFile{}, false
+	}
+	var f gatewayKeyFile
+	if json.Unmarshal(b, &f) != nil || f.ID != id || f.Key.Kid != id {
+		return gatewayKeyFile{}, false
+	}
+	return f, true
 }
 
 // CancelGatewayKeys removes the public halves of a gateway's keys, or only
@@ -169,13 +180,20 @@ func (s *Signer) CancelGatewayKeys(orgID, gatewayID, keyID string) (int, error) 
 	if orgID == "" || gatewayID == "" {
 		return 0, errors.New("a gateway key cancel needs the organization and gateway")
 	}
-	keys, err := s.gatewayKeys()
-	if err != nil {
-		return 0, err
+	var keys []gatewayKeyFile
+	if keyID != "" {
+		if k, ok := s.gatewayKey(keyID); ok {
+			keys = append(keys, k)
+		}
+	} else {
+		var err error
+		if keys, err = s.gatewayKeys(); err != nil {
+			return 0, err
+		}
 	}
 	n := 0
 	for _, k := range keys {
-		if k.OrgID != orgID || k.GatewayID != gatewayID || (keyID != "" && k.ID != keyID) {
+		if k.OrgID != orgID || k.GatewayID != gatewayID {
 			continue
 		}
 		err := os.Remove(filepath.Join(s.gatewayDir, k.ID+".json"))

@@ -146,6 +146,16 @@ func TestCancelledGatewayKeysLeaveTheKeysURL(t *testing.T) {
 		return err == nil
 	}
 
+	for name, c := range map[string][3]string{
+		"another gateway's key":      {"org-id", "gw-1", otherGateway.ID},
+		"another organization's key": {"org-id", "gw-1", otherOrg.ID},
+		"no such key":                {"org-id", "gw-1", uuid.NewString()},
+		"a key ID that is no UUID":   {"org-id", "gw-1", "../" + first.ID},
+	} {
+		if n, err := s.CancelGatewayKeys(c[0], c[1], c[2]); err != nil || n != 0 {
+			t.Errorf("cancel %s = %d, %v, want nothing to do", name, n, err)
+		}
+	}
 	if n, err := s.CancelGatewayKeys("org-id", "gw-1", first.ID); err != nil || n != 1 {
 		t.Fatalf("cancel one = %d, %v", n, err)
 	}
