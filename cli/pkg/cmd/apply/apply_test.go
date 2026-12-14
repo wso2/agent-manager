@@ -160,21 +160,61 @@ func TestApplyDryRunTable(t *testing.T) {
 	}
 	// Expand turns the one Agent document into the Agent, its A2A, its model
 	// config and the model config Set (which prunes configs the file drops).
+	// The Set removes nothing here, so it has no row.
 	want := [][]string{
-		{"Agent", "triage-bot", "triage", "would-create"},
-		{"AgentA2A", "triage-bot", "triage", "would-create"},
-		{"AgentModelConfig", "primary-llm", "triage", "would-create"},
-		{"AgentModelConfigSet", "triage-bot", "triage", "unchanged"},
+		{"Agent", "triage-bot", "triage", "created", "(dry", "run)"},
+		{"AgentA2A", "triage-bot", "triage", "created", "(dry", "run)"},
+		{"AgentModelConfig", "primary-llm", "triage", "created", "(dry", "run)"},
 	}
 	lines := strings.Split(strings.TrimSpace(out()), "\n")
 	if len(lines) != len(want) {
 		t.Fatalf("rows = %d, want %d:\n%s", len(lines), len(want), out())
 	}
 	for i, w := range want {
-		f := strings.Fields(lines[i])
-		if len(f) < 4 || f[0] != w[0] || f[1] != w[1] || f[2] != w[2] || f[3] != w[3] {
+		if f := strings.Fields(lines[i]); strings.Join(f, " ") != strings.Join(w, " ") {
 			t.Errorf("row %d = %q, want %v", i, lines[i], w)
 		}
+	}
+}
+
+func TestApplyDryRunJSONKeepsPlainActions(t *testing.T) {
+	client, _ := newAPI(t, nothingExists())
+	opts, ios, out, _ := testOpts(t, client, fixture)
+	opts.DryRun = true
+	ios.JSON = true
+	if err := runApply(context.Background(), opts, "triage"); err != nil {
+		t.Fatalf("runApply: %v", err)
+	}
+	var env struct {
+		Data struct {
+			DryRun bool `json:"dryRun"`
+			Rows   []struct {
+				Action string `json:"action"`
+			} `json:"rows"`
+		} `json:"data"`
+	}
+	if err := json.Unmarshal([]byte(out()), &env); err != nil {
+		t.Fatalf("json: %v %q", err, out())
+	}
+	if !env.Data.DryRun || len(env.Data.Rows) == 0 {
+		t.Fatalf("data = %+v", env.Data)
+	}
+	for _, r := range env.Data.Rows {
+		if r.Action != "created" {
+			t.Errorf("action = %q, want plain \"created\"", r.Action)
+		}
+	}
+}
+
+func TestActionTextMarksDryRunButNotFailure(t *testing.T) {
+	if got := actionText(applypkg.Unchanged, true); got != "unchanged (dry run)" {
+		t.Errorf("got %q", got)
+	}
+	if got := actionText(applypkg.Failed, true); got != "failed" {
+		t.Errorf("got %q", got)
+	}
+	if got := actionText(applypkg.Created, false); got != "created" {
+		t.Errorf("got %q", got)
 	}
 }
 

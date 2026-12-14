@@ -37,6 +37,7 @@ const (
 	ErrCodeUnsupportedConsumer = "UNSUPPORTED_CONSUMER"
 	ErrCodeInvalidExpression   = "INVALID_EXPRESSION"
 	ErrCodeBudgetAlreadyExists = "BUDGET_ALREADY_EXISTS"
+	ErrCodeBudgetNameRepeated  = "BUDGET_NAME_REPEATED"
 	ErrCodeBudgetNotFound      = "BUDGET_NOT_FOUND"
 	ErrCodeInvalidCSV          = "INVALID_CSV"
 	ErrCodeInvalidPricing      = "INVALID_PRICING"
