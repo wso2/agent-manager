@@ -62,18 +62,42 @@ func toEnvModelConfigRequest(m amsvc.EnvProviderConfigMappings) amsvc.EnvModelCo
 
 // findLLMConfigByName resolves a config name to its UUID via List, considering
 // only llm-typed configs. found is false when no llm config matches the name.
+// The list is paged, so every page is read.
+// configLookupPageSize is the largest page the configuration list endpoints
+// return; maxConfigLookupItems bounds the walk so a server that ignores offset
+// cannot keep the lookup looping.
+const (
+	configLookupPageSize = 100
+	maxConfigLookupItems = 10000
+)
+
 func findLLMConfigByName(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent, name string) (openapi_types.UUID, bool, error) {
-	resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{})
-	if err != nil {
-		return openapi_types.UUID{}, false, clierr.Newf(clierr.Transport, "%v", err)
-	}
-	if resp.JSON200 == nil {
-		return openapi_types.UUID{}, false, cmdutil.ErrorFromServer(resp.HTTPResponse, resp.JSON500)
-	}
-	for _, c := range resp.JSON200.Configs {
-		if c.Type == configType && c.Name == name {
-			return c.Uuid, true, nil
+	// The list endpoint is paged, so every page is read: one request returns the
+	// server's first page only, and a configuration past it would be reported as
+	// missing.
+	for offset := 0; offset < maxConfigLookupItems; {
+		limit := configLookupPageSize
+		pageOffset := offset
+		resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{
+			Limit:  &limit,
+			Offset: &pageOffset,
+		})
+		if err != nil {
+			return openapi_types.UUID{}, false, clierr.Newf(clierr.Transport, "%v", err)
 		}
+		if resp.JSON200 == nil {
+			return openapi_types.UUID{}, false, cmdutil.ErrorFromServer(resp.HTTPResponse, resp.JSON500)
+		}
+		configs := resp.JSON200.Configs
+		for _, c := range configs {
+			if c.Type == configType && c.Name == name {
+				return c.Uuid, true, nil
+			}
+		}
+		if len(configs) == 0 {
+			break
+		}
+		offset += len(configs)
 	}
 	return openapi_types.UUID{}, false, nil
 }
