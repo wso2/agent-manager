@@ -428,8 +428,8 @@ func TestInitTakesGatewaySpansOnlyWithTheGatewayKeysFile(t *testing.T) {
 
 // TestInitGivesEachReaderOnlyItsPasswords: observability-query's folder holds
 // the reader and cleaner passwords, the schema step's only the migrator's,
-// the collector's only the writer's, and the store's and the signing folder
-// none.
+// the collector's only the writer's, and the store's none. Init makes no
+// signing folder: observability-query's image does.
 func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
@@ -442,7 +442,6 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 		"migrate":   {"migrator-password"},
 		"collector": {"writer-password"},
 		"store":     nil,
-		"signing":   nil,
 	} {
 		entries, err := os.ReadDir(filepath.Join(dir, folder))
 		if err != nil {
@@ -457,6 +456,9 @@ func TestInitGivesEachReaderOnlyItsPasswords(t *testing.T) {
 		if !reflect.DeepEqual(got, want) {
 			t.Errorf("%s holds %v, want %v", folder, got, want)
 		}
+	}
+	if _, err := os.Stat(filepath.Join(dir, "signing")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("init made a signing folder: %v", err)
 	}
 }
 

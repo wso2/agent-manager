@@ -54,17 +54,14 @@ const (
 	// CollectorDir is the OTel collector's: its config and the password of
 	// its login.
 	CollectorDir = "collector"
-	// SigningDir is observability-query's signing key's, which it makes on
-	// its first start: Write gives it observability-query's owner and never
-	// writes in it.
-	SigningDir = "signing"
 )
 
 // privateDirs are the folders only their owner may open.
 var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
 
-// SigningKeyFile is observability-query's private signing key, where it
-// mounts the signing folder.
+// SigningKeyFile is observability-query's private signing key, in the
+// signing folder its image makes for the user Compose runs it as; init never
+// mounts that folder.
 const SigningKeyFile = "/amp/signing/signing-key.pem"
 
 // DefaultKeysURL is where the collector reads observability-query's public
@@ -149,8 +146,7 @@ type Config struct {
 // Write writes the files into dir, each mode 0600 in a folder only its owner
 // may open: each login's password, generated on the first run and kept
 // afterwards, only into its reader's folder, the store's users and setup
-// files, the settings files and the collector's config. It gives the signing
-// folder to observability-query's owner but never writes in it.
+// files, the settings files and the collector's config.
 func Write(cfg Config, dir string) error {
 	for _, d := range privateDirs {
 		if err := privateDir(filepath.Join(dir, d), cfg.Owners[d]); err != nil {
@@ -201,9 +197,6 @@ func Write(cfg Config, dir string) error {
 		if err := initfiles.WriteFile(filepath.Join(dir, d, SettingsFile), content, 0o600, cfg.Owners[d]); err != nil {
 			return err
 		}
-	}
-	if err := privateDir(filepath.Join(dir, SigningDir), cfg.Owners[QueryDir]); err != nil {
-		return err
 	}
 	if cfg.Store.Exporter == nil {
 		return nil
