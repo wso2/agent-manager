@@ -336,49 +336,6 @@ func TestAgentExternalIdentityAndThunderBindingNeverBoth(t *testing.T) {
 	}
 }
 
-// Thunder exclusions must depend on the source, allowing the later module modes.
-func TestThunderGuardsReadTheIdentitySource(t *testing.T) {
-	ctx := context.Background()
-	repo := NewPlatformRepo(db.GetDB())
-	bindings := NewAgentThunderClientRepo(db.GetDB())
-	ou := newOrg(t)
-	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "p"})
-	require.NoError(t, err)
-	envOf(t, ou, models.DefaultEnvironmentName)
-	created, err := repo.CreateAgent(ctx, ou, "p", CreateAgentInput{Name: "backed", ProvisioningType: "external"})
-	require.NoError(t, err)
-
-	identity := extID(testIssuer, "sub", "backed")
-	identity.Source = models.AgentIdentitySourceIdentityOnly
-	now := dbx.Now()
-	require.NoError(t, db.GetDB().Create(&models.AgentIdentityRow{
-		ID: NewID(), OrgID: uuid.MustParse(ou), AgentID: uuid.MustParse(created.UUID), Source: identity.Source,
-		Issuer: identity.Issuer, Claims: identity.ClaimsJSON(), ClaimsHash: identity.Hash(), CreatedAt: now, UpdatedAt: now,
-	}).Error)
-	require.NoError(t, bindings.Upsert(ctx, &models.AgentThunderClient{
-		OUID: ou, ProjectName: "p", AgentName: "backed",
-		EnvironmentName: models.DefaultEnvironmentName, Status: models.AgentThunderStatusPending,
-	}),
-		"a Thunder-backed identity does not block the binding")
-
-	// An agent with a binding may take a Thunder-backed identity, not a trusted_idp one.
-	_, err = repo.CreateAgent(ctx, ou, "p", CreateAgentInput{Name: "bound", ProvisioningType: "external"})
-	require.NoError(t, err)
-	require.NoError(t, bindings.Upsert(ctx, &models.AgentThunderClient{
-		OUID: ou, ProjectName: "p", AgentName: "bound",
-		EnvironmentName: models.DefaultEnvironmentName, Status: models.AgentThunderStatusPending,
-	}))
-	_, err = repo.UpdateAgentBasicInfo(ctx, ou, "p", "bound", UpdateAgentInput{
-		DisplayName: "B", SetIdentity: true,
-		Identity: extID(testIssuer, "sub", "bound"),
-	})
-	require.ErrorIs(t, err, utils.ErrAgentHasAMPCredentials)
-	backed := extID(testIssuer, "sub", "bound")
-	backed.Source = models.AgentIdentitySourceACPManaged
-	_, err = repo.UpdateAgentBasicInfo(ctx, ou, "p", "bound", UpdateAgentInput{DisplayName: "B", SetIdentity: true, Identity: backed})
-	require.NoError(t, err)
-}
-
 // With every statement logged, no claim value reaches the logs: identity rows and
 // agent event payloads are logged without their parameters.
 func TestAgentExternalIdentityClaimValuesStayOutOfSQLLogs(t *testing.T) {

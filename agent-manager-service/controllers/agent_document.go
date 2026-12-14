@@ -125,7 +125,7 @@ func identityDocument(identity *models.AgentIdentity) *apiv1.AgentIdentity {
 	for _, c := range identity.Claims {
 		claims = append(claims, apiv1.AgentIdentityClaim{Claim: c.Claim, Value: c.Value})
 	}
-	return &apiv1.AgentIdentity{Source: identity.Source, Issuer: identity.Issuer, Claims: claims}
+	return &apiv1.AgentIdentity{Source: string(identity.Source), Issuer: identity.Issuer, Claims: claims}
 }
 
 // agentList renders one page of agents in the list envelope.
@@ -236,7 +236,7 @@ func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv1.U
 	var identity services.AgentIdentityUpdate
 	if doc.Spec.Identity.IsSet() {
 		requested := doc.Spec.Identity.Get()
-		if requested != nil && stored.Identity != nil && requested.Source != stored.Identity.Source {
+		if requested != nil && stored.Identity != nil && requested.Source != string(stored.Identity.Source) {
 			return apiv1.UpdateAgentBasicInfoRequest{}, identity, fmt.Errorf("%w: spec.identity.source cannot be changed", errDocument)
 		}
 		identity = services.AgentIdentityUpdate{Set: true, Identity: requested}

@@ -58,7 +58,7 @@ func agentWithIdentity(identity *models.AgentIdentity) *repomocks.PlatformReposi
 
 func validIdentity() *apiv1.AgentIdentity {
 	return &apiv1.AgentIdentity{
-		Source: models.AgentIdentitySourceTrustedIdP,
+		Source: string(models.AgentIdentitySourceTrustedIdP),
 		Issuer: "https://login.example.com/tenant/v2.0",
 		Claims: []apiv1.AgentIdentityClaim{{Claim: "tid", Value: " 72f "}, {Claim: "sub", Value: secretClaimValue}},
 	}
@@ -147,10 +147,10 @@ func TestValidateAgentIdentity(t *testing.T) {
 
 // The sources declared for later milestones are Thunder-backed and need the AgentID module.
 func TestValidateAgentIdentity_LaterSourcesNeedTheAgentIDModule(t *testing.T) {
-	for _, source := range []string{models.AgentIdentitySourceIdentityOnly, models.AgentIdentitySourceACPManaged} {
-		t.Run(source, func(t *testing.T) {
+	for _, source := range []models.AgentIdentitySource{models.AgentIdentitySourceIdentityOnly, models.AgentIdentitySourceACPManaged} {
+		t.Run(string(source), func(t *testing.T) {
 			in := validIdentity()
-			in.Source = source
+			in.Source = string(source)
 			_, err := validateAgentIdentity(in)
 			require.ErrorIs(t, err, httpx.ErrInvalidInput)
 			ve := httpx.IsValidationError(err)

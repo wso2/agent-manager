@@ -50,8 +50,8 @@ func TestSQLiteAgentIdentityKeysAndCascade(t *testing.T) {
 	assert.True(t, dberr.IsDuplicateKey(insert(uuid.NewString(), org, otherAgent, "hash-a", "trusted_idp")), "one owner per identity hash in an org")
 	assert.True(t, dberr.IsForeignKeyViolation(insert(uuid.NewString(), otherOrg, otherAgent, "hash-c", "trusted_idp")), "identity cannot point at another org's agent")
 	assert.Error(t, insert(uuid.NewString(), org, otherAgent, "hash-d", "unknown"), "unknown sources are refused")
-	assert.Error(t, insert(uuid.NewString(), org, otherAgent, "hash-d", "amp_managed"), "the old source name is refused")
-	require.NoError(t, insert(uuid.NewString(), org, otherAgent, "hash-d", "acp_managed"), "ACP-managed is a valid reserved source")
+	assert.Error(t, insert(uuid.NewString(), org, otherAgent, "hash-d", "acp_managed"), "module-backed sources are refused until implemented")
+	require.NoError(t, insert(uuid.NewString(), org, otherAgent, "hash-d", "trusted_idp"))
 	require.NoError(t, g.Exec("DELETE FROM agents WHERE id = ? AND org_id = ?", agent, org).Error)
 	var count int64
 	require.NoError(t, g.Table("agent_external_identities").Where("agent_id = ?", agent).Count(&count).Error)

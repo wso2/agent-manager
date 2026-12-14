@@ -98,7 +98,7 @@ CREATE TABLE agent_external_identities (
     CONSTRAINT uq_agent_external_identities_agent_id UNIQUE (agent_id),
     CONSTRAINT uq_agent_external_identities_org_id_claims_hash UNIQUE (org_id, claims_hash),
     CONSTRAINT fk_agent_external_identities_org_id_agent_id FOREIGN KEY (org_id, agent_id) REFERENCES agents (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT ck_agent_external_identities_1 CHECK (source IN ('trusted_idp', 'identity_only', 'acp_managed'))
+    CONSTRAINT ck_agent_external_identities_1 CHECK (source IN ('trusted_idp'))
 );
 CREATE INDEX idx_agent_external_identities_org_id_issuer ON agent_external_identities (org_id, issuer);
 CREATE TABLE agent_external_identity_issuers (
@@ -1171,7 +1171,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', 'f5fc40505745940669bf6c2741e1893bee3a179c5cd17070ac88d95674bf3e2a', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '64b2fe61020fbd6d11e556bcc5573c300be1dbb61acbd5f725d6ba136743ca29', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd10e3efcbdab1a1794dd600271bbb7a61d64874752d378bfdfc5226bd031660a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);

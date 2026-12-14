@@ -210,5 +210,5 @@ func toModkitIdentity(identity *models.AgentIdentity) *modkit.AgentIdentity {
 	for _, c := range identity.Canonical().Claims {
 		claims = append(claims, modkit.AgentIdentityClaim{Claim: c.Claim, Value: c.Value})
 	}
-	return &modkit.AgentIdentity{Source: identity.Source, Issuer: identity.Issuer, Claims: claims}
+	return &modkit.AgentIdentity{Source: string(identity.Source), Issuer: identity.Issuer, Claims: claims}
 }

@@ -98,7 +98,7 @@ tables:
   # The identity an agent already has in a trusted identity provider: the issuer and the claims that name it in that
   # issuer's tokens. claims is the canonical set (sorted by claim, then value); claims_hash is the hex SHA-256 of the
   # issuer and that set, so an exact duplicate in an organization is refused by the key. Overlapping claim sets of one
-  # issuer are refused by the service, which first locks the (org_id, issuer) row of agent_external_identity_issuers.
+  # issuer are refused by the follow-up API service, which first locks the (org_id, issuer) row of agent_external_identity_issuers.
   - name: agent_external_identities
     columns:
       - {name: id, type: id}
@@ -115,7 +115,7 @@ tables:
     foreign_keys:
       - {columns: [org_id, agent_id], references: agents, ref_columns: [org_id, id], on_delete: cascade}
     checks:
-      - "source IN ('trusted_idp', 'identity_only', 'acp_managed')"
+      - "source IN ('trusted_idp')"
     indexes: [[org_id, issuer]]
 
   # One row per issuer an organization's agent identities have used: the row a write locks (rule 10) before it checks

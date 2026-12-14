@@ -100,7 +100,7 @@ func TestAgentIdentityCanonicalAndHash(t *testing.T) {
 
 func TestAgentIdentitySourceExcludesThunder(t *testing.T) {
 	for _, tc := range []struct {
-		source string
+		source AgentIdentitySource
 		want   bool
 	}{
 		{AgentIdentitySourceTrustedIdP, true},
@@ -109,7 +109,7 @@ func TestAgentIdentitySourceExcludesThunder(t *testing.T) {
 		{"", false},
 		{"unknown", false},
 	} {
-		t.Run(tc.source, func(t *testing.T) {
+		t.Run(string(tc.source), func(t *testing.T) {
 			assert.Equal(t, tc.want, AgentIdentitySource(tc.source).ExcludesThunder())
 			assert.Equal(t, tc.want, AgentIdentity{Source: tc.source}.ExcludesThunder())
 		})

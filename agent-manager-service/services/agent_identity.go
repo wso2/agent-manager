@@ -66,7 +66,8 @@ func invalidIdentity(field, message, reason string) error {
 // validateAgentIdentity checks an identity from the API and returns it
 // canonical: values trimmed, claims sorted.
 func validateAgentIdentity(in *apiv1.AgentIdentity) (*models.AgentIdentity, error) {
-	switch in.Source {
+	source := models.AgentIdentitySource(in.Source)
+	switch source {
 	case models.AgentIdentitySourceTrustedIdP:
 	case models.AgentIdentitySourceIdentityOnly, models.AgentIdentitySourceACPManaged:
 		// Declared in the API for later milestones; they are Thunder-backed and need the AgentID module.
@@ -79,7 +80,7 @@ func validateAgentIdentity(in *apiv1.AgentIdentity) (*models.AgentIdentity, erro
 	if err := validateIdentityIssuer(in.Issuer); err != nil {
 		return nil, err
 	}
-	out := &models.AgentIdentity{Source: in.Source, Issuer: in.Issuer}
+	out := &models.AgentIdentity{Source: source, Issuer: in.Issuer}
 	if len(in.Claims) == 0 || len(in.Claims) > maxIdentityClaims {
 		return nil, invalidIdentity("identity.claims", fmt.Sprintf("Add between 1 and %d identifying claims.", maxIdentityClaims),
 			fmt.Sprintf("identity.claims must have 1 to %d items, got %d", maxIdentityClaims, len(in.Claims)))
