@@ -100,10 +100,24 @@ describe("TokenGenerationStep", () => {
     expect(screen.queryByText(/didn't answer/)).not.toBeInTheDocument();
   });
 
-  it("offers no key while observability is off", () => {
+  it("offers no key while observability is off, and asks for none", () => {
     state.observability = false;
-    render(step());
+    render(
+      <TokenGenerationStep stepNumber={1} orgName="org" projName="proj" agentName="agent" environment="default" autoGenerate />,
+    );
     expect(screen.getByText(/Observability is off/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Generate" })).not.toBeInTheDocument();
+    expect(state.enabled.every((e) => !e)).toBe(true);
+  });
+
+  it("asks for the key only once observability is known to be on", () => {
+    state.observability = undefined;
+    const { rerender } = render(step());
+    fireEvent.click(screen.getByRole("button", { name: "Generate" }));
+    expect(lastEnabled()).toBe(false);
+
+    state.observability = true;
+    rerender(step());
+    expect(lastEnabled()).toBe(true);
   });
 });

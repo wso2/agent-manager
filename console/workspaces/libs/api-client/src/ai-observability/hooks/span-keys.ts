@@ -19,7 +19,6 @@
 import { useAuthHooks } from "@agent-management-platform/auth";
 import type { AgentPathParams, TokenRequest, TokenResponse } from "@agent-management-platform/types";
 import { useApiQuery } from "../../shared/react-query-notifications";
-import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import { createSpanKey } from "../apis/span-keys";
 
 /**
@@ -27,6 +26,8 @@ import { createSpanKey } from "../apis/span-keys";
  * focus, reconnect); callers ask for a new one with refetch(). It stays cached for the session so
  * the key remains visible while the drawer remounts. `environment` only scopes that cache, so a
  * key shown for one environment never shows for another. Errors are left to the caller to show.
+ * The caller enables it only while the observability module is on, which it checks anyway to say
+ * when observability is off.
  */
 export function useSpanKey(
   params: AgentPathParams,
@@ -35,12 +36,11 @@ export function useSpanKey(
   environment?: string,
 ) {
   const { getToken } = useAuthHooks();
-  const observabilityPresent = useUIModulePresent("ai-observability");
   return useApiQuery<TokenResponse>({
     // The lifetime is not in the key: changing it must not ask for a key on its own.
     queryKey: ["span-key", params.orgName, params.projName, params.agentName, environment],
     queryFn: () => createSpanKey(params, body, getToken),
-    enabled: observabilityPresent && enabled,
+    enabled,
     silent: true,
     retry: false,
     staleTime: Infinity,
