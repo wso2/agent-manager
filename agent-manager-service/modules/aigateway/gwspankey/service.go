@@ -54,6 +54,10 @@ const HeaderPrefix = "Authorization=Bearer "
 // deleted gateways' keys are cancelled.
 const roundInterval = 30 * time.Second
 
+// retryInterval is how soon the next round runs while the data plane doesn't
+// answer the registered gateway's key request.
+const retryInterval = 3 * time.Second
+
 // keyFileMode keeps the bundled gateway's key to its owner, amp-api, and its group, which gateway-runtime joins.
 const keyFileMode = 0o640
 
@@ -73,6 +77,7 @@ type Service struct {
 	core    DefaultOrg
 	log     *slog.Logger
 	every   time.Duration
+	retry   time.Duration
 	issuer  atomic.Pointer[func() (spankeyv1.GatewayIssuer, bool)]
 	done    chan struct{}
 
@@ -87,7 +92,7 @@ type Service struct {
 func NewService(db *gorm.DB, settings gwconfig.Settings, core DefaultOrg, log *slog.Logger) *Service {
 	return &Service{
 		db: db, bundled: settings.DefaultGateway, core: core, log: log,
-		every: roundInterval, warned: map[string]bool{},
+		every: roundInterval, retry: retryInterval, warned: map[string]bool{},
 	}
 }
 
@@ -306,21 +311,26 @@ func fileKeyID(file string) (string, bool, error) {
 	return kid, err == nil, nil
 }
 
-// Start runs a round now and every roundInterval until ctx ends, in the
-// background: a data plane that doesn't answer never holds up amp-api.
+// Start runs a round now and then every roundInterval until ctx ends, in the
+// background, or every retryInterval while the data plane doesn't answer: a
+// data plane that doesn't answer never holds up amp-api.
 func (s *Service) Start(ctx context.Context) error {
 	s.done = make(chan struct{})
 	go func() {
 		defer close(s.done)
-		t := time.NewTicker(s.every)
+		t := time.NewTimer(0)
 		defer t.Stop()
 		for {
-			s.round(ctx)
 			select {
 			case <-ctx.Done():
 				return
 			case <-t.C:
 			}
+			wait := s.every
+			if s.round(ctx) {
+				wait = s.retry
+			}
+			t.Reset(wait)
 		}
 	}()
 	return nil
@@ -328,8 +338,8 @@ func (s *Service) Start(ctx context.Context) error {
 
 // round cancels deleted gateways' keys and gives the registered gateway its
 // key, logging what fails; a data plane that doesn't answer is logged once
-// until it answers again.
-func (s *Service) round(ctx context.Context) {
+// until it answers again. It reports whether the data plane didn't answer.
+func (s *Service) round(ctx context.Context) bool {
 	if err := s.CancelDeleted(ctx); err != nil && ctx.Err() == nil {
 		s.log.Error("Failed to cancel deleted gateways' gateway keys, trying again on the next round", "error", err)
 	}
@@ -338,13 +348,15 @@ func (s *Service) round(ctx context.Context) {
 	case ctx.Err() != nil:
 	case errors.Is(err, spankeyv1.ErrNoAnswer):
 		if !s.noAnswer.Swap(true) {
-			s.log.Warn("The observability data plane didn't answer, so the registered gateway has no gateway key yet; trying again every round", "error", err)
+			s.log.Warn("The observability data plane didn't answer, so the registered gateway has no gateway key yet; trying again every few seconds", "error", err)
 		}
+		return true
 	case err != nil:
 		s.log.Error("Failed to give the registered gateway a gateway key, trying again on the next round", "error", err)
 	default:
 		s.noAnswer.Store(false)
 	}
+	return false
 }
 
 // Stop waits for the rounds, which end with Start's context.

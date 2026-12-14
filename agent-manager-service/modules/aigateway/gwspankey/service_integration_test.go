@@ -442,17 +442,23 @@ func TestTheRegisteredGatewayGetsOneKeyKeptAcrossRestartsAndANewOneAfterACancel(
 	assert.True(t, ok)
 }
 
-func TestTheRegisteredGatewayGetsItsKeyOnceTheDataPlaneAnswers(t *testing.T) {
+// TestTheRegisteredGatewayGetsItsKeySoonAfterTheDataPlaneAnswers: while the
+// data plane doesn't answer, rounds come every retry instead of every round
+// interval, so the key is written soon after it answers; then they come at
+// the round interval again.
+func TestTheRegisteredGatewayGetsItsKeySoonAfterTheDataPlaneAnswers(t *testing.T) {
 	org := dbtest.Org(t, db.GetDB())
 	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
 	keyFile := filepath.Join(t.TempDir(), "span-key")
+	core := &laterOrg{}
+	core.org.Store(org)
 	issuer := newFakeIssuer()
 	issuer.set(spankeyv1.ErrNoAnswer)
 	var logs syncBuffer
 	svc := NewService(db.GetDB(), gwconfig.Settings{DefaultGateway: gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}},
-		defaultOrg(org), slog.New(slog.NewTextHandler(&logs, nil)))
+		core, slog.New(slog.NewTextHandler(&logs, nil)))
 	svc.Use(func() (spankeyv1.GatewayIssuer, bool) { return issuer, true })
-	svc.every = 20 * time.Millisecond
+	svc.every, svc.retry = time.Hour, 20*time.Millisecond
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(func() {
 		cancel()
@@ -460,7 +466,7 @@ func TestTheRegisteredGatewayGetsItsKeyOnceTheDataPlaneAnswers(t *testing.T) {
 	})
 
 	require.NoError(t, svc.Start(ctx))
-	require.Eventually(t, func() bool { return issuer.asked() >= 3 }, 5*time.Second, 10*time.Millisecond, "each round asks again")
+	require.Eventually(t, func() bool { return issuer.asked() >= 3 }, 5*time.Second, 10*time.Millisecond, "rounds come every retry")
 	_, err := os.Stat(keyFile)
 	assert.ErrorIs(t, err, fs.ErrNotExist)
 	assert.Equal(t, 1, strings.Count(logs.String(), "level=WARN"), "a data plane that doesn't answer is logged once:\n%s", logs.String())
@@ -469,11 +475,12 @@ func TestTheRegisteredGatewayGetsItsKeyOnceTheDataPlaneAnswers(t *testing.T) {
 	require.Eventually(t, func() bool {
 		_, ok := heldKey(keyFile)
 		return ok
-	}, 5*time.Second, 10*time.Millisecond, "a round after the data plane answers writes the key")
+	}, 5*time.Second, 10*time.Millisecond, "a round soon after the data plane answers writes the key")
 	_, ok := issuer.verifies(heldToken(t, keyFile))
 	assert.True(t, ok)
-	asked := issuer.asked()
-	time.Sleep(100 * time.Millisecond)
+	rounds, asked := core.asked.Load(), issuer.asked()
+	time.Sleep(200 * time.Millisecond)
+	assert.Equal(t, rounds, core.asked.Load(), "with the key written, the next round waits the round interval")
 	assert.Equal(t, asked, issuer.asked(), "no second key while the file's key is listed")
 }
 
