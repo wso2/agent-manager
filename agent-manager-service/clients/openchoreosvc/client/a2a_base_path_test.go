@@ -190,6 +190,24 @@ func TestA2ALegacyEndpointPathIsKeptOnUpdate(t *testing.T) {
 	assert.Equal(t, "/", savedEndpointPath(t, params))
 }
 
+// A legacy agent reads back no base path, but a client that resends the path it created the agent with (an IaC tool
+// replaying its spec) means no change, not a move to the new model, which would stop matching the image it serves.
+func TestA2ALegacyEndpointPathResentIsKeptOnUpdate(t *testing.T) {
+	params, _ := savedA2AComponent(t, legacyA2AEndpointAt("/api"), UpdateComponentBuildParametersRequest{
+		InputInterface: &InputInterfaceConfig{Type: "HTTP", Port: 9099, BasePath: "/api"},
+	})
+	assert.Equal(t, "/api", savedEndpointPath(t, params))
+	assert.NotContains(t, params, "a2aBasePath")
+
+	saved := legacyA2AEndpointAt("/")
+	saved["a2aBasePath"] = "/api"
+	params, _ = savedA2AComponent(t, saved, UpdateComponentBuildParametersRequest{
+		InputInterface: &InputInterfaceConfig{Type: "HTTP", Port: 9099, BasePath: "/api"},
+	})
+	assert.Equal(t, "/", savedEndpointPath(t, params))
+	assert.Equal(t, "/api", params["a2aBasePath"])
+}
+
 func TestA2ABasePathIsKeptWhenTheInterfaceIsNotSent(t *testing.T) {
 	params, _ := savedA2AComponent(t, map[string]any{"a2aBasePath": "/v1"}, UpdateComponentBuildParametersRequest{})
 	assert.Equal(t, "/v1", params["a2aBasePath"])
