@@ -9,9 +9,9 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/oapi-codegen/nullable"
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	nullable "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/nullable"
 )
 
 const (

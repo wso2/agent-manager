@@ -20,7 +20,7 @@ import (
 	"encoding/json"
 	"testing"
 
-	"github.com/oapi-codegen/nullable"
+	"github.com/wso2/agent-manager/cli/pkg/clients/amsvc/nullable"
 
 	"github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )

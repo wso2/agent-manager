@@ -18,8 +18,8 @@ package amsvc_test
 
 import (
 	"encoding/json"
-	"github.com/oapi-codegen/nullable"
 	"github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/clients/amsvc/nullable"
 	"testing"
 )
 
