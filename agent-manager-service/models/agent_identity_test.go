@@ -63,8 +63,9 @@ func TestAgentIdentityRejectsRepeatedClaimNames(t *testing.T) {
 	} {
 		assert.False(t, valid.Equal(repeated))
 		assert.False(t, repeated.Equal(valid))
-		assert.False(t, valid.ConflictsWith(repeated))
-		assert.False(t, repeated.ConflictsWith(valid))
+		assert.True(t, valid.ConflictsWith(repeated), "invalid claims fail closed for the same issuer")
+		assert.True(t, repeated.ConflictsWith(valid), "conflict checks stay symmetric")
+		assert.False(t, repeated.ConflictsWith(idOf("https://other.example.com/", "sub", "1")))
 		row := AgentIdentityRow{Claims: repeated.ClaimsJSON()}
 		_, err := row.Identity()
 		require.ErrorContains(t, err, "duplicate claim name")

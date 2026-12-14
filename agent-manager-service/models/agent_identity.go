@@ -111,7 +111,8 @@ func (i AgentIdentity) Equal(o AgentIdentity) bool {
 // shared claim agree. Disjoint claim sets conflict because a token can hold both.
 func (i AgentIdentity) ConflictsWith(o AgentIdentity) bool {
 	if !i.hasUniqueClaimNames() || !o.hasUniqueClaimNames() {
-		return false
+		// Invalid claim sets cannot safely prove two identities are distinct.
+		return i.Issuer == o.Issuer
 	}
 	if i.Issuer != o.Issuer {
 		return false
