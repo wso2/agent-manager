@@ -53,7 +53,7 @@ func MCPProxyDocument(dto *gwmodels.MCPProxyDTO) (apiv1.McpProxyDocument, error)
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Placement),
+		Status:     withManaged(mcpProxyStatus(dto.CreatedBy, dto.UpdatedAt, dto.Placement), dto.Import),
 	}, nil
 }
 
@@ -154,7 +154,7 @@ func mcpProxyListItemDocument(item gwmodels.MCPProxyListItem) (apiv1.McpProxyDoc
 		Kind:       KindMcpProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     mcpProxyStatus(item.CreatedBy, item.UpdatedAt, nil),
+		Status:     withManaged(mcpProxyStatus(item.CreatedBy, item.UpdatedAt, item.Placement), item.Import),
 	}, nil
 }
 

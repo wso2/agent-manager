@@ -27,6 +27,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
@@ -191,4 +192,29 @@ func TestImportRepoWritesUseNoSavepoint(t *testing.T) {
 		assert.Zero(t, stmts.Savepoints())
 		return nil
 	}))
+}
+
+func TestMarksOfReadsTheMarkedArtifactsInOneQuery(t *testing.T) {
+	repo := NewGatewayImportRepo(db.GetDB())
+	ctx := context.Background()
+	ouID, otherOrg := testOrg(t), dbtest.Org(t, db.GetDB())
+	marked, unmarked, foreign := importedArtifact(t, ouID), importedArtifact(t, ouID), importedArtifact(t, otherOrg)
+	coreID := uuid.NewString()
+	require.NoError(t, repo.MarkImported(ctx, nil, gwmodels.ImportedArtifact{
+		ArtifactUUID: marked, OUID: ouID, CoreKind: ptr(gwmodels.CoreKindMCPServer), CoreID: &coreID, SourceLabel: "gw-a",
+	}))
+	require.NoError(t, repo.MarkImported(ctx, nil, gwmodels.ImportedArtifact{ArtifactUUID: foreign, OUID: otherOrg, SourceLabel: "gw-x"}))
+
+	empty, err := repo.MarksOf(ctx, ouID, nil)
+	require.NoError(t, err)
+	assert.Empty(t, empty)
+
+	recorded, statements := gwtest.RecordStatements(db.GetDB())
+	got, err := NewGatewayImportRepo(recorded).MarksOf(ctx, ouID, []uuid.UUID{marked, unmarked, foreign})
+	require.NoError(t, err)
+
+	require.Len(t, got, 1, "only this organization's marks of the listed artifacts")
+	assert.Equal(t, "gw-a", got[marked].SourceLabel)
+	assert.Equal(t, coreID, *got[marked].CoreID)
+	assert.Equal(t, 1, statements.Count(), "one query for all the artifacts")
 }

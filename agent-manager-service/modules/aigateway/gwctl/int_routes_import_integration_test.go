@@ -229,3 +229,55 @@ func TestImportRouteReleasedProviderSaysReleased(t *testing.T) {
 		res.ID).Scan(&placements).Error)
 	assert.Zero(t, placements, "no import placement is left")
 }
+
+// pushMCP pushes one deployed Mcp named handle, deployed at at, and returns its result.
+func pushMCP(t *testing.T, a *intAPI, handle string, at time.Time) gwsvc.ImportArtifactResult {
+	t.Helper()
+	cfg, err := json.Marshal(map[string]any{
+		"apiVersion": "gateway.api-platform.wso2.com/v1", "kind": "Mcp",
+		"metadata": map[string]any{"name": handle},
+		"spec": map[string]any{
+			"displayName": "DeepWiki", "version": "v1.0", "context": "/deepwiki",
+			"upstream": map[string]any{
+				"url":  "https://1.1.1.1/mcp",
+				"auth": map[string]any{"type": "api-key", "header": "X-Key", "value": "sk-pushed"},
+			},
+		},
+	})
+	require.NoError(t, err)
+	dpid := uuid.NewString()
+	items := []gwsvc.ImportArtifactRequest{{
+		DPID: dpid, Configuration: cfg, Status: gwsvc.ImportStatusDeployed, CreatedAt: at, UpdatedAt: at, DeployedAt: &at,
+	}}
+	body, ct := importForm(t, "artifacts", importZip(t, items))
+	resp := expectInto[gwsvc.ImportArtifactsResponse](t, a.call(http.MethodPost, importPath, body, ct), http.StatusOK)
+	require.Equal(t, 1, resp.Total)
+	return resp.Artifacts[dpid]
+}
+
+func TestImportRouteOrgMCP(t *testing.T) {
+	a := newINTAPI(t)
+	handle := unique("deepwiki")
+
+	res := pushMCP(t, a, handle, time.Now().UTC().Add(-time.Hour).Truncate(time.Second))
+
+	require.NotEmpty(t, res.ID, "%+v", res)
+	require.Empty(t, res.Error)
+	doc := expect(t, a.raw(http.MethodGet, "/api/v1/mcp-servers/"+handle, nil), http.StatusOK)
+	meta, _ := doc["metadata"].(map[string]any)
+	assert.Equal(t, res.ID, meta["uid"], "the gateway records the core server's id")
+	status, _ := doc["status"].(map[string]any)
+	managed, _ := status["managed"].(map[string]any)
+	require.NotNil(t, managed, "document: %v", doc)
+	assert.Equal(t, "ai-gateway", managed["manager"])
+	assert.Equal(t, a.gateway.Name, managed["sourceLabel"])
+
+	proxy := expect(t, a.do(http.MethodGet, "/mcp-proxies/"+handle, nil), http.StatusOK)
+	spec, _ := proxy["spec"].(map[string]any)
+	assert.Equal(t, handle, spec["mcpServer"], "the proxy fronts the imported server")
+
+	list := expectInto[intDeploymentsResponse](t, a.call(http.MethodGet, "/deployments", nil), http.StatusOK)
+	for _, d := range list.Deployments {
+		assert.NotEqual(t, res.ID, d.ArtifactID, "an import is never sent back to the gateway")
+	}
+}

@@ -98,6 +98,8 @@ func (c *llmProxyDeploymentController) RestoreLLMProxyDeployment(w http.Response
 			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, gwerr.ErrContextInUse.Error(), err.Error(),
 				gwerr.ErrCodeContextInUse)
 			return
+		case writeArtifactGuardError(w, err):
+			return
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
 			log.Warn("RestoreLLMProxyDeployment: proxy not found", "ouID", ouID, "proxyID", proxyID)
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")

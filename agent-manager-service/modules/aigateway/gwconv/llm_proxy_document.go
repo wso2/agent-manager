@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
@@ -34,8 +35,10 @@ import (
 const KindLlmProxy = "LlmProxy"
 
 // LLMProxyDocument renders a proxy as its document; project and provider are the handles the model only holds as UUIDs.
+// managed is the mark of a proxy a gateway created and still manages, or nil.
 func LLMProxyDocument(
 	model *gwmodels.LLMProxy, project, provider string, placement []gwmodels.DeploymentSummary,
+	managed *gwmodels.ImportedArtifact,
 ) (apiv1.LlmProxyDocument, error) {
 	if model == nil || model.Handle == "" {
 		return apiv1.LlmProxyDocument{}, errors.New("LLM proxy has no handle: cannot name the document")
@@ -83,18 +86,24 @@ func LLMProxyDocument(
 		Kind:       KindLlmProxy,
 		Metadata:   meta,
 		Spec:       spec,
-		Status:     resourceStatus(placement, model.CreatedBy, model.UpdatedAt),
+		Status:     withManaged(resourceStatus(placement, model.CreatedBy, model.UpdatedAt), managed),
 	}, nil
 }
 
-// LLMProxyList renders a page of proxies as the list envelope; providers maps a provider UUID to its handle.
+// LLMProxyList renders a page of proxies as the list envelope; providers maps a provider UUID to its handle and marks
+// holds the proxies a gateway created and still manages.
 func LLMProxyList(
 	models []*gwmodels.LLMProxy, project string, providers map[uuid.UUID]string,
-	placement map[uuid.UUID][]gwmodels.DeploymentSummary, limit, offset, total int,
+	placement map[uuid.UUID][]gwmodels.DeploymentSummary, marks map[uuid.UUID]gwmodels.ImportedArtifact,
+	limit, offset, total int,
 ) (apiv1.LLMProxyListResponse, error) {
 	docs := make([]apiv1.LlmProxyDocument, 0, len(models))
 	for _, m := range models {
-		doc, err := LLMProxyDocument(m, project, providers[m.ProviderUUID], placement[m.UUID])
+		var managed *gwmodels.ImportedArtifact
+		if mark, ok := marks[m.UUID]; ok {
+			managed = &mark
+		}
+		doc, err := LLMProxyDocument(m, project, providers[m.ProviderUUID], placement[m.UUID], managed)
 		if err != nil {
 			return apiv1.LLMProxyListResponse{}, err
 		}
@@ -185,4 +194,14 @@ func decodeLLMProxyDocument(body []byte) (apiv1.LlmProxyDocument, json.RawMessag
 		return doc, nil, err
 	}
 	return doc, rawSpec, nil
+}
+
+// LLMProxySpecChanged reports whether a PUT body changes anything the proxy's document renders other than its
+// description and placement; a field the body leaves out is unchanged.
+func LLMProxySpecChanged(current apiv1.LlmProxyDocument, body []byte) (bool, error) {
+	rawSpec, err := rawSpecOf(body)
+	if err != nil {
+		return false, err
+	}
+	return gwutil.SpecChanged(current.Spec, rawSpec, "description", "gateways")
 }

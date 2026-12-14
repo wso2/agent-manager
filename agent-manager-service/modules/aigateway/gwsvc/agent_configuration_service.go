@@ -2295,7 +2295,7 @@ func (s *agentConfigurationService) deleteMCPMappingArtifacts(ctx context.Contex
 	var events []reconcile.DeleteEvents
 	if s.mcpProxyService != nil {
 		var err error
-		if events, err = s.mcpProxyService.prepareMCPArtifactDeletes(ctx, tx, ouID, artifactUUIDs); err != nil {
+		if events, err = s.mcpProxyService.prepareMCPArtifactDeletes(ctx, tx, ouID, artifactUUIDs, false); err != nil {
 			return err
 		}
 	}

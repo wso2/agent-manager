@@ -25,6 +25,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 
 	"github.com/google/uuid"
@@ -166,6 +167,18 @@ func TestOrgUpdateProjectProxy_409ProjectOwned(t *testing.T) {
 	assert.ErrorIs(t, err, gwerr.ErrMCPProxyProjectOwned)
 }
 
+// A failed first read refuses the update, so the project and import checks are never skipped.
+func TestOrgUpdateFailsClosedWhenTheFirstReadFails(t *testing.T) {
+	svc := orgPickerSvc(nil)
+	svc.repo.(*gwrepomocks.MCPProxyRepositoryMock).GetByHandleFunc = func(context.Context, string, string) (*gwmodels.MCPProxy, error) {
+		return nil, errors.New("db down")
+	}
+
+	_, err := svc.Update(context.Background(), "org", "org-mcp", &gwmodels.MCPProxyDTO{ID: "org-mcp", Name: "x", Version: "v1"})
+
+	require.ErrorContains(t, err, "db down")
+}
+
 // deletableProjectProxySvc serves proxy for a delete: its project exists, no environment
 // binds it, and mappings are the agent mappings that reference it. deleted records the
 // ids of the proxies the repository deleted.
@@ -209,6 +222,22 @@ func TestOrgDeleteProjectProxyDeletesIt(t *testing.T) {
 	require.NoError(t, svc.Delete(context.Background(), "org", "p1-mcp"),
 		"a project proxy is deleted directly, while its project still exists")
 	assert.Equal(t, []uuid.UUID{proxy.UUID}, deleted, "the proxy it loaded is the one deleted")
+}
+
+func TestOrgDeleteProjectProxyDeletesItsSealedCredential(t *testing.T) {
+	var deleted []uuid.UUID
+	proxy := orgPickerProjectProxy()
+	proxy.Endpoints = []gwmodels.MCPProxyEndpoint{{UUID: uuid.New(), Handle: "default"}}
+	svc := deletableProjectProxySvc(proxy, nil, &deleted)
+	secrets := gwtest.NewSecrets()
+	path := gwsecret.MCPEndpoint(proxy.UUID, "default")
+	require.NoError(t, secrets.Put(context.Background(), "org", path, "s3cret"))
+	svc.secrets = secrets
+
+	require.NoError(t, svc.Delete(context.Background(), "org", "p1-mcp"))
+
+	_, err := secrets.Get(context.Background(), "org", path)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "the credential goes with the proxy")
 }
 
 func TestOrgDeleteProjectProxyInUse_409HasMappings(t *testing.T) {
@@ -317,7 +346,7 @@ func TestListEnvironmentScopesExcludesProjectProxies(t *testing.T) {
 	infra := &gwtest.Core{ListEnvironmentsFunc: func(context.Context, string) ([]*modkit.Environment, error) {
 		return []*modkit.Environment{{Name: "dev", ID: envUUID.String()}}, nil
 	}}
-	svc := NewMCPProxyScopeService(&gwrepomocks.MCPProxyScopeRepositoryMock{}, proxyRepo, infra, nil, nil, slog.Default())
+	svc := NewMCPProxyScopeService(&gwrepomocks.MCPProxyScopeRepositoryMock{}, proxyRepo, infra, nil, nil, slog.Default(), nil)
 
 	_, err := svc.ListEnvironmentScopes(context.Background(), "org", "dev")
 	require.NoError(t, err)

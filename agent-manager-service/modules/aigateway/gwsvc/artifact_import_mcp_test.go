@@ -1,0 +1,551 @@
+//go:build integration
+
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package gwsvc
+
+import (
+	"context"
+	"encoding/json"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+)
+
+const mcpServerCoreKind = "mcp_server/v1"
+
+type mcpImportFixture struct {
+	svc      *ArtifactImportService
+	managed  *gwtest.FakeManaged
+	imports  gwrepo.GatewayImportRepository
+	secrets  *gwtest.Secrets
+	proxies  gwrepo.MCPProxyRepository
+	ouID     string
+	gateway  *gwmodels.Gateway
+	env      uuid.UUID
+	projects map[string]uuid.UUID
+}
+
+func newMCPImportFixture(t *testing.T) *mcpImportFixture {
+	t.Helper()
+	return newMCPImportFixtureOn(t, db.GetDB())
+}
+
+// newMCPImportFixtureOn is the fixture with the managed unit's transaction opened on gdb.
+func newMCPImportFixtureOn(t *testing.T, unitDB *gorm.DB) *mcpImportFixture {
+	t.Helper()
+	gdb := db.GetDB()
+	f := &mcpImportFixture{ouID: dbtest.Org(t, gdb), secrets: gwtest.NewSecrets(), projects: map[string]uuid.UUID{}}
+	f.gateway = gwtest.Gateway(t, gdb, f.ouID, gwmodels.GatewayRoleEgress)
+	f.env = f.envOf(t, f.gateway)
+	f.managed = &gwtest.FakeManaged{DB: unitDB}
+	f.imports = gwrepo.NewGatewayImportRepo(gdb)
+	core := repositories.NewCoreReadAPI(gdb, nil, nil)
+	f.proxies = gwrepo.NewMCPProxyRepo(gdb, core)
+	mcp := &MCPProxyService{
+		coreAPI: core, db: gdb, tx: NewTxRunner(gdb), repo: f.proxies, endpointRepo: gwrepo.NewMCPProxyEndpointRepository(gdb),
+		artifactRepo: gwrepo.NewArtifactRepo(gdb, nil), secrets: f.secrets, logger: discardLogger(),
+	}
+	f.svc = NewArtifactImportService(gdb, f.managed, gwrepo.NewDeploymentRepo(gdb), f.imports,
+		gwrepo.NewLLMProviderTemplateConfigRepo(gdb), gwrepo.NewLLMProviderRepo(gdb, &gwtest.Core{}),
+		gwrepo.NewLLMProxyRepo(gdb, f.secrets),
+		NewPlatformGatewayService(gwrepo.NewGatewayRepo(gdb)), mcp, core, discardLogger())
+	return f
+}
+
+func (f *mcpImportFixture) envOf(t *testing.T, gw *gwmodels.Gateway) uuid.UUID {
+	t.Helper()
+	mappings, err := gwrepo.NewGatewayRepo(db.GetDB()).GetEnvironmentMappingsByGatewayID(gw.UUID.String())
+	require.NoError(t, err)
+	require.Len(t, mappings, 1)
+	return mappings[0].EnvironmentUUID
+}
+
+// otherGateway is a gateway of the organization serving another environment.
+func (f *mcpImportFixture) otherGateway(t *testing.T) (*gwmodels.Gateway, uuid.UUID) {
+	t.Helper()
+	env := uuid.New()
+	return gwtest.GatewayIn(t, db.GetDB(), f.ouID, gwmodels.GatewayRoleEgress, env), env
+}
+
+func (f *mcpImportFixture) project(t *testing.T, name string) uuid.UUID {
+	t.Helper()
+	id := dbtest.Project(t, db.GetDB(), f.ouID, name)
+	f.projects[name] = id
+	return id
+}
+
+func mcpPush(t *testing.T, handle string, project string, mutate func(spec map[string]any)) json.RawMessage {
+	t.Helper()
+	spec := map[string]any{
+		"displayName": "DeepWiki", "version": "v1.0", "context": "/deepwiki", "specVersions": []string{"2025-06-18"},
+		"upstream": map[string]any{
+			"url":  "http://deepwiki:8080/mcp",
+			"auth": map[string]any{"type": "api-key", "header": "X-Key", "value": "s3cret"},
+		},
+		"resilience": map[string]any{"timeout": "15s"},
+	}
+	if mutate != nil {
+		mutate(spec)
+	}
+	meta := map[string]any{"name": handle}
+	if project != "" {
+		meta["annotations"] = map[string]any{"gateway.api-platform.wso2.com/project-id": project}
+	}
+	raw, err := json.Marshal(map[string]any{
+		"apiVersion": "gateway.api-platform.wso2.com/v1", "kind": kindMCPProxy, "metadata": meta, "spec": spec,
+	})
+	require.NoError(t, err)
+	return raw
+}
+
+func (f *mcpImportFixture) item(t *testing.T, handle, project string, at time.Time) ImportArtifactRequest {
+	t.Helper()
+	return ImportArtifactRequest{
+		DPID: uuid.NewString(), Configuration: mcpPush(t, handle, project, nil), Status: ImportStatusDeployed,
+		CreatedAt: at, UpdatedAt: at, DeployedAt: &at,
+	}
+}
+
+func (f *mcpImportFixture) runOn(gw *gwmodels.Gateway, items ...ImportArtifactRequest) ImportArtifactsResponse {
+	return f.svc.Import(context.Background(), f.ouID, gw.UUID.String(), items)
+}
+
+func (f *mcpImportFixture) run(items ...ImportArtifactRequest) ImportArtifactsResponse {
+	return f.runOn(f.gateway, items...)
+}
+
+func (f *mcpImportFixture) proxy(t *testing.T, handle string) *gwmodels.MCPProxy {
+	t.Helper()
+	p, err := f.proxies.GetByHandle(context.Background(), handle, f.ouID)
+	require.NoError(t, err)
+	return p
+}
+
+// bindings are the artifacts of the proxy's endpoint environments, by environment.
+func bindings(p *gwmodels.MCPProxy) map[uuid.UUID]uuid.UUID {
+	out := map[uuid.UUID]uuid.UUID{}
+	for _, e := range p.Endpoints {
+		for _, ee := range e.Environments {
+			out[ee.EnvironmentUUID] = ee.ArtifactUUID
+		}
+	}
+	return out
+}
+
+func (f *mcpImportFixture) mark(t *testing.T, id uuid.UUID) *gwmodels.ImportedArtifact {
+	t.Helper()
+	m, err := f.imports.Mark(context.Background(), nil, f.ouID, id)
+	require.NoError(t, err)
+	return m
+}
+
+func (f *mcpImportFixture) placed(t *testing.T, gw *gwmodels.Gateway, id uuid.UUID) (gwmodels.ImportPlacement, bool) {
+	t.Helper()
+	placed, err := gwrepo.NewDeploymentRepo(db.GetDB()).ImportPlacements(context.Background(), f.ouID, gw.UUID)
+	require.NoError(t, err)
+	p, ok := placed[id]
+	return p, ok
+}
+
+func TestImportOrgMCPCreatesServerAndFrontingProxy(t *testing.T) {
+	f := newMCPImportFixture(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	it := f.item(t, "deepwiki", "", at)
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	require.Len(t, f.managed.Applied, 1)
+	applied := f.managed.Applied[0]
+	assert.Equal(t, mcpServerCoreKind, applied.Kind)
+	assert.Equal(t, at.UnixMicro(), applied.Revision)
+	assert.Equal(t, f.gateway.Name, applied.SourceLabel)
+	spec, ok := applied.Spec.(managedv1.Server)
+	require.True(t, ok)
+	assert.Equal(t, "deepwiki", spec.Handle)
+	assert.Equal(t, "DeepWiki", spec.DisplayName)
+	assert.Equal(t, "http://deepwiki:8080/mcp", spec.Upstream.URL)
+	assert.Equal(t, "api-key", spec.Upstream.AuthType)
+	assert.Equal(t, "X-Key", spec.Upstream.AuthHeader)
+	require.NotNil(t, spec.Upstream.Credential)
+	assert.Equal(t, "s3cret", *spec.Upstream.Credential)
+	assert.Equal(t, []string{"2025-06-18"}, spec.SpecVersions)
+	serverID := applied.Result.ID
+	assert.Equal(t, serverID, resp.Artifacts[it.DPID].ID)
+
+	proxy := f.proxy(t, "deepwiki")
+	require.NotNil(t, proxy.MCPServerID)
+	assert.Equal(t, serverID, *proxy.MCPServerID)
+	assert.Nil(t, proxy.ProjectUUID)
+	require.Len(t, proxy.Endpoints, 1)
+	assert.Equal(t, "default", proxy.Endpoints[0].Handle)
+	assert.Nil(t, proxy.Endpoints[0].Configuration.Upstream, "the server's upstream is the core's")
+	binding, ok := bindings(proxy)[f.env]
+	require.True(t, ok, "the endpoint is bound to the gateway's environment")
+
+	for _, id := range []uuid.UUID{proxy.UUID, binding} {
+		m := f.mark(t, id)
+		require.NotNil(t, m, "%s is marked", id)
+		require.NotNil(t, m.CoreKind)
+		assert.Equal(t, gwmodels.CoreKindMCPServer, *m.CoreKind)
+		require.NotNil(t, m.CoreID)
+		assert.Equal(t, serverID, *m.CoreID)
+		assert.Equal(t, f.gateway.Name, m.SourceLabel)
+	}
+	claim, err := f.imports.Claim(context.Background(), nil, f.ouID, gwmodels.CoreKindMCPServer, "deepwiki")
+	require.NoError(t, err)
+	require.NotNil(t, claim)
+	assert.Equal(t, serverID, claim.CoreID)
+
+	placed, ok := f.placed(t, f.gateway, binding)
+	require.True(t, ok, "the placement is on the binding artifact")
+	assert.Equal(t, at.UnixMicro(), placed.Revision)
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+	_, onProxy := f.placed(t, f.gateway, proxy.UUID)
+	assert.False(t, onProxy)
+	var deployment gwmodels.Deployment
+	require.NoError(t, db.GetDB().Where("artifact_id = ? AND name = ?", binding, gwrepo.ImportedDeploymentName).
+		Take(&deployment).Error)
+	assert.NotContains(t, string(deployment.Content), "s3cret", "the content holds no auth value")
+	assert.Contains(t, string(deployment.Content), "deepwiki:8080")
+}
+
+func TestImportOrgMCPOpensNoSavepoint(t *testing.T) {
+	recording, statements := gwtest.RecordStatements(db.GetDB())
+	f := newMCPImportFixtureOn(t, recording)
+
+	resp := f.run(f.item(t, "deepwiki", "", time.Now().UTC().Add(-time.Hour)))
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Zero(t, statements.Savepoints(), "a managed unit's transaction refuses savepoints")
+}
+
+func TestImportOrgMCPResolvesRef(t *testing.T) {
+	f := newMCPImportFixture(t)
+	it := f.item(t, "deepwiki", "", time.Now().UTC().Add(-time.Hour))
+	it.Configuration = mcpPush(t, "deepwiki", "", func(spec map[string]any) {
+		spec["upstream"] = map[string]any{"ref": "wiki"}
+		spec["upstreamDefinitions"] = []any{map[string]any{
+			"name": "wiki", "basePath": "/mcp", "upstreams": []any{map[string]any{"url": "http://deepwiki:8080"}},
+		}}
+	})
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	spec, ok := f.managed.Applied[0].Spec.(managedv1.Server)
+	require.True(t, ok)
+	assert.Equal(t, "http://deepwiki:8080/mcp", spec.Upstream.URL)
+}
+
+func TestImportOrgMCPTakenProxyRollsBackServer(t *testing.T) {
+	f := newMCPImportFixture(t)
+	require.NoError(t, f.proxies.Create(context.Background(), db.GetDB(), &gwmodels.MCPProxy{
+		CreatedBy: "someone", Configuration: gwmodels.MCPProxyConfig{Name: "Mine", Version: "v1"},
+	}, "deepwiki", "Mine", "v1", f.ouID, nil, nil))
+	it := f.item(t, "deepwiki", "", time.Now().UTC().Add(-time.Hour))
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, `an MCP proxy named "deepwiki" was created in Agent Control Plane; rename the gateway's MCP server to import it`,
+		resp.Artifacts[it.DPID].Error)
+	claim, err := f.imports.Claim(context.Background(), nil, f.ouID, gwmodels.CoreKindMCPServer, "deepwiki")
+	require.NoError(t, err)
+	assert.Nil(t, claim)
+	assert.Nil(t, f.mark(t, f.proxy(t, "deepwiki").UUID))
+	rows, err := f.managed.List(context.Background(), mcpServerCoreKind)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "the server rolled back with the unit")
+}
+
+func TestImportOrgMCPNameHeldByAnotherKindIsFine(t *testing.T) {
+	f := newMCPImportFixture(t)
+	require.NoError(t, db.GetDB().Create(&gwmodels.Artifact{
+		UUID: uuid.New(), Handle: "some-llm", Name: "DeepWiki", Version: "v1.0", Kind: gwmodels.KindLLMProvider, OUID: f.ouID,
+	}).Error)
+	it := f.item(t, "deepwiki", "", time.Now().UTC().Add(-time.Hour))
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+}
+
+func TestImportOrgMCPNameHeldByAnotherMCPProxyRollsBackServer(t *testing.T) {
+	f := newMCPImportFixture(t)
+	require.NoError(t, f.proxies.Create(context.Background(), db.GetDB(), &gwmodels.MCPProxy{
+		CreatedBy: "someone", Configuration: gwmodels.MCPProxyConfig{Name: "DeepWiki", Version: "v1.0"},
+	}, "other-handle", "DeepWiki", "v1.0", f.ouID, nil, nil))
+	it := f.item(t, "deepwiki", "", time.Now().UTC().Add(-time.Hour))
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, `an MCP proxy named "DeepWiki" version "v1.0" already exists in Agent Control Plane`,
+		resp.Artifacts[it.DPID].Error)
+	claim, err := f.imports.Claim(context.Background(), nil, f.ouID, gwmodels.CoreKindMCPServer, "deepwiki")
+	require.NoError(t, err)
+	assert.Nil(t, claim)
+	rows, err := f.managed.List(context.Background(), mcpServerCoreKind)
+	require.NoError(t, err)
+	assert.Empty(t, rows, "the server rolled back with the unit")
+	_, err = f.proxies.GetByHandle(context.Background(), "deepwiki", f.ouID)
+	assert.Error(t, err, "no proxy was written")
+}
+
+func TestImportOrgMCPSecondGatewayAddsBinding(t *testing.T) {
+	f := newMCPImportFixture(t)
+	gw2, env2 := f.otherGateway(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	first := f.item(t, "deepwiki", "", at)
+	require.Equal(t, 1, f.run(first).Success)
+	second := f.item(t, "deepwiki", "", at.Add(time.Minute))
+
+	resp := f.runOn(gw2, second)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	rows, err := f.managed.List(context.Background(), mcpServerCoreKind)
+	require.NoError(t, err)
+	require.Len(t, rows, 1, "one server")
+	assert.Equal(t, rows[0].ID, resp.Artifacts[second.DPID].ID)
+	proxy := f.proxy(t, "deepwiki")
+	require.Len(t, proxy.Endpoints, 1, "one endpoint")
+	bound := bindings(proxy)
+	require.Len(t, bound, 2)
+	assert.NotEqual(t, bound[f.env], bound[env2])
+	_, ok := f.placed(t, f.gateway, bound[f.env])
+	assert.True(t, ok)
+	p2, ok := f.placed(t, gw2, bound[env2])
+	require.True(t, ok)
+	assert.Equal(t, at.Add(time.Minute).UnixMicro(), p2.Revision)
+	assert.NotNil(t, f.mark(t, bound[env2]), "the second binding is marked too")
+}
+
+func TestImportOrgMCPReleasedDropsProxyPlacement(t *testing.T) {
+	f := newMCPImportFixture(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	first := f.item(t, "deepwiki", "", at)
+	serverID := f.run(first).Artifacts[first.DPID].ID
+	require.NotEmpty(t, serverID)
+	proxy := f.proxy(t, "deepwiki")
+	binding := bindings(proxy)[f.env]
+	f.managed.Clash = map[string]*modkit.ClashError{"mcp_server/deepwiki": {ID: serverID, Owner: "user"}}
+	newer := f.item(t, "deepwiki", "", at.Add(time.Minute))
+
+	resp := f.run(newer)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, msgReleased, resp.Artifacts[newer.DPID].Error)
+	assert.NotNil(t, f.proxy(t, "deepwiki"), "the proxy stays")
+	assert.Nil(t, f.mark(t, proxy.UUID))
+	assert.Nil(t, f.mark(t, binding))
+	_, ok := f.placed(t, f.gateway, binding)
+	assert.False(t, ok, "the placement is gone")
+	claim, err := f.imports.Claim(context.Background(), nil, f.ouID, gwmodels.CoreKindMCPServer, "deepwiki")
+	require.NoError(t, err)
+	require.NotNil(t, claim)
+	assert.True(t, claim.Released)
+}
+
+func TestImportOrgMCPUserTwinAndOtherModule(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.managed.Clash = map[string]*modkit.ClashError{
+		"mcp_server/twin":  {ID: "user-id", Owner: "user"},
+		"mcp_server/other": {ID: "x", Owner: "module:elsewhere"},
+	}
+	twin := f.item(t, "twin", "", time.Now().UTC())
+	other := f.item(t, "other", "", time.Now().UTC())
+
+	resp := f.run(twin, other)
+
+	assert.Equal(t, `an artifact named "twin" was created in Agent Control Plane; rename the gateway's artifact to import it`,
+		resp.Artifacts[twin.DPID].Error)
+	assert.Equal(t, `an artifact named "other" is managed by elsewhere in Agent Control Plane`, resp.Artifacts[other.DPID].Error)
+}
+
+func TestImportOrgMCPUnchangedOpensNoUnit(t *testing.T) {
+	f := newMCPImportFixture(t)
+	it := f.item(t, "deepwiki", "", time.Now().UTC().Add(-time.Hour))
+	serverID := f.run(it).Artifacts[it.DPID].ID
+	calls := f.managed.DoCalls
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, calls, f.managed.DoCalls)
+	assert.Equal(t, serverID, resp.Artifacts[it.DPID].ID)
+}
+
+func TestImportOrgMCPUndeployedRecordsRemovalOnly(t *testing.T) {
+	f := newMCPImportFixture(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	it := f.item(t, "deepwiki", "", at)
+	serverID := f.run(it).Artifacts[it.DPID].ID
+	binding := bindings(f.proxy(t, "deepwiki"))[f.env]
+	applied := len(f.managed.Applied)
+	gone := f.item(t, "deepwiki", "", at)
+	gone.Status = ImportStatusUndeployed
+	gone.UpdatedAt = at.Add(time.Minute)
+
+	resp := f.run(gone)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, serverID, resp.Artifacts[gone.DPID].ID)
+	placed, ok := f.placed(t, f.gateway, binding)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, placed.Status)
+	assert.Len(t, f.managed.Applied, applied, "no core write")
+}
+
+func TestImportProjectMCPIsModuleOnly(t *testing.T) {
+	f := newMCPImportFixture(t)
+	projectID := f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	it := f.item(t, "deepwiki", "proj-a", at)
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Empty(t, f.managed.Applied, "no core write")
+	assert.Zero(t, f.managed.DoCalls)
+	proxy := f.proxy(t, "deepwiki")
+	assert.Equal(t, proxy.UUID.String(), resp.Artifacts[it.DPID].ID)
+	require.NotNil(t, proxy.ProjectUUID)
+	assert.Equal(t, projectID.String(), *proxy.ProjectUUID)
+	assert.Nil(t, proxy.MCPServerID)
+	assert.Nil(t, proxy.Configuration.Source)
+	require.Len(t, proxy.Endpoints, 1)
+	upstream := proxy.Endpoints[0].Configuration.Upstream
+	require.NotNil(t, upstream)
+	assert.Equal(t, "http://deepwiki:8080/mcp", upstream.URL)
+	require.NotNil(t, upstream.Auth)
+	assert.Nil(t, upstream.Auth.Value, "the credential is sealed")
+	ref := gwsecret.MCPEndpoint(proxy.UUID, "default")
+	require.NotNil(t, upstream.Auth.SecretRef)
+	assert.Equal(t, ref, *upstream.Auth.SecretRef)
+	secret, err := f.secrets.Get(context.Background(), f.ouID, ref)
+	require.NoError(t, err)
+	assert.Equal(t, "s3cret", secret)
+
+	binding := bindings(proxy)[f.env]
+	for _, id := range []uuid.UUID{proxy.UUID, binding} {
+		m := f.mark(t, id)
+		require.NotNil(t, m)
+		assert.Nil(t, m.CoreKind, "no core kind")
+		assert.Nil(t, m.CoreID)
+	}
+	placed, ok := f.placed(t, f.gateway, binding)
+	require.True(t, ok)
+	assert.Equal(t, at.UnixMicro(), placed.Revision)
+}
+
+func TestImportProjectMCPByProjectID(t *testing.T) {
+	f := newMCPImportFixture(t)
+	projectID := f.project(t, "proj-a")
+	it := f.item(t, "deepwiki", projectID.String(), time.Now().UTC().Add(-time.Hour))
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	require.NotNil(t, f.proxy(t, "deepwiki").ProjectUUID)
+}
+
+func TestImportProjectMCPMissingProjectAndEnvironment(t *testing.T) {
+	f := newMCPImportFixture(t)
+	missing := f.item(t, "deepwiki", "nope", time.Now().UTC())
+
+	resp := f.run(missing)
+
+	assert.Equal(t, `project "nope" does not exist in Agent Control Plane`, resp.Artifacts[missing.DPID].Error)
+	f.project(t, "proj-a")
+	require.NoError(t, db.GetDB().Where("gateway_id = ?", f.gateway.UUID).Delete(&gwmodels.GatewayEnvironmentMapping{}).Error)
+	noEnv := f.item(t, "deepwiki", "proj-a", time.Now().UTC())
+
+	resp = f.run(noEnv)
+
+	assert.Equal(t, "the gateway serves no environment in Agent Control Plane", resp.Artifacts[noEnv.DPID].Error)
+}
+
+func TestImportProjectMCPOtherProject(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.project(t, "proj-a")
+	f.project(t, "proj-b")
+	at := time.Now().UTC().Add(-time.Hour)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "proj-a", at)).Success)
+	other := f.item(t, "deepwiki", "proj-b", at.Add(time.Minute))
+
+	resp := f.run(other)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, `MCP proxy "deepwiki" belongs to another project`, resp.Artifacts[other.DPID].Error)
+}
+
+func TestImportOrgMCPMeetingAProjectProxy(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-time.Hour)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "proj-a", at)).Success)
+	org := f.item(t, "deepwiki", "", at.Add(time.Minute))
+
+	resp := f.run(org)
+
+	require.Equal(t, 1, resp.Failed, "%+v", resp)
+	assert.Equal(t, `MCP proxy "deepwiki" belongs to another project`, resp.Artifacts[org.DPID].Error)
+}
+
+func TestImportProjectMCPUnchangedReportsProxyID(t *testing.T) {
+	f := newMCPImportFixture(t)
+	f.project(t, "proj-a")
+	it := f.item(t, "deepwiki", "proj-a", time.Now().UTC().Add(-time.Hour))
+	id := f.run(it).Artifacts[it.DPID].ID
+	require.NotEmpty(t, id)
+
+	resp := f.run(it)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, id, resp.Artifacts[it.DPID].ID)
+}
+
+func TestImportedProxiesAreNotAutoPlaced(t *testing.T) {
+	f := newMCPImportFixture(t)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", time.Now().UTC().Add(-time.Hour))).Success)
+	proxy := f.proxy(t, "deepwiki")
+	binding := bindings(proxy)[f.env]
+	require.NoError(t, db.GetDB().Where("artifact_id = ? AND org_id = ?", binding, f.ouID).
+		Delete(&gwmodels.DeploymentStatusRecord{}).Error)
+	kind := NewMCPProxyKind(db.GetDB(), &gwtest.Core{}, gwrepo.NewGatewayRepo(db.GetDB()), gwrepo.NewDeploymentRepo(db.GetDB()), nil, nil)
+
+	records, err := kind.UnplacedRecords(context.Background(), f.ouID, nil, "", 100)
+
+	require.NoError(t, err)
+	assert.Empty(t, records, "a marked binding is never placed by the Agent Control Plane")
+}

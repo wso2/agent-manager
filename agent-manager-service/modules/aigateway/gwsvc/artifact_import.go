@@ -98,8 +98,8 @@ type importOutcome struct {
 type kindImporter interface {
 	// kind is the pushed kind: "LlmProviderTemplate", "LlmProvider", "LlmProxy" or "Mcp".
 	kind() string
-	// unchanged reports that the pre-read already holds this revision for this gateway.
-	unchanged(in importInput) bool
+	// unchanged reports that the pre-read already holds this revision for this gateway, with the id the item reports.
+	unchanged(ctx context.Context, in importInput) (id string, ok bool)
 	// apply imports a deployed, pending or failed item.
 	apply(ctx context.Context, in importInput) importOutcome
 	// remove records an undeployed item.
@@ -122,7 +122,10 @@ type ArtifactImportService struct {
 	imports         gwrepo.GatewayImportRepository
 	templateConfigs gwrepo.LLMProviderTemplateConfigRepository
 	providers       gwrepo.LLMProviderRepository
+	llmProxies      gwrepo.LLMProxyRepository
 	gateways        *PlatformGatewayService
+	mcp             *MCPProxyService
+	core            modkit.CoreAPI
 	logger          *slog.Logger
 	importers       map[string]kindImporter // by pushed kind
 }
@@ -135,15 +138,21 @@ func NewArtifactImportService(
 	imports gwrepo.GatewayImportRepository,
 	templateConfigs gwrepo.LLMProviderTemplateConfigRepository,
 	providers gwrepo.LLMProviderRepository,
+	llmProxies gwrepo.LLMProxyRepository,
 	gateways *PlatformGatewayService,
+	mcp *MCPProxyService,
+	core modkit.CoreAPI,
 	logger *slog.Logger,
 ) *ArtifactImportService {
 	s := &ArtifactImportService{
 		db: db, managed: managed, deployments: deployments, imports: imports, templateConfigs: templateConfigs,
-		providers: providers, gateways: gateways, logger: logger, importers: map[string]kindImporter{},
+		providers: providers, llmProxies: llmProxies, gateways: gateways, mcp: mcp, core: core, logger: logger,
+		importers: map[string]kindImporter{},
 	}
 	s.register(&templateImporter{svc: s})
 	s.register(&providerImporter{svc: s})
+	s.register(&llmProxyImporter{svc: s})
+	s.register(&mcpImporter{svc: s})
 	return s
 }
 
@@ -210,9 +219,11 @@ func (s *ArtifactImportService) Import(
 			Revision: importRevision(p.ImportArtifactRequest, p.kind, time.Now()), SourceLabel: importSourceLabel(gw.Name),
 			UpdatedAt: p.UpdatedAt, Snapshot: snapshot,
 		}
-		if !p.removal && imp.unchanged(in) {
-			report(p, snapshot.rowID(p.kind, p.handle), nil)
-			continue
+		if !p.removal {
+			if id, same := imp.unchanged(ctx, in); same {
+				report(p, id, nil)
+				continue
+			}
 		}
 		var out importOutcome
 		if p.removal {

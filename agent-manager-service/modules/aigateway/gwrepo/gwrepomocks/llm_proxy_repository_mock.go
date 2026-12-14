@@ -29,6 +29,9 @@ import (
 //			CreateFunc: func(ctx context.Context, p *gwmodels.LLMProxy, handle string, name string, version string, ouID string) error {
 //				panic("mock out the Create method")
 //			},
+//			CreateInTxFunc: func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, handle string, name string, version string, ouID string) error {
+//				panic("mock out the CreateInTx method")
+//			},
 //			DeleteFunc: func(proxyID string, ouID string) error {
 //				panic("mock out the Delete method")
 //			},
@@ -50,6 +53,9 @@ import (
 //			GetByIDCtxFunc: func(ctx context.Context, proxyID string, ouID string) (*gwmodels.LLMProxy, error) {
 //				panic("mock out the GetByIDCtx method")
 //			},
+//			GetByIDInTxFunc: func(ctx context.Context, tx *gorm.DB, proxyID string, ouID string) (*gwmodels.LLMProxy, error) {
+//				panic("mock out the GetByIDInTx method")
+//			},
 //			IsAgentOrMonitorProxyFunc: func(ctx context.Context, proxyHandle string, ouID string) (bool, error) {
 //				panic("mock out the IsAgentOrMonitorProxy method")
 //			},
@@ -64,6 +70,12 @@ import (
 //			},
 //			UpdateFunc: func(p *gwmodels.LLMProxy, handle string, ouID string) error {
 //				panic("mock out the Update method")
+//			},
+//			UpdateDescriptionFunc: func(handle string, ouID string, description string) error {
+//				panic("mock out the UpdateDescription method")
+//			},
+//			UpdateInTxFunc: func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, ouID string) error {
+//				panic("mock out the UpdateInTx method")
 //			},
 //		}
 //
@@ -83,6 +95,9 @@ type LLMProxyRepositoryMock struct {
 
 	// CreateFunc mocks the Create method.
 	CreateFunc func(ctx context.Context, p *gwmodels.LLMProxy, handle string, name string, version string, ouID string) error
+
+	// CreateInTxFunc mocks the CreateInTx method.
+	CreateInTxFunc func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, handle string, name string, version string, ouID string) error
 
 	// DeleteFunc mocks the Delete method.
 	DeleteFunc func(proxyID string, ouID string) error
@@ -105,6 +120,9 @@ type LLMProxyRepositoryMock struct {
 	// GetByIDCtxFunc mocks the GetByIDCtx method.
 	GetByIDCtxFunc func(ctx context.Context, proxyID string, ouID string) (*gwmodels.LLMProxy, error)
 
+	// GetByIDInTxFunc mocks the GetByIDInTx method.
+	GetByIDInTxFunc func(ctx context.Context, tx *gorm.DB, proxyID string, ouID string) (*gwmodels.LLMProxy, error)
+
 	// IsAgentOrMonitorProxyFunc mocks the IsAgentOrMonitorProxy method.
 	IsAgentOrMonitorProxyFunc func(ctx context.Context, proxyHandle string, ouID string) (bool, error)
 
@@ -119,6 +137,12 @@ type LLMProxyRepositoryMock struct {
 
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(p *gwmodels.LLMProxy, handle string, ouID string) error
+
+	// UpdateDescriptionFunc mocks the UpdateDescription method.
+	UpdateDescriptionFunc func(handle string, ouID string, description string) error
+
+	// UpdateInTxFunc mocks the UpdateInTx method.
+	UpdateInTxFunc func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, ouID string) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -145,6 +169,23 @@ type LLMProxyRepositoryMock struct {
 		Create []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
+			// P is the p argument value.
+			P *gwmodels.LLMProxy
+			// Handle is the handle argument value.
+			Handle string
+			// Name is the name argument value.
+			Name string
+			// Version is the version argument value.
+			Version string
+			// OuID is the ouID argument value.
+			OuID string
+		}
+		// CreateInTx holds details about calls to the CreateInTx method.
+		CreateInTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
 			// P is the p argument value.
 			P *gwmodels.LLMProxy
 			// Handle is the handle argument value.
@@ -219,6 +260,17 @@ type LLMProxyRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// GetByIDInTx holds details about calls to the GetByIDInTx method.
+		GetByIDInTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// ProxyID is the proxyID argument value.
+			ProxyID string
+			// OuID is the ouID argument value.
+			OuID string
+		}
 		// IsAgentOrMonitorProxy holds details about calls to the IsAgentOrMonitorProxy method.
 		IsAgentOrMonitorProxy []struct {
 			// Ctx is the ctx argument value.
@@ -268,11 +320,32 @@ type LLMProxyRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// UpdateDescription holds details about calls to the UpdateDescription method.
+		UpdateDescription []struct {
+			// Handle is the handle argument value.
+			Handle string
+			// OuID is the ouID argument value.
+			OuID string
+			// Description is the description argument value.
+			Description string
+		}
+		// UpdateInTx holds details about calls to the UpdateInTx method.
+		UpdateInTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// P is the p argument value.
+			P *gwmodels.LLMProxy
+			// OuID is the ouID argument value.
+			OuID string
+		}
 	}
 	lockCount                 sync.RWMutex
 	lockCountByProject        sync.RWMutex
 	lockCountByProvider       sync.RWMutex
 	lockCreate                sync.RWMutex
+	lockCreateInTx            sync.RWMutex
 	lockDelete                sync.RWMutex
 	lockDeleteInProject       sync.RWMutex
 	lockDeleteInProjectTx     sync.RWMutex
@@ -280,11 +353,14 @@ type LLMProxyRepositoryMock struct {
 	lockGetByID               sync.RWMutex
 	lockGetByIDAndProject     sync.RWMutex
 	lockGetByIDCtx            sync.RWMutex
+	lockGetByIDInTx           sync.RWMutex
 	lockIsAgentOrMonitorProxy sync.RWMutex
 	lockList                  sync.RWMutex
 	lockListByProject         sync.RWMutex
 	lockListByProvider        sync.RWMutex
 	lockUpdate                sync.RWMutex
+	lockUpdateDescription     sync.RWMutex
+	lockUpdateInTx            sync.RWMutex
 }
 
 // Count calls CountFunc.
@@ -440,6 +516,62 @@ func (mock *LLMProxyRepositoryMock) CreateCalls() []struct {
 	mock.lockCreate.RLock()
 	calls = mock.calls.Create
 	mock.lockCreate.RUnlock()
+	return calls
+}
+
+// CreateInTx calls CreateInTxFunc.
+func (mock *LLMProxyRepositoryMock) CreateInTx(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, handle string, name string, version string, ouID string) error {
+	if mock.CreateInTxFunc == nil {
+		panic("LLMProxyRepositoryMock.CreateInTxFunc: method is nil but LLMProxyRepository.CreateInTx was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		Tx      *gorm.DB
+		P       *gwmodels.LLMProxy
+		Handle  string
+		Name    string
+		Version string
+		OuID    string
+	}{
+		Ctx:     ctx,
+		Tx:      tx,
+		P:       p,
+		Handle:  handle,
+		Name:    name,
+		Version: version,
+		OuID:    ouID,
+	}
+	mock.lockCreateInTx.Lock()
+	mock.calls.CreateInTx = append(mock.calls.CreateInTx, callInfo)
+	mock.lockCreateInTx.Unlock()
+	return mock.CreateInTxFunc(ctx, tx, p, handle, name, version, ouID)
+}
+
+// CreateInTxCalls gets all the calls that were made to CreateInTx.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.CreateInTxCalls())
+func (mock *LLMProxyRepositoryMock) CreateInTxCalls() []struct {
+	Ctx     context.Context
+	Tx      *gorm.DB
+	P       *gwmodels.LLMProxy
+	Handle  string
+	Name    string
+	Version string
+	OuID    string
+} {
+	var calls []struct {
+		Ctx     context.Context
+		Tx      *gorm.DB
+		P       *gwmodels.LLMProxy
+		Handle  string
+		Name    string
+		Version string
+		OuID    string
+	}
+	mock.lockCreateInTx.RLock()
+	calls = mock.calls.CreateInTx
+	mock.lockCreateInTx.RUnlock()
 	return calls
 }
 
@@ -723,6 +855,50 @@ func (mock *LLMProxyRepositoryMock) GetByIDCtxCalls() []struct {
 	return calls
 }
 
+// GetByIDInTx calls GetByIDInTxFunc.
+func (mock *LLMProxyRepositoryMock) GetByIDInTx(ctx context.Context, tx *gorm.DB, proxyID string, ouID string) (*gwmodels.LLMProxy, error) {
+	if mock.GetByIDInTxFunc == nil {
+		panic("LLMProxyRepositoryMock.GetByIDInTxFunc: method is nil but LLMProxyRepository.GetByIDInTx was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		Tx      *gorm.DB
+		ProxyID string
+		OuID    string
+	}{
+		Ctx:     ctx,
+		Tx:      tx,
+		ProxyID: proxyID,
+		OuID:    ouID,
+	}
+	mock.lockGetByIDInTx.Lock()
+	mock.calls.GetByIDInTx = append(mock.calls.GetByIDInTx, callInfo)
+	mock.lockGetByIDInTx.Unlock()
+	return mock.GetByIDInTxFunc(ctx, tx, proxyID, ouID)
+}
+
+// GetByIDInTxCalls gets all the calls that were made to GetByIDInTx.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.GetByIDInTxCalls())
+func (mock *LLMProxyRepositoryMock) GetByIDInTxCalls() []struct {
+	Ctx     context.Context
+	Tx      *gorm.DB
+	ProxyID string
+	OuID    string
+} {
+	var calls []struct {
+		Ctx     context.Context
+		Tx      *gorm.DB
+		ProxyID string
+		OuID    string
+	}
+	mock.lockGetByIDInTx.RLock()
+	calls = mock.calls.GetByIDInTx
+	mock.lockGetByIDInTx.RUnlock()
+	return calls
+}
+
 // IsAgentOrMonitorProxy calls IsAgentOrMonitorProxyFunc.
 func (mock *LLMProxyRepositoryMock) IsAgentOrMonitorProxy(ctx context.Context, proxyHandle string, ouID string) (bool, error) {
 	if mock.IsAgentOrMonitorProxyFunc == nil {
@@ -928,5 +1104,89 @@ func (mock *LLMProxyRepositoryMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdateDescription calls UpdateDescriptionFunc.
+func (mock *LLMProxyRepositoryMock) UpdateDescription(handle string, ouID string, description string) error {
+	if mock.UpdateDescriptionFunc == nil {
+		panic("LLMProxyRepositoryMock.UpdateDescriptionFunc: method is nil but LLMProxyRepository.UpdateDescription was just called")
+	}
+	callInfo := struct {
+		Handle      string
+		OuID        string
+		Description string
+	}{
+		Handle:      handle,
+		OuID:        ouID,
+		Description: description,
+	}
+	mock.lockUpdateDescription.Lock()
+	mock.calls.UpdateDescription = append(mock.calls.UpdateDescription, callInfo)
+	mock.lockUpdateDescription.Unlock()
+	return mock.UpdateDescriptionFunc(handle, ouID, description)
+}
+
+// UpdateDescriptionCalls gets all the calls that were made to UpdateDescription.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.UpdateDescriptionCalls())
+func (mock *LLMProxyRepositoryMock) UpdateDescriptionCalls() []struct {
+	Handle      string
+	OuID        string
+	Description string
+} {
+	var calls []struct {
+		Handle      string
+		OuID        string
+		Description string
+	}
+	mock.lockUpdateDescription.RLock()
+	calls = mock.calls.UpdateDescription
+	mock.lockUpdateDescription.RUnlock()
+	return calls
+}
+
+// UpdateInTx calls UpdateInTxFunc.
+func (mock *LLMProxyRepositoryMock) UpdateInTx(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProxy, ouID string) error {
+	if mock.UpdateInTxFunc == nil {
+		panic("LLMProxyRepositoryMock.UpdateInTxFunc: method is nil but LLMProxyRepository.UpdateInTx was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		Tx   *gorm.DB
+		P    *gwmodels.LLMProxy
+		OuID string
+	}{
+		Ctx:  ctx,
+		Tx:   tx,
+		P:    p,
+		OuID: ouID,
+	}
+	mock.lockUpdateInTx.Lock()
+	mock.calls.UpdateInTx = append(mock.calls.UpdateInTx, callInfo)
+	mock.lockUpdateInTx.Unlock()
+	return mock.UpdateInTxFunc(ctx, tx, p, ouID)
+}
+
+// UpdateInTxCalls gets all the calls that were made to UpdateInTx.
+// Check the length with:
+//
+//	len(mockedLLMProxyRepository.UpdateInTxCalls())
+func (mock *LLMProxyRepositoryMock) UpdateInTxCalls() []struct {
+	Ctx  context.Context
+	Tx   *gorm.DB
+	P    *gwmodels.LLMProxy
+	OuID string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		Tx   *gorm.DB
+		P    *gwmodels.LLMProxy
+		OuID string
+	}
+	mock.lockUpdateInTx.RLock()
+	calls = mock.calls.UpdateInTx
+	mock.lockUpdateInTx.RUnlock()
 	return calls
 }

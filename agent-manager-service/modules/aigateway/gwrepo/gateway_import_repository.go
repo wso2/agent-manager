@@ -37,6 +37,8 @@ type GatewayImportRepository interface {
 	// Mark returns the artifact's mark, or nil when it is unmarked.
 	Mark(ctx context.Context, tx *gorm.DB, ouID string, artifactID uuid.UUID) (*gwmodels.ImportedArtifact, error)
 	MarksOfCore(ctx context.Context, tx *gorm.DB, ouID, coreKind, coreID string) ([]gwmodels.ImportedArtifact, error)
+	// MarksOf returns the marks of the artifacts that have one, by artifact, in one query.
+	MarksOf(ctx context.Context, ouID string, artifactIDs []uuid.UUID) (map[uuid.UUID]gwmodels.ImportedArtifact, error)
 	// Claim returns the claim on the handle, or nil when there is none.
 	Claim(ctx context.Context, tx *gorm.DB, ouID, kind, handle string) (*gwmodels.ImportClaim, error)
 	ClaimOfCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) (*gwmodels.ImportClaim, error)
@@ -48,6 +50,12 @@ type GatewayImportRepository interface {
 	RefuseTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
 	ClearRefusedTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
 	TemplateRefused(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) (bool, error)
+}
+
+// NotImportedArtifactSQL is the SQL condition that the artifact in col is not marked as imported, so the Agent
+// Control Plane never renders or places it. It binds no arguments.
+func NotImportedArtifactSQL(col string) string {
+	return "NOT EXISTS (SELECT 1 FROM mod_ai_gateway_imported_artifacts im WHERE im.artifact_id = " + col + ")"
 }
 
 // GatewayImportRepo implements GatewayImportRepository using GORM.
@@ -104,6 +112,21 @@ func (r *GatewayImportRepo) MarksOfCore(ctx context.Context, tx *gorm.DB, ouID, 
 	err := r.on(ctx, tx).Where("org_id = ? AND core_kind = ? AND core_id = ?", ouID, coreKind, coreID).
 		Order("artifact_id").Find(&marks).Error
 	return marks, err
+}
+
+func (r *GatewayImportRepo) MarksOf(ctx context.Context, ouID string, artifactIDs []uuid.UUID) (map[uuid.UUID]gwmodels.ImportedArtifact, error) {
+	out := make(map[uuid.UUID]gwmodels.ImportedArtifact, len(artifactIDs))
+	if len(artifactIDs) == 0 {
+		return out, nil
+	}
+	var marks []gwmodels.ImportedArtifact
+	if err := r.on(ctx, nil).Where("org_id = ? AND artifact_id IN ?", ouID, artifactIDs).Find(&marks).Error; err != nil {
+		return nil, err
+	}
+	for _, m := range marks {
+		out[m.ArtifactUUID] = m
+	}
+	return out, nil
 }
 
 func (r *GatewayImportRepo) Claim(ctx context.Context, tx *gorm.DB, ouID, kind, handle string) (*gwmodels.ImportClaim, error) {

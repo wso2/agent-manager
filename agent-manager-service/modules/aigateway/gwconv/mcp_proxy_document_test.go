@@ -386,3 +386,45 @@ func TestMCPProxyFromDocumentRejectsASpecTheBodyCannotTake(t *testing.T) {
 		map[string]any{"displayName": "GitHub MCP", "version": "v1.0", "gateways": "not-a-list"}))
 	require.ErrorIs(t, err, gwconv.ErrDocument)
 }
+
+func TestMCPProxyDocumentReportsManaged(t *testing.T) {
+	dto := mcpProxy()
+	dto.Import = &gwmodels.ImportedArtifact{SourceLabel: "edge-gw"}
+
+	doc, err := gwconv.MCPProxyDocument(dto)
+	require.NoError(t, err)
+	require.NotNil(t, doc.Status)
+	assert.Equal(t, &apiv1.ManagedStatus{
+		Manager: "ai-gateway", ManagerDisplayName: "AI Gateway", ManagerActive: true, SourceLabel: "edge-gw",
+		EditableFields: []string{"description"},
+	}, doc.Status.Managed)
+
+	dto.Import = nil
+	plain, err := gwconv.MCPProxyDocument(dto)
+	require.NoError(t, err)
+	assert.Nil(t, plain.Status.Managed)
+
+	bare := &gwmodels.MCPProxyDTO{ID: "bare", Name: "Bare", Import: &gwmodels.ImportedArtifact{SourceLabel: "edge-gw"}}
+	out, err := gwconv.MCPProxyDocument(bare)
+	require.NoError(t, err)
+	require.NotNil(t, out.Status, "a managed proxy always has a status")
+	assert.Equal(t, "edge-gw", out.Status.Managed.SourceLabel)
+}
+
+func TestMCPProxyListReportsManaged(t *testing.T) {
+	out, err := gwconv.MCPProxyList(&gwmodels.MCPProxyListResponse{
+		Count: 2,
+		List: []gwmodels.MCPProxyListItem{
+			{ID: ptr("imported"), Name: ptr("Imported"), Version: ptr("v1.0"), Import: &gwmodels.ImportedArtifact{SourceLabel: "edge-gw"}},
+			{ID: ptr("own"), Name: ptr("Own"), Version: ptr("v1.0"), CreatedBy: ptr("chamila")},
+		},
+		Pagination: gwmodels.PaginationInfo{Count: 2, Limit: 20},
+	})
+	require.NoError(t, err)
+
+	require.NotNil(t, out.List[0].Status)
+	require.NotNil(t, out.List[0].Status.Managed)
+	assert.Equal(t, "edge-gw", out.List[0].Status.Managed.SourceLabel)
+	require.NotNil(t, out.List[1].Status)
+	assert.Nil(t, out.List[1].Status.Managed)
+}

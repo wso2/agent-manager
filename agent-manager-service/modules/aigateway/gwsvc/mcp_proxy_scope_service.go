@@ -65,6 +65,7 @@ type mcpProxyScopeService struct {
 	resolver     identityv1.Directory
 	proxySvc     MCPProxyRedeployer
 	logger       *slog.Logger
+	guard        *ImportGuard
 }
 
 // NewMCPProxyScopeService creates a new per-proxy MCP scope service.
@@ -75,6 +76,7 @@ func NewMCPProxyScopeService(
 	resolver identityv1.Directory,
 	proxySvc MCPProxyRedeployer,
 	logger *slog.Logger,
+	guard *ImportGuard,
 ) MCPProxyScopeService {
 	return &mcpProxyScopeService{
 		scopeRepo:    scopeRepo,
@@ -83,6 +85,7 @@ func NewMCPProxyScopeService(
 		resolver:     resolver,
 		proxySvc:     proxySvc,
 		logger:       logger,
+		guard:        guard,
 	}
 }
 
@@ -117,6 +120,12 @@ func (s *mcpProxyScopeService) resolveOrgOwnedProxy(ctx context.Context, ouID, p
 	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle)
 	if err != nil {
 		return nil, err
+	}
+	// A gateway's proxy is read-only whichever level it is at; the guard may clean up a released import.
+	if s.guard != nil {
+		if err := s.guard.RequireEditable(ctx, ouID, proxy.UUID); err != nil {
+			return nil, err
+		}
 	}
 	if proxy.ProjectUUID != nil {
 		return nil, gwerr.ErrMCPProxyProjectOwned

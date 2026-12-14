@@ -126,7 +126,7 @@ func TestLLMProxyUpdateFromDocumentRefusesARepeatedSpec(t *testing.T) {
 }
 
 func TestLLMProxyDocumentAndList(t *testing.T) {
-	_, err := LLMProxyDocument(nil, "p", "openai", nil)
+	_, err := LLMProxyDocument(nil, "p", "openai", nil, nil)
 	require.Error(t, err)
 
 	ctx := "/px"
@@ -139,7 +139,7 @@ func TestLLMProxyDocumentAndList(t *testing.T) {
 	}
 	placement := []gwmodels.DeploymentSummary{{GatewayID: gw, GatewayName: "prod-gw", Status: "DEPLOYED"}}
 
-	doc, err := LLMProxyDocument(model, "p", "openai", placement)
+	doc, err := LLMProxyDocument(model, "p", "openai", placement, nil)
 	require.NoError(t, err)
 	require.Equal(t, KindLlmProxy, doc.Kind)
 	require.Equal(t, "px", doc.Metadata.Name)
@@ -151,20 +151,20 @@ func TestLLMProxyDocumentAndList(t *testing.T) {
 	require.Equal(t, gw.String(), doc.Status.Gateways[0].GatewayId, "status keeps the UUID")
 	require.Len(t, doc.Status.Gateways, 1)
 
-	bare, err := LLMProxyDocument(model, "p", "openai", nil)
+	bare, err := LLMProxyDocument(model, "p", "openai", nil, nil)
 	require.NoError(t, err)
 	require.Nil(t, bare.Spec.Gateways)
 	require.NotNil(t, bare.Status)
 	require.Nil(t, bare.Status.Gateways, "an unreported placement is not an empty one")
 
 	list, err := LLMProxyList([]*gwmodels.LLMProxy{model}, "p",
-		map[uuid.UUID]string{model.ProviderUUID: "openai"}, map[uuid.UUID][]gwmodels.DeploymentSummary{}, 20, 0, 1)
+		map[uuid.UUID]string{model.ProviderUUID: "openai"}, map[uuid.UUID][]gwmodels.DeploymentSummary{}, nil, 20, 0, 1)
 	require.NoError(t, err)
 	require.EqualValues(t, 1, *list.Count)
 	require.Nil(t, list.List[0].Spec.Openapi, "a list row leaves the OpenAPI document out")
 	require.EqualValues(t, 1, *list.Pagination.Total)
 
-	_, err = LLMProxyList([]*gwmodels.LLMProxy{{}}, "p", nil, nil, 20, 0, 1)
+	_, err = LLMProxyList([]*gwmodels.LLMProxy{{}}, "p", nil, nil, nil, 20, 0, 1)
 	require.Error(t, err)
 }
 
@@ -203,4 +203,41 @@ func TestAllFailed(t *testing.T) {
 	require.True(t, AllFailed([]gwmodels.GatewayDeploymentResult{failed, failed}))
 	require.False(t, AllFailed([]gwmodels.GatewayDeploymentResult{failed, took}), "a partial failure is a warning")
 	require.False(t, AllFailed([]gwmodels.GatewayDeploymentResult{took}))
+}
+
+func TestLLMProxyDocumentReportsManaged(t *testing.T) {
+	model := &gwmodels.LLMProxy{
+		UUID: uuid.New(), Handle: "px", ProviderUUID: uuid.New(), CreatedBy: "gateway-import", UpdatedAt: time.Now(),
+		Configuration: gwmodels.LLMProxyConfig{Name: "px", Version: "v1"},
+	}
+	other := &gwmodels.LLMProxy{
+		UUID: uuid.New(), Handle: "own", ProviderUUID: model.ProviderUUID, Configuration: gwmodels.LLMProxyConfig{Name: "own", Version: "v1"},
+	}
+	mark := &gwmodels.ImportedArtifact{ArtifactUUID: model.UUID, SourceLabel: "edge-gw"}
+
+	doc, err := LLMProxyDocument(model, "p", "openai", nil, mark)
+	require.NoError(t, err)
+	require.NotNil(t, doc.Status)
+	require.Equal(t, &apiv1.ManagedStatus{
+		Manager: "ai-gateway", ManagerDisplayName: "AI Gateway", ManagerActive: true, SourceLabel: "edge-gw",
+		EditableFields: []string{"description"},
+	}, doc.Status.Managed)
+
+	plain, err := LLMProxyDocument(model, "p", "openai", nil, nil)
+	require.NoError(t, err)
+	require.Nil(t, plain.Status.Managed)
+
+	bare, err := LLMProxyDocument(other, "p", "openai", nil, mark)
+	require.NoError(t, err)
+	require.NotNil(t, bare.Status, "a managed proxy always has a status, even with nothing else to report")
+	require.Equal(t, "edge-gw", bare.Status.Managed.SourceLabel)
+
+	list, err := LLMProxyList([]*gwmodels.LLMProxy{model, other}, "p", map[uuid.UUID]string{model.ProviderUUID: "openai"},
+		nil, map[uuid.UUID]gwmodels.ImportedArtifact{model.UUID: *mark}, 20, 0, 2)
+	require.NoError(t, err)
+	require.NotNil(t, list.List[0].Status.Managed)
+	require.Equal(t, "edge-gw", list.List[0].Status.Managed.SourceLabel)
+	if list.List[1].Status != nil {
+		require.Nil(t, list.List[1].Status.Managed)
+	}
 }

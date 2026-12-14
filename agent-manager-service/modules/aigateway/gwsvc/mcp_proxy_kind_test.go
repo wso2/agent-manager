@@ -37,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -365,6 +366,22 @@ func TestRemoveEnvironmentFromEndpoints_ProjectProxyKeepsBindingUntilArtifactGon
 	environments, endpoints = f.bindingRows(t)
 	assert.Zero(t, environments, "the retry removes the binding")
 	assert.Zero(t, endpoints, "and the project binding's endpoint")
+}
+
+// An imported project proxy's sealed upstream credential goes with its endpoint when the environment goes.
+func TestRemoveEnvironmentFromEndpoints_ProjectProxyDeletesItsSealedCredential(t *testing.T) {
+	f := newMCPFixture(t)
+	project := uuid.NewString()
+	f.proxy.ProjectUUID = &project
+	secrets := gwtest.NewSecrets()
+	f.svc.secrets = secrets
+	path := gwsecret.MCPEndpoint(f.proxy.UUID, f.proxy.Endpoints[0].Handle)
+	require.NoError(t, secrets.Put(context.Background(), f.sync.ouID, path, "s3cret"))
+
+	require.NoError(t, f.svc.RemoveEnvironmentFromEndpoints(context.Background(), f.proxy, f.env, f.sync.ouID))
+
+	_, err := secrets.Get(context.Background(), f.sync.ouID, path)
+	assert.ErrorIs(t, err, modkit.ErrNotFound, "the credential goes with the dropped endpoint")
 }
 
 // An org proxy removes the binding even when its artifact can't be deleted yet, and keeps the endpoint, as before.

@@ -73,35 +73,51 @@ func providerFromPush(cfg json.RawMessage) (managedv1.Provider, gwmodels.LLMProv
 // importEndpoint is the core's main endpoint for the flat upstream a gateway pushes: a url or a ref, and its auth.
 // A ref's TLS and timeout are kept only in the placement content, as the core endpoint has no field for them.
 func importEndpoint(cfg json.RawMessage) (*managedv1.Endpoint, error) {
-	path := []string{"spec", "upstream"}
-	resolved, err := resolveImportUpstream(cfg, path...)
+	resolved, auth, err := importUpstreamAndAuth(cfg)
 	if err != nil {
 		return nil, err
 	}
+	ep := &managedv1.Endpoint{URL: resolved.URL}
+	if auth != nil {
+		if auth.Type != nil {
+			ep.AuthType = *auth.Type
+		}
+		if auth.Header != nil {
+			ep.AuthHeader = *auth.Header
+		}
+		if auth.Value != nil && *auth.Value != "" {
+			value := *auth.Value
+			ep.Credential = &value
+		}
+	}
+	return ep, nil
+}
+
+// importUpstreamAndAuth is the resolved flat upstream at spec.upstream and its auth, which is nil when it has none.
+func importUpstreamAndAuth(cfg json.RawMessage) (importUpstream, *gwmodels.UpstreamAuth, error) {
+	path := []string{"spec", "upstream"}
+	resolved, err := resolveImportUpstream(cfg, path...)
+	if err != nil {
+		return importUpstream{}, nil, err
+	}
 	raw, err := descendRaw(cfg, path)
 	if err != nil {
-		return nil, err
+		return importUpstream{}, nil, err
 	}
 	var node struct {
 		Auth *gwmodels.UpstreamAuth `json:"auth"`
 	}
 	if err := json.Unmarshal(raw, &node); err != nil {
-		return nil, newItemError("upstream is not an object")
+		return importUpstream{}, nil, newItemError("upstream is not an object")
 	}
-	ep := &managedv1.Endpoint{URL: resolved.URL}
-	if a := node.Auth; a != nil {
-		if a.Type != nil {
-			ep.AuthType = *a.Type
-		}
-		if a.Header != nil {
-			ep.AuthHeader = *a.Header
-		}
-		if a.Value != nil && *a.Value != "" {
-			value := *a.Value
-			ep.Credential = &value
-		}
+	return resolved, node.Auth, nil
+}
+
+// dropEmptyAuthValue makes an empty pushed credential no credential, so nothing is sealed for it.
+func dropEmptyAuthValue(auth *gwmodels.UpstreamAuth) {
+	if auth != nil && auth.Value != nil && *auth.Value == "" {
+		auth.Value = nil
 	}
-	return ep, nil
 }
 
 // descendRaw is the JSON at path in cfg.
@@ -152,17 +168,20 @@ type providerImporter struct {
 func (i *providerImporter) kind() string { return kindLLMProvider }
 
 // unchanged is true when the module's row and this gateway's placement already hold this revision and status.
-func (i *providerImporter) unchanged(in importInput) bool {
+func (i *providerImporter) unchanged(_ context.Context, in importInput) (string, bool) {
 	row, ok := in.Snapshot.Managed[coreKindName(string(managedv1.LLMProvider))][in.Handle]
 	if !ok || row.Revision != in.Revision {
-		return false
+		return "", false
 	}
 	id, err := uuid.Parse(row.ID)
 	if err != nil {
-		return false
+		return "", false
 	}
 	placed, ok := in.Snapshot.Placed[id]
-	return ok && placed.Revision == in.Revision && placed.Status == in.Status
+	if !ok || placed.Revision != in.Revision || placed.Status != in.Status {
+		return "", false
+	}
+	return row.ID, true
 }
 
 // apply writes the core provider, the module's rows and this gateway's placement in one managed unit.
@@ -193,7 +212,7 @@ func (i *providerImporter) apply(ctx context.Context, in importInput) importOutc
 		res, err := managedv1.Apply(u, managedv1.LLMProvider, item)
 		var clash *modkit.ClashError
 		if errors.As(err, &clash) {
-			return i.refused(ctx, u, in, clash, &itemErr)
+			return i.svc.refusedClash(ctx, u, in, gwmodels.CoreKindProvider, clash, &itemErr)
 		}
 		if err != nil {
 			return fmt.Errorf("failed to apply provider %q: %w", in.Handle, err)
@@ -261,26 +280,6 @@ func (i *providerImporter) placement(in importInput, artifactID uuid.UUID) gwmod
 		},
 		GatewayUUID: in.Gateway.UUID,
 	}
-}
-
-// refused handles a provider handle the core would not give the module. It returns nil after a release, so that
-// clean-up commits and the item's error is reported once the unit is done.
-func (i *providerImporter) refused(
-	ctx context.Context, u modkit.ManagedTx, in importInput, clash *modkit.ClashError, itemErr *error,
-) error {
-	s := i.svc
-	tx := u.Tx()
-	verdict, err := s.classifyClash(ctx, tx, in.OUID, gwmodels.CoreKindProvider, in.Handle, clash)
-	if err != nil {
-		return err
-	}
-	if verdict == clashReleased {
-		if err := dropReleasedImport(ctx, tx, s.imports, s.deployments, in.OUID, gwmodels.CoreKindProvider, clash.ID); err != nil {
-			return err
-		}
-	}
-	*itemErr = clashError(verdict, gwmodels.CoreKindProvider, in.Handle, clash.Owner)
-	return nil
 }
 
 // remove records that this gateway no longer runs the provider. The core row and the module's rows stay.

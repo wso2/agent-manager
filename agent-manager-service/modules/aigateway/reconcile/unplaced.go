@@ -20,6 +20,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
 
 // RecordColumns names the SQL expressions of a kind's record query that UnplacedCondition reads.
@@ -32,12 +33,13 @@ type RecordColumns struct {
 // UnplacedCondition is the WHERE condition every UnplacedRecords shares: the record's artifact has no status row at
 // all (an UNDEPLOYED row counts, so a user's undeploy sticks), and its environment has a gateway attached whose role
 // is one of roles, the roles the kind can be placed on, and that is managed (a self-hosted gateway is never a
-// default). A steady-state pass reads nothing, and a record in an environment with no such gateway isn't re-read on
-// every pass.
+// default). An imported artifact is never unplaced, since the gateway runs it. A steady-state pass reads nothing,
+// and a record in an environment with no such gateway isn't re-read on every pass.
 // ouID "" means every org; env nil means every environment.
 func UnplacedCondition(cols RecordColumns, roles []string, ouID string, env *uuid.UUID) (string, []any) {
 	condition := `NOT EXISTS (SELECT 1 FROM mod_ai_gateway_artifact_gateway_status ds
 			WHERE ds.artifact_id = ` + cols.ArtifactUUID + `)
+		AND ` + gwrepo.NotImportedArtifactSQL(cols.ArtifactUUID) + `
 		AND EXISTS (SELECT 1 FROM mod_ai_gateway_gateway_environments gem
 			INNER JOIN mod_ai_gateway_gateways g ON g.id = gem.gateway_id AND g.hosting = ? AND g.functionality_type IN ?
 			WHERE gem.environment_id = ` + cols.EnvironmentUUID + `)`
@@ -55,9 +57,10 @@ func UnplacedCondition(cols RecordColumns, roles []string, ouID string, env *uui
 
 // PlacedCondition is the WHERE condition every PlacedOn shares: the record is in env, and its artifact has a row on
 // gateway that is to be deployed or has a deploy owed, whatever its status. A row the user undeployed, with nothing
-// owed, doesn't count.
+// owed, doesn't count, and neither does an imported artifact.
 func PlacedCondition(cols RecordColumns, env, gateway uuid.UUID) (string, []any) {
-	condition := cols.EnvironmentUUID + ` = ? AND EXISTS (SELECT 1 FROM mod_ai_gateway_artifact_gateway_status ds
+	condition := cols.EnvironmentUUID + ` = ? AND ` + gwrepo.NotImportedArtifactSQL(cols.ArtifactUUID) + `
+		AND EXISTS (SELECT 1 FROM mod_ai_gateway_artifact_gateway_status ds
 			WHERE ds.artifact_id = ` + cols.ArtifactUUID + `
 			AND ds.gateway_id = ? AND (ds.status_desired = ? OR ds.next_attempt_at IS NOT NULL))`
 	return condition, []any{env, gateway, gwmodels.DeploymentStatusDeployed}

@@ -62,12 +62,14 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	llmProviderRepository := ProvideLLMProviderRepository(db, coreAPI)
 	mcpProxyRepository := ProvideMCPProxyRepository(db, coreAPI)
 	llmProxyRepository := ProvideLLMProxyRepository(db, store)
-	llmProxyService := gwsvc.NewLLMProxyService(llmProxyRepository, llmProviderRepository)
+	managedResources := ProvideManagedResources(coreAPI)
+	importGuard := ProvideImportGuard(db, gatewayImportRepository, deploymentRepository, managedResources)
+	llmProxyService := ProvideLLMProxyService(llmProxyRepository, llmProviderRepository, importGuard)
 	mcpProxyEndpointRepository := gwrepo.NewMCPProxyEndpointRepository(db)
 	mcpProxyScopeRepository := gwrepo.NewMCPProxyScopeRepository(db)
 	identityDirectory := gwsvc.NewIdentityDirectory()
-	mcpProxyService := gwsvc.NewMCPProxyService(db, mcpProxyRepository, mcpProxyEndpointRepository, deploymentRepository, gatewayRepository, envAgentMCPMappingRepository, agentConfigurationRepository, gatewayEventsService, apiKeyRepository, logger, store, mcpProxyScopeRepository, identityDirectory, core, mcpProxyKind, coreAPI, subscriptionPlans)
-	llmProxyDeploymentService := gwsvc.NewLLMProxyDeploymentService(txRunner, deploymentRepository, llmProxyRepository, llmProviderRepository, gatewayRepository, gatewayEventsService, core, llmProxyKind)
+	mcpProxyService := ProvideMCPProxyService(db, mcpProxyRepository, mcpProxyEndpointRepository, deploymentRepository, gatewayRepository, envAgentMCPMappingRepository, agentConfigurationRepository, gatewayEventsService, apiKeyRepository, logger, store, mcpProxyScopeRepository, identityDirectory, core, mcpProxyKind, coreAPI, subscriptionPlans, importGuard)
+	llmProxyDeploymentService := ProvideLLMProxyDeploymentService(txRunner, deploymentRepository, llmProxyRepository, llmProviderRepository, gatewayRepository, gatewayEventsService, core, llmProxyKind, importGuard)
 	llmProxyAPIKeyService := gwsvc.NewLLMProxyAPIKeyService(llmProxyRepository, gatewayRepository, gatewayEventsService, apiKeyRepository, coreAPI)
 	llmProviderAPIKeyService := gwsvc.NewLLMProviderAPIKeyService(llmProviderRepository, gatewayRepository, gatewayEventsService, apiKeyRepository)
 	aiApplicationRepository := ProvideAIApplicationRepository(db)
@@ -75,8 +77,6 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	agentConfigurationService := gwsvc.NewAgentConfigurationService(db, agentConfigurationRepository, envAgentModelMappingRepository, envAgentMCPMappingRepository, agentEnvConfigVariableRepository, llmProviderRepository, mcpProxyRepository, gatewayRepository, llmProxyService, mcpProxyService, llmProxyDeploymentService, llmProxyAPIKeyService, gatewayEventsService, apiKeyRepository, coreAPI, llmProviderAPIKeyService, aiApplicationService, logger)
 	gatewayController := gwctl.NewGatewayController(platformGatewayService, coreAPI, agentConfigurationService)
 	llmProviderTemplateConfigRepository := gwrepo.NewLLMProviderTemplateConfigRepo(db)
-	managedResources := ProvideManagedResources(coreAPI)
-	importGuard := ProvideImportGuard(db, gatewayImportRepository, deploymentRepository, managedResources)
 	llmProviderTemplateConfigService := ProvideLLMProviderTemplateConfigService(llmProviderTemplateConfigRepository, coreAPI, importGuard)
 	artifactRepository := ProvideArtifactRepository(db, store)
 	llmProviderService := ProvideLLMProviderService(db, llmProviderRepository, llmProxyRepository, artifactRepository, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, llmProviderAPIKeyService, importGuard)
@@ -103,13 +103,13 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	webSocketController := ProvideWebSocketController(manager, eventHub, platformGatewayService, deploymentAckHandler, settings)
 	gatewayInternalAPIService := gwsvc.NewGatewayInternalAPIService(db, llmProviderRepository, llmProxyRepository, deploymentRepository, artifactRepository, gatewayRepository, coreAPI, store, core)
 	subscriptionArtifacts := gwsvc.NewSubscriptionArtifacts(db)
-	artifactImportService := gwsvc.NewArtifactImportService(db, managedResources, deploymentRepository, gatewayImportRepository, llmProviderTemplateConfigRepository, llmProviderRepository, platformGatewayService, logger)
+	artifactImportService := gwsvc.NewArtifactImportService(db, managedResources, deploymentRepository, gatewayImportRepository, llmProviderTemplateConfigRepository, llmProviderRepository, llmProxyRepository, platformGatewayService, mcpProxyService, coreAPI, logger)
 	gatewayInternalController := gwctl.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, subscriptionPlans, subscriptionArtifacts, artifactImportService)
 	catalogRepository := ProvideCatalogRepository(db)
 	catalogService := gwsvc.NewCatalogService(logger, catalogRepository, coreAPI)
 	catalogController := gwctl.NewCatalogController(catalogService)
 	agentConfigurationController := gwctl.NewAgentConfigurationController(agentConfigurationService)
-	mcpProxyScopeService := gwsvc.NewMCPProxyScopeService(mcpProxyScopeRepository, mcpProxyRepository, coreAPI, identityDirectory, mcpProxyService, logger)
+	mcpProxyScopeService := gwsvc.NewMCPProxyScopeService(mcpProxyScopeRepository, mcpProxyRepository, coreAPI, identityDirectory, mcpProxyService, logger, importGuard)
 	mcpProxyScopeController := gwctl.NewMCPProxyScopeController(mcpProxyScopeService)
 	agentIdentityController := gwctl.NewAgentIdentityController(identityDirectory, mcpProxyRepository, mcpProxyScopeRepository, mcpProxyService)
 	agentGatewayService := gwsvc.NewAgentGatewayService(db, coreAPI, agentConfigRepository, agentConfigurationService, artifactRepository, aiApplicationService, gatewayRepository, a2APublisher, a2AAgentCardRepository, agentExposurePublisher, logger, permissions, store)
@@ -173,7 +173,10 @@ var serviceProviderSet = wire.NewSet(gwsvc.NewA2ACardFetcher, gwsvc.NewA2ACardRe
 	ProvidePlatformGatewayService,
 	ProvideImportGuard,
 	ProvideLLMProviderTemplateConfigService,
-	ProvideLLMProviderService, gwsvc.NewLLMProxyService, ProvideLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, gwsvc.NewLLMProxyDeploymentService, gwsvc.NewMCPProxyService, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService, ProvideManagedResources, gwsvc.NewArtifactImportService,
+	ProvideLLMProviderService,
+	ProvideLLMProxyService,
+	ProvideLLMProviderDeploymentService, gwsvc.NewLLMProviderAPIKeyService, gwsvc.NewLLMProxyAPIKeyService, gwsvc.NewAgentAPIKeyService, ProvideLLMProxyDeploymentService,
+	ProvideMCPProxyService, gwsvc.NewIdentityDirectory, gwsvc.NewSubscriptionPlans, gwsvc.NewSubscriptionArtifacts, gwsvc.NewPermissions, gwsecret.NewStore, wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)), wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)), gwsvc.NewMCPProxyScopeService, wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)), wire.Bind(new(gwctl.MCPResourceServerIdentifierResolver), new(*gwsvc.MCPProxyService)), gwsvc.NewGatewayInternalAPIService, gwsvc.NewCatalogService, gwsvc.NewAgentConfigurationService, gwsvc.NewAIApplicationService, gwsvc.NewAgentGatewayService, ProvideManagedResources, gwsvc.NewArtifactImportService,
 )
 
 var controllerProviderSet = wire.NewSet(gwctl.NewGatewayController, gwctl.NewLLMController, gwctl.NewLLMDeploymentController, gwctl.NewLLMProviderAPIKeyController, gwctl.NewLLMProxyAPIKeyController, gwctl.NewAgentAPIKeyController, gwctl.NewA2AAgentCardController, gwctl.NewA2AProxyController, gwctl.NewLLMProxyDeploymentController, gwctl.NewMCPProxyController, ProvideWebSocketController, gwctl.NewGatewayInternalController, gwctl.NewCatalogController, gwctl.NewAgentConfigurationController, gwctl.NewMCPProxyScopeController, gwctl.NewAgentIdentityController, gwctl.NewAgentGatewayController)
@@ -311,6 +314,37 @@ func ProvideLLMProviderDeploymentService(
 	guard *gwsvc.ImportGuard,
 ) *gwsvc.LLMProviderDeploymentService {
 	return gwsvc.NewLLMProviderDeploymentService(tx, deploymentRepo, providerRepo, gatewayRepo, events, core).
+		WithImportGuard(guard)
+}
+
+// ProvideLLMProxyService builds the LLM proxy service behind the import guard.
+func ProvideLLMProxyService(
+	proxyRepo gwrepo.LLMProxyRepository, providerRepo gwrepo.LLMProviderRepository, guard *gwsvc.ImportGuard,
+) *gwsvc.LLMProxyService {
+	return gwsvc.NewLLMProxyService(proxyRepo, providerRepo).WithImportGuard(guard)
+}
+
+// ProvideLLMProxyDeploymentService builds the LLM proxy deployment service behind the import guard.
+func ProvideLLMProxyDeploymentService(
+	tx gwsvc.TxRunner, deploymentRepo gwrepo.DeploymentRepository, proxyRepo gwrepo.LLMProxyRepository,
+	providerRepo gwrepo.LLMProviderRepository, gatewayRepo gwrepo.GatewayRepository, events *gwsvc.GatewayEventsService,
+	core *reconcile.Core, kind *gwsvc.LLMProxyKind, guard *gwsvc.ImportGuard,
+) *gwsvc.LLMProxyDeploymentService {
+	return gwsvc.NewLLMProxyDeploymentService(tx, deploymentRepo, proxyRepo, providerRepo, gatewayRepo, events, core, kind).
+		WithImportGuard(guard)
+}
+
+// ProvideMCPProxyService builds the MCP proxy service behind the import guard.
+func ProvideMCPProxyService(
+	db *gorm.DB, repo gwrepo.MCPProxyRepository, endpointRepo gwrepo.MCPProxyEndpointRepository,
+	deploymentRepo gwrepo.DeploymentRepository, gatewayRepo gwrepo.GatewayRepository,
+	envMCPMappingRepo gwrepo.EnvAgentMCPMappingRepository, agentConfigRepo gwrepo.AgentConfigurationRepository,
+	events *gwsvc.GatewayEventsService, apiKeyRepo gwrepo.APIKeyRepository, logger *slog.Logger, secrets modkit.Secrets,
+	scopeRepo gwrepo.MCPProxyScopeRepository, resolver identityv1.Directory, core *reconcile.Core,
+	kind *gwsvc.MCPProxyKind, ocClient modkit.CoreAPI, plans *gwsvc.SubscriptionPlans, guard *gwsvc.ImportGuard,
+) *gwsvc.MCPProxyService {
+	return gwsvc.NewMCPProxyService(db, repo, endpointRepo, deploymentRepo, gatewayRepo, envMCPMappingRepo,
+		agentConfigRepo, events, apiKeyRepo, logger, secrets, scopeRepo, resolver, core, kind, ocClient, plans).
 		WithImportGuard(guard)
 }
 

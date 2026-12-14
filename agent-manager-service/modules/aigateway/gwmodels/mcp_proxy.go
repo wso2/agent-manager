@@ -279,6 +279,9 @@ type MCPProxyDTO struct {
 	// Placement is where each endpoint is deployed, one entry per gateway; the document reports it
 	// in status.gateways. nil means not read.
 	Placement []MCPGatewayPlacement `json:"-"`
+	// Import is the mark of a proxy a gateway created and still manages; nil for any other proxy. The document
+	// reports it as status.managed.
+	Import *ImportedArtifact `json:"-"`
 }
 
 // MCPGatewayPlacement is one gateway an MCP proxy endpoint is placed on, with its state there.
@@ -338,6 +341,10 @@ type MCPProxyListItem struct {
 	Status      *string    `json:"status,omitempty"`
 	UpdatedAt   *time.Time `json:"updatedAt,omitempty"`
 	Version     *string    `json:"version,omitempty"`
+	// Import is the mark of a proxy a gateway created and still manages; nil for any other proxy.
+	Import *ImportedArtifact `json:"-"`
+	// Placement is where an imported proxy is deployed; nil for any other proxy (not read).
+	Placement []MCPGatewayPlacement `json:"-"`
 }
 
 // MCPProxyListResponse is the response body for listing MCP proxies.

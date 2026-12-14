@@ -120,7 +120,16 @@ func (c *llmController) proxyDocument(
 		log.Error(op+": failed to read the provider", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
 		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
 	}
-	doc, err := gwconv.LLMProxyDocument(proxy, project, handle, placement[proxy.UUID])
+	marks, err := c.proxyService.ImportMarks(ctx, ouID, proxy)
+	if err != nil {
+		log.Error(op+": failed to read the import mark", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
+		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
+	}
+	var managed *gwmodels.ImportedArtifact
+	if mark, ok := marks[proxy.UUID]; ok {
+		managed = &mark
+	}
+	doc, err := gwconv.LLMProxyDocument(proxy, project, handle, placement[proxy.UUID], managed)
 	if err != nil {
 		log.Error(op+": failed to render the document", "ouID", ouID, "proxyID", proxy.UUID, "error", err)
 		return apiv1.LlmProxyDocument{}, "Failed to render LLM proxy", err
@@ -188,6 +197,9 @@ func (c *llmController) syncProxyPlacement(
 	deployed, undeployed, err := c.proxyDeploymentService.SyncPlacement(ctx, proxyID, ouID, gateways)
 	if err != nil {
 		c.discardCreatedProxy(ctx, op, ouID, proxyID, createdInProject)
+		if writeArtifactGuardError(w, err) {
+			return nil, false
+		}
 		if errors.Is(err, httpx.ErrInvalidInput) {
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 			return nil, false
@@ -316,7 +328,7 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 	// would retry and get a 409. The document is built from what was written, with a warning.
 	out, _, err := c.proxyDocument(ctx, "CreateLLMProxy", ouID, modkit.ProjectOf(doc.Metadata.Annotations), created)
 	if err != nil {
-		out, err = gwconv.LLMProxyDocument(created, modkit.ProjectOf(doc.Metadata.Annotations), doc.Spec.Provider, nil)
+		out, err = gwconv.LLMProxyDocument(created, modkit.ProjectOf(doc.Metadata.Annotations), doc.Spec.Provider, nil, nil)
 		if err != nil {
 			log.Error("CreateLLMProxy: failed to render the created proxy", "ouID", ouID, "error", err)
 			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxy")
@@ -367,7 +379,14 @@ func (c *llmController) ListLLMProxies(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	resp, err := gwconv.LLMProxyList(proxies, project, handles, placement, limit, offset, total)
+	marks, err := c.proxyService.ImportMarks(ctx, ouID, proxies...)
+	if err != nil {
+		log.Error("ListLLMProxies: failed to read the import marks", "ouID", ouID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxies")
+		return
+	}
+
+	resp, err := gwconv.LLMProxyList(proxies, project, handles, placement, marks, limit, offset, total)
 	if err != nil {
 		log.Error("ListLLMProxies: failed to render the documents", "ouID", ouID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to render LLM proxies")
@@ -396,6 +415,64 @@ func (c *llmController) GetLLMProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	modkit.AuditResource(ctx, proxyAuditResource, proxy.UUID.String(), proxy.Handle)
+	httpx.WriteSuccessResponse(w, http.StatusOK, out)
+}
+
+// updateImportedProxy saves the description of a proxy a gateway created. The document may echo the gateway's
+// placement and fields, but a change to any of them would change what the gateway runs, so it is refused.
+func (c *llmController) updateImportedProxy(
+	w http.ResponseWriter, ctx context.Context, ouID, project string, existing *gwmodels.LLMProxy,
+	gateways []string, description *string, body []byte,
+) {
+	log := logger.GetLogger(ctx)
+	current, message, err := c.proxyDocument(ctx, "UpdateLLMProxy", ouID, project, existing)
+	if err != nil {
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, message)
+		return
+	}
+	changed, err := gwconv.LLMProxySpecChanged(current, body)
+	if err != nil {
+		log.Error("UpdateLLMProxy: failed to compare the document", "ouID", ouID, "proxyID", existing.UUID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM proxy")
+		return
+	}
+	if changed {
+		writeArtifactGuardError(w, gwerr.ErrArtifactReadOnly)
+		return
+	}
+	if gateways != nil {
+		placed, err := c.proxyDeploymentService.PlacedGatewaysOfProxy(ctx, existing.Handle, ouID)
+		if err != nil {
+			log.Error("UpdateLLMProxy: failed to read the placement", "ouID", ouID, "proxyID", existing.UUID, "error", err)
+			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM proxy")
+			return
+		}
+		if !sameGateways(gateways, placed) {
+			writeArtifactGuardError(w, gwerr.ErrArtifactReadOnly)
+			return
+		}
+	}
+	update := &gwmodels.LLMProxy{}
+	if description != nil {
+		update.Description = *description
+	}
+	updated, err := c.proxyService.Update(ctx, existing.Handle, ouID, update)
+	if err != nil {
+		if writeArtifactGuardError(w, err) {
+			return
+		}
+		if errors.Is(err, gwerr.ErrLLMProxyNotFound) {
+			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
+			return
+		}
+		log.Error("UpdateLLMProxy: failed to update proxy", "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM proxy")
+		return
+	}
+	out, ok := c.renderLLMProxy(w, ctx, "UpdateLLMProxy", ouID, project, updated)
+	if !ok {
+		return
+	}
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
@@ -441,6 +518,18 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	modkit.AuditResource(ctx, proxyAuditResource, existing.UUID.String(), existing.Handle)
+
+	// The guard comes before any placement read: it may drop a released import's placement.
+	imported, err := c.proxyService.Imported(ctx, ouID, existing.UUID)
+	if err != nil {
+		log.Error("UpdateLLMProxy: failed to check the proxy's origin", "ouID", ouID, "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update LLM proxy")
+		return
+	}
+	if imported {
+		c.updateImportedProxy(w, ctx, ouID, project, existing, doc.Spec.Gateways, req.Description, body)
+		return
+	}
 
 	if err := c.proxyDeploymentService.RequireUserManaged(ctx, existing.Handle, ouID); err != nil {
 		writeUserManagedProxyError(w, log, "UpdateLLMProxy", proxyID, err)
@@ -550,6 +639,7 @@ func (c *llmController) DeleteLLMProxy(w http.ResponseWriter, r *http.Request) {
 		switch {
 		case errors.Is(err, gwerr.ErrLLMProxyNotFound):
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM proxy not found")
+		case writeArtifactGuardError(w, err):
 		case errors.Is(err, httpx.ErrInvalidInput):
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid proxy id")
 		default:

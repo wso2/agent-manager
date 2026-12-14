@@ -166,3 +166,22 @@ func dropReleasedImport(
 	}
 	return nil
 }
+
+// refusedClash handles a handle the core would not give the module. It returns nil after a release, so that
+// clean-up commits and the item's error is reported once the unit is done.
+func (s *ArtifactImportService) refusedClash(
+	ctx context.Context, u modkit.ManagedTx, in importInput, coreKind string, clash *modkit.ClashError, itemErr *error,
+) error {
+	tx := u.Tx()
+	verdict, err := s.classifyClash(ctx, tx, in.OUID, coreKind, in.Handle, clash)
+	if err != nil {
+		return err
+	}
+	if verdict == clashReleased {
+		if err := dropReleasedImport(ctx, tx, s.imports, s.deployments, in.OUID, coreKind, clash.ID); err != nil {
+			return err
+		}
+	}
+	*itemErr = clashError(verdict, coreKind, in.Handle, clash.Owner)
+	return nil
+}

@@ -59,8 +59,8 @@ type fakeImporter struct {
 }
 
 func (f *fakeImporter) kind() string { return f.pushedKind }
-func (f *fakeImporter) unchanged(importInput) bool {
-	return f.isSame
+func (f *fakeImporter) unchanged(_ context.Context, in importInput) (string, bool) {
+	return in.Snapshot.rowID(f.pushedKind, in.Handle), f.isSame
 }
 
 func (f *fakeImporter) apply(_ context.Context, in importInput) importOutcome {
@@ -107,8 +107,9 @@ func newImportFixture(t *testing.T) *importFixture {
 		},
 	}
 	f.svc = NewArtifactImportService(nil, f.managed, deployments, &gwrepomocks.GatewayImportRepositoryMock{},
-		&gwrepomocks.LLMProviderTemplateConfigRepositoryMock{}, &gwrepomocks.LLMProviderRepositoryMock{}, gateways,
-		discardLogger())
+		&gwrepomocks.LLMProviderTemplateConfigRepositoryMock{}, &gwrepomocks.LLMProviderRepositoryMock{},
+		&gwrepomocks.LLMProxyRepositoryMock{}, gateways,
+		nil, nil, discardLogger())
 	f.importers = map[string]*fakeImporter{}
 	for _, kind := range []string{kindLLMProviderTemplate, kindLLMProvider, kindLLMProxy, kindMCPProxy} {
 		imp := &fakeImporter{pushedKind: kind, log: &f.calls, outcome: importOutcome{ID: "id-" + kind}}
@@ -296,14 +297,15 @@ func TestWithoutSecretRefs(t *testing.T) {
 	assert.Error(t, err)
 }
 
-func TestNewArtifactImportServiceRegistersTemplateAndProviderImporters(t *testing.T) {
+func TestNewArtifactImportServiceRegistersTemplateProviderAndMCPImporters(t *testing.T) {
 	f := newImportFixture(t)
-	svc := NewArtifactImportService(nil, f.managed, nil, nil, nil, nil, nil, discardLogger())
+	svc := NewArtifactImportService(nil, f.managed, nil, nil, nil, nil, nil, nil, nil, nil, discardLogger())
 
 	imp, ok := svc.importers[kindLLMProviderTemplate]
 	require.True(t, ok)
 	assert.Equal(t, kindLLMProviderTemplate, imp.kind())
 	assert.Contains(t, svc.importers, kindLLMProvider)
-	svc.register(&fakeImporter{pushedKind: kindMCPProxy})
-	assert.Contains(t, svc.importers, kindMCPProxy, "register keys an importer by its kind")
+	assert.Contains(t, svc.importers, kindMCPProxy)
+	svc.register(&fakeImporter{pushedKind: kindLLMProxy})
+	assert.Contains(t, svc.importers, kindLLMProxy, "register keys an importer by its kind")
 }

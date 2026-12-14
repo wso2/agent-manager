@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
@@ -111,6 +112,25 @@ func WithWarnings(status *apiv1.ResourceStatus, warnings []string) *apiv1.Resour
 		status = &apiv1.ResourceStatus{}
 	}
 	status.Warnings = warnings
+	return status
+}
+
+// managedDisplayName is how the module names itself in status.managed.
+const managedDisplayName = "AI Gateway"
+
+// withManaged is status with status.managed set from the mark of an artifact a gateway created, or status as it is
+// when mark is nil. A managed artifact always has a status.
+func withManaged(status *apiv1.ResourceStatus, mark *gwmodels.ImportedArtifact) *apiv1.ResourceStatus {
+	if mark == nil {
+		return status
+	}
+	if status == nil {
+		status = &apiv1.ResourceStatus{}
+	}
+	status.Managed = &apiv1.ManagedStatus{
+		Manager: gwperm.Module, ManagerDisplayName: managedDisplayName, ManagerActive: true,
+		SourceLabel: mark.SourceLabel, EditableFields: []string{"description"},
+	}
 	return status
 }
 

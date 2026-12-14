@@ -4818,6 +4818,9 @@ type ResourceStatus struct {
 	// Gateways Per-gateway placement and state. Reuses DeploymentSummary, which is already the shape the deployments endpoints report.
 	Gateways *[]DeploymentSummary `json:"gateways,omitempty"`
 
+	// Managed Present when a module manages the resource. On an LLM or MCP proxy it means the proxy was created on a gateway: only the description is editable, and a module proxy can be deleted once the gateway no longer runs it.
+	Managed *ManagedStatus `json:"managed,omitempty"`
+
 	// UpdateTimestamp When the resource last changed.
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 
@@ -6349,6 +6352,14 @@ func (a *ResourceStatus) UnmarshalJSON(b []byte) error {
 		delete(object, "gateways")
 	}
 
+	if raw, found := object["managed"]; found {
+		err = json.Unmarshal(raw, &a.Managed)
+		if err != nil {
+			return fmt.Errorf("error reading 'managed': %w", err)
+		}
+		delete(object, "managed")
+	}
+
 	if raw, found := object["updateTimestamp"]; found {
 		err = json.Unmarshal(raw, &a.UpdateTimestamp)
 		if err != nil {
@@ -6402,6 +6413,13 @@ func (a ResourceStatus) MarshalJSON() ([]byte, error) {
 		object["gateways"], err = json.Marshal(a.Gateways)
 		if err != nil {
 			return nil, fmt.Errorf("error marshaling 'gateways': %w", err)
+		}
+	}
+
+	if a.Managed != nil {
+		object["managed"], err = json.Marshal(a.Managed)
+		if err != nil {
+			return nil, fmt.Errorf("error marshaling 'managed': %w", err)
 		}
 	}
 

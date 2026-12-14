@@ -411,14 +411,15 @@ func deleteMCPArtifactRows(tx *gorm.DB, artifactUUID uuid.UUID, ouID string) err
 	return gwrepo.NewArtifactRepo(tx, nil).Delete(tx, artifactUUID.String())
 }
 
-// prepareMCPArtifactDeletes builds the artifacts' delete events in tx, before their rows are deleted.
+// prepareMCPArtifactDeletes builds the artifacts' delete events in tx, before their rows are deleted. A proxy a
+// gateway created tells only the gateways the control plane sent it to, never the other active ones.
 func (s *MCPProxyService) prepareMCPArtifactDeletes(
-	ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID,
+	ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID, sentOnly bool,
 ) ([]reconcile.DeleteEvents, error) {
 	events := make([]reconcile.DeleteEvents, 0, len(artifactUUIDs))
 	for _, artifactUUID := range artifactUUIDs {
 		ref := gwmodels.ArtifactRef{OUID: ouID, ArtifactUUID: artifactUUID, Kind: gwmodels.KindMCPMapping}
-		artifactEvents, err := s.core.PrepareDelete(ctx, tx, ref)
+		artifactEvents, err := prepareDeleteEvents(ctx, tx, s.core, ref, sentOnly)
 		if err != nil {
 			return nil, err
 		}

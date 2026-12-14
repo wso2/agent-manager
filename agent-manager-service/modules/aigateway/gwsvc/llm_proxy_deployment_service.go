@@ -52,8 +52,24 @@ type LLMProxyDeploymentService struct {
 	gatewayEventsService *GatewayEventsService
 	core                 *reconcile.Core
 	kind                 *LLMProxyKind
+	guard                *ImportGuard
 	// placementLocks serialise placement changes of one proxy, keyed by organization and handle.
 	placementLocks sync.Map
+}
+
+// WithImportGuard makes the service refuse runtime changes to a proxy that a gateway created.
+func (s *LLMProxyDeploymentService) WithImportGuard(g *ImportGuard) *LLMProxyDeploymentService {
+	s.guard = g
+	return s
+}
+
+// requireEditable is gwerr.ErrArtifactReadOnly while a gateway manages the proxy. It may clean up a released import,
+// so callers run it before they open a transaction and before they read the placement they act on.
+func (s *LLMProxyDeploymentService) requireEditable(ctx context.Context, ouID string, proxyID uuid.UUID) error {
+	if s.guard == nil {
+		return nil
+	}
+	return s.guard.RequireEditable(ctx, ouID, proxyID)
 }
 
 // lockPlacement serialises the check and the deploy of one proxy, so two requests cannot each pass the one-gateway-
@@ -121,6 +137,9 @@ type LLMProxyDeploymentProvider struct {
 func (s *LLMProxyDeploymentService) DeployForEnvironment(
 	ctx context.Context, proxy *gwmodels.LLMProxy, ouID string, envUUID, gateway uuid.UUID,
 ) (*gwmodels.Deployment, error) {
+	if err := s.requireEditable(ctx, ouID, proxy.UUID); err != nil {
+		return nil, err
+	}
 	record := reconcile.Record{
 		ArtifactRef:      proxyPlacement(proxy, proxy.Handle, ouID, gateway).ArtifactRef,
 		EnvironmentUUID:  envUUID,
@@ -208,6 +227,9 @@ func (s *LLMProxyDeploymentService) UndeployLLMProxyDeployment(ctx context.Conte
 		slog.Warn("LLMProxyDeploymentService.UndeployLLMProxyDeployment: proxy not found", "proxyID", proxyID)
 		return nil, gwerr.ErrLLMProxyNotFound
 	}
+	if err := s.requireEditable(ctx, ouID, proxy.UUID); err != nil {
+		return nil, err
+	}
 
 	// Get deployment
 	slog.Info("LLMProxyDeploymentService.UndeployLLMProxyDeployment: getting deployment", "proxyID", proxyID, "deploymentID", deploymentID)
@@ -261,6 +283,9 @@ func (s *LLMProxyDeploymentService) RestoreLLMProxyDeployment(proxyID, deploymen
 	}
 	if proxy == nil {
 		return nil, gwerr.ErrLLMProxyNotFound
+	}
+	if err := s.requireEditable(context.Background(), ouID, proxy.UUID); err != nil {
+		return nil, err
 	}
 
 	deployment, err := getRestorableDeployment(s.deploymentRepo, deploymentID, proxy.UUID.String(), ouID)
@@ -389,6 +414,14 @@ func (s *LLMProxyDeploymentService) refuseSharedEnvironment(final []uuid.UUID, p
 func (s *LLMProxyDeploymentService) SyncPlacement(
 	ctx context.Context, proxyID, ouID string, gatewayIDs []string,
 ) (deployed, undeployed []gwmodels.GatewayDeploymentResult, err error) {
+	// The guard may clean up in its own transaction and decides what the placement below means, so it goes first.
+	guarded, err := s.proxyByID(proxyID, ouID)
+	if err != nil {
+		return nil, nil, err
+	}
+	if err := s.requireEditable(ctx, ouID, guarded.UUID); err != nil {
+		return nil, nil, err
+	}
 	defer s.lockPlacement(ouID, proxyID)()
 	order, err := s.ValidatePlacement(ctx, proxyID, ouID, gatewayIDs)
 	if err != nil {

@@ -66,7 +66,7 @@ func scopeUpdateTestController(scopeRepo *gwrepomocks.MCPProxyScopeRepositoryMoc
 			return proxy, nil
 		},
 	}
-	svc := gwsvc.NewMCPProxyScopeService(scopeRepo, proxyRepo, nil, nil, noopScopeRedeployer{}, slog.Default())
+	svc := gwsvc.NewMCPProxyScopeService(scopeRepo, proxyRepo, nil, nil, noopScopeRedeployer{}, slog.Default(), nil)
 	return NewMCPProxyScopeController(svc)
 }
 

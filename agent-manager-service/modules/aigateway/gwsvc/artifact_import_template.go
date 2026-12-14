@@ -87,9 +87,12 @@ type templateImporter struct {
 func (i *templateImporter) kind() string { return kindLLMProviderTemplate }
 
 // unchanged is true when the module's row already holds this revision.
-func (i *templateImporter) unchanged(in importInput) bool {
+func (i *templateImporter) unchanged(_ context.Context, in importInput) (string, bool) {
 	row, ok := in.Snapshot.Managed[coreKindName(string(managedv1.LLMProviderTemplate))][in.Handle]
-	return ok && row.Revision == in.Revision
+	if !ok || row.Revision != in.Revision {
+		return "", false
+	}
+	return row.ID, true
 }
 
 // apply writes the core template and the module's rows in one managed unit.

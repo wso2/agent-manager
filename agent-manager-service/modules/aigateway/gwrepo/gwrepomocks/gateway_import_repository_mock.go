@@ -39,6 +39,9 @@ import (
 //			MarkImportedFunc: func(ctx context.Context, tx *gorm.DB, m gwmodels.ImportedArtifact) error {
 //				panic("mock out the MarkImported method")
 //			},
+//			MarksOfFunc: func(ctx context.Context, ouID string, artifactIDs []uuid.UUID) (map[uuid.UUID]gwmodels.ImportedArtifact, error) {
+//				panic("mock out the MarksOf method")
+//			},
 //			MarksOfCoreFunc: func(ctx context.Context, tx *gorm.DB, ouID string, coreKind string, coreID string) ([]gwmodels.ImportedArtifact, error) {
 //				panic("mock out the MarksOfCore method")
 //			},
@@ -78,6 +81,9 @@ type GatewayImportRepositoryMock struct {
 
 	// MarkImportedFunc mocks the MarkImported method.
 	MarkImportedFunc func(ctx context.Context, tx *gorm.DB, m gwmodels.ImportedArtifact) error
+
+	// MarksOfFunc mocks the MarksOf method.
+	MarksOfFunc func(ctx context.Context, ouID string, artifactIDs []uuid.UUID) (map[uuid.UUID]gwmodels.ImportedArtifact, error)
 
 	// MarksOfCoreFunc mocks the MarksOfCore method.
 	MarksOfCoreFunc func(ctx context.Context, tx *gorm.DB, ouID string, coreKind string, coreID string) ([]gwmodels.ImportedArtifact, error)
@@ -176,6 +182,15 @@ type GatewayImportRepositoryMock struct {
 			// M is the m argument value.
 			M gwmodels.ImportedArtifact
 		}
+		// MarksOf holds details about calls to the MarksOf method.
+		MarksOf []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ArtifactIDs is the artifactIDs argument value.
+			ArtifactIDs []uuid.UUID
+		}
 		// MarksOfCore holds details about calls to the MarksOfCore method.
 		MarksOfCore []struct {
 			// Ctx is the ctx argument value.
@@ -232,6 +247,7 @@ type GatewayImportRepositoryMock struct {
 	lockForgetTemplate       sync.RWMutex
 	lockMark                 sync.RWMutex
 	lockMarkImported         sync.RWMutex
+	lockMarksOf              sync.RWMutex
 	lockMarksOfCore          sync.RWMutex
 	lockPutClaim             sync.RWMutex
 	lockRefuseTemplate       sync.RWMutex
@@ -555,6 +571,46 @@ func (mock *GatewayImportRepositoryMock) MarkImportedCalls() []struct {
 	mock.lockMarkImported.RLock()
 	calls = mock.calls.MarkImported
 	mock.lockMarkImported.RUnlock()
+	return calls
+}
+
+// MarksOf calls MarksOfFunc.
+func (mock *GatewayImportRepositoryMock) MarksOf(ctx context.Context, ouID string, artifactIDs []uuid.UUID) (map[uuid.UUID]gwmodels.ImportedArtifact, error) {
+	if mock.MarksOfFunc == nil {
+		panic("GatewayImportRepositoryMock.MarksOfFunc: method is nil but GatewayImportRepository.MarksOf was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		OuID        string
+		ArtifactIDs []uuid.UUID
+	}{
+		Ctx:         ctx,
+		OuID:        ouID,
+		ArtifactIDs: artifactIDs,
+	}
+	mock.lockMarksOf.Lock()
+	mock.calls.MarksOf = append(mock.calls.MarksOf, callInfo)
+	mock.lockMarksOf.Unlock()
+	return mock.MarksOfFunc(ctx, ouID, artifactIDs)
+}
+
+// MarksOfCalls gets all the calls that were made to MarksOf.
+// Check the length with:
+//
+//	len(mockedGatewayImportRepository.MarksOfCalls())
+func (mock *GatewayImportRepositoryMock) MarksOfCalls() []struct {
+	Ctx         context.Context
+	OuID        string
+	ArtifactIDs []uuid.UUID
+} {
+	var calls []struct {
+		Ctx         context.Context
+		OuID        string
+		ArtifactIDs []uuid.UUID
+	}
+	mock.lockMarksOf.RLock()
+	calls = mock.calls.MarksOf
+	mock.lockMarksOf.RUnlock()
 	return calls
 }
 
