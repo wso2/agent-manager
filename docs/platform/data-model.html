@@ -121,11 +121,11 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <path d="M 185.0 824.0 L 185.0 880.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 185.0 1104.0 L 185.0 1160.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
 <path d="M 310.0 680.0 L 335.0 680.0" fill="none" stroke="#334155" stroke-width="1.7"/>
-<path d="M 335.0 622.0 L 335.0 1206.0" fill="none" stroke="#334155" stroke-width="1.7"/>
+<path d="M 335.0 622.0 L 335.0 1266.0" fill="none" stroke="#334155" stroke-width="1.7"/>
 <path d="M 335.0 622.0 L 620.0 622.0 L 620.0 1421.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4"/>
 <path d="M 335.0 724.0 L 360.0 724.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
-<path d="M 335.0 954.0 L 360.0 954.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
-<path d="M 335.0 1206.0 L 360.0 1206.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
+<path d="M 335.0 984.0 L 360.0 984.0" fill="none" stroke="#334155" stroke-width="1.7" marker-end="url(#arrow)"/>
+<path d="M 335.0 1266.0 L 360.0 1266.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 620.0 730.0 L 640.0 730.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 620.0 945.0 L 640.0 945.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
 <path d="M 620.0 1187.0 L 640.0 1187.0" fill="none" stroke="#64748b" stroke-width="1.7" stroke-dasharray="6 4" marker-end="url(#arrowg)"/>
@@ -259,42 +259,46 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="374" y="790"><tspan class="fkey">label_value</tspan></text>
 </g>
 <g class="card" id="card-identity">
-<rect x="360" y="832" width="240" height="244" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="360" y="832" width="6" height="244" rx="3" fill="#059669"/>
+<rect x="360" y="832" width="240" height="304" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="360" y="832" width="6" height="304" rx="3" fill="#059669"/>
 <text x="374" y="856" class="ctitle" fill="#0f172a">Agent identity</text>
-<text x="374" y="870" class="ctable">agent_identities</text>
-<text x="374" y="892" class="cpurpose" fill="#0f172a">The agent's identity in Thunder,</text>
-<text x="374" y="908" class="cpurpose" fill="#0f172a">plus the queue that provisions it.</text>
-<text x="374" y="926" class="crel" fill="#059669">Client secrets are never stored.</text>
-<line x1="374" y1="933" x2="588" y2="933" stroke="#e2e8f0"/>
-<text x="374" y="950"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">same org as its parent</tspan></text>
-<text x="374" y="966"><tspan class="fkey">thunder_agent_id</tspan></text>
-<text x="374" y="982"><tspan class="fkey">thunder_client_id</tspan></text>
-<text x="374" y="998"><tspan class="fkey">status</tspan></text>
-<text x="390" y="1014" class="fnote">pending ... completed | failed</text>
-<text x="374" y="1030"><tspan class="fkey">next_retry_at</tspan></text>
-<rect x="374" y="1040" width="108" height="18" rx="9" fill="#e2e8f0"/>
-<text x="428" y="1053" class="chip" fill="#334155" text-anchor="middle">per environment</text>
-<rect x="487.5" y="1040" width="89" height="18" rx="9" fill="#e0e7ff"/>
-<text x="532" y="1053" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
+<text x="374" y="870" class="ctable">agent_identities,</text>
+<text x="374" y="884" class="ctable">agent_external_identities,</text>
+<text x="374" y="898" class="ctable">agent_external_identity_issuers</text>
+<text x="374" y="920" class="cpurpose" fill="#0f172a">The agent's identity in Thunder</text>
+<text x="374" y="936" class="cpurpose" fill="#0f172a">and the queue that provisions it,</text>
+<text x="374" y="952" class="cpurpose" fill="#0f172a">or the identity it has in a</text>
+<text x="374" y="968" class="cpurpose" fill="#0f172a">trusted IdP.</text>
+<text x="374" y="986" class="crel" fill="#059669">Client secrets are never stored.</text>
+<line x1="374" y1="993" x2="588" y2="993" stroke="#e2e8f0"/>
+<text x="374" y="1010"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">same org as its parent</tspan></text>
+<text x="374" y="1026"><tspan class="fkey">thunder_agent_id</tspan></text>
+<text x="374" y="1042"><tspan class="fkey">thunder_client_id</tspan></text>
+<text x="374" y="1058"><tspan class="fkey">status</tspan></text>
+<text x="390" y="1074" class="fnote">pending ... completed | failed</text>
+<text x="374" y="1090"><tspan class="fkey">next_retry_at</tspan></text>
+<rect x="374" y="1100" width="108" height="18" rx="9" fill="#e2e8f0"/>
+<text x="428" y="1113" class="chip" fill="#334155" text-anchor="middle">per environment</text>
+<rect x="487.5" y="1100" width="89" height="18" rx="9" fill="#e0e7ff"/>
+<text x="532" y="1113" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
 <g class="card" id="card-gwset">
-<rect x="360" y="1100" width="240" height="212" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="360" y="1100" width="6" height="212" rx="3" fill="#059669"/>
-<text x="374" y="1124" class="ctitle" fill="#0f172a">Agent gateway settings</text>
-<text x="374" y="1138" class="ctable">agent_gateway_settings</text>
-<text x="374" y="1160" class="cpurpose" fill="#0f172a">How the gateway protects calls to</text>
-<text x="374" y="1176" class="cpurpose" fill="#0f172a">this agent.</text>
-<line x1="374" y1="1185" x2="588" y2="1185" stroke="#e2e8f0"/>
-<text x="374" y="1202"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="374" y="1218"><tspan class="fkey">api_key_security</tspan></text>
-<text x="374" y="1234"><tspan class="fkey">oauth_*</tspan><tspan class="fnote" dx="7">issuers, audiences</tspan></text>
-<text x="374" y="1250"><tspan class="fkey">cors_*</tspan><tspan class="fnote" dx="7">origins, methods</tspan></text>
-<text x="374" y="1266"><tspan class="fkey">timeout_seconds</tspan></text>
-<rect x="374" y="1276" width="108" height="18" rx="9" fill="#e2e8f0"/>
-<text x="428" y="1289" class="chip" fill="#334155" text-anchor="middle">per environment</text>
-<rect x="487.5" y="1276" width="101" height="18" rx="9" fill="#f5f3ff"/>
-<text x="538" y="1289" class="chip" fill="#6d28d9" text-anchor="middle">gateway module</text>
+<rect x="360" y="1160" width="240" height="212" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="360" y="1160" width="6" height="212" rx="3" fill="#059669"/>
+<text x="374" y="1184" class="ctitle" fill="#0f172a">Agent gateway settings</text>
+<text x="374" y="1198" class="ctable">agent_gateway_settings</text>
+<text x="374" y="1220" class="cpurpose" fill="#0f172a">How the gateway protects calls to</text>
+<text x="374" y="1236" class="cpurpose" fill="#0f172a">this agent.</text>
+<line x1="374" y1="1245" x2="588" y2="1245" stroke="#e2e8f0"/>
+<text x="374" y="1262"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="374" y="1278"><tspan class="fkey">api_key_security</tspan></text>
+<text x="374" y="1294"><tspan class="fkey">oauth_*</tspan><tspan class="fnote" dx="7">issuers, audiences</tspan></text>
+<text x="374" y="1310"><tspan class="fkey">cors_*</tspan><tspan class="fnote" dx="7">origins, methods</tspan></text>
+<text x="374" y="1326"><tspan class="fkey">timeout_seconds</tspan></text>
+<rect x="374" y="1336" width="108" height="18" rx="9" fill="#e2e8f0"/>
+<text x="428" y="1349" class="chip" fill="#334155" text-anchor="middle">per environment</text>
+<rect x="487.5" y="1336" width="101" height="18" rx="9" fill="#f5f3ff"/>
+<text x="538" y="1349" class="chip" fill="#6d28d9" text-anchor="middle">gateway module</text>
 </g>
 <g class="card" id="card-aiapp">
 <rect x="640" y="640" width="250" height="180" rx="9" fill="#ffffff" stroke="#059669" stroke-width="1.6" filter="url(#shadow)"/>

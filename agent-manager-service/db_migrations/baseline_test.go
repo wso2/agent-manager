@@ -68,7 +68,7 @@ func TestEveryDialectHasTheSameMigrations(t *testing.T) {
 	for _, got := range ids[1:] {
 		assert.Equal(t, ids[0], got, "schema rule 11: same versions on every database")
 	}
-	assert.Equal(t, "001", ids[0][0])
+	assert.Equal(t, []string{"001"}, ids[0], "the unreleased core schema has one baseline migration")
 }
 
 func openMigratedSQLite(t *testing.T) *gorm.DB {
@@ -101,10 +101,39 @@ func TestSQLiteBaselineAppliesOnce(t *testing.T) {
 	s, err := schema.Core()
 	require.NoError(t, err)
 	assert.EqualValues(t, len(s.Tables), tables)
+	assert.True(t, gormDB.Migrator().HasTable("agent_external_identities"))
+	assert.True(t, gormDB.Migrator().HasTable("agent_external_identity_issuers"))
 
 	var locks []string
 	require.NoError(t, gormDB.Raw("SELECT name FROM locks ORDER BY name").Scan(&locks).Error)
 	assert.Equal(t, []string{"agent_identity.reconciler"}, locks)
+}
+
+func TestSQLiteAgentIdentityKeysAndCascade(t *testing.T) {
+	g := openMigratedSQLite(t)
+	now := time.Now().UTC()
+	org, otherOrg, project := uuid.NewString(), uuid.NewString(), uuid.NewString()
+	agent, otherAgent := uuid.NewString(), uuid.NewString()
+	require.NoError(t, g.Exec("INSERT INTO projects (id, org_id, name, display_name, created_at, updated_at) VALUES (?, ?, 'p', 'P', ?, ?)", project, org, now, now).Error)
+	for _, row := range []struct{ id, name string }{{agent, "a"}, {otherAgent, "b"}} {
+		require.NoError(t, g.Exec(`INSERT INTO agents (id, org_id, project_id, name, display_name, provisioning_type, created_at, updated_at)
+			VALUES (?, ?, ?, ?, 'A', 'external', ?, ?)`, row.id, org, project, row.name, now, now).Error)
+	}
+	insert := func(id, orgID, agentID, hash, source string) error {
+		return g.Exec(`INSERT INTO agent_external_identities
+			(id, org_id, agent_id, source, issuer, claims, claims_hash, created_at, updated_at)
+			VALUES (?, ?, ?, ?, 'https://idp.example.com', '[{"claim":"sub","value":"a"}]', ?, ?, ?)`,
+			id, orgID, agentID, source, hash, now, now).Error
+	}
+	require.NoError(t, insert(uuid.NewString(), org, agent, "hash-a", "trusted_idp"))
+	assert.True(t, dberr.IsDuplicateKey(insert(uuid.NewString(), org, agent, "hash-b", "trusted_idp")), "one identity per agent")
+	assert.True(t, dberr.IsDuplicateKey(insert(uuid.NewString(), org, otherAgent, "hash-a", "trusted_idp")), "one owner per identity hash in an org")
+	assert.True(t, dberr.IsForeignKeyViolation(insert(uuid.NewString(), otherOrg, otherAgent, "hash-c", "trusted_idp")), "identity cannot point at another org's agent")
+	assert.Error(t, insert(uuid.NewString(), org, otherAgent, "hash-d", "unknown"), "unknown sources are refused")
+	require.NoError(t, g.Exec("DELETE FROM agents WHERE id = ? AND org_id = ?", agent, org).Error)
+	var count int64
+	require.NoError(t, g.Table("agent_external_identities").Count(&count).Error)
+	assert.Zero(t, count, "agent deletion cascades to its identity")
 }
 
 // The organization is the token's: the schema keeps no table of them, and everything is in the one baseline.
