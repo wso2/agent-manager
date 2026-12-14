@@ -55,7 +55,7 @@ func TestValidatePlacementRefusesTwoPlacedGatewaysOfOneEnvironment(t *testing.T)
 			return []gwmodels.GatewayEnvironmentMapping{{EnvironmentUUID: environment}}, nil
 		},
 	}
-	service := NewLLMProxyDeploymentService(nil, deployments, proxies, nil, gateways, nil, nil, nil)
+	service := NewLLMProxyDeploymentService(nil, deployments, proxies, nil, gateways, nil, nil, nil, nil)
 
 	_, err := service.ValidatePlacement(context.Background(), "px", ouID, []string{a.String(), b.String()})
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)

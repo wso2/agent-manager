@@ -349,7 +349,8 @@ The operations below emit a record describing what actually changed, not just th
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
 | Gateways | `ai_gateway:gateway:delete` | Fail-closed |
 | Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |
-| Internal | `ai_gateway:gateway:push_manifest`, `ai_gateway:api_key:sync` (bulk sync, coalesced per gateway) | Fail-open |
+| Budgets | `ai_gateway:budget:create` / `:update` / `:delete` / `:import` | Fail-open |
+| Internal | `ai_gateway:gateway:push_manifest`, `ai_gateway:gateway:push_pricing`, `ai_gateway:api_key:sync` (bulk sync, coalesced per gateway) | Fail-open |
 | Agent config | `ai_gateway:agent_config:update` / `:delete` | Fail-open |
 | A2A card source | `ai_gateway:agent:set_card_source` | Fail-open |
 | A2A card source | `ai_gateway:agent:remove_card_source` (it removes the proxy and its stored secret too) | Fail-closed |
@@ -456,6 +457,10 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's
 | `ai_gateway:api_key:rotate` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
 | `ai_gateway:api_key:sync` | read | 2 notice | `keyCount` |
 | `ai_gateway:artifact:check_exists` | read | 1 info | — |
+| `ai_gateway:budget:create` | config | 1 info | — |
+| `ai_gateway:budget:delete` | config | 2 notice | `budgetName` |
+| `ai_gateway:budget:import` | config | 2 notice | — |
+| `ai_gateway:budget:update` | config | 1 info | — |
 | `ai_gateway:deployment:read` | read | 1 info | — |
 | `ai_gateway:deployment:sync` | read | 2 notice | — |
 | `ai_gateway:gateway_token:list` | read | 2 notice | — |
@@ -464,6 +469,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's
 | `ai_gateway:gateway:create` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:gateway:delete` | config | 3 warning | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:gateway:push_manifest` | config | 1 info | `policyCount` |
+| `ai_gateway:gateway:push_pricing` | config | 1 info | `addedCount`, `modelCount`, `updatedCount` |
 | `ai_gateway:gateway:read` | read | 1 info | — |
 | `ai_gateway:gateway:update` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:llm_provider_gateway:read` | read | 1 info | — |
