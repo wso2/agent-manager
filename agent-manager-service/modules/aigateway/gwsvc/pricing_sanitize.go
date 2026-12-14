@@ -19,7 +19,9 @@ package gwsvc
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io"
 	"math/big"
 	"sort"
 	"strconv"
@@ -73,7 +75,7 @@ func SanitizePricing(body []byte) (*SanitizedPricing, error) {
 	dec := json.NewDecoder(bytes.NewReader(body))
 	dec.UseNumber() // a price stays as the file wrote it, not as a binary float
 	var entries map[string]json.RawMessage
-	if err := dec.Decode(&entries); err != nil || entries == nil {
+	if err := dec.Decode(&entries); err != nil || entries == nil || !atEnd(dec) {
 		return nil, invalidPricing("The price file must be a JSON object of models.")
 	}
 	if len(entries) == 0 {
@@ -143,6 +145,13 @@ func providerName(v any) *string {
 	return &s
 }
 
+// atEnd reports whether the decoder has nothing but white space left: Decode reads one value and
+// accepts whatever follows it.
+func atEnd(dec *json.Decoder) bool {
+	_, err := dec.Token()
+	return errors.Is(err, io.EOF)
+}
+
 // pricePerMillion is a per-token cost (a JSON number, 0 or more) as USD per 1 million tokens,
 // the exact decimal with at least 2 decimals: 2.75e-06 is "2.75", 1.375e-06 is "1.375", 0 is
 // "0.00". It is nil when the value is not a usable number, or has no exact decimal within the
@@ -152,7 +161,8 @@ func pricePerMillion(v any) *string {
 	if !ok || r.Sign() < 0 {
 		return nil
 	}
-	if f, _ := r.Float64(); f > pricingMaxPerToken {
+	// Compared exactly: as a float64 a price just over the bound rounds onto it.
+	if r.Cmp(new(big.Rat).SetFloat64(pricingMaxPerToken)) > 0 {
 		return nil
 	}
 	perMillion := new(big.Rat).Mul(r, big.NewRat(1_000_000, 1))

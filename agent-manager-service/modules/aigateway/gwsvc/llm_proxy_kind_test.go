@@ -591,3 +591,16 @@ func TestRenderStampsAnOldAgentProxyWithItsAgent(t *testing.T) {
 	assert.Equal(t, map[string]any{AnnotationProjectID: "p", AnnotationAgentID: agentName}, render(proxy))
 	assert.Empty(t, render(standard))
 }
+
+// A proxy left mapped to an agent that was deleted renders without the agent, not with an error.
+func TestAgentOfProxy_ADeletedAgentIsNone(t *testing.T) {
+	f := newProxyFixture(t)
+	proxy := f.newProxy(t)
+	gwtest.LLMConfig(t, db.GetDB(), f.sync.ouID, uuid.New(), uuid.New(), proxy.UUID)
+
+	project, agent, err := agentOfProxy(db.GetDB(), f.sync.ouID, proxy.UUID)
+
+	require.NoError(t, err)
+	assert.Empty(t, project)
+	assert.Empty(t, agent)
+}

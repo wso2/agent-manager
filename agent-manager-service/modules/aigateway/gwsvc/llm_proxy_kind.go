@@ -100,7 +100,7 @@ func agentOfProxy(tx *gorm.DB, ouID string, proxyID uuid.UUID) (string, string, 
 		return "", "", err
 	}
 	project, agent, err := gwmodels.AgentNamesByID(tx, ouID, rows[0].AgentID)
-	if errors.Is(err, gorm.ErrRecordNotFound) {
+	if errors.Is(err, gwmodels.ErrAgentRefNotFound) {
 		slog.Warn("The agent of LLM proxy no longer exists; rendering the proxy without an agent annotation",
 			"proxyID", proxyID, "agentID", rows[0].AgentID)
 		return "", "", nil

@@ -611,7 +611,7 @@ func (s *LLMProxyDeploymentService) generateLLMProxyDeploymentYAML(ctx context.C
 	if err != nil {
 		return "", fmt.Errorf("failed to get provider: %w", err)
 	}
-	annotations, err := proxyAnnotations(context.Background(), s.projectName, ouID, proxy)
+	annotations, err := proxyAnnotations(ctx, s.projectName, ouID, proxy)
 	if err != nil {
 		return "", err
 	}

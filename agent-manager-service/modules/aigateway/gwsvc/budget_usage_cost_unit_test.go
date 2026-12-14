@@ -37,6 +37,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -201,7 +202,7 @@ func TestBudgetWarnings_ACrossedThresholdRaisesOneEvent(t *testing.T) {
 	assert.Equal(t, "api-platform", e.Project)
 	assert.Equal(t, "support-agent", e.Agent)
 	assert.Equal(t, "per-agent", e.Subject)
-	assert.Equal(t, "budget:"+env.budget.ID.String()+":2026-11-01:5d6e2c1a-8f3b-5c47-a1d9-7e2b4c6f0a83:80.00", e.ID,
+	assert.Equal(t, "budget:"+env.budget.ID.String()+":2026-11-01:5d6e2c1a-8f3b-5c47-a1d9-7e2b4c6f0a83:80", e.ID,
 		"the ID is the budget, period, usage and threshold amount")
 	assert.Equal(t, "per-agent", e.Data["budget"])
 	assert.Equal(t, "API Platform, per agent", e.Data["displayName"])
@@ -269,7 +270,7 @@ func TestBudgetWarnings_AnEditWarnsNothingAndNewAmountsWarnAgain(t *testing.T) {
 	handle("160")
 	require.Len(t, env.published, 2, "the raised limit has new amounts: 80% of $200 is $160")
 	assert.EqualValues(t, 80, env.published[1].Data["threshold"])
-	assert.Contains(t, env.published[1].ID, ":160.00")
+	assert.Contains(t, env.published[1].ID, ":160")
 }
 
 // A threshold is crossed by the write that takes the total from below it to or past it,
@@ -493,9 +494,9 @@ func TestBudgetWarnings_ReportsAreCoalescedAndWrittenOncePerFlush(t *testing.T) 
 	require.NoError(t, env.svc.Start(ctx))
 
 	// Two gateways report the same usage; one lags behind the other.
-	for _, spent := range []string{"10.00", "45.50", "30.00", "80.14", "79.00"} {
+	for _, spent := range []string{"10", "45.5", "30", "80.14", "79"} {
 		env.svc.HandleUsage(ctx, "gw-1", usagePayload(t, supportAgentUsage(spent)))
-		env.svc.HandleUsage(ctx, "gw-2", usagePayload(t, supportAgentUsage("12.00")))
+		env.svc.HandleUsage(ctx, "gw-2", usagePayload(t, supportAgentUsage("12")))
 	}
 	assert.Empty(t, env.usage.RecordCalls(), "nothing is written before the flush")
 
@@ -628,9 +629,11 @@ func TestBudgetWarnings_ARowTheDatabaseRejectsDoesNotHoldBackTheOthers(t *testin
 // A usage with text the database cannot store is skipped; the others of the report are written.
 func TestBudgetWarnings_AUsageWithUnstorableTextIsSkipped(t *testing.T) {
 	env := newWarningsEnv(t)
-	badLabel := supportAgentUsage("10.00")
+	badLabel := supportAgentUsage("10")
+	badLabel.UsageUUID = "0193f1c2-0000-7000-8000-0000000000c1"
 	badLabel.Usage = map[string]string{"user": "dev\x00ops"}
-	badName := supportAgentUsage("10.00")
+	badName := supportAgentUsage("10")
+	badName.UsageUUID = "0193f1c2-0000-7000-8000-0000000000c2"
 	badName.Budget += "\x00"
 	// PostgreSQL refuses even to look such a name up, which would hold the whole report.
 	env.svc.budgets = &gwrepomocks.BudgetRepositoryMock{
@@ -973,4 +976,222 @@ func TestPageBounds(t *testing.T) {
 			assert.Equal(t, tc.wantEnd, end)
 		})
 	}
+}
+
+// twoProjectChannels answers as the core does for channels available to the projects shop and
+// payments only.
+type twoProjectChannels struct{ notifyv1.Notifier }
+
+func (twoProjectChannels) Unusable(_ context.Context, _, project string, names []string) ([]notifyv1.Unusable, error) {
+	if project == "shop" || project == "payments" {
+		return nil, nil
+	}
+	var out []notifyv1.Unusable
+	for _, name := range names {
+		out = append(out, notifyv1.Unusable{Name: name})
+	}
+	return out, nil
+}
+
+// A warning of a budget counting several projects belongs to none of them, unless the limit is
+// split by project or agent, so only such a budget may name a channel limited to projects.
+func TestCheckChannels_ProjectChannelsNeedAProjectToWarnFor(t *testing.T) {
+	shop, payments := "shop", "payments"
+	tests := []struct {
+		name     string
+		split    string
+		projects []*string
+		accepted bool
+	}{
+		{"one project", "", []*string{&shop}, true},
+		{"two projects, one shared limit", "", []*string{&shop, &payments}, false},
+		{"two projects, split by API key", "apiKey", []*string{&shop, &payments}, false},
+		{"two projects, split by project", budgetTypeProject, []*string{&shop, &payments}, true},
+		{"two projects, split by agent", budgetTypeAgent, []*string{&shop, &payments}, true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &gwmodels.BudgetConfig{Warnings: &gwmodels.BudgetWarnings{Channels: []string{"team-chat"}}}
+			for _, p := range tc.projects {
+				cfg.Filters = append(cfg.Filters, gwmodels.BudgetFilter{Type: budgetTypeProject, ID: p})
+			}
+			if tc.split != "" {
+				cfg.Limit.SplitBy = &gwmodels.BudgetSplit{Type: tc.split}
+			}
+			s := &budgetService{channels: twoProjectChannels{}}
+
+			// Only the channel check is left: the filters are not looked up here.
+			err := s.checkEditableReferences(context.Background(), budgetTestOrg, cfg)
+
+			if tc.accepted {
+				assert.NoError(t, err)
+				return
+			}
+			var refused *BudgetError
+			require.ErrorAs(t, err, &refused)
+			assert.Equal(t, "spec.warnings.channels[0]", refused.Field)
+		})
+	}
+}
+
+// An entry that cannot be stored does not change a total that is waiting to be written.
+func TestCoalesce_AnInvalidEntryLeavesThePendingTotalAlone(t *testing.T) {
+	env := newWarningsEnv(t)
+	good := supportAgentUsage("85")
+	bad := supportAgentUsage("84")
+	bad.Usage = map[string]string{"agent": "api-platform/\x00"}
+
+	env.svc.coalesce(budgetTestOrg, GatewayUsageMessage{Usages: []GatewayUsageEntry{good}})
+	env.svc.coalesce(budgetTestOrg, GatewayUsageMessage{Usages: []GatewayUsageEntry{bad}})
+
+	pending := env.svc.pending[budgetTestOrg].usages
+	require.Len(t, pending, 1)
+	for _, u := range pending {
+		assert.Equal(t, "85", u.Spent)
+		assert.Equal(t, good.Usage, u.Usage)
+	}
+}
+
+// Two thresholds that round to the same cent are two warnings.
+func TestWarningNotice_ThresholdsInTheSameCentKeepTheirOwnIDs(t *testing.T) {
+	b := &gwmodels.Budget{
+		ID: uuid.New(), Name: "tiny", OrgID: budgetTestOrg,
+		Configuration: gwmodels.BudgetConfig{Limit: gwmodels.BudgetLimit{Amount: "0.05", Period: "month"}},
+	}
+	row := gwmodels.BudgetUsage{BudgetUsageID: uuid.New(), PeriodStart: budgetTestNow}
+	at := func(percent int64) *big.Rat { return new(big.Rat).Mul(big.NewRat(5, 100), big.NewRat(percent, 100)) }
+
+	half := warningNotice(b, row, 50, at(50), at(60))
+	more := warningNotice(b, row, 51, at(51), at(60))
+
+	assert.NotEqual(t, half.ID, more.ID)
+}
+
+// A stored write is answered even when its spend cannot be read.
+func TestBudgetService_ASavedBudgetIsAnsweredWhenItsSpendCannotBeRead(t *testing.T) {
+	s := &budgetService{
+		usageRepo: &gwrepomocks.BudgetUsageRepositoryMock{
+			ForBudgetsFunc: func(context.Context, string, []uuid.UUID) ([]gwmodels.BudgetUsage, error) {
+				return nil, errors.New("database unavailable")
+			},
+		},
+		now: func() time.Time { return budgetTestNow },
+	}
+	saved := &gwmodels.Budget{
+		ID: uuid.New(), Name: "team-cap", OrgName: budgetTestOrgName,
+		Configuration: gwmodels.BudgetConfig{Limit: gwmodels.BudgetLimit{Amount: "100", Period: "month"}},
+	}
+
+	got := s.committed(context.Background(), budgetTestOrg, saved)
+
+	require.NotNil(t, got)
+	assert.Equal(t, "team-cap", got.Metadata.Name)
+	require.NotNil(t, got.Status)
+	assert.Nil(t, got.Status.CurrentPeriod)
+}
+
+// The agent filter lists the budgets that count the agent.
+func TestBudgetCountsAgent_ProjectFiltersAndExemptions(t *testing.T) {
+	shop, billing, bot := "shop", "billing", "checkout"
+	named := gwmodels.BudgetFilter{Type: budgetTypeAgent, Project: &shop, ID: &bot}
+	project := func(id *string) gwmodels.BudgetFilter { return gwmodels.BudgetFilter{Type: budgetTypeProject, ID: id} }
+	tests := []struct {
+		name string
+		cfg  gwmodels.BudgetConfig
+		want bool
+	}{
+		{"named", gwmodels.BudgetConfig{Filters: []gwmodels.BudgetFilter{named}}, true},
+		{"named, in its project", gwmodels.BudgetConfig{Filters: []gwmodels.BudgetFilter{project(&shop), named}}, true},
+		{"named, but the project filter is another", gwmodels.BudgetConfig{Filters: []gwmodels.BudgetFilter{project(&billing), named}}, false},
+		{"its project, but the agent is exempt", gwmodels.BudgetConfig{
+			Filters:    []gwmodels.BudgetFilter{project(&shop)},
+			Exemptions: []gwmodels.BudgetExemption{{Type: budgetTypeAgent, Project: &shop, ID: &bot}},
+		}, false},
+		{"its project, but the project is exempt", gwmodels.BudgetConfig{
+			Filters:    []gwmodels.BudgetFilter{named},
+			Exemptions: []gwmodels.BudgetExemption{{Type: budgetTypeProject, ID: &shop}},
+		}, false},
+	}
+	for _, tc := range tests {
+		assert.Equal(t, tc.want, budgetCountsAgent(&tc.cfg, shop, bot), tc.name)
+	}
+}
+
+// The org id is the one annotation a Budget carries: another one would be dropped unseen.
+func TestBudgetFromKind_RefusesAnUnknownAnnotation(t *testing.T) {
+	annotations := map[string]string{AnnotationOrgID: "acme", "example.com/owner": "finance"}
+	kind := apiv1.Budget{
+		ApiVersion: budgetAPIVersion, Kind: gwmodels.KindBudget,
+		Metadata: apiv1.BudgetMetadata{Name: "team-cap", Annotations: &annotations},
+	}
+
+	_, err := budgetFromKind(kind)
+
+	var refused *BudgetError
+	require.ErrorAs(t, err, &refused)
+	assert.Equal(t, "metadata.annotations", refused.Field)
+}
+
+func TestSameBudgetFilters_IgnoresOrder(t *testing.T) {
+	a, b := "payments", "ci-key"
+	project := gwmodels.BudgetFilter{Type: budgetTypeProject, ID: &a}
+	key := gwmodels.BudgetFilter{Type: "apiKey", ID: &b}
+
+	assert.True(t, sameBudgetFilters([]gwmodels.BudgetFilter{key, project}, []gwmodels.BudgetFilter{project, key}))
+	assert.True(t, sameBudgetFilters(nil, []gwmodels.BudgetFilter{}))
+	assert.False(t, sameBudgetFilters([]gwmodels.BudgetFilter{project}, []gwmodels.BudgetFilter{key}))
+	assert.False(t, sameBudgetFilters([]gwmodels.BudgetFilter{project, project}, []gwmodels.BudgetFilter{project, key}))
+}
+
+// Nothing may follow the JSON value of a price file or of a CSV cell.
+func TestJSONInputs_RefuseContentAfterTheValue(t *testing.T) {
+	file := `{"gpt-4o": {"input_cost_per_token": 0.000001, "output_cost_per_token": 0.000002}}`
+	_, err := SanitizePricing([]byte(file + "\n"))
+	require.NoError(t, err)
+	for _, trailing := range []string{" junk", " {}", "}"} {
+		_, err := SanitizePricing([]byte(file + trailing))
+		assert.Error(t, err, trailing)
+	}
+
+	var list []string
+	require.NoError(t, decodeCSVJSON(`["a"] `, &list))
+	assert.Error(t, decodeCSVJSON(`[] trailing`, &list))
+}
+
+// The bound on a price is exact.
+func TestPricePerMillion_RefusesAPriceJustOverTheBound(t *testing.T) {
+	assert.NotNil(t, pricePerMillion(json.Number("1000")))
+	assert.Nil(t, pricePerMillion(json.Number("1000.00000000000001")))
+}
+
+// Requests without an agent are one group, so it names no project.
+func TestCostGroupOf_TheGroupWithoutAnAgentHasNoProject(t *testing.T) {
+	row := costRowFor(time.November, "shop", "", "", "", "openai", "gpt-4o", "1", 0)
+
+	id, project := costGroupOf(row, costByAgent, "acme")
+
+	assert.Nil(t, id)
+	assert.Nil(t, project)
+}
+
+// A gateway deleted since it authenticated is not found, not a server error.
+func TestBudgetGateways_AGatewayThatIsGoneIsNotFound(t *testing.T) {
+	g := NewBudgetGateways(nil, &gwrepomocks.GatewayRepositoryMock{
+		GetByUUIDFunc: func(string) (*gwmodels.Gateway, error) { return nil, gorm.ErrRecordNotFound },
+	}, nil)
+
+	_, err := g.ForGatewayID(context.Background(), budgetTestOrg, "gw-1")
+
+	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound)
+}
+
+// The audit record of a price file keeps what changed.
+func TestAuditSchema_PricingPushKeepsItsCounts(t *testing.T) {
+	for _, action := range gwaudit.Actions {
+		if action.Name == "gateway:push_pricing" {
+			assert.Contains(t, action.Details, "updatedCount")
+			return
+		}
+	}
+	t.Fatal("gateway:push_pricing is not declared")
 }

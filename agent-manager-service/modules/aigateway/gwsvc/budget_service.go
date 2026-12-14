@@ -18,9 +18,11 @@ package gwsvc
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"math/big"
 	"reflect"
 	"regexp"
@@ -324,6 +326,11 @@ func budgetFromKind(kind apiv1.Budget) (budgetRequest, error) {
 		req.Key = key
 	}
 	if kind.Metadata.Annotations != nil {
+		for name := range *kind.Metadata.Annotations {
+			if name != AnnotationOrgID {
+				return budgetRequest{}, invalidBudget("metadata.annotations", msgAnnotations)
+			}
+		}
 		if org, ok := (*kind.Metadata.Annotations)[AnnotationOrgID]; ok {
 			org = strings.TrimSpace(org)
 			if org == "" {
@@ -368,7 +375,7 @@ func (s *budgetService) create(ctx context.Context, ouID, createdBy string, req 
 	// Sent after the commit and not retried: a failure is logged, and a gateway that
 	// misses it gets the budget when it next connects.
 	s.gateways.SendBudget(ctx, budget, true)
-	return s.response(ctx, ouID, budget)
+	return s.committed(ctx, ouID, budget), nil
 }
 
 // prepareBudget checks a new budget and every name it refers
@@ -549,6 +556,17 @@ func (s *budgetService) response(ctx context.Context, ouID string, b *gwmodels.B
 	return &resps[0], nil
 }
 
+// committed is the answer to a write that is already stored. When the spend cannot be read, the
+// budget is returned without it: an error would tell the caller the write did not happen.
+func (s *budgetService) committed(ctx context.Context, ouID string, b *gwmodels.Budget) *apiv1.Budget {
+	resp, err := s.response(ctx, ouID, b)
+	if err != nil {
+		slog.Error("Failed to read the spend of a saved budget", "budgetId", b.ID, "orgId", ouID, "error", err)
+		return BudgetAsKind(b)
+	}
+	return resp
+}
+
 // responses are budgets as the API returns them, each with its spend this period
 // (currentPeriod), read in one query.
 func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*gwmodels.Budget) ([]apiv1.Budget, error) {
@@ -717,6 +735,21 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 	})
 }
 
+// sameBudgetFilters reports whether two filter lists hold the same filters. Their order does not
+// matter: filters combine with AND, and a CSV row writes them in its own column order.
+func sameBudgetFilters(a, b []gwmodels.BudgetFilter) bool {
+	keys := func(filters []gwmodels.BudgetFilter) []string {
+		out := make([]string, len(filters))
+		for i, f := range filters {
+			key, _ := json.Marshal(f) // a filter is strings only, so it always encodes
+			out[i] = string(key)
+		}
+		slices.Sort(out)
+		return out
+	}
+	return slices.Equal(keys(a), keys(b))
+}
+
 // fixedFieldsUnchanged checks an update sends the fields fixed after creation as stored:
 // period, limit.splitBy and filters.
 func fixedFieldsUnchanged(b *gwmodels.Budget, req budgetRequest) error {
@@ -738,7 +771,7 @@ func fixedFieldsUnchanged(b *gwmodels.Budget, req budgetRequest) error {
 	if err != nil {
 		return err
 	}
-	if len(filters) != len(stored.Filters) || (len(filters) > 0 && !reflect.DeepEqual(filters, stored.Filters)) {
+	if !sameBudgetFilters(filters, stored.Filters) {
 		return fixed("spec.filters", "Filters")
 	}
 	return nil
@@ -796,7 +829,7 @@ func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Bud
 	modkit.AuditResource(ctx, gwaudit.ResourceBudget, b.ID.String(), name)
 	// After the commit, and not retried: see create.
 	s.gateways.SendBudget(ctx, b, false)
-	return s.response(ctx, ouID, b)
+	return s.committed(ctx, ouID, b), nil
 }
 
 func (s *budgetService) Delete(ctx context.Context, ouID, name string) error {
@@ -990,9 +1023,17 @@ func budgetCountsAgent(c *gwmodels.BudgetConfig, project, agent string) bool {
 			}
 		}
 	}
+	for _, e := range c.Exemptions {
+		switch {
+		case e.Type == budgetTypeProject && e.ID != nil && *e.ID == project:
+			return false
+		case e.Type == budgetTypeAgent && e.ID != nil && e.Project != nil && *e.Project == project && *e.ID == agent:
+			return false
+		}
+	}
 	switch {
 	case agentsNamed:
-		return agentNamed
+		return agentNamed && (!projectsNamed || projectNamed)
 	case anyAgent:
 		return !projectsNamed || projectNamed
 	}
@@ -1401,7 +1442,20 @@ func (s *budgetService) checkEditableReferences(ctx context.Context, ouID string
 			return err
 		}
 	}
-	return s.checkChannels(ctx, ouID, budgetProjects(b), b.Warnings)
+	return s.checkChannels(ctx, ouID, warningProjects(b), b.Warnings)
+}
+
+// warningProjects are the projects a budget's channels are checked against: those its warnings
+// can be sent for. A limit split by project or agent warns for the project of the usage that
+// crossed it. Any other budget warns for the one project it counts, so one counting several
+// warns for none, and may use only the channels an organization-level budget may.
+func warningProjects(b *gwmodels.BudgetConfig) []string {
+	projects := budgetProjects(b)
+	split := b.Limit.SplitBy
+	if len(projects) > 1 && (split == nil || (split.Type != budgetTypeProject && split.Type != budgetTypeAgent)) {
+		return nil
+	}
+	return projects
 }
 
 // requireChannelAccess refuses naming a notification channel the budget does not already have

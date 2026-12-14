@@ -241,6 +241,18 @@ func (s *BudgetWarningService) parseUsage(gatewayID string, payload json.RawMess
 
 // coalesce merges totals into the organization's pending ones, keeping the higher.
 func (s *BudgetWarningService) coalesce(ouID string, msg GatewayUsageMessage) {
+	// Every entry is checked before the merge, so that an invalid one does not replace the
+	// labels of a valid total still waiting to be written, and before the lock, which no log
+	// call may hold.
+	entries := make([]GatewayUsageEntry, 0, len(msg.Usages))
+	for _, a := range msg.Usages {
+		if err := checkUsageEntry(ouID, a); err != nil {
+			warnLimited("usage:"+a.UsageUUID, "Invalid budget usage ignored",
+				"usageUuid", a.UsageUUID, "reason", err.Error())
+			continue
+		}
+		entries = append(entries, a)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	p := s.pending[ouID]
@@ -248,12 +260,7 @@ func (s *BudgetWarningService) coalesce(ouID string, msg GatewayUsageMessage) {
 		p = &pendingUsage{usages: map[usageEntryKey]GatewayUsageEntry{}}
 		s.pending[ouID] = p
 	}
-	for _, a := range msg.Usages {
-		if !gwutil.IsCanonicalAmount(a.Spent) {
-			warnLimited("usage:"+a.Budget+":"+a.UsageUUID, "Invalid budget usage ignored",
-				"budget", a.Budget, "usageUuid", a.UsageUUID, "reason", amountReason("spent", a.Spent))
-			continue
-		}
+	for _, a := range entries {
 		if a.Source == "" {
 			a.Source = gwmodels.BudgetUsageNoSource
 		}
@@ -376,15 +383,24 @@ type usageWriteResult struct {
 	heldUsages []GatewayUsageEntry
 }
 
+// checkUsageEntry reports why a gateway's usage entry could not be stored for any budget.
+func checkUsageEntry(ouID string, a GatewayUsageEntry) error {
+	if gwutil.HasUnstorableText(a.Budget) {
+		return errors.New("budget has a NUL or invalid UTF-8")
+	}
+	_, err := usageRow(&gwmodels.Budget{}, ouID, a)
+	return err
+}
+
 // usageRow validates one reported usage.
 func usageRow(b *gwmodels.Budget, ouID string, a GatewayUsageEntry) (gwmodels.BudgetUsage, error) {
 	budgetUsageID, err := uuid.Parse(a.UsageUUID)
 	if err != nil {
-		return gwmodels.BudgetUsage{}, fmt.Errorf("usageUuid: %w", err)
+		return gwmodels.BudgetUsage{}, errors.New("usageUuid is not a UUID")
 	}
 	periodStart, err := time.Parse(time.DateOnly, a.PeriodStart)
 	if err != nil {
-		return gwmodels.BudgetUsage{}, fmt.Errorf("periodStart: %w", err)
+		return gwmodels.BudgetUsage{}, errors.New("periodStart is not a date")
 	}
 	if !gwutil.IsCanonicalAmount(a.Spent) {
 		return gwmodels.BudgetUsage{}, errors.New(amountReason("spent", a.Spent))
@@ -654,7 +670,8 @@ func warningNotice(b *gwmodels.Budget, row gwmodels.BudgetUsage, threshold int, 
 	}
 	return notifyv1.Notification{
 		OrgID: b.OrgID, OrgName: b.OrgName, Channels: channels, Type: BudgetWarningEvent,
-		ID:      fmt.Sprintf("budget:%s:%s:%s:%s", b.ID, period.Format(time.DateOnly), row.BudgetUsageID, at.FloatString(2)),
+		// The threshold amount exactly: two of them can round to the same cent.
+		ID:      fmt.Sprintf("budget:%s:%s:%s:%s", b.ID, period.Format(time.DateOnly), row.BudgetUsageID, at.RatString()),
 		Project: project, Agent: agent, Subject: b.Name,
 		Data: map[string]any{
 			"budget":      b.Name,

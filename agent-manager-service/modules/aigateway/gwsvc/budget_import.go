@@ -460,7 +460,13 @@ func csvList(v string) []string {
 func decodeCSVJSON(v string, out any) error {
 	d := json.NewDecoder(strings.NewReader(v))
 	d.DisallowUnknownFields()
-	return d.Decode(out)
+	if err := d.Decode(out); err != nil {
+		return err
+	}
+	if !atEnd(d) {
+		return errors.New("content after the JSON value")
+	}
+	return nil
 }
 
 // budgetCSVColumn names the CSV column of a payload field, so a row's error points at

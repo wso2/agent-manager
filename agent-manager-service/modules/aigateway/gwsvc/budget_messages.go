@@ -41,6 +41,7 @@ const (
 	msgExemptions   = "Exemptions are invalid"
 	msgThresholds   = "Warning percentages are invalid"
 	msgChannels     = "Notification channels are invalid"
+	msgAnnotations  = "Annotations are invalid"
 	msgExpression   = "CEL expression is invalid"
 	msgQuery        = "Query is invalid"
 	msgCSV          = "CSV file is invalid"

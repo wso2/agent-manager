@@ -541,7 +541,12 @@ func costGroupOf(r gwmodels.CostUsage, groupBy, orgName string) (id, project *st
 		return &orgName, nil
 	}
 	if groupBy == costByAgent {
-		return dim(costByAgent), dim(costByProject)
+		// Requests that carried no agent are one group, whichever project they were in.
+		agent := dim(costByAgent)
+		if agent == nil {
+			return nil, nil
+		}
+		return agent, dim(costByProject)
 	}
 	if _, ok := costDimension[groupBy]; ok {
 		return dim(groupBy), nil

@@ -178,7 +178,7 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"gateway:delete":        gatewayFields,
 		"gateway:push_manifest": {"policyCount": "count"},
 		// A gateway sending its model price file: the models it listed and the ones added.
-		"gateway:push_pricing": {"modelCount": "count", "addedCount": "count"},
+		"gateway:push_pricing": {"modelCount": "count", "addedCount": "count", "updatedCount": "count"},
 		"budget:delete":        {"budgetName": "name"},
 		// An import: the budgets it created and the ones it updated.
 		"budget:import": {"createdCount": "count", "updatedCount": "count"},

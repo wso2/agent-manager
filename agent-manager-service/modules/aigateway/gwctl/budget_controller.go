@@ -19,6 +19,7 @@ package gwctl
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
 	"io"
 	"mime"
 	"net/http"
@@ -231,7 +232,14 @@ func decodeBudgetKind(w http.ResponseWriter, r *http.Request) (apiv1.Budget, boo
 	}
 	decoder := json.NewDecoder(bytes.NewReader(body))
 	decoder.DisallowUnknownFields()
-	if err := decoder.Decode(&kind); err != nil {
+	err = decoder.Decode(&kind)
+	if err == nil {
+		// Decode reads one value and accepts whatever follows it.
+		if _, end := decoder.Token(); !errors.Is(end, io.EOF) {
+			err = errors.New("content after the budget")
+		}
+	}
+	if err != nil {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Budget is invalid", "", httpx.ErrCodeValidation)
 		return kind, false
 	}

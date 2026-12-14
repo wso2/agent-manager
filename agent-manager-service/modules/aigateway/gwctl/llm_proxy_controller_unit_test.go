@@ -21,10 +21,12 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 
 	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
@@ -35,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 const proxyTestOrg = "ou-acme"
@@ -454,4 +457,43 @@ func allowAll() *gwsvc.Permissions {
 	perms := gwsvc.NewPermissions()
 	perms.Use(func(context.Context, string) bool { return true })
 	return perms
+}
+
+// Nothing may follow the budget in a request body.
+func TestDecodeBudgetKind_RefusesContentAfterTheBudget(t *testing.T) {
+	body := `{"apiVersion":"ai-control-plane.choreolabs.com/v1","kind":"Budget","metadata":{"name":"team-cap"},` +
+		`"spec":{"displayName":"Team cap","limit":{"amount":"100","period":"month","action":"allow"}}}`
+	decode := func(body string) (bool, int) {
+		w := httptest.NewRecorder()
+		_, ok := decodeBudgetKind(w, httptest.NewRequest(http.MethodPost, "/budgets", strings.NewReader(body)))
+		return ok, w.Code
+	}
+
+	ok, _ := decode(body + "\n")
+	require.True(t, ok)
+	for _, trailing := range []string{" junk", " {}", "}"} {
+		ok, code := decode(body + trailing)
+		assert.False(t, ok, trailing)
+		assert.Equal(t, http.StatusBadRequest, code, trailing)
+	}
+}
+
+// emptyCatalog is a price catalog with nothing in it.
+type emptyCatalog struct{ gwsvc.PricingService }
+
+func (emptyCatalog) Catalog(context.Context, string, gwsvc.PricingQuery) (*apiv1.ModelPriceList, error) {
+	return &apiv1.ModelPriceList{}, nil
+}
+
+// The query limits count characters, not bytes.
+func TestGetPricing_CountsTheCharactersOfTheQuery(t *testing.T) {
+	get := func(provider string) int {
+		w := httptest.NewRecorder()
+		target := "/pricing?provider=" + url.QueryEscape(provider)
+		NewPricingController(emptyCatalog{}).GetPricing(w, httptest.NewRequest(http.MethodGet, target, nil))
+		return w.Code
+	}
+
+	assert.Equal(t, http.StatusOK, get(strings.Repeat("é", pricingMaxProvider)))
+	assert.Equal(t, http.StatusBadRequest, get(strings.Repeat("é", pricingMaxProvider+1)))
 }

@@ -18,6 +18,7 @@ package gwsvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"slices"
@@ -25,6 +26,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"gorm.io/gorm"
 )
 
 // Gateway events that carry control-plane budgets.
@@ -122,6 +124,9 @@ func (g *BudgetGateways) targets(ctx context.Context, ouID string) ([]string, er
 // ForGatewayID is ForGateway for the gateway with that ID in the organization.
 func (g *BudgetGateways) ForGatewayID(ctx context.Context, ouID, gatewayID string) ([]gwmodels.BudgetGatewayPayload, error) {
 	gateway, err := g.gatewayRepo.GetByUUID(gatewayID)
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, gwerr.ErrGatewayNotFound // deleted since it authenticated
+	}
 	if err != nil {
 		return nil, fmt.Errorf("failed to load gateway %s: %w", gatewayID, err)
 	}

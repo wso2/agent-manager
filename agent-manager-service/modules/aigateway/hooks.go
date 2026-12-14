@@ -21,11 +21,13 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
@@ -103,7 +105,14 @@ func refuseProviderInUse(db *gorm.DB, req modkit.HookRequest) error {
 // filter on, naming them. Budgets name the provider by its handle.
 func refuseProviderUsedByBudgets(ctx context.Context, db *gorm.DB, req modkit.HookRequest) error {
 	handle, _ := req.Object["handle"].(string)
-	budgets, err := gwrepo.NewLLMProviderRepo(db, nil).BudgetsUsing(ctx, req.OrgID, handle)
+	// A budget names a provider in a filter or in an exemption.
+	budgets, err := gwrepo.BudgetsUsing(db.WithContext(ctx), req.OrgID, func(c gwmodels.BudgetConfig) bool {
+		names := func(typ string, id *string) bool {
+			return typ == gwmodels.BudgetFilterLLMProvider && id != nil && *id == handle
+		}
+		return slices.ContainsFunc(c.Filters, func(f gwmodels.BudgetFilter) bool { return names(f.Type, f.ID) }) ||
+			slices.ContainsFunc(c.Exemptions, func(e gwmodels.BudgetExemption) bool { return names(e.Type, e.ID) })
+	})
 	if err != nil {
 		return fmt.Errorf("list the budgets of LLM provider %s: %w", req.ID, err)
 	}

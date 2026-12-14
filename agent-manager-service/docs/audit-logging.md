@@ -467,7 +467,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's
 | `ai_gateway:gateway:create` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:gateway:delete` | config | 3 warning | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:gateway:push_manifest` | config | 1 info | `policyCount` |
-| `ai_gateway:gateway:push_pricing` | config | 1 info | `addedCount`, `modelCount` |
+| `ai_gateway:gateway:push_pricing` | config | 1 info | `addedCount`, `modelCount`, `updatedCount` |
 | `ai_gateway:gateway:read` | read | 1 info | — |
 | `ai_gateway:gateway:update` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `requestedOrgId`, `vhost` |
 | `ai_gateway:llm_provider_gateway:read` | read | 1 info | — |

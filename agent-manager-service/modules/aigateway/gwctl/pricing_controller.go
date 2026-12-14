@@ -18,6 +18,7 @@ package gwctl
 
 import (
 	"net/http"
+	"unicode/utf8"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
@@ -49,7 +50,7 @@ const (
 func (c *pricingController) GetPricing(w http.ResponseWriter, r *http.Request) {
 	query := r.URL.Query()
 	q := gwsvc.PricingQuery{Search: query.Get("search"), Provider: query.Get("provider")}
-	if len(q.Search) > pricingMaxSearch || len(q.Provider) > pricingMaxProvider {
+	if utf8.RuneCountInString(q.Search) > pricingMaxSearch || utf8.RuneCountInString(q.Provider) > pricingMaxProvider {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Query is invalid", "", httpx.ErrCodeValidation)
 		return
 	}

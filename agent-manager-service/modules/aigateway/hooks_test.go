@@ -283,12 +283,12 @@ func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
 	g := migrated(t)
 	ctx := context.Background()
 	org, other := uuid.Must(uuid.NewV7()).String(), uuid.Must(uuid.NewV7()).String()
-	provider, channel := "openai", "finance-email"
+	provider, exempted, channel := "openai", "mistral", "finance-email"
 	cfg := gwmodels.BudgetConfig{
 		DisplayName: "Team cap", Status: "active",
 		Limit:      gwmodels.BudgetLimit{Amount: "100", Period: "month", Action: "allow"},
 		Filters:    []gwmodels.BudgetFilter{{Type: gwmodels.BudgetFilterLLMProvider, ID: &provider}},
-		Exemptions: []gwmodels.BudgetExemption{},
+		Exemptions: []gwmodels.BudgetExemption{{Type: gwmodels.BudgetFilterLLMProvider, ID: &exempted}},
 		Warnings:   &gwmodels.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{channel}},
 	}
 	budget := gwmodels.Budget{OrgID: org, Configuration: cfg}
@@ -319,6 +319,7 @@ func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
 		assert.Contains(t, refusedBy(t, validate(ctx, providerReq(org, provider))),
 			`LLM provider "openai" is used by budget(s) team-cap`)
 		require.NoError(t, validate(ctx, providerReq(org, "anthropic")), "no budget filters on it")
+		assert.Contains(t, refusedBy(t, validate(ctx, providerReq(org, exempted))), "team-cap", "a budget exempts it")
 		require.NoError(t, validate(ctx, providerReq(other, provider)), "the budget is another organization's")
 
 		// A budget created after Validate passed is found by Finalize, in the delete's transaction.
