@@ -108,17 +108,23 @@ jobs:
       # and amp-init mount no data-plane folder and get no store setting, and
       # observability-query never mounts amp-api's data. Each data-plane
       # folder is mounted read-only by its readers alone, but for the keys
-      # folder, which observability-query writes. Only observability.yaml
-      # skips the check of amp-api's certificate, which init copies into
-      # observability-query's settings alone.
+      # folder, which observability-query writes. Only observability-init's
+      # environment skips the check of amp-api's certificate, which init
+      # copies into observability-query's settings alone.
       - name: Check what amp and the data plane mount
         working-directory: deployments/compose
         run: |
           set -euo pipefail
-          # No Compose file sets it; observability.yaml does, for this stack's
-          # self-signed certificate.
-          test -z "$(grep -l CORE_INSECURE_SKIP_VERIFY docker-compose*.yml || true)"
-          grep -qx 'query.core-insecure-skip-verify: true' observability.yaml
+          # The main Compose file sets the one-machine values, for this
+          # stack's self-signed certificate and consoles; observability.yaml,
+          # which hybrid mode shares, sets neither.
+          test "$(grep -l CORE_INSECURE_SKIP_VERIFY docker-compose*.yml observability/docker-compose.yml || true)" = docker-compose.yml
+          test -z "$(grep -E '^query\.(allowed-origins|core-insecure-skip-verify):' observability.yaml || true)"
+          # The trace-reading consoles follow the API port, as ThunderID's do.
+          origins() { AMP_API_PORT=9100 THUNDER_CORS_ORIGINS="$1" docker compose --profile observability config --format json |
+            jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS'; }
+          test "$(origins '')" = http://localhost:9100,http://localhost:3000
+          test "$(origins https://amp.example.com)" = https://amp.example.com
           combos=(
             ""
             "-f docker-compose.yml -f docker-compose.build.yml -f docker-compose.dev.yml"
@@ -165,8 +171,9 @@ jobs:
               test -z "$(jq -r --arg s "$svc" '.services[$s].environment // {} | keys[] | select(test("PASSWORD$|SECRET$|TOKEN$"))' <<<"$cfg")"
             done
             test "$(jq -r '.services["observability-query"].user' <<<"$cfg")" = 1000:1000
-            # No service's environment sets the skip setting.
-            test -z "$(jq -r '.services[] | .environment.MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY // empty' <<<"$cfg")"
+            # Only observability-init's environment sets the skip setting.
+            test "$(jq -r '[.services | to_entries[] | select(.value.environment.MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)
+              | "\(.key)=\(.value.environment.MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)"] | join(",")' <<<"$cfg")" = observability-init=true
             # Ports on 127.0.0.1 only; the bundled ClickHouse's on none.
             test "$(jq -r '[.services["observability-query"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
             test "$(jq -r '[.services["otel-collector"].ports[].host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
@@ -179,12 +186,13 @@ jobs:
           done
         shell: bash
 
-      # The data plane on its own, for production. Agent Manager's side: the
-      # module on through AMP_MODULES, with no data-plane container. The
-      # folder: no bundled ClickHouse or credential step, the shared
-      # observability.yaml, and the credential as a secret of
-      # observability-query alone, in no container's environment.
-      - name: Check the data plane on its own
+      # Hybrid mode, the data plane on its own machine, for production. Agent
+      # Manager's side: the module on through AMP_MODULES, with no data-plane
+      # container. The folder: no bundled ClickHouse or credential step, the
+      # shared observability.yaml, the credential as a secret of
+      # observability-query alone, in no container's environment, and the
+      # setup SQL step off unless named.
+      - name: Check hybrid mode
         working-directory: deployments/compose
         run: |
           set -euo pipefail
@@ -207,14 +215,23 @@ jobs:
           test -z "$(jq -r '.services[].environment // {} | tostring' <<<"$cfg" | grep sample-credential || true)"
           test "$(jq -r '[.services[].ports[]?.host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
           # The same services as the main stack's, but for their mounts,
-          # networks, start order, amp-api's addresses and the credential.
+          # networks, start order, the one-machine settings and the
+          # credential.
           main="$(cd .. && COMPOSE_PROFILES=observability docker compose config --format json)"
           same() { jq -S '.services | with_entries(select(.key | test("^(observability-(init|migrate|query)|otel-collector)$")))
             | map_values(del(.volumes, .networks, .depends_on, .profiles))
             | .["observability-init"].environment |= del(.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE,
-                .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER)
+                .MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL, .MODULE_OBSERVABILITY_QUERY_KEYS_URL, .MODULE_OBSERVABILITY_STORE_FILE_OWNER,
+                .MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS, .MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY)
             | .["observability-query"] |= del(.read_only, .secrets)'; }
           diff <(same <<<"$main") <(same <<<"$cfg")
+          # The setup SQL step is observability-init but for what it runs:
+          # init, then the SQL alone on stdout.
+          sql="$(docker compose --profile setup config --format json)"
+          test "$(jq -r '.services["observability-setup-sql"] | (.entrypoint + .command) | join(" ")' <<<"$sql")" = \
+            "sh -c amp-observability init /out --config /etc/amp/observability.yaml >&2 && cat /out/store/setup.sql"
+          diff <(jq -S '.services["observability-init"] | del(.command, .entrypoint)' <<<"$sql") \
+            <(jq -S '.services["observability-setup-sql"] | del(.command, .entrypoint, .profiles)' <<<"$sql")
         shell: bash
 
       # The stop targets name every profile, so they stop the optional
@@ -261,7 +278,7 @@ jobs:
           test -z "$(jq -r '.services["amp-api"].environment | keys[] | select(startswith("MODULE_OBSERVABILITY_"))' <<<"$cfg")"
           printf '%s\n' BUNDLED_CLICKHOUSE=0 >> .env
           test "$(docker compose config --format json | jq -r '.services.clickhouse.deploy.replicas')" = 0
-          # The data plane on its own, pinned too.
+          # Hybrid mode's folder, pinned too.
           test -e observability/docker-compose.yml && test -e observability/.env.example && test ! -e observability/.env
           grep -q '^AMP_OBSERVABILITY_IMAGE=ghcr.io/wso2/amp-observability:v0.0.0-check$' observability/.env.example
           cp observability/.env.example observability/.env
@@ -316,8 +333,9 @@ jobs:
           grep -qx 'query.heartbeat-url: https://amp-api:9243/api/internal/v1/workloads/heartbeat' "$query"
           grep -qx 'query.keys-url: http://amp-api:8080/auth/external/jwks.json' "$query"
           grep -qx 'query.credential-file: /amp/credential/observability-query' "$query"
-          # The shipped observability.yaml skips the check of amp-api's
-          # self-signed certificate, for observability-query alone.
+          grep -qx 'query.allowed-origins: http://localhost:9000,http://localhost:3000' "$query"
+          # docker-compose.yml skips the check of amp-api's self-signed
+          # certificate, for observability-query alone.
           grep -qx 'query.core-insecure-skip-verify: "true"' "$query"
           test -z "$(grep core-insecure "$migrate" || true)"
           # No key names a password; values, such as URLs, are not read.
