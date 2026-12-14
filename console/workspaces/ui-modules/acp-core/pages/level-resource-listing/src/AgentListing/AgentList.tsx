@@ -21,6 +21,7 @@ import {
   Alert,
   Box,
   Button,
+  Link,
   SearchBar,
   Skeleton,
   Stack,
@@ -40,12 +41,20 @@ import {
   displayProvisionTypes,
   returnToState,
 } from "@agent-management-platform/views";
-import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  Link as RouterLink,
+  generatePath,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
   useDeleteAgent,
   useListAgents,
+  useListAllAgents,
+  useListAllProjects,
 } from "@agent-management-platform/api-client";
 import {
   ResourceListShell,
@@ -70,7 +79,10 @@ function AgentListSkeleton() {
   );
 }
 
-/** The project's agents: search, refresh, and a table with a delete action. */
+/**
+ * Agents with search and a delete action: the project's, or, outside a project, every
+ * project's with a Project column that opens that project's agents.
+ */
 export interface AgentListProps {
   /** Shows "New agent" beside the search, for pages without a header action. */
   showCreateAction?: boolean;
@@ -87,10 +99,27 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
   }>();
   const navigate = useNavigate();
   const location = useLocation();
-  const { data, isLoading, error } = useListAgents({
-    orgName: orgId,
-    projName: projectId,
-  });
+  // No project in the URL: the org-level page, listing every project's agents.
+  const allProjects = !projectId;
+  const projectAgents = useListAgents({ orgName: orgId, projName: projectId });
+  const orgAgents = useListAllAgents({ orgName: allProjects ? orgId : "" });
+  const { data, isLoading, error } = allProjects ? orgAgents : projectAgents;
+  // Project display names for the Project column; the handle stands in until they load.
+  const { data: projectList } = useListAllProjects({ orgName: allProjects ? orgId : "" });
+  const projectNames = useMemo(
+    () =>
+      new Map(
+        (projectList?.list ?? []).map((p) => [
+          p.metadata.name,
+          p.spec.displayName || p.metadata.name,
+        ]),
+      ),
+    [projectList],
+  );
+  const projectLabel = useCallback(
+    (name: string) => projectNames.get(name) ?? name,
+    [projectNames],
+  );
   const { mutate: deleteAgent } = useDeleteAgent();
   const canCreate = useFeatureAccess("agent_create");
   const canDelete = useFeatureAccess("agent_delete");
@@ -108,12 +137,13 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
       (agent) =>
         agent.displayName.toLowerCase().includes(term) ||
         agent.name.toLowerCase().includes(term) ||
+        (allProjects && projectLabel(agent.projectName).toLowerCase().includes(term)) ||
         // Labels match as `key:value`, so "env:prod" (or a fragment) filters by label.
         Object.entries(agent.labels ?? {}).some(([k, v]) =>
           `${k}:${v}`.toLowerCase().includes(term),
         ),
     );
-  }, [data?.agents, search]);
+  }, [data?.agents, search, allProjects, projectLabel]);
 
   useEffect(() => {
     setPage(0);
@@ -130,13 +160,13 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
     [filteredAgents, page, rowsPerPage],
   );
 
-  const confirmDelete = (agentName: string, displayName: string) =>
+  const confirmDelete = (projName: string, agentName: string, displayName: string) =>
     addConfirmation({
       analytics: { entity: "agent", action: "delete" },
       title: "Delete Agent?",
       description: `Are you sure you want to delete the agent "${displayName}"? This action cannot be undone.`,
       onConfirm: () =>
-        deleteAgent({ orgName: orgId, projName: projectId, agentName }),
+        deleteAgent({ orgName: orgId, projName, agentName }),
       confirmButtonColor: "error",
       confirmButtonIcon: <DeleteOutlineOutlined size={16} />,
       confirmButtonText: "Delete",
@@ -171,7 +201,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
               disabled={!data?.agents?.length}
             />
             <Box flexGrow={1} />
-            {showCreateAction && canCreate && (
+            {showCreateAction && canCreate && !allProjects && (
               <Button
                 variant="contained"
                 color="primary"
@@ -190,8 +220,10 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
         emptyState={{
           illustration: <User size={64} />,
           title: "No agents found",
-          description: "Create a new agent to get started",
-          action: canCreate ? (
+          description: allProjects
+            ? "Agents live in a project. Open a project to create one."
+            : "Create a new agent to get started",
+          action: canCreate && !allProjects ? (
             <Button variant="contained" startIcon={<Add />} onClick={handleAddAgent}>
               New agent
             </Button>
@@ -208,6 +240,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
             <ResourceTable.Head>
               <ResourceTable.Row variant="table">
                 <ResourceTable.Cell>Name</ResourceTable.Cell>
+                {allProjects && <ResourceTable.Cell>Project</ResourceTable.Cell>}
                 <ResourceTable.Cell>Type</ResourceTable.Cell>
                 <ResourceTable.Cell align="right">Created</ResourceTable.Cell>
               </ResourceTable.Row>
@@ -215,7 +248,8 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
             <ResourceTable.Body>
               {paginatedAgents.map((agent) => (
                 <ResourceTable.Row
-                  key={agent.name}
+                  // Names are unique only within a project.
+                  key={`${agent.projectName}/${agent.name}`}
                   hover
                   clickable
                   sx={canDelete ? RESOURCE_ROW_ACTIONS_SX : undefined}
@@ -234,6 +268,23 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                   <ResourceTable.Cell>
                     <ResourceTable.Name name={agent.displayName} />
                   </ResourceTable.Cell>
+                  {allProjects && (
+                    <ResourceTable.Cell>
+                      <Link
+                        component={RouterLink}
+                        to={generatePath(projectRoutes.children.agentListing.path, {
+                          orgId,
+                          projectId: agent.projectName,
+                        })}
+                        underline="hover"
+                        variant="body2"
+                        // The row opens the agent; this opens its project's agents.
+                        onClick={(e: React.MouseEvent) => e.stopPropagation()}
+                      >
+                        {projectLabel(agent.projectName)}
+                      </Link>
+                    </ResourceTable.Cell>
+                  )}
                   <ResourceTable.Cell>
                     <ResourceTable.Text>
                       {[
@@ -263,7 +314,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                             startIcon={<DeleteOutlineOutlined size={14} />}
                             onClick={(e) => {
                               e.stopPropagation();
-                              confirmDelete(agent.name, agent.displayName);
+                              confirmDelete(agent.projectName, agent.name, agent.displayName);
                             }}
                           >
                             Delete
