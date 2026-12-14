@@ -72,6 +72,7 @@ func a2aTransportsFor(basePath string) []A2ATransport {
 	if basePath == "" {
 		return a2aDefaultTransports()
 	}
+	// AMS only saves canonical paths; the trim guards a value edited on the resource outside AMS.
 	if basePath != "/" {
 		basePath = strings.TrimSuffix(basePath, "/")
 	}
