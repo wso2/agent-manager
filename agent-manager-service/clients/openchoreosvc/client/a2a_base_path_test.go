@@ -213,3 +213,14 @@ func TestA2ABasePathOfABuild(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "", details.A2ABasePath)
 }
+
+// A build list entry carries the base path too, so finding a build by its image needs no second read.
+func TestA2ABasePathOfABuildListEntry(t *testing.T) {
+	var r gen.WorkflowRun
+	require.NoError(t, json.Unmarshal([]byte(`{"metadata":{"name":"trip-planner-build-1"},
+		"spec":{"workflow":{"name":"amp-docker","parameters":{"a2aBasePath":"/v1"}}}}`), &r))
+
+	build, err := toWorkflowRunBuild(&r, "trip-planner", "proj")
+	require.NoError(t, err)
+	assert.Equal(t, "/v1", build.A2ABasePath)
+}

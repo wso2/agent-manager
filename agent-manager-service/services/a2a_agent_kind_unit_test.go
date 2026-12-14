@@ -204,7 +204,7 @@ func bothAt(prefix string) []A2ATransport {
 func TestA2AAgentKindPublishesTheBoundReleasesBasePath(t *testing.T) {
 	spec := renderedA2ATransports(t, a2aReleaseStub{
 		serviceURL: goldenA2APlatformURL + "/", releaseName: "trip-planner-build-7",
-		build: &models.BuildDetailsResponse{A2ABasePath: "/v1"}, saved: "/v2",
+		build: &models.BuildDetailsResponse{BuildResponse: models.BuildResponse{A2ABasePath: "/v1"}}, saved: "/v2",
 	})
 	assert.Equal(t, goldenA2APlatformURL, spec.Upstream.URL)
 	assert.Equal(t, bothAt("/v1"), spec.A2A.OperationConfigs.Transports)
@@ -213,7 +213,7 @@ func TestA2AAgentKindPublishesTheBoundReleasesBasePath(t *testing.T) {
 func TestA2AAgentKindPublishesAtTheRootForARootBasePath(t *testing.T) {
 	spec := renderedA2ATransports(t, a2aReleaseStub{
 		serviceURL: goldenA2APlatformURL + "/", releaseName: "trip-planner-build-7",
-		build: &models.BuildDetailsResponse{A2ABasePath: "/"},
+		build: &models.BuildDetailsResponse{BuildResponse: models.BuildResponse{A2ABasePath: "/"}},
 	})
 	assert.Equal(t, bothAt("/"), spec.A2A.OperationConfigs.Transports)
 }
@@ -328,7 +328,7 @@ func TestA2AAgentDrifted(t *testing.T) {
 	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
 	release := func(serviceURL, basePath string) a2aReleaseStub {
 		return a2aReleaseStub{serviceURL: serviceURL, releaseName: "trip-planner-build-7",
-			build: &models.BuildDetailsResponse{A2ABasePath: basePath}}
+			build: &models.BuildDetailsResponse{BuildResponse: models.BuildResponse{A2ABasePath: basePath}}}
 	}
 	atDefaults := a2aDeployedAt(goldenA2APlatformURL, a2aDefaultTransports())
 	atV1 := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))

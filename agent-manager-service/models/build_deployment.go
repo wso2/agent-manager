@@ -104,6 +104,9 @@ type BuildResponse struct {
 	// HealthChecks are the health checks this build recorded when it started. Nil when it
 	// has none, so an environment running this build uses the defaults.
 	HealthChecks *HealthChecks `json:"healthChecks,omitempty"`
+	// A2ABasePath is the A2A base path the build recorded; empty means /rpc and /rest. Internal: an A2A agent's
+	// endpoint basePath is not its base path.
+	A2ABasePath string `json:"-"`
 }
 
 // BuildParameters represents parameters for a build
@@ -178,7 +181,4 @@ type BuildDetailsResponse struct {
 	Steps           []BuildStep     `json:"steps,omitempty"`
 	DurationSeconds int32           `json:"durationSeconds,omitempty"`
 	InputInterface  *InputInterface `json:"inputInterface,omitempty"`
-	// A2ABasePath is the A2A base path the build recorded; empty means /rpc and /rest. Internal: an A2A agent's
-	// endpoint basePath is not its base path.
-	A2ABasePath string `json:"-"`
 }

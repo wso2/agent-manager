@@ -28,8 +28,8 @@ import (
 // An A2A build's endpoint basePath is "/" whatever its base path; the agent gets the base path the build recorded.
 func TestKindAgentInputInterfaceTakesTheBuildsA2ABasePath(t *testing.T) {
 	build := &models.BuildDetailsResponse{
+		BuildResponse:  models.BuildResponse{A2ABasePath: "/v1"},
 		InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"},
-		A2ABasePath:    "/v1",
 	}
 
 	iface := kindAgentInputInterface("a2a-agent", build, nil)

@@ -634,6 +634,7 @@ func toWorkflowRunBuild(run *gen.WorkflowRun, componentName, projectName string)
 			slog.Warn("failed to read a build's health checks", "build", run.Metadata.Name, "error", err)
 		}
 		build.HealthChecks = healthChecks
+		build.A2ABasePath = a2aBasePathFromWorkflowParameters(params)
 	}
 
 	return build, nil
@@ -717,9 +718,6 @@ func toBuildDetailsResponse(run *gen.WorkflowRun, componentName, projectName str
 	details := &models.BuildDetailsResponse{
 		BuildResponse:  *build,
 		InputInterface: inputInterface,
-	}
-	if workflowConfig != nil && workflowConfig.Parameters != nil {
-		details.A2ABasePath = a2aBasePathFromWorkflowParameters(*workflowConfig.Parameters)
 	}
 
 	// Populate schema content from the resolved workload annotation. For custom agents the
