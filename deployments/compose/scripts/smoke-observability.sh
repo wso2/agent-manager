@@ -21,6 +21,8 @@
 #   - observability-query alone writes the keys folder, which the collector
 #     mounts read-only: the folder 0755 and the keys file 0644, both owned
 #     by 1000, and the file holds the keys amp-api serves;
+#   - with the bundled gateway, amp-api writes its key 0640 in a 0750
+#     folder, both owned by 1000, and gateway-runtime can read it;
 #   - observability-query skips the check of amp-api's self-signed
 #     certificate only because its setting says so, logged that warning
 #     once, and connected without a restart;
@@ -32,6 +34,8 @@
 #     is read back with a user token; a user of another organization reads
 #     none of it, and no token, an agent key, a workload token or a bad user
 #     token reads nothing;
+#   - with the bundled gateway, a call it refuses for want of an API key,
+#     carrying that span in traceparent, adds one gateway span under it;
 #   - `amp module health observability` shows observability-query connected,
 #     and no other workload, the store answering and a newest span no older
 #     than this run, and names the collector and the keys' last fetch from
@@ -59,7 +63,8 @@
 # ClickHouse; with neither, they are skipped. They never use a store password.
 #
 # Settings come from the environment, else from .env next to the compose
-# files: AMP_API_PORT, AMP_OTLP_PORT, AMP_QUERY_PORT and COMPOSE_PROJECT_NAME.
+# files: AMP_API_PORT, AMP_OTLP_PORT, AMP_QUERY_PORT, GATEWAY_HOST,
+# GATEWAY_PORT and COMPOSE_PROJECT_NAME.
 # It recreates amp-api with the compose files and the module list it was
 # started with.
 # The admin password is AMP_ADMIN_PASSWORD if set, else the one amp-init
@@ -91,6 +96,7 @@ OTLP_PORT=$(setting AMP_OTLP_PORT 4318)
 OTLP=http://localhost:$OTLP_PORT
 QUERY_PORT=$(setting AMP_QUERY_PORT 9098)
 QUERY=http://localhost:$QUERY_PORT
+GW=http://$(setting GATEWAY_HOST default-default.gateway.localhost):$(setting GATEWAY_PORT 19080)
 PROJECT=$(setting COMPOSE_PROJECT_NAME amp)
 container() { # SERVICE [-a]: its running container, or with -a its newest
   docker ps -q ${2:+"$2"} --filter "label=com.docker.compose.project=$PROJECT" \
@@ -141,7 +147,8 @@ JWT_DIR=/var/lib/agent-manager/secrets/jwt
 SIGNING_KEY=$JWT_DIR/private.pem
 P=obs-smoke-$RANDOM
 AG=obs-agent-$RANDOM
-CREATED=no DELETED=no ROTATING=no STOPPED=no QUERY_STOPPED=no MODULE_OFF=no
+LP=obs-smoke-llm-$RANDOM
+CREATED=no DELETED=no LP_CREATED=no ROTATING=no STOPPED=no QUERY_STOPPED=no MODULE_OFF=no
 pass=0 fail=0 skipped=0
 
 check() { # NAME WANT GOT
@@ -314,6 +321,29 @@ stored() {
   done
   echo no
 }
+# Calls the smoke's LLM provider through the bundled gateway with no API key,
+# under SPAN of TRACE, until its route is there: TRACE SPAN.
+gateway_call() {
+  local _ code=
+  for _ in $(seq 60); do
+    code=$(curl -s -o /dev/null -w '%{http_code}' -X POST -H "traceparent: 00-$1-$2-01" \
+      -H 'Content-Type: application/json' -d '{"model":"smoke","messages":[]}' "$GW/$LP/chat/completions")
+    [ "$code" = 404 ] || break
+    sleep 1
+  done
+  printf '%s' "$code"
+}
+# The parents of the gateway spans in TRACE's span list, waiting up to 30 seconds for one: TRACE.
+gateway_parents() {
+  local _ got=
+  for _ in $(seq 30); do
+    read_query "$DIR/user.h" "/traces/$1/spans?$SCOPE&$WINDOW" >/dev/null
+    got=$(jq -r '[.spans[]? | select(.source == "gateway") | .parentSpanId] | join(",")' "$BODY" 2>/dev/null)
+    [ -n "$got" ] && break
+    sleep 1
+  done
+  printf '%s' "$got"
+}
 # The store's count of an agent's spans: ORG AGENT. Read as ClickHouse's
 # default user, which its image keeps to the container's own loopback.
 store_spans() {
@@ -364,6 +394,7 @@ cleanup() {
   if [ "$CREATED" = yes ]; then
     signin
     [ "$DELETED" = yes ] || api -X DELETE "$API/api/v1/agents/$AG?project=$P" >/dev/null
+    if [ "$LP_CREATED" = yes ]; then api -X DELETE "$API/api/v1/llm-providers/$LP" >/dev/null; fi
     api -X DELETE "$API/api/v1/projects/$P" >/dev/null
   fi
   rm -rf "$DIR"
@@ -438,6 +469,18 @@ check collector-reads-keys false "$(keys_rw "$COLLECTOR_C")"
 check keys-folder "755 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/keys)"
 check keys-file "644 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/keys/jwks.json)"
 check keys-file-holds-api-keys "$(api_kids)" "$(file_kids)"
+# With the bundled gateway, amp-api writes its key for itself and its group
+# alone, which gateway-runtime joins.
+GATEWAY_C=$(container gateway-runtime)
+if [ -n "$GATEWAY_C" ]; then
+  check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
+  check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
+  check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
+else
+  skip span-key-folder "no gateway-runtime"
+  skip span-key-file "no gateway-runtime"
+  skip gateway-runtime-reads-span-key "no gateway-runtime"
+fi
 
 # --- The schema step ------------------------------------------------------------------
 # It applied the schema, reading only its own folder: no core volume, a
@@ -499,6 +542,26 @@ check span-spoofed-org-gone no "$(yes_no grep -q spoofed-org "$BODY")"
 check query-no-token 401 "$(read_query - "$LIST")"
 check query-agent-key 401 "$(read_query "$DIR/agent.h" "$LIST")"
 check query-no-agent 400 "$(read_query "$DIR/user.h" "/traces?$WINDOW")"
+
+# --- A call through the bundled gateway ------------------------------------------------
+# A provider that asks for an API key, so the gateway refuses the call itself;
+# its upstream never resolves, so nothing leaves the stack.
+if [ -n "$GATEWAY_C" ]; then
+  LP_CREATED=yes
+  check llm-provider-create 201 "$(api -X POST "$API/api/v1/llm-providers" -d "$(jq -n --arg n "$LP" '{
+    apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "LlmProvider", metadata: {name: $n},
+    spec: {displayName: ("Smoke " + $n), template: "openai", upstream: {main: {url: "http://upstream.invalid/v1",
+      auth: {type: "api-key", header: "Authorization", value: "Bearer smoke-placeholder"}}}}}')")"
+  check llm-provider-on-gateway 200 "$(api -X PUT "$API/api/v1/llm-providers/$LP/gateway-config" -d "$(jq -n --arg n "$LP" '{
+    context: ("/" + $n), security: {enabled: true, apiKey: {enabled: true, key: "API-Key", in: "header"}},
+    accessControl: {mode: "allow_all", exceptions: []}, gateways: ["default"]}')")"
+  check gateway-call-refused 401 "$(gateway_call "$TRACE" "$SPAN")"
+  check gateway-span-under-agent-span "$SPAN" "$(gateway_parents "$TRACE")"
+else
+  for c in llm-provider-create llm-provider-on-gateway gateway-call-refused gateway-span-under-agent-span; do
+    skip "$c" "no gateway-runtime"
+  done
+fi
 
 # --- Two organizations ------------------------------------------------------------------
 # What amp-api would sign for another organization: the same user and agent

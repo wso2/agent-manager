@@ -98,6 +98,8 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `JWT_SIGNING_DEFAULT_ENVIRONMENT` | `jwt.signing_default_environment` | `default` | Environment an agent token names when none is given. |
 | `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `00000000-0000-0000-0000-000000000001` | The trial organization file sign-in tokens name, and the organization the AI Gateway registers its default gateway in. Connecting an identity provider starts in its own organization: set this to it (its tokens' ouId) for the default gateway to be there. |
 | `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The trial organization's handle. Do not change it once in use: traces are found by it. |
+| `IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS` | `identity.provider_allow_private_endpoints` | `false` | Allow the identity provider endpoints the platform calls (token, registration and discovery) on private or loopback addresses, such as an identity server inside your network. https is still required unless IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS is set. The authorization endpoint and JWKS URI are only stored and shown, for browsers and gateways, so any address is accepted for them. |
+| `IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS` | `identity.provider_allow_http_endpoints` | `false` | Allow identity provider endpoints over plain http, which sends credentials in the clear; for local development. |
 
 ## Identity provider
 
@@ -177,7 +179,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_DOCS_URL` | `console.docs_url` | `https://choreolabs.com/agent-platform/docs/next` | Documentation the console links to. |
 | `CONSOLE_GATEWAY_CONTROL_PLANE_URL` | `console.gateway_control_plane_url` |  | The internal server URL a gateway is told to connect to. |
 | `CONSOLE_PORTAL_CONTROL_PLANE_URL` | `console.portal_control_plane_url` |  | The base URL of the internal server as an API portal reaches it, without a path (e.g. https://amp.internal:9243); the console adds /m/ai-hub/webhooks/events to show the portal's webhook target. Unset shows a placeholder. |
-| `CONSOLE_GATEWAY_VERSION` | `console.gateway_version` |  | Gateway version shown in setup instructions. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_BASE_URL` | `console.agent_manager_internal_base_url` |  | The internal server, as the console shows it. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_CP_HOST` | `console.agent_manager_internal_cp_host` |  | The internal server host, as the console shows it. |
 | `CONSOLE_CONFIG_DISCOVERY_BASE_URL` | `console.config_discovery_base_url` |  | Configuration discovery URL. |
@@ -246,6 +247,8 @@ modules:
 | `default_gateway_type` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TYPE` | `BOTH` | What the registered gateway handles: INGRESS, EGRESS or BOTH. |
 | `default_gateway_token` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN` |  | The registered gateway's registration token; generated and kept by amp init when unset. **Secret.** |
 | `default_gateway_token_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN_FILE` |  | A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset. |
+| `default_gateway_span_key_file` | `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SPAN_KEY_FILE` |  | Where the registered gateway's gateway key is written, as an OTEL_EXPORTER_OTLP_TRACES_HEADERS line; empty writes none. |
+| `span_keys_file` | `MODULE_AI_GATEWAY_SPAN_KEYS_FILE` |  | Where the public keys of every gateway key are written, for the collector to check gateway spans with; empty writes none. |
 | `a2a_card_fetch_dial_addr` | `MODULE_AI_GATEWAY_A2A_CARD_FETCH_DIAL_ADDR` |  | host:port every A2A agent card fetch dials instead of the card URL's host. |
 | `manifest_cache_backend` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_BACKEND` | `memory` | Where deployment manifests are cached: memory or redis. |
 | `manifest_cache_redis_host` | `MODULE_AI_GATEWAY_MANIFEST_CACHE_REDIS_HOST` |  | Redis host for the manifest cache. |
@@ -270,6 +273,8 @@ modules:
 | `agent_cors_allowed_methods` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_METHODS` | `GET,POST,PUT,DELETE,PATCH,OPTIONS` | CORS methods an agent's gateway route allows. |
 | `agent_cors_allowed_headers` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_HEADERS` | `authorization,Content-Type,Origin,X-API-Key` | CORS headers an agent's gateway route allows. |
 | `agent_cors_allow_credentials` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOW_CREDENTIALS` | `false` | Whether an agent's gateway route allows credentials. |
+| `cost_management_enabled` | `MODULE_AI_GATEWAY_COST_MANAGEMENT_ENABLED` | `true` | Whether cost management is on: budgets, AI costs and the price catalog. Off, their REST APIs answer 404 and gateways' usage and cost reports are ignored. |
+| `budget_usage_flush_seconds` | `MODULE_AI_GATEWAY_BUDGET_USAGE_FLUSH_SECONDS` | `5` | How often gateways' budget usage and AI cost totals are written to the database. |
 
 ## Module: ai-hub
 
@@ -292,7 +297,7 @@ modules:
 | `webhook_source_name` | `MODULE_AI_HUB_WEBHOOK_SOURCE_NAME` | `developer-portal` | The origin recorded on plans the developer portal copies in. |
 | `allow_private_addresses` | `MODULE_AI_HUB_ALLOW_PRIVATE_ADDRESSES` | `false` | Let API portals resolve to private or loopback addresses (an on-premises portal on an internal network); link-local (cloud metadata), unspecified, multicast and broadcast addresses stay refused. Off, a portal URL must reach a public address. |
 | `ca_cert_path` | `MODULE_AI_HUB_CA_CERT_PATH` |  | A PEM bundle trusted besides the system roots when calling API portals (a portal with a certificate from a private CA). |
-| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `30` | How long each call to an API portal may take, in seconds (1 to 300). A connection check, with its retries, stops after 60 seconds. |
+| `request_timeout_seconds` | `MODULE_AI_HUB_REQUEST_TIMEOUT_SECONDS` | `5` | How long each call to an API portal may take, in seconds (1 to 300), as on the API Control Plane; uploading a listing's content may take twice as long. A failed call that can be repeated is tried once more. A connection check, with its retries, stops after 60 seconds. |
 
 ## Module: observability
 

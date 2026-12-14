@@ -73,10 +73,6 @@ func gatewayDocument(gw *gwsvc.GatewayResponse) apiv1.GatewayDocument {
 		updated := gw.UpdatedAt
 		status.UpdateTimestamp = &updated
 	}
-	if gw.IdentityProviderMode != "" {
-		mode := apiv1.GatewayIdentityProviderMode(gw.IdentityProviderMode)
-		status.IdentityProviderMode = &mode
-	}
 	return apiv1.GatewayDocument{
 		ApiVersion: gwconv.GroupVersion,
 		Kind:       kindGateway,
@@ -185,4 +181,15 @@ func gatewayUpdateFromDocument(doc apiv1.GatewayDocument, existing *gwmodels.Gat
 		IsCritical:  derefBool(s.IsCritical),
 		Properties:  properties,
 	}, nil
+}
+
+func derefString(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func derefBool(b *bool) bool {
+	return b != nil && *b
 }

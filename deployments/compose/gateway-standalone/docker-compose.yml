@@ -1,0 +1,98 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs LLC licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# One AI Gateway of your own, on Docker, connected to a Choreo AI Management
+# Platform that runs elsewhere. Add the gateway in the console, then set .env
+# from .env.example and run: docker compose up -d --wait (README.md).
+#
+# It reads the bundled gateway's files beside it (../gateway): render.sh
+# writes the gateway's admin password, encryption key and listener
+# certificate on the first run, and config.toml from config.toml.tmpl on
+# every run, so this gateway runs the same configuration as the bundled one.
+name: amp-gateway
+
+x-ca: &ca
+  # Agent Manager's certificate is checked against the system store plus the
+  # CA in GATEWAY_CONTROLPLANE_CA_DIR (a folder with the CA's PEM file).
+  SSL_CERT_DIR: /etc/ssl/certs:/etc/gateway/controlplane-ca
+
+services:
+  gateway-config:
+    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
+    # Gives each file to the gateway's user.
+    user: "0:0"
+    entrypoint: ["/bin/sh", "/amp/gateway/render.sh"]
+    environment:
+      GATEWAY_CONTROLPLANE_URL: ${GATEWAY_CONTROLPLANE_URL:?set GATEWAY_CONTROLPLANE_URL in .env}
+      GATEWAY_TOKEN: ${GATEWAY_TOKEN:?set GATEWAY_TOKEN in .env}
+      GATEWAY_AMP_JWKS_URL: ${GATEWAY_AMP_JWKS_URL:?set GATEWAY_AMP_JWKS_URL in .env}
+      GATEWAY_HOST: ${GATEWAY_HOST:?set GATEWAY_HOST in .env}
+      GATEWAY_CONTROLPLANE_INSECURE: ${GATEWAY_CONTROLPLANE_INSECURE:-false}
+      GATEWAY_THUNDER_ISSUER: ${GATEWAY_THUNDER_ISSUER:-}
+      GATEWAY_THUNDER_JWKS_URL: ${GATEWAY_THUNDER_JWKS_URL:-}
+      GATEWAY_FILE_OWNER: "10001:10001"
+    volumes:
+      - ../gateway:/amp/gateway:ro
+      - gateway-config:/amp/gw
+
+  gateway-controller:
+    image: ${GATEWAY_CONTROLLER_IMAGE:-ghcr.io/wso2/api-platform/gateway-controller:2026.09.24}
+    command: ["-config", "/amp/gw/config.toml"]
+    environment:
+      <<: *ca
+      GATEWAY_CONTROLLER_HOST: gateway-controller
+    volumes:
+      - gateway-config:/amp/gw:ro
+      - gateway-data:/app/data
+      # The model prices the controller posts to Agent Manager's price catalog after it connects.
+      - ../gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
+      - ${GATEWAY_CONTROLPLANE_CA_DIR:-controlplane-ca}:/etc/gateway/controlplane-ca:ro
+    depends_on:
+      gateway-config:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://localhost:9092/api/admin/v1/health >/dev/null"]
+      interval: 3s
+      retries: 40
+    restart: unless-stopped
+
+  gateway-runtime:
+    image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:2026.09.24}
+    command: ["--pol.config", "/amp/gw/config.toml"]
+    ports:
+      - "${GATEWAY_PORT:-19080}:19080"
+    environment:
+      <<: *ca
+      GATEWAY_CONTROLLER_HOST: gateway-controller
+      ROUTER_ADMIN_ENABLED: "false"
+    volumes:
+      - gateway-config:/amp/gw:ro
+      - ../gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
+      - ${GATEWAY_CONTROLPLANE_CA_DIR:-controlplane-ca}:/etc/gateway/controlplane-ca:ro
+    depends_on:
+      gateway-controller:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 19080"]
+      interval: 3s
+      retries: 40
+    restart: unless-stopped
+
+volumes:
+  gateway-config:
+  gateway-data:
+  # Empty unless GATEWAY_CONTROLPLANE_CA_DIR names a folder.
+  controlplane-ca:

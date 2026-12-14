@@ -362,6 +362,195 @@ func (e ApiPortalStatusState) Valid() bool {
 	}
 }
 
+// Defines values for BudgetApiVersion.
+const (
+	BudgetApiVersionAiControlPlaneChoreolabsComv1 BudgetApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the BudgetApiVersion enum.
+func (e BudgetApiVersion) Valid() bool {
+	switch e {
+	case BudgetApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BudgetKind.
+const (
+	BudgetKindBudget BudgetKind = "Budget"
+)
+
+// Valid indicates whether the value is a known member of the BudgetKind enum.
+func (e BudgetKind) Valid() bool {
+	switch e {
+	case BudgetKindBudget:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BudgetExemptionType.
+const (
+	BudgetExemptionTypeAgent       BudgetExemptionType = "agent"
+	BudgetExemptionTypeApiKey      BudgetExemptionType = "apiKey"
+	BudgetExemptionTypeAttribute   BudgetExemptionType = "attribute"
+	BudgetExemptionTypeLlmProvider BudgetExemptionType = "llmProvider"
+	BudgetExemptionTypeProject     BudgetExemptionType = "project"
+)
+
+// Valid indicates whether the value is a known member of the BudgetExemptionType enum.
+func (e BudgetExemptionType) Valid() bool {
+	switch e {
+	case BudgetExemptionTypeAgent:
+		return true
+	case BudgetExemptionTypeApiKey:
+		return true
+	case BudgetExemptionTypeAttribute:
+		return true
+	case BudgetExemptionTypeLlmProvider:
+		return true
+	case BudgetExemptionTypeProject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BudgetFilterType.
+const (
+	BudgetFilterTypeAgent       BudgetFilterType = "agent"
+	BudgetFilterTypeApiKey      BudgetFilterType = "apiKey"
+	BudgetFilterTypeAttribute   BudgetFilterType = "attribute"
+	BudgetFilterTypeLlmProvider BudgetFilterType = "llmProvider"
+	BudgetFilterTypeProject     BudgetFilterType = "project"
+)
+
+// Valid indicates whether the value is a known member of the BudgetFilterType enum.
+func (e BudgetFilterType) Valid() bool {
+	switch e {
+	case BudgetFilterTypeAgent:
+		return true
+	case BudgetFilterTypeApiKey:
+		return true
+	case BudgetFilterTypeAttribute:
+		return true
+	case BudgetFilterTypeLlmProvider:
+		return true
+	case BudgetFilterTypeProject:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BudgetImportRowResultAction.
+const (
+	BudgetImportRowResultActionCreate BudgetImportRowResultAction = "create"
+	BudgetImportRowResultActionSkip   BudgetImportRowResultAction = "skip"
+	BudgetImportRowResultActionUpdate BudgetImportRowResultAction = "update"
+)
+
+// Valid indicates whether the value is a known member of the BudgetImportRowResultAction enum.
+func (e BudgetImportRowResultAction) Valid() bool {
+	switch e {
+	case BudgetImportRowResultActionCreate:
+		return true
+	case BudgetImportRowResultActionSkip:
+		return true
+	case BudgetImportRowResultActionUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BudgetLimitAction.
+const (
+	Allow BudgetLimitAction = "allow"
+	Block BudgetLimitAction = "block"
+)
+
+// Valid indicates whether the value is a known member of the BudgetLimitAction enum.
+func (e BudgetLimitAction) Valid() bool {
+	switch e {
+	case Allow:
+		return true
+	case Block:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BudgetLimitPeriod.
+const (
+	BudgetLimitPeriodDay   BudgetLimitPeriod = "day"
+	BudgetLimitPeriodMonth BudgetLimitPeriod = "month"
+	BudgetLimitPeriodWeek  BudgetLimitPeriod = "week"
+)
+
+// Valid indicates whether the value is a known member of the BudgetLimitPeriod enum.
+func (e BudgetLimitPeriod) Valid() bool {
+	switch e {
+	case BudgetLimitPeriodDay:
+		return true
+	case BudgetLimitPeriodMonth:
+		return true
+	case BudgetLimitPeriodWeek:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BudgetSpecStatus.
+const (
+	BudgetSpecStatusActive   BudgetSpecStatus = "active"
+	BudgetSpecStatusInactive BudgetSpecStatus = "inactive"
+)
+
+// Valid indicates whether the value is a known member of the BudgetSpecStatus enum.
+func (e BudgetSpecStatus) Valid() bool {
+	switch e {
+	case BudgetSpecStatusActive:
+		return true
+	case BudgetSpecStatusInactive:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for BudgetSplitType.
+const (
+	BudgetSplitTypeAgent       BudgetSplitType = "agent"
+	BudgetSplitTypeApiKey      BudgetSplitType = "apiKey"
+	BudgetSplitTypeAttribute   BudgetSplitType = "attribute"
+	BudgetSplitTypeLlmProvider BudgetSplitType = "llmProvider"
+	BudgetSplitTypeProject     BudgetSplitType = "project"
+)
+
+// Valid indicates whether the value is a known member of the BudgetSplitType enum.
+func (e BudgetSplitType) Valid() bool {
+	switch e {
+	case BudgetSplitTypeAgent:
+		return true
+	case BudgetSplitTypeApiKey:
+		return true
+	case BudgetSplitTypeAttribute:
+		return true
+	case BudgetSplitTypeLlmProvider:
+		return true
+	case BudgetSplitTypeProject:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for BuildpackBuildType.
 const (
 	Buildpack BuildpackBuildType = "buildpack"
@@ -791,27 +980,6 @@ func (e GatewayHosting) Valid() bool {
 	}
 }
 
-// Defines values for GatewayIdentityProviderMode.
-const (
-	APPLIED     GatewayIdentityProviderMode = "APPLIED"
-	MANUAL      GatewayIdentityProviderMode = "MANUAL"
-	UNSUPPORTED GatewayIdentityProviderMode = "UNSUPPORTED"
-)
-
-// Valid indicates whether the value is a known member of the GatewayIdentityProviderMode enum.
-func (e GatewayIdentityProviderMode) Valid() bool {
-	switch e {
-	case APPLIED:
-		return true
-	case MANUAL:
-		return true
-	case UNSUPPORTED:
-		return true
-	default:
-		return false
-	}
-}
-
 // Defines values for GatewayRegistrationDocumentApiVersion.
 const (
 	GatewayRegistrationDocumentApiVersionAiControlPlaneChoreolabsComv1 GatewayRegistrationDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -862,16 +1030,16 @@ func (e GatewayStatus) Valid() bool {
 
 // Defines values for GatewayTokenInfoStatus.
 const (
-	Active  GatewayTokenInfoStatus = "active"
-	Revoked GatewayTokenInfoStatus = "revoked"
+	GatewayTokenInfoStatusActive  GatewayTokenInfoStatus = "active"
+	GatewayTokenInfoStatusRevoked GatewayTokenInfoStatus = "revoked"
 )
 
 // Valid indicates whether the value is a known member of the GatewayTokenInfoStatus enum.
 func (e GatewayTokenInfoStatus) Valid() bool {
 	switch e {
-	case Active:
+	case GatewayTokenInfoStatusActive:
 		return true
-	case Revoked:
+	case GatewayTokenInfoStatusRevoked:
 		return true
 	default:
 		return false
@@ -965,18 +1133,84 @@ func (e HealthStatusResponseStatus) Valid() bool {
 	}
 }
 
-// Defines values for IdentityProviderType.
+// Defines values for IdentityProviderDocumentApiVersion.
 const (
-	IdentityProviderTypeCustom IdentityProviderType = "custom"
-	IdentityProviderTypeSystem IdentityProviderType = "system"
+	IdentityProviderDocumentApiVersionAiControlPlaneChoreolabsComv1 IdentityProviderDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
 )
 
-// Valid indicates whether the value is a known member of the IdentityProviderType enum.
-func (e IdentityProviderType) Valid() bool {
+// Valid indicates whether the value is a known member of the IdentityProviderDocumentApiVersion enum.
+func (e IdentityProviderDocumentApiVersion) Valid() bool {
 	switch e {
-	case IdentityProviderTypeCustom:
+	case IdentityProviderDocumentApiVersionAiControlPlaneChoreolabsComv1:
 		return true
-	case IdentityProviderTypeSystem:
+	default:
+		return false
+	}
+}
+
+// Defines values for IdentityProviderDocumentKind.
+const (
+	IdentityProvider IdentityProviderDocumentKind = "IdentityProvider"
+)
+
+// Valid indicates whether the value is a known member of the IdentityProviderDocumentKind enum.
+func (e IdentityProviderDocumentKind) Valid() bool {
+	switch e {
+	case IdentityProvider:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IdentityProviderKeyPropertyType.
+const (
+	Boolean     IdentityProviderKeyPropertyType = "boolean"
+	Multiselect IdentityProviderKeyPropertyType = "multiselect"
+	Number      IdentityProviderKeyPropertyType = "number"
+	Select      IdentityProviderKeyPropertyType = "select"
+	String      IdentityProviderKeyPropertyType = "string"
+	StringList  IdentityProviderKeyPropertyType = "string_list"
+	Uri         IdentityProviderKeyPropertyType = "uri"
+)
+
+// Valid indicates whether the value is a known member of the IdentityProviderKeyPropertyType enum.
+func (e IdentityProviderKeyPropertyType) Valid() bool {
+	switch e {
+	case Boolean:
+		return true
+	case Multiselect:
+		return true
+	case Number:
+		return true
+	case Select:
+		return true
+	case String:
+		return true
+	case StringList:
+		return true
+	case Uri:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for IdentityProviderProvisioningAuthMethod.
+const (
+	IdentityProviderProvisioningAuthMethodApiKey            IdentityProviderProvisioningAuthMethod = "api_key"
+	IdentityProviderProvisioningAuthMethodBasic             IdentityProviderProvisioningAuthMethod = "basic"
+	IdentityProviderProvisioningAuthMethodClientCredentials IdentityProviderProvisioningAuthMethod = "client_credentials"
+)
+
+// Valid indicates whether the value is a known member of the IdentityProviderProvisioningAuthMethod enum.
+func (e IdentityProviderProvisioningAuthMethod) Valid() bool {
+	switch e {
+	case IdentityProviderProvisioningAuthMethodApiKey:
+		return true
+	case IdentityProviderProvisioningAuthMethodBasic:
+		return true
+	case IdentityProviderProvisioningAuthMethodClientCredentials:
 		return true
 	default:
 		return false
@@ -1096,13 +1330,13 @@ func (e LlmProviderDocumentApiVersion) Valid() bool {
 
 // Defines values for LlmProviderDocumentKind.
 const (
-	LlmProvider LlmProviderDocumentKind = "LlmProvider"
+	LlmProviderDocumentKindLlmProvider LlmProviderDocumentKind = "LlmProvider"
 )
 
 // Valid indicates whether the value is a known member of the LlmProviderDocumentKind enum.
 func (e LlmProviderDocumentKind) Valid() bool {
 	switch e {
-	case LlmProvider:
+	case LlmProviderDocumentKindLlmProvider:
 		return true
 	default:
 		return false
@@ -1163,6 +1397,99 @@ const (
 func (e LlmProxyDocumentKind) Valid() bool {
 	switch e {
 	case LlmProxy:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationDraftRequestAgentVisibility.
+const (
+	MCPProxyPublicationDraftRequestAgentVisibilityHIDDEN  MCPProxyPublicationDraftRequestAgentVisibility = "HIDDEN"
+	MCPProxyPublicationDraftRequestAgentVisibilityVISIBLE MCPProxyPublicationDraftRequestAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationDraftRequestAgentVisibility enum.
+func (e MCPProxyPublicationDraftRequestAgentVisibility) Valid() bool {
+	switch e {
+	case MCPProxyPublicationDraftRequestAgentVisibilityHIDDEN:
+		return true
+	case MCPProxyPublicationDraftRequestAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationDraftResponseAgentVisibility.
+const (
+	MCPProxyPublicationDraftResponseAgentVisibilityHIDDEN  MCPProxyPublicationDraftResponseAgentVisibility = "HIDDEN"
+	MCPProxyPublicationDraftResponseAgentVisibilityVISIBLE MCPProxyPublicationDraftResponseAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationDraftResponseAgentVisibility enum.
+func (e MCPProxyPublicationDraftResponseAgentVisibility) Valid() bool {
+	switch e {
+	case MCPProxyPublicationDraftResponseAgentVisibilityHIDDEN:
+		return true
+	case MCPProxyPublicationDraftResponseAgentVisibilityVISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationResponseAgentVisibility.
+const (
+	HIDDEN  MCPProxyPublicationResponseAgentVisibility = "HIDDEN"
+	VISIBLE MCPProxyPublicationResponseAgentVisibility = "VISIBLE"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationResponseAgentVisibility enum.
+func (e MCPProxyPublicationResponseAgentVisibility) Valid() bool {
+	switch e {
+	case HIDDEN:
+		return true
+	case VISIBLE:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationResponseStatus.
+const (
+	MCPProxyPublicationResponseStatusDEPRECATED MCPProxyPublicationResponseStatus = "DEPRECATED"
+	MCPProxyPublicationResponseStatusPUBLISHED  MCPProxyPublicationResponseStatus = "PUBLISHED"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationResponseStatus enum.
+func (e MCPProxyPublicationResponseStatus) Valid() bool {
+	switch e {
+	case MCPProxyPublicationResponseStatusDEPRECATED:
+		return true
+	case MCPProxyPublicationResponseStatusPUBLISHED:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for MCPProxyPublicationSummaryState.
+const (
+	MCPProxyPublicationSummaryStateDEPRECATED MCPProxyPublicationSummaryState = "DEPRECATED"
+	MCPProxyPublicationSummaryStateDRAFT      MCPProxyPublicationSummaryState = "DRAFT"
+	MCPProxyPublicationSummaryStatePUBLISHED  MCPProxyPublicationSummaryState = "PUBLISHED"
+)
+
+// Valid indicates whether the value is a known member of the MCPProxyPublicationSummaryState enum.
+func (e MCPProxyPublicationSummaryState) Valid() bool {
+	switch e {
+	case MCPProxyPublicationSummaryStateDEPRECATED:
+		return true
+	case MCPProxyPublicationSummaryStateDRAFT:
+		return true
+	case MCPProxyPublicationSummaryStatePUBLISHED:
 		return true
 	default:
 		return false
@@ -1274,6 +1601,36 @@ func (e ModuleDisabledResponseCode) Valid() bool {
 	}
 }
 
+// Defines values for OAuth2KeyDocumentApiVersion.
+const (
+	OAuth2KeyDocumentApiVersionAiControlPlaneChoreolabsComv1 OAuth2KeyDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
+)
+
+// Valid indicates whether the value is a known member of the OAuth2KeyDocumentApiVersion enum.
+func (e OAuth2KeyDocumentApiVersion) Valid() bool {
+	switch e {
+	case OAuth2KeyDocumentApiVersionAiControlPlaneChoreolabsComv1:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for OAuth2KeyDocumentKind.
+const (
+	OAuth2Key OAuth2KeyDocumentKind = "OAuth2Key"
+)
+
+// Valid indicates whether the value is a known member of the OAuth2KeyDocumentKind enum.
+func (e OAuth2KeyDocumentKind) Valid() bool {
+	switch e {
+	case OAuth2Key:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ProjectDocumentApiVersion.
 const (
 	ProjectDocumentApiVersionAiControlPlaneChoreolabsComv1 ProjectDocumentApiVersion = "ai-control-plane.choreolabs.com/v1"
@@ -1345,22 +1702,22 @@ func (e RateLimitEntryResetUnit) Valid() bool {
 
 // Defines values for RateLimitResetWindowUnit.
 const (
-	RateLimitResetWindowUnitDay    RateLimitResetWindowUnit = "day"
-	RateLimitResetWindowUnitHour   RateLimitResetWindowUnit = "hour"
-	RateLimitResetWindowUnitMinute RateLimitResetWindowUnit = "minute"
-	RateLimitResetWindowUnitSecond RateLimitResetWindowUnit = "second"
+	Day    RateLimitResetWindowUnit = "day"
+	Hour   RateLimitResetWindowUnit = "hour"
+	Minute RateLimitResetWindowUnit = "minute"
+	Second RateLimitResetWindowUnit = "second"
 )
 
 // Valid indicates whether the value is a known member of the RateLimitResetWindowUnit enum.
 func (e RateLimitResetWindowUnit) Valid() bool {
 	switch e {
-	case RateLimitResetWindowUnitDay:
+	case Day:
 		return true
-	case RateLimitResetWindowUnitHour:
+	case Hour:
 		return true
-	case RateLimitResetWindowUnitMinute:
+	case Minute:
 		return true
-	case RateLimitResetWindowUnitSecond:
+	case Second:
 		return true
 	default:
 		return false
@@ -1369,22 +1726,22 @@ func (e RateLimitResetWindowUnit) Valid() bool {
 
 // Defines values for SubscriptionPlanConditionType.
 const (
-	SubscriptionPlanConditionTypeCustom        SubscriptionPlanConditionType = "custom"
-	SubscriptionPlanConditionTypeRequestCount  SubscriptionPlanConditionType = "request-count"
-	SubscriptionPlanConditionTypeTokenCount    SubscriptionPlanConditionType = "token-count"
-	SubscriptionPlanConditionTypeToolCallCount SubscriptionPlanConditionType = "tool-call-count"
+	Custom        SubscriptionPlanConditionType = "custom"
+	RequestCount  SubscriptionPlanConditionType = "request-count"
+	TokenCount    SubscriptionPlanConditionType = "token-count"
+	ToolCallCount SubscriptionPlanConditionType = "tool-call-count"
 )
 
 // Valid indicates whether the value is a known member of the SubscriptionPlanConditionType enum.
 func (e SubscriptionPlanConditionType) Valid() bool {
 	switch e {
-	case SubscriptionPlanConditionTypeCustom:
+	case Custom:
 		return true
-	case SubscriptionPlanConditionTypeRequestCount:
+	case RequestCount:
 		return true
-	case SubscriptionPlanConditionTypeTokenCount:
+	case TokenCount:
 		return true
-	case SubscriptionPlanConditionTypeToolCallCount:
+	case ToolCallCount:
 		return true
 	default:
 		return false
@@ -1441,16 +1798,16 @@ func (e SubscriptionPlanStatus) Valid() bool {
 
 // Defines values for UpstreamAuthType.
 const (
-	ApiKey UpstreamAuthType = "api-key"
-	None   UpstreamAuthType = "none"
+	UpstreamAuthTypeApiKey UpstreamAuthType = "api-key"
+	UpstreamAuthTypeNone   UpstreamAuthType = "none"
 )
 
 // Valid indicates whether the value is a known member of the UpstreamAuthType enum.
 func (e UpstreamAuthType) Valid() bool {
 	switch e {
-	case ApiKey:
+	case UpstreamAuthTypeApiKey:
 		return true
-	case None:
+	case UpstreamAuthTypeNone:
 		return true
 	default:
 		return false
@@ -1493,6 +1850,48 @@ func (e ListAPIPortalsParamsSortOrder) Valid() bool {
 	}
 }
 
+// Defines values for ListBudgetsParamsStatus.
+const (
+	ListBudgetsParamsStatusActive       ListBudgetsParamsStatus = "active"
+	ListBudgetsParamsStatusInactive     ListBudgetsParamsStatus = "inactive"
+	ListBudgetsParamsStatusLimitReached ListBudgetsParamsStatus = "limitReached"
+)
+
+// Valid indicates whether the value is a known member of the ListBudgetsParamsStatus enum.
+func (e ListBudgetsParamsStatus) Valid() bool {
+	switch e {
+	case ListBudgetsParamsStatusActive:
+		return true
+	case ListBudgetsParamsStatusInactive:
+		return true
+	case ListBudgetsParamsStatusLimitReached:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for ImportBudgetsParamsOnExisting.
+const (
+	ImportBudgetsParamsOnExistingFail   ImportBudgetsParamsOnExisting = "fail"
+	ImportBudgetsParamsOnExistingSkip   ImportBudgetsParamsOnExisting = "skip"
+	ImportBudgetsParamsOnExistingUpdate ImportBudgetsParamsOnExisting = "update"
+)
+
+// Valid indicates whether the value is a known member of the ImportBudgetsParamsOnExisting enum.
+func (e ImportBudgetsParamsOnExisting) Valid() bool {
+	switch e {
+	case ImportBudgetsParamsOnExistingFail:
+		return true
+	case ImportBudgetsParamsOnExistingSkip:
+		return true
+	case ImportBudgetsParamsOnExistingUpdate:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListCatalogResourcesParamsKind.
 const (
 	ListCatalogResourcesParamsKindAgent       ListCatalogResourcesParamsKind = "agent"
@@ -1511,6 +1910,39 @@ func (e ListCatalogResourcesParamsKind) Valid() bool {
 	case ListCatalogResourcesParamsKindLlmProvider:
 		return true
 	case ListCatalogResourcesParamsKindMcp:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for GetCostsParamsGroupBy.
+const (
+	GetCostsParamsGroupByAgent        GetCostsParamsGroupBy = "agent"
+	GetCostsParamsGroupByApiKey       GetCostsParamsGroupBy = "apiKey"
+	GetCostsParamsGroupByLlmProvider  GetCostsParamsGroupBy = "llmProvider"
+	GetCostsParamsGroupByModel        GetCostsParamsGroupBy = "model"
+	GetCostsParamsGroupByOrganization GetCostsParamsGroupBy = "organization"
+	GetCostsParamsGroupByProject      GetCostsParamsGroupBy = "project"
+	GetCostsParamsGroupByUser         GetCostsParamsGroupBy = "user"
+)
+
+// Valid indicates whether the value is a known member of the GetCostsParamsGroupBy enum.
+func (e GetCostsParamsGroupBy) Valid() bool {
+	switch e {
+	case GetCostsParamsGroupByAgent:
+		return true
+	case GetCostsParamsGroupByApiKey:
+		return true
+	case GetCostsParamsGroupByLlmProvider:
+		return true
+	case GetCostsParamsGroupByModel:
+		return true
+	case GetCostsParamsGroupByOrganization:
+		return true
+	case GetCostsParamsGroupByProject:
+		return true
+	case GetCostsParamsGroupByUser:
 		return true
 	default:
 		return false
@@ -1543,19 +1975,19 @@ func (e ListOrgEventDeliveriesParamsStatus) Valid() bool {
 
 // Defines values for ListEventTypesParamsScope.
 const (
-	ListEventTypesParamsScopeAgent   ListEventTypesParamsScope = "agent"
-	ListEventTypesParamsScopeOrg     ListEventTypesParamsScope = "org"
-	ListEventTypesParamsScopeProject ListEventTypesParamsScope = "project"
+	Agent   ListEventTypesParamsScope = "agent"
+	Org     ListEventTypesParamsScope = "org"
+	Project ListEventTypesParamsScope = "project"
 )
 
 // Valid indicates whether the value is a known member of the ListEventTypesParamsScope enum.
 func (e ListEventTypesParamsScope) Valid() bool {
 	switch e {
-	case ListEventTypesParamsScopeAgent:
+	case Agent:
 		return true
-	case ListEventTypesParamsScopeOrg:
+	case Org:
 		return true
-	case ListEventTypesParamsScopeProject:
+	case Project:
 		return true
 	default:
 		return false
@@ -1640,6 +2072,24 @@ func (e GetLLMProxyDeploymentsParamsStatus) Valid() bool {
 	}
 }
 
+// Defines values for GetModelPricesParamsSort.
+const (
+	Model    GetModelPricesParamsSort = "model"
+	Provider GetModelPricesParamsSort = "provider"
+)
+
+// Valid indicates whether the value is a known member of the GetModelPricesParamsSort enum.
+func (e GetModelPricesParamsSort) Valid() bool {
+	switch e {
+	case Model:
+		return true
+	case Provider:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ListAgentEventDeliveriesParamsStatus.
 const (
 	ListAgentEventDeliveriesParamsStatusDelivered ListAgentEventDeliveriesParamsStatus = "delivered"
@@ -1666,22 +2116,22 @@ func (e ListAgentEventDeliveriesParamsStatus) Valid() bool {
 
 // Defines values for ListProjectEventDeliveriesParamsStatus.
 const (
-	Delivered ListProjectEventDeliveriesParamsStatus = "delivered"
-	Failed    ListProjectEventDeliveriesParamsStatus = "failed"
-	Pending   ListProjectEventDeliveriesParamsStatus = "pending"
-	Skipped   ListProjectEventDeliveriesParamsStatus = "skipped"
+	ListProjectEventDeliveriesParamsStatusDelivered ListProjectEventDeliveriesParamsStatus = "delivered"
+	ListProjectEventDeliveriesParamsStatusFailed    ListProjectEventDeliveriesParamsStatus = "failed"
+	ListProjectEventDeliveriesParamsStatusPending   ListProjectEventDeliveriesParamsStatus = "pending"
+	ListProjectEventDeliveriesParamsStatusSkipped   ListProjectEventDeliveriesParamsStatus = "skipped"
 )
 
 // Valid indicates whether the value is a known member of the ListProjectEventDeliveriesParamsStatus enum.
 func (e ListProjectEventDeliveriesParamsStatus) Valid() bool {
 	switch e {
-	case Delivered:
+	case ListProjectEventDeliveriesParamsStatusDelivered:
 		return true
-	case Failed:
+	case ListProjectEventDeliveriesParamsStatusFailed:
 		return true
-	case Pending:
+	case ListProjectEventDeliveriesParamsStatusPending:
 		return true
-	case Skipped:
+	case ListProjectEventDeliveriesParamsStatusSkipped:
 		return true
 	default:
 		return false
@@ -2418,6 +2868,235 @@ type AuthInfo struct {
 	Value *string `json:"value,omitempty"`
 }
 
+// Budget A spend limit on LLM traffic. The body is the gateway's Budget kind, the same document its API accepts and pipelines keep in files. spec.displayName, spec.description and spec.warnings are control-plane fields: they are not sent to gateways, and a gateway ignores them if given. status is set by the server and ignored in requests.
+type Budget struct {
+	ApiVersion BudgetApiVersion `json:"apiVersion"`
+	Kind       BudgetKind       `json:"kind"`
+	Metadata   BudgetMetadata   `json:"metadata"`
+	Spec       BudgetSpec       `json:"spec"`
+
+	// Status Set by the server on responses
+	Status *BudgetServerStatus `json:"status,omitempty"`
+}
+
+// BudgetApiVersion defines model for Budget.ApiVersion.
+type BudgetApiVersion string
+
+// BudgetKind defines model for Budget.Kind.
+type BudgetKind string
+
+// BudgetCurrentPeriod Spend in the current period
+type BudgetCurrentPeriod struct {
+	PeriodStart openapi_types.Date `json:"periodStart"`
+
+	// Spent Total across the budget's usages
+	Spent            string `json:"spent"`
+	UnpricedRequests int64  `json:"unpricedRequests"`
+}
+
+// BudgetExemption defines model for BudgetExemption.
+type BudgetExemption struct {
+	// Expression attribute only: CEL returning bool
+	Expression *string `json:"expression,omitempty"`
+
+	// Id LLM provider, project or agent handle, or API key name
+	Id *string `json:"id,omitempty"`
+
+	// Project The agent's project; agent only
+	Project *string             `json:"project,omitempty"`
+	Type    BudgetExemptionType `json:"type"`
+}
+
+// BudgetExemptionType defines model for BudgetExemption.Type.
+type BudgetExemptionType string
+
+// BudgetFilter defines model for BudgetFilter.
+type BudgetFilter struct {
+	// Expression attribute only, required: CEL returning bool
+	Expression *string `json:"expression,omitempty"`
+
+	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute
+	Id *string `json:"id,omitempty"`
+
+	// Project agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)
+	Project *string          `json:"project,omitempty"`
+	Type    BudgetFilterType `json:"type"`
+}
+
+// BudgetFilterType defines model for BudgetFilter.Type.
+type BudgetFilterType string
+
+// BudgetImportResult The outcome of a CSV import
+type BudgetImportResult struct {
+	// Applied True when the budgets were saved
+	Applied bool                    `json:"applied"`
+	DryRun  bool                    `json:"dryRun"`
+	Results []BudgetImportRowResult `json:"results"`
+	Summary BudgetImportSummary     `json:"summary"`
+}
+
+// BudgetImportRowError defines model for BudgetImportRowError.
+type BudgetImportRowError struct {
+	Code string `json:"code"`
+
+	// Column The CSV column the error is about; absent when it is about the whole row
+	Column  *string `json:"column,omitempty"`
+	Message string  `json:"message"`
+}
+
+// BudgetImportRowResult defines model for BudgetImportRowResult.
+type BudgetImportRowResult struct {
+	// Action What a valid row does, or did when applied
+	Action *BudgetImportRowResultAction `json:"action,omitempty"`
+	Errors *[]BudgetImportRowError      `json:"errors,omitempty"`
+	Name   *string                      `json:"name,omitempty"`
+
+	// Row CSV row number; the header is row 1
+	Row int `json:"row"`
+}
+
+// BudgetImportRowResultAction What a valid row does, or did when applied
+type BudgetImportRowResultAction string
+
+// BudgetImportSummary defines model for BudgetImportSummary.
+type BudgetImportSummary struct {
+	// Created Valid rows that create a budget
+	Created int `json:"created"`
+
+	// Error Rows with errors
+	Error int `json:"error"`
+
+	// Skipped Valid rows naming an existing budget that is left as it is (onExisting=skip)
+	Skipped int `json:"skipped"`
+
+	// Updated Valid rows that update an existing budget (onExisting=update)
+	Updated int `json:"updated"`
+
+	// Valid Rows that pass every check
+	Valid int `json:"valid"`
+}
+
+// BudgetLimit defines model for BudgetLimit.
+type BudgetLimit struct {
+	// Action block: refuses when used up; allow: only counts
+	Action BudgetLimitAction `json:"action"`
+
+	// Amount In USD; above zero; at most 12 whole digits and 2 decimals, no leading zeros; never rounded
+	Amount string `json:"amount"`
+
+	// BlockAt Block only: refuses once spend reaches this share of the amount, in percent. The service fills in 100 when a block budget leaves it out, and returns it. An allow budget takes no block point: sending one is refused, and none is returned.
+	BlockAt *int `json:"blockAt,omitempty"`
+
+	// Period UTC calendar periods; a week starts on Monday
+	Period BudgetLimitPeriod `json:"period"`
+
+	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+	SplitBy *BudgetSplit `json:"splitBy,omitempty"`
+}
+
+// BudgetLimitAction block: refuses when used up; allow: only counts
+type BudgetLimitAction string
+
+// BudgetLimitPeriod UTC calendar periods; a week starts on Monday
+type BudgetLimitPeriod string
+
+// BudgetListResponse defines model for BudgetListResponse.
+type BudgetListResponse struct {
+	Budgets []Budget `json:"budgets"`
+	Limit   int      `json:"limit"`
+	Offset  int      `json:"offset"`
+	Total   int      `json:"total"`
+}
+
+// BudgetMetadata defines model for BudgetMetadata.
+type BudgetMetadata struct {
+	// Annotations ai-control-plane.choreolabs.com/org-id is the handle of the organization that owns the budget: it must be the caller's organization, and is added when left out, so every returned budget has it. A budget belongs to the organization; to limit a project, list a project filter. Other annotations are ignored.
+	Annotations *map[string]string `json:"annotations,omitempty"`
+
+	// Labels One-word labels to organize and find budgets: each 1-63 characters of letters, digits, '.', '_' or '-', starting and ending with a letter or digit (no spaces); no repeats. Can change. Not sent to gateways.
+	Labels *[]string `json:"labels,omitempty"`
+
+	// Name Handle, unique in the organization; cannot change
+	Name string `json:"name"`
+}
+
+// BudgetServerStatus Set by the server on responses
+type BudgetServerStatus struct {
+	CreatedAt time.Time `json:"createdAt"`
+	CreatedBy *string   `json:"createdBy,omitempty"`
+
+	// CurrentPeriod Spend this period, zero before any usage. Left out of the reply to a create or update
+	// when it cannot be read.
+	CurrentPeriod *BudgetCurrentPeriod `json:"currentPeriod,omitempty"`
+	UpdatedAt     time.Time            `json:"updatedAt"`
+}
+
+// BudgetSpec defines model for BudgetSpec.
+type BudgetSpec struct {
+	// BudgetKey What gateways count the budget's spend under. Made when the budget is created (its name cut to 55 characters, a dash and 8 hex characters) and returned on every budget; it never changes. A create request may carry its own, 1-64 characters of letters, digits, '.', '_' or '-' that no other budget of the organization has; an update may carry only the budget's own.
+	BudgetKey *string `json:"budgetKey,omitempty"`
+
+	// Description Control plane only; not sent to gateways
+	Description *string `json:"description,omitempty"`
+
+	// DisplayName Defaults to the name. Control plane only; not sent to gateways
+	DisplayName *string `json:"displayName,omitempty"`
+
+	// Exemptions Traffic not counted or blocked by this budget
+	Exemptions *[]BudgetExemption `json:"exemptions,omitempty"`
+
+	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. An llmProvider, project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
+	Filters *[]BudgetFilter `json:"filters,omitempty"`
+	Limit   BudgetLimit     `json:"limit"`
+
+	// Status An inactive budget is stored and listed but not enforced
+	Status *BudgetSpecStatus `json:"status,omitempty"`
+
+	// Warnings Warnings the control plane sends to the named notification channels. Control plane only; not sent to gateways.
+	Warnings *BudgetWarnings `json:"warnings,omitempty"`
+}
+
+// BudgetSpecStatus An inactive budget is stored and listed but not enforced
+type BudgetSpecStatus string
+
+// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+type BudgetSplit struct {
+	// Expression attribute only, required: CEL returning a string or list(string)
+	Expression *string         `json:"expression,omitempty"`
+	Type       BudgetSplitType `json:"type"`
+}
+
+// BudgetSplitType defines model for BudgetSplit.Type.
+type BudgetSplitType string
+
+// BudgetUsageEntry One usage's spend this period
+type BudgetUsageEntry struct {
+	// Spent USD
+	Spent            string `json:"spent"`
+	UnpricedRequests int64  `json:"unpricedRequests"`
+
+	// Usage The allocated values, e.g. {"project":"api-platform","agent":"support-agent"}; empty when shared
+	Usage map[string]string `json:"usage"`
+}
+
+// BudgetUsageListResponse A page of a budget's usage, one row per usage, in the current period
+type BudgetUsageListResponse struct {
+	Limit       int                `json:"limit"`
+	Offset      int                `json:"offset"`
+	PeriodStart openapi_types.Date `json:"periodStart"`
+	Total       int                `json:"total"`
+	Usages      []BudgetUsageEntry `json:"usages"`
+}
+
+// BudgetWarnings Warnings the control plane sends to the named notification channels. Control plane only; not sent to gateways.
+type BudgetWarnings struct {
+	// Channels Names of notification channels (event destinations, unique in the organization) available to the budget
+	Channels []string `json:"channels"`
+
+	// Thresholds Whole percentages of the amount, 1-1000; each once per usage per period
+	Thresholds []int `json:"thresholds"`
+}
+
 // Build defines model for Build.
 type Build struct {
 	union json.RawMessage
@@ -2661,6 +3340,24 @@ type ConsoleActionBatchResponse struct {
 	Dropped int `json:"dropped"`
 }
 
+// CostByGroup What one value of groupBy cost. Amounts are decimal strings in USD: "0" when zero, otherwise at least two decimals and at most six (312.40, 0.025). A month without traffic is "0".
+type CostByGroup struct {
+	// Cost Total over the kept months
+	Cost string `json:"cost"`
+
+	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user).
+	Id *string `json:"id"`
+
+	// Monthly The 3 kept months, oldest first; the last is the current month so far
+	Monthly []MonthlyCost `json:"monthly"`
+
+	// Project The agent's project; set only when groupBy is agent
+	Project *string `json:"project,omitempty"`
+
+	// UnpricedRequests Requests left out of cost over the kept months, by reason
+	UnpricedRequests UnpricedRequests `json:"unpricedRequests"`
+}
+
 // CostRateLimit defines model for CostRateLimit.
 type CostRateLimit struct {
 	// Amount Maximum cost amount
@@ -2669,6 +3366,12 @@ type CostRateLimit struct {
 	// Enabled Whether cost rate limiting is enabled
 	Enabled bool                 `json:"enabled"`
 	Reset   RateLimitResetWindow `json:"reset"`
+}
+
+// CostReport Costs in USD per month for each value of the requested groupBy
+type CostReport struct {
+	// CostByGroup One entry per value of groupBy, highest cost first
+	CostByGroup []CostByGroup `json:"costByGroup"`
 }
 
 // CreateAgentRequest Create an agent. For internal provisioning, supply either repository (source build) or agentKind (from a published Kind version).
@@ -3308,15 +4011,6 @@ type GatewayDocumentStatus struct {
 	// CreatedBy Subject that created the resource, when known.
 	CreatedBy *string `json:"createdBy,omitempty"`
 
-	// IdentityProviderMode How a change to the gateway's custom identity providers reaches the gateway.
-	// - APPLIED: the service patches the gateway's runtime configuration. Reserved
-	//   for a service with a gateway config applier; no current service sends it.
-	// - MANUAL: the service only records the provider; the gateway's owner edits its
-	//   config.toml and restarts it (a self-hosted gateway).
-	// - UNSUPPORTED: nothing applies a custom provider to the gateway (a managed
-	//   gateway), so the service refuses to add one (409); one can still be removed.
-	IdentityProviderMode *GatewayIdentityProviderMode `json:"identityProviderMode,omitempty"`
-
 	// State Gateway operational status:
 	// - ACTIVE: the gateway is connected and ready
 	// - INACTIVE: the gateway is registered but not connected
@@ -3366,15 +4060,6 @@ type GatewayEnvironmentResponseIsolationTier string
 // - MANAGED: the platform provisions and runs it.
 // - SELF_HOSTED: the customer runs it and connects it to the platform.
 type GatewayHosting string
-
-// GatewayIdentityProviderMode How a change to the gateway's custom identity providers reaches the gateway.
-//   - APPLIED: the service patches the gateway's runtime configuration. Reserved
-//     for a service with a gateway config applier; no current service sends it.
-//   - MANUAL: the service only records the provider; the gateway's owner edits its
-//     config.toml and restarts it (a self-hosted gateway).
-//   - UNSUPPORTED: nothing applies a custom provider to the gateway (a managed
-//     gateway), so the service refuses to add one (409); one can still be removed.
-type GatewayIdentityProviderMode string
 
 // GatewayListResponse defines model for GatewayListResponse.
 type GatewayListResponse struct {
@@ -3439,6 +4124,34 @@ type GatewayRegistrationSpec struct {
 	// deprecated aliases (REGULAR -> BOTH, AI -> EGRESS) so gateway charts pinned to
 	// an older version keep registering; responses always emit canonical values.
 	Type *GatewayType `json:"type,omitempty"`
+}
+
+// GatewaySpanKeyInfo defines model for GatewaySpanKeyInfo.
+type GatewaySpanKeyInfo struct {
+	// CreatedAt When the key was made
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Gateway key ID
+	Id string `json:"id"`
+}
+
+// GatewaySpanKeyListResponse defines model for GatewaySpanKeyListResponse.
+type GatewaySpanKeyListResponse struct {
+	// Count Number of keys
+	Count int                  `json:"count"`
+	List  []GatewaySpanKeyInfo `json:"list"`
+}
+
+// GatewaySpanKeyResponse defines model for GatewaySpanKeyResponse.
+type GatewaySpanKeyResponse struct {
+	// CreatedAt When the key was made
+	CreatedAt time.Time `json:"createdAt"`
+
+	// Id Gateway key ID
+	Id string `json:"id"`
+
+	// Key The gateway key (only returned once)
+	Key string `json:"key"`
 }
 
 // GatewaySpec defines model for GatewaySpec.
@@ -3662,52 +4375,201 @@ type HealthStatusResponse struct {
 // HealthStatusResponseStatus Health check result status
 type HealthStatusResponseStatus string
 
-// IdentityProvider A JWT identity provider (token issuer) configured on a gateway. Mirrors a
-// gateway-side jwt-auth `system.keyManagers` entry. Only the fields needed to
-// identify an issuer and validate its tokens are surfaced.
-type IdentityProvider struct {
-	// Description Optional human-readable description (mirror-only).
-	Description *string `json:"description,omitempty"`
+// IdentityProviderConfiguration An identity server product the platform can register applications on.
+type IdentityProviderConfiguration struct {
+	DisplayName string `json:"displayName"`
 
-	// EnvironmentName Environment this provider's gateway is mapped to (read-only, set on org-wide listing).
-	EnvironmentName *string `json:"environmentName,omitempty"`
+	// GrantTypes The grants its applications can use, for `provisioning.supportedGrantTypes`.
+	GrantTypes []IdentityProviderKeyPropertyOption `json:"grantTypes"`
 
-	// GatewayId UUID of the gateway this provider is registered to (read-only, set on org-wide listing).
-	GatewayId *string `json:"gatewayId,omitempty"`
-
-	// GatewayName Name of the gateway this provider is registered to (read-only, set on org-wide listing).
-	GatewayName *string `json:"gatewayName,omitempty"`
-
-	// Issuer Expected `iss` claim value for tokens validated by this identity provider.
-	Issuer *string `json:"issuer,omitempty"`
-
-	// JwksUri Remote JWKS endpoint used to fetch signing keys.
-	JwksUri *string `json:"jwksUri,omitempty"`
-
-	// Name Unique identity provider name within the gateway (referenced as an issuer).
-	Name string `json:"name"`
-
-	// SkipTlsVerify Skip TLS verification when fetching the JWKS endpoint (testing/trusted internal only).
-	SkipTlsVerify *bool `json:"skipTlsVerify,omitempty"`
-
-	// Type Provenance of the identity provider. `system` providers (e.g.
-	// ThunderKeyManager) are seeded with the platform and cannot be deleted;
-	// `custom` providers are added by operators.
-	Type *IdentityProviderType `json:"type,omitempty"`
+	// Type The value `spec.type` takes.
+	Type string `json:"type"`
 }
 
-// IdentityProviderType Provenance of the identity provider. `system` providers (e.g.
-// ThunderKeyManager) are seeded with the platform and cannot be deleted;
-// `custom` providers are added by operators.
-type IdentityProviderType string
+// IdentityProviderDiscoveryRequest defines model for IdentityProviderDiscoveryRequest.
+type IdentityProviderDiscoveryRequest struct {
+	Url string `json:"url"`
+}
+
+// IdentityProviderDiscoveryResponse The issuer, and the endpoints the document declares that an identity provider may be saved with. One it doesn't declare is left out. So is an endpoint that saving would refuse, one that is not https unless http endpoints are allowed, or a token or registration endpoint that is not on a public address unless private endpoints are allowed. The authorization endpoint and the JWKS URI are not resolved, since the platform never calls them.
+type IdentityProviderDiscoveryResponse struct {
+	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
+	Issuer                *string `json:"issuer,omitempty"`
+	JwksUri               *string `json:"jwksUri,omitempty"`
+	RegistrationEndpoint  *string `json:"registrationEndpoint,omitempty"`
+	TokenEndpoint         *string `json:"tokenEndpoint,omitempty"`
+}
+
+// IdentityProviderDocument An identity provider as a document; metadata.name is its handle, unique in the organization
+// (`discover` is reserved), and spec.displayName its label.
+type IdentityProviderDocument struct {
+	ApiVersion IdentityProviderDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind IdentityProviderDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+
+	// Spec `type` is the identity server product, as the API Portal's key manager type is. On a type from
+	// `identityProviderConfiguration` in `GET /settings`, the platform registers OAuth2 applications
+	// over Dynamic Client Registration with that type's driver, and `provisioning` is required. A
+	// `provision` identity provider has its applications created in the identity server, and only
+	// their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
+	Spec IdentityProviderSpec `json:"spec"`
+
+	// Status Server-populated and ignored on input.
+	Status *IdentityProviderStatus `json:"status,omitempty"`
+}
+
+// IdentityProviderDocumentApiVersion defines model for IdentityProviderDocument.ApiVersion.
+type IdentityProviderDocumentApiVersion string
+
+// IdentityProviderDocumentKind Must match the route; never ignored.
+type IdentityProviderDocumentKind string
+
+// IdentityProviderKeyProperty defines model for IdentityProviderKeyProperty.
+type IdentityProviderKeyProperty struct {
+	// Default What a form starts with: a string, or a list of strings for a multiselect. Absent when
+	// the identity server's own default applies.
+	Default     interface{} `json:"default,omitempty"`
+	Description *string     `json:"description,omitempty"`
+	Label       string      `json:"label"`
+
+	// Name The member name, an RFC 7591 client metadata name where one exists.
+	Name     string                               `json:"name"`
+	Options  *[]IdentityProviderKeyPropertyOption `json:"options,omitempty"`
+	Required bool                                 `json:"required"`
+
+	// RequiredWhen The property is required only when another property holds, or includes, one of these values.
+	RequiredWhen *IdentityProviderKeyPropertyCondition `json:"requiredWhen,omitempty"`
+	Type         IdentityProviderKeyPropertyType       `json:"type"`
+}
+
+// IdentityProviderKeyPropertyType defines model for IdentityProviderKeyProperty.Type.
+type IdentityProviderKeyPropertyType string
+
+// IdentityProviderKeyPropertyCondition The property is required only when another property holds, or includes, one of these values.
+type IdentityProviderKeyPropertyCondition struct {
+	AnyOf    []string `json:"anyOf"`
+	Property string   `json:"property"`
+}
+
+// IdentityProviderKeyPropertyOption defines model for IdentityProviderKeyPropertyOption.
+type IdentityProviderKeyPropertyOption struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
 
 // IdentityProviderListResponse defines model for IdentityProviderListResponse.
 type IdentityProviderListResponse struct {
-	// Count Number of identity providers in this response
-	Count int `json:"count"`
+	// Count Number of items in this page.
+	Count int32                      `json:"count"`
+	List  []IdentityProviderDocument `json:"list"`
 
-	// List List of identity providers
-	List []IdentityProvider `json:"list"`
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
+// IdentityProviderProvisioning How the platform registers OAuth2 applications on the identity server over Dynamic Client
+// Registration (RFC 7591), the credential it presents to do so, and which grants those
+// applications may use.
+type IdentityProviderProvisioning struct {
+	// Auth How the platform authenticates itself to the identity server to register applications.
+	// `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and
+	// `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps
+	// the stored one while the method is unchanged and the endpoints that receive it stay on the
+	// same origin (the token endpoint for `clientSecret`, which mints the token sent to the
+	// registration endpoint; the registration endpoint for every method). Otherwise the update is
+	// refused with 400 until the secret is entered again.
+	Auth                 IdentityProviderProvisioningAuth `json:"auth"`
+	RegistrationEndpoint string                           `json:"registrationEndpoint"`
+
+	// SupportedGrantTypes The grants keys on this identity provider may choose, from its type's `grantTypes` in
+	// `GET /settings`. Empty or left out allows every grant the type offers.
+	SupportedGrantTypes *[]string `json:"supportedGrantTypes,omitempty"`
+}
+
+// IdentityProviderProvisioningAuth How the platform authenticates itself to the identity server to register applications.
+// `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and
+// `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps
+// the stored one while the method is unchanged and the endpoints that receive it stay on the
+// same origin (the token endpoint for `clientSecret`, which mints the token sent to the
+// registration endpoint; the registration endpoint for every method). Otherwise the update is
+// refused with 400 until the secret is entered again.
+type IdentityProviderProvisioningAuth struct {
+	ApiKey       *string `json:"apiKey,omitempty"`
+	ClientId     *string `json:"clientId,omitempty"`
+	ClientSecret *string `json:"clientSecret,omitempty"`
+
+	// HeaderName The header the API key is sent in. Defaults to Authorization.
+	HeaderName *string                                `json:"headerName,omitempty"`
+	Method     IdentityProviderProvisioningAuthMethod `json:"method"`
+	Password   *string                                `json:"password,omitempty"`
+
+	// Resource RFC 8707 resource indicator for the provisioning token.
+	Resource *string `json:"resource,omitempty"`
+
+	// Scheme The word before the API key, such as Bearer. Left out, the key is sent alone.
+	Scheme *string `json:"scheme,omitempty"`
+
+	// Scopes Requested when minting the provisioning token.
+	Scopes   *[]string `json:"scopes,omitempty"`
+	Username *string   `json:"username,omitempty"`
+}
+
+// IdentityProviderProvisioningAuthMethod defines model for IdentityProviderProvisioningAuth.Method.
+type IdentityProviderProvisioningAuthMethod string
+
+// IdentityProviderSpec `type` is the identity server product, as the API Portal's key manager type is. On a type from
+// `identityProviderConfiguration` in `GET /settings`, the platform registers OAuth2 applications
+// over Dynamic Client Registration with that type's driver, and `provisioning` is required. A
+// `provision` identity provider has its applications created in the identity server, and only
+// their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
+type IdentityProviderSpec struct {
+	// AuthorizationEndpoint For applications using the authorization code grant. Shown to developers; the platform
+	// never calls it.
+	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
+
+	// Description Shown to developers when they create a key on this identity provider.
+	Description *string `json:"description,omitempty"`
+	DisplayName string  `json:"displayName"`
+
+	// Issuer The `iss` claim of the tokens the identity provider issues. A gateway trusts its tokens
+	// through a key manager with this issuer, and an agent's OAuth security names it.
+	Issuer *string `json:"issuer,omitempty"`
+
+	// JwksSkipTlsVerify Whether a gateway skips TLS certificate verification when it fetches `jwksUri`.
+	JwksSkipTlsVerify *bool `json:"jwksSkipTlsVerify,omitempty"`
+
+	// JwksUri Where the keys that sign its tokens are published. Gateways fetch it; the platform never calls it.
+	JwksUri *string `json:"jwksUri,omitempty"`
+
+	// Provisioning How the platform registers OAuth2 applications on the identity server over Dynamic Client
+	// Registration (RFC 7591), the credential it presents to do so, and which grants those
+	// applications may use.
+	Provisioning  *IdentityProviderProvisioning `json:"provisioning,omitempty"`
+	TokenEndpoint string                        `json:"tokenEndpoint"`
+
+	// Type A type from `identityProviderConfiguration` in `GET /settings` (thunderid, wso2is,
+	// asgardeo, custom), or `provision` when applications are created in the identity server.
+	Type string `json:"type"`
+}
+
+// IdentityProviderStatus Server-populated and ignored on input.
+type IdentityProviderStatus struct {
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// CredentialStored Whether a provisioning secret for `spec.provisioning.auth.method` is stored.
+	CredentialStored bool `json:"credentialStored"`
+
+	// KeyProperties The properties an OAuth2 key on this identity provider takes. Its grant types are limited
+	// to `spec.provisioning.supportedGrantTypes`.
+	KeyProperties []IdentityProviderKeyProperty `json:"keyProperties"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 }
 
 // IdentitySecurity Agent Identity security — callers present a JWT issued by the environment's IdP. v1 pins the issuer to the ThunderKeyManager key manager.
@@ -4058,6 +4920,27 @@ type ListAPIKeysResponse struct {
 	Keys []APIKeyInfo `json:"keys"`
 }
 
+// ListingOwners Contacts the portal shows with the listing.
+type ListingOwners struct {
+	BusinessOwner *string `json:"businessOwner,omitempty"`
+
+	// BusinessOwnerEmail An email address; "Name <a@b>" is accepted and only the address is kept.
+	BusinessOwnerEmail *string `json:"businessOwnerEmail,omitempty"`
+	TechnicalOwner     *string `json:"technicalOwner,omitempty"`
+
+	// TechnicalOwnerEmail An email address; "Name <a@b>" is accepted and only the address is kept.
+	TechnicalOwnerEmail *string `json:"technicalOwnerEmail,omitempty"`
+}
+
+// ListingPlan A subscription plan a listing offers.
+type ListingPlan struct {
+	// DisplayName The plan's name now; empty when the plan no longer exists, or when it couldn't be read after a change that succeeded.
+	DisplayName string `json:"displayName"`
+
+	// Id The plan's handle, as sent in subscriptionPlanIds.
+	Id string `json:"id"`
+}
+
 // LlmProviderDocument An LLM provider as a document; metadata.name is its handle, spec.displayName its label.
 type LlmProviderDocument struct {
 	ApiVersion LlmProviderDocumentApiVersion `json:"apiVersion"`
@@ -4221,6 +5104,13 @@ type LlmProxySpec struct {
 	Vhost *string `json:"vhost,omitempty"`
 }
 
+// MCPDefinitionSummary defines model for MCPDefinitionSummary.
+type MCPDefinitionSummary struct {
+	Prompts   int32 `json:"prompts"`
+	Resources int32 `json:"resources"`
+	Tools     int32 `json:"tools"`
+}
+
 // MCPPolicy defines model for MCPPolicy.
 type MCPPolicy struct {
 	// DisplayName Human-readable policy name
@@ -4254,6 +5144,13 @@ type MCPPolicyAvailableItem struct {
 	Version string `json:"version"`
 }
 
+// MCPProxyDefinition What the portal lists for an MCP server. Each entry is an object with at least a name.
+type MCPProxyDefinition struct {
+	Prompts   *[]map[string]interface{} `json:"prompts,omitempty"`
+	Resources *[]map[string]interface{} `json:"resources,omitempty"`
+	Tools     *[]map[string]interface{} `json:"tools,omitempty"`
+}
+
 // MCPProxyEndpoint One deployable endpoint of an MCP proxy: the gateway settings (resilience, policies, security) the proxy's MCP server is served with on the gateways it lists. Within a proxy an endpoint's id is unique and a gateway carries at most one endpoint.
 type MCPProxyEndpoint struct {
 	// Gateways Handles (metadata.name) of the egress gateways this endpoint is deployed to; a read returns handles too, and a UUID is refused. A create needs at least one. A PUT replaces the list: a gateway left out is undeployed, and an empty list keeps the endpoint undeployed. An unknown or ingress-only gateway, a gateway listed twice, one listed under two endpoints, or two gateways of one environment is refused with 400 before anything is written. Placement is fixed once deployed: to move an endpoint to another gateway of the same environment, PUT it with an empty list, then with the new gateway. The deployment state on each gateway is reported in status.gateways.
@@ -4282,6 +5179,160 @@ type MCPProxyListResponse struct {
 	// Pagination Where this page sits in the collection.
 	Pagination *Pagination `json:"pagination,omitempty"`
 }
+
+// MCPProxyPublicationDraftRequest defines model for MCPProxyPublicationDraftRequest.
+type MCPProxyPublicationDraftRequest struct {
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility *MCPProxyPublicationDraftRequestAgentVisibility `json:"agentVisibility,omitempty"`
+	Description     *string                                         `json:"description,omitempty"`
+	DisplayName     string                                          `json:"displayName"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels *[]string `json:"labels,omitempty"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners *ListingOwners `json:"owners,omitempty"`
+
+	// ProductionUrl The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; endpointUrl is the gateway URL to offer.
+	ProductionUrl *string `json:"productionUrl,omitempty"`
+
+	// SandboxUrl The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
+	SandboxUrl *string `json:"sandboxUrl,omitempty"`
+
+	// SubscriptionPlanIds Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as Platform API's subscriptionPlanIds. Each plan must be active, not deprecated and not expired, unless the live listing offers it or, once the MCP proxy is published on the portal, the draft already selects it: such a plan stays after it is deactivated, deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans, none for a new draft. An empty list offers none. Every plan that can't be offered is named (400, or 409 SUBSCRIPTION_PLAN_DEPRECATED when they are all deprecated). Publishing refuses a deprecated plan (409), and an inactive or expired one the live listing doesn't offer; it creates each plan on the portal if it lacks it, or updates its name and request limits there.
+	SubscriptionPlanIds *[]string `json:"subscriptionPlanIds,omitempty"`
+	Tags                *[]string `json:"tags,omitempty"`
+	Version             string    `json:"version"`
+}
+
+// MCPProxyPublicationDraftRequestAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type MCPProxyPublicationDraftRequestAgentVisibility string
+
+// MCPProxyPublicationDraftResponse defines model for MCPProxyPublicationDraftResponse.
+type MCPProxyPublicationDraftResponse struct {
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility MCPProxyPublicationDraftResponseAgentVisibility `json:"agentVisibility"`
+	Definition      MCPDefinitionSummary                            `json:"definition"`
+	Description     string                                          `json:"description"`
+	DisplayName     string                                          `json:"displayName"`
+
+	// EndpointUrl The gateway URL the proxy was served on when the draft was last saved; empty when it was not deployed.
+	EndpointUrl string `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels []string `json:"labels"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners       ListingOwners `json:"owners"`
+	PortalHandle string        `json:"portalHandle"`
+
+	// ProductionUrl The production URL the listing shows, as saved; empty for none.
+	ProductionUrl string `json:"productionUrl"`
+	ProxyId       string `json:"proxyId"`
+
+	// SandboxUrl The sandbox URL the listing shows; empty for none.
+	SandboxUrl string `json:"sandboxUrl"`
+
+	// SubscriptionPlans The subscription plans the draft offers.
+	SubscriptionPlans []ListingPlan `json:"subscriptionPlans"`
+	Tags              []string      `json:"tags"`
+	UpdatedAt         time.Time     `json:"updatedAt"`
+	UpdatedBy         string        `json:"updatedBy"`
+	Version           string        `json:"version"`
+}
+
+// MCPProxyPublicationDraftResponseAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type MCPProxyPublicationDraftResponseAgentVisibility string
+
+// MCPProxyPublicationListResponse The proxy's listings, one per portal. Not paginated.
+type MCPProxyPublicationListResponse struct {
+	// Count Number of items.
+	Count int32 `json:"count"`
+
+	// GatewayUrl The gateway URL the proxy is served on now, to offer as a draft's production URL. Left out when the proxy is not deployed.
+	GatewayUrl *string                      `json:"gatewayUrl,omitempty"`
+	List       []MCPProxyPublicationSummary `json:"list"`
+}
+
+// MCPProxyPublicationResponse defines model for MCPProxyPublicationResponse.
+type MCPProxyPublicationResponse struct {
+	// AgentVisibility Whether AI agents in the portal may discover and call the listing.
+	AgentVisibility MCPProxyPublicationResponseAgentVisibility `json:"agentVisibility"`
+	Definition      MCPDefinitionSummary                       `json:"definition"`
+	Description     string                                     `json:"description"`
+	DisplayName     string                                     `json:"displayName"`
+	EndpointUrl     string                                     `json:"endpointUrl"`
+
+	// HasLandingPage Omitted when it couldn't be read after a change that succeeded.
+	HasLandingPage *bool `json:"hasLandingPage,omitempty"`
+
+	// HasThumbnail Omitted when it couldn't be read after a change that succeeded.
+	HasThumbnail *bool `json:"hasThumbnail,omitempty"`
+
+	// Labels Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
+	Labels []string `json:"labels"`
+
+	// Owners Contacts the portal shows with the listing.
+	Owners       ListingOwners `json:"owners"`
+	PortalHandle string        `json:"portalHandle"`
+	PortalName   string        `json:"portalName"`
+
+	// ProductionUrl The production URL the listing shows, as saved; empty for none.
+	ProductionUrl string `json:"productionUrl"`
+	ProxyId       string `json:"proxyId"`
+
+	// SandboxUrl The sandbox URL the listing shows; empty for none.
+	SandboxUrl string                            `json:"sandboxUrl"`
+	Status     MCPProxyPublicationResponseStatus `json:"status"`
+
+	// SubscriptionPlans The subscription plans the live listing offers.
+	SubscriptionPlans []ListingPlan `json:"subscriptionPlans"`
+	Tags              []string      `json:"tags"`
+
+	// UpdatedAt When the listing was last published or deprecated.
+	UpdatedAt time.Time `json:"updatedAt"`
+
+	// UpdatedBy Who last published or deprecated the listing, as Platform API's updatedBy.
+	UpdatedBy string `json:"updatedBy"`
+	Version   string `json:"version"`
+
+	// ViewUrl The listing's page on the portal.
+	ViewUrl string `json:"viewUrl"`
+}
+
+// MCPProxyPublicationResponseAgentVisibility Whether AI agents in the portal may discover and call the listing.
+type MCPProxyPublicationResponseAgentVisibility string
+
+// MCPProxyPublicationResponseStatus defines model for MCPProxyPublicationResponse.Status.
+type MCPProxyPublicationResponseStatus string
+
+// MCPProxyPublicationSummary defines model for MCPProxyPublicationSummary.
+type MCPProxyPublicationSummary struct {
+	// DisplayName The published listing's, or the draft's when not published.
+	DisplayName string `json:"displayName"`
+
+	// HasDraft A draft exists; for a published proxy, it holds changes not yet published.
+	HasDraft     bool   `json:"hasDraft"`
+	PortalHandle string `json:"portalHandle"`
+	PortalName   string `json:"portalName"`
+
+	// State PUBLISHED or DEPRECATED when the portal lists the proxy (as its status there); DRAFT when only a draft exists.
+	State MCPProxyPublicationSummaryState `json:"state"`
+
+	// UpdatedAt When the published listing was last published or deprecated.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	Version   string     `json:"version"`
+	ViewUrl   *string    `json:"viewUrl,omitempty"`
+}
+
+// MCPProxyPublicationSummaryState PUBLISHED or DEPRECATED when the portal lists the proxy (as its status there); DRAFT when only a draft exists.
+type MCPProxyPublicationSummaryState string
 
 // MCPProxyScopeListResponse defines model for MCPProxyScopeListResponse.
 type MCPProxyScopeListResponse struct {
@@ -4492,6 +5543,31 @@ type McpServerUpstream struct {
 	Url string `json:"url"`
 }
 
+// ModelPrice One model's price. Prices are USD per 1M tokens as exact decimal strings; null where the price file had none.
+type ModelPrice struct {
+	CachedInputPer1M *string `json:"cachedInputPer1M,omitempty"`
+	InputPer1M       *string `json:"inputPer1M,omitempty"`
+	Model            string  `json:"model"`
+	OutputPer1M      *string `json:"outputPer1M,omitempty"`
+	Provider         *string `json:"provider,omitempty"`
+}
+
+// ModelPriceList A page of the model price catalog
+type ModelPriceList struct {
+	Limit  int          `json:"limit"`
+	Models []ModelPrice `json:"models"`
+	Offset int          `json:"offset"`
+
+	// Providers Every provider in the catalog, sorted
+	Providers []string `json:"providers"`
+
+	// Total Models matching the search and provider
+	Total int `json:"total"`
+
+	// UpdatedAt When a price was last added or changed; null with no prices
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+}
+
 // ModuleDisabledResponse defines model for ModuleDisabledResponse.
 type ModuleDisabledResponse struct {
 	Code    ModuleDisabledResponseCode `json:"code"`
@@ -4503,6 +5579,108 @@ type ModuleDisabledResponse struct {
 
 // ModuleDisabledResponseCode defines model for ModuleDisabledResponse.Code.
 type ModuleDisabledResponseCode string
+
+// MonthlyCost defines model for MonthlyCost.
+type MonthlyCost struct {
+	Cost string `json:"cost"`
+
+	// Month UTC calendar month, YYYY-MM
+	Month string `json:"month"`
+}
+
+// OAuth2KeyDocument An OAuth2 key as a document; metadata.name is its handle, unique in the organization.
+type OAuth2KeyDocument struct {
+	ApiVersion OAuth2KeyDocumentApiVersion `json:"apiVersion"`
+
+	// Kind Must match the route; never ignored.
+	Kind OAuth2KeyDocumentKind `json:"kind"`
+
+	// Metadata Metadata of a document. A kind inside a project names its project in annotations.
+	Metadata DocumentMetadata `json:"metadata"`
+	Spec     OAuth2KeySpec    `json:"spec"`
+
+	// Status Server-populated and ignored on input.
+	Status *OAuth2KeyStatus `json:"status,omitempty"`
+}
+
+// OAuth2KeyDocumentApiVersion defines model for OAuth2KeyDocument.ApiVersion.
+type OAuth2KeyDocumentApiVersion string
+
+// OAuth2KeyDocumentKind Must match the route; never ignored.
+type OAuth2KeyDocumentKind string
+
+// OAuth2KeyListResponse defines model for OAuth2KeyListResponse.
+type OAuth2KeyListResponse struct {
+	// Count Number of items in this page.
+	Count int32               `json:"count"`
+	List  []OAuth2KeyDocument `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
+// OAuth2KeySpec defines model for OAuth2KeySpec.
+type OAuth2KeySpec struct {
+	// IdentityProvider The metadata.name of the identity provider the client is on. Fixed at creation.
+	IdentityProvider string `json:"identityProvider"`
+
+	// Properties The values for the identity provider's `status.keyProperties`. Read back from the identity
+	// provider when one key is read; left out of a list.
+	Properties *map[string]interface{} `json:"properties,omitempty"`
+}
+
+// OAuth2KeyStatus Server-populated and ignored on input.
+type OAuth2KeyStatus struct {
+	// ConsumerKey The client's client ID at the identity provider.
+	ConsumerKey string `json:"consumerKey"`
+
+	// ConsumerSecret Only in the response that registered the client. It is not stored.
+	ConsumerSecret *string `json:"consumerSecret,omitempty"`
+
+	// ConsumerSecretExpiresAt When the consumer secret expires, as the identity provider set it (RFC 7591
+	// `client_secret_expires_at`). Only beside `consumerSecret`, and left out when the secret
+	// never expires.
+	ConsumerSecretExpiresAt *time.Time `json:"consumerSecretExpiresAt,omitempty"`
+
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// DisplayName The client's name at the identity provider, from `client_name`.
+	DisplayName                 string `json:"displayName"`
+	IdentityProviderDisplayName string `json:"identityProviderDisplayName"`
+
+	// TokenEndpoint Where the key gets tokens. Returned when the key is created, updated or read.
+	TokenEndpoint *string `json:"tokenEndpoint,omitempty"`
+
+	// UpdateTimestamp When the resource last changed.
+	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
+}
+
+// OAuth2KeyTokenRequest defines model for OAuth2KeyTokenRequest.
+type OAuth2KeyTokenRequest struct {
+	ConsumerSecret *string `json:"consumerSecret,omitempty"`
+
+	// Resources RFC 8707 resource indicators, the APIs the token is for. Absolute URIs, no fragment.
+	Resources *[]string `json:"resources,omitempty"`
+
+	// Scopes Scopes to request, each a single word (RFC 6749 §3.3).
+	Scopes *[]string `json:"scopes,omitempty"`
+
+	// ValidityPeriod Requested lifetime in seconds. An identity provider may ignore it.
+	ValidityPeriod *int32 `json:"validityPeriod,omitempty"`
+}
+
+// OAuth2KeyTokenResponse defines model for OAuth2KeyTokenResponse.
+type OAuth2KeyTokenResponse struct {
+	AccessToken string `json:"accessToken"`
+
+	// ExpiresIn Lifetime in seconds; 0 when the identity provider did not say.
+	ExpiresIn int32 `json:"expiresIn"`
+
+	// Scopes The scopes granted, which may be narrower than those requested.
+	Scopes    []string `json:"scopes"`
+	TokenType string   `json:"tokenType"`
+}
 
 // OAuthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 type OAuthConfig struct {
@@ -4518,7 +5696,7 @@ type OAuthConfig struct {
 	// HeaderName Request header carrying the token.
 	HeaderName *string `json:"headerName,omitempty"`
 
-	// Issuers Issuer names for token validation, referencing identity provider entries configured gateway-side. Must be non-empty when OAuth security is enabled, and every name must be one of the environment's configured identity providers.
+	// Issuers Token issuers the gateway accepts, the issuers of the organization's identity providers. The gateway trusts one through the key manager in its configuration with that issuer. Must be non-empty when OAuth security is enabled.
 	Issuers *[]string `json:"issuers,omitempty"`
 }
 
@@ -4526,16 +5704,6 @@ type OAuthConfig struct {
 type ObservabilityErrorResponse struct {
 	Error   string `json:"error"`
 	Message string `json:"message"`
-}
-
-// OidcDiscoveryResponse Issuer metadata resolved from an OpenID Connect discovery document, used to
-// auto-populate the Add Identity Provider dialog.
-type OidcDiscoveryResponse struct {
-	// Issuer The `issuer` value from the discovery document.
-	Issuer string `json:"issuer"`
-
-	// JwksUri The `jwks_uri` value from the discovery document.
-	JwksUri string `json:"jwksUri"`
 }
 
 // OrganizationListItem defines model for OrganizationListItem.
@@ -4949,6 +6117,12 @@ type SetAgentCardSourceRequest struct {
 	Url string `json:"url"`
 }
 
+// Settings defines model for Settings.
+type Settings struct {
+	// IdentityProviderConfiguration The identity provider types the platform registers applications on.
+	IdentityProviderConfiguration []IdentityProviderConfiguration `json:"identityProviderConfiguration"`
+}
+
 // StoredAPIKey defines model for StoredAPIKey.
 type StoredAPIKey struct {
 	// ArtifactUuid UUID of the artifact this key is bound to.
@@ -5111,6 +6285,15 @@ type TokenResponse struct {
 	TokenType string `json:"token_type"`
 }
 
+// UnpricedRequests Requests left out of cost over the kept months, by reason
+type UnpricedRequests struct {
+	// MissingPrice No price for the model
+	MissingPrice int64 `json:"missingPrice"`
+
+	// UsageUnavailable The provider reported no token usage
+	UsageUnavailable int64 `json:"usageUnavailable"`
+}
+
 // UpdateAgentBasicInfoRequest defines model for UpdateAgentBasicInfoRequest.
 type UpdateAgentBasicInfoRequest struct {
 	// Description Description of the agent
@@ -5199,21 +6382,6 @@ type UpdateRoleRequest struct {
 type UpdateUserRequest struct {
 	// Attributes User attributes to update
 	Attributes *map[string]string `json:"attributes,omitempty"`
-}
-
-// UpsertIdentityProviderRequest Request body for creating or updating a gateway identity provider (name is taken from the path).
-type UpsertIdentityProviderRequest struct {
-	// Description Optional human-readable description (mirror-only).
-	Description *string `json:"description,omitempty"`
-
-	// Issuer Expected `iss` claim value for tokens validated by this identity provider.
-	Issuer *string `json:"issuer,omitempty"`
-
-	// JwksUri Remote JWKS endpoint used to fetch signing keys.
-	JwksUri *string `json:"jwksUri,omitempty"`
-
-	// SkipTlsVerify Skip TLS verification when fetching the JWKS endpoint.
-	SkipTlsVerify *bool `json:"skipTlsVerify,omitempty"`
 }
 
 // UpstreamAuth defines model for UpstreamAuth.
@@ -5348,8 +6516,20 @@ type AgentIdentityOffset = int
 // AgentIdentityRoleID defines model for AgentIdentityRoleID.
 type AgentIdentityRoleID = string
 
+// ListingIfMatch defines model for ListingIfMatch.
+type ListingIfMatch = string
+
+// ListingIfNoneMatch defines model for ListingIfNoneMatch.
+type ListingIfNoneMatch = string
+
+// LiveListingIfMatch defines model for LiveListingIfMatch.
+type LiveListingIfMatch = string
+
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
+
+// ListingChanged defines model for ListingChanged.
+type ListingChanged = PortalErrorResponse
 
 // ModuleDisabled defines model for ModuleDisabled.
 type ModuleDisabled = ModuleDisabledResponse
@@ -5726,6 +6906,112 @@ type ListAPIPortalsParamsSortBy string
 // ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
 type ListAPIPortalsParamsSortOrder string
 
+// DeprecateMCPProxyParams defines parameters for DeprecateMCPProxy.
+type DeprecateMCPProxyParams struct {
+	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// SaveMCPProxyPublicationDraftParams defines parameters for SaveMCPProxyPublicationDraft.
+type SaveMCPProxyPublicationDraftParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+
+	// IfNoneMatch * makes the draft only while there is neither a draft nor a published listing.
+	IfNoneMatch *ListingIfNoneMatch `json:"If-None-Match,omitempty"`
+}
+
+// ReplaceMCPProxyPublicationDraftDefinitionParams defines parameters for ReplaceMCPProxyPublicationDraftDefinition.
+type ReplaceMCPProxyPublicationDraftDefinitionParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// DeleteMCPProxyPublicationDraftLandingPageParams defines parameters for DeleteMCPProxyPublicationDraftLandingPage.
+type DeleteMCPProxyPublicationDraftLandingPageParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// SaveMCPProxyPublicationDraftLandingPageParams defines parameters for SaveMCPProxyPublicationDraftLandingPage.
+type SaveMCPProxyPublicationDraftLandingPageParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// ReplaceMCPProxyPublicationDraftSyncedDefinitionParams defines parameters for ReplaceMCPProxyPublicationDraftSyncedDefinition.
+type ReplaceMCPProxyPublicationDraftSyncedDefinitionParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// DeleteMCPProxyPublicationDraftThumbnailParams defines parameters for DeleteMCPProxyPublicationDraftThumbnail.
+type DeleteMCPProxyPublicationDraftThumbnailParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// SaveMCPProxyPublicationDraftThumbnailMultipartBody defines parameters for SaveMCPProxyPublicationDraftThumbnail.
+type SaveMCPProxyPublicationDraftThumbnailMultipartBody struct {
+	File openapi_types.File `json:"file"`
+}
+
+// SaveMCPProxyPublicationDraftThumbnailParams defines parameters for SaveMCPProxyPublicationDraftThumbnail.
+type SaveMCPProxyPublicationDraftThumbnailParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// PublishMCPProxyParams defines parameters for PublishMCPProxy.
+type PublishMCPProxyParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// UnpublishMCPProxyParams defines parameters for UnpublishMCPProxy.
+type UnpublishMCPProxyParams struct {
+	// IfMatch The published listing's ETag (GET .../publication), also when there is a draft. Without it the published listing is changed whatever its revision is.
+	IfMatch *LiveListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// ListBudgetsParams defines parameters for ListBudgets.
+type ListBudgetsParams struct {
+	// Filter type:id, with type project, agent, apiKey or llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent. Repeat for AND.
+	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
+
+	// Search Budgets whose name, display name or a label contains this text, ignoring case.
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// Label A label word. Repeat the parameter to require several (a budget must have all of them).
+	Label *[]string `form:"label,omitempty" json:"label,omitempty"`
+
+	// Status active or inactive; or limitReached, budgets with one shared limit whose spend this period has reached the point they act at (blockAt for Block, the amount for Allow).
+	Status *ListBudgetsParamsStatus `form:"status,omitempty" json:"status,omitempty"`
+	Limit  *int                     `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int                     `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListBudgetsParamsStatus defines parameters for ListBudgets.
+type ListBudgetsParamsStatus string
+
+// ImportBudgetsParams defines parameters for ImportBudgets.
+type ImportBudgetsParams struct {
+	// DryRun Check every row and save nothing.
+	DryRun *bool `form:"dryRun,omitempty" json:"dryRun,omitempty"`
+
+	// OnExisting What a row naming an existing budget does: fail (the row fails and nothing is saved), skip (the budget is left as it is) or update (its editable fields are replaced; fixed fields must match).
+	OnExisting *ImportBudgetsParamsOnExisting `form:"onExisting,omitempty" json:"onExisting,omitempty"`
+}
+
+// ImportBudgetsParamsOnExisting defines parameters for ImportBudgets.
+type ImportBudgetsParamsOnExisting string
+
+// ListBudgetUsageParams defines parameters for ListBudgetUsage.
+type ListBudgetUsageParams struct {
+	Limit  *int `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // ListCatalogResourcesParams defines parameters for ListCatalogResources.
 type ListCatalogResourcesParams struct {
 	// Kind Filter by resource type
@@ -5747,6 +7033,17 @@ type ListCatalogResourcesParams struct {
 
 // ListCatalogResourcesParamsKind defines parameters for ListCatalogResources.
 type ListCatalogResourcesParamsKind string
+
+// GetCostsParams defines parameters for GetCosts.
+type GetCostsParams struct {
+	GroupBy *GetCostsParamsGroupBy `form:"groupBy,omitempty" json:"groupBy,omitempty"`
+
+	// Filter type:value with type project, agent (project/agent), apiKey, user, llmProvider or model; a comma list matches any of the values; repeat for AND.
+	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
+}
+
+// GetCostsParamsGroupBy defines parameters for GetCosts.
+type GetCostsParamsGroupBy string
 
 // ListEnvironmentsParams defines parameters for ListEnvironments.
 type ListEnvironmentsParams struct {
@@ -5850,10 +7147,13 @@ type InviteUserJSONBody struct {
 	Email string `json:"email"`
 }
 
-// DiscoverOidcConfigurationParams defines parameters for DiscoverOidcConfiguration.
-type DiscoverOidcConfigurationParams struct {
-	// Url Issuer base URL or full .well-known/openid-configuration URL.
-	Url string `form:"url" json:"url"`
+// ListIdentityProvidersParams defines parameters for ListIdentityProviders.
+type ListIdentityProvidersParams struct {
+	// Limit Maximum number of items. Left out, every item is returned.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of items to skip.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
 // ListLLMProviderTemplatesParams defines parameters for ListLLMProviderTemplates.
@@ -6003,6 +7303,24 @@ type ListMCPServersParams struct {
 	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
 }
 
+// ListOAuth2KeysParams defines parameters for ListOAuth2Keys.
+type ListOAuth2KeysParams struct {
+	// IdentityProvider Only keys on this identity provider (its metadata.name).
+	IdentityProvider *string `form:"identityProvider,omitempty" json:"identityProvider,omitempty"`
+
+	// Limit Maximum number of items. Left out, every item is returned.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of items to skip.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// DeleteOAuth2KeyParams defines parameters for DeleteOAuth2Key.
+type DeleteOAuth2KeyParams struct {
+	// KeepClient Delete only the platform's record, leaving the client at the identity provider.
+	KeepClient *bool `form:"keepClient,omitempty" json:"keepClient,omitempty"`
+}
+
 // ListOrganizationsParams defines parameters for ListOrganizations.
 type ListOrganizationsParams struct {
 	// Limit Maximum number of results to return
@@ -6011,6 +7329,23 @@ type ListOrganizationsParams struct {
 	// Offset Number of results to skip
 	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
 }
+
+// GetModelPricesParams defines parameters for GetModelPrices.
+type GetModelPricesParams struct {
+	// Search Part of the model name, any case
+	Search *string `form:"search,omitempty" json:"search,omitempty"`
+
+	// Provider Only this provider's models
+	Provider *string `form:"provider,omitempty" json:"provider,omitempty"`
+
+	// Sort The order of the catalog. By model name by default; "provider" lists providers A to Z, models without a provider last, then by model name.
+	Sort   *GetModelPricesParamsSort `form:"sort,omitempty" json:"sort,omitempty"`
+	Limit  *int                      `form:"limit,omitempty" json:"limit,omitempty"`
+	Offset *int                      `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// GetModelPricesParamsSort defines parameters for GetModelPrices.
+type GetModelPricesParamsSort string
 
 // ListProjectsParams defines parameters for ListProjects.
 type ListProjectsParams struct {
@@ -6162,6 +7497,24 @@ type CreateAPIPortalJSONRequestBody = ApiPortalDocument
 // UpdateAPIPortalJSONRequestBody defines body for UpdateAPIPortal for application/json ContentType.
 type UpdateAPIPortalJSONRequestBody = ApiPortalDocument
 
+// SaveMCPProxyPublicationDraftJSONRequestBody defines body for SaveMCPProxyPublicationDraft for application/json ContentType.
+type SaveMCPProxyPublicationDraftJSONRequestBody = MCPProxyPublicationDraftRequest
+
+// ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody defines body for ReplaceMCPProxyPublicationDraftDefinition for application/json ContentType.
+type ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody = MCPProxyDefinition
+
+// ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody defines body for ReplaceMCPProxyPublicationDraftSyncedDefinition for application/json ContentType.
+type ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody = MCPProxyDefinition
+
+// SaveMCPProxyPublicationDraftThumbnailMultipartRequestBody defines body for SaveMCPProxyPublicationDraftThumbnail for multipart/form-data ContentType.
+type SaveMCPProxyPublicationDraftThumbnailMultipartRequestBody SaveMCPProxyPublicationDraftThumbnailMultipartBody
+
+// CreateBudgetJSONRequestBody defines body for CreateBudget for application/json ContentType.
+type CreateBudgetJSONRequestBody = Budget
+
+// UpdateBudgetJSONRequestBody defines body for UpdateBudget for application/json ContentType.
+type UpdateBudgetJSONRequestBody = Budget
+
 // CreateEventDestinationJSONRequestBody defines body for CreateEventDestination for application/json ContentType.
 type CreateEventDestinationJSONRequestBody = EventDestinationRequest
 
@@ -6179,9 +7532,6 @@ type RegisterGatewayJSONRequestBody = GatewayRegistrationDocument
 
 // UpdateGatewayJSONRequestBody defines body for UpdateGateway for application/json ContentType.
 type UpdateGatewayJSONRequestBody = GatewayDocument
-
-// UpsertGatewayIdentityProviderJSONRequestBody defines body for UpsertGatewayIdentityProvider for application/json ContentType.
-type UpsertGatewayIdentityProviderJSONRequestBody = UpsertIdentityProviderRequest
 
 // RotateGatewayTokenJSONRequestBody defines body for RotateGatewayToken for application/json ContentType.
 type RotateGatewayTokenJSONRequestBody = RotateGatewayTokenRequest
@@ -6209,6 +7559,15 @@ type UpdateUserJSONRequestBody = UpdateUserRequest
 
 // UpdateUserProfileJSONRequestBody defines body for UpdateUserProfile for application/json ContentType.
 type UpdateUserProfileJSONRequestBody = UpdateUserRequest
+
+// CreateIdentityProviderJSONRequestBody defines body for CreateIdentityProvider for application/json ContentType.
+type CreateIdentityProviderJSONRequestBody = IdentityProviderDocument
+
+// DiscoverIdentityProviderEndpointsJSONRequestBody defines body for DiscoverIdentityProviderEndpoints for application/json ContentType.
+type DiscoverIdentityProviderEndpointsJSONRequestBody = IdentityProviderDiscoveryRequest
+
+// UpdateIdentityProviderJSONRequestBody defines body for UpdateIdentityProvider for application/json ContentType.
+type UpdateIdentityProviderJSONRequestBody = IdentityProviderDocument
 
 // CreateLLMProviderTemplateJSONRequestBody defines body for CreateLLMProviderTemplate for application/json ContentType.
 type CreateLLMProviderTemplateJSONRequestBody = LlmProviderTemplateDocument
@@ -6266,6 +7625,15 @@ type FetchMCPServerInfoJSONRequestBody = FetchMCPServerInfoRequest
 
 // UpdateMCPServerJSONRequestBody defines body for UpdateMCPServer for application/json ContentType.
 type UpdateMCPServerJSONRequestBody = McpServerDocument
+
+// CreateOAuth2KeyJSONRequestBody defines body for CreateOAuth2Key for application/json ContentType.
+type CreateOAuth2KeyJSONRequestBody = OAuth2KeyDocument
+
+// UpdateOAuth2KeyJSONRequestBody defines body for UpdateOAuth2Key for application/json ContentType.
+type UpdateOAuth2KeyJSONRequestBody = OAuth2KeyDocument
+
+// GenerateOAuth2KeyTokenJSONRequestBody defines body for GenerateOAuth2KeyToken for application/json ContentType.
+type GenerateOAuth2KeyTokenJSONRequestBody = OAuth2KeyTokenRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

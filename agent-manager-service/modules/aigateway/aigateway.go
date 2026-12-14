@@ -32,9 +32,13 @@ import (
 	"sync/atomic"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -67,6 +71,9 @@ func (module) Manifest() modkit.Manifest {
 		CoreAPI:     modkit.CoreAPIVersion,
 		Permissions: perms,
 		RoleGrants:  gwperm.RoleGrants,
+		Events: []modkit.EventType{
+			{Name: mcpcatalogv1.ProxyDeleted.Name(), Description: "An organization's MCP proxy was deleted."},
+		},
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
@@ -135,6 +142,9 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	gw.IdentityDirectory.Use(func() (identityv1.Directory, bool) { return modkit.Lookup(rt, identityv1.ID) })
 	gw.Permissions.Use(rt.Can)
 	gw.Secrets.Use(rt.Secrets())
+	if gw.Notifications != nil {
+		gw.Notifications.Use(func() (notifyv1.Notifier, bool) { return modkit.Lookup(rt, notifyv1.ID) })
+	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
 	// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
@@ -149,6 +159,14 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
 	subscribeMCPServers(rt, gw.MCPProxyService)
+	// Another module can list the organization's MCP proxies elsewhere (the AI Hub, on API portals): it reads them
+	// from this module, and is told when one is deleted, in the delete's transaction.
+	modkit.Provide(rt, mcpcatalogv1.ID, mcpcatalogv1.Catalog(gwsvc.NewMCPCatalog(gw.MCPProxyService)))
+	if gw.MCPProxyService != nil {
+		gw.MCPProxyService.UseDeletePublisher(func(ctx context.Context, tx *gorm.DB, d mcpcatalogv1.ProxyDeletion) error {
+			return modkit.PublishTx(rt, ctx, tx, mcpcatalogv1.ProxyDeleted, d)
+		})
+	}
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{
@@ -183,7 +201,12 @@ func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 	gwsvc.SetAgentCORSDefaults(settings.AgentCORS)
 	// The rows' hooks translate between stored ids and the names services use through the core.
 	gwmodels.UseCore(rt.DB(), rt.Core())
-	return gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
+	gw, err := gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
+	if err != nil {
+		return nil, err
+	}
+	gw.CostManagementDisabled = settings.CostManagementDisabled
+	return gw, nil
 }
 
 // run registers the gateway named in the module's settings, then runs the
@@ -199,14 +222,20 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 	if err != nil {
 		return fmt.Errorf("failed to register the default gateway: %w", err)
 	}
-	workers := []struct {
+	type worker struct {
 		name  string
 		start func(context.Context) error
 		stop  func() error
-	}{
+	}
+	workers := []worker{
 		{"A2A card reconciler", gw.A2ACardReconciler.Start, gw.A2ACardReconciler.Stop},
 		{"deployment timeout sweeper", gw.DeploymentTimeoutSweeper.Start, gw.DeploymentTimeoutSweeper.Stop},
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
+		{"gateway keys file writer", gw.SpanKeys.Start, gw.SpanKeys.Stop},
+	}
+	if gw.BudgetWarnings != nil {
+		// A worker because it writes the usage and cost totals gateways report every BUDGET_USAGE_FLUSH_SECONDS.
+		workers = append(workers, worker{"budget usage recording", gw.BudgetWarnings.Start, gw.BudgetWarnings.Stop})
 	}
 	for i, w := range workers {
 		if err := w.start(ctx); err != nil {

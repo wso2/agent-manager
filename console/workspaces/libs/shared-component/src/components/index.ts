@@ -85,7 +85,9 @@ export {
   APIKeysManager,
   isApiKeyAuthEnabled,
   type APIKeysManagerProps,
+  type APIKeyOwner,
   type CreateAPIKeyInput,
+  type ManagedAPIKey,
 } from "./APIKeysManager/APIKeysManager";
 export {
   SingleAPIKeyManager,

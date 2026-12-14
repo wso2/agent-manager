@@ -27,21 +27,21 @@ import (
 // every route the trail records. The webhook event a route raises is declared
 // on its operation in the API spec (x-amp-event). A route not listed records under its permission (a
 // change) or not at all (a read). Routes that mint, rotate or revoke
-// credentials, or change what a gateway trusts, are fail-closed: their effect
+// credentials are fail-closed: their effect
 // lands outside the database, so they refuse to run unrecorded. The routes a
 // deployment's control plane drives on a tenant's behalf allow an org
 // override.
 var routeOptions = map[string][]modkit.RouteOption{
-	"GET /gateways":                                          {modkit.AllowOrgOverride()},
-	"POST /gateways":                                         {modkit.Audit("gateway:create")},
-	"PUT /gateways/{gatewayID}":                              {modkit.Audit("gateway:update")},
-	"DELETE /gateways/{gatewayID}":                           {modkit.Audit("gateway:delete"), modkit.AuditFailClosed()},
-	"GET /gateways/{gatewayID}/tokens":                       {modkit.Audit("gateway_token:list")},
-	"POST /gateways/{gatewayID}/tokens":                      {modkit.Audit("gateway_token:rotate"), modkit.AuditFailClosed()},
-	"DELETE /gateways/{gatewayID}/tokens/{tokenID}":          {modkit.Audit("gateway_token:revoke"), modkit.AuditFailClosed()},
-	"GET /gateways/{gatewayID}/identity-providers":           {modkit.Audit("gateway:list_identity_providers")},
-	"PUT /gateways/{gatewayID}/identity-providers/{name}":    {modkit.Audit("gateway:set_identity_provider"), modkit.AuditFailClosed(), modkit.AllowOrgOverride()},
-	"DELETE /gateways/{gatewayID}/identity-providers/{name}": {modkit.Audit("gateway:remove_identity_provider"), modkit.AuditFailClosed()},
+	"GET /gateways":                                  {modkit.AllowOrgOverride()},
+	"POST /gateways":                                 {modkit.Audit("gateway:create")},
+	"PUT /gateways/{gatewayID}":                      {modkit.Audit("gateway:update")},
+	"DELETE /gateways/{gatewayID}":                   {modkit.Audit("gateway:delete"), modkit.AuditFailClosed()},
+	"GET /gateways/{gatewayID}/tokens":               {modkit.Audit("gateway_token:list")},
+	"POST /gateways/{gatewayID}/tokens":              {modkit.Audit("gateway_token:rotate"), modkit.AuditFailClosed()},
+	"DELETE /gateways/{gatewayID}/tokens/{tokenID}":  {modkit.Audit("gateway_token:revoke"), modkit.AuditFailClosed()},
+	"GET /gateways/{gatewayID}/span-keys":            {modkit.Audit("gateway_span_key:list")},
+	"POST /gateways/{gatewayID}/span-keys":           {modkit.Audit("gateway_span_key:create"), modkit.AuditFailClosed()},
+	"DELETE /gateways/{gatewayID}/span-keys/{keyID}": {modkit.Audit("gateway_span_key:cancel"), modkit.AuditFailClosed()},
 
 	// A template's gateway settings are a part of a core resource the gateway keeps.
 	"PUT /llm-provider-templates/{templateId}/gateway-config": {modkit.Audit("llm_provider_gateway:update_template")},
@@ -104,6 +104,10 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"PUT /agents/{agentName}/model-configs/{configId}/api-keys/{keyName}":    {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
 	"PUT /llm-proxies/{proxyId}/api-keys/{keyName}":                          {modkit.Audit("api_key:rotate"), modkit.AuditFailClosed()},
 	"PUT /llm-proxies/{proxyId}":                                             {modkit.Audit("llm_proxy:update")},
+	"POST /budgets/import":                                                   {modkit.Audit("budget:import")},
+	"PUT /budgets/{budgetName}":                                              {modkit.Audit("budget:update")},
+	"POST /budgets":                                                          {modkit.Audit("budget:create")},
+	"DELETE /budgets/{budgetName}":                                           {modkit.Audit("budget:delete")},
 }
 
 // syncWindow bounds how often a polled route is recorded per caller. Gateways
@@ -122,4 +126,5 @@ var internalRouteOptions = map[string][]modkit.RouteOption{
 	"POST /artifacts/exists":                   {modkit.Audit("artifact:check_exists")},
 	"POST /artifacts/import-gateway-artifacts": {modkit.Audit("artifact:import")},
 	"POST /gateways/{gatewayId}/manifest":      {modkit.Audit("gateway:push_manifest")},
+	"POST /gateways/{gatewayId}/pricing":       {modkit.Audit("gateway:push_pricing")},
 }

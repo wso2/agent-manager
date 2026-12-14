@@ -44,6 +44,8 @@ type tokenResponse struct {
 const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:read amp:agent:suspend " +
 	"amp:agent:token_manage amp:agent:update " +
 	"amp:environment:create amp:environment:delete amp:environment:read amp:environment:update " +
+	"amp:identity_provider:create amp:identity_provider:delete amp:identity_provider:read amp:identity_provider:update " +
+	"amp:oauth2_key:create amp:oauth2_key:delete amp:oauth2_key:read amp:oauth2_key:token_manage amp:oauth2_key:update " +
 	"amp:group:create amp:group:delete amp:group:read amp:group:update " +
 	"amp:events:read amp:events:manage " +
 	"amp:llm_provider_template:create amp:llm_provider_template:delete amp:llm_provider_template:read amp:llm_provider_template:update " +
@@ -54,6 +56,7 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:role:create amp:role:delete amp:role:read amp:role:update " +
 	"amp:profile:read amp:profile:update_attributes " +
 	// The AI Gateway module's permissions.
+	"amp:ai_gateway:cost:read amp:ai_gateway:budget:create amp:ai_gateway:budget:update amp:ai_gateway:budget:delete " +
 	"amp:ai_gateway:gateway:create amp:ai_gateway:gateway:read amp:ai_gateway:gateway:update amp:ai_gateway:gateway:delete amp:ai_gateway:gateway:token_manage " +
 	"amp:ai_gateway:llm_provider_gateway:read amp:ai_gateway:llm_provider_gateway:update amp:ai_gateway:llm_provider_gateway:deploy " +
 	"amp:ai_gateway:llm_provider_gateway:api_key_manage amp:ai_gateway:llm_provider_gateway:configure_guardrail amp:ai_gateway:llm_provider_gateway:connect " +
@@ -70,7 +73,8 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	// The AI Hub module's permissions.
 	"amp:ai_hub:plan:read amp:ai_hub:plan:create amp:ai_hub:plan:update amp:ai_hub:plan:delete " +
 	"amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete " +
-	"amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete"
+	"amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete " +
+	"amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update amp:ai_hub:publication:mcp_proxy_publish"
 
 // FetchToken obtains an OAuth2 access token from the Thunder IDP using the
 // client_credentials grant type, carrying the full ampScopes superset. It

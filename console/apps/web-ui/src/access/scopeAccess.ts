@@ -53,6 +53,8 @@ const apiPortal = {
 };
 const evaluator = resource('evaluator');
 const monitor = resource('monitor');
+const idp = resource('identity_provider');
+const oauth2Key = resource('oauth2_key');
 const members = ['amp:org:invite_member', 'amp:org:remove_member'];
 const roleScopes = ['amp:role:read', ...crud('role')];
 const groupScopes = ['amp:group:read', ...crud('group')];
@@ -70,6 +72,15 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   gateway_read: gateway.read,
   gateway_write: gateway.write,
   gateway_token_write: { anyOf: [gatewayScope('gateway', 'token_manage')] },
+  identity_provider_read: idp.read,
+  identity_provider_create: { anyOf: ['amp:identity_provider:create'] },
+  identity_provider_update: { anyOf: ['amp:identity_provider:update'] },
+  identity_provider_delete: { anyOf: ['amp:identity_provider:delete'] },
+  oauth2_key_read: oauth2Key.read,
+  oauth2_key_create: { anyOf: ['amp:oauth2_key:create'] },
+  oauth2_key_update: { anyOf: ['amp:oauth2_key:update'] },
+  oauth2_key_delete: { anyOf: ['amp:oauth2_key:delete'] },
+  oauth2_key_token_manage: { anyOf: ['amp:oauth2_key:token_manage'] },
   llm_provider_read: llmProvider.read,
   llm_provider_write: llmProvider.write,
   llm_provider_delete: { anyOf: ['amp:llm_provider:delete'] },
@@ -102,6 +113,10 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   api_portal_create: apiPortal.create,
   api_portal_update: apiPortal.update,
   api_portal_delete: apiPortal.delete,
+  api_portal_publications_read: { anyOf: [portalScope('publication', 'read')] },
+  api_portal_draft_read: { anyOf: [portalScope('publication', 'draft_read')] },
+  api_portal_draft_update: { anyOf: [portalScope('publication', 'draft_update')] },
+  api_portal_mcp_proxy_publish: { anyOf: [portalScope('publication', 'mcp_proxy_publish')] },
   // Webhook secrets: the AI Hub's own scopes (amp:ai_hub:webhook_secret:<action>).
   webhook_secret_read: { anyOf: ['amp:ai_hub:webhook_secret:read'] },
   webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },
@@ -112,6 +127,14 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   monitor_read: monitor.read,
   monitor_write: monitor.write,
   monitor_execute: { anyOf: ['amp:monitor:execute'] },
+
+  // Cost management: cost read opens the dashboard, cost panels, budgets and prices. Each budget
+  // action has its own scope, as for subscription plans: a role that may only update budgets
+  // doesn't get the create page.
+  cost_read: { anyOf: [gatewayScope('cost', 'read')] },
+  budget_create: { anyOf: [gatewayScope('budget', 'create')] },
+  budget_update: { anyOf: [gatewayScope('budget', 'update')] },
+  budget_delete: { anyOf: [gatewayScope('budget', 'delete')] },
   // The Users page has no read scope of its own; either member scope opens it.
   member_read: { anyOf: members },
   member_invite: { anyOf: ['amp:org:invite_member'] },

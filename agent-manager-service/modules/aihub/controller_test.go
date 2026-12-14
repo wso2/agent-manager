@@ -43,7 +43,21 @@ func TestWriteAPIPortalError(t *testing.T) {
 		code   string
 	}{
 		{ErrPortalNotFound, http.StatusNotFound, CodePortalNotFound},
+		{fmt.Errorf("%w: x", ErrDraftNotFound), http.StatusNotFound, CodeDraftNotFound},
+		{ErrMCPProxyNotFound, http.StatusNotFound, CodeMCPProxyNotFound},
+		{ErrNotPublished, http.StatusNotFound, CodeNotPublished},
+		{fmt.Errorf("%w: x", ErrStateConflict), http.StatusConflict, CodeStateConflict},
+		{ErrContentNotFound, http.StatusNotFound, CodeContentNotFound},
+		{errThumbnailTooLarge, http.StatusRequestEntityTooLarge, CodeContentTooLarge},
+		{fmt.Errorf("%w: x", ErrContentInvalid), http.StatusBadRequest, CodeContentInvalid},
+		{ErrPortalURLTaken, http.StatusConflict, CodePortalURLTaken},
+		{&hiddenCause{msg: "unavailable", errs: []error{ErrPortalUnavailable}}, http.StatusServiceUnavailable, CodePortalUnavailable},
 		{ErrPortalHandleTaken, http.StatusConflict, CodePortalHandleTaken},
+		{fmt.Errorf("%w: remove subscriptions", ErrPortalRejected), http.StatusConflict, CodePortalRejected},
+		{ErrDraftChanged, http.StatusConflict, CodeDraftChanged},
+		{ErrListingChanged, http.StatusPreconditionFailed, CodeListingChanged},
+		{ErrDefinitionTooLarge, http.StatusRequestEntityTooLarge, CodeDefinitionTooLarge},
+		{fmt.Errorf("%w: no name", ErrDefinitionInvalid), http.StatusBadRequest, CodeDefinitionInvalid},
 		{fmt.Errorf("%w: bad handle", httpx.ErrInvalidInput), http.StatusBadRequest, httpx.ErrCodeInvalidInput},
 		{fmt.Errorf("%w: refused key", ErrPortalUnavailable), http.StatusServiceUnavailable, CodePortalUnavailable},
 		{fmt.Errorf("%w: changed", httpx.ErrConflict), http.StatusConflict, httpx.ErrCodeConflict},
@@ -278,4 +292,13 @@ func TestPortalRoutesCheckConnection(t *testing.T) {
 
 	w = a.call(t, http.MethodPost, "/api-portals/nope/check-connection", nil)
 	assert.Equal(t, http.StatusNotFound, w.Code)
+}
+
+// A search no portal name could match is refused rather than sent to the database.
+func TestListAPIPortalsRefusesUnstorableSearch(t *testing.T) {
+	mux := http.NewServeMux()
+	RegisterRoutes(muxRouter{mux}, NewController(nil, nil))
+	w := httptest.NewRecorder()
+	mux.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/api-portals?query=%00", nil))
+	assert.Equal(t, http.StatusBadRequest, w.Code)
 }

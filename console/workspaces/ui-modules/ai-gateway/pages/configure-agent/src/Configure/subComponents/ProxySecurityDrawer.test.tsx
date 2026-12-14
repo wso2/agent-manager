@@ -24,8 +24,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
     data: { provisioning: { type: "external" }, agentType: { type: "external-agent-api" } },
   })),
   useGetAgentConfigurations: vi.fn(),
-  useListIdentityProviders: vi.fn(() => ({ data: undefined })),
   useUpdateAgentDeploySettings: vi.fn(() => ({ mutate: vi.fn(), isPending: false })),
+  useListIdentityProviders: vi.fn(() => ({ data: undefined })),
 }));
 
 import { useGetAgentConfigurations } from "@agent-management-platform/api-client";

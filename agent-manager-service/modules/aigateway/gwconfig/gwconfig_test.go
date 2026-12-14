@@ -36,7 +36,14 @@ func TestDefaults(t *testing.T) {
 	assert.Equal(t, 300*time.Second, s.DeploymentTimeout.Timeout)
 	assert.Equal(t, 1000, s.WebSocket.MaxConnections)
 	assert.Equal(t, "*", s.AgentCORS.AllowOrigin)
+	assert.Equal(t, 5*time.Second, s.BudgetUsageFlush)
 	assert.Empty(t, s.DefaultGateway.Name, "no default gateway unless named")
+}
+
+func TestBudgetUsageFlushIsConfigurable(t *testing.T) {
+	s, err := Load(from(map[string]string{"BUDGET_USAGE_FLUSH_SECONDS": "20"}))
+	require.NoError(t, err)
+	assert.Equal(t, 20*time.Second, s.BudgetUsageFlush)
 }
 
 func TestInvalidSettings(t *testing.T) {

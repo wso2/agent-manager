@@ -29,15 +29,32 @@ const (
 	ErrCodeProjectNotFound         = "PROJECT_NOT_FOUND"
 	ErrCodeAgentNotFound           = "AGENT_NOT_FOUND"
 	ErrCodeEnvironmentNotFound     = "ENVIRONMENT_NOT_FOUND"
-	// ErrCodeIdentityProviderUnsupported: a custom identity provider was added to a gateway
-	// whose identityProviderMode is UNSUPPORTED.
-	ErrCodeIdentityProviderUnsupported = "IDENTITY_PROVIDER_UNSUPPORTED"
 	// ErrCodeTemplateReadOnly: a built-in LLM provider template's gateway settings cannot be changed.
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
 	// ErrCodeArtifactReadOnly: a runtime operation was attempted on a gateway-created artifact.
 	ErrCodeArtifactReadOnly = "ARTIFACT_READ_ONLY"
 	// ErrCodeArtifactDeployed: a gateway-created artifact is still deployed on its gateway.
 	ErrCodeArtifactDeployed = "ARTIFACT_DEPLOYED"
+
+	// Budget errors
+	ErrCodeReferenceNotFound   = "REFERENCE_NOT_FOUND"
+	ErrCodeUnsupportedConsumer = "UNSUPPORTED_CONSUMER"
+	ErrCodeInvalidExpression   = "INVALID_EXPRESSION"
+	ErrCodeBudgetAlreadyExists = "BUDGET_ALREADY_EXISTS"
+	ErrCodeBudgetNameRepeated  = "BUDGET_NAME_REPEATED"
+	ErrCodeBudgetNotFound      = "BUDGET_NOT_FOUND"
+	ErrCodeInvalidCSV          = "INVALID_CSV"
+	ErrCodeInvalidPricing      = "INVALID_PRICING"
+	ErrCodeChannelNotAvailable = "CHANNEL_NOT_AVAILABLE"
+)
+
+// Budget errors. A refused budget request wraps one of them, which sets its status: 409
+// for ErrBudgetConflict, 404 for ErrBudgetNotFound, 400 for ErrBudgetInvalid.
+var (
+	ErrBudgetAlreadyExists = errors.New("budget already exists")
+	ErrBudgetNotFound      = errors.New("budget not found")
+	ErrBudgetConflict      = errors.New("budget conflict")
+	ErrBudgetInvalid       = errors.New("invalid budget")
 )
 
 // The core resources a gateway route addresses by name, when they do not
@@ -81,10 +98,6 @@ var (
 	// ErrGatewayEnvironmentFixed is returned when registering or assigning a gateway would map it
 	// to a second environment. Maps to 409.
 	ErrGatewayEnvironmentFixed = errors.New("gateway already serves another environment")
-	// ErrGatewayIdentityProviderUnsupported is returned when a custom identity provider is
-	// added to a gateway that nothing applies one to (identityProviderMode UNSUPPORTED):
-	// recording it would let agent OAuth accept an issuer the gateway rejects. Maps to 409.
-	ErrGatewayIdentityProviderUnsupported = errors.New("custom identity providers can't be added to this gateway: its configuration is managed outside Agent Manager")
 	// ErrGatewayServesEnvironment is returned when unmapping a gateway from an environment whose
 	// agents, MCP proxies or LLM proxies are still placed on it. Maps to 409.
 	ErrGatewayServesEnvironment = errors.New("gateway still serves the environment's artifacts")
@@ -97,6 +110,7 @@ var (
 	ErrLLMProviderTemplateNotFound = errors.New("LLM provider template not found")
 	ErrLLMProviderNotFound         = errors.New("LLM provider not found")
 	ErrLLMProviderExists           = errors.New("LLM provider already exists")
+	ErrLLMProviderUsedByBudgets    = errors.New("cannot delete LLM provider: budgets limit spend on it")
 	ErrLLMProxyNotFound            = errors.New("LLM proxy not found")
 	ErrLLMProxyExists              = errors.New("LLM proxy already exists")
 	ErrLLMProxyManagedByAMS        = errors.New("this LLM proxy is managed by an agent or monitor; change the agent's or monitor's LLM configuration instead")
