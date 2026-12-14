@@ -22,10 +22,12 @@ import (
 	"context"
 
 	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// ID is the capability id. The core provides it; a module lists it in Requires.
-const ID = "notifications/v1"
+// ID is the capability. The core provides it; a module looks it up when it sends.
+var ID = modkit.Cap[Notifier]("notifications/v1")
 
 // Notification is one event for named channels.
 type Notification struct {
