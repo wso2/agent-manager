@@ -7816,6 +7816,11 @@ func (s *agentManagerService) GetBuild(ctx context.Context, ouID string, project
 		s.logger.Error("Failed to get build from OpenChoreo", "buildName", buildName, "agentName", agentName, "ouID", ouID, "projectName", projectName, "error", err)
 		return nil, translateBuildError(err)
 	}
+	// As for the agent (applyA2ABasePath): an A2A build's inputInterface.basePath is its A2A base path, not the "/"
+	// on its endpoint. Only here: kind creation reads the endpoint path through GetBuildByName.
+	if utils.IsA2AAgentSubType(agent.Type.SubType) && build.InputInterface != nil {
+		build.InputInterface.BasePath = build.A2ABasePath
+	}
 
 	s.logger.Info("Fetched build successfully", "agentName", agentName, "ouID", ouID, "projectName", projectName, "buildName", build.Name)
 	return build, nil
