@@ -64,7 +64,7 @@ jobs:
           set -euo pipefail
           out="$(mktemp -d)"
           echo token > "$out/registration-token"
-          OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_HOST=amp-api:9243 \
+          OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_URL=https://amp-api:9243 \
             GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost \
             sh deployments/compose/gateway/render.sh
           test "$(diff "$out/config.toml" "$out/gateway-runtime.toml" | grep '^[<>] [^#]' || true)" = \
