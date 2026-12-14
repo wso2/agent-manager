@@ -19,6 +19,7 @@
 import { describe, expect, it } from "vitest";
 import type { MCPProxy, SubscriptionPlan } from "@agent-management-platform/types";
 import {
+  charCount,
   definitionFromProxy,
   listingBanner,
   listingPlanOptions,
@@ -209,6 +210,15 @@ describe("API Control Plane parity helpers", () => {
   });
 });
 
+describe("text limits", () => {
+  it("counts characters as the service does, an emoji being one", () => {
+    const emoji = "https://example.com/" + "\u{1F600}".repeat(120);
+    expect(charCount(emoji)).toBe(140);
+    expect(urlProblem(emoji)).toBeUndefined();
+    expect(urlProblem("https://example.com/" + "a".repeat(300))).toMatch(/at most/);
+  });
+});
+
 describe("definitionFromProxy", () => {
   const tools = [{ name: "read_wiki" }, { name: "ask" }];
   it("takes the MCP server's capabilities from the first endpoint that has any", () => {
@@ -216,6 +226,10 @@ describe("definitionFromProxy", () => {
       endpoints: [{ capabilities: { tools: [] } }, { capabilities: { tools } }],
     } as unknown as MCPProxy;
     expect(definitionFromProxy(proxy)).toEqual({ tools, resources: [], prompts: [] });
+  });
+  it("skips what isn't an entry", () => {
+    const proxy = { endpoints: [{ capabilities: { tools: [null, ...tools, "x"] } }] } as unknown as MCPProxy;
+    expect(definitionFromProxy(proxy).tools).toEqual(tools);
   });
   it("offers nothing while the MCP server is unknown", () => {
     const none = { tools: [], resources: [], prompts: [] };

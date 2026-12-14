@@ -66,6 +66,8 @@ export function definitionFromProxy(
   // A listing needs a name for every entry: a resource without one goes by its URI.
   const named = (entries: Record<string, unknown>[] | undefined) =>
     (entries ?? [])
+      // A server can report anything, null included.
+      .filter((entry) => !!entry && typeof entry === "object")
       .map((entry) => (entryName(entry) ? entry : { ...entry, name: entryUri(entry) }))
       .filter((entry) => !!entryName(entry));
   return {
@@ -211,11 +213,14 @@ export function sameDetails(a: ListingDetails, b: ListingDetails): boolean {
   );
 }
 
+/** A text's length as the service counts it: in characters, an emoji being one. */
+export const charCount = (text: string): number => Array.from(text).length;
+
 /** Why a production or sandbox URL can't be saved, or undefined when it can (empty is fine). */
 export function urlProblem(value: string, max = MAX_URL): string | undefined {
   const v = value.trim();
   if (!v) return undefined;
-  if (v.length > max) return `Use at most ${max} characters`;
+  if (charCount(v) > max) return `Use at most ${max} characters`;
   try {
     const u = new URL(v);
     if ((u.protocol === "http:" || u.protocol === "https:") && u.host)

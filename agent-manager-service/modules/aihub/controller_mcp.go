@@ -71,6 +71,15 @@ func publicationPath(r *http.Request) (string, string, string) {
 	return modkit.OrgID(r.Context()), r.PathValue(PathParamPortalHandle), r.PathValue(PathParamProxyID)
 }
 
+// match reads the revision a change is based on, answering 400 when its header can't be read.
+func (c *mcpController) match(w http.ResponseWriter, r *http.Request) (ListingMatch, bool) {
+	m, err := listingMatch(r)
+	if err != nil {
+		writeAPIPortalError(w, r, err, "")
+	}
+	return m, err == nil
+}
+
 func (c *mcpController) GetMCPProxyDraft(w http.ResponseWriter, r *http.Request) {
 	ouID, portal, proxy := publicationPath(r)
 	pub, err := c.publications.GetDraft(r.Context(), ouID, portal, proxy)
@@ -78,6 +87,7 @@ func (c *mcpController) GetMCPProxyDraft(w http.ResponseWriter, r *http.Request)
 		writeAPIPortalError(w, r, err, "Failed to get the draft listing")
 		return
 	}
+	writeRevision(w, pub.Publication.UpdatedAt)
 	httpx.WriteSuccessResponse(w, http.StatusOK, toDraftResponse(pub))
 }
 
@@ -107,12 +117,18 @@ func (c *mcpController) SaveMCPProxyDraft(w http.ResponseWriter, r *http.Request
 			TechnicalOwnerEmail: valueOrEmpty(o.TechnicalOwnerEmail),
 		}
 	}
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
+	in.Match = match
 	ouID, portal, proxy := publicationPath(r)
 	pub, err := c.publications.SaveDraft(r.Context(), ouID, portal, proxy, in)
 	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to save the draft listing")
 		return
 	}
+	writeRevision(w, pub.Publication.UpdatedAt)
 	httpx.WriteSuccessResponse(w, http.StatusOK, toDraftResponse(pub))
 }
 
@@ -137,11 +153,17 @@ func (c *mcpController) ReplaceMCPProxyDraftDefinition(w http.ResponseWriter, r 
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
 	ouID, portal, proxy := publicationPath(r)
-	if err := c.publications.ReplaceDraftDefinition(r.Context(), ouID, portal, proxy, body); err != nil {
+	savedAt, err := c.publications.ReplaceDraftDefinition(r.Context(), ouID, portal, proxy, body, match)
+	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to replace the draft definition")
 		return
 	}
+	writeRevision(w, savedAt)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -166,11 +188,17 @@ func (c *mcpController) ReplaceMCPProxyDraftSyncedDefinition(w http.ResponseWrit
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
 	ouID, portal, proxy := publicationPath(r)
-	if err := c.publications.ReplaceDraftSyncedDefinition(r.Context(), ouID, portal, proxy, body); err != nil {
+	savedAt, err := c.publications.ReplaceDraftSyncedDefinition(r.Context(), ouID, portal, proxy, body, match)
+	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to replace the draft's synced definition")
 		return
 	}
+	writeRevision(w, savedAt)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -191,6 +219,7 @@ func (c *mcpController) GetMCPProxyPublication(w http.ResponseWriter, r *http.Re
 		writeAPIPortalError(w, r, err, "Failed to get the published listing")
 		return
 	}
+	writeRevision(w, pub.Publication.UpdatedAt)
 	httpx.WriteSuccessResponse(w, http.StatusOK, toPublicationResponse(pub))
 }
 
@@ -205,8 +234,12 @@ func (c *mcpController) GetMCPProxyPublicationDefinition(w http.ResponseWriter, 
 }
 
 func (c *mcpController) PublishMCPProxy(w http.ResponseWriter, r *http.Request) {
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
 	ouID, portal, proxy := publicationPath(r)
-	pub, created, err := c.publications.Publish(r.Context(), ouID, portal, proxy)
+	pub, created, err := c.publications.Publish(r.Context(), ouID, portal, proxy, match)
 	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to publish the MCP proxy")
 		return
@@ -320,11 +353,17 @@ func (c *mcpController) SaveMCPProxyDraftThumbnail(w http.ResponseWriter, r *htt
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
 	ouID, portal, proxy := publicationPath(r)
-	if err := c.publications.SaveDraftThumbnail(r.Context(), ouID, portal, proxy, header.Filename, data); err != nil {
+	savedAt, err := c.publications.SaveDraftThumbnail(r.Context(), ouID, portal, proxy, header.Filename, data, match)
+	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to save the draft thumbnail")
 		return
 	}
+	writeRevision(w, savedAt)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -339,11 +378,17 @@ func (c *mcpController) SaveMCPProxyDraftLandingPage(w http.ResponseWriter, r *h
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return
 	}
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
 	ouID, portal, proxy := publicationPath(r)
-	if err := c.publications.SaveDraftLandingPage(r.Context(), ouID, portal, proxy, body); err != nil {
+	savedAt, err := c.publications.SaveDraftLandingPage(r.Context(), ouID, portal, proxy, body, match)
+	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to save the draft landing page")
 		return
 	}
+	writeRevision(w, savedAt)
 	w.WriteHeader(http.StatusNoContent)
 }
 
@@ -356,11 +401,17 @@ func (c *mcpController) DeleteMCPProxyDraftLandingPage(w http.ResponseWriter, r 
 }
 
 func (c *mcpController) deleteContent(w http.ResponseWriter, r *http.Request, kind string) {
+	match, ok := c.match(w, r)
+	if !ok {
+		return
+	}
 	ouID, portal, proxy := publicationPath(r)
-	if err := c.publications.DeleteDraftContent(r.Context(), ouID, portal, proxy, kind); err != nil {
+	savedAt, err := c.publications.DeleteDraftContent(r.Context(), ouID, portal, proxy, kind, match)
+	if err != nil {
 		writeAPIPortalError(w, r, err, "Failed to remove the draft's content")
 		return
 	}
+	writeRevision(w, savedAt)
 	w.WriteHeader(http.StatusNoContent)
 }
 

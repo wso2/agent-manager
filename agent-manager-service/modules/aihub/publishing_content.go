@@ -25,6 +25,7 @@ import (
 	"net/url"
 	"path"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
@@ -339,13 +340,13 @@ func (s *publishingService) itemContent(
 }
 
 func (s *publishingService) SaveDraftThumbnail(
-	ctx context.Context, orgID, portalHandle, proxyHandle, fileName string, data []byte,
-) error {
+	ctx context.Context, orgID, portalHandle, proxyHandle, fileName string, data []byte, match ListingMatch,
+) (time.Time, error) {
 	c, err := thumbnailContent(fileName, data)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentThumbnail, c)
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentThumbnail, c, match)
 }
 
 // thumbnailContent checks a thumbnail and makes it a listing's content.
@@ -371,12 +372,14 @@ func thumbnailContent(fileName string, data []byte) (*Content, error) {
 	return &Content{MediaType: mediaType, FileName: &name, Content: data}, nil
 }
 
-func (s *publishingService) SaveDraftLandingPage(ctx context.Context, orgID, portalHandle, proxyHandle string, markdown []byte) error {
+func (s *publishingService) SaveDraftLandingPage(
+	ctx context.Context, orgID, portalHandle, proxyHandle string, markdown []byte, match ListingMatch,
+) (time.Time, error) {
 	c, err := landingPageContent(markdown)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentLandingPage, c)
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, ContentLandingPage, c, match)
 }
 
 // landingPageContent checks a Markdown landing page and makes it a listing's
@@ -393,31 +396,35 @@ func landingPageContent(markdown []byte) (*Content, error) {
 	return &Content{MediaType: "text/markdown", Content: cleaned}, nil
 }
 
-func (s *publishingService) DeleteDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) error {
-	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, kind, nil)
+func (s *publishingService) DeleteDraftContent(
+	ctx context.Context, orgID, portalHandle, proxyHandle, kind string, match ListingMatch,
+) (time.Time, error) {
+	return s.putDraftContent(ctx, orgID, portalHandle, proxyHandle, kind, nil, match)
 }
 
-func (s *publishingService) putDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string, c *Content) error {
+// putDraftContent replaces (nil: removes) the thumbnail or landing page of a draft, and returns its new revision.
+func (s *publishingService) putDraftContent(
+	ctx context.Context, orgID, portalHandle, proxyHandle, kind string, c *Content, match ListingMatch,
+) (time.Time, error) {
 	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	return s.putItemDraftContent(ctx, orgID, proxy.itemID, portal.ID, kind, c)
-}
-
-// putItemDraftContent replaces (nil: removes) the thumbnail or landing page of an item's draft on a portal.
-func (s *publishingService) putItemDraftContent(
-	ctx context.Context, orgID string, itemID, portalID uuid.UUID, kind string, c *Content,
-) error {
-	draft, err := s.get(ctx, orgID, itemID, portalID, true)
+	draft, err := s.matchedDraft(ctx, orgID, proxy.itemID, portal.ID, match)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	if err := s.publications.PutDraftContent(ctx, orgID, draft.ID, kind, c, valueOrEmpty(callerID(ctx))); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return ErrDraftNotFound
+	savedAt, err := s.publications.PutDraftContent(ctx, orgID, draft.ID, kind, c, valueOrEmpty(callerID(ctx)), match.Revision)
+	if err != nil {
+		err = match.conflict(err)
+		switch {
+		case errors.Is(err, ErrListingChanged):
+			return time.Time{}, err
+		case errors.Is(err, gorm.ErrRecordNotFound):
+			return time.Time{}, ErrDraftNotFound
+		default:
+			return time.Time{}, fmt.Errorf("failed to save the draft's content: %w", err)
 		}
-		return fmt.Errorf("failed to save the draft's content: %w", err)
 	}
-	return nil
+	return savedAt, nil
 }

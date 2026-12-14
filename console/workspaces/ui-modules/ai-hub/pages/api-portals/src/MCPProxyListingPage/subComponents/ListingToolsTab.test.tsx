@@ -88,6 +88,14 @@ describe("ListingToolsTab", () => {
     expect(screen.queryByRole("button", { name: "Sync" })).not.toBeInTheDocument();
   });
 
+  it("clears the server's tools with Select all while one it dropped is still unticked", () => {
+    const { onChange } = renderTab(def("ask"), def("ask", "removed"), def("ask"));
+    const all = screen.getByRole("checkbox", { name: "Select all tools" });
+    expect(all).toBeChecked();
+    fireEvent.click(all);
+    expect(onChange).toHaveBeenCalledWith(def());
+  });
+
   it("unticks one of two resources that share a name", () => {
     const a = { name: "readme", uri: "docs://a" };
     const b = { name: "readme", uri: "docs://b" };

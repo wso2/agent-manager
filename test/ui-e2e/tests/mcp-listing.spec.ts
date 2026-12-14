@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { request as playwrightRequest } from '@playwright/test';
+import { request as playwrightRequest, type Page } from '@playwright/test';
 import { expect, test } from '../support/fixtures';
 import { orgName, uniqueName } from '../support/env';
 
@@ -34,6 +34,9 @@ const portalName = `UI e2e ${portalHandle}`;
 // The organization comes from the token, not the path.
 const hub = '/api/v1';
 const listing = `${hub}/api-portals/${portalHandle}/mcp-proxies/${proxyId}`;
+
+/** This portal's card on the Publish tab. */
+const portalCard = (page: Page) => page.getByRole('group', { name: portalName, exact: true });
 
 test.describe.configure({ mode: 'serial' });
 
@@ -54,7 +57,10 @@ test.describe('MCP server listing page', () => {
   });
 
   test.afterAll(async ({ api }) => {
-    await api.ctx.post(`${listing}/unpublish`);
+    // Not published (409) or never registered (404) is fine; after any other failure the
+    // registration stays, as the listing is still on the portal and can be removed only through it.
+    const gone = await api.ctx.post(`${listing}/unpublish`);
+    expect([204, 404, 409], await gone.text()).toContain(gone.status());
     const res = await api.ctx.delete(`${hub}/api-portals/${portalHandle}`);
     expect([204, 404], await res.text()).toContain(res.status());
   });
@@ -66,8 +72,7 @@ test.describe('MCP server listing page', () => {
       await expect(page.getByText(toast)).toBeVisible();
       await expect(page).toHaveURL(/[?&]tab=publish/);
       // The card has the new status already, not the one from before.
-      const card = page.locator('.MuiCard-root', { hasText: portalName }).last();
-      await expect(card.locator('.MuiChip-root', { hasText: new RegExp(`^${status}$`) })).toBeVisible();
+      await expect(portalCard(page).getByText(status, { exact: true })).toBeVisible();
     };
 
     // From the MCP server's page, Publish tab: this portal's card → Configure & publish.
@@ -102,14 +107,18 @@ test.describe('MCP server listing page', () => {
     await page.getByRole('tab', { name: 'Tools' }).click();
     const toolBoxes = page.getByRole('checkbox', { name: /^List / });
     const before = await toolBoxes.count();
-    expect(before).toBeGreaterThan(1);
+    expect(before).toBeGreaterThan(0);
     await expect(page.getByText(`Selected: ${before} of ${before}`)).toBeVisible();
-    await toolBoxes.first().uncheck();
-    await expect(page.getByText(`Selected: ${before - 1} of ${before}`)).toBeVisible();
-    await expect(page.getByRole('checkbox', { name: 'Select all tools' })).toHaveAttribute(
-      'data-indeterminate',
-      'true',
-    );
+    // A server with one tool keeps it: a listing needs at least one.
+    const listed = Math.max(before - 1, 1);
+    if (before > 1) {
+      await toolBoxes.first().uncheck();
+      await expect(page.getByText(`Selected: ${before - 1} of ${before}`)).toBeVisible();
+      await expect(page.getByRole('checkbox', { name: 'Select all tools' })).toHaveAttribute(
+        'data-indeterminate',
+        'true',
+      );
+    }
 
     await page.getByRole('button', { name: 'Save draft' }).click();
     await expect(page.getByText('Draft saved.')).toBeVisible();
@@ -118,17 +127,17 @@ test.describe('MCP server listing page', () => {
     const draft = await (await api.ctx.get(`${listing}/draft`)).json();
     expect(draft.displayName).toBe('UI e2e DeepWiki');
     const draftDef = await (await api.ctx.get(`${listing}/draft/definition`)).json();
-    expect(draftDef.tools).toHaveLength(before - 1);
+    expect(draftDef.tools).toHaveLength(listed);
 
     // Publish: the portal accepts it; the listing keeps the hand-picked tools.
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await backOnPublishTab(`Published to ${portalName}.`, 'Published');
     const liveDef = await (await api.ctx.get(`${listing}/publication/definition`)).json();
-    expect(liveDef.tools).toHaveLength(before - 1);
+    expect(liveDef.tools).toHaveLength(listed);
 
     // Opened again, the page shows the live listing first, read only, in its own frame.
     await page.goto(listingPage);
-    await expect(page.getByTestId('listing-version-published')).toBeVisible();
+    await expect(page.getByRole('group', { name: 'Published version' })).toBeVisible();
     await expect(page.getByText(/^Updated /)).toBeVisible();
     await expect(page.getByLabel('Name', { exact: true })).toHaveValue('UI e2e DeepWiki');
     await expect(page.getByLabel('Name', { exact: true })).toBeDisabled();
@@ -181,7 +190,7 @@ test.describe('MCP server listing page', () => {
     const openDraft = async () => {
       await page.goto(listingPage);
       await page.getByRole('button', { name: 'Draft', exact: true }).click();
-      await expect(page.getByTestId('listing-version-draft')).toBeVisible();
+      await expect(page.getByRole('group', { name: 'Draft version' })).toBeVisible();
     };
 
     await openDraft();
@@ -190,7 +199,7 @@ test.describe('MCP server listing page', () => {
     const visible = page.getByLabel('Make this MCP proxy discoverable by AI agents');
     await expect(visible).toBeChecked();
     await visible.uncheck();
-    const picker = page.getByTestId('listing-thumbnail-input');
+    const picker = page.getByLabel('Thumbnail image');
     await picker.setInputFiles({ name: 'notes.txt', mimeType: 'text/plain', buffer: Buffer.from('x') });
     await expect(page.getByRole('alert').filter({ hasText: 'Only JPEG and PNG' })).toBeVisible();
     await picker.setInputFiles({ name: 'icon.png', mimeType: 'image/png', buffer: PNG });
@@ -215,10 +224,11 @@ test.describe('MCP server listing page', () => {
     const markdown = page.getByLabel('Landing page (Markdown)');
     await expect(markdown).toHaveValue(/^# UI e2e DeepWiki\n/);
     await expect(page.getByText(/Copied from the MCP proxy details when created/)).toBeVisible();
-    // The default server's context is their id (/deepwiki), so the gateway URL ends in <id>/mcp.
-    const escapedId = proxyId.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const { gatewayUrl } = await (await api.ctx.get(`${hub}/mcp-proxies/${proxyId}/publications`)).json();
+    expect(gatewayUrl, 'the proxy must be deployed').toBeTruthy();
+    const escapedUrl = gatewayUrl.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     await expect(markdown).toHaveValue(
-      new RegExp(`## Connect[\\s\\S]*${escapedId}/mcp[\\s\\S]*## Tools\\n\\n- \\*\\*`),
+      new RegExp(`## Connect[\\s\\S]*${escapedUrl}[\\s\\S]*## Tools\\n\\n- \\*\\*`),
     );
     await expect(page.getByRole('button', { name: 'Create from MCP proxy details' })).toBeHidden();
     await markdown.fill('# E2E landing\n<script>alert(1)</script>Connect with any MCP client.');
@@ -279,8 +289,10 @@ test.describe('MCP server listing page', () => {
 
     // The Publish tab shows it as deprecated, still counted as listed.
     await page.goto(`/org/${orgName}/mcp-proxies/view/${proxyId}?tab=publish`);
-    await expect(page.getByText(/^Published to 1 of \d+ AI Hubs?$/)).toBeVisible();
-    await expect(page.getByText('Deprecated', { exact: true })).toBeVisible();
+    const { list } = await (await api.ctx.get(`${hub}/mcp-proxies/${proxyId}/publications`)).json();
+    const listedOn = list.filter((p: { state: string }) => p.state !== 'DRAFT').length;
+    await expect(page.getByText(new RegExp(`^Published to ${listedOn} of \\d+ AI Hubs?$`))).toBeVisible();
+    await expect(portalCard(page).getByText('Deprecated', { exact: true })).toBeVisible();
 
     // Publishing again lifts the deprecation and keeps the content.
     await page.goto(listingPage);
@@ -288,8 +300,7 @@ test.describe('MCP server listing page', () => {
     await page.getByRole('button', { name: 'Draft', exact: true }).click();
     await page.getByRole('button', { name: 'Publish', exact: true }).click();
     await expect.poll(async () => (await onPortal()).status).toBe('PUBLISHED');
-    const statusChip = page.locator('.MuiChip-root', { hasText: /^(Published|Deprecated)$/ });
-    await expect(statusChip).toHaveText('Published');
+    await expect(portalCard(page).getByText('Published', { exact: true })).toBeVisible();
     expect(await onPortal()).toMatchObject({ status: 'PUBLISHED', agentVisibility: 'HIDDEN' });
     const again = await (await api.ctx.get(`${listing}/publication`)).json();
     expect(again).toMatchObject({ status: 'PUBLISHED', hasThumbnail: true, hasLandingPage: true });
@@ -309,7 +320,9 @@ test.describe('MCP server listing page', () => {
     await expect
       .poll(async () => (await api.ctx.get(`${listing}/publication/landing-page`)).text())
       .toBe(newPage);
-    await page.goto(listingPage);
+    // Reopened from the card, not reloaded: a reload would hide a stale cache.
+    await expect(page).toHaveURL(/[?&]tab=publish/);
+    await portalCard(page).getByRole('button', { name: /^Configure & publish/ }).click();
     await page.getByRole('tab', { name: 'Landing page' }).click();
     await expect(page.getByRole('heading', { name: 'E2E landing v2' })).toBeVisible();
     await page.getByRole('button', { name: 'Draft', exact: true }).click();
@@ -323,7 +336,7 @@ test.describe('MCP server listing page', () => {
     await page.getByRole('tab', { name: 'Details' }).click();
     await page.getByLabel('Version', { exact: true }).fill('v3');
     await page
-      .getByTestId('listing-thumbnail-input')
+      .getByLabel('Thumbnail image')
       .setInputFiles({ name: 'fake.png', mimeType: 'image/png', buffer: Buffer.from('GIF89a-not-a-png') });
     await page.getByRole('button', { name: 'Save draft' }).click();
     await expect(page.getByRole('alert').filter({ hasText: /PNG or JPEG/ }).first()).toBeVisible();

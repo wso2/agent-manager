@@ -200,13 +200,37 @@ function publicationBase(params: MCPProxyPublicationPathParams): string {
   return `${SERVICE_BASE}/api-portals/${portal}/mcp-proxies/${proxyId}`;
 }
 
+/**
+ * The revision of a listing that a change starts from: the draft's `updatedAt` or, without a
+ * draft, the live listing's; null when there is neither. The change is refused when the listing
+ * is at another one by now (isListingChangedError). Left out, nothing is checked.
+ */
+export type ListingRevision = string | null;
+
+function revisionHeaders(from?: ListingRevision): Record<string, string> | undefined {
+  if (from === undefined) return undefined;
+  return from === null ? { "If-None-Match": "*" } : { "If-Match": `"${from}"` };
+}
+
+/** The revision a change left the draft at, for the next change to start from. */
+function revisionOf(res: Response): string | undefined {
+  return res.headers.get("ETag")?.replace(/^"|"$/g, "") || undefined;
+}
+
+/** Someone else changed the listing since the revision a change was based on. */
+export function isListingChangedError(error: unknown): boolean {
+  const code = (error as { body?: { code?: unknown } } | null)?.body?.code;
+  return code === "PUBLICATION_CHANGED" || code === "PUBLICATION_DRAFT_CHANGED";
+}
+
 export async function saveMCPProxyPublicationDraft(
   params: MCPProxyPublicationPathParams,
   body: MCPProxyPublicationDraftRequest,
   getToken?: () => Promise<string>,
+  from?: ListingRevision,
 ): Promise<MCPProxyPublicationDraft> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPUT(`${publicationBase(params)}/draft`, body, { token });
+  const res = await httpPUT(`${publicationBase(params)}/draft`, body, { token, headers: revisionHeaders(from) });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -215,9 +239,10 @@ export async function saveMCPProxyPublicationDraft(
 export async function publishMCPProxy(
   params: MCPProxyPublicationPathParams,
   getToken?: () => Promise<string>,
+  from?: ListingRevision,
 ): Promise<MCPProxyPublication> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(`${publicationBase(params)}/publish`, {}, { token });
+  const res = await httpPOST(`${publicationBase(params)}/publish`, {}, { token, headers: revisionHeaders(from) });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -261,10 +286,11 @@ export async function replaceMCPProxyPublicationDraftDefinition(
   params: MCPProxyPublicationPathParams,
   body: MCPProxyDefinition,
   getToken?: () => Promise<string>,
-): Promise<void> {
+  from?: ListingRevision,
+): Promise<string | undefined> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPUT(`${publicationBase(params)}/draft/definition`, body, { token });
-  if (!res.ok) throw await res.json();
+  const res = await httpPUT(`${publicationBase(params)}/draft/definition`, body, { token, headers: revisionHeaders(from) });
+  return revisionOf(res);
 }
 
 /**
@@ -289,10 +315,11 @@ export async function replaceMCPProxyPublicationDraftSyncedDefinition(
   params: MCPProxyPublicationPathParams,
   body: MCPProxyDefinition,
   getToken?: () => Promise<string>,
-): Promise<void> {
+  from?: ListingRevision,
+): Promise<string | undefined> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPUT(`${publicationBase(params)}/draft/synced-definition`, body, { token });
-  if (!res.ok) throw await res.json();
+  const res = await httpPUT(`${publicationBase(params)}/draft/synced-definition`, body, { token, headers: revisionHeaders(from) });
+  return revisionOf(res);
 }
 
 /** The live listing on a portal, or null when the MCP server isn't published there. */
@@ -364,11 +391,13 @@ export async function saveMCPProxyDraftThumbnail(
   file: Blob,
   fileName: string,
   getToken?: () => Promise<string>,
-): Promise<void> {
+  from?: ListingRevision,
+): Promise<string | undefined> {
   const token = getToken ? await getToken() : undefined;
   const form = new FormData();
   form.append("file", file, fileName);
-  await httpPUTRaw(`${publicationBase(params)}/draft/thumbnail`, form, { token });
+  const res = await httpPUTRaw(`${publicationBase(params)}/draft/thumbnail`, form, { token, headers: revisionHeaders(from) });
+  return revisionOf(res);
 }
 
 /** Sets the draft's Markdown landing page; a blank page removes it. */
@@ -376,12 +405,15 @@ export async function saveMCPProxyDraftLandingPage(
   params: MCPProxyPublicationPathParams,
   markdown: string,
   getToken?: () => Promise<string>,
-): Promise<void> {
+  from?: ListingRevision,
+): Promise<string | undefined> {
   const token = getToken ? await getToken() : undefined;
-  await httpPUTRaw(`${publicationBase(params)}/draft/landing-page`, markdown, {
+  const res = await httpPUTRaw(`${publicationBase(params)}/draft/landing-page`, markdown, {
     token,
+    headers: revisionHeaders(from),
     contentType: "text/markdown; charset=utf-8",
   });
+  return revisionOf(res);
 }
 
 /** Removes the draft's thumbnail or landing page. */
@@ -389,9 +421,11 @@ export async function deleteMCPProxyDraftContent(
   params: MCPProxyPublicationPathParams,
   kind: "thumbnail" | "landing-page",
   getToken?: () => Promise<string>,
-): Promise<void> {
+  from?: ListingRevision,
+): Promise<string | undefined> {
   const token = getToken ? await getToken() : undefined;
-  await httpDELETE(`${publicationBase(params)}/draft/${kind}`, { token });
+  const res = await httpDELETE(`${publicationBase(params)}/draft/${kind}`, { token, headers: revisionHeaders(from) });
+  return revisionOf(res);
 }
 
 /**

@@ -143,7 +143,7 @@ func TestPublishSendsDetailsThenContent(t *testing.T) {
 		live.IsDraft = false
 		return &live, true, nil
 	}
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"listing", "content"}, order)
 }
@@ -166,7 +166,7 @@ func TestPublishWithoutContentClearsIt(t *testing.T) {
 	f.pubs.PromoteFunc = func(context.Context, string, uuid.UUID, time.Time, string) (*Publication, bool, error) {
 		return draft, true, nil
 	}
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.Empty(t, zipEntries(t, sent))
 }
@@ -185,7 +185,7 @@ func TestPublishContentRefusedIsReported(t *testing.T) {
 	}
 	// PromoteFunc nil: a listing whose content the portal refused is not recorded as published.
 	// DeleteFunc nil: it stays on the portal; the next publish updates it.
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrPortalRejected)
 }
 
@@ -209,7 +209,7 @@ func TestRepublishContentRefusedKeepsTheListing(t *testing.T) {
 		return &portalclient.Error{Failure: portalclient.FailureRejected, StatusCode: 400}
 	}
 	// DeleteFunc nil: a listing that was already live is never taken down.
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrPortalRejected)
 }
 
@@ -280,23 +280,23 @@ func TestSaveDraftThumbnail(t *testing.T) {
 	draft := f.draft(twoTools)
 	f.onlyDraft(draft)
 	var stored *Content
-	f.pubs.PutDraftContentFunc = func(_ context.Context, _ string, id uuid.UUID, kind string, c *Content, _ string) error {
+	f.pubs.PutDraftContentFunc = func(_ context.Context, _ string, id uuid.UUID, kind string, c *Content, _ string, _ *time.Time) (time.Time, error) {
 		assert.Equal(t, draft.ID, id)
 		assert.Equal(t, ContentThumbnail, kind)
 		stored = c
-		return nil
+		return time.Time{}, nil
 	}
 	// The bytes decide the type and the directory part of the name goes.
-	require.NoError(t, f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "../x/icon.png", pngBytes))
+	require.NoError(t, savedOK(f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "../x/icon.png", pngBytes, ListingMatch{})))
 	assert.Equal(t, "image/png", stored.MediaType)
 	assert.Equal(t, "icon.png", *stored.FileName)
 
 	stored = nil
 	svg := []byte(`<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>`)
-	err := f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "icon.png", svg)
+	err := savedOK(f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "icon.png", svg, ListingMatch{}))
 	assert.ErrorIs(t, err, ErrContentInvalid)
-	err = f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "big.png",
-		append(pngBytes, make([]byte, MaxThumbnailBytes)...))
+	err = savedOK(f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "big.png",
+		append(pngBytes, make([]byte, MaxThumbnailBytes)...), ListingMatch{}))
 	assert.ErrorIs(t, err, ErrContentTooLarge)
 	assert.Nil(t, stored)
 }
@@ -306,29 +306,29 @@ func TestSaveDraftLandingPage(t *testing.T) {
 	f.onlyDraft(f.draft(twoTools))
 	var stored *Content
 	calls := 0
-	f.pubs.PutDraftContentFunc = func(_ context.Context, _ string, _ uuid.UUID, kind string, c *Content, _ string) error {
+	f.pubs.PutDraftContentFunc = func(_ context.Context, _ string, _ uuid.UUID, kind string, c *Content, _ string, _ *time.Time) (time.Time, error) {
 		assert.Equal(t, ContentLandingPage, kind)
 		stored, calls = c, calls+1
-		return nil
+		return time.Time{}, nil
 	}
 	md := "# Hello\n<script>alert(1)</script>See <https://example.com> and <b>bold</b>.\n"
-	require.NoError(t, f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte(md)))
+	require.NoError(t, savedOK(f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte(md), ListingMatch{})))
 	assert.Equal(t, "# Hello\nSee <https://example.com> and bold.\n", string(stored.Content))
 	assert.Equal(t, "text/markdown", stored.MediaType)
 
 	// A blank page (or one that is only HTML) is kept, as on Platform API; the portal gets none.
-	require.NoError(t, f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte(" <p></p> ")))
+	require.NoError(t, savedOK(f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte(" <p></p> "), ListingMatch{})))
 	assert.Equal(t, "  ", string(stored.Content))
 	assert.Equal(t, 2, calls)
 
-	err := f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte{0xff, 0xfe})
+	err := savedOK(f.service().SaveDraftLandingPage(context.Background(), testPortalOU, "partners", "deepwiki", []byte{0xff, 0xfe}, ListingMatch{}))
 	assert.ErrorIs(t, err, ErrContentInvalid)
 }
 
 func TestDraftContentNeedsADraft(t *testing.T) {
 	f := newFixture(t)
 	f.pubs.GetFunc = notFound
-	err := f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "icon.png", pngBytes)
+	err := savedOK(f.service().SaveDraftThumbnail(context.Background(), testPortalOU, "partners", "deepwiki", "icon.png", pngBytes, ListingMatch{}))
 	assert.ErrorIs(t, err, ErrDraftNotFound)
 	_, err = f.service().GetPublicationContent(context.Background(), testPortalOU, "partners", "deepwiki", ContentThumbnail)
 	assert.ErrorIs(t, err, ErrNotPublished)
@@ -396,7 +396,7 @@ func TestPublishSucceedsWhenTheReplyCannotReadContentFlags(t *testing.T) {
 	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) {
 		return nil, errors.New("db down")
 	}
-	l, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	l, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Contains(t, l.ViewURL, "/mcp/deepwiki")

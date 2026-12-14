@@ -72,6 +72,8 @@ export function ListingLandingPageTab({
   const readOnly = !onChange;
   // A page that exists stays in the editor even when cleared, so emptying it doesn't swap the view.
   const [started, setStarted] = useState(() => value.trim() !== "");
+  // One that arrives later, saved by someone else, is no different.
+  if (!started && value.trim() !== "") setStarted(true);
   // The starter just made, to tell it apart from a page edited since. The parent fills it in,
   // so it is caught on the first render that shows it.
   const [starter, setStarter] = useState<string>();

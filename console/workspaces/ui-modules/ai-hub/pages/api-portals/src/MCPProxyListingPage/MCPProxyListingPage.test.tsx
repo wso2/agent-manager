@@ -18,7 +18,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
 import { SnackBarProvider } from "@agent-management-platform/views";
@@ -66,6 +66,8 @@ vi.mock("@agent-management-platform/api-client", () => {
   const mutation = (fn: unknown) => ({ mutateAsync: fn, mutate: fn, isPending: false });
   return {
     useTrack: () => ({ track: vi.fn() }),
+    isListingChangedError: (err: { body?: { code?: string } }) =>
+      err?.body?.code === "PUBLICATION_CHANGED",
     useGetAPIPortal: () => loaded({ handle: "partners", name: "Partners", status: "active" }),
     useGetMCPProxy: () => loaded(state.proxy),
     // Without an organization the query is off and never loads, as the real one.
@@ -139,6 +141,16 @@ const gold = {
   conditions: [],
 };
 
+// Moves to another listing in place, as browser Back does once the user chose to leave.
+const OtherListing = () => {
+  const navigate = useNavigate();
+  return (
+    <button onClick={() => navigate("/org/acme/mcp-proxies/view/wiki/publish/other")}>
+      other listing
+    </button>
+  );
+};
+
 const page = () => (
   <QueryClientProvider client={new QueryClient()}>
     <MemoryRouter initialEntries={["/org/acme/mcp-proxies/view/wiki/publish/partners"]}>
@@ -147,7 +159,7 @@ const page = () => (
           <Routes>
             <Route
               path="/org/:orgId/mcp-proxies/view/:proxyId/publish/:portalHandle"
-              element={<MCPProxyListingPage />}
+              element={<><MCPProxyListingPage /><OtherListing /></>}
             />
             <Route path="*" element={<div>elsewhere</div>} />
           </Routes>
@@ -183,6 +195,7 @@ beforeEach(() => {
   for (const fn of [state.save, state.definition, state.synced, state.content, state.publish]) {
     fn.mockResolvedValue(undefined);
   }
+  state.save.mockResolvedValue({ updatedAt: "r1" });
 });
 
 describe("MCPProxyListingPage", () => {
@@ -213,7 +226,9 @@ describe("MCPProxyListingPage", () => {
       .mockReturnValue(new Promise<void>((resolve) => (finish = resolve)));
     renderPage();
     fireEvent.click(button("Publish"));
-    await waitFor(() => expect(reread).toHaveBeenCalled());
+    await waitFor(() =>
+      expect(reread).toHaveBeenCalledWith({ queryKey: ["mcp-proxy-publications"] }),
+    );
     expect(state.publish).toHaveBeenCalled();
     expect(screen.queryByText("elsewhere")).not.toBeInTheDocument();
     finish();
@@ -412,7 +427,7 @@ describe("MCPProxyListingPage", () => {
     fireEvent.change(version(), { target: { value: "v2" } });
     state.save.mockImplementation(() => {
       state.draftState = { isSuccess: false, isError: true, error: new Error("away"), refetch: state.refetch };
-      return Promise.resolve();
+      return Promise.resolve({ updatedAt: "r1" });
     });
     fireEvent.click(button("Save draft"));
     await waitFor(() => expect(screen.getByText("Draft saved.")).toBeInTheDocument());
@@ -457,6 +472,71 @@ describe("MCPProxyListingPage", () => {
     rerender(page());
     expect(screen.getByLabelText("Version")).toHaveValue("v2-mine");
     expect(screen.getByText("This listing was changed elsewhere")).toBeInTheDocument();
+  });
+
+  it("bases each step of a save on the one before, and the publish on the last", async () => {
+    state.live = { ...listing, portalName: "Partners", status: "PUBLISHED" };
+    state.liveDefinition = definition;
+    state.definition.mockResolvedValue("r2");
+    state.synced.mockResolvedValue("r3");
+    state.content.mockResolvedValue("r4");
+    renderPage();
+    fireEvent.click(button("Draft"));
+    openTab("Landing page");
+    fireEvent.click(button("Create from MCP proxy details"));
+    fireEvent.click(button("Republish"));
+    await waitFor(() => expect(state.publish).toHaveBeenCalled());
+    const from = (fn: ReturnType<typeof vi.fn>) => fn.mock.calls[0][0].from;
+    // Without a draft, the change starts from the live listing.
+    expect(
+      [state.save, state.definition, state.synced, state.content, state.publish].map(from),
+    ).toEqual([listing.updatedAt, "r1", "r2", "r3", "r4"]);
+  });
+
+  it("publishes an untouched draft only as it was shown", async () => {
+    state.draft = listing;
+    state.draftDefinition = definition;
+    renderPage();
+    fireEvent.click(button("Publish"));
+    await waitFor(() => expect(state.publish).toHaveBeenCalled());
+    expect(state.publish.mock.calls[0][0].from).toBe(listing.updatedAt);
+  });
+
+  const changed = Object.assign(new Error("changed"), { body: { code: "PUBLICATION_CHANGED" } });
+
+  it.each([
+    ["at once", "save"],
+    ["halfway", "synced"],
+  ] as const)("stops a save someone else got in front of %s, and keeps the edits", async (_when, step) => {
+    state.draft = listing;
+    state.draftDefinition = definition;
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2-mine" } });
+    state[step].mockImplementation(() => {
+      state.draft = theirs;
+      return Promise.reject(changed);
+    });
+    fireEvent.click(button("Save draft"));
+    expect(await screen.findByText("This listing was changed elsewhere")).toBeInTheDocument();
+    expect(screen.getByText(/Someone else changed this listing before/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Version")).toHaveValue("v2-mine");
+    expect(state.content).not.toHaveBeenCalled();
+    // Saving again is the user's choice now, from what is there.
+    state[step].mockResolvedValue({ updatedAt: "r1" });
+    fireEvent.click(button("Save draft"));
+    await waitFor(() => expect(state.save.mock.calls.at(-1)?.[0].from).toBe(theirs.updatedAt));
+  });
+
+  it("starts afresh on another listing, without the edits of the last", () => {
+    state.draft = listing;
+    state.draftDefinition = definition;
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2-mine" } });
+    state.draft = { ...listing, portalHandle: "other", version: "v7", updatedAt: "2026-12-14T07:00:00Z" };
+    fireEvent.click(screen.getByText("other listing"));
+    expect(screen.getByLabelText("Version")).toHaveValue("v7");
+    expect(button("Save draft")).toBeDisabled();
+    expect(screen.queryByText("This listing was changed elsewhere")).not.toBeInTheDocument();
   });
 
   it("follows the proxy while a new listing is untouched", () => {

@@ -23,6 +23,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 )
@@ -44,8 +45,8 @@ func (f failingPublishing) GetDraftDefinition(context.Context, string, string, s
 	return nil, f.err
 }
 
-func (f failingPublishing) ReplaceDraftDefinition(context.Context, string, string, string, []byte) error {
-	return f.err
+func (f failingPublishing) ReplaceDraftDefinition(context.Context, string, string, string, []byte, ListingMatch) (time.Time, error) {
+	return time.Time{}, f.err
 }
 
 func (f failingPublishing) GetPublication(context.Context, string, string, string) (*Listing, error) {
@@ -60,15 +61,15 @@ func (f failingPublishing) GetDraftSyncedDefinition(context.Context, string, str
 	return nil, f.err
 }
 
-func (f failingPublishing) ReplaceDraftSyncedDefinition(context.Context, string, string, string, []byte) error {
-	return f.err
+func (f failingPublishing) ReplaceDraftSyncedDefinition(context.Context, string, string, string, []byte, ListingMatch) (time.Time, error) {
+	return time.Time{}, f.err
 }
 
 func (f failingPublishing) GetPublicationSyncedDefinition(context.Context, string, string, string) (json.RawMessage, error) {
 	return nil, f.err
 }
 
-func (f failingPublishing) Publish(context.Context, string, string, string) (*Listing, bool, error) {
+func (f failingPublishing) Publish(context.Context, string, string, string, ListingMatch) (*Listing, bool, error) {
 	return nil, false, f.err
 }
 
@@ -86,16 +87,16 @@ func (f failingPublishing) GetPublicationContent(context.Context, string, string
 	return nil, f.err
 }
 
-func (f failingPublishing) SaveDraftThumbnail(context.Context, string, string, string, string, []byte) error {
-	return f.err
+func (f failingPublishing) SaveDraftThumbnail(context.Context, string, string, string, string, []byte, ListingMatch) (time.Time, error) {
+	return time.Time{}, f.err
 }
 
-func (f failingPublishing) SaveDraftLandingPage(context.Context, string, string, string, []byte) error {
-	return f.err
+func (f failingPublishing) SaveDraftLandingPage(context.Context, string, string, string, []byte, ListingMatch) (time.Time, error) {
+	return time.Time{}, f.err
 }
 
-func (f failingPublishing) DeleteDraftContent(context.Context, string, string, string, string) error {
-	return f.err
+func (f failingPublishing) DeleteDraftContent(context.Context, string, string, string, string, ListingMatch) (time.Time, error) {
+	return time.Time{}, f.err
 }
 
 func (f failingPublishing) ListForProxy(context.Context, string, string) ([]ListingSummary, string, error) {

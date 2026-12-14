@@ -294,8 +294,11 @@ type PublicationRepository interface {
 	ContentKinds(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error)
 	// PutDraftContent stores (c != nil) or removes (c == nil) a draft's content of
 	// kind and marks the draft as changed by actor, so a publish that read the
-	// draft before sees the change. gorm.ErrRecordNotFound when the draft is gone.
-	PutDraftContent(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string) error
+	// draft before sees the change. With readAt, only a draft not changed since then: otherwise
+	// httpx.ErrConflict. gorm.ErrRecordNotFound when the draft is gone. It returns the draft's new updated_at.
+	PutDraftContent(
+		ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time,
+	) (time.Time, error)
 }
 
 type publicationRepository struct{ db *gorm.DB }
@@ -607,14 +610,23 @@ func (r *publicationRepository) ContentKinds(ctx context.Context, orgID string, 
 }
 
 func (r *publicationRepository) PutDraftContent(
-	ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string,
-) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time,
+) (time.Time, error) {
+	now := dbx.Now()
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		where := "org_id = ? AND id = ? AND is_draft = ?"
 		if err := dbx.LockRow(tx, publicationsTable, "updated_at", where, orgID, draftID, true); err != nil {
 			return err
 		}
-		now := dbx.Now()
+		if readAt != nil {
+			var current Publication
+			if err := tx.Where(where, orgID, draftID, true).First(&current).Error; err != nil {
+				return err
+			}
+			if !current.UpdatedAt.Equal(*readAt) {
+				return fmt.Errorf("%w: the draft changed; read it again and retry", httpx.ErrConflict)
+			}
+		}
 		if err := tx.Where("org_id = ? AND publication_id = ? AND kind = ?", orgID, draftID, kind).
 			Delete(&Content{}).Error; err != nil {
 			return err
@@ -629,4 +641,5 @@ func (r *publicationRepository) PutDraftContent(
 		return tx.Model(&Publication{}).Where(where, orgID, draftID, true).
 			Updates(map[string]any{"updated_by": actor, "updated_at": now}).Error
 	})
+	return now, err
 }

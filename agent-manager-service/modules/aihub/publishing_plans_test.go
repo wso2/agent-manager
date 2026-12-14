@@ -243,7 +243,7 @@ func TestPublishCreatesAndUpdatesThePortalsPlansFirst(t *testing.T) {
 		assert.Equal(t, []string{"gold", "silver"}, l.SubscriptionPlans)
 		return nil
 	}
-	l, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	l, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{"find", "create plans", "update plans", "create listing"}, calls)
 	assert.Equal(t, []PlanRef{{Handle: "gold", Name: "Gold"}, {Handle: "silver", Name: "Silver"}}, l.Plans)
@@ -269,7 +269,7 @@ func TestPublishLeavesThePortalsMatchingPlansAlone(t *testing.T) {
 	f.client.CreateFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, portalclient.Listing) error {
 		return nil
 	}
-	_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 }
 
@@ -286,7 +286,7 @@ func TestPublishRemovesThePlansItCreatedWhenTheListingFails(t *testing.T) {
 		deleted = append(deleted, handle)
 		return nil
 	}
-	_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.ErrorIs(t, err, ErrPortalRejected)
 	assert.Equal(t, []string{"gold"}, deleted, "only the plan this publish created goes; silver was there before")
 }
@@ -341,7 +341,7 @@ func TestPublishPlanRefusals(t *testing.T) {
 				t.Fatal("the listing must not be pushed")
 				return nil
 			}
-			_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+			_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 			require.ErrorIs(t, err, tc.wantErr)
 			assert.Contains(t, err.Error(), tc.message)
 		})
@@ -519,7 +519,7 @@ func TestPublishReadsTheLiveListingsPlans(t *testing.T) {
 			f.client.CreateFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, portalclient.Listing) error {
 				return nil
 			}
-			_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+			_, _, err := s.Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 			if tc.wantErr != nil {
 				require.ErrorIs(t, err, tc.wantErr)
 				return
@@ -566,7 +566,7 @@ func TestUnreadableLiveListingStopsSaveAndPublish(t *testing.T) {
 	_, err := s.SaveDraft(ctx, testPortalOU, "partners", "deepwiki",
 		DraftInput{DisplayName: "D", Version: "v1", SubscriptionPlans: &[]string{"gold"}})
 	require.ErrorIs(t, err, down)
-	_, _, err = s.Publish(ctx, testPortalOU, "partners", "deepwiki")
+	_, _, err = s.Publish(ctx, testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.ErrorIs(t, err, down)
 	assert.Empty(t, f.client.ExistsCalls())
 }

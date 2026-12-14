@@ -50,6 +50,7 @@ import {
   useGetMCPProxyPublication,
   useGetMCPProxyPublicationDefinition,
   useGetMCPProxyListingSyncedDefinition,
+  isListingChangedError,
   useGetMCPProxyPublicationDraft,
   useListMCPProxyPublications,
   useGetMCPProxyPublicationDraftDefinition,
@@ -66,6 +67,7 @@ import { absoluteRouteMap, type MCPProxyDefinition } from "@agent-management-pla
 import {
   countEntries,
   definitionFromProxy,
+  charCount,
   heldPlanIds,
   isRetired,
   unpublishablePlans,
@@ -122,6 +124,8 @@ const NO_CHANGES: ServerChange[] = [];
 const BLUR_FIELDS: ListingBlurField[] = ["displayName", "version", "productionUrl", "sandboxUrl"];
 /** Statuses that mean the service won't take this image, whenever it is sent. */
 const IMAGE_REFUSED = [400, 413, 415];
+const CHANGED_MEANWHILE =
+  "Someone else changed this listing before this finished. Check it, then try again.";
 const UNSAVED_LOST = " Your unsaved changes on this page will be lost.";
 
 function validate(details: ListingDetails): ListingDetailsErrors {
@@ -130,16 +134,16 @@ function validate(details: ListingDetails): ListingDetailsErrors {
   return {
     displayName: !name
       ? "Enter a name"
-      : name.length > MAX_DISPLAY_NAME
+      : charCount(name) > MAX_DISPLAY_NAME
         ? `Use at most ${MAX_DISPLAY_NAME} characters`
         : undefined,
     version: !version
       ? "Enter a version"
-      : version.length > MAX_VERSION
+      : charCount(version) > MAX_VERSION
         ? `Use at most ${MAX_VERSION} characters`
         : undefined,
     description:
-      details.description.trim().length > MAX_DESCRIPTION
+      charCount(details.description.trim()) > MAX_DESCRIPTION
         ? `Use at most ${MAX_DESCRIPTION} characters`
         : undefined,
     productionUrl: urlProblem(details.productionUrl, MAX_URL),
@@ -154,6 +158,12 @@ function validate(details: ListingDetails): ListingDetailsErrors {
  * live listing; and look at the published version next to the draft.
  */
 export function MCPProxyListingPage() {
+  // A fresh page per listing: going from one to another must not carry the form over.
+  const { orgId, portalHandle, proxyId } = useParams();
+  return <ListingEditor key={JSON.stringify([orgId, portalHandle, proxyId])} />;
+}
+
+function ListingEditor() {
   const {
     orgId = "",
     portalHandle = "",
@@ -595,9 +605,11 @@ export function MCPProxyListingPage() {
     allowNavigation(() => navigate(backHref));
   };
 
-  const save = async () => {
-    await saveDraft.mutateAsync({
+  /** Saves the form step by step, each from the revision the last one left; returns the last. */
+  const save = async (): Promise<string | undefined> => {
+    const saved = await saveDraft.mutateAsync({
       params,
+      from: source ? source.updatedAt : null,
       body: {
         displayName: details.displayName.trim(),
         version: details.version.trim(),
@@ -615,9 +627,10 @@ export function MCPProxyListingPage() {
     });
     // Until the rest is saved too, the form holds more than the draft: a failure keeps it.
     keepForm.current = true;
-    await replaceDefinition.mutateAsync({ params, body: definition });
+    let from: string | undefined = saved.updatedAt;
+    from = await replaceDefinition.mutateAsync({ params, body: definition, from });
     // What the server offered at the last sync, so later changes can be told apart.
-    await replaceSynced.mutateAsync({ params, body: synced });
+    from = await replaceSynced.mutateAsync({ params, body: synced, from });
     // Content the draft doesn't hold yet (a new draft starts with none) is sent.
     const thumbnailChange =
       thumbnailToken === draftThumbnailToken
@@ -631,9 +644,10 @@ export function MCPProxyListingPage() {
     const failures: unknown[] = [];
     if (thumbnailChange !== undefined) {
       try {
-        await saveContent.mutateAsync({ params, thumbnail: thumbnailChange });
+        from = await saveContent.mutateAsync({ params, thumbnail: thumbnailChange, from });
         thumbnailInDraft.current = true;
       } catch (err) {
+        if (isListingChangedError(err)) throw err;
         failures.push(err);
         if (IMAGE_REFUSED.includes((err as { status?: number } | null)?.status ?? 0)) {
           // Back to the saved image, so the refused one doesn't fail every later save.
@@ -646,7 +660,7 @@ export function MCPProxyListingPage() {
     }
     if (pageChange !== undefined) {
       try {
-        await saveContent.mutateAsync({ params, landingPage: pageChange });
+        from = await saveContent.mutateAsync({ params, landingPage: pageChange, from });
       } catch (err) {
         failures.push(err);
       }
@@ -655,6 +669,7 @@ export function MCPProxyListingPage() {
     keepForm.current = false;
     ownChange.current = true;
     filled.current = form;
+    return from;
   };
 
   /**
@@ -671,7 +686,14 @@ export function MCPProxyListingPage() {
       await work();
       worked = true;
     } catch (err) {
-      setFailure(getErrorMessage(err));
+      if (isListingChangedError(err)) {
+        // Someone else got in between: the refill treats it as any change made elsewhere.
+        keepForm.current = false;
+        ownChange.current = false;
+        setFailure(CHANGED_MEANWHILE);
+      } else {
+        setFailure(getErrorMessage(err));
+      }
     } finally {
       await queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
       ownChange.current ||= worked;
@@ -710,8 +732,9 @@ export function MCPProxyListingPage() {
     void runAction(
       "publishing",
       async () => {
-        if (isDirty || !draft || (canEdit && draftPlansDropped)) await save();
-        await publish.mutateAsync(params);
+        const from =
+          isDirty || !draft || (canEdit && draftPlansDropped) ? await save() : draft.updatedAt;
+        await publish.mutateAsync({ params, from });
       },
       () => done(`Published to ${portal?.name}.`),
     );

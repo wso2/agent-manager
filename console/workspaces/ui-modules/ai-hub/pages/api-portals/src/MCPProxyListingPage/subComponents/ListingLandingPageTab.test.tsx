@@ -70,6 +70,17 @@ describe("ListingLandingPageTab", () => {
     expect(screen.getByText(/Copied from the MCP proxy details when created/)).toBeInTheDocument();
   });
 
+  it("keeps the editor for a page that arrived later, once it is cleared", () => {
+    const tab = (value: string) => (
+      <ListingLandingPageTab value={value} onChange={vi.fn()} disabled={false} />
+    );
+    const { rerender } = render(tab(""));
+    expect(screen.getByText("No landing page")).toBeInTheDocument();
+    rerender(tab("# Theirs"));
+    rerender(tab(""));
+    expect(screen.getByLabelText("Landing page (Markdown)")).toBeInTheDocument();
+  });
+
   it("keeps the editor once the page is cleared, and says a blank page isn't published", () => {
     render(<Editable starter="# Starter" />);
     fireEvent.click(screen.getByRole("button", { name: "Create from MCP proxy details" }));

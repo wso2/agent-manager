@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
   alpha,
   Autocomplete,
@@ -80,10 +80,15 @@ interface ListingDetailsTabProps {
 
 /** A Blob as an object URL that lives as long as the Blob is shown. */
 function useObjectUrl(blob: Blob | null): string | undefined {
-  const url = useMemo(() => (blob ? URL.createObjectURL(blob) : undefined), [blob]);
-  useEffect(() => () => {
-    if (url) URL.revokeObjectURL(url);
-  }, [url]);
+  const [url, setUrl] = useState<string>();
+  useEffect(() => {
+    // Made here, not while rendering: an effect run again needs a new one for the one it revoked.
+    const made = blob ? URL.createObjectURL(blob) : undefined;
+    setUrl(made);
+    return () => {
+      if (made) URL.revokeObjectURL(made);
+    };
+  }, [blob]);
   return url;
 }
 
@@ -294,6 +299,7 @@ export function ListingDetailsTab({
                 type="file"
                 accept={THUMBNAIL_TYPES.join(",")}
                 hidden
+                aria-label="Thumbnail image"
                 data-testid="listing-thumbnail-input"
                 onChange={(e) => {
                   const file = e.target.files?.[0];

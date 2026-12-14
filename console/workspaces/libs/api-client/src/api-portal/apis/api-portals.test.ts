@@ -54,15 +54,18 @@ import {
   getMCPProxyPublicationDefinition,
   getMCPProxyPublicationDraftDefinition,
   getPortalWebhookSecret,
+  isListingChangedError,
   listAPIPortals,
   listMCPProxyPublications,
   portalFromDocument,
+  publishMCPProxy,
   portalListFromDocuments,
   replaceMCPProxyPublicationDraftDefinition,
   replaceMCPProxyPublicationDraftSyncedDefinition,
   rotateWebhookSecret,
   saveMCPProxyDraftLandingPage,
   saveMCPProxyDraftThumbnail,
+  saveMCPProxyPublicationDraft,
   updateAPIPortal,
 } from "./api-portals";
 
@@ -214,6 +217,64 @@ describe("listing content", () => {
     http.httpDELETE.mockResolvedValue(new Response(null, { status: 204 }));
     await deleteMCPProxyDraftContent(params, "thumbnail");
     expect(http.httpDELETE).toHaveBeenCalledWith(`${base}/draft/thumbnail`, { token: undefined });
+  });
+});
+
+describe("changes based on a revision", () => {
+  const nothing = { tools: [], resources: [], prompts: [] };
+  const changes = {
+    "the details": (from?: string | null) =>
+      saveMCPProxyPublicationDraft(
+        params, { displayName: "D", version: "v1" }, undefined, from,
+      ),
+    "the tools": (from?: string | null) =>
+      replaceMCPProxyPublicationDraftDefinition(params, nothing, undefined, from),
+    "the synced tools": (from?: string | null) =>
+      replaceMCPProxyPublicationDraftSyncedDefinition(params, nothing, undefined, from),
+    "the thumbnail": (from?: string | null) =>
+      saveMCPProxyDraftThumbnail(params, new Blob(["x"]), "a.png", undefined, from),
+    "the landing page": (from?: string | null) =>
+      saveMCPProxyDraftLandingPage(params, "# Hi", undefined, from),
+    "removing content": (from?: string | null) =>
+      deleteMCPProxyDraftContent(params, "thumbnail", undefined, from),
+    publishing: (from?: string | null) =>
+      publishMCPProxy(params, undefined, from),
+  };
+
+  it.each(Object.entries(changes))("sends it with %s", async (_what, change) => {
+    const sent: unknown[] = [];
+    const answer = (...args: unknown[]) => {
+      sent.push((args[args.length - 1] as { headers?: unknown }).headers);
+      return Promise.resolve(json({}));
+    };
+    http.httpPUT.mockImplementation(answer);
+    http.httpPUTRaw.mockImplementation(answer);
+    http.httpDELETE.mockImplementation(answer);
+    http.httpPOST.mockImplementation(answer);
+    await change("2026-12-14T09:30:00.1Z");
+    await change(null);
+    await change();
+    expect(sent).toEqual([
+      { "If-Match": '"2026-12-14T09:30:00.1Z"' },
+      { "If-None-Match": "*" },
+      undefined,
+    ]);
+  });
+
+  it("returns the revision a change left, for the next one", async () => {
+    const res = (headers = {}) => new Response(null, { status: 204, headers });
+    http.httpPUT.mockResolvedValueOnce(res({ ETag: '"2026-12-14T09:31:00Z"' }));
+    expect(await changes["the tools"]()).toBe("2026-12-14T09:31:00Z");
+    http.httpPUT.mockResolvedValueOnce(res());
+    expect(await changes["the tools"]()).toBeUndefined();
+  });
+
+  it("tells a listing someone else changed from other refusals", () => {
+    expect(isListingChangedError({ body: { code: "PUBLICATION_CHANGED" } })).toBe(true);
+    expect(isListingChangedError({ body: { code: "PUBLICATION_DRAFT_CHANGED" } })).toBe(true);
+    expect(isListingChangedError({ body: { code: "CONFLICT" } })).toBe(false);
+    expect(isListingChangedError(new Error("offline"))).toBe(false);
+    expect(isListingChangedError(null)).toBe(false);
   });
 });
 

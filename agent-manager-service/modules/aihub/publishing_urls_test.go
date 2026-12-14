@@ -119,7 +119,7 @@ func TestPublishSendsTheURLs(t *testing.T) {
 		live.IsDraft = false
 		return &live, true, nil
 	}
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.Equal(t, prod, sent.ProductionURL)
 	assert.Equal(t, sandbox, sent.SandboxURL)

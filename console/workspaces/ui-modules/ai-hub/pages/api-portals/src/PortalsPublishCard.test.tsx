@@ -151,8 +151,11 @@ describe("PortalsPublishCard", () => {
 
   it("shows a load error instead of the portals, and reads them again on request", () => {
     const onRetryListings = vi.fn();
+    // The error shows alone, also while the portals are still being read.
+    state.portalsLoading = true;
     renderCard({ listingsError: new Error("boom"), onRetryListings });
     expect(screen.getByText("boom")).toBeInTheDocument();
+    expect(screen.queryByLabelText("Loading the AI Hubs")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(onRetryListings).toHaveBeenCalled();
     expect(screen.queryByText("Alpha")).not.toBeInTheDocument();

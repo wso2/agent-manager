@@ -53,9 +53,10 @@ test.describe('Receive portal events', () => {
   });
 
   test.afterAll(async ({ api }) => {
+    // Both are tried before either is judged: a portal left behind fails the next run.
     const secret = await api.ctx.delete(`${hub}/webhook-secrets/${portalHandle}`);
-    expect([204, 404], await secret.text()).toContain(secret.status());
     const portal = await api.ctx.delete(`${hub}/api-portals/${portalHandle}`);
+    expect([204, 404], await secret.text()).toContain(secret.status());
     expect([204, 404], await portal.text()).toContain(portal.status());
   });
 

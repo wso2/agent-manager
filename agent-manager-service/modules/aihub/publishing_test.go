@@ -218,8 +218,8 @@ func TestDraftSyncedDefinition(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, listed, string(got), "not recorded yet: the listing's own definition stands in")
 
-	require.NoError(t, svc.ReplaceDraftSyncedDefinition(ctx, testPortalOU, "partners", "deepwiki",
-		[]byte(`{"tools":[{"name":"ask"},{"name":"read_wiki"}],"x":1}`)))
+	require.NoError(t, savedOK(svc.ReplaceDraftSyncedDefinition(ctx, testPortalOU, "partners", "deepwiki",
+		[]byte(`{"tools":[{"name":"ask"},{"name":"read_wiki"}],"x":1}`), ListingMatch{})))
 	require.NotNil(t, stored)
 	assert.JSONEq(t, `{"tools":[{"name":"ask"},{"name":"read_wiki"}],"resources":[],"prompts":[]}`, *stored.SyncedDefinition)
 	assert.JSONEq(t, listed, *stored.Definition, "what is listed is not touched")
@@ -228,11 +228,11 @@ func TestDraftSyncedDefinition(t *testing.T) {
 	require.NoError(t, err)
 	assert.JSONEq(t, *stored.SyncedDefinition, string(got))
 
-	require.NoError(t, svc.ReplaceDraftSyncedDefinition(ctx, testPortalOU, "partners", "deepwiki", []byte(`{}`)),
+	require.NoError(t, savedOK(svc.ReplaceDraftSyncedDefinition(ctx, testPortalOU, "partners", "deepwiki", []byte(`{}`), ListingMatch{})),
 		"a server that offers nothing can be synced with")
 	assert.JSONEq(t, `{"tools":[],"resources":[],"prompts":[]}`, *stored.SyncedDefinition)
 
-	err = svc.ReplaceDraftSyncedDefinition(ctx, testPortalOU, "partners", "deepwiki", []byte(`{"tools":[{}]}`))
+	err = savedOK(svc.ReplaceDraftSyncedDefinition(ctx, testPortalOU, "partners", "deepwiki", []byte(`{"tools":[{}]}`), ListingMatch{}))
 	assert.ErrorIs(t, err, ErrDefinitionInvalid)
 }
 
@@ -286,7 +286,7 @@ func TestPublishFirstTime(t *testing.T) {
 		live.IsDraft = false
 		return &live, true, nil
 	}
-	l, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	l, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Equal(t, "https://partners.internal:9545/api-portal/default/views/default/mcp/deepwiki", l.ViewURL)
@@ -310,7 +310,7 @@ func TestPublishUpdatesAnExistingListingNotRecordedHere(t *testing.T) {
 		return &live, true, nil
 	}
 	// CreateFunc nil: never called for a listing that exists.
-	_, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.True(t, created)
 	assert.Len(t, f.client.UpdateCalls(), 1)
@@ -335,7 +335,7 @@ func TestRepublishUpdates(t *testing.T) {
 	f.pubs.PromoteFunc = func(context.Context, string, uuid.UUID, time.Time, string) (*Publication, bool, error) {
 		return live, false, nil
 	}
-	_, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, created, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.False(t, created)
 	assert.Len(t, f.client.UpdateCalls(), 1)
@@ -364,7 +364,7 @@ func TestPublishPortalFailures(t *testing.T) {
 			}
 			// DeleteFunc nil: a failed create is not taken down; a listing it may have
 			// made anyway is updated by the next publish.
-			_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+			_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 			assert.ErrorIs(t, err, tc.want)
 			assert.NotContains(t, err.Error(), "ERR_SUB_EXIST", "the portal's codes are translated, not echoed")
 		})
@@ -384,7 +384,7 @@ func TestPublishDraftChangedDuringPush(t *testing.T) {
 		return nil, false, ErrDraftChanged
 	}
 	// DeleteFunc nil: the listing stays; the next publish updates it.
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrDraftChanged)
 }
 
@@ -593,7 +593,7 @@ func TestPortalCallsAreRecordedAfterTheCallerHasGone(t *testing.T) {
 		live.IsDraft = false
 		return &live, true, ctx.Err()
 	}
-	_, created, err := f.service().Publish(ctx, testPortalOU, "partners", "deepwiki")
+	_, created, err := f.service().Publish(ctx, testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.True(t, created)
 }
@@ -638,7 +638,7 @@ func TestProxyDeletedMeanwhile(t *testing.T) {
 			f.catalog.err = mcpcatalogv1.ErrNotFound
 			return nil, false, ErrDraftChanged
 		}
-		_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+		_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 		assert.ErrorIs(t, err, ErrMCPProxyNotFound)
 	})
 }
@@ -667,7 +667,7 @@ func TestClearingLabelsAfterAnUnrecordedPublish(t *testing.T) {
 	f.pubs.PromoteFunc = func(context.Context, string, uuid.UUID, time.Time, string) (*Publication, bool, error) {
 		return &Publication{}, true, nil
 	}
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.Equal(t, []string{defaultView}, sent.Labels)
 }
@@ -699,16 +699,19 @@ func TestPublishingReportsDatabaseFailures(t *testing.T) {
 			return err
 		},
 		"replace definition": func(s *publishingService) error {
-			return s.ReplaceDraftDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools))
+			return savedOK(s.ReplaceDraftDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools), ListingMatch{}))
 		},
 		"replace synced definition": func(s *publishingService) error {
-			return s.ReplaceDraftSyncedDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools))
+			return savedOK(s.ReplaceDraftSyncedDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools), ListingMatch{}))
 		},
 		"get publication": func(s *publishingService) error {
 			_, err := s.GetPublication(ctx, org, "partners", "deepwiki")
 			return err
 		},
-		"publish":   func(s *publishingService) error { _, _, err := s.Publish(ctx, org, "partners", "deepwiki"); return err },
+		"publish": func(s *publishingService) error {
+			_, _, err := s.Publish(ctx, org, "partners", "deepwiki", ListingMatch{})
+			return err
+		},
 		"unpublish": func(s *publishingService) error { return s.Unpublish(ctx, org, "partners", "deepwiki") },
 		"deprecate": func(s *publishingService) error { _, err := s.Deprecate(ctx, org, "partners", "deepwiki"); return err },
 		"get content": func(s *publishingService) error {
@@ -716,7 +719,7 @@ func TestPublishingReportsDatabaseFailures(t *testing.T) {
 			return err
 		},
 		"delete content": func(s *publishingService) error {
-			return s.DeleteDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail)
+			return savedOK(s.DeleteDraftContent(ctx, org, "partners", "deepwiki", ContentThumbnail, ListingMatch{}))
 		},
 	}
 	for name, call := range calls {
@@ -738,10 +741,10 @@ func TestDraftSaveConflicts(t *testing.T) {
 		return err
 	}
 	replace := func(s *publishingService) error {
-		return s.ReplaceDraftDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools))
+		return savedOK(s.ReplaceDraftDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools), ListingMatch{}))
 	}
 	replaceSynced := func(s *publishingService) error {
-		return s.ReplaceDraftSyncedDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools))
+		return savedOK(s.ReplaceDraftSyncedDefinition(ctx, org, "partners", "deepwiki", []byte(twoTools), ListingMatch{}))
 	}
 	down := errors.New("db down")
 	for _, tc := range []struct {
@@ -781,7 +784,7 @@ func TestDraftRemovedDuringPublish(t *testing.T) {
 	f.pubs.PromoteFunc = func(context.Context, string, uuid.UUID, time.Time, string) (*Publication, bool, error) {
 		return nil, false, ErrDraftNotFound
 	}
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrDraftNotFound)
 }
 
@@ -862,7 +865,7 @@ func TestPortalChangedBeforeTheCallIsNotCalled(t *testing.T) {
 		t.Fatal("the portal must not be called")
 		return false, nil
 	}
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, httpx.ErrConflict)
 
 	live := f.draft(twoTools)
@@ -893,7 +896,7 @@ func TestPortalDeletedBeforeTheCall(t *testing.T) {
 		p := *f.portal
 		return &p, nil
 	}
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	assert.ErrorIs(t, err, ErrPortalNotFound)
 }
 

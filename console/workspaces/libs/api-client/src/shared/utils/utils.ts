@@ -259,17 +259,17 @@ export async function httpPOST(
         searchParams?: Record<string, string>,
         token?: string,
         options?: HttpOptions,
+        headers?: Record<string, string>,
         signal?: AbortSignal,
     }) {
-    const {searchParams, token, signal} = params;
+    const {searchParams, token, signal, headers} = params;
     const baseUrl = globalConfig.apiBaseUrl;
     const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'POST',
-        headers: token ? {
+        headers: {
+            ...headers,
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-        } : {
-            'Content-Type': 'application/json'
+            ...(token && { 'Authorization': `Bearer ${token}` }),
         },
         body: serializeRequestBody(body),
         signal
@@ -280,16 +280,20 @@ export async function httpPOST(
 export async function httpPUT(
     context: string, 
     body: object, 
-    params: {searchParams?: Record<string, string>, token?: string, options?: HttpOptions}) {
-    const {searchParams, token} = params;
+    params: {
+        searchParams?: Record<string, string>,
+        token?: string,
+        options?: HttpOptions,
+        headers?: Record<string, string>,
+    }) {
+    const {searchParams, token, headers} = params;
     const baseUrl = globalConfig.apiBaseUrl;
     const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'PUT',
-        headers: token ? {
+        headers: {
+            ...headers,
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-        } : {
-            'Content-Type': 'application/json'
+            ...(token && { 'Authorization': `Bearer ${token}` }),
         },
         body: serializeRequestBody(body)
     });
@@ -326,10 +330,10 @@ function assertBodyWithinLimit(byteLength: number): void {
 export async function httpPUTRaw(
     context: string,
     body: FormData | string,
-    params: {contentType?: string, token?: string}) {
+    params: {contentType?: string, token?: string, headers?: Record<string, string>}) {
     const {contentType, token} = params;
     assertBodyWithinLimit(rawBodyBytes(body));
-    const headers: Record<string, string> = {};
+    const headers: Record<string, string> = {...params.headers};
     if (contentType) headers['Content-Type'] = contentType;
     if (token) headers['Authorization'] = `Bearer ${token}`;
     const response = await backendFetch(`${globalConfig.apiBaseUrl}${context}`, {
@@ -342,16 +346,20 @@ export async function httpPUTRaw(
 
 export async function httpDELETE(
     context: string, 
-    params: {searchParams?: Record<string, string>, token?: string, options?: HttpOptions}) {
-    const {searchParams, token} = params;
+    params: {
+        searchParams?: Record<string, string>,
+        token?: string,
+        options?: HttpOptions,
+        headers?: Record<string, string>,
+    }) {
+    const {searchParams, token, headers} = params;
     const baseUrl = globalConfig.apiBaseUrl;
     const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'DELETE',
-        headers: token ? {
+        headers: {
+            ...headers,
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-        } : {
-            'Content-Type': 'application/json'
+            ...(token && { 'Authorization': `Bearer ${token}` }),
         }
     });
     return finalizeHttpWriteResponse(response);

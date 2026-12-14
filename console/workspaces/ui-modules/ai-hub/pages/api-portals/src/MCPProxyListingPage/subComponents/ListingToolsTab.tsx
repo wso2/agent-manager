@@ -278,6 +278,10 @@ export function ListingToolsTab({
           )}
           {kinds.map(({ kind, rows }) => {
             const selected = rows.filter((r) => r.selected).length;
+            // Select all works on what the server still offers, so its state follows those.
+            const offered = rows.filter((r) => r.onServer);
+            const toggled = offered.length > 0 ? offered : rows;
+            const allTicked = toggled.every((r) => r.selected);
             return (
               <Box key={kind}>
                 <Stack
@@ -293,8 +297,8 @@ export function ListingToolsTab({
                       control={
                         <Checkbox
                           size="small"
-                          checked={selected === rows.length}
-                          indeterminate={selected > 0 && selected < rows.length}
+                          checked={allTicked}
+                          indeterminate={!allTicked && selected > 0}
                           disabled={disabled}
                           onChange={(e) =>
                             setKind(

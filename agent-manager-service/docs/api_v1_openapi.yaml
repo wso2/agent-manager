@@ -10083,6 +10083,9 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Draft listing
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
           content:
             application/json:
               schema:
@@ -10121,6 +10124,9 @@ paths:
         thumbnail or landing page, so publishing it clears the portal's unless they
         are set on the draft first.
       operationId: saveMCPProxyPublicationDraft
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/ListingIfNoneMatch"
       requestBody:
         required: true
         content:
@@ -10132,6 +10138,9 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Draft saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
           content:
             application/json:
               schema:
@@ -10142,6 +10151,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal or MCP proxy not found
           content:
@@ -10222,6 +10233,8 @@ paths:
         Replaces what the portal will list. Needs at least one tool, resource
         or prompt, each an object with a name.
       operationId: replaceMCPProxyPublicationDraftDefinition
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       requestBody:
         required: true
         content:
@@ -10233,12 +10246,17 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Definition replaced
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: Invalid definition, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10324,6 +10342,8 @@ paths:
         user synced the draft with it. Each entry is an object with a name; it
         may be empty. Nothing is sent to the portal.
       operationId: replaceMCPProxyPublicationDraftSyncedDefinition
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       requestBody:
         required: true
         content:
@@ -10335,12 +10355,17 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Synced definition recorded
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: Invalid definition, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10429,6 +10454,8 @@ paths:
         Its bytes decide its type, not the declared one. The portal shows it as
         the listing's icon once the draft is published.
       operationId: saveMCPProxyPublicationDraftThumbnail
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       requestBody:
         required: true
         content:
@@ -10445,12 +10472,17 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Thumbnail saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: Not a PNG or JPEG image, or not a multipart form, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10475,17 +10507,24 @@ paths:
         - API Portals
       summary: Remove the thumbnail of the draft listing
       operationId: deleteMCPProxyPublicationDraftThumbnail
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Thumbnail removed (or there was none)
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10559,6 +10598,8 @@ paths:
         YOUR_API_KEY. A blank page is kept, and the portal is sent none, as on
         Platform API; DELETE removes it.
       operationId: saveMCPProxyPublicationDraftLandingPage
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       requestBody:
         required: true
         content:
@@ -10570,12 +10611,17 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Landing page saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: Not UTF-8 text, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10600,17 +10646,24 @@ paths:
         - API Portals
       summary: Remove the landing page of the draft listing
       operationId: deleteMCPProxyPublicationDraftLandingPage
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Landing page removed (or there was none)
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10648,6 +10701,9 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Published listing
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
           content:
             application/json:
               schema:
@@ -10897,6 +10953,8 @@ paths:
         (200). A listing the portal already has under the
         proxy's handle is updated, whoever made it.
       operationId: publishMCPProxy
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -10923,6 +10981,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -11796,6 +11856,22 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    ListingIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it
+        the change is made whatever the listing's revision is.
+      schema:
+        type: string
+    ListingIfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: "* makes the draft only while there is neither a draft nor a published listing."
+      schema:
+        type: string
     AgentIdentityGroupID:
       name: groupID
       in: path
@@ -11829,7 +11905,22 @@ components:
         default: 20
         minimum: 1
         maximum: 100
+  headers:
+    ListingETag:
+      description: >-
+        The listing's revision, its updatedAt in double quotes. Send it as If-Match with the next change to be
+        refused (412) when someone else changed the listing meanwhile.
+      schema:
+        type: string
   responses:
+    ListingChanged:
+      description: >-
+        The listing is not at the revision If-Match or If-None-Match asks for, as someone else changed it
+        (PUBLICATION_CHANGED). Nothing was changed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PortalErrorResponse"
     ModuleDisabled:
       description: >-
         The operation's module is off in this deployment, or a module it needs is (MCP proxy publishing needs

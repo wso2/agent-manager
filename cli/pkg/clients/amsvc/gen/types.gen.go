@@ -6488,8 +6488,17 @@ type AgentIdentityOffset = int
 // AgentIdentityRoleID defines model for AgentIdentityRoleID.
 type AgentIdentityRoleID = string
 
+// ListingIfMatch defines model for ListingIfMatch.
+type ListingIfMatch = string
+
+// ListingIfNoneMatch defines model for ListingIfNoneMatch.
+type ListingIfNoneMatch = string
+
 // AIHubError defines model for AIHubError.
 type AIHubError = AIHubErrorResponse
+
+// ListingChanged defines model for ListingChanged.
+type ListingChanged = PortalErrorResponse
 
 // ModuleDisabled defines model for ModuleDisabled.
 type ModuleDisabled = ModuleDisabledResponse
@@ -6866,9 +6875,60 @@ type ListAPIPortalsParamsSortBy string
 // ListAPIPortalsParamsSortOrder defines parameters for ListAPIPortals.
 type ListAPIPortalsParamsSortOrder string
 
+// SaveMCPProxyPublicationDraftParams defines parameters for SaveMCPProxyPublicationDraft.
+type SaveMCPProxyPublicationDraftParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+
+	// IfNoneMatch * makes the draft only while there is neither a draft nor a published listing.
+	IfNoneMatch *ListingIfNoneMatch `json:"If-None-Match,omitempty"`
+}
+
+// ReplaceMCPProxyPublicationDraftDefinitionParams defines parameters for ReplaceMCPProxyPublicationDraftDefinition.
+type ReplaceMCPProxyPublicationDraftDefinitionParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// DeleteMCPProxyPublicationDraftLandingPageParams defines parameters for DeleteMCPProxyPublicationDraftLandingPage.
+type DeleteMCPProxyPublicationDraftLandingPageParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// SaveMCPProxyPublicationDraftLandingPageParams defines parameters for SaveMCPProxyPublicationDraftLandingPage.
+type SaveMCPProxyPublicationDraftLandingPageParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// ReplaceMCPProxyPublicationDraftSyncedDefinitionParams defines parameters for ReplaceMCPProxyPublicationDraftSyncedDefinition.
+type ReplaceMCPProxyPublicationDraftSyncedDefinitionParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// DeleteMCPProxyPublicationDraftThumbnailParams defines parameters for DeleteMCPProxyPublicationDraftThumbnail.
+type DeleteMCPProxyPublicationDraftThumbnailParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
 // SaveMCPProxyPublicationDraftThumbnailMultipartBody defines parameters for SaveMCPProxyPublicationDraftThumbnail.
 type SaveMCPProxyPublicationDraftThumbnailMultipartBody struct {
 	File openapi_types.File `json:"file"`
+}
+
+// SaveMCPProxyPublicationDraftThumbnailParams defines parameters for SaveMCPProxyPublicationDraftThumbnail.
+type SaveMCPProxyPublicationDraftThumbnailParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
+}
+
+// PublishMCPProxyParams defines parameters for PublishMCPProxy.
+type PublishMCPProxyParams struct {
+	// IfMatch The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it the change is made whatever the listing's revision is.
+	IfMatch *ListingIfMatch `json:"If-Match,omitempty"`
 }
 
 // ListBudgetsParams defines parameters for ListBudgets.

@@ -91,6 +91,8 @@ export function ListingVersionCard({
   return (
     <Paper
       variant="outlined"
+      role="group"
+      aria-label={published ? "Published version" : "Draft version"}
       data-testid={`listing-version-${view}`}
       sx={{ borderColor: published ? "success.main" : "divider", overflow: "hidden" }}
     >

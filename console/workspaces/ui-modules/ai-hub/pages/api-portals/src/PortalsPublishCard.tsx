@@ -186,7 +186,7 @@ export function PortalsPublishCard({
             {getErrorMessage(error)}
           </Alert>
         ) : null}
-        {isLoading && <LoadingBox label="Loading the AI Hubs" height={120} />}
+        {isLoading && !error && <LoadingBox label="Loading the AI Hubs" height={120} />}
         {!isLoading && !error && rows.length === 0 && (
           <StateNotice
             icon={Store}
@@ -238,6 +238,8 @@ export function PortalsPublishCard({
                 <Card
                   key={row.handle}
                   variant="outlined"
+                  role="group"
+                  aria-label={row.name}
                   sx={{ display: "flex", flexDirection: "column", height: "100%" }}
                 >
                   <Stack spacing={2} sx={{ flex: 1, p: 2.5 }}>
