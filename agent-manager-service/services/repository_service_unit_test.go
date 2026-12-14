@@ -336,12 +336,68 @@ func TestRepositoryService_ListCommits(t *testing.T) {
 	})
 }
 
-// NOTE: GetLatestCommit is intentionally not unit-tested. It hard-codes
-// gitprovider.ProviderGitHub and immediately calls provider.ListCommits, which
-// performs a real HTTP request to GitHub — there is no pre-network branch to
-// exercise without a live remote (or an injectable provider). Its behaviour
-// (latest-SHA extraction and the empty-result -> gitprovider.ErrNotFound mapping)
-// belongs in integration tests.
+// GetLatestCommit asks a deployment-specific commit source first, for the
+// component, its branch and its app path, and takes the newest commit it gives.
+func TestRepositoryService_GetLatestCommitAsksTheComponentCommitSource(t *testing.T) {
+	var asked []gitprovider.ListCommitsOptions
+	var askedFor []string
+	svc := newRepoService(&gitCredsStub{})
+	svc.SetCommitProvider(&commitProviderStub{
+		ListCommitsFunc: func(_ context.Context, projectName, componentName string, opts gitprovider.ListCommitsOptions) (*gitprovider.ListCommitsResponse, bool, error) {
+			asked = append(asked, opts)
+			askedFor = append(askedFor, projectName+"/"+componentName)
+			return &gitprovider.ListCommitsResponse{Commits: []gitprovider.Commit{{SHA: "abc123"}, {SHA: "older"}}}, true, nil
+		},
+	})
+
+	sha, err := svc.GetLatestCommit(context.Background(), "org-1", LatestCommitQuery{
+		Owner: "acme", Repo: "monorepo", Branch: "main", AppPath: "/agents/weather/",
+		ProjectName: "default", ComponentName: "weather",
+	})
+
+	require.NoError(t, err)
+	assert.Equal(t, "abc123", sha)
+	assert.Equal(t, []string{"default/weather"}, askedFor)
+	require.Len(t, asked, 1)
+	assert.Equal(t, "main", asked[0].SHA)
+	assert.Equal(t, "agents/weather", asked[0].Path)
+	assert.Equal(t, 1, asked[0].PerPage)
+}
+
+func TestRepositoryService_GetLatestCommitIsNotFoundWithoutCommits(t *testing.T) {
+	svc := newRepoService(&gitCredsStub{})
+	svc.SetCommitProvider(&commitProviderStub{
+		ListCommitsFunc: func(context.Context, string, string, gitprovider.ListCommitsOptions) (*gitprovider.ListCommitsResponse, bool, error) {
+			return &gitprovider.ListCommitsResponse{}, true, nil
+		},
+	})
+
+	_, err := svc.GetLatestCommit(context.Background(), "org-1", LatestCommitQuery{
+		Owner: "acme", Repo: "monorepo", Branch: "main", ProjectName: "default", ComponentName: "weather",
+	})
+
+	require.ErrorIs(t, err, gitprovider.ErrNotFound)
+}
+
+// A private repository's commit is read with its own credentials, not the
+// server's: the lookup resolves the secretRef in the caller's organization.
+func TestRepositoryService_GetLatestCommitUsesTheRepositoryCredentials(t *testing.T) {
+	errNoCreds := errors.New("credentials unavailable")
+	var resolved []string
+	svc := newRepoService(&gitCredsStub{
+		GetGitCredentialsFunc: func(_ context.Context, ouID, secretRef string) (*GitCredentials, error) {
+			resolved = append(resolved, ouID+"/"+secretRef)
+			return nil, errNoCreds
+		},
+	})
+
+	_, err := svc.GetLatestCommit(context.Background(), "org-1", LatestCommitQuery{
+		Owner: "acme", Repo: "monorepo", Branch: "main", SecretRef: "acme-pat",
+	})
+
+	require.ErrorIs(t, err, errNoCreds)
+	assert.Equal(t, []string{"org-1/acme-pat"}, resolved)
+}
 
 // pagedCommitSource serves numbered commits c1..cTotal in pages of perPage, the way a
 // page-based provider does, and records which pages were requested.
@@ -455,4 +511,22 @@ func TestListCommitsWindow(t *testing.T) {
 		})
 		assert.Error(t, err)
 	})
+}
+
+// An agent's appPath comes in several spellings; the commit lookup needs it
+// repository-relative, and no filter at all for the repository root.
+func TestCommitPathFilter(t *testing.T) {
+	for appPath, want := range map[string]string{
+		"":                 "",
+		"/":                "",
+		".":                "",
+		"./":               "",
+		" / ":              "",
+		"agents/weather":   "agents/weather",
+		"/agents/weather":  "agents/weather",
+		"agents/weather/":  "agents/weather",
+		"./agents/weather": "agents/weather",
+	} {
+		assert.Equal(t, want, commitPathFilter(appPath), "appPath %q", appPath)
+	}
 }

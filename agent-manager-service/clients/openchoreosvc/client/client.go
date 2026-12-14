@@ -155,8 +155,11 @@ type OpenChoreoClient interface {
 	// called, and the token attached to this run as the ampBuild parameter, only when the
 	// component's build workflow is listed in config.BuildClient.Workflows and, for a
 	// namespaced Workflow, declares ampBuild; a listed ClusterWorkflow is not read (see
-	// attachBuildClient and withBuildClient).
-	TriggerBuild(ctx context.Context, ouID, projectName, componentName, commitID, workflowRunName string, runEnvVars []EnvVar, buildClient BuildClientSource) (*models.BuildResponse, error)
+	// attachBuildClient and withBuildClient). trigger is what started the build; it is
+	// recorded on the run as LabelKeyBuildTrigger, and left off when empty. When commitID
+	// is empty and resolveCommit is non-nil, the run is pinned to the commit resolveCommit
+	// returns for the component's repository; an empty answer builds the branch tip.
+	TriggerBuild(ctx context.Context, ouID, projectName, componentName, commitID string, resolveCommit CommitResolver, workflowRunName string, trigger BuildTrigger, runEnvVars []EnvVar, buildClient BuildClientSource) (*models.BuildResponse, error)
 	// GetBuildRun returns what the build publisher endpoint needs to know about a
 	// WorkflowRun: its owner labels, the workflow it runs and its status. A run that
 	// does not exist in the organization's namespace is utils.ErrNotFound.
