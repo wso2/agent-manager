@@ -43,6 +43,9 @@ type Config struct {
 	ReadinessTimeout          time.Duration
 	TavilyAPIKey              string
 	OpenAIAPIKey              string
+	// OpenAIModel is the model specs that call OpenAI through a proxy ask
+	// for; providers retire models, so it is a setting.
+	OpenAIModel string
 	// A2ACardTestUpstreamHosts are the hosts the platform's A2A card URL guards
 	// let through. Non-empty enables the external A2A specs.
 	A2ACardTestUpstreamHosts []string
@@ -78,6 +81,7 @@ func LoadConfig() *Config {
 		ReadinessTimeout:         envDurationOrDefault("READINESS_TIMEOUT", 5*time.Minute),
 		TavilyAPIKey:             envOrDefault("TAVILY_API_KEY", ""),
 		OpenAIAPIKey:             envOrDefault("OPENAI_API_KEY", ""),
+		OpenAIModel:              envOrDefault("OPENAI_MODEL", "gpt-5.4-mini"),
 		A2ACardTestUpstreamHosts: splitHostList(os.Getenv("A2A_CARD_TEST_UPSTREAM_HOSTS")),
 	}
 }
