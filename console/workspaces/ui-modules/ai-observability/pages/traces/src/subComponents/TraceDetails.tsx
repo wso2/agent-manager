@@ -71,6 +71,7 @@ function traceSpanSummaryToSpan(s: TraceSpanSummary): Span {
     durationInNanos: s.durationNs,
     ampAttributes,
     tokenUsage: s.tokenUsage,
+    source: s.source,
   };
 }
 

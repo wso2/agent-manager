@@ -26,11 +26,6 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/catalog/*",
           "children": {}
         },
-        "credentials": {
-          "path": "/org/:orgId/credentials",
-          "wildPath": "/org/:orgId/credentials/*",
-          "children": {}
-        },
         "analytics": {
           "path": "/org/:orgId/analytics",
           "wildPath": "/org/:orgId/analytics/*",
@@ -54,21 +49,6 @@ export const generatedRouteMap =  {
         "monitors": {
           "path": "/org/:orgId/monitors",
           "wildPath": "/org/:orgId/monitors/*",
-          "children": {}
-        },
-        "tokenIdpConfigs": {
-          "path": "/org/:orgId/token-idp-configs",
-          "wildPath": "/org/:orgId/token-idp-configs/*",
-          "children": {}
-        },
-        "budgets": {
-          "path": "/org/:orgId/budgets",
-          "wildPath": "/org/:orgId/budgets/*",
-          "children": {}
-        },
-        "priceCatalog": {
-          "path": "/org/:orgId/price-catalog",
-          "wildPath": "/org/:orgId/price-catalog/*",
           "children": {}
         },
         "profile": {
@@ -164,6 +144,55 @@ export const generatedRouteMap =  {
               "path": "/org/:orgId/subscription-plans/edit/:planId",
               "wildPath": "/org/:orgId/subscription-plans/edit/:planId/*",
               "children": {}
+            }
+          }
+        },
+        "idps": {
+          "path": "/org/:orgId/identity-providers",
+          "wildPath": "/org/:orgId/identity-providers/*",
+          "children": {
+            "add": {
+              "path": "/org/:orgId/identity-providers/add",
+              "wildPath": "/org/:orgId/identity-providers/add/*",
+              "children": {}
+            },
+            "view": {
+              "path": "/org/:orgId/identity-providers/view/:identityProviderId",
+              "wildPath": "/org/:orgId/identity-providers/view/:identityProviderId/*",
+              "children": {
+                "edit": {
+                  "path": "/org/:orgId/identity-providers/view/:identityProviderId/edit",
+                  "wildPath": "/org/:orgId/identity-providers/view/:identityProviderId/edit/*",
+                  "children": {}
+                }
+              }
+            }
+          }
+        },
+        "credentials": {
+          "path": "/org/:orgId/credentials",
+          "wildPath": "/org/:orgId/credentials/*",
+          "children": {
+            "oauth2Keys": {
+              "path": "/org/:orgId/credentials/oauth2-keys",
+              "wildPath": "/org/:orgId/credentials/oauth2-keys/*",
+              "children": {
+                "add": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/add",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/add/*",
+                  "children": {}
+                },
+                "import": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/import",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/import/*",
+                  "children": {}
+                },
+                "edit": {
+                  "path": "/org/:orgId/credentials/oauth2-keys/edit/:keyId",
+                  "wildPath": "/org/:orgId/credentials/oauth2-keys/edit/:keyId/*",
+                  "children": {}
+                }
+              }
             }
           }
         },
@@ -299,6 +328,11 @@ export const generatedRouteMap =  {
                   "path": "/org/:orgId/mcp-proxies/view/:proxyId/edit",
                   "wildPath": "/org/:orgId/mcp-proxies/view/:proxyId/edit/*",
                   "children": {}
+                },
+                "publish": {
+                  "path": "/org/:orgId/mcp-proxies/view/:proxyId/publish/:portalHandle",
+                  "wildPath": "/org/:orgId/mcp-proxies/view/:proxyId/publish/:portalHandle/*",
+                  "children": {}
                 }
               }
             }
@@ -335,6 +369,44 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/events/*",
           "children": {}
         },
+        "costManagement": {
+          "path": "/org/:orgId/cost-management",
+          "wildPath": "/org/:orgId/cost-management/*",
+          "children": {
+            "unpricedRequests": {
+              "path": "/org/:orgId/cost-management/unpriced-requests",
+              "wildPath": "/org/:orgId/cost-management/unpriced-requests/*",
+              "children": {}
+            },
+            "pricing": {
+              "path": "/org/:orgId/cost-management/pricing",
+              "wildPath": "/org/:orgId/cost-management/pricing/*",
+              "children": {}
+            },
+            "budgets": {
+              "path": "/org/:orgId/cost-management/budgets",
+              "wildPath": "/org/:orgId/cost-management/budgets/*",
+              "children": {
+                "create": {
+                  "path": "/org/:orgId/cost-management/budgets/create",
+                  "wildPath": "/org/:orgId/cost-management/budgets/create/*",
+                  "children": {}
+                },
+                "view": {
+                  "path": "/org/:orgId/cost-management/budgets/view/:budgetName",
+                  "wildPath": "/org/:orgId/cost-management/budgets/view/:budgetName/*",
+                  "children": {
+                    "edit": {
+                      "path": "/org/:orgId/cost-management/budgets/view/:budgetName/edit",
+                      "wildPath": "/org/:orgId/cost-management/budgets/view/:budgetName/edit/*",
+                      "children": {}
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
         "newProject": {
           "path": "/org/:orgId/newProject",
           "wildPath": "/org/:orgId/newProject/*",
@@ -358,6 +430,44 @@ export const generatedRouteMap =  {
               "path": "/org/:orgId/project/:projectId/events",
               "wildPath": "/org/:orgId/project/:projectId/events/*",
               "children": {}
+            },
+            "costManagement": {
+              "path": "/org/:orgId/project/:projectId/cost-management",
+              "wildPath": "/org/:orgId/project/:projectId/cost-management/*",
+              "children": {
+                "unpricedRequests": {
+                  "path": "/org/:orgId/project/:projectId/cost-management/unpriced-requests",
+                  "wildPath": "/org/:orgId/project/:projectId/cost-management/unpriced-requests/*",
+                  "children": {}
+                },
+                "pricing": {
+                  "path": "/org/:orgId/project/:projectId/cost-management/pricing",
+                  "wildPath": "/org/:orgId/project/:projectId/cost-management/pricing/*",
+                  "children": {}
+                },
+                "budgets": {
+                  "path": "/org/:orgId/project/:projectId/cost-management/budgets",
+                  "wildPath": "/org/:orgId/project/:projectId/cost-management/budgets/*",
+                  "children": {
+                    "create": {
+                      "path": "/org/:orgId/project/:projectId/cost-management/budgets/create",
+                      "wildPath": "/org/:orgId/project/:projectId/cost-management/budgets/create/*",
+                      "children": {}
+                    },
+                    "view": {
+                      "path": "/org/:orgId/project/:projectId/cost-management/budgets/view/:budgetName",
+                      "wildPath": "/org/:orgId/project/:projectId/cost-management/budgets/view/:budgetName/*",
+                      "children": {
+                        "edit": {
+                          "path": "/org/:orgId/project/:projectId/cost-management/budgets/view/:budgetName/edit",
+                          "wildPath": "/org/:orgId/project/:projectId/cost-management/budgets/view/:budgetName/edit/*",
+                          "children": {}
+                        }
+                      }
+                    }
+                  }
+                }
+              }
             },
             "agentListing": {
               "path": "/org/:orgId/project/:projectId/agents",
@@ -384,6 +494,11 @@ export const generatedRouteMap =  {
               "path": "/org/:orgId/project/:projectId/agents/:agentId",
               "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/*",
               "children": {
+                "costManagement": {
+                  "path": "/org/:orgId/project/:projectId/agents/:agentId/cost-management",
+                  "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/cost-management/*",
+                  "children": {}
+                },
                 "edit": {
                   "path": "/org/:orgId/project/:projectId/agents/:agentId/edit",
                   "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/edit/*",

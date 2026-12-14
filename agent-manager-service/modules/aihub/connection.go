@@ -79,6 +79,9 @@ const targetReadAttempts = 3
 // after the key: if it changed in between, both are read again. The key never goes to a
 // URL it wasn't stored with.
 func (s *connectionService) portalTarget(ctx context.Context, orgID, portalHandle string) (*Portal, portalclient.Target, error) {
+	if err := checkText(portalHandle); err != nil {
+		return nil, portalclient.Target{}, err
+	}
 	handle := strings.TrimSpace(portalHandle)
 	for range targetReadAttempts {
 		portal, err := s.getPortal(ctx, orgID, handle)

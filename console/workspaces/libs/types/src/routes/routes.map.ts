@@ -45,11 +45,6 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
-                credentials: {
-                    path: 'credentials',
-                    index: true,
-                    children: {},
-                },
                 analytics: {
                     path: 'analytics',
                     index: true,
@@ -72,21 +67,6 @@ export const rootRouteMap: AppRoute = {
                 },
                 monitors: {
                     path: 'monitors',
-                    index: true,
-                    children: {},
-                },
-                tokenIdpConfigs: {
-                    path: 'token-idp-configs',
-                    index: true,
-                    children: {},
-                },
-                budgets: {
-                    path: 'budgets',
-                    index: true,
-                    children: {},
-                },
-                priceCatalog: {
-                    path: 'price-catalog',
                     index: true,
                     children: {},
                 },
@@ -183,6 +163,55 @@ export const rootRouteMap: AppRoute = {
                             path: 'edit/:planId',
                             index: true,
                             children: {},
+                        },
+                    },
+                },
+                idps: {
+                    path: 'identity-providers',
+                    index: true,
+                    children: {
+                        add: {
+                            path: 'add',
+                            index: true,
+                            children: {},
+                        },
+                        view: {
+                            path: 'view/:identityProviderId',
+                            index: true,
+                            children: {
+                                edit: {
+                                    path: 'edit',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
+                        },
+                    },
+                },
+                credentials: {
+                    path: 'credentials',
+                    index: true,
+                    children: {
+                        oauth2Keys: {
+                            path: 'oauth2-keys',
+                            index: true,
+                            children: {
+                                add: {
+                                    path: 'add',
+                                    index: true,
+                                    children: {},
+                                },
+                                import: {
+                                    path: 'import',
+                                    index: true,
+                                    children: {},
+                                },
+                                edit: {
+                                    path: 'edit/:keyId',
+                                    index: true,
+                                    children: {},
+                                },
+                            },
                         },
                     },
                 },
@@ -319,6 +348,13 @@ export const rootRouteMap: AppRoute = {
                                     index: true,
                                     children: {},
                                 },
+                                // The server's listing on one portal: its draft, publish and
+                                // unpublish (AI Hub module), under its Publish tab.
+                                publish: {
+                                    path: 'publish/:portalHandle',
+                                    index: true,
+                                    children: {},
+                                },
                             },
                         },
                     },
@@ -354,6 +390,44 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
+                costManagement: {
+                    path: 'cost-management',
+                    index: true,
+                    children: {
+                        unpricedRequests: {
+                            path: 'unpriced-requests',
+                            index: true,
+                            children: {},
+                        },
+                        pricing: {
+                            path: 'pricing',
+                            index: true,
+                            children: {},
+                        },
+                        budgets: {
+                            path: 'budgets',
+                            index: true,
+                            children: {
+                                create: {
+                                    path: 'create',
+                                    index: true,
+                                    children: {},
+                                },
+                                view: {
+                                    path: 'view/:budgetName',
+                                    index: true,
+                                    children: {
+                                        edit: {
+                                            path: 'edit',
+                                            index: true,
+                                            children: {},
+                                        },
+                                    },
+                                },
+                            },
+                        },
+                    },
+                },
                 newProject: {
                     path: 'newProject',
                     index: true,
@@ -377,6 +451,44 @@ export const rootRouteMap: AppRoute = {
                             path: 'events',
                             index: true,
                             children: {},
+                        },
+                        costManagement: {
+                            path: 'cost-management',
+                            index: true,
+                            children: {
+                                unpricedRequests: {
+                                    path: 'unpriced-requests',
+                                    index: true,
+                                    children: {},
+                                },
+                                pricing: {
+                                    path: 'pricing',
+                                    index: true,
+                                    children: {},
+                                },
+                                budgets: {
+                                    path: 'budgets',
+                                    index: true,
+                                    children: {
+                                        create: {
+                                            path: 'create',
+                                            index: true,
+                                            children: {},
+                                        },
+                                        view: {
+                                            path: 'view/:budgetName',
+                                            index: true,
+                                            children: {
+                                                edit: {
+                                                    path: 'edit',
+                                                    index: true,
+                                                    children: {},
+                                                },
+                                            },
+                                        },
+                                    },
+                                },
+                            },
                         },
                         agentListing: {
                             path: 'agents',
@@ -403,6 +515,11 @@ export const rootRouteMap: AppRoute = {
                             path: 'agents/:agentId',
                             index: true,
                             children: {
+                                costManagement: {
+                                    path: 'cost-management',
+                                    index: true,
+                                    children: {},
+                                },
                                 edit: {
                                     path: 'edit',
                                     index: true,

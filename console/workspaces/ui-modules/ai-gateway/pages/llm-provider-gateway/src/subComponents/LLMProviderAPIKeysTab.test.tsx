@@ -35,6 +35,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
   },
   useCreateLLMProviderAPIKey: () => hoisted.create,
   useRevokeLLMProviderAPIKey: () => hoisted.revoke,
+  llmProviderAPIKeyName: (handle: string) =>
+    `provider-${handle}-${Math.random().toString(36).slice(2, 10)}`,
 }));
 
 // The real manager drives a drawer with date pickers; this stub exposes the

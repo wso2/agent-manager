@@ -1,3 +1,4 @@
+{{- if eq .Values.mode "full" }}
 {{- if not .Values.persistence.existingClaim }}
 apiVersion: v1
 kind: PersistentVolumeClaim
@@ -17,4 +18,5 @@ spec:
   resources:
     requests:
       storage: {{ .Values.persistence.size }}
+{{- end }}
 {{- end }}

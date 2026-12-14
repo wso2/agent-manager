@@ -107,7 +107,7 @@ func (h *mcpServerHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool)
 		if resp.JSON200 == nil {
 			return "", serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
 		}
-		return apply.WouldDelete, nil
+		return apply.Deleted, nil
 	}
 	resp, err := h.c.DeleteMCPServerWithResponse(ctx, d.Name)
 	if err != nil {
@@ -290,7 +290,7 @@ func (h *mcpProxyHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) 
 		if resp.JSON200 == nil {
 			return "", serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
 		}
-		return apply.WouldDelete, nil
+		return apply.Deleted, nil
 	}
 	resp, err := h.c.DeleteMCPProxyWithResponse(ctx, d.Name)
 	if err != nil {
@@ -468,7 +468,7 @@ func (h *mcpScopeHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) 
 		if !found {
 			return apply.Absent, nil
 		}
-		return apply.WouldDelete, nil
+		return apply.Deleted, nil
 	}
 	resp, err := h.c.DeleteMCPProxyScopeWithResponse(ctx, d.Owner, d.Name)
 	if err != nil {

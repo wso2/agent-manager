@@ -104,7 +104,7 @@ func (h *llmProviderHandler) Delete(ctx context.Context, d apply.Doc, dryRun boo
 		if resp.JSON200 == nil {
 			return "", serverErr(resp.HTTPResponse, firstErr(resp.JSON400, resp.JSON401, resp.JSON500))
 		}
-		return apply.WouldDelete, nil
+		return apply.Deleted, nil
 	}
 	resp, err := h.c.DeleteLLMProviderWithResponse(ctx, d.Name)
 	if err != nil {

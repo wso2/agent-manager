@@ -1,8 +1,9 @@
+{{- if eq .Values.mode "full" }}
 apiVersion: v1
 kind: Service
 metadata:
-  # The bundled gateway connects to amp:<internalPort> (gateway.gateway.
-  # controller.controlPlane.host).
+  # The bundled gateway connects to <release>:<internalPort>
+  # (gateway.controlPlane.url).
   name: {{ include "amp.name" . }}
   labels:
     {{- include "amp.labels" . | nindent 4 }}
@@ -17,3 +18,4 @@ spec:
     - name: internal
       port: {{ .Values.service.internalPort }}
       targetPort: internal
+{{- end }}

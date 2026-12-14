@@ -74,6 +74,9 @@ var eventRetryBackoff = []time.Duration{
 type eventDeliveryJob struct {
 	DestinationID string          `json:"destinationId"`
 	Event         json.RawMessage `json:"event"`
+	// Direct marks a delivery to a destination the event named itself
+	// (notifications/v1), which no subscription has to still want.
+	Direct bool `json:"direct,omitempty"`
 }
 
 // EventDispatcherService consumes published events and delivers each one to
@@ -204,6 +207,10 @@ func (d *eventDispatcher) handleEvent(ctx context.Context, msg events.Message) {
 		return
 	}
 	log := d.logger.With("eventId", e.ID, "type", e.Name())
+	if len(e.Destinations) > 0 {
+		d.handleDirect(ctx, msg, e, log)
+		return
+	}
 
 	candidates, err := d.repo.CandidateSubscriptions(ctx, e.OrgID, e.Project, e.Agent)
 	if err != nil {
@@ -237,38 +244,90 @@ func (d *eventDispatcher) handleEvent(ctx context.Context, msg events.Message) {
 	}
 
 	for _, g := range groupByDestination(candidates, destinations, e) {
-		// Recorded before it is queued: a delivery worker can finish before
-		// this handler continues, and its outcome must not be overwritten.
-		if err := d.repo.RecordQueuedDelivery(ctx, &models.EventDelivery{
-			OUID:            e.OrgID,
-			DestinationID:   g.Destination.ID,
-			SubscriptionIDs: g.SubscriptionIDs,
-			EventID:         e.ID,
-			EventType:       e.Name(),
-			EventScope:      string(e.Scope),
-			ProjectName:     e.Project,
-			AgentName:       e.Agent,
-			Environment:     e.Environment,
-			Status:          models.EventDeliveryPending,
-		}); err != nil {
-			log.Error("Failed to record event delivery; will retry", "destinationId", g.Destination.ID, "error", err)
-			d.retryFanout(msg, log)
-			return
-		}
-		body, err := json.Marshal(eventDeliveryJob{DestinationID: g.Destination.ID.String(), Event: msg.Data()})
-		if err != nil {
-			log.Error("Failed to encode event delivery", "destinationId", g.Destination.ID, "error", err)
-			continue
-		}
-		// The key makes a repeated fan-out of the same event (after a crash
-		// before the ack) a no-op for destinations already queued.
-		if err := d.bus.Enqueue(ctx, events.QueueEventDeliveries, e.ID+":"+g.Destination.ID.String(), body); err != nil {
-			log.Error("Failed to queue event delivery; will retry", "destinationId", g.Destination.ID, "error", err)
-			d.retryFanout(msg, log)
+		if d.queueDelivery(ctx, msg, e, log, g.Destination, g.SubscriptionIDs, msg.Data(), false) {
 			return
 		}
 	}
 	_ = msg.Ack()
+}
+
+// handleDirect queues an event that names its destinations (notifications/v1) for each
+// of them that still exists, without consulting subscriptions. It exists because the
+// event names its destinations (a module such as budgets names its channels), so no
+// subscription decides.
+func (d *eventDispatcher) handleDirect(ctx context.Context, msg events.Message, e events.Event, log *slog.Logger) {
+	ids := make([]uuid.UUID, 0, len(e.Destinations))
+	for _, raw := range e.Destinations {
+		id, err := uuid.Parse(raw)
+		if err != nil {
+			log.Warn("Dropping an event destination with an invalid ID", "destinationId", raw)
+			continue
+		}
+		ids = append(ids, id)
+	}
+	found, err := d.repo.DestinationsByID(ctx, e.OrgID, ids)
+	if err != nil {
+		log.Error("Failed to load event destinations; will retry", "error", err)
+		d.retryFanout(msg, log)
+		return
+	}
+	sent := e
+	sent.Destinations = nil
+	data, err := json.Marshal(sent)
+	if err != nil {
+		log.Error("Dropping an event that cannot be encoded", "error", err)
+		_ = msg.Drop()
+		return
+	}
+	for i := range found {
+		if d.queueDelivery(ctx, msg, e, log, &found[i], []string{}, data, true) {
+			return
+		}
+	}
+	_ = msg.Ack()
+}
+
+// queueDelivery records a pending delivery of the event to the destination and queues
+// its job. It reports whether the event must be retried (the message is already
+// scheduled for retry); an event that cannot be encoded is skipped.
+func (d *eventDispatcher) queueDelivery(
+	ctx context.Context, msg events.Message, e events.Event, log *slog.Logger,
+	dest *models.EventDestination, subscriptionIDs []string, event []byte, direct bool,
+) (retry bool) {
+	// Encoded first, so an event that cannot be encoded leaves no pending row.
+	body, err := json.Marshal(eventDeliveryJob{DestinationID: dest.ID.String(), Event: event, Direct: direct})
+	if err != nil {
+		log.Error("Failed to encode event delivery", "destinationId", dest.ID, "error", err)
+		return false
+	}
+	// Recorded before it is queued: a delivery worker can finish before
+	// this handler continues, and its outcome must not be overwritten.
+	// The insert skips a delivery that exists, so a repeated fan-out of the same event
+	// to the same destination records it once.
+	if err := d.repo.RecordQueuedDelivery(ctx, &models.EventDelivery{
+		OUID:            e.OrgID,
+		DestinationID:   dest.ID,
+		SubscriptionIDs: subscriptionIDs,
+		EventID:         e.ID,
+		EventType:       e.Name(),
+		EventScope:      string(e.Scope),
+		ProjectName:     e.Project,
+		AgentName:       e.Agent,
+		Environment:     e.Environment,
+		Status:          models.EventDeliveryPending,
+	}); err != nil {
+		log.Error("Failed to record event delivery; will retry", "destinationId", dest.ID, "error", err)
+		d.retryFanout(msg, log)
+		return true
+	}
+	// The key makes a repeated fan-out of the same event (after a crash
+	// before the ack) a no-op for destinations already queued.
+	if err := d.bus.Enqueue(ctx, events.QueueEventDeliveries, e.ID+":"+dest.ID.String(), body); err != nil {
+		log.Error("Failed to queue event delivery; will retry", "destinationId", dest.ID, "error", err)
+		d.retryFanout(msg, log)
+		return true
+	}
+	return false
 }
 
 // handleDelivery delivers one event to one destination.
@@ -318,11 +377,16 @@ func (d *eventDispatcher) handleDelivery(ctx context.Context, msg events.Message
 	// The subscriptions may have been disabled,
 	// deleted or cut off from the destination since; a retry hours later
 	// must not send what nobody wants any more.
-	stillWanted, err := d.stillWanted(ctx, delivery, dest, e)
-	if err != nil {
-		log.Error("Failed to check event delivery eligibility; will retry", "error", err)
-		_ = msg.Retry(eventFanoutRetryDelay)
-		return
+	// A direct delivery names its destination, so no subscription is checked.
+	stillWanted := true
+	if !job.Direct {
+		var err error
+		stillWanted, err = d.stillWanted(ctx, delivery, dest, e)
+		if err != nil {
+			log.Error("Failed to check event delivery eligibility; will retry", "error", err)
+			_ = msg.Retry(eventFanoutRetryDelay)
+			return
+		}
 	}
 	if !stillWanted {
 		if err := d.record(ctx, delivery, models.EventDeliverySkipped, delivery.Attempts, nil, "no active subscription wants this event any more", nil); err != nil {

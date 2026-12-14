@@ -3,13 +3,19 @@
 # (OUT_DIR) for gateway-controller and gateway-runtime: its admin password,
 # encryption key and listener certificate, generated on the first run and kept
 # afterwards, and config.toml, rendered from config.toml.tmpl on every run
-# with the registration token amp init wrote there and the GATEWAY_* settings
-# below. Runs as root in the gateway-controller image (docker-compose.yml's
-# gateway-config service) and gives every file to the gateway's user, readable
-# by no one else.
+# with the registration token and the GATEWAY_* settings below.
+# gateway-runtime.toml is the same file with the policy engine's tracing on,
+# which gateway-runtime reads when observability runs. Runs as root in the
+# gateway-controller image (the gateway-config service of docker-compose.yml
+# and of gateway-standalone/) and gives every file to the gateway's user,
+# readable by no one else.
 #
-# Settings: GATEWAY_CONTROLPLANE_HOST, GATEWAY_AMP_JWKS_URL, GATEWAY_HOST
-# (required); GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
+# Settings: GATEWAY_CONTROLPLANE_URL (Agent Manager's internal server,
+# https://<host>:<port>), GATEWAY_AMP_JWKS_URL, GATEWAY_HOST (required);
+# GATEWAY_TOKEN (the registration token; default: the registration-token file
+# amp init writes into OUT_DIR); GATEWAY_CONTROLPLANE_INSECURE (true skips
+# verifying Agent Manager's certificates, never ThunderID's; false by default);
+# GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
 # GATEWAY_THUNDER_JWKS_URL (optional, together: they seed the
 # ThunderKeyManager key manager); GATEWAY_ADMIN_PASSWORD (generated and kept
 # when unset); GATEWAY_FILE_OWNER (uid:gid, 10001:10001).
@@ -26,10 +32,22 @@ GATEWAY_THUNDER_JWKS_URL=${GATEWAY_THUNDER_JWKS_URL:-}
 
 fail() { echo "gateway-config: $*" >&2; exit 1; }
 
-for name in GATEWAY_CONTROLPLANE_HOST GATEWAY_AMP_JWKS_URL GATEWAY_HOST; do
+for name in GATEWAY_CONTROLPLANE_URL GATEWAY_AMP_JWKS_URL GATEWAY_HOST; do
   eval "value=\${$name:-}"
   [ -n "$value" ] || fail "$name is required"
 done
+# https://<host>:<port>, as the controller dials it: host:port.
+case "$GATEWAY_CONTROLPLANE_URL" in
+  https://*:*) GATEWAY_CONTROLPLANE_HOST=${GATEWAY_CONTROLPLANE_URL#https://}; GATEWAY_CONTROLPLANE_HOST=${GATEWAY_CONTROLPLANE_HOST%/} ;;
+  *) GATEWAY_CONTROLPLANE_HOST= ;;
+esac
+case "$GATEWAY_CONTROLPLANE_HOST" in
+  '' | */* | *[!A-Za-z0-9.:_-]* | *: | :* | *:*:* | *:*[!0-9]*) fail "GATEWAY_CONTROLPLANE_URL: \"$GATEWAY_CONTROLPLANE_URL\" is not https://<host>:<port>" ;;
+esac
+case "${GATEWAY_CONTROLPLANE_INSECURE:-false}" in
+  true | false) GATEWAY_CONTROLPLANE_INSECURE=${GATEWAY_CONTROLPLANE_INSECURE:-false} ;;
+  *) fail "GATEWAY_CONTROLPLANE_INSECURE: \"$GATEWAY_CONTROLPLANE_INSECURE\" is not true or false" ;;
+esac
 # A port in canonical decimal, as TOML takes it: 019080 is 19080.
 port=$GATEWAY_LISTENER_PORT
 case "$port" in
@@ -45,8 +63,8 @@ if [ -n "$GATEWAY_THUNDER_JWKS_URL" ]; then has_jwks=1; else has_jwks=0; fi
 if [ "$has_issuer" != "$has_jwks" ]; then
   fail "GATEWAY_THUNDER_ISSUER and GATEWAY_THUNDER_JWKS_URL must be set together"
 fi
-[ -s "$OUT_DIR/registration-token" ] ||
-  fail "$OUT_DIR/registration-token is missing: amp init ai-gateway writes it"
+[ -n "${GATEWAY_TOKEN:-}" ] || [ -s "$OUT_DIR/registration-token" ] ||
+  fail "GATEWAY_TOKEN is not set and $OUT_DIR/registration-token is missing (amp init ai-gateway writes it)"
 
 # settle FILE: gives FILE to the gateway's user, readable by it alone.
 settle() { chown "$OWNER" "$1" && chmod 600 "$1"; }
@@ -78,9 +96,11 @@ cert_file=$OUT_DIR/listener-certs/default-listener.crt
 cert_key=$OUT_DIR/listener-certs/default-listener.key
 if [ ! -s "$cert_file" ] || [ ! -s "$cert_key" ]; then
   echo "gateway-config: generating the listener certificate for $GATEWAY_HOST"
+  # An IP address is named as one; anything else as a DNS name.
+  case "$GATEWAY_HOST" in *[!0-9.]*) san=DNS ;; *) san=IP ;; esac
   openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
     -keyout "$cert_key.tmp" -out "$cert_file.tmp" -days 825 -subj "/CN=$GATEWAY_HOST" \
-    -addext "subjectAltName=DNS:$GATEWAY_HOST,DNS:localhost" \
+    -addext "subjectAltName=$san:$GATEWAY_HOST,DNS:localhost" \
     -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
   mv "$cert_key.tmp" "$cert_key"
   mv "$cert_file.tmp" "$cert_file"
@@ -88,15 +108,22 @@ fi
 settle "$cert_key"
 settle "$cert_file"
 
-GATEWAY_REGISTRATION_TOKEN=$(tr -d '\r\n' <"$OUT_DIR/registration-token")
+if [ -n "${GATEWAY_TOKEN:-}" ]; then
+  GATEWAY_REGISTRATION_TOKEN=$(printf '%s' "$GATEWAY_TOKEN" | tr -d '\r\n')
+else
+  GATEWAY_REGISTRATION_TOKEN=$(tr -d '\r\n' <"$OUT_DIR/registration-token")
+fi
 GATEWAY_ADMIN_PASSWORD=$(cat "$password_file")
-export GATEWAY_CONTROLPLANE_HOST GATEWAY_AMP_JWKS_URL GATEWAY_HOST GATEWAY_LISTENER_PORT \
+export GATEWAY_CONTROLPLANE_HOST GATEWAY_CONTROLPLANE_INSECURE GATEWAY_AMP_JWKS_URL GATEWAY_HOST GATEWAY_LISTENER_PORT \
   GATEWAY_THUNDER_ISSUER GATEWAY_THUNDER_JWKS_URL GATEWAY_REGISTRATION_TOKEN GATEWAY_ADMIN_PASSWORD
 
 # {{q NAME}} becomes NAME's value as a TOML basic string, {{NAME}} the bare
 # value; lines from {{if NAME}} to {{end}} stay only when NAME is set. The
 # template's leading comment describes the template, not the file.
-awk '
+# render FILE TRACING FOR: renders the template into FILE, with the policy
+# engine's tracing TRACING (true or false), for the services FOR names.
+render() {
+GATEWAY_TRACING=$2 RENDER_FOR=$3 awk '
   BEGIN {
     header = 1
     # TOML basic strings escape the backslash, the quote and control characters.
@@ -104,7 +131,7 @@ awk '
     esc[sprintf("%c", 127)] = "\\u007F"
     esc["\t"] = "\\t"; esc["\n"] = "\\n"; esc["\r"] = "\\r"
     esc["\\"] = "\\\\"; esc["\""] = "\\\""
-    print "# AI Gateway configuration, shared by gateway-controller and gateway-runtime."
+    print "# AI Gateway configuration, " ENVIRON["RENDER_FOR"] "."
     print "# Rendered at every start by the gateway-config service from"
     print "# deployments/compose/gateway/config.toml.tmpl; edit that instead."
   }
@@ -131,7 +158,12 @@ awk '
     }
     print out rest
   }
-' "$SRC_DIR/config.toml.tmpl" >"$OUT_DIR/config.toml.tmp"
-mv "$OUT_DIR/config.toml.tmp" "$OUT_DIR/config.toml"
-settle "$OUT_DIR/config.toml"
-echo "gateway-config: wrote $OUT_DIR/config.toml"
+' "$SRC_DIR/config.toml.tmpl" >"$OUT_DIR/$1.tmp"
+mv "$OUT_DIR/$1.tmp" "$OUT_DIR/$1"
+settle "$OUT_DIR/$1"
+echo "gateway-config: wrote $OUT_DIR/$1"
+}
+
+# Tracing is off in the shared file, so the router sends no spans.
+render config.toml false "shared by gateway-controller and gateway-runtime"
+render gateway-runtime.toml true "gateway-runtime's, with the policy engine's tracing on"

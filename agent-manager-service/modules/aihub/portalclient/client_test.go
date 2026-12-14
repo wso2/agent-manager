@@ -20,6 +20,7 @@ import (
 	"context"
 	"encoding/pem"
 	"errors"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -30,6 +31,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
@@ -54,28 +56,67 @@ func target(srv *httptest.Server) Target {
 	return Target{BaseURL: srv.URL, Authorization: testAuth}
 }
 
-func TestCheckConnection(t *testing.T) {
-	status := http.StatusNoContent
+func TestExists(t *testing.T) {
 	srv, c := newPortal(t, func(w http.ResponseWriter, r *http.Request) {
 		assert.Equal(t, http.MethodGet, r.Method)
 		assert.Equal(t, testAuth, r.Header.Get("Authorization"))
-		assert.Equal(t, "/api-portal/api/v0.9/control-plane/connection", r.URL.Path)
-		w.WriteHeader(status)
+		switch r.URL.Path {
+		case "/api-portal/api/v0.9/mcp-servers/present":
+			w.WriteHeader(http.StatusOK)
+		case "/api-portal/api/v0.9/mcp-servers/denied":
+			w.WriteHeader(http.StatusUnauthorized)
+		default:
+			w.WriteHeader(http.StatusNotFound)
+		}
 	})
-	require.NoError(t, c.CheckConnection(context.Background(), target(srv)))
+	ok, err := c.Exists(context.Background(), target(srv), MCPServer, "present")
+	require.NoError(t, err)
+	assert.True(t, ok)
 
-	// A refused key is the credential's fault, as on every other call.
-	status = http.StatusUnauthorized
-	err := c.CheckConnection(context.Background(), target(srv))
+	ok, err = c.Exists(context.Background(), target(srv), MCPServer, "absent")
+	require.NoError(t, err)
+	assert.False(t, ok)
+
+	_, err = c.Exists(context.Background(), target(srv), MCPServer, "denied")
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureUnauthorized, portalErr.Failure)
+	assert.ErrorIs(t, err, ErrUnavailable)
+}
 
-	// No such operation: the URL does not lead to a portal's REST API.
-	status = http.StatusNotFound
-	err = c.CheckConnection(context.Background(), target(srv))
-	require.ErrorAs(t, err, &portalErr)
-	assert.Equal(t, FailureUnexpectedStatus, portalErr.Failure)
+func TestCreateSendsMetadataAndDefinition(t *testing.T) {
+	srv, c := newPortal(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodPost, r.Method)
+		assert.Equal(t, "/api-portal/api/v0.9/mcp-servers", r.URL.Path)
+		require.NoError(t, r.ParseMultipartForm(1<<20))
+		meta, _, err := r.FormFile("metadata")
+		require.NoError(t, err)
+		raw, _ := io.ReadAll(meta)
+		var envelope map[string]any
+		require.NoError(t, yaml.Unmarshal(raw, &envelope))
+		assert.Equal(t, "MCP", envelope["kind"])
+		spec := envelope["spec"].(map[string]any)
+		assert.Equal(t, "MCP", spec["type"])
+		assert.Equal(t, "DeepWiki", spec["displayName"])
+		assert.Equal(t, "PUBLISHED", spec["status"])
+		assert.Equal(t, "deepwiki", spec["referenceId"])
+		assert.Equal(t, []any{}, spec["subscriptionPlans"])
+		endpoints := spec["endpoints"].(map[string]any)
+		assert.Equal(t, "https://gw/mcp", endpoints["productionUrl"])
+		assert.Equal(t, "https://sandbox/mcp", endpoints["sandboxUrl"])
+
+		def, header, err := r.FormFile("definition")
+		require.NoError(t, err)
+		assert.Equal(t, "definition.json", header.Filename)
+		body, _ := io.ReadAll(def)
+		assert.JSONEq(t, `{"tools":[{"name":"a"}]}`, string(body))
+		w.WriteHeader(http.StatusCreated)
+	})
+	err := c.Create(context.Background(), target(srv), MCPServer, Listing{
+		Handle: "deepwiki", DisplayName: "DeepWiki", Version: "v1", ProductionURL: "https://gw/mcp", SandboxURL: "https://sandbox/mcp",
+		Definition: []byte(`{"tools":[{"name":"a"}]}`),
+	})
+	require.NoError(t, err)
 }
 
 func TestRejectionKeepsOnlyTheErrorCode(t *testing.T) {
@@ -83,7 +124,7 @@ func TestRejectionKeepsOnlyTheErrorCode(t *testing.T) {
 		w.WriteHeader(http.StatusConflict)
 		_, _ = w.Write([]byte(`{"message":"ERR_SUB_EXIST","errors":[{"message":"internal detail"}]}`))
 	})
-	err := c.CheckConnection(context.Background(), target(srv))
+	err := c.Delete(context.Background(), target(srv), MCPServer, "deepwiki")
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureRejected, portalErr.Failure)
@@ -97,23 +138,46 @@ func TestRejectionIgnoresFreeTextMessage(t *testing.T) {
 		w.WriteHeader(http.StatusBadRequest)
 		_, _ = w.Write([]byte(`{"message":"Something bad: <script>"}`))
 	})
-	err := c.CheckConnection(context.Background(), target(srv))
+	err := c.Update(context.Background(), target(srv), MCPServer, Listing{Handle: "x"})
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Empty(t, portalErr.Code)
 }
 
+func TestDeleteTreatsMissingAsDone(t *testing.T) {
+	srv, c := newPortal(t, func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, http.MethodDelete, r.Method)
+		w.WriteHeader(http.StatusNotFound)
+	})
+	require.NoError(t, c.Delete(context.Background(), target(srv), MCPServer, "gone"))
+}
+
 func TestIdempotentCallsRetryOnServerErrors(t *testing.T) {
 	var calls atomic.Int32
 	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) {
-		if calls.Add(1) < 3 {
+		if calls.Add(1) < maxAttempts {
 			w.WriteHeader(http.StatusServiceUnavailable)
 			return
 		}
-		w.WriteHeader(http.StatusNoContent)
+		w.WriteHeader(http.StatusOK)
 	})
-	require.NoError(t, c.CheckConnection(context.Background(), target(srv)))
-	assert.Equal(t, int32(3), calls.Load())
+	ok, err := c.Exists(context.Background(), target(srv), MCPServer, "x")
+	require.NoError(t, err)
+	assert.True(t, ok)
+	assert.Equal(t, int32(maxAttempts), calls.Load())
+}
+
+func TestCreateIsNotRetried(t *testing.T) {
+	var calls atomic.Int32
+	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) {
+		calls.Add(1)
+		w.WriteHeader(http.StatusBadGateway)
+	})
+	err := c.Create(context.Background(), target(srv), MCPServer, Listing{Handle: "x"})
+	var portalErr *Error
+	require.ErrorAs(t, err, &portalErr)
+	assert.Equal(t, FailureUnexpectedStatus, portalErr.Failure)
+	assert.Equal(t, int32(1), calls.Load())
 }
 
 func TestRedirectsAreNotFollowed(t *testing.T) {
@@ -125,7 +189,7 @@ func TestRedirectsAreNotFollowed(t *testing.T) {
 		}
 		http.Redirect(w, r, "/elsewhere", http.StatusFound)
 	})
-	err := c.CheckConnection(context.Background(), target(srv))
+	_, err := c.Exists(context.Background(), target(srv), MCPServer, "x")
 	require.Error(t, err)
 	assert.False(t, followed.Load(), "the shared key is never sent to a redirect target")
 }
@@ -135,7 +199,7 @@ func TestUntrustedCertificateIsATLSFailure(t *testing.T) {
 	defer srv.Close()
 	c, err := New(Config{AllowPrivateAddresses: true, Timeout: 5 * time.Second})
 	require.NoError(t, err)
-	err = c.CheckConnection(context.Background(), target(srv))
+	_, err = c.Exists(context.Background(), target(srv), MCPServer, "x")
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureTLS, portalErr.Failure)
@@ -150,7 +214,7 @@ func TestPrivateAddressesAreRefusedByDefault(t *testing.T) {
 	defer srv.Close()
 	c, err := New(Config{Timeout: 5 * time.Second})
 	require.NoError(t, err)
-	err = c.CheckConnection(context.Background(), target(srv))
+	_, err = c.Exists(context.Background(), target(srv), MCPServer, "x")
 	assert.ErrorIs(t, err, ssrf.ErrInvalidURL)
 	assert.ErrorIs(t, err, ErrUnavailable)
 	assert.False(t, reached.Load())
@@ -159,7 +223,7 @@ func TestPrivateAddressesAreRefusedByDefault(t *testing.T) {
 func TestPlainHTTPIsRefused(t *testing.T) {
 	c, err := New(Config{AllowPrivateAddresses: true, Timeout: time.Second})
 	require.NoError(t, err)
-	err = c.CheckConnection(context.Background(), Target{BaseURL: "http://127.0.0.1:1", Authorization: testAuth})
+	_, err = c.Exists(context.Background(), Target{BaseURL: "http://127.0.0.1:1", Authorization: testAuth}, MCPServer, "x")
 	var portalErr *Error
 	require.ErrorAs(t, err, &portalErr)
 	assert.Equal(t, FailureUnreachable, portalErr.Failure)
@@ -174,4 +238,40 @@ func TestNewRejectsBadCABundle(t *testing.T) {
 	_, err = New(Config{CACertPath: filepath.Join(t.TempDir(), "missing.pem"), Timeout: time.Second})
 	require.Error(t, err)
 	assert.False(t, errors.Is(err, ErrUnavailable))
+}
+
+// Every call reports a portal that refuses it, and one that can't be reached.
+func TestEveryCallReportsFailures(t *testing.T) {
+	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusBadRequest) })
+	ctx, plans := context.Background(), []Plan{{Handle: "gold"}}
+	calls := map[string]func(Target) error{
+		"exists":           func(t Target) error { _, err := c.Exists(ctx, t, MCPServer, "x"); return err },
+		"create":           func(t Target) error { return c.Create(ctx, t, MCPServer, Listing{Handle: "x"}) },
+		"update":           func(t Target) error { return c.Update(ctx, t, MCPServer, Listing{Handle: "x"}) },
+		"delete":           func(t Target) error { return c.Delete(ctx, t, MCPServer, "x") },
+		"put content":      func(t Target) error { return c.PutContent(ctx, t, MCPServer, "x", []byte("zip")) },
+		"find plans":       func(t Target) error { _, err := c.FindPlans(ctx, t, []string{"gold"}); return err },
+		"create plans":     func(t Target) error { return c.CreatePlans(ctx, t, plans) },
+		"update plans":     func(t Target) error { return c.UpdatePlans(ctx, t, plans) },
+		"delete plan":      func(t Target) error { return c.DeletePlan(ctx, t, "gold") },
+		"check the portal": func(t Target) error { return c.CheckConnection(ctx, t) },
+	}
+	for name, call := range calls {
+		t.Run(name, func(t *testing.T) {
+			var portalErr *Error
+			require.ErrorAs(t, call(target(srv)), &portalErr)
+			assert.Equal(t, http.StatusBadRequest, portalErr.StatusCode)
+			require.ErrorAs(t, call(Target{BaseURL: "http://plain.example.com"}), &portalErr)
+			assert.Equal(t, FailureUnreachable, portalErr.Failure)
+		})
+	}
+	assert.Error(t, c.DeletePlan(ctx, target(srv), " "))
+}
+
+func TestFindPlansRefusesAnUnreadableListing(t *testing.T) {
+	srv, c := newPortal(t, func(w http.ResponseWriter, _ *http.Request) { _, _ = w.Write([]byte("not json")) })
+	var portalErr *Error
+	_, err := c.FindPlans(context.Background(), target(srv), []string{"gold"})
+	require.ErrorAs(t, err, &portalErr)
+	assert.Equal(t, FailureUnexpectedStatus, portalErr.Failure)
 }

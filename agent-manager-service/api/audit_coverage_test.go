@@ -44,6 +44,9 @@ var controllerConstructors = []any{
 	controllers.NewInfraResourceController,
 	controllers.NewAgentTokenController,
 	controllers.NewEnvironmentController,
+	controllers.NewIdentityProviderController,
+	controllers.NewSettingsController,
+	controllers.NewOAuth2KeyController,
 	controllers.NewIdentityController,
 	controllers.NewEventsController,
 	controllers.NewLLMProviderTemplateController,
@@ -71,6 +74,10 @@ var gatewayControllerConstructors = []any{
 	gwctl.NewAgentGatewayController,
 	gwctl.NewGatewayInternalController,
 	gwctl.NewWebSocketController,
+	gwctl.NewBudgetController,
+	gwctl.NewCostController,
+	gwctl.NewPricingController,
+	gwctl.NewGatewaySpanKeyController,
 }
 
 // stubAppParams builds an AppParams whose controller fields are non-nil.

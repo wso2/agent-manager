@@ -146,7 +146,7 @@ func TestLlmProviderDelete(t *testing.T) {
 func TestLlmProviderDeleteDryRun(t *testing.T) {
 	c, s := newServer(t, map[string]route{provKey: {status: 200, body: providerBody(providerSpec("x")), noProject: true}})
 	act, err := NewLlmProvider(c).Delete(context.Background(), providerDoc(nil), true)
-	if err != nil || act != apply.WouldDelete || len(s.writes()) != 0 {
+	if err != nil || act != apply.Deleted || len(s.writes()) != 0 {
 		t.Fatalf("act = %v, err = %v, writes = %v", act, err, s.writes())
 	}
 	c, _ = newServer(t, map[string]route{provKey: {status: 404, body: nf(), noProject: true}})
