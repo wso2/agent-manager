@@ -46,11 +46,12 @@ type BudgetUsageRepository interface {
 	// lag). The budgets written are locked until the transaction ends, so writes of one
 	// budget follow each other. warn gets each usage that changed, with the spend it held
 	// before (0 for none) and the row with the spend after, both summed over the usage's
-	// sources, and returns the warnings that change crosses; once the transaction has
-	// committed, Record calls publish for each. A warning that cannot be published does not
-	// undo the spend: the error is a *WarningsNotSentError listing them, for the caller to
-	// send again. A usage's spend rises from one value to a higher one in one write, so a
-	// threshold is crossed by exactly one write. A usage for a period that starts more than
+	// sources, and returns the warnings that change crosses; Record calls publish for each
+	// in the same transaction, under a savepoint, so a warning is queued if and only if the
+	// spend that crossed it is stored. A warning that cannot be published does not undo the
+	// spend: the error is a *WarningsNotSentError listing them, for the caller to send again.
+	// A usage's spend rises from one value to a higher one in one write, so a threshold is
+	// crossed by exactly one write. A usage for a period that starts more than
 	// usageClockTolerance after the current time is not stored; the other usages of the call
 	// are.
 	Record(ctx context.Context, rows []gwmodels.BudgetUsage, warn WarnFunc, publish WarningPublisher) error
@@ -70,8 +71,9 @@ type BudgetUsageRepository interface {
 // usage's spend after the write in Spent and UnpricedRequests, summed over its sources.
 type WarnFunc func(before string, after gwmodels.BudgetUsage) []notifyv1.Notification
 
-// WarningPublisher sends a warning. Record calls it after the spend is committed, with a nil
-// tx, so the notifier uses its own database.
+// WarningPublisher sends a warning inside tx: a savepoint of the usage write's transaction when
+// Record calls it, nil when the caller sends a warning again later, so that the notifier uses its
+// own database.
 type WarningPublisher func(ctx context.Context, tx *gorm.DB, n notifyv1.Notification) error
 
 // WarningsNotSentError says Record wrote the spend but could not publish some of its warnings.
@@ -172,7 +174,8 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 		}
 		return a.Source < b.Source
 	})
-	var raised []notifyv1.Notification
+	var unsent []notifyv1.Notification
+	var failure error
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		held, err := lockBudgets(tx, batch)
 		if err != nil {
@@ -186,21 +189,19 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.Budg
 			return nil
 		}
 		for _, c := range changed {
-			raised = append(raised, warn(c.before, c.after)...)
+			for _, n := range warn(c.before, c.after) {
+				// Each warning under a savepoint, so that one that cannot be queued is rolled back
+				// alone: the spend stays, and the warning is handed back to be sent again.
+				if err := tx.Transaction(func(sp *gorm.DB) error { return publish(ctx, sp, n) }); err != nil {
+					unsent = append(unsent, n)
+					failure = err
+				}
+			}
 		}
 		return nil
 	})
 	if err != nil {
 		return err
-	}
-	// The spend is written; a warning that cannot be published is handed back, not undone.
-	var unsent []notifyv1.Notification
-	var failure error
-	for _, n := range raised {
-		if err := publish(ctx, nil, n); err != nil {
-			unsent = append(unsent, n)
-			failure = err
-		}
 	}
 	if len(unsent) > 0 {
 		return &WarningsNotSentError{Warnings: unsent, Err: failure}

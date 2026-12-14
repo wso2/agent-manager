@@ -26,8 +26,10 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 )
 
@@ -106,4 +108,39 @@ func TestBudgetUsageDeletePeriodsBeforeIgnoresACutOffAhead(t *testing.T) {
 	require.NoError(t, err)
 	assert.EqualValues(t, 2, deleted, "a cut-off within the tolerance deletes the periods before it")
 	assert.Zero(t, stored())
+}
+
+// A warning that cannot be queued does not undo the spend, and the other warnings of the write
+// are queued in the spend's transaction.
+func TestBudgetUsageRecordKeepsTheSpendWhenAWarningCannotBeQueued(t *testing.T) {
+	ctx := context.Background()
+	org := testOrg(t)
+	budget := seedUsageBudget(t, org)
+	repo := NewBudgetUsageRepository(db.GetDB())
+	row := usageRow(org, budget, time.Now().UTC().AddDate(0, 0, -1))
+	warn := func(string, gwmodels.BudgetUsage) []notifyv1.Notification {
+		return []notifyv1.Notification{{ID: "broken"}, {ID: "fine"}}
+	}
+	var queued []string
+	publish := func(_ context.Context, tx *gorm.DB, n notifyv1.Notification) error {
+		require.NotNil(t, tx, "a warning is queued in the transaction of the spend")
+		if n.ID == "broken" {
+			// A statement the database refuses: on PostgreSQL it aborts the transaction it runs in.
+			return tx.Exec("INSERT INTO no_such_table (x) VALUES (1)").Error
+		}
+		queued = append(queued, n.ID)
+		return nil
+	}
+
+	err := repo.Record(ctx, []gwmodels.BudgetUsage{row}, warn, publish)
+
+	var unsent *WarningsNotSentError
+	require.ErrorAs(t, err, &unsent)
+	require.Len(t, unsent.Warnings, 1)
+	assert.Equal(t, "broken", unsent.Warnings[0].ID)
+	assert.Equal(t, []string{"fine"}, queued)
+	stored, err := repo.ForBudget(ctx, org, budget)
+	require.NoError(t, err)
+	require.Len(t, stored, 1)
+	assert.Equal(t, "1.5", stored[0].Spent, "the spend is stored")
 }
