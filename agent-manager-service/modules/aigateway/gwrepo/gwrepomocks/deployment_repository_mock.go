@@ -47,6 +47,9 @@ import (
 //			DeleteEventGatewaysFunc: func(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error) {
 //				panic("mock out the DeleteEventGateways method")
 //			},
+//			DropImportPlacementsFunc: func(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs []uuid.UUID) error {
+//				panic("mock out the DropImportPlacements method")
+//			},
 //			FailStaleTransitionalFunc: func(ctx context.Context, olderThan time.Time) (int64, error) {
 //				panic("mock out the FailStaleTransitional method")
 //			},
@@ -67,6 +70,9 @@ import (
 //			},
 //			GetWithStateCtxFunc: func(ctx context.Context, deploymentID string, artifactUUID string, orgUUID string) (*gwmodels.Deployment, error) {
 //				panic("mock out the GetWithStateCtx method")
+//			},
+//			ImportPlacementsFunc: func(ctx context.Context, ouID string, gatewayID uuid.UUID) (map[uuid.UUID]gwmodels.ImportPlacement, error) {
+//				panic("mock out the ImportPlacements method")
 //			},
 //			InsertPendingFunc: func(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, reason string) (bool, error) {
 //				panic("mock out the InsertPending method")
@@ -91,6 +97,12 @@ import (
 //			},
 //			QueueRenderFunc: func(ctx context.Context, tx *gorm.DB, ouID string, artifactUUID uuid.UUID, gateways []uuid.UUID, reason string, scope gwrepo.QueueScope) (int64, error) {
 //				panic("mock out the QueueRender method")
+//			},
+//			RecordImportRemovedFunc: func(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, at time.Time) (bool, error) {
+//				panic("mock out the RecordImportRemoved method")
+//			},
+//			RecordImportedFunc: func(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, d *gwmodels.Deployment, status gwmodels.DeploymentStatus, revision int64) (bool, error) {
+//				panic("mock out the RecordImported method")
 //			},
 //			RecordRenderOutcomeFunc: func(ctx context.Context, claim gwmodels.ClaimedRender, outcome gwrepo.RenderOutcome) error {
 //				panic("mock out the RecordRenderOutcome method")
@@ -147,6 +159,9 @@ type DeploymentRepositoryMock struct {
 	// DeleteEventGatewaysFunc mocks the DeleteEventGateways method.
 	DeleteEventGatewaysFunc func(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error)
 
+	// DropImportPlacementsFunc mocks the DropImportPlacements method.
+	DropImportPlacementsFunc func(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs []uuid.UUID) error
+
 	// FailStaleTransitionalFunc mocks the FailStaleTransitional method.
 	FailStaleTransitionalFunc func(ctx context.Context, olderThan time.Time) (int64, error)
 
@@ -167,6 +182,9 @@ type DeploymentRepositoryMock struct {
 
 	// GetWithStateCtxFunc mocks the GetWithStateCtx method.
 	GetWithStateCtxFunc func(ctx context.Context, deploymentID string, artifactUUID string, orgUUID string) (*gwmodels.Deployment, error)
+
+	// ImportPlacementsFunc mocks the ImportPlacements method.
+	ImportPlacementsFunc func(ctx context.Context, ouID string, gatewayID uuid.UUID) (map[uuid.UUID]gwmodels.ImportPlacement, error)
 
 	// InsertPendingFunc mocks the InsertPending method.
 	InsertPendingFunc func(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, reason string) (bool, error)
@@ -191,6 +209,12 @@ type DeploymentRepositoryMock struct {
 
 	// QueueRenderFunc mocks the QueueRender method.
 	QueueRenderFunc func(ctx context.Context, tx *gorm.DB, ouID string, artifactUUID uuid.UUID, gateways []uuid.UUID, reason string, scope gwrepo.QueueScope) (int64, error)
+
+	// RecordImportRemovedFunc mocks the RecordImportRemoved method.
+	RecordImportRemovedFunc func(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, at time.Time) (bool, error)
+
+	// RecordImportedFunc mocks the RecordImported method.
+	RecordImportedFunc func(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, d *gwmodels.Deployment, status gwmodels.DeploymentStatus, revision int64) (bool, error)
 
 	// RecordRenderOutcomeFunc mocks the RecordRenderOutcome method.
 	RecordRenderOutcomeFunc func(ctx context.Context, claim gwmodels.ClaimedRender, outcome gwrepo.RenderOutcome) error
@@ -306,6 +330,17 @@ type DeploymentRepositoryMock struct {
 			// ArtifactUUID is the artifactUUID argument value.
 			ArtifactUUID uuid.UUID
 		}
+		// DropImportPlacements holds details about calls to the DropImportPlacements method.
+		DropImportPlacements []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OuID is the ouID argument value.
+			OuID string
+			// ArtifactIDs is the artifactIDs argument value.
+			ArtifactIDs []uuid.UUID
+		}
 		// FailStaleTransitional holds details about calls to the FailStaleTransitional method.
 		FailStaleTransitional []struct {
 			// Ctx is the ctx argument value.
@@ -372,6 +407,15 @@ type DeploymentRepositoryMock struct {
 			ArtifactUUID string
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
+		}
+		// ImportPlacements holds details about calls to the ImportPlacements method.
+		ImportPlacements []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// GatewayID is the gatewayID argument value.
+			GatewayID uuid.UUID
 		}
 		// InsertPending holds details about calls to the InsertPending method.
 		InsertPending []struct {
@@ -463,6 +507,32 @@ type DeploymentRepositoryMock struct {
 			// Scope is the scope argument value.
 			Scope gwrepo.QueueScope
 		}
+		// RecordImportRemoved holds details about calls to the RecordImportRemoved method.
+		RecordImportRemoved []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// P is the p argument value.
+			P gwmodels.Placement
+			// At is the at argument value.
+			At time.Time
+		}
+		// RecordImported holds details about calls to the RecordImported method.
+		RecordImported []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// P is the p argument value.
+			P gwmodels.Placement
+			// D is the d argument value.
+			D *gwmodels.Deployment
+			// Status is the status argument value.
+			Status gwmodels.DeploymentStatus
+			// Revision is the revision argument value.
+			Revision int64
+		}
 		// RecordRenderOutcome holds details about calls to the RecordRenderOutcome method.
 		RecordRenderOutcome []struct {
 			// Ctx is the ctx argument value.
@@ -536,6 +606,7 @@ type DeploymentRepositoryMock struct {
 	lockCreateWithLimitEnforcement sync.RWMutex
 	lockDelete                     sync.RWMutex
 	lockDeleteEventGateways        sync.RWMutex
+	lockDropImportPlacements       sync.RWMutex
 	lockFailStaleTransitional      sync.RWMutex
 	lockGetDeploymentsWithState    sync.RWMutex
 	lockGetPullable                sync.RWMutex
@@ -543,6 +614,7 @@ type DeploymentRepositoryMock struct {
 	lockGetWithContent             sync.RWMutex
 	lockGetWithState               sync.RWMutex
 	lockGetWithStateCtx            sync.RWMutex
+	lockImportPlacements           sync.RWMutex
 	lockInsertPending              sync.RWMutex
 	lockListContentForGateway      sync.RWMutex
 	lockListDeployedForDrift       sync.RWMutex
@@ -551,6 +623,8 @@ type DeploymentRepositoryMock struct {
 	lockLockStatusRows             sync.RWMutex
 	lockPlacedGateways             sync.RWMutex
 	lockQueueRender                sync.RWMutex
+	lockRecordImportRemoved        sync.RWMutex
+	lockRecordImported             sync.RWMutex
 	lockRecordRenderOutcome        sync.RWMutex
 	lockSentGateways               sync.RWMutex
 	lockStartDeploy                sync.RWMutex
@@ -940,6 +1014,50 @@ func (mock *DeploymentRepositoryMock) DeleteEventGatewaysCalls() []struct {
 	return calls
 }
 
+// DropImportPlacements calls DropImportPlacementsFunc.
+func (mock *DeploymentRepositoryMock) DropImportPlacements(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs []uuid.UUID) error {
+	if mock.DropImportPlacementsFunc == nil {
+		panic("DeploymentRepositoryMock.DropImportPlacementsFunc: method is nil but DeploymentRepository.DropImportPlacements was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		Tx          *gorm.DB
+		OuID        string
+		ArtifactIDs []uuid.UUID
+	}{
+		Ctx:         ctx,
+		Tx:          tx,
+		OuID:        ouID,
+		ArtifactIDs: artifactIDs,
+	}
+	mock.lockDropImportPlacements.Lock()
+	mock.calls.DropImportPlacements = append(mock.calls.DropImportPlacements, callInfo)
+	mock.lockDropImportPlacements.Unlock()
+	return mock.DropImportPlacementsFunc(ctx, tx, ouID, artifactIDs)
+}
+
+// DropImportPlacementsCalls gets all the calls that were made to DropImportPlacements.
+// Check the length with:
+//
+//	len(mockedDeploymentRepository.DropImportPlacementsCalls())
+func (mock *DeploymentRepositoryMock) DropImportPlacementsCalls() []struct {
+	Ctx         context.Context
+	Tx          *gorm.DB
+	OuID        string
+	ArtifactIDs []uuid.UUID
+} {
+	var calls []struct {
+		Ctx         context.Context
+		Tx          *gorm.DB
+		OuID        string
+		ArtifactIDs []uuid.UUID
+	}
+	mock.lockDropImportPlacements.RLock()
+	calls = mock.calls.DropImportPlacements
+	mock.lockDropImportPlacements.RUnlock()
+	return calls
+}
+
 // FailStaleTransitional calls FailStaleTransitionalFunc.
 func (mock *DeploymentRepositoryMock) FailStaleTransitional(ctx context.Context, olderThan time.Time) (int64, error) {
 	if mock.FailStaleTransitionalFunc == nil {
@@ -1225,6 +1343,46 @@ func (mock *DeploymentRepositoryMock) GetWithStateCtxCalls() []struct {
 	mock.lockGetWithStateCtx.RLock()
 	calls = mock.calls.GetWithStateCtx
 	mock.lockGetWithStateCtx.RUnlock()
+	return calls
+}
+
+// ImportPlacements calls ImportPlacementsFunc.
+func (mock *DeploymentRepositoryMock) ImportPlacements(ctx context.Context, ouID string, gatewayID uuid.UUID) (map[uuid.UUID]gwmodels.ImportPlacement, error) {
+	if mock.ImportPlacementsFunc == nil {
+		panic("DeploymentRepositoryMock.ImportPlacementsFunc: method is nil but DeploymentRepository.ImportPlacements was just called")
+	}
+	callInfo := struct {
+		Ctx       context.Context
+		OuID      string
+		GatewayID uuid.UUID
+	}{
+		Ctx:       ctx,
+		OuID:      ouID,
+		GatewayID: gatewayID,
+	}
+	mock.lockImportPlacements.Lock()
+	mock.calls.ImportPlacements = append(mock.calls.ImportPlacements, callInfo)
+	mock.lockImportPlacements.Unlock()
+	return mock.ImportPlacementsFunc(ctx, ouID, gatewayID)
+}
+
+// ImportPlacementsCalls gets all the calls that were made to ImportPlacements.
+// Check the length with:
+//
+//	len(mockedDeploymentRepository.ImportPlacementsCalls())
+func (mock *DeploymentRepositoryMock) ImportPlacementsCalls() []struct {
+	Ctx       context.Context
+	OuID      string
+	GatewayID uuid.UUID
+} {
+	var calls []struct {
+		Ctx       context.Context
+		OuID      string
+		GatewayID uuid.UUID
+	}
+	mock.lockImportPlacements.RLock()
+	calls = mock.calls.ImportPlacements
+	mock.lockImportPlacements.RUnlock()
 	return calls
 }
 
@@ -1581,6 +1739,102 @@ func (mock *DeploymentRepositoryMock) QueueRenderCalls() []struct {
 	mock.lockQueueRender.RLock()
 	calls = mock.calls.QueueRender
 	mock.lockQueueRender.RUnlock()
+	return calls
+}
+
+// RecordImportRemoved calls RecordImportRemovedFunc.
+func (mock *DeploymentRepositoryMock) RecordImportRemoved(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, at time.Time) (bool, error) {
+	if mock.RecordImportRemovedFunc == nil {
+		panic("DeploymentRepositoryMock.RecordImportRemovedFunc: method is nil but DeploymentRepository.RecordImportRemoved was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		Tx  *gorm.DB
+		P   gwmodels.Placement
+		At  time.Time
+	}{
+		Ctx: ctx,
+		Tx:  tx,
+		P:   p,
+		At:  at,
+	}
+	mock.lockRecordImportRemoved.Lock()
+	mock.calls.RecordImportRemoved = append(mock.calls.RecordImportRemoved, callInfo)
+	mock.lockRecordImportRemoved.Unlock()
+	return mock.RecordImportRemovedFunc(ctx, tx, p, at)
+}
+
+// RecordImportRemovedCalls gets all the calls that were made to RecordImportRemoved.
+// Check the length with:
+//
+//	len(mockedDeploymentRepository.RecordImportRemovedCalls())
+func (mock *DeploymentRepositoryMock) RecordImportRemovedCalls() []struct {
+	Ctx context.Context
+	Tx  *gorm.DB
+	P   gwmodels.Placement
+	At  time.Time
+} {
+	var calls []struct {
+		Ctx context.Context
+		Tx  *gorm.DB
+		P   gwmodels.Placement
+		At  time.Time
+	}
+	mock.lockRecordImportRemoved.RLock()
+	calls = mock.calls.RecordImportRemoved
+	mock.lockRecordImportRemoved.RUnlock()
+	return calls
+}
+
+// RecordImported calls RecordImportedFunc.
+func (mock *DeploymentRepositoryMock) RecordImported(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, d *gwmodels.Deployment, status gwmodels.DeploymentStatus, revision int64) (bool, error) {
+	if mock.RecordImportedFunc == nil {
+		panic("DeploymentRepositoryMock.RecordImportedFunc: method is nil but DeploymentRepository.RecordImported was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		Tx       *gorm.DB
+		P        gwmodels.Placement
+		D        *gwmodels.Deployment
+		Status   gwmodels.DeploymentStatus
+		Revision int64
+	}{
+		Ctx:      ctx,
+		Tx:       tx,
+		P:        p,
+		D:        d,
+		Status:   status,
+		Revision: revision,
+	}
+	mock.lockRecordImported.Lock()
+	mock.calls.RecordImported = append(mock.calls.RecordImported, callInfo)
+	mock.lockRecordImported.Unlock()
+	return mock.RecordImportedFunc(ctx, tx, p, d, status, revision)
+}
+
+// RecordImportedCalls gets all the calls that were made to RecordImported.
+// Check the length with:
+//
+//	len(mockedDeploymentRepository.RecordImportedCalls())
+func (mock *DeploymentRepositoryMock) RecordImportedCalls() []struct {
+	Ctx      context.Context
+	Tx       *gorm.DB
+	P        gwmodels.Placement
+	D        *gwmodels.Deployment
+	Status   gwmodels.DeploymentStatus
+	Revision int64
+} {
+	var calls []struct {
+		Ctx      context.Context
+		Tx       *gorm.DB
+		P        gwmodels.Placement
+		D        *gwmodels.Deployment
+		Status   gwmodels.DeploymentStatus
+		Revision int64
+	}
+	mock.lockRecordImported.RLock()
+	calls = mock.calls.RecordImported
+	mock.lockRecordImported.RUnlock()
 	return calls
 }
 

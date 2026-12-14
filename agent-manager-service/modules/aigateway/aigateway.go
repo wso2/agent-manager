@@ -34,6 +34,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -71,8 +72,11 @@ func (module) Manifest() modkit.Manifest {
 			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
-		Workloads:    workloads,
-		Settings:     settings,
+		Manages: []string{
+			string(managedv1.LLMProviderTemplate), string(managedv1.LLMProvider), string(managedv1.MCPServer),
+		},
+		Workloads: workloads,
+		Settings:  settings,
 	}
 }
 

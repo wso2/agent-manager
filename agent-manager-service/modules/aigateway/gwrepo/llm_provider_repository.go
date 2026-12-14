@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -42,6 +43,9 @@ type LLMProviderRepository interface {
 	// SaveGatewayConfig writes the provider's gateway config, creating its artifact, under the provider's id and
 	// handle, the first time.
 	SaveGatewayConfig(ctx context.Context, p *gwmodels.LLMProvider) error
+	// SaveGatewayConfigTx is SaveGatewayConfig on tx, which it writes through with no savepoint, so a managed
+	// unit may call it.
+	SaveGatewayConfigTx(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProvider) error
 	HasAssociatedProxies(ctx context.Context, providerUUID uuid.UUID) (bool, error)
 }
 
@@ -219,6 +223,44 @@ func (r *LLMProviderRepo) SaveGatewayConfig(ctx context.Context, p *gwmodels.LLM
 
 func saveGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
 	now := dbx.Now()
+	if err := ensureProviderArtifact(db, p, now); err != nil {
+		return err
+	}
+	row := gatewayConfigRow(p, now)
+	_, err := dbx.Upsert(db, &row, func(db *gorm.DB) error { return updateGatewayConfigRow(db, p, now) })
+	if err != nil {
+		return fmt.Errorf("failed to save the LLM provider's gateway config: %w", err)
+	}
+	return nil
+}
+
+// SaveGatewayConfigTx implements LLMProviderRepository. It reads before it writes, as dbx.Upsert opens a savepoint.
+func (r *LLMProviderRepo) SaveGatewayConfigTx(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProvider) error {
+	db := tx.WithContext(ctx)
+	now := dbx.Now()
+	if err := ensureProviderArtifact(db, p, now); err != nil {
+		return err
+	}
+	var count int64
+	if err := db.Model(&gwmodels.LLMProviderGateway{}).Where("provider_id = ? AND org_id = ?", p.UUID, p.OrgID).
+		Count(&count).Error; err != nil {
+		return fmt.Errorf("failed to read the LLM provider's gateway config: %w", err)
+	}
+	var err error
+	if count == 0 {
+		row := gatewayConfigRow(p, now)
+		err = db.Create(&row).Error
+	} else {
+		err = updateGatewayConfigRow(db, p, now)
+	}
+	if err != nil {
+		return fmt.Errorf("failed to save the LLM provider's gateway config: %w", err)
+	}
+	return nil
+}
+
+// ensureProviderArtifact creates the provider's artifact when it has none; a new one is in the catalog.
+func ensureProviderArtifact(db *gorm.DB, p *gwmodels.LLMProvider, now time.Time) error {
 	var artifact gwmodels.Artifact
 	err := db.Where("id = ? AND org_id = ?", p.UUID, p.OrgID).Take(&artifact).Error
 	switch {
@@ -236,8 +278,11 @@ func saveGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
 	case artifact.Kind != gwmodels.KindLLMProvider:
 		return fmt.Errorf("artifact %s is a %s, not an LLM provider", p.UUID, artifact.Kind)
 	}
+	return nil
+}
 
-	row := gwmodels.LLMProviderGateway{
+func gatewayConfigRow(p *gwmodels.LLMProvider, now time.Time) gwmodels.LLMProviderGateway {
+	return gwmodels.LLMProviderGateway{
 		ProviderID:    p.UUID,
 		OrgID:         p.OrgID,
 		Context:       p.Configuration.Context,
@@ -251,23 +296,20 @@ func saveGatewayConfig(db *gorm.DB, p *gwmodels.LLMProvider) error {
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	_, err = dbx.Upsert(db, &row, func(db *gorm.DB) error {
-		return db.Model(&gwmodels.LLMProviderGateway{}).Where("provider_id = ? AND org_id = ?", p.UUID, p.OrgID).
-			Updates(map[string]any{
-				"context":        p.Configuration.Context,
-				"vhost":          p.Configuration.VHost,
-				"resilience":     dbx.JSON(p.Configuration.Resilience),
-				"access_control": dbx.JSON(p.Configuration.AccessControl),
-				"rate_limiting":  dbx.JSON(p.Configuration.RateLimiting),
-				"policies":       dbx.JSON(p.Configuration.Policies),
-				"security":       dbx.JSON(p.Configuration.Security),
-				"updated_at":     now,
-			}).Error
-	})
-	if err != nil {
-		return fmt.Errorf("failed to save the LLM provider's gateway config: %w", err)
-	}
-	return nil
+}
+
+func updateGatewayConfigRow(db *gorm.DB, p *gwmodels.LLMProvider, now time.Time) error {
+	return db.Model(&gwmodels.LLMProviderGateway{}).Where("provider_id = ? AND org_id = ?", p.UUID, p.OrgID).
+		Updates(map[string]any{
+			"context":        p.Configuration.Context,
+			"vhost":          p.Configuration.VHost,
+			"resilience":     dbx.JSON(p.Configuration.Resilience),
+			"access_control": dbx.JSON(p.Configuration.AccessControl),
+			"rate_limiting":  dbx.JSON(p.Configuration.RateLimiting),
+			"policies":       dbx.JSON(p.Configuration.Policies),
+			"security":       dbx.JSON(p.Configuration.Security),
+			"updated_at":     now,
+		}).Error
 }
 
 // HasAssociatedProxies reports whether any LLM proxy still references the given provider.

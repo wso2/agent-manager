@@ -7,6 +7,7 @@ import (
 	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"gorm.io/gorm"
 )
 
 // LLMProviderTemplateConfigRepositoryMock is a mock implementation of gwrepo.LLMProviderTemplateConfigRepository.
@@ -21,6 +22,9 @@ import (
 //			PutFunc: func(orgUUID string, templateHandle string, cfg gwmodels.TokenExtraction) error {
 //				panic("mock out the Put method")
 //			},
+//			PutTxFunc: func(tx *gorm.DB, orgUUID string, templateHandle string, cfg gwmodels.TokenExtraction) error {
+//				panic("mock out the PutTx method")
+//			},
 //		}
 //
 //		// use mockedLLMProviderTemplateConfigRepository in code that requires gwrepo.LLMProviderTemplateConfigRepository
@@ -33,6 +37,9 @@ type LLMProviderTemplateConfigRepositoryMock struct {
 
 	// PutFunc mocks the Put method.
 	PutFunc func(orgUUID string, templateHandle string, cfg gwmodels.TokenExtraction) error
+
+	// PutTxFunc mocks the PutTx method.
+	PutTxFunc func(tx *gorm.DB, orgUUID string, templateHandle string, cfg gwmodels.TokenExtraction) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -52,9 +59,21 @@ type LLMProviderTemplateConfigRepositoryMock struct {
 			// Cfg is the cfg argument value.
 			Cfg gwmodels.TokenExtraction
 		}
+		// PutTx holds details about calls to the PutTx method.
+		PutTx []struct {
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// OrgUUID is the orgUUID argument value.
+			OrgUUID string
+			// TemplateHandle is the templateHandle argument value.
+			TemplateHandle string
+			// Cfg is the cfg argument value.
+			Cfg gwmodels.TokenExtraction
+		}
 	}
-	lockGet sync.RWMutex
-	lockPut sync.RWMutex
+	lockGet   sync.RWMutex
+	lockPut   sync.RWMutex
+	lockPutTx sync.RWMutex
 }
 
 // Get calls GetFunc.
@@ -130,5 +149,49 @@ func (mock *LLMProviderTemplateConfigRepositoryMock) PutCalls() []struct {
 	mock.lockPut.RLock()
 	calls = mock.calls.Put
 	mock.lockPut.RUnlock()
+	return calls
+}
+
+// PutTx calls PutTxFunc.
+func (mock *LLMProviderTemplateConfigRepositoryMock) PutTx(tx *gorm.DB, orgUUID string, templateHandle string, cfg gwmodels.TokenExtraction) error {
+	if mock.PutTxFunc == nil {
+		panic("LLMProviderTemplateConfigRepositoryMock.PutTxFunc: method is nil but LLMProviderTemplateConfigRepository.PutTx was just called")
+	}
+	callInfo := struct {
+		Tx             *gorm.DB
+		OrgUUID        string
+		TemplateHandle string
+		Cfg            gwmodels.TokenExtraction
+	}{
+		Tx:             tx,
+		OrgUUID:        orgUUID,
+		TemplateHandle: templateHandle,
+		Cfg:            cfg,
+	}
+	mock.lockPutTx.Lock()
+	mock.calls.PutTx = append(mock.calls.PutTx, callInfo)
+	mock.lockPutTx.Unlock()
+	return mock.PutTxFunc(tx, orgUUID, templateHandle, cfg)
+}
+
+// PutTxCalls gets all the calls that were made to PutTx.
+// Check the length with:
+//
+//	len(mockedLLMProviderTemplateConfigRepository.PutTxCalls())
+func (mock *LLMProviderTemplateConfigRepositoryMock) PutTxCalls() []struct {
+	Tx             *gorm.DB
+	OrgUUID        string
+	TemplateHandle string
+	Cfg            gwmodels.TokenExtraction
+} {
+	var calls []struct {
+		Tx             *gorm.DB
+		OrgUUID        string
+		TemplateHandle string
+		Cfg            gwmodels.TokenExtraction
+	}
+	mock.lockPutTx.RLock()
+	calls = mock.calls.PutTx
+	mock.lockPutTx.RUnlock()
 	return calls
 }

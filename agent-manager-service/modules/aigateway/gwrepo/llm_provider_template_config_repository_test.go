@@ -22,9 +22,11 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
 // A template's gateway settings are empty until set, replaced by a second
@@ -54,4 +56,25 @@ func TestLLMProviderTemplateConfigRepoLifecycle(t *testing.T) {
 	got, err = repo.Get(ou, "custom-tpl")
 	require.NoError(t, err)
 	require.Equal(t, gwmodels.TokenExtraction{}, got)
+}
+
+// PutTx writes inside the caller's transaction, creating then replacing, with no savepoint.
+func TestTemplateConfigPutTxUsesNoSavepoint(t *testing.T) {
+	ou := newOrg(t)
+	repo := NewLLMProviderTemplateConfigRepo(db.GetDB())
+	recording, statements := gwtest.RecordStatements(db.GetDB())
+
+	first := gwmodels.TokenExtraction{PromptTokens: &gwmodels.ExtractionIdentifier{Location: "payload", Identifier: "$.usage.in"}}
+	second := gwmodels.TokenExtraction{TotalTokens: &gwmodels.ExtractionIdentifier{Location: "header", Identifier: "x-total"}}
+	require.NoError(t, recording.Transaction(func(tx *gorm.DB) error {
+		if err := repo.PutTx(tx, ou, "tx-tpl", first); err != nil {
+			return err
+		}
+		return repo.PutTx(tx, ou, "tx-tpl", second)
+	}))
+
+	require.Zero(t, statements.Savepoints())
+	got, err := repo.Get(ou, "tx-tpl")
+	require.NoError(t, err)
+	require.Equal(t, second, got, "the second PutTx replaces the first")
 }

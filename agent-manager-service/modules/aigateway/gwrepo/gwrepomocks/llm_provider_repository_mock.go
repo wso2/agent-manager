@@ -9,6 +9,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"gorm.io/gorm"
 )
 
 // LLMProviderRepositoryMock is a mock implementation of gwrepo.LLMProviderRepository.
@@ -32,6 +33,9 @@ import (
 //			SaveGatewayConfigFunc: func(ctx context.Context, p *gwmodels.LLMProvider) error {
 //				panic("mock out the SaveGatewayConfig method")
 //			},
+//			SaveGatewayConfigTxFunc: func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProvider) error {
+//				panic("mock out the SaveGatewayConfigTx method")
+//			},
 //		}
 //
 //		// use mockedLLMProviderRepository in code that requires gwrepo.LLMProviderRepository
@@ -53,6 +57,9 @@ type LLMProviderRepositoryMock struct {
 
 	// SaveGatewayConfigFunc mocks the SaveGatewayConfig method.
 	SaveGatewayConfigFunc func(ctx context.Context, p *gwmodels.LLMProvider) error
+
+	// SaveGatewayConfigTxFunc mocks the SaveGatewayConfigTx method.
+	SaveGatewayConfigTxFunc func(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProvider) error
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -99,12 +106,22 @@ type LLMProviderRepositoryMock struct {
 			// P is the p argument value.
 			P *gwmodels.LLMProvider
 		}
+		// SaveGatewayConfigTx holds details about calls to the SaveGatewayConfigTx method.
+		SaveGatewayConfigTx []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// P is the p argument value.
+			P *gwmodels.LLMProvider
+		}
 	}
 	lockGetByHandle          sync.RWMutex
 	lockGetByUUID            sync.RWMutex
 	lockHasAssociatedProxies sync.RWMutex
 	lockList                 sync.RWMutex
 	lockSaveGatewayConfig    sync.RWMutex
+	lockSaveGatewayConfigTx  sync.RWMutex
 }
 
 // GetByHandle calls GetByHandleFunc.
@@ -300,5 +317,45 @@ func (mock *LLMProviderRepositoryMock) SaveGatewayConfigCalls() []struct {
 	mock.lockSaveGatewayConfig.RLock()
 	calls = mock.calls.SaveGatewayConfig
 	mock.lockSaveGatewayConfig.RUnlock()
+	return calls
+}
+
+// SaveGatewayConfigTx calls SaveGatewayConfigTxFunc.
+func (mock *LLMProviderRepositoryMock) SaveGatewayConfigTx(ctx context.Context, tx *gorm.DB, p *gwmodels.LLMProvider) error {
+	if mock.SaveGatewayConfigTxFunc == nil {
+		panic("LLMProviderRepositoryMock.SaveGatewayConfigTxFunc: method is nil but LLMProviderRepository.SaveGatewayConfigTx was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		Tx  *gorm.DB
+		P   *gwmodels.LLMProvider
+	}{
+		Ctx: ctx,
+		Tx:  tx,
+		P:   p,
+	}
+	mock.lockSaveGatewayConfigTx.Lock()
+	mock.calls.SaveGatewayConfigTx = append(mock.calls.SaveGatewayConfigTx, callInfo)
+	mock.lockSaveGatewayConfigTx.Unlock()
+	return mock.SaveGatewayConfigTxFunc(ctx, tx, p)
+}
+
+// SaveGatewayConfigTxCalls gets all the calls that were made to SaveGatewayConfigTx.
+// Check the length with:
+//
+//	len(mockedLLMProviderRepository.SaveGatewayConfigTxCalls())
+func (mock *LLMProviderRepositoryMock) SaveGatewayConfigTxCalls() []struct {
+	Ctx context.Context
+	Tx  *gorm.DB
+	P   *gwmodels.LLMProvider
+} {
+	var calls []struct {
+		Ctx context.Context
+		Tx  *gorm.DB
+		P   *gwmodels.LLMProvider
+	}
+	mock.lockSaveGatewayConfigTx.RLock()
+	calls = mock.calls.SaveGatewayConfigTx
+	mock.lockSaveGatewayConfigTx.RUnlock()
 	return calls
 }

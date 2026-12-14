@@ -26,6 +26,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 )
@@ -43,9 +44,13 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	})
 	h.OnDelete(modkit.ResourceProject, modkit.Finalize, finalizeProject)
 	h.OnDelete(modkit.ResourceEnvironment, modkit.Finalize, finalizeEnvironment(h.Secrets()))
-	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
+	imports := gwrepo.NewGatewayImportRepo(h.DB())
+	h.OnDelete(modkit.ResourceLLMProviderTemplate, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
 		handle, _ := req.Object["handle"].(string)
-		return gwrepo.DeleteLLMProviderTemplateConfig(req.Tx, req.OrgID, handle)
+		if err := gwrepo.DeleteLLMProviderTemplateConfig(req.Tx, req.OrgID, handle); err != nil {
+			return err
+		}
+		return imports.ForgetTemplate(ctx, req.Tx, req.OrgID, handle)
 	})
 	h.OnDelete(modkit.ResourceLLMProvider, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
 		return refuseProviderInUse(h.DB().WithContext(ctx), req)
@@ -55,14 +60,28 @@ func (module) DeleteHooks(h modkit.Hooks) {
 		if err := refuseProviderInUse(req.Tx, req); err != nil {
 			return err
 		}
+		// Read before the claim is forgotten: an imported provider is never deleted from the gateway that holds it.
+		claim, err := imports.ClaimOfCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindProvider, req.ID)
+		if err != nil {
+			return fmt.Errorf("read the import claim of LLM provider %s: %w", req.ID, err)
+		}
+		if err := imports.ForgetCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindProvider, req.ID); err != nil {
+			return fmt.Errorf("forget the imports of LLM provider %s: %w", req.ID, err)
+		}
+		if claim != nil {
+			return gwsvc.RecordImportedLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
+		}
 		return gwsvc.RecordLLMProviderTeardown(ctx, req.Tx, req.OrgID, req.ID)
 	})
 	h.OnDelete(modkit.ResourceMCPServer, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
 		return refuseServerInUse(h.DB().WithContext(ctx), req)
 	})
 	// Checked again in the delete's transaction: a proxy may have been created since Validate.
-	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
-		return refuseServerInUse(req.Tx, req)
+	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
+		if err := refuseServerInUse(req.Tx, req); err != nil {
+			return err
+		}
+		return imports.ForgetCore(ctx, req.Tx, req.OrgID, gwmodels.CoreKindMCPServer, req.ID)
 	})
 }
 
@@ -111,12 +130,40 @@ func refuseServerInUse(db *gorm.DB, req modkit.HookRequest) error {
 	}
 }
 
+// proxyRedeployer redeploys the MCP proxies fronting an MCP server.
+type proxyRedeployer interface {
+	RedeployProxiesOn(ctx context.Context, orgID, serverID string) error
+}
+
+// providerDeployer redeploys an LLM provider and drops a deleted one from its gateways.
+type providerDeployer interface {
+	RedeployLLMProvider(ctx context.Context, orgID, providerID string) error
+	TeardownLLMProvider(ctx context.Context, providerID string) error
+}
+
+// fromThisModule reports whether the event is about a row this module manages. The module pushes those rows
+// itself, so it has nothing to redeploy.
+func fromThisModule(e modkit.Event) bool {
+	var d struct {
+		Managed struct {
+			Manager string `json:"manager"`
+		} `json:"managed"`
+	}
+	if err := json.Unmarshal(e.Data, &d); err != nil {
+		return false
+	}
+	return d.Managed.Manager == Name
+}
+
 // subscribeMCPServers has the mcp_server.updated handler redeploy every MCP
 // proxy that fronts the server wherever it is placed, so the gateways pull its
 // new upstream. A server is deleted only when no proxy fronts it, so its
 // deletion leaves nothing to tear down.
-func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService) {
+func subscribeMCPServers(rt modkit.Runtime, proxies proxyRedeployer) {
 	rt.Subscribe(modkit.EventMCPServerUpdated, func(ctx context.Context, e modkit.Event) error {
+		if fromThisModule(e) {
+			return nil
+		}
 		var d struct {
 			ID string `json:"id"`
 		}
@@ -131,7 +178,7 @@ func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService) {
 // provider wherever it is placed, so the gateways pull its new upstream, and
 // the llm_provider.deleted handler drop a deleted provider from the gateways
 // its finalize hook recorded.
-func subscribeLLMProviders(rt modkit.Runtime, deployments *gwsvc.LLMProviderDeploymentService) {
+func subscribeLLMProviders(rt modkit.Runtime, deployments providerDeployer) {
 	providerID := func(e modkit.Event) (string, error) {
 		var d struct {
 			ID string `json:"id"`
@@ -142,6 +189,9 @@ func subscribeLLMProviders(rt modkit.Runtime, deployments *gwsvc.LLMProviderDepl
 		return d.ID, nil
 	}
 	rt.Subscribe(modkit.EventLLMProviderUpdated, func(ctx context.Context, e modkit.Event) error {
+		if fromThisModule(e) {
+			return nil
+		}
 		id, err := providerID(e)
 		if err != nil {
 			return err

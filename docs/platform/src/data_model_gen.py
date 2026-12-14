@@ -376,6 +376,11 @@ BY = max(cards[k].y + cards[k].h for k in ("prov", "lproxy", "mproxy", "mmap")) 
 card("tmpl", "gateway", 975, BY, PW, "Template settings", "llm_provider_templates",
      "The gateway settings of a core template (token extraction). Built-ins' ship in code.",
      [("template_handle", "the core template"), ("configuration", "JSON")])
+card("imports", "gateway", 1255, BY, TW, "Gateway import",
+     "imported_artifacts, import_claims, import_refused_templates",
+     "What the module imported from gateways: marks on artifacts, claims on the core rows it applied, refused twin templates.",
+     [("core_kind, core_id", "the core row mirrored"), ("source_label", "gateway name"),
+      ("released", "claim kept after release")], chips=["gwmod"])
 card("scopes", "gateway", 1500, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",
      "Named permission on an MCP proxy, covering a set of tools.",
      [("action", "unique per proxy"), ("tool_name", "one row per tool")])

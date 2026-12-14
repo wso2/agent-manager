@@ -473,6 +473,8 @@ A module must not:
 
 The `ai-gateway` module runs on this contract alone. What it does as a module, its settings, and how the gateway that ships with Agent Manager registers itself are in [The AI Gateway module](ai-gateway.md).
 
+It imports the core resources a gateway created on its own, as managed rows: LLM provider templates and LLM providers today. The module does not write core tables for them; the core writes them in a unit of work it owns ([Managed resources](#managed-resources)). What it imports, and how an operator takes a row over, is in [Artifacts created on a gateway](ai-gateway.md#artifacts-created-on-a-gateway).
+
 ### The observability module
 
 The `observability` module is split as the AI Gateway is: the binary holds only its control part, and its data plane, `amp-observability`, runs outside it and links only `pkg/` and the module's own data-plane packages, never the core or the control part ([Traces](observability.md)). The control part:

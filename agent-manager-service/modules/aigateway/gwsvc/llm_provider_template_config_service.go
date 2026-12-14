@@ -32,8 +32,15 @@ import (
 // LLM provider templates: the module's own for the built-in templates, which
 // are read-only, and the organization's for its own templates.
 type LLMProviderTemplateConfigService struct {
-	repo gwrepo.LLMProviderTemplateConfigRepository
-	core modkit.CoreAPI
+	repo  gwrepo.LLMProviderTemplateConfigRepository
+	core  modkit.CoreAPI
+	guard *ImportGuard
+}
+
+// WithImportGuard makes Put refuse a template that a gateway manages.
+func (s *LLMProviderTemplateConfigService) WithImportGuard(g *ImportGuard) *LLMProviderTemplateConfigService {
+	s.guard = g
+	return s
 }
 
 // NewLLMProviderTemplateConfigService creates the template settings service.
@@ -68,6 +75,11 @@ func (s *LLMProviderTemplateConfigService) Get(ctx context.Context, ouID, handle
 
 // Put replaces the gateway settings of one of the organization's templates.
 func (s *LLMProviderTemplateConfigService) Put(ctx context.Context, ouID, handle string, cfg gwmodels.TokenExtraction) (gwmodels.TokenExtraction, error) {
+	if s.guard != nil {
+		if err := s.guard.RequireTemplateEditable(ctx, ouID, handle); err != nil {
+			return gwmodels.TokenExtraction{}, err
+		}
+	}
 	t, err := s.template(ctx, ouID, handle)
 	if err != nil {
 		return gwmodels.TokenExtraction{}, err

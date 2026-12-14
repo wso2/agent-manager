@@ -37,6 +37,8 @@ type Core struct {
 	// DefaultOrg and IdP answer DefaultOrgID and IdentityProvider.
 	DefaultOrg string
 	IdP        modkit.IdentityProvider
+	// ManagedResources answers Managed; UnimplementedManaged when nil.
+	ManagedResources modkit.ManagedResources
 	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
@@ -124,8 +126,13 @@ var _ modkit.CoreAPI = (*Core)(nil)
 // DefaultOrgID returns DefaultOrg.
 func (c *Core) DefaultOrgID(context.Context) string { return c.DefaultOrg }
 
-// Managed is not implemented by the test core.
-func (c *Core) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
+// Managed returns ManagedResources, or UnimplementedManaged when it is not set.
+func (c *Core) Managed() modkit.ManagedResources {
+	if c.ManagedResources == nil {
+		return modkit.UnimplementedManaged{}
+	}
+	return c.ManagedResources
+}
 
 // IdentityProvider returns IdP.
 func (c *Core) IdentityProvider(context.Context) modkit.IdentityProvider { return c.IdP }

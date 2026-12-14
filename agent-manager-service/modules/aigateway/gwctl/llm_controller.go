@@ -186,6 +186,7 @@ func writeTemplateConfigError(w http.ResponseWriter, r *http.Request, op string,
 	switch {
 	case errors.Is(err, gwerr.ErrLLMProviderTemplateNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider template not found")
+	case writeArtifactGuardError(w, err):
 	case errors.Is(err, gwerr.ErrSystemTemplateImmutable):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "Built-in LLM provider templates' gateway settings cannot be changed",
 			err.Error(), gwerr.ErrCodeTemplateReadOnly)
@@ -230,6 +231,7 @@ func writeGatewayConfigError(w http.ResponseWriter, ctx context.Context, op, ouI
 	switch {
 	case errors.Is(err, gwerr.ErrLLMProviderNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "LLM provider not found")
+	case writeArtifactGuardError(w, err):
 	case errors.Is(err, httpx.ErrInvalidInput):
 		log.Warn(op+": invalid input", "ouID", ouID, "providerID", providerID, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
@@ -295,6 +297,11 @@ func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r 
 		return
 	}
 	modkit.AuditResource(ctx, "llm-provider", existing.UUID.String(), existing.Configuration.Handle)
+	// Before any placement read: a release the guard learns of drops the import's placement.
+	if err := c.providerService.RequireEditable(ctx, existing.UUID.String(), ouID); err != nil {
+		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
+		return
+	}
 
 	requested, ok := c.resolveGatewayHandles(w, ctx, op, ouID, body.Gateways)
 	if !ok {

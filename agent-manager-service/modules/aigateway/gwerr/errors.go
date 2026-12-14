@@ -34,6 +34,10 @@ const (
 	ErrCodeIdentityProviderUnsupported = "IDENTITY_PROVIDER_UNSUPPORTED"
 	// ErrCodeTemplateReadOnly: a built-in LLM provider template's gateway settings cannot be changed.
 	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
+	// ErrCodeArtifactReadOnly: a runtime operation was attempted on a gateway-created artifact.
+	ErrCodeArtifactReadOnly = "ARTIFACT_READ_ONLY"
+	// ErrCodeArtifactDeployed: a gateway-created artifact is still deployed on its gateway.
+	ErrCodeArtifactDeployed = "ARTIFACT_DEPLOYED"
 )
 
 // The core resources a gateway route addresses by name, when they do not
@@ -135,4 +139,11 @@ var (
 	ErrContextInUse = errors.New("the context is already in use on the gateway")
 	// ErrMCPContextInUse is ErrContextInUse, under the name the MCP proxy routes have used for it.
 	ErrMCPContextInUse = ErrContextInUse
+)
+
+var (
+	// ErrArtifactReadOnly is returned for a runtime change to an artifact a gateway created. Maps to 403.
+	ErrArtifactReadOnly = errors.New("the artifact was created on a gateway, which manages its runtime configuration")
+	// ErrArtifactDeployed is returned when deleting a gateway-created artifact that is still deployed. Maps to 409.
+	ErrArtifactDeployed = errors.New("the artifact is still deployed on the gateway that created it; remove it there first")
 )

@@ -416,7 +416,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `workload-credential:revoke` | credential | 4 critical | `module` |
 | `workload-token:exchange` | credential | 4 critical | `module`, `workload`, `instance`, `credentialId`, `expiresIn`, `reason` |
 
-AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 51 the module's manifest declares. A dash means the action permits only the shared keys:
+AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 52 the module's manifest declares. A dash means the action permits only the shared keys:
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
@@ -443,6 +443,7 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 51 the module's
 | `ai_gateway:api_key:rotate` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
 | `ai_gateway:api_key:sync` | read | 2 notice | `keyCount` |
 | `ai_gateway:artifact:check_exists` | read | 1 info | — |
+| `ai_gateway:artifact:import` | config | 2 notice | `artifactCount`, `failedCount` |
 | `ai_gateway:deployment:read` | read | 1 info | — |
 | `ai_gateway:deployment:sync` | read | 2 notice | — |
 | `ai_gateway:gateway_token:list` | read | 2 notice | — |

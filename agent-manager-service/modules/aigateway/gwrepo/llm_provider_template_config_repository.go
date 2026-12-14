@@ -35,6 +35,8 @@ type LLMProviderTemplateConfigRepository interface {
 	Get(orgUUID, templateHandle string) (gwmodels.TokenExtraction, error)
 	// Put stores the template's settings, replacing any it had.
 	Put(orgUUID, templateHandle string, cfg gwmodels.TokenExtraction) error
+	// PutTx is Put inside the transaction tx. It opens no savepoint, so a managed unit may run it.
+	PutTx(tx *gorm.DB, orgUUID, templateHandle string, cfg gwmodels.TokenExtraction) error
 }
 
 // LLMProviderTemplateConfigRepo implements LLMProviderTemplateConfigRepository using GORM
@@ -78,6 +80,26 @@ func (r *LLMProviderTemplateConfigRepo) Put(orgUUID, templateHandle string, cfg 
 			Updates(map[string]any{"configuration": row.Configuration, "updated_at": now}).Error
 	})
 	return err
+}
+
+func (r *LLMProviderTemplateConfigRepo) PutTx(tx *gorm.DB, orgUUID, templateHandle string, cfg gwmodels.TokenExtraction) error {
+	raw, err := json.Marshal(cfg)
+	if err != nil {
+		return err
+	}
+	now := dbx.Now()
+	where := "org_id = ? AND template_handle = ?"
+	var found int64
+	if err := tx.Model(&gwmodels.LLMProviderTemplateConfig{}).Where(where, orgUUID, templateHandle).Count(&found).Error; err != nil {
+		return err
+	}
+	if found > 0 {
+		return tx.Model(&gwmodels.LLMProviderTemplateConfig{}).Where(where, orgUUID, templateHandle).
+			Updates(map[string]any{"configuration": string(raw), "updated_at": now}).Error
+	}
+	return tx.Create(&gwmodels.LLMProviderTemplateConfig{
+		OUID: orgUUID, TemplateHandle: templateHandle, Configuration: string(raw), CreatedAt: now, UpdatedAt: now,
+	}).Error
 }
 
 // DeleteLLMProviderTemplateConfig removes the gateway settings of a deleted

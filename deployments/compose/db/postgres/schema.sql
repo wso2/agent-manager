@@ -882,6 +882,40 @@ CREATE TABLE mod_ai_gateway_locks (
 );
 INSERT INTO mod_ai_gateway_locks (name) VALUES ('drift_scan');
 
+-- module ai-gateway 002_gateway_imports
+CREATE TABLE mod_ai_gateway_imported_artifacts (
+    artifact_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    core_kind VARCHAR(30),
+    core_id UUID,
+    source_label VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_imported_artifacts PRIMARY KEY (artifact_id),
+    CONSTRAINT fk_mod_ai_gateway_imported_artifacts_org_id_artifact_id FOREIGN KEY (org_id, artifact_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_gateway_imported_artifacts_1 CHECK (core_kind IN ('llm_provider', 'mcp_server'))
+);
+CREATE INDEX idx_mod_ai_gateway_imported_artifacts_org_id_core_kind_core_id ON mod_ai_gateway_imported_artifacts (org_id, core_kind, core_id);
+CREATE TABLE mod_ai_gateway_import_claims (
+    org_id UUID NOT NULL,
+    kind VARCHAR(30) NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    core_id UUID NOT NULL,
+    released BOOLEAN NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_claims PRIMARY KEY (org_id, kind, handle),
+    CONSTRAINT ck_mod_ai_gateway_import_claims_1 CHECK (kind IN ('llm_provider_template', 'llm_provider', 'mcp_server'))
+);
+CREATE INDEX idx_mod_ai_gateway_import_claims_org_id_kind_core_id ON mod_ai_gateway_import_claims (org_id, kind, core_id);
+CREATE TABLE mod_ai_gateway_import_refused_templates (
+    org_id UUID NOT NULL,
+    gateway_id UUID NOT NULL,
+    template_handle VARCHAR(255) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_import_refused_templates PRIMARY KEY (org_id, gateway_id, template_handle),
+    CONSTRAINT fk_mod_ai_gateway_import_refused_templates_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
+);
+
 -- module ai-hub 001_init
 CREATE TABLE mod_ai_hub_subscription_plans (
     id UUID NOT NULL,
@@ -1010,6 +1044,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
 );
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '015b7627cd5cbc144acdbb673aab70ea2026f7128e762c90ee157e76dedaa9b7', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', '22235500434a9187e993b578d9213ba06e5322ba3b56c06aba376bb38e20b05b', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_imports', 'd16f3781554c228a57fe8cd6b24e37825dad777fbc98aeca00f05ca4b232daf0', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '7f0d403111fb48247a1fd7502bc9772f421c6941d7029059a2ba01d27e3c6e8f', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 

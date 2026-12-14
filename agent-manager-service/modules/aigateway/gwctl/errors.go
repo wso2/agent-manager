@@ -53,6 +53,7 @@ func handleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 	case errors.Is(err, gwerr.ErrEnvironmentNotFound):
 		httpx.WriteErrorResponseWithReason(w, http.StatusNotFound,
 			"Environment not found", err.Error(), gwerr.ErrCodeEnvironmentNotFound)
+	case writeArtifactGuardError(w, err):
 	case errors.Is(err, httpx.ErrConflict):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
 			"Conflict", err.Error(), httpx.ErrCodeConflict)
