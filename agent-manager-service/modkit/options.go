@@ -206,6 +206,7 @@ type Secrets interface {
 
 // WithSecretTransaction runs a retry-safe transaction when the paths of its secret writes are resolved by SQL.
 // The host may roll back and replay fn after staging a credential outside the transaction.
+// Secret paths and values must stay stable across replays.
 func WithSecretTransaction(ctx context.Context, db *gorm.DB, store Secrets, fn func(context.Context, *gorm.DB) error) error {
 	if host, ok := store.(interface {
 		WithCredentialTransaction(context.Context, *gorm.DB, func(context.Context, *gorm.DB) error) error

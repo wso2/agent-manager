@@ -91,7 +91,8 @@ type ManagedTx interface {
 // organization comes from the context (WithOrgID).
 type ManagedResources interface {
 	// Do runs fn in one unit of work. If the database is busy or a credential must be staged in an external
-	// vault, Do can roll back and run the whole unit again, fn included. The callback must be safe to repeat.
+	// vault, Do can roll back and run the whole unit again, fn included. The callback must be safe to repeat
+	// and use the same resource handles and credential values on each run.
 	// Do refuses a context with no organization and one inside a delete hook. Audit records follow the commit.
 	Do(ctx context.Context, fn func(ctx context.Context, u ManagedTx) error) error
 	// List is the module's rows of kind in the context's organization, outside any unit.

@@ -80,7 +80,7 @@ These apply everywhere; each aspect guide restates the specifics for its stack.
 
 ## Releases
 
-- **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote an existing release): images and the Compose bundle, tagged `amp/v<version>`
+- **Platform** — `.github/workflows/release.yml` (and `release-promote.yml` to promote a pre-release to its final release): for one product of `agent-manager-service/config/products.yaml`, images, the product's Compose bundle and Helm chart, and the `amp` archives, tagged `amp/v<version>` (`X.Y.Z`, or `X.Y.Z-m1`, `-alpha`, `-beta`, `-rc`, numbered from 2; checked by `.github/scripts/release-version.sh`). Runs from a fork with the `AMP_REGISTRY_ORG` variable; see the developer guide's Releases section
 - **amctl** — its own version line via `.github/workflows/amctl_release.yaml`, tagged `amctl/v<version>`. The platform release does not ship amctl; see [`cli/AGENTS.md`](cli/AGENTS.md#releases-and-updates)
 - **Python libraries** — `amp_instrumentation_release.yaml`
 

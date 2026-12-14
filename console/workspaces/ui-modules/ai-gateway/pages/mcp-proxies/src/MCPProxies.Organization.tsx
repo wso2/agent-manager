@@ -19,12 +19,12 @@
 import { Button } from "@wso2/oxygen-ui";
 import { Plus } from "@wso2/oxygen-ui-icons-react";
 import { PageLayout } from "@agent-management-platform/views";
-import { useListMCPProxies } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { AddMCPProxyOrganization } from "./AddMCPProxy.Organization";
 import { MCPProxyTable } from "./subComponents/MCPProxyTable";
 import { ViewMCPProxy } from "./subComponents/ViewMCPProxy";
 import { EditMCPProxy } from "./subComponents/EditMCPProxy";
+import { ProxiesTabs } from "./subComponents/ProxiesTabs";
 import {
   generatePath,
   Link,
@@ -40,9 +40,6 @@ export const MCPProxiesOrganization = () => {
   const routeParams = { orgId: orgId ?? "" };
   const { canWrite } = useResourceAccess("mcp_proxy");
 
-  // Same query as the table (deduped); the header CTA only shows once the list has items.
-  const { data } = useListMCPProxies({ orgName: orgId });
-  const hasItems = (data?.list?.length ?? 0) > 0;
 
   // One definition, used both as the page action and as the empty state's CTA.
   const createButton = (
@@ -65,12 +62,12 @@ export const MCPProxiesOrganization = () => {
       <Route
         index
         element={
-          <PageLayout
-            title="MCP Proxies"
-            disableIcon
-            actions={hasItems && canWrite ? createButton : undefined}
-          >
-            <MCPProxyTable createAction={canWrite ? createButton : undefined} />
+          <PageLayout title="Proxies" disableIcon>
+            <ProxiesTabs active="mcp" />
+            <MCPProxyTable
+              createAction={canWrite ? createButton : undefined}
+              toolbarAction={canWrite ? createButton : undefined}
+            />
           </PageLayout>
         }
       />

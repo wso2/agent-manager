@@ -1,6 +1,6 @@
 # AMP 2.x with Docker Compose
 
-Runs AMP 2.x with no Kubernetes, Helm or ingress controller. Every service publishes its own port, and the AI Gateway fronts agent traffic.
+Runs AMP 2.x with Docker Compose, with no Kubernetes, Helm or ingress controller ([deployments/helm/amp](../helm/amp/README.md) is the Kubernetes counterpart). Every service publishes its own port, and the AI Gateway fronts agent traffic.
 
 | Service | What it is | Default URL |
 |---|---|---|
@@ -243,6 +243,8 @@ HashiCorp Vault works the same way as OpenBao, under its own provider name `hcva
      approle_secret_id_file: /run/secrets/hcvault-secret-id
      kv_mount: secret
    ```
+
+For a highly available Vault cluster, point `hcvault.addr` at the active node or at an endpoint that forwards requests to it server-side. AMP treats redirects from standby nodes as errors.
 
 `addr`, `allow_insecure_http`, the fixed `token` alternative and secret ID rotation work as for OpenBao. Moving from OpenBao to HashiCorp Vault does not copy stored values: keep `openbao` in `secret.vault_readers` until every OpenBao value has been rewritten and all pending OpenBao cleanup jobs have completed. Keep its credentials authorized for cleanup during that period.
 

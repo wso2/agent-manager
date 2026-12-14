@@ -72,9 +72,15 @@ func NeedsCredentialStaging(err error) bool {
 
 // WithCredentialStaging runs a retry-safe SQL transaction. A credential discovered inside it is staged only
 // after rolling back, and the next attempt publishes its reference. Other writes and events roll back with it.
+// Once staging begins, it and all replays share one deadline no longer than the staged reference's lifetime.
+// Credential slots must stay stable across replays.
 func WithCredentialStaging(ctx context.Context, db *gorm.DB, run func(context.Context, *gorm.DB) error) error {
 	prepared := make(map[credentialPosition]preparedCredential)
+	stagingStarted := false
 	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
 		err := dbx.RetryTx(ctx, db, func(tx *gorm.DB) error {
 			attempt := &credentialAttempt{prepared: prepared, calls: make(map[credentialSlot]int)}
 			return run(context.WithValue(ctx, credentialAttemptKey{}, attempt), tx)
@@ -82,6 +88,12 @@ func WithCredentialStaging(ctx context.Context, db *gorm.DB, run func(context.Co
 		var request *credentialStageRequest
 		if !errors.As(err, &request) {
 			return err
+		}
+		if !stagingStarted {
+			var cancel context.CancelFunc
+			ctx, cancel = context.WithTimeout(ctx, stagedSecretTTL)
+			defer cancel()
+			stagingStarted = true
 		}
 		if err := ctx.Err(); err != nil {
 			return err
