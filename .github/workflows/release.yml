@@ -358,6 +358,8 @@ jobs:
           # PRIVATE_EVENTS lets the webhook spec deliver to its sink on the host.
           PRIVATE_EVENTS=true bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
           export COMPOSE_FILE=docker-compose.yml:ci-settings.yml
+          # The AI Hub is optional and runs no containers; on, so its suite runs.
+          export COMPOSE_PROFILES=ai-hub
           sudo sysctl -w vm.max_map_count=262144
           docker compose up -d --wait --wait-timeout 600
 

@@ -40,6 +40,8 @@ jobs:
         with:
           log_route_hits: "true"
           private_events: "true"
+          # The AI Hub runs no containers of its own; on, so its suite runs.
+          modules: "ai-gateway,ai-hub"
 
       - name: Run e2e tests
         env:

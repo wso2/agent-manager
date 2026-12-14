@@ -22,6 +22,7 @@ package llmprovider
 import (
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io"
 	"net/http"
 	"time"
@@ -183,7 +184,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		Expect(proxyAPIKey).NotTo(BeEmpty(), "proxy API key must be set")
 
 		chatBody := map[string]any{
-			"model": "gpt-5-mini",
+			"model": Cfg.OpenAIModel,
 			"messages": []map[string]string{
 				{"role": "user", "content": "Say hello in one word"},
 			},
@@ -247,7 +248,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		Expect(proxyAPIKey).NotTo(BeEmpty())
 
 		chatBody := map[string]any{
-			"model": "gpt-5-mini",
+			"model": Cfg.OpenAIModel,
 			"messages": []map[string]string{
 				{"role": "user", "content": "Say hello in one word"},
 			},
@@ -289,7 +290,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		}).WithTimeout(2 * time.Minute).WithPolling(5 * time.Second).Should(Succeed())
 	})
 	It("refuses a call to the agent's proxy without its key", func() {
-		req, err := http.NewRequest(http.MethodPost, proxyURL+"/chat/completions", bytes.NewBufferString(`{"model":"gpt-5-mini","messages":[]}`))
+		req, err := http.NewRequest(http.MethodPost, proxyURL+"/chat/completions", bytes.NewBufferString(fmt.Sprintf(`{"model":%q,"messages":[]}`, Cfg.OpenAIModel)))
 		Expect(err).NotTo(HaveOccurred())
 		req.Header.Set("Content-Type", "application/json")
 		Eventually(func(g Gomega) {
@@ -321,7 +322,7 @@ var _ = Describe("LLM provider configured for an external agent:", Label("llm-pr
 		framework.Call(Default, Client, http.MethodPut, "/api/v1/llm-providers/"+providerID, doc, http.StatusOK)
 
 		By("Calling the model through the agent's unchanged proxy key")
-		body := `{"model":"gpt-5-mini","messages":[{"role":"user","content":"Say hello in one word"}]}`
+		body := fmt.Sprintf(`{"model":%q,"messages":[{"role":"user","content":"Say hello in one word"}]}`, Cfg.OpenAIModel)
 		Eventually(func(g Gomega) {
 			req, err := http.NewRequest(http.MethodPost, proxyURL+"/chat/completions", bytes.NewBufferString(body))
 			g.Expect(err).NotTo(HaveOccurred())
