@@ -178,6 +178,10 @@ func TestEnsureReleaseAndBinding_MergesTraitAndComponentTypeConfigsInOneWrite(t 
 			require.NoError(t, json.NewDecoder(r.Body).Decode(&gotBody))
 			w.WriteHeader(http.StatusOK)
 			require.NoError(t, json.NewEncoder(w).Encode(gotBody))
+		case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/projectreleasebindings"):
+			// EnsureReleaseAndBinding first makes sure the project is bound to the environment.
+			w.WriteHeader(http.StatusCreated)
+			_, _ = w.Write([]byte(`{}`))
 		default:
 			t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
 		}
@@ -277,6 +281,10 @@ func TestEnsureReleaseAndBinding_ClearsStaleRuntimeClassWithEmptyComponentTypeCo
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&gotBody))
 				w.WriteHeader(http.StatusOK)
 				require.NoError(t, json.NewEncoder(w).Encode(gotBody))
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/projectreleasebindings"):
+				// EnsureReleaseAndBinding first makes sure the project is bound to the environment.
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{}`))
 			default:
 				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
 			}
@@ -318,6 +326,10 @@ func TestEnsureReleaseAndBinding_ClearsStaleRuntimeClassWithEmptyComponentTypeCo
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&gotBody))
 				w.WriteHeader(http.StatusOK)
 				require.NoError(t, json.NewEncoder(w).Encode(gotBody))
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/projectreleasebindings"):
+				// EnsureReleaseAndBinding first makes sure the project is bound to the environment.
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{}`))
 			default:
 				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
 			}
@@ -798,6 +810,10 @@ func TestEnsureReleaseAndBinding_ReplacesOrRemovesTheBuildsHealthChecks(t *testi
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&written))
 				w.WriteHeader(http.StatusOK)
 				require.NoError(t, json.NewEncoder(w).Encode(written))
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/projectreleasebindings"):
+				// EnsureReleaseAndBinding first makes sure the project is bound to the environment.
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{}`))
 			default:
 				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
 			}
@@ -849,6 +865,10 @@ func TestEnsureReleaseAndBinding_ReplacesOrRemovesTheBuildsHealthChecks(t *testi
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&created))
 				w.WriteHeader(http.StatusCreated)
 				require.NoError(t, json.NewEncoder(w).Encode(gen.ReleaseBinding{Metadata: gen.ObjectMeta{Name: bindingName}}))
+			case r.Method == http.MethodPost && strings.HasSuffix(r.URL.Path, "/projectreleasebindings"):
+				// EnsureReleaseAndBinding first makes sure the project is bound to the environment.
+				w.WriteHeader(http.StatusCreated)
+				_, _ = w.Write([]byte(`{}`))
 			default:
 				t.Fatalf("unexpected request: %s %s", r.Method, r.URL.Path)
 			}

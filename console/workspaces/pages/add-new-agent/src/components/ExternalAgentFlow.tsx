@@ -19,7 +19,10 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { Alert, Form } from "@wso2/oxygen-ui";
 import { PageLayout, useFormValidation } from "@agent-management-platform/views";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  LABELS_HAVE_ERRORS,
+  useUnsavedChangesGuard,
+} from "@agent-management-platform/shared-component";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { useAgentWizardReturn, useTrackAgentWizardExit } from "../utils/useAgentWizardReturn";
 import { absoluteRouteMap, OrgProjPathParams } from "@agent-management-platform/types";
@@ -42,7 +45,12 @@ export const ExternalAgentFlow: React.FC = () => {
     displayName: "",
     description: "",
   });
-  const isDirty = Boolean(formData.displayName || formData.description);
+  // A label row with an error is left out of formData.labels, so it blocks creating.
+  const [labelsHaveErrors, setLabelsHaveErrors] = useState(false);
+  const isDirty =
+    Boolean(formData.displayName || formData.description) ||
+    Object.keys(formData.labels ?? {}).length > 0 ||
+    labelsHaveErrors;
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const { returnTo, wizardState } = useAgentWizardReturn();
 
@@ -96,14 +104,18 @@ export const ExternalAgentFlow: React.FC = () => {
   >({});
 
   const handleConnect = useCallback(() => {
-    if (!validateForm(formData)) {
-      setLastSubmittedValidationErrors(errors);
+    // validateForm runs first so the schema's errors show too.
+    if (!validateForm(formData) || labelsHaveErrors) {
+      setLastSubmittedValidationErrors({
+        ...errors,
+        labels: labelsHaveErrors ? LABELS_HAVE_ERRORS : undefined,
+      });
       return;
     } else {
       setLastSubmittedValidationErrors({});
     }
     onSubmit(formData);
-  }, [validateForm, formData, onSubmit, errors]);
+  }, [validateForm, formData, onSubmit, errors, labelsHaveErrors]);
 
 
   const backHref = useMemo(() => {
@@ -130,6 +142,7 @@ export const ExternalAgentFlow: React.FC = () => {
           errors={errors}
           setFieldError={setFieldError}
           validateField={validateField}
+          onLabelsValidityChange={setLabelsHaveErrors}
         />
 
         {!!error && (

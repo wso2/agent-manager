@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,9 +16,9 @@
  * under the License.
  */
 
-import { useState } from "react";
-import { Box, Button, Chip, IconButton, Typography } from "@wso2/oxygen-ui";
-import { Plus as Add, X as RemoveIcon } from "@wso2/oxygen-ui-icons-react";
+import { useEffect, useRef, useState } from "react";
+import { Box, Button, Form, IconButton, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { Plus as Add, Trash2 as DeleteIcon } from "@wso2/oxygen-ui-icons-react";
 import { TextInput } from "@agent-management-platform/views";
 import { INPUT_LIMITS } from "@agent-management-platform/types";
 
@@ -37,6 +37,9 @@ export function validateLabelKey(key: string): string | undefined {
   return undefined;
 }
 
+/** What a form shows when it won't save because a label row has an error. */
+export const LABELS_HAVE_ERRORS = "Fix or remove the labels marked in red.";
+
 export function validateLabelValue(value: string): string | undefined {
   if (value.length > MAX_LABEL_LENGTH)
     return `Value must be at most ${MAX_LABEL_LENGTH} characters`;
@@ -49,140 +52,198 @@ interface LabelsEditorProps {
   /** Current labels as a key/value map. */
   value: Record<string, string>;
   onChange: (labels: Record<string, string>) => void;
+  /**
+   * Whether any row shows an error. Such a row is left out of `onChange`'s labels, so a
+   * form should block saving while this is true and count it as an unsaved change.
+   * Called on mount, on every change, and with `false` on unmount. To clear rows the
+   * editor never reported (empty or invalid ones), remount it with a new `key`.
+   */
+  onValidityChange?: (hasErrors: boolean) => void;
   disabled?: boolean;
-  /** When true, the section title is hidden */
-  hideTitle?: boolean;
-  title?: string;
+  /** The form field name the "Labels (optional)" heading is tied to. */
+  name?: string;
   description?: string;
 }
 
+interface LabelRow {
+  id: number;
+  key: string;
+  value: string;
+}
+
+interface RowErrors {
+  key?: string;
+  value?: string;
+}
+
+let nextRowId = 0;
+const toRows = (labels: Record<string, string>): LabelRow[] =>
+  Object.entries(labels).map(([key, value]) => ({ id: nextRowId++, key, value }));
+
 /**
- * Key/value label editor: existing labels render as removable chips, new
- * labels are added through a small inline form with the same validation rules
- * the backend enforces.
+ * Errors for each row. A row left completely empty has none: it is simply not a label
+ * yet. A key used by an earlier row is a duplicate.
+ */
+function rowErrors(rows: LabelRow[]): RowErrors[] {
+  const seen = new Set<string>();
+  return rows.map((row) => {
+    if (!row.key && !row.value) return {};
+    const errors: RowErrors = {
+      key:
+        validateLabelKey(row.key) ??
+        (seen.has(row.key) ? "A label with this key already exists" : undefined),
+      value: validateLabelValue(row.value),
+    };
+    if (row.key) seen.add(row.key);
+    return errors;
+  });
+}
+
+/** The labels the rows describe: only the rows without errors, in order. */
+function labelsOf(rows: LabelRow[], errors: RowErrors[]): Record<string, string> {
+  const labels: Record<string, string> = {};
+  rows.forEach((row, i) => {
+    if (row.key && !errors[i].key && !errors[i].value) labels[row.key] = row.value;
+  });
+  return labels;
+}
+
+/**
+ * Key/value label editor, under a "Labels (optional)" heading. Each label is a row of
+ * key and value fields that take effect as they are typed; "Add label" adds an empty
+ * row and removing a row removes its label. Rows use the same validation rules the
+ * backend enforces, and a row with an error is left out of the labels until it is fixed.
  */
 export const LabelsEditor = ({
   value,
   onChange,
+  onValidityChange,
   disabled = false,
-  hideTitle = false,
-  title = "Labels (Optional)",
+  name = "labels",
   description = "Attach key/value labels to organize and filter resources.",
 }: LabelsEditorProps) => {
-  const [isAddFormOpen, setIsAddFormOpen] = useState(false);
-  const [newKey, setNewKey] = useState("");
-  const [newValue, setNewValue] = useState("");
+  const [rows, setRows] = useState<LabelRow[]>(() => toRows(value));
+  // The row whose key field takes focus: the one "Add label" just added.
+  const [focusRowId, setFocusRowId] = useState<number | null>(null);
+  // What this editor last reported. A `value` that differs came from outside (the
+  // resource loaded, or the form was reset), so the rows start over from it.
+  const lastReported = useRef(JSON.stringify(value));
+  const serializedValue = JSON.stringify(value);
+  useEffect(() => {
+    if (serializedValue === lastReported.current) return;
+    lastReported.current = serializedValue;
+    setRows(toRows(JSON.parse(serializedValue) as Record<string, string>));
+  }, [serializedValue]);
 
-  const entries = Object.entries(value);
-  const keyError = newKey ? validateLabelKey(newKey) : undefined;
-  const valueError = validateLabelValue(newValue);
-  const duplicateError =
-    newKey && Object.prototype.hasOwnProperty.call(value, newKey)
-      ? "A label with this key already exists"
-      : undefined;
-  const atCapacity = entries.length >= MAX_LABELS_PER_RESOURCE;
-  const isAddDisabled =
-    !newKey || !!keyError || !!valueError || !!duplicateError;
+  const errors = rowErrors(rows);
+  const hasErrors = errors.some((e) => e.key || e.value);
+  // The latest callback, so an inline one doesn't re-report on every render.
+  const reportValidity = useRef(onValidityChange);
+  reportValidity.current = onValidityChange;
+  useEffect(() => {
+    reportValidity.current?.(hasErrors);
+    return () => reportValidity.current?.(false);
+  }, [hasErrors]);
+  const atCapacity = rows.length >= MAX_LABELS_PER_RESOURCE;
+
+  const update = (next: LabelRow[]) => {
+    setRows(next);
+    const labels = labelsOf(next, rowErrors(next));
+    const serialized = JSON.stringify(labels);
+    if (serialized === lastReported.current) return;
+    lastReported.current = serialized;
+    onChange(labels);
+  };
 
   const handleAdd = () => {
-    if (isAddDisabled) return;
-    onChange({ ...value, [newKey]: newValue });
-    setNewKey("");
-    setNewValue("");
-    setIsAddFormOpen(false);
+    const row = { id: nextRowId++, key: "", value: "" };
+    setFocusRowId(row.id);
+    update([...rows, row]);
   };
 
-  const handleRemove = (key: string) => {
-    const next = { ...value };
-    delete next[key];
-    onChange(next);
-  };
+  const handleChange = (id: number, field: "key" | "value", text: string) =>
+    update(rows.map((row) => (row.id === id ? { ...row, [field]: text } : row)));
 
-  const handleCancel = () => {
-    setNewKey("");
-    setNewValue("");
-    setIsAddFormOpen(false);
-  };
+  const handleRemove = (id: number) => update(rows.filter((row) => row.id !== id));
 
   return (
-    <Box display="flex" flexDirection="column" gap={1.5} width="100%">
-      {!hideTitle && <Typography variant="h6">{title}</Typography>}
-      <Typography variant="body2">{description}</Typography>
+    <Form.ElementWrapper label="Labels (optional)" name={name}>
+      <Box display="flex" flexDirection="column" gap={1.5} width="100%">
+        <Typography variant="body2">{description}</Typography>
 
-      {entries.length > 0 && (
-        <Box display="flex" flexWrap="wrap" gap={1}>
-          {entries.map(([key, val]) => (
-            <Chip
-              key={key}
-              label={val ? `${key}: ${val}` : key}
-              size="small"
-              variant="outlined"
-              onDelete={disabled ? undefined : () => handleRemove(key)}
-              deleteIcon={<RemoveIcon size={14} />}
-            />
-          ))}
-        </Box>
-      )}
-
-      {isAddFormOpen && (
-        <Box display="flex" gap={1} alignItems="flex-start">
-          <TextInput
-            maxLength={INPUT_LIMITS.KEY}
-            label="Key"
-            size="small"
-            value={newKey}
-            onChange={(e) => setNewKey(e.target.value)}
-            placeholder="e.g. env"
-            error={!!keyError || !!duplicateError}
-            helperText={keyError ?? duplicateError}
-            disabled={disabled}
-          />
-          <TextInput
-            maxLength={INPUT_LIMITS.VALUE}
-            label="Value"
-            size="small"
-            value={newValue}
-            onChange={(e) => setNewValue(e.target.value)}
-            placeholder="e.g. production"
-            error={!!valueError}
-            helperText={valueError}
-            disabled={disabled}
-          />
-          <Box display="flex" gap={0.5} mt={2.5}>
-            <Button
-              variant="contained"
-              size="small"
-              onClick={handleAdd}
-              disabled={disabled || isAddDisabled}
-            >
-              Add
-            </Button>
-            <IconButton size="small" onClick={handleCancel} title="Cancel">
-              <RemoveIcon size={18} />
-            </IconButton>
+        {rows.map((row, i) => (
+          <Box key={row.id} display="flex" gap={1} alignItems="flex-start">
+            <Box flex={1} minWidth={0}>
+              <TextInput
+                maxLength={INPUT_LIMITS.KEY}
+                hideCharacterCount
+                size="small"
+                value={row.key}
+                onChange={(e) => handleChange(row.id, "key", e.target.value)}
+                placeholder="Key, e.g. Framework"
+                autoFocus={row.id === focusRowId}
+                error={!!errors[i].key}
+                helperText={errors[i].key}
+                disabled={disabled}
+                slotProps={{ htmlInput: { "aria-label": `Label ${i + 1} key` } }}
+              />
+            </Box>
+            <Box flex={1} minWidth={0}>
+              <TextInput
+                maxLength={INPUT_LIMITS.VALUE}
+                hideCharacterCount
+                size="small"
+                value={row.value}
+                onChange={(e) => handleChange(row.id, "value", e.target.value)}
+                placeholder="Value, e.g. LangGraph"
+                error={!!errors[i].value}
+                helperText={errors[i].value}
+                disabled={disabled}
+                slotProps={{ htmlInput: { "aria-label": `Label ${i + 1} value` } }}
+              />
+            </Box>
+            {!disabled && (
+              // Lines the button up with the field, whose helper text may grow below it.
+              <Box pt={0.5}>
+                <Tooltip title="Delete label">
+                  <IconButton
+                    size="small"
+                    color="error"
+                    aria-label={`Delete label ${i + 1}`}
+                    onClick={() => handleRemove(row.id)}
+                  >
+                    <DeleteIcon size={18} />
+                  </IconButton>
+                </Tooltip>
+              </Box>
+            )}
           </Box>
-        </Box>
-      )}
+        ))}
 
-      {!isAddFormOpen && !disabled && (
-        <Box display="flex" justifyContent="flex-start">
-          <Button
-            startIcon={<Add fontSize="small" />}
-            variant="outlined"
-            color="primary"
-            size="small"
-            onClick={() => setIsAddFormOpen(true)}
-            disabled={atCapacity}
-            title={
-              atCapacity
-                ? `At most ${MAX_LABELS_PER_RESOURCE} labels per resource`
-                : undefined
-            }
-          >
-            Add label
-          </Button>
-        </Box>
-      )}
-    </Box>
+        {!disabled && (
+          <Box display="flex" justifyContent="flex-start">
+            <Tooltip
+              title={
+                atCapacity ? `At most ${MAX_LABELS_PER_RESOURCE} labels per resource` : ""
+              }
+            >
+              {/* A span, so the tooltip still shows while the button is disabled. */}
+              <span>
+                <Button
+                  startIcon={<Add size={16} />}
+                  variant="outlined"
+                  color="primary"
+                  size="small"
+                  onClick={handleAdd}
+                  disabled={atCapacity}
+                >
+                  Add label
+                </Button>
+              </span>
+            </Tooltip>
+          </Box>
+        )}
+      </Box>
+    </Form.ElementWrapper>
   );
 };

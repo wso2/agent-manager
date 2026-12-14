@@ -3986,6 +3986,11 @@ type ConfigResponse struct {
 
 	// ObserverBaseUrl Base URL for the agent-manager-observer service
 	ObserverBaseUrl string `json:"observerBaseUrl"`
+
+	// ShadowAgentsEnabled Whether this deployment runs Shadow Agent Discovery and the Agent
+	// Registry (SHADOW_AGENTS_ENABLED). When false their API is not
+	// served and the console hides both. Absent is treated as false.
+	ShadowAgentsEnabled *bool `json:"shadowAgentsEnabled,omitempty"`
 }
 
 // ConfigurationItem defines model for ConfigurationItem.
@@ -9007,7 +9012,7 @@ type ListAgentKindsParams struct {
 
 // ListOrgAgentsParams defines parameters for ListOrgAgents.
 type ListOrgAgentsParams struct {
-	// View `registry` adds each agent's registry record. Leave it out for the lightweight list.
+	// View `registry` adds each agent's registry record. Leave it out for the lightweight list. The registry view is served only when the Agent Registry is turned on (SHADOW_AGENTS_ENABLED); otherwise it gets 404.
 	View *ListOrgAgentsParamsView `form:"view,omitempty" json:"view,omitempty"`
 }
 
@@ -9371,7 +9376,7 @@ type ListAgentsParams struct {
 
 // GetAgentParams defines parameters for GetAgent.
 type GetAgentParams struct {
-	// View `registry` adds the agent's deployment and governance in each environment (`registry`), for the org-level agent overview. Leave it out for the agent details alone.
+	// View `registry` adds the agent's deployment and governance in each environment (`registry`), for the org-level agent overview. Leave it out for the agent details alone. The registry view is served only when the Agent Registry is turned on (SHADOW_AGENTS_ENABLED); otherwise it gets 404.
 	View *GetAgentParamsView `form:"view,omitempty" json:"view,omitempty"`
 }
 

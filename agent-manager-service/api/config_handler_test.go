@@ -95,6 +95,25 @@ func TestConfigEndpoint_IdentityControlPlaneEnabled(t *testing.T) {
 	}
 }
 
+func TestConfigEndpoint_ShadowAgentsEnabled(t *testing.T) {
+	for _, on := range []bool{false, true} {
+		t.Run(map[bool]string{false: "off", true: "on"}[on], func(t *testing.T) {
+			setShadowAgentsEnabled(t, on)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/config", nil)
+			rec := httptest.NewRecorder()
+			setupConfigMux().ServeHTTP(rec, req)
+
+			var body spec.ConfigResponse
+			if err := json.NewDecoder(rec.Body).Decode(&body); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			if body.ShadowAgentsEnabled == nil || *body.ShadowAgentsEnabled != on {
+				t.Errorf("shadowAgentsEnabled must be %t when SHADOW_AGENTS_ENABLED is %t", on, on)
+			}
+		})
+	}
+}
+
 func TestConfigEndpoint_EmptyURLStillReturns200(t *testing.T) {
 	withObserverPublicURL(t, "")
 

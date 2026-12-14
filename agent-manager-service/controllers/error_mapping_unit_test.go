@@ -147,3 +147,15 @@ func TestHandleCommonErrors_ReasonDropsWrappedPlatformDetail(t *testing.T) {
 	require.NotNil(t, body.Reason)
 	assert.Equal(t, "invalid input: upstream url: url host could not be resolved", *body.Reason)
 }
+
+func TestHandleCommonErrors_GitHubAuthRequired_Is409WithItsCode(t *testing.T) {
+	rr := httptest.NewRecorder()
+
+	handleCommonErrors(rr, fmt.Errorf("failed to persist GitHub App source binding: %w", services.ErrGitHubAuthRequired),
+		"Failed to create agent")
+
+	assert.Equal(t, http.StatusConflict, rr.Code)
+	var body spec.ErrorResponse
+	require.NoError(t, json.Unmarshal(rr.Body.Bytes(), &body))
+	assert.Equal(t, utils.ErrCodeGitHubAuthRequired, body.Code)
+}

@@ -33,4 +33,11 @@ export interface ConfigResponse {
    */
   eventsEnabled?: boolean;
   identityControlPlaneEnabled?: boolean;
+  /**
+   * Whether this deployment runs Shadow Agent Discovery and the Agent
+   * Registry, from the service's SHADOW_AGENTS_ENABLED. The console hides
+   * both, and makes none of their API calls, when false. Absent is treated
+   * as false.
+   */
+  shadowAgentsEnabled?: boolean;
 }

@@ -19,7 +19,10 @@
 import React, { useCallback, useMemo, useState } from "react";
 import { Alert, Form, Link } from "@wso2/oxygen-ui";
 import { PageLayout, useFormValidation, useSnackBar } from "@agent-management-platform/views";
-import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import {
+  LABELS_HAVE_ERRORS,
+  useUnsavedChangesGuard,
+} from "@agent-management-platform/shared-component";
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import { useAgentWizardReturn, useTrackAgentWizardExit } from "../utils/useAgentWizardReturn";
 import {
@@ -32,6 +35,7 @@ import {
   useCreateAgent,
   useGetDeploymentPipeline,
   useOnboardShadowFinding,
+  useShadowAgentsEnabled,
 } from "@agent-management-platform/api-client";
 import { createAgentSchema, type CreateAgentFormValues, type LLMProviderFormEntry, type MCPProxyFormEntry } from "../form/schema";
 import { InternalAgentForm } from "../forms/InternalAgentForm";
@@ -101,8 +105,12 @@ export const InternalAgentFlow: React.FC = () => {
     getSampleAgentById(new URLSearchParams(window.location.search).get("sample"))
   );
   // A code agent found by Shadow Agent Discovery, passed in router state, if any.
+  // Ignored while the deployment has Shadow Agent Discovery off.
+  const shadowAgentsEnabled = useShadowAgentsEnabled();
   const [sourceSeed] = useState(() =>
-    selectedSample ? undefined : readAgentSourceSeed(location.state, orgId)
+    selectedSample || !shadowAgentsEnabled
+      ? undefined
+      : readAgentSourceSeed(location.state, orgId)
   );
   const [initialFormData] = useState<CreateAgentFormValues>(() =>
     buildInitialFormValues(selectedSample, sourceSeed)
@@ -144,6 +152,8 @@ export const InternalAgentFlow: React.FC = () => {
       : (compat[0]?.version ?? null);
     return { ...initialFormData, languageVersion, instrumentationVersion };
   }, [buildOptions, initialFormData]);
+  // A label row with an error is left out of formData.labels, so it blocks creating.
+  const [labelsHaveErrors, setLabelsHaveErrors] = useState(false);
   const isDirty = useMemo(() => {
     // Until the form has applied its seeding, an unseeded version isn't an edit.
     const withSeeded = (values: CreateAgentFormValues) => ({
@@ -155,6 +165,7 @@ export const InternalAgentFlow: React.FC = () => {
           : values.instrumentationVersion,
     });
     return (
+      labelsHaveErrors ||
       llmProviders.length > 0 ||
       mcpProxies.length > 0 ||
       // The form regenerates a seeded handle from the display name, so that
@@ -162,7 +173,7 @@ export const InternalAgentFlow: React.FC = () => {
       JSON.stringify(sourceSeed ? { ...withSeeded(formData), name: "" } : withSeeded(formData)) !==
         JSON.stringify(sourceSeed ? { ...baselineFormData, name: "" } : baselineFormData)
     );
-  }, [formData, baselineFormData, llmProviders, mcpProxies, sourceSeed]);
+  }, [formData, baselineFormData, llmProviders, mcpProxies, sourceSeed, labelsHaveErrors]);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const { returnTo, wizardState } = useAgentWizardReturn();
 
@@ -199,8 +210,12 @@ export const InternalAgentFlow: React.FC = () => {
   >({});
 
   const handleDeploy = useCallback(() => {
-    if (!validateForm(formData)) {
-      setLastSubmittedValidationErrors(errors);
+    // validateForm runs first so the schema's errors show too.
+    if (!validateForm(formData) || labelsHaveErrors) {
+      setLastSubmittedValidationErrors({
+        ...errors,
+        labels: labelsHaveErrors ? LABELS_HAVE_ERRORS : undefined,
+      });
       return;
     } else {
       setLastSubmittedValidationErrors({});
@@ -282,6 +297,7 @@ export const InternalAgentFlow: React.FC = () => {
     allowNavigation,
     params,
     errors,
+    labelsHaveErrors,
     sourceSeed,
     linkFinding,
     pushSnackBar,
@@ -340,6 +356,7 @@ export const InternalAgentFlow: React.FC = () => {
           errors={errors}
           setFieldError={setFieldError}
           validateField={validateField}
+          onLabelsValidityChange={setLabelsHaveErrors}
           llmProviders={llmProviders}
           setLLMProviders={setLLMProviders}
           mcpProxies={mcpProxies}

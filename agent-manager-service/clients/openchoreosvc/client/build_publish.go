@@ -372,6 +372,13 @@ func (c *openChoreoClient) PublishBuildWorkload(ctx context.Context, ouID string
 	if firstEnv == "" {
 		return fmt.Errorf("deployment pipeline of project %q has no root environment", req.ProjectName)
 	}
+	// A project created outside Agent Manager (platform-api, the CLI) has no
+	// ProjectReleaseBinding until something deploys into it, and without one
+	// the cell namespace is never created, so the binding below would fail
+	// with `namespaces "dp-..." not found`.
+	if err := c.EnsureProjectReleaseBinding(ctx, ouID, req.ProjectName, firstEnv); err != nil {
+		return fmt.Errorf("failed to prepare environment %q of project %q: %w", firstEnv, req.ProjectName, err)
+	}
 	return c.bindBuildRelease(ctx, namespaceName, req, firstEnv, healthChecks)
 }
 

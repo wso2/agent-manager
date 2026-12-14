@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"slices"
 	"testing"
@@ -101,4 +102,63 @@ func TestBroadcaster_WriteAndEventsShareATransaction(t *testing.T) {
 	_, err = b.broadcastRotateToGateways(gateways, "org", artifact, artifact, "key-a", &models.RotateAPIKeyRequest{})
 	require.Error(t, err)
 	assert.Empty(t, hub.published, "a failed write sends nothing")
+}
+
+// A key created under a name the artifact already has replaces that key's value but keeps its stored UUID, and the
+// gateways must be told that UUID: bulk sync lists the key by it, and a gateway holding the key under another ID
+// revokes it on its next sync, failing every request made with it.
+func TestBroadcaster_CreateAnnouncesTheStoredKeyUUID(t *testing.T) {
+	storedUUID := uuid.New()
+	repo := &repomocks.APIKeyRepositoryMock{}
+	repo.TransactionFunc = func(_ context.Context, fn func(repositories.APIKeyRepository, *gorm.DB) error) error {
+		return fn(repo, &gorm.DB{})
+	}
+	repo.UpsertFunc = func(key *models.StoredAPIKey) error {
+		require.NotEqual(t, storedUUID, key.UUID, "the key comes in with a fresh UUID")
+		key.UUID = storedUUID
+		return nil
+	}
+	hub := &stubEventHub{}
+	b := apiKeyBroadcaster{gatewayService: NewGatewayEventsService(hub), apiKeyRepo: repo}
+	gateways := []*models.Gateway{{UUID: uuid.New()}, {UUID: uuid.New()}}
+	artifact := uuid.NewString()
+
+	_, err := b.broadcastCreateToGateways(gateways, "org", artifact, artifact, &models.CreateAPIKeyRequest{Name: "key-a"})
+	require.NoError(t, err)
+
+	require.Len(t, hub.published, 2)
+	for _, e := range hub.published {
+		assert.Equal(t, storedUUID.String(), e.EntityID, "the event names the stored key")
+		var envelope struct {
+			Payload json.RawMessage `json:"payload"`
+		}
+		require.NoError(t, json.Unmarshal([]byte(e.EventData), &envelope))
+		var data models.APIKeyCreatedEvent
+		require.NoError(t, json.Unmarshal(envelope.Payload, &data))
+		assert.Equal(t, storedUUID.String(), data.UUID, "the key the gateway stores has the stored UUID")
+	}
+}
+
+// A key stored as a new row keeps the UUID it was minted with, and that is the UUID the gateways are told.
+func TestBroadcaster_CreateNewAnnouncesTheMintedKeyUUID(t *testing.T) {
+	var minted uuid.UUID
+	repo := &repomocks.APIKeyRepositoryMock{}
+	repo.TransactionFunc = func(_ context.Context, fn func(repositories.APIKeyRepository, *gorm.DB) error) error {
+		return fn(repo, &gorm.DB{})
+	}
+	repo.InsertFunc = func(key *models.StoredAPIKey) error {
+		minted = key.UUID
+		return nil
+	}
+	hub := &stubEventHub{}
+	b := apiKeyBroadcaster{gatewayService: NewGatewayEventsService(hub), apiKeyRepo: repo}
+	artifact := uuid.NewString()
+
+	_, err := b.broadcastCreateNewToGateways([]*models.Gateway{{UUID: uuid.New()}}, "org", artifact, artifact,
+		&models.CreateAPIKeyRequest{Name: "key-a"})
+	require.NoError(t, err)
+
+	require.Len(t, hub.published, 1)
+	require.NotEqual(t, uuid.Nil, minted)
+	assert.Equal(t, minted.String(), hub.published[0].EntityID)
 }

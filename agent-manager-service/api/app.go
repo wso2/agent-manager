@@ -48,7 +48,11 @@ func registerAPIRoutes(rr *middleware.RouteRegistrar, params *wiring.AppParams) 
 	registerMonitorRoutes(rr, params.MonitorController)
 	registerMonitorScoreRoutes(rr, params.MonitorScoresController)
 	registerEventsRoutes(rr, params.EventsController)
-	registerShadowAgentRoutes(rr, params.ShadowAgentController)
+	// Not registered while SHADOW_AGENTS_ENABLED is off, so every Shadow Agent
+	// Discovery route answers 404 as if it did not exist.
+	if config.GetConfig().ShadowAgentsEnabled {
+		registerShadowAgentRoutes(rr, params.ShadowAgentController)
+	}
 	registerBudgetRoutes(rr, params.BudgetController)
 	registerCostRoutes(rr, params.CostController)
 	registerPricingRoutes(rr, params.PricingController)

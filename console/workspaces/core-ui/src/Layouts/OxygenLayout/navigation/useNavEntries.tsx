@@ -55,6 +55,7 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
   useTokenScopes,
   useEventsEnabled,
+  useShadowAgentsEnabled,
 } from "@agent-management-platform/api-client";
 import {
   useEnvironmentFeatures,
@@ -132,6 +133,9 @@ function useBuildNavEntries(): NavEntry[] {
   const { enforced, scopes } = useTokenScopes();
   // Events needs the service's event bus; /api/v1/config says whether it runs.
   const eventsEnabled = useEventsEnabled();
+  // Shadow Agent Discovery and the agent registry exist only where the service
+  // turns them on (SHADOW_AGENTS_ENABLED); /api/v1/config says whether it does.
+  const shadowAgentsEnabled = useShadowAgentsEnabled();
   const externalNavItems = useExternalNavItems();
 
   const canSeeResources =
@@ -149,10 +153,12 @@ function useBuildNavEntries(): NavEntry[] {
   // Shadow Agent Discovery and the agent registry follow the token's scopes
   // (organization admins).
   const canSeeShadowAgents =
-    !enforced ||
-    scopes.has("amp:shadow-agent:read") ||
-    scopes.has("amp:shadow-agent:manage");
-  const canSeeAgentRegistry = !enforced || scopes.has("amp:agent-registry:read");
+    shadowAgentsEnabled &&
+    (!enforced ||
+      scopes.has("amp:shadow-agent:read") ||
+      scopes.has("amp:shadow-agent:manage"));
+  const canSeeAgentRegistry =
+    shadowAgentsEnabled && (!enforced || scopes.has("amp:agent-registry:read"));
   const canSeeAgentIdentities = agentIdEnabled && hasAccess("agent_identity_read");
   const canSeeEvaluators = hasAccess("evaluator_read");
   const canSeeMcpServers = hasAccess("mcp_server_read");

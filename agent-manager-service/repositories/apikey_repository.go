@@ -36,6 +36,9 @@ import (
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg repomocks -out repomocks/apikey_repository_mock.go . APIKeyRepository:APIKeyRepositoryMock
 type APIKeyRepository interface {
+	// Upsert stores key, replacing the value, status, update time and expiry of the artifact's key of the same name
+	// if it has one. That key keeps its UUID, so Upsert sets key.UUID to the UUID of the stored row: callers that
+	// tell gateways about the key must name it by key.UUID after the call, as bulk sync reports it by that UUID.
 	Upsert(key *models.StoredAPIKey) error
 	// Insert stores key as a new row, and returns utils.ErrAPIKeyNameTaken when the artifact already has a key of
 	// that name, so a caller can claim a name it read as free without racing another request for it.
@@ -83,12 +86,13 @@ func (r *APIKeyRepo) Transaction(ctx context.Context, fn func(repo APIKeyReposit
 	})
 }
 
-// Upsert creates or updates an API key record
+// Upsert creates or updates an API key record; see APIKeyRepository.Upsert. RETURNING reads back the UUID of the
+// row written, which is the existing row's on a conflict, not the one key carried in.
 func (r *APIKeyRepo) Upsert(key *models.StoredAPIKey) error {
 	return r.db.Clauses(clause.OnConflict{
 		Columns:   []clause.Column{{Name: "artifact_uuid"}, {Name: "name"}},
 		DoUpdates: clause.AssignmentColumns([]string{"api_key_hash", "masked_api_key", "status", "updated_at", "expires_at"}),
-	}).Create(key).Error
+	}, clause.Returning{Columns: []clause.Column{{Name: "uuid"}}}).Create(key).Error
 }
 
 // Insert stores key as a new row; see APIKeyRepository.Insert.
