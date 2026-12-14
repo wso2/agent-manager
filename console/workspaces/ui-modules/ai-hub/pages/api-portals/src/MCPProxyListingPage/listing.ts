@@ -223,7 +223,8 @@ export function urlProblem(value: string, max = MAX_URL): string | undefined {
   if (charCount(v) > max) return `Use at most ${max} characters`;
   // URL repairs what the service refuses: "https:example.com", or a stray "%" outside the query
   // (which the service keeps as it is).
-  const outsideQuery = v.replace(/\?[^#]*/, "");
+  // A "?" after the "#" is part of the fragment, which the service checks.
+  const outsideQuery = v.replace(/^([^?#]*)\?[^#]*/, "$1");
   const asWritten = /^https?:\/\/[^/?#]/i.test(v) && !/%(?![0-9a-f]{2})/i.test(outsideQuery);
   try {
     const u = new URL(v);
