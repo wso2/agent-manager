@@ -753,16 +753,18 @@ func (h *configSetHandler) Apply(ctx context.Context, d apply.Doc, _ apply.Chang
 	if err != nil {
 		return apply.Result{}, err
 	}
+	var res apply.Result
 	for _, it := range gone {
 		u, err := parseUID(it.uid)
 		if err != nil {
-			return apply.Result{}, err
+			return res, err
 		}
 		if _, err := h.cfg.ops.remove(ctx, h.cfg.c, d, u); err != nil {
-			return apply.Result{}, err
+			return res, err
 		}
+		res.Removed = append(res.Removed, it.name)
 	}
-	return apply.Result{}, nil
+	return res, nil
 }
 
 // Delete keeps everything: the configs' own documents delete them.

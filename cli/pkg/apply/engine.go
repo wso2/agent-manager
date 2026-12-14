@@ -68,6 +68,9 @@ type KeyOut struct {
 type Result struct {
 	Detail string
 	Key    *KeyOut
+	// Removed lists the configs a config Set deleted, in order. It is set
+	// with an error too, for the ones deleted before the failure.
+	Removed []string
 }
 
 // Settled reports whether an asynchronous change (such as a deployment) has
@@ -299,7 +302,8 @@ var setItemKinds = map[string]struct{ kind, what string }{
 // whose kinds appear in no file and no server API. A Set that deletes
 // configs becomes one config row per deleted name; a failed Set becomes a
 // failed row of its Agent; any other Set row is dropped, since it did
-// nothing worth showing.
+// nothing worth showing. A failed Set first shows the configs it deleted
+// before the failure.
 func foldConfigSetRows(rows []Row) []Row {
 	out := make([]Row, 0, len(rows))
 	for _, r := range rows {
@@ -310,6 +314,9 @@ func foldConfigSetRows(rows []Row) []Row {
 		}
 		switch r.Action {
 		case Failed:
+			for _, name := range r.removed {
+				out = append(out, Row{Kind: set.kind, Name: name, Project: r.Project, Owner: r.Owner, Action: Deleted})
+			}
 			r.Detail = "removing " + set.what + " not in the file: " + r.Detail
 			r.Kind, r.Name = KindAgent, r.Owner
 			out = append(out, r)
@@ -362,8 +369,15 @@ func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, 
 		return row, false
 	}
 	res, err := h.Apply(ctx, d, c)
+	if _, ok := setItemKinds[d.Kind]; ok {
+		// Apply lists the configs again, so report what it deleted rather
+		// than what the plan saw.
+		row.removed = res.Removed
+	}
 	if err != nil {
-		return failRow(d, err, secrets)
+		fr, stop := failRow(d, err, secrets)
+		fr.removed = res.Removed
+		return fr, stop
 	}
 	if res.Detail != "" {
 		row.Detail = res.Detail

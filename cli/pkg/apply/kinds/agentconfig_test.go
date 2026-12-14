@@ -342,8 +342,9 @@ func TestModelConfigSetDeletesUnlisted(t *testing.T) {
 	if s.count("DELETE /agents/triage-bot/model-configs/22222222-2222-2222-2222-222222222222") != 0 {
 		t.Fatal("plan deleted")
 	}
-	if _, err := h.Apply(context.Background(), d, ch); err != nil {
-		t.Fatal(err)
+	res, err := h.Apply(context.Background(), d, ch)
+	if err != nil || !reflect.DeepEqual(res.Removed, []string{"old-llm"}) {
+		t.Fatalf("apply = %+v, %v", res, err)
 	}
 	if s.count("DELETE /agents/triage-bot/model-configs/22222222-2222-2222-2222-222222222222") != 1 ||
 		s.count("DELETE /agents/triage-bot/model-configs/"+cfgUID) != 0 {
@@ -572,5 +573,21 @@ func TestModelConfigEmptyPoliciesEqualAbsent(t *testing.T) {
 		"configuration": map[string]any{"policies": []any{}}}), false)
 	if err != nil || ch.Action != apply.Unchanged {
 		t.Fatalf("plan = %+v, %v", ch, err)
+	}
+}
+
+func TestConfigSetApplyReportsDeletedBeforeFailure(t *testing.T) {
+	c, _ := newServer(t, map[string]route{
+		"GET /agents/triage-bot/model-configs": {status: 200, body: cfgList(
+			cfgItem("a-old", cfgUID, map[string]any{}, nil),
+			cfgItem("b-old", "22222222-2222-2222-2222-222222222222", map[string]any{}, nil))},
+		"DELETE /agents/triage-bot/model-configs/" + cfgUID:                            {status: 204},
+		"DELETE /agents/triage-bot/model-configs/22222222-2222-2222-2222-222222222222": {status: 500, body: map[string]any{"message": "boom"}},
+	})
+	h := NewModelConfigSet(c)
+	d := setDoc(apply.KindAgentModelConfigSet, []string{})
+	res, err := h.Apply(context.Background(), d, apply.Change{Action: apply.Updated})
+	if err == nil || !reflect.DeepEqual(res.Removed, []string{"a-old"}) {
+		t.Fatalf("apply = %+v, %v", res, err)
 	}
 }

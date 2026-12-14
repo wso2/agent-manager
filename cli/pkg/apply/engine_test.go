@@ -569,20 +569,28 @@ func TestUnchangedRowWithSecretHintsResend(t *testing.T) {
 	}
 }
 
-// setStub is a config Set handler whose plan and errors the test chooses.
+// setStub is a config Set handler whose plan, result and errors the test
+// chooses. An Apply without a result set deletes what the plan listed.
 type setStub struct {
-	kind    string
-	change  Change
-	planErr error
+	kind     string
+	change   Change
+	planErr  error
+	result   *Result
+	applyErr error
 }
 
 func (s *setStub) Kind() string { return s.kind }
 func (s *setStub) Plan(context.Context, Doc, bool) (Change, error) {
 	return s.change, s.planErr
 }
-func (s *setStub) Apply(context.Context, Doc, Change) (Result, error) { return Result{}, nil }
-func (s *setStub) Delete(context.Context, Doc, bool) (Action, error)  { return Kept, nil }
-func (s *setStub) Settle(context.Context, Doc) (Settled, error)       { return Settled{Done: true}, nil }
+func (s *setStub) Apply(_ context.Context, _ Doc, c Change) (Result, error) {
+	if s.result != nil {
+		return *s.result, s.applyErr
+	}
+	return Result{Removed: c.Fields}, s.applyErr
+}
+func (s *setStub) Delete(context.Context, Doc, bool) (Action, error) { return Kept, nil }
+func (s *setStub) Settle(context.Context, Doc) (Settled, error)      { return Settled{Done: true}, nil }
 
 func setDoc(kind string) Doc {
 	return Doc{Kind: kind, Name: "bot", Owner: "bot", Project: "p"}
@@ -640,5 +648,26 @@ func TestConfigSetFailureShownOnAgent(t *testing.T) {
 	}
 	if !rep.Failed() || rep.Rows[0].Err == nil {
 		t.Fatal("the failure must still fail the run")
+	}
+}
+
+func TestConfigSetRealRunReportsWhatApplyDeleted(t *testing.T) {
+	// The plan saw "a"; by Apply time another client removed it and added
+	// "b", which Apply deleted. The row must name "b".
+	reg := Registry{KindAgentMcpConfigSet: &setStub{kind: KindAgentMcpConfigSet,
+		change: Change{Action: Updated, Fields: []string{"a"}}, result: &Result{Removed: []string{"b"}}}}
+	rep := Apply(context.Background(), []Doc{setDoc(KindAgentMcpConfigSet)}, reg, Options{})
+	if got, want := rowsText(rep.Rows), "AgentMcpConfig b p deleted|\n"; got != want {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+}
+
+func TestConfigSetApplyFailureShowsWhatWasDeleted(t *testing.T) {
+	reg := Registry{KindAgentMcpConfigSet: &setStub{kind: KindAgentMcpConfigSet,
+		change: Change{Action: Updated, Fields: []string{"a", "b"}}, result: &Result{Removed: []string{"a"}}, applyErr: errors.New("boom")}}
+	rep := Apply(context.Background(), []Doc{setDoc(KindAgentMcpConfigSet)}, reg, Options{})
+	want := "AgentMcpConfig a p deleted|\nAgent bot p failed|removing MCP configs not in the file: boom\n"
+	if got := rowsText(rep.Rows); got != want {
+		t.Fatalf("rows = %q, want %q", got, want)
 	}
 }
