@@ -59,6 +59,11 @@ vi.mock("@agent-management-platform/api-client", () => ({
     mutate: hoisted.create,
     isPending: hoisted.pending,
   }),
+  useTokenScopes: () => ({
+    enforced: true,
+    resolved: true,
+    scopes: new Set(["amp:events:read"]),
+  }),
 }));
 vi.mock(
   "@agent-management-platform/shared-component",

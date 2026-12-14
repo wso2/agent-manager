@@ -45,6 +45,7 @@ const hoisted = vi.hoisted(() => ({
   dirty: false,
   providers: [] as unknown[],
   destinations: [{ name: "finance-alerts" }, { name: "cost-owners-email" }],
+  scopes: [] as string[],
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -66,6 +67,11 @@ vi.mock("@agent-management-platform/api-client", () => ({
     refetch: vi.fn(),
   }),
   useListLLMProvidersAPIKeys: () => hoisted.apiKeys,
+  useTokenScopes: () => ({
+    enforced: true,
+    resolved: true,
+    scopes: new Set(hoisted.scopes),
+  }),
   useCreateBudget: () => ({ mutate: hoisted.create, isPending: hoisted.pending }),
   useUpdateBudget: () => ({ mutate: hoisted.update, isPending: hoisted.pending }),
 }));
@@ -130,6 +136,7 @@ beforeEach(() => {
   Element.prototype.scrollIntoView = vi.fn();
   hoisted.create.mockClear();
   hoisted.pending = false;
+  hoisted.scopes = ["amp:events:read"];
   hoisted.update.mockClear();
   hoisted.apiKeys = { keys: [], isLoading: false };
   hoisted.providers = [
@@ -368,6 +375,19 @@ describe("BudgetWizard (create)", () => {
     });
   });
 
+  it("adds no channel without events:read, and says why", () => {
+    hoisted.scopes = [];
+    renderWizard();
+    type("Name", "With alerts");
+    next();
+    fireEvent.click(screen.getByText("Alerts and exemptions"));
+    expect(
+      screen.getByText("Needs permission to view notification channels."),
+    ).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByLabelText("Notification channels"));
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+  });
+
   it("offers every type for an exemption, an LLM provider among them", async () => {
     renderWizard();
     type("Name", "With exemption");
@@ -449,6 +469,20 @@ describe("BudgetWizard (edit)", () => {
     await screen.findByLabelText("Name");
     expect(screen.getByTestId("period-reset").textContent).toBe(
       "Resets on the 1st of each month at 00:00 UTC. Fixed once created.",
+    );
+  });
+
+  it("keeps the channels a budget already has without events:read", async () => {
+    hoisted.scopes = [];
+    hoisted.existing.data = stored;
+    renderWizard({ budgetName: "org-monthly" });
+    type("Description (optional)", "Changed in a test");
+    fireEvent.click(
+      await screen.findByRole("button", { name: /Save changes/ }),
+    );
+    await waitFor(() => expect(hoisted.update).toHaveBeenCalledTimes(1));
+    expect(hoisted.update.mock.calls[0][0].body.spec.warnings.channels).toEqual(
+      ["finance-alerts"],
     );
   });
 
