@@ -1,6 +1,7 @@
 import dotenv
 from fastapi import FastAPI
 from fastapi.responses import JSONResponse
+from pydantic import BaseModel, StrictStr
 
 from agent.agent import create_agent
 from tools.demo import DEMO_PASSENGER
@@ -12,7 +13,12 @@ dotenv.load_dotenv()
 agent_graph = create_agent()
 
 
-def run_agent(thread_id: int, question: str, passenger_id: str = DEMO_PASSENGER):
+class ChatRequest(BaseModel):
+    session_id: StrictStr
+    message: StrictStr
+
+
+def run_agent(thread_id: str, question: str, passenger_id: str = DEMO_PASSENGER):
     config = {
         "configurable": {
             # The passenger_id is used in our flight tools to
@@ -39,12 +45,7 @@ def run_agent(thread_id: int, question: str, passenger_id: str = DEMO_PASSENGER)
 
 
 @app.post("/chat")
-async def chat(payload: dict):
-    # Process the payload as needed
-    result = {
-        "response": run_agent(
-            payload["session_id"],
-            payload["message"],
-        )
-    }
-    return JSONResponse(content=result)
+async def chat(payload: ChatRequest):
+    return JSONResponse(content={
+        "response": run_agent(payload.session_id, payload.message)
+    })
