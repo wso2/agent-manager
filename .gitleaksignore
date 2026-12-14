@@ -37,3 +37,6 @@ f789e53ae813057ab0c8fa8bfa1b488ccafd9158:agent-manager-service/internal/cli/firs
 # SHA-256 checksums of the observability module's 002_key_requests migration in schema.sql, not credentials.
 73c367dc4f2cf10fae3d581bcbcca2b3703ac86b:deployments/compose/db/postgres/schema.sql:generic-api-key:1213
 7465a74976b26b4ed47867229061e5b43f73276e:deployments/compose/db/postgres/schema.sql:generic-api-key:1215
+# SHA-256 checksums of the ai-gateway 002_gateway_span_keys and observability 002_key_requests migrations in schema.sql, not credentials.
+8d9c01e9c0baf06a0f823dffcbd21b5029f28715:deployments/compose/db/postgres/schema.sql:generic-api-key:1212
+63e77b794344c2f55bcf37cf7374aa1f336a7279:deployments/compose/db/postgres/schema.sql:generic-api-key:1217
