@@ -93,6 +93,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewLLMProviderTemplateService,
 	services.NewLLMProviderService,
 	services.NewMCPServerService,
+	services.NewSubscriptionPlanService,
 	managed.NewService,
 	managed.NewLookup,
 	wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)),
@@ -109,6 +110,7 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewLLMProviderTemplateController,
 	controllers.NewLLMProviderController,
 	controllers.NewMCPServerController,
+	controllers.NewSubscriptionPlanController,
 )
 
 var testClientProviderSet = wire.NewSet(
@@ -174,6 +176,7 @@ var repositoryProviderSet = wire.NewSet(
 	repositories.NewLLMProviderTemplateRepo,
 	repositories.NewLLMProviderRepo,
 	repositories.NewMCPServerRepo,
+	repositories.NewSubscriptionPlanRepo,
 )
 
 // Test client providers

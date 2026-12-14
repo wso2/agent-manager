@@ -19,7 +19,6 @@ package aihub
 import (
 	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -34,6 +33,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
 
 const testSecret = "s3cret-shared-with-the-sender"
@@ -294,37 +294,7 @@ func TestRequestWindowsFrom(t *testing.T) {
 		{LimitType: "REQUEST_COUNT", LimitCount: 9, TimeUnit: "MINUTE", TimeAmount: 1}, // same window length
 		{LimitType: "request_count", LimitCount: 1000, TimeUnit: "DAY", TimeAmount: 1},
 	})
-	assert.Equal(t, []Window{{Count: 100, TimeAmount: 1, TimeUnit: "MINUTE"}, {Count: 1000, TimeAmount: 1, TimeUnit: "DAY"}}, got)
-}
-
-func TestWebhookConditions(t *testing.T) {
-	allow := Condition{
-		ID: ConditionIDRequests, Type: ConditionTypeRequestCount,
-		Params: json.RawMessage(`{"limits":[{"count":5,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"allow"}`),
-	}
-	custom := Condition{ID: "region", Type: ConditionTypeCustom, Params: json.RawMessage(`{"a":1}`)}
-	current, err := normalizeConditions([]Condition{allow, custom})
-	require.NoError(t, err)
-
-	t.Run("conditions in the event replace all", func(t *testing.T) {
-		got, err := webhookConditions(current, &[]Condition{custom}, nil)
-		require.NoError(t, err)
-		require.Len(t, got, 1)
-		assert.Equal(t, "region", got[0].ID)
-	})
-	t.Run("limits from an older sender replace only the request-count condition, keeping onExceed", func(t *testing.T) {
-		got, err := webhookConditions(current, nil, []Window{{Count: 50, TimeAmount: 1, TimeUnit: "HOUR"}})
-		require.NoError(t, err)
-		require.Len(t, got, 2)
-		assert.JSONEq(t, `{"limits":[{"count":50,"timeAmount":1,"timeUnit":"HOUR"}],"onExceed":"allow"}`, string(got[0].Params))
-		assert.Equal(t, "region", got[1].ID)
-	})
-	t.Run("no limits remove the request-count condition", func(t *testing.T) {
-		got, err := webhookConditions(current, nil, nil)
-		require.NoError(t, err)
-		require.Len(t, got, 1)
-		assert.Equal(t, "region", got[0].ID)
-	})
+	assert.Equal(t, []subscriptionplan.Window{{Count: 100, TimeAmount: 1, TimeUnit: "MINUTE"}, {Count: 1000, TimeAmount: 1, TimeUnit: "DAY"}}, got)
 }
 
 func TestWebhookConfigFrom(t *testing.T) {

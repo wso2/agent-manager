@@ -19,6 +19,7 @@ package gwtest
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"gorm.io/gorm"
@@ -243,6 +244,29 @@ func (c *Core) ReadCredential(_ context.Context, ref modkit.CredentialRef) (stri
 		return "", modkit.ErrNotFound
 	}
 	return v, nil
+}
+
+// The gateway reads no subscription plans from the core: they reach it through subplanv1 from the subscriptions
+// module. The test core has none.
+
+func (c *Core) GetSubscriptionPlan(context.Context, string, string) (modkit.SubscriptionPlan, error) {
+	return modkit.SubscriptionPlan{}, modkit.ErrNotFound
+}
+
+func (c *Core) GetSubscriptionPlanByID(context.Context, string, string) (modkit.SubscriptionPlan, error) {
+	return modkit.SubscriptionPlan{}, modkit.ErrNotFound
+}
+
+func (c *Core) ListSubscriptionPlans(context.Context, string) ([]modkit.SubscriptionPlan, error) {
+	return nil, nil
+}
+
+func (c *Core) ApplySubscriptionPlanSourceChange(context.Context, modkit.SubscriptionPlanSourceChange) error {
+	panic("gwtest.Core: ApplySubscriptionPlanSourceChange")
+}
+
+func (c *Core) DeprecateSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+	panic("gwtest.Core: DeprecateSubscriptionPlanFromSource")
 }
 
 func (c *Core) LockAgent(context.Context, *gorm.DB, string, string) (modkit.Agent, error) {

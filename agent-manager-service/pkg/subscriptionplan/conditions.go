@@ -14,7 +14,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package aihub
+// Package subscriptionplan holds the rules of a subscription plan that the core, which owns plans, and the modules
+// that read or copy them in (the AI Hub, the AI Gateway) share: the conditions a plan holds and how they are
+// validated and compared, its statuses, and the errors a plan operation reports. It has no storage.
+package subscriptionplan
 
 import (
 	"bytes"
@@ -62,15 +65,20 @@ const (
 
 // Limits on what a plan can hold.
 const (
-	maxPlanConditions             = 20
-	maxConditionWindows           = 10
-	maxCustomConditionParamsBytes = 4096
+	// MaxPlanConditions, MaxConditionWindows and MaxCustomConditionParamsBytes bound a plan's conditions, a
+	// condition's windows and a custom condition's params.
+	MaxPlanConditions             = 20
+	MaxConditionWindows           = 10
+	MaxCustomConditionParamsBytes = 4096
 )
 
 var (
 	customConditionIDPattern = regexp.MustCompile(`^[a-z][a-z0-9-]{0,62}$`)
 	timeUnits                = map[string]bool{"MINUTE": true, "HOUR": true, "DAY": true, "MONTH": true}
 )
+
+// IsTimeUnit reports whether unit is a window's time unit: MINUTE, HOUR, DAY or MONTH.
+func IsTimeUnit(unit string) bool { return timeUnits[unit] }
 
 // Condition is one condition of a plan.
 type Condition struct {
@@ -93,20 +101,21 @@ type Window struct {
 	TimeUnit   string `json:"timeUnit"`
 }
 
-// validationError is a 400 with a message the caller may see.
-type validationError struct{ msg string }
+// ValidationError is a 400 with a message the caller may see.
+type ValidationError struct{ msg string }
 
-func (e *validationError) Error() string { return e.msg }
+func (e *ValidationError) Error() string { return e.msg }
 
-func invalid(format string, args ...any) error {
-	return &validationError{msg: fmt.Sprintf(format, args...)}
+// Invalid returns a ValidationError with the formatted message.
+func Invalid(format string, args ...any) error {
+	return &ValidationError{msg: fmt.Sprintf(format, args...)}
 }
 
-// normalizeConditions validates a plan's conditions and returns them with defaults filled in and the JSON written
+// NormalizeConditions validates a plan's conditions and returns them with defaults filled in and the JSON written
 // one way, so equal conditions are stored as equal bytes. No conditions means an unlimited plan.
-func normalizeConditions(conditions []Condition) ([]Condition, error) {
-	if len(conditions) > maxPlanConditions {
-		return nil, invalid("a plan can have at most %d conditions", maxPlanConditions)
+func NormalizeConditions(conditions []Condition) ([]Condition, error) {
+	if len(conditions) > MaxPlanConditions {
+		return nil, Invalid("a plan can have at most %d conditions", MaxPlanConditions)
 	}
 	out := make([]Condition, 0, len(conditions))
 	seen := map[string]bool{}
@@ -119,29 +128,29 @@ func normalizeConditions(conditions []Condition) ([]Condition, error) {
 		case ConditionTypeRequestCount, ConditionTypeToolCallCount, ConditionTypeTokenCount:
 			id := builtInConditionIDs[c.Type]
 			if c.ID != "" && c.ID != id {
-				return nil, invalid("%s: the id of a %s condition is %s", field, c.Type, id)
+				return nil, Invalid("%s: the id of a %s condition is %s", field, c.Type, id)
 			}
 			if seen[id] {
-				return nil, invalid("%s: a plan can have only one %s condition", field, c.Type)
+				return nil, Invalid("%s: a plan can have only one %s condition", field, c.Type)
 			}
 			c.ID = id
 			c.Params, err = normalizeLimitParams(field, c.Type, c.Params)
 		case ConditionTypeCustom:
 			if !customConditionIDPattern.MatchString(c.ID) {
-				return nil, invalid("%s: a custom condition needs an id of lowercase letters, digits and hyphens, "+
+				return nil, Invalid("%s: a custom condition needs an id of lowercase letters, digits and hyphens, "+
 					"starting with a letter (at most 63 characters)", field)
 			}
 			if isBuiltInConditionID(c.ID) {
-				return nil, invalid("%s: %s is the id of a built-in condition", field, c.ID)
+				return nil, Invalid("%s: %s is the id of a built-in condition", field, c.ID)
 			}
 			if seen[c.ID] {
-				return nil, invalid("%s: the plan already has a condition %s", field, c.ID)
+				return nil, Invalid("%s: the plan already has a condition %s", field, c.ID)
 			}
 			c.Params, err = normalizeCustomParams(field, c.Params)
 		case "":
-			return nil, invalid("%s: type is required", field)
+			return nil, Invalid("%s: type is required", field)
 		default:
-			return nil, invalid("%s: type must be one of request-count, tool-call-count, token-count or custom", field)
+			return nil, Invalid("%s: type must be one of request-count, tool-call-count, token-count or custom", field)
 		}
 		if err != nil {
 			return nil, err
@@ -166,39 +175,39 @@ func isBuiltInConditionID(id string) bool {
 func normalizeLimitParams(field, conditionType string, raw json.RawMessage) (json.RawMessage, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
-		return nil, invalid("%s: params with at least one limit is required", field)
+		return nil, Invalid("%s: params with at least one limit is required", field)
 	}
 	var params Limits
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.DisallowUnknownFields()
 	if err := dec.Decode(&params); err != nil {
-		return nil, invalid("%s: invalid params: %s", field, err.Error())
+		return nil, Invalid("%s: invalid params: %s", field, err.Error())
 	}
 	if len(params.Limits) == 0 {
-		return nil, invalid("%s: params.limits needs at least one limit", field)
+		return nil, Invalid("%s: params.limits needs at least one limit", field)
 	}
-	if len(params.Limits) > maxConditionWindows {
-		return nil, invalid("%s: a condition can have at most %d limits", field, maxConditionWindows)
+	if len(params.Limits) > MaxConditionWindows {
+		return nil, Invalid("%s: a condition can have at most %d limits", field, MaxConditionWindows)
 	}
 	seen := map[string]bool{}
 	for j := range params.Limits {
 		w := &params.Limits[j]
 		limitField := fmt.Sprintf("%s.params.limits[%d]", field, j)
 		if w.Count < 1 {
-			return nil, invalid("%s: count must be at least 1", limitField)
+			return nil, Invalid("%s: count must be at least 1", limitField)
 		}
 		if w.TimeAmount == 0 {
 			w.TimeAmount = 1
 		} else if w.TimeAmount < 0 {
-			return nil, invalid("%s: timeAmount must be at least 1", limitField)
+			return nil, Invalid("%s: timeAmount must be at least 1", limitField)
 		}
 		w.TimeUnit = strings.ToUpper(strings.TrimSpace(w.TimeUnit))
 		if !timeUnits[w.TimeUnit] {
-			return nil, invalid("%s: timeUnit must be one of MINUTE, HOUR, DAY or MONTH", limitField)
+			return nil, Invalid("%s: timeUnit must be one of MINUTE, HOUR, DAY or MONTH", limitField)
 		}
-		key := windowKey(w.TimeAmount, w.TimeUnit)
+		key := WindowKey(w.TimeAmount, w.TimeUnit)
 		if seen[key] {
-			return nil, invalid("%s: the condition already has a limit over %d %s; each limit needs a window of its own length",
+			return nil, Invalid("%s: the condition already has a limit over %d %s; each limit needs a window of its own length",
 				limitField, w.TimeAmount, w.TimeUnit)
 		}
 		seen[key] = true
@@ -208,7 +217,7 @@ func normalizeLimitParams(field, conditionType string, raw json.RawMessage) (jso
 		params.OnExceed = OnExceedReject
 	case OnExceedReject, OnExceedAllow:
 	default:
-		return nil, invalid("%s: params.onExceed must be reject or allow", field)
+		return nil, Invalid("%s: params.onExceed must be reject or allow", field)
 	}
 	if conditionType == ConditionTypeTokenCount {
 		switch params.TokenType {
@@ -216,10 +225,10 @@ func normalizeLimitParams(field, conditionType string, raw json.RawMessage) (jso
 			params.TokenType = TokenTypeTotal
 		case TokenTypeTotal, TokenTypePrompt, TokenTypeCompletion:
 		default:
-			return nil, invalid("%s: params.tokenType must be total, prompt or completion", field)
+			return nil, Invalid("%s: params.tokenType must be total, prompt or completion", field)
 		}
 	} else if params.TokenType != "" {
-		return nil, invalid("%s: params.tokenType is for token-count conditions only", field)
+		return nil, Invalid("%s: params.tokenType is for token-count conditions only", field)
 	}
 	return json.Marshal(params)
 }
@@ -228,31 +237,31 @@ func normalizeLimitParams(field, conditionType string, raw json.RawMessage) (jso
 func normalizeCustomParams(field string, raw json.RawMessage) (json.RawMessage, error) {
 	trimmed := bytes.TrimSpace(raw)
 	if len(trimmed) == 0 || string(trimmed) == "null" {
-		return nil, invalid("%s: params is required; send {} for a custom condition with no values", field)
+		return nil, Invalid("%s: params is required; send {} for a custom condition with no values", field)
 	}
 	var params map[string]any
 	dec := json.NewDecoder(bytes.NewReader(trimmed))
 	dec.UseNumber()
 	if err := dec.Decode(&params); err != nil || params == nil {
-		return nil, invalid("%s: params must be a JSON object of key-value pairs", field)
+		return nil, Invalid("%s: params must be a JSON object of key-value pairs", field)
 	}
 	for key := range params {
 		if strings.TrimSpace(key) == "" {
-			return nil, invalid("%s: params has an empty key", field)
+			return nil, Invalid("%s: params has an empty key", field)
 		}
 	}
 	out, err := json.Marshal(params)
 	if err != nil {
 		return nil, err
 	}
-	if len(out) > maxCustomConditionParamsBytes {
-		return nil, invalid("%s: params must be at most %d bytes", field, maxCustomConditionParamsBytes)
+	if len(out) > MaxCustomConditionParamsBytes {
+		return nil, Invalid("%s: params must be at most %d bytes", field, MaxCustomConditionParamsBytes)
 	}
 	return out, nil
 }
 
-// sameConditions reports whether two normalized condition lists are equal, in order.
-func sameConditions(a, b []Condition) bool {
+// SameConditions reports whether two normalized condition lists are equal, in order.
+func SameConditions(a, b []Condition) bool {
 	if len(a) != len(b) {
 		return false
 	}
@@ -264,8 +273,8 @@ func sameConditions(a, b []Condition) bool {
 	return true
 }
 
-// windowKey names a window by its length, so 60 MINUTE and 1 HOUR match. Months match only months.
-func windowKey(amount int, unit string) string {
+// WindowKey names a window by its length, so 60 MINUTE and 1 HOUR match. Months match only months.
+func WindowKey(amount int, unit string) string {
 	minutes := map[string]int{"MINUTE": 1, "HOUR": 60, "DAY": 24 * 60}[unit]
 	if minutes == 0 {
 		return fmt.Sprintf("M%d", amount)

@@ -132,8 +132,8 @@ func activatePublishing(rt modkit.Runtime, webhooks *webhookSecretService) error
 	publishing := NewPublishingService(portals, NewPublicationRepository(rt.DB()),
 		func() (mcpcatalogv1.Catalog, bool) { return modkit.Lookup(rt, mcpcatalogv1.ID) },
 		registry, client, rt.Logger())
-	// Listings offer the organization's subscription plans, read from the plans this module keeps.
-	publishing.(*publishingService).SetPlans((&planService{db: rt.DB, log: rt.Logger(), now: time.Now}).listingPlans)
+	// Listings offer the organization's subscription plans, read from the core.
+	publishing.(*publishingService).SetPlans(corePlans{core: rt.Core}.listingPlans)
 	// A deleted MCP proxy's drafts and listing records go; the portal is not called, as Platform API. The event
 	// waits while this module is off, so a proxy deleted meanwhile is cleaned up when it is on again.
 	modkit.On(rt, mcpcatalogv1.ProxyDeleted, func(ctx context.Context, _ modkit.Event, d mcpcatalogv1.ProxyDeletion) error {

@@ -2,8 +2,9 @@ import { McpServerPlansTab, PlanFormPage, SubscriptionPlansPage } from '../pages
 import { uniqueName } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
-// Subscription plans belong to the AI Hub module, which a stack turns on by
-// listing it in amp.yaml's modules (or AMP_MODULES). A plan is never removed, only deprecated: it
+// Subscription plans are core resources, there whichever modules are on. An MCP proxy offers them
+// on its Subscription Plans tab, which the AI Hub module brings (listed in amp.yaml's modules, or
+// AMP_MODULES). A plan is never removed, only deprecated: it
 // stays, read only, for the subscriptions on it, so these journeys leave their
 // plans behind, deprecated.
 test.describe.serial('Subscription plans', () => {
@@ -12,10 +13,11 @@ test.describe.serial('Subscription plans', () => {
   const other = uniqueName('plan');
   const proxy = uniqueName('mcp');
   let proxyCreated = false;
+  let aiHubOn = false;
 
   test.beforeAll(async ({ api }) => {
-    const { status } = await api.get(api.plans);
-    test.skip(status !== 200, 'the AI Hub module is not on');
+    const { status, body } = await api.get('/api/v1/config');
+    aiHubOn = status === 200 && Array.isArray(body?.modules) && body.modules.includes('ai-hub');
   });
 
   test.afterAll(async ({ api }) => {
@@ -79,6 +81,7 @@ test.describe.serial('Subscription plans', () => {
   });
 
   test('an MCP server offers active plans, never a deprecated one', async ({ page, api }) => {
+    test.skip(!aiHubOn, 'the AI Hub module is off, so an MCP proxy has no Subscription Plans tab');
     const target = await api.activeGateway();
     test.skip(!target, 'no active gateway serves the default environment');
     await api.createPlan(retired, { displayName: retired });

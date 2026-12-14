@@ -114,6 +114,15 @@ resources:
       - { name: Read, handle: read, description: "View MCP servers" }
       - { name: Update, handle: update, description: "Update an MCP server and its upstream credential" }
       - { name: Delete, handle: delete, description: "Delete an MCP server" }
+  - name: Subscription Plan
+    handle: subscription_plan
+    parent: amp
+    description: Subscription plans that MCP proxies offer and subscriptions are on
+    actions:
+      - { name: Create, handle: create, description: "Create subscription plans" }
+      - { name: Read, handle: read, description: "View subscription plans" }
+      - { name: Update, handle: update, description: "Change subscription plans" }
+      - { name: Delete, handle: delete, description: "Deprecate (soft-delete) subscription plans" }
   - name: Events
     handle: events
     parent: amp

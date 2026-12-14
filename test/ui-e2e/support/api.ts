@@ -128,7 +128,7 @@ export class AmpApi {
     return { status: res.status(), body: await res.json().catch(() => undefined) };
   }
 
-  /** Subscription plans (the AI Hub module): served while the module is installed. */
+  /** Subscription plans: core resources, served whichever modules are on. */
   readonly plans = '/api/v1/subscription-plans';
 
   /** Creates a plan through the API, as a document; metadata.name is its handle. */

@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package aihub
+package controllers
 
 import (
 	"encoding/json"
@@ -25,6 +25,9 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
 
 // A plan as a document, the shape Kubernetes resources have, so a plan can be kept in a file and applied, by a
@@ -45,29 +48,29 @@ import (
 // version the AI Gateway's documents (LLM providers) carry.
 
 const (
-	documentAPIVersion = "ai-control-plane.choreolabs.com/v1"
-	documentKind       = "SubscriptionPlan"
-	contentTypeYAML    = "application/yaml"
+	planDocumentAPIVersion = "ai-control-plane.choreolabs.com/v1"
+	planDocumentKind       = "SubscriptionPlan"
+	planContentTypeYAML    = "application/yaml"
 )
 
-type documentMetadata struct {
+type planDocumentMetadata struct {
 	Name              string     `json:"name"`
 	UID               string     `json:"uid,omitempty"`
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
 }
 
-// planSpec is a plan's spec as the server returns it. A posted spec is read into createRequest or updateRequest,
+// planSpec is a plan's spec as the server returns it. A posted spec is read into planCreateRequest or planUpdateRequest,
 // which also take the older "limits" field.
 type planSpec struct {
-	DisplayName string      `json:"displayName"`
-	Description string      `json:"description,omitempty"`
-	Status      string      `json:"status"`
-	ExpiryTime  *time.Time  `json:"expiryTime,omitempty"`
-	Conditions  []Condition `json:"conditions"`
+	DisplayName string                       `json:"displayName"`
+	Description string                       `json:"description,omitempty"`
+	Status      string                       `json:"status"`
+	ExpiryTime  *time.Time                   `json:"expiryTime,omitempty"`
+	Conditions  []subscriptionplan.Condition `json:"conditions"`
 }
 
-// usageResponse says what offers or uses a plan.
-type usageResponse struct {
+// planUsageResponse says what offers or uses a plan.
+type planUsageResponse struct {
 	InUse         bool `json:"inUse"`
 	MCPProxies    int  `json:"mcpProxies"`
 	Subscriptions int  `json:"subscriptions"`
@@ -79,38 +82,38 @@ type planStatus struct {
 	CreatedBy       string     `json:"createdBy,omitempty"`
 	UpdateTimestamp *time.Time `json:"updateTimestamp,omitempty"`
 	// Origin is where the plan was made: ai-control-plane, or the developer portal that copied it in.
-	Origin               string         `json:"origin,omitempty"`
-	Deprecated           bool           `json:"deprecated"`
-	DeprecationTimestamp *time.Time     `json:"deprecationTimestamp,omitempty"`
-	Usage                *usageResponse `json:"usage,omitempty"`
+	Origin               string             `json:"origin,omitempty"`
+	Deprecated           bool               `json:"deprecated"`
+	DeprecationTimestamp *time.Time         `json:"deprecationTimestamp,omitempty"`
+	Usage                *planUsageResponse `json:"usage,omitempty"`
 }
 
 type planDocument struct {
-	APIVersion string           `json:"apiVersion"`
-	Kind       string           `json:"kind"`
-	Metadata   documentMetadata `json:"metadata"`
-	Spec       planSpec         `json:"spec"`
-	Status     planStatus       `json:"status"`
+	APIVersion string               `json:"apiVersion"`
+	Kind       string               `json:"kind"`
+	Metadata   planDocumentMetadata `json:"metadata"`
+	Spec       planSpec             `json:"spec"`
+	Status     planStatus           `json:"status"`
 }
 
-type pagination struct {
+type planPagination struct {
 	Total  int `json:"total"`
 	Offset int `json:"offset"`
 	Limit  int `json:"limit"`
 }
 
-type listResponse struct {
+type planListResponse struct {
 	List       []planDocument `json:"list"`
 	Count      int            `json:"count"`
-	Pagination pagination     `json:"pagination"`
+	Pagination planPagination `json:"pagination"`
 }
 
-// documentFor renders a plan as its document. status carries usage only when use is set (GET of one plan).
-func documentFor(p *plan, use *usage) planDocument {
+// planDocumentFor renders a plan as its document. status carries usage only when use is set (GET of one plan).
+func planDocumentFor(p *models.SubscriptionPlan, use *models.SubscriptionPlanUsage) planDocument {
 	doc := planDocument{
-		APIVersion: documentAPIVersion, Kind: documentKind,
-		Metadata: documentMetadata{Name: p.Handle, UID: p.UUID},
-		Status:   planStatus{CreatedBy: p.CreatedBy, Origin: p.Origin, Deprecated: p.deprecated(), DeprecationTimestamp: p.DeprecatedAt},
+		APIVersion: planDocumentAPIVersion, Kind: planDocumentKind,
+		Metadata: planDocumentMetadata{Name: p.Handle, UID: p.UUID},
+		Status:   planStatus{CreatedBy: p.CreatedBy, Origin: p.Origin, Deprecated: p.Deprecated(), DeprecationTimestamp: p.DeprecatedAt},
 		Spec: planSpec{
 			DisplayName: p.Name, Description: p.Description, Status: p.Status, ExpiryTime: p.ExpiryTime,
 			Conditions: p.Conditions,
@@ -125,18 +128,18 @@ func documentFor(p *plan, use *usage) planDocument {
 		doc.Status.UpdateTimestamp = &updated
 	}
 	if doc.Spec.Conditions == nil {
-		doc.Spec.Conditions = []Condition{}
+		doc.Spec.Conditions = []subscriptionplan.Condition{}
 	}
 	if use != nil {
-		doc.Status.Usage = &usageResponse{
-			InUse: use.inUse(), MCPProxies: use.MCPProxies, Subscriptions: use.Subscriptions,
+		doc.Status.Usage = &planUsageResponse{
+			InUse: use.InUse(), MCPProxies: use.MCPProxies, Subscriptions: use.Subscriptions,
 		}
 	}
 	return doc
 }
 
-// inDocument is a posted document, before its spec is read.
-type inDocument struct {
+// planInDocument is a posted document, before its spec is read.
+type planInDocument struct {
 	APIVersion string `json:"apiVersion"`
 	Kind       string `json:"kind"`
 	Metadata   struct {
@@ -153,32 +156,32 @@ func (a *planController) readDocument(w http.ResponseWriter, r *http.Request) (n
 	if !ok {
 		return "", nil, false
 	}
-	if isYAML(r.Header.Get("Content-Type")) {
-		converted, err := yamlToJSON(body)
+	if isPlanYAML(r.Header.Get("Content-Type")) {
+		converted, err := planYAMLToJSON(body)
 		if err != nil {
-			a.writeError(w, http.StatusBadRequest, codeValidationFailed, "Invalid YAML: "+err.Error())
+			a.writeError(w, http.StatusBadRequest, planCodeValidationFailed, "Invalid YAML: "+err.Error())
 			return "", nil, false
 		}
 		body = converted
 	}
-	var doc inDocument
+	var doc planInDocument
 	if err := json.Unmarshal(body, &doc); err != nil {
-		a.writeError(w, http.StatusBadRequest, codeValidationFailed, "Invalid request body")
+		a.writeError(w, http.StatusBadRequest, planCodeValidationFailed, "Invalid request body")
 		return "", nil, false
 	}
 	msg := ""
 	switch {
-	case doc.APIVersion != documentAPIVersion:
-		msg = fmt.Sprintf("apiVersion must be %q, got %q", documentAPIVersion, doc.APIVersion)
-	case doc.Kind != documentKind:
-		msg = fmt.Sprintf("kind must be %q on this route, got %q", documentKind, doc.Kind)
+	case doc.APIVersion != planDocumentAPIVersion:
+		msg = fmt.Sprintf("apiVersion must be %q, got %q", planDocumentAPIVersion, doc.APIVersion)
+	case doc.Kind != planDocumentKind:
+		msg = fmt.Sprintf("kind must be %q on this route, got %q", planDocumentKind, doc.Kind)
 	case strings.TrimSpace(doc.Metadata.Name) == "":
 		msg = "metadata.name is required: it is the plan's handle"
 	case len(doc.Spec) == 0 || string(doc.Spec) == "null":
 		msg = "spec is required"
 	}
 	if msg != "" {
-		a.writeError(w, http.StatusBadRequest, codeValidationFailed, msg)
+		a.writeError(w, http.StatusBadRequest, planCodeValidationFailed, msg)
 		return "", nil, false
 	}
 	return doc.Metadata.Name, doc.Spec, true
@@ -187,29 +190,29 @@ func (a *planController) readDocument(w http.ResponseWriter, r *http.Request) (n
 // writeDocument writes a document, or a list of them, as YAML when the request accepts YAML first, else JSON.
 // Errors are always JSON.
 func (a *planController) writeDocument(w http.ResponseWriter, r *http.Request, status int, v any) {
-	if !prefersYAML(r.Header.Get("Accept")) {
+	if !prefersPlanYAML(r.Header.Get("Accept")) {
 		a.writeJSON(w, status, v)
 		return
 	}
-	out, err := jsonToYAML(v)
+	out, err := planJSONToYAML(v)
 	if err != nil {
 		a.log.ErrorContext(r.Context(), "could not render a document as YAML", "error", err)
-		a.writeError(w, http.StatusInternalServerError, codeInternal, "Failed to render the document")
+		a.writeError(w, http.StatusInternalServerError, planCodeInternal, "Failed to render the document")
 		return
 	}
-	w.Header().Set("Content-Type", contentTypeYAML)
+	w.Header().Set("Content-Type", planContentTypeYAML)
 	w.WriteHeader(status)
 	_, _ = w.Write(out)
 }
 
-// isYAML reports whether a Content-Type names YAML.
-func isYAML(contentType string) bool {
+// isPlanYAML reports whether a Content-Type names YAML.
+func isPlanYAML(contentType string) bool {
 	mt, _, err := mime.ParseMediaType(contentType)
 	return err == nil && yamlMediaTypes[mt]
 }
 
-// prefersYAML reports whether the first media type an Accept header names is YAML.
-func prefersYAML(accept string) bool {
+// prefersPlanYAML reports whether the first media type an Accept header names is YAML.
+func prefersPlanYAML(accept string) bool {
 	for _, part := range strings.Split(accept, ",") {
 		mt, _, err := mime.ParseMediaType(strings.TrimSpace(part))
 		if err != nil || mt == "*/*" {
@@ -220,11 +223,11 @@ func prefersYAML(accept string) bool {
 	return false
 }
 
-var yamlMediaTypes = map[string]bool{contentTypeYAML: true, "application/x-yaml": true, "text/yaml": true}
+var yamlMediaTypes = map[string]bool{planContentTypeYAML: true, "application/x-yaml": true, "text/yaml": true}
 
-// yamlToJSON turns one YAML document into JSON. A timestamp stays the text it was written as, so it is parsed
+// planYAMLToJSON turns one YAML document into JSON. A timestamp stays the text it was written as, so it is parsed
 // as RFC 3339 like a JSON one.
-func yamlToJSON(in []byte) ([]byte, error) {
+func planYAMLToJSON(in []byte) ([]byte, error) {
 	var node yaml.Node
 	if err := yaml.Unmarshal(in, &node); err != nil {
 		return nil, err
@@ -232,16 +235,16 @@ func yamlToJSON(in []byte) ([]byte, error) {
 	if len(node.Content) == 0 {
 		return nil, fmt.Errorf("the body is empty")
 	}
-	v, err := yamlValue(node.Content[0])
+	v, err := planYAMLValue(node.Content[0])
 	if err != nil {
 		return nil, err
 	}
 	return json.Marshal(v)
 }
 
-// yamlValue is the JSON value of a YAML node: mappings with string keys, sequences, and scalars, which keep
+// planYAMLValue is the JSON value of a YAML node: mappings with string keys, sequences, and scalars, which keep
 // their type except timestamps (text).
-func yamlValue(n *yaml.Node) (any, error) {
+func planYAMLValue(n *yaml.Node) (any, error) {
 	switch n.Kind {
 	case yaml.MappingNode:
 		m := make(map[string]any, len(n.Content)/2)
@@ -250,7 +253,7 @@ func yamlValue(n *yaml.Node) (any, error) {
 			if k.Kind != yaml.ScalarNode {
 				return nil, fmt.Errorf("line %d: a key must be a string", k.Line)
 			}
-			v, err := yamlValue(n.Content[i+1])
+			v, err := planYAMLValue(n.Content[i+1])
 			if err != nil {
 				return nil, err
 			}
@@ -260,7 +263,7 @@ func yamlValue(n *yaml.Node) (any, error) {
 	case yaml.SequenceNode:
 		list := make([]any, 0, len(n.Content))
 		for _, c := range n.Content {
-			v, err := yamlValue(c)
+			v, err := planYAMLValue(c)
 			if err != nil {
 				return nil, err
 			}
@@ -268,7 +271,7 @@ func yamlValue(n *yaml.Node) (any, error) {
 		}
 		return list, nil
 	case yaml.AliasNode:
-		return yamlValue(n.Alias)
+		return planYAMLValue(n.Alias)
 	case yaml.ScalarNode:
 		if n.Tag == "!!timestamp" {
 			return n.Value, nil
@@ -282,9 +285,9 @@ func yamlValue(n *yaml.Node) (any, error) {
 	return nil, fmt.Errorf("line %d: unsupported YAML", n.Line)
 }
 
-// jsonToYAML renders v as YAML through its JSON form, so the field names and omissions are the JSON ones. Keys
+// planJSONToYAML renders v as YAML through its JSON form, so the field names and omissions are the JSON ones. Keys
 // come out sorted, which puts apiVersion, kind, metadata, spec and status in that order.
-func jsonToYAML(v any) ([]byte, error) {
+func planJSONToYAML(v any) ([]byte, error) {
 	raw, err := json.Marshal(v)
 	if err != nil {
 		return nil, err

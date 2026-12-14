@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package aihub
+package subscriptionplan
 
 import (
 	"encoding/json"
@@ -33,7 +33,7 @@ func cond(t, id, params string) Condition {
 }
 
 func TestNormalizeConditions_FillsDefaults(t *testing.T) {
-	got, err := normalizeConditions([]Condition{
+	got, err := NormalizeConditions([]Condition{
 		cond(ConditionTypeRequestCount, "", `{"limits":[{"count":100,"timeUnit":"minute"}]}`),
 		cond(ConditionTypeToolCallCount, "tool-calls", `{"limits":[{"count":3,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"allow"}`),
 		cond(ConditionTypeTokenCount, "", `{"limits":[{"count":5000,"timeAmount":1,"timeUnit":"DAY"}]}`),
@@ -49,19 +49,19 @@ func TestNormalizeConditions_FillsDefaults(t *testing.T) {
 }
 
 func TestNormalizeConditions_NoneIsUnlimited(t *testing.T) {
-	got, err := normalizeConditions(nil)
+	got, err := NormalizeConditions(nil)
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }
 
 func TestNormalizeConditions_Rejects(t *testing.T) {
 	limit := `{"limits":[{"count":1,"timeAmount":1,"timeUnit":"MINUTE"}]}`
-	tooMany := make([]Condition, 0, maxPlanConditions+1)
-	for i := 0; i <= maxPlanConditions; i++ {
+	tooMany := make([]Condition, 0, MaxPlanConditions+1)
+	for i := 0; i <= MaxPlanConditions; i++ {
 		tooMany = append(tooMany, cond(ConditionTypeCustom, fmt.Sprintf("c%d", i), `{}`))
 	}
-	windows := make([]string, 0, maxConditionWindows+1)
-	for i := 1; i <= maxConditionWindows+1; i++ {
+	windows := make([]string, 0, MaxConditionWindows+1)
+	for i := 1; i <= MaxConditionWindows+1; i++ {
 		windows = append(windows, fmt.Sprintf(`{"count":1,"timeAmount":%d,"timeUnit":"MINUTE"}`, i))
 	}
 	cases := []struct {
@@ -91,13 +91,13 @@ func TestNormalizeConditions_Rejects(t *testing.T) {
 		{"custom without params", []Condition{cond(ConditionTypeCustom, "x", ``)}, "send {} for a custom condition"},
 		{"custom params not an object", []Condition{cond(ConditionTypeCustom, "x", `[1]`)}, "must be a JSON object"},
 		{"custom empty key", []Condition{cond(ConditionTypeCustom, "x", `{" ":1}`)}, "empty key"},
-		{"custom params too big", []Condition{cond(ConditionTypeCustom, "x", `{"v":"`+strings.Repeat("a", maxCustomConditionParamsBytes)+`"}`)}, "at most 4096 bytes"},
+		{"custom params too big", []Condition{cond(ConditionTypeCustom, "x", `{"v":"`+strings.Repeat("a", MaxCustomConditionParamsBytes)+`"}`)}, "at most 4096 bytes"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := normalizeConditions(tc.conditions)
+			_, err := NormalizeConditions(tc.conditions)
 			require.Error(t, err)
-			var v *validationError
+			var v *ValidationError
 			require.True(t, errors.As(err, &v), "a bad condition is a validation error (400), got %T", err)
 			assert.Contains(t, err.Error(), tc.want)
 		})
@@ -105,22 +105,22 @@ func TestNormalizeConditions_Rejects(t *testing.T) {
 }
 
 func TestSameConditions_IgnoresStoredFormatting(t *testing.T) {
-	a, err := normalizeConditions([]Condition{cond(ConditionTypeCustom, "x", `{"b":1,"a":2}`)})
+	a, err := NormalizeConditions([]Condition{cond(ConditionTypeCustom, "x", `{"b":1,"a":2}`)})
 	require.NoError(t, err)
 	// What PostgreSQL's JSONB hands back: other key order, spaces.
-	b, err := normalizeConditions([]Condition{cond(ConditionTypeCustom, "x", `{"a": 2, "b": 1}`)})
+	b, err := NormalizeConditions([]Condition{cond(ConditionTypeCustom, "x", `{"a": 2, "b": 1}`)})
 	require.NoError(t, err)
-	assert.True(t, sameConditions(a, b))
+	assert.True(t, SameConditions(a, b))
 }
 
 func TestWindowKey(t *testing.T) {
-	assert.Equal(t, windowKey(60, "MINUTE"), windowKey(1, "HOUR"))
-	assert.Equal(t, windowKey(24, "HOUR"), windowKey(1, "DAY"))
-	assert.NotEqual(t, windowKey(30, "DAY"), windowKey(1, "MONTH"), "months match only months")
+	assert.Equal(t, WindowKey(60, "MINUTE"), WindowKey(1, "HOUR"))
+	assert.Equal(t, WindowKey(24, "HOUR"), WindowKey(1, "DAY"))
+	assert.NotEqual(t, WindowKey(30, "DAY"), WindowKey(1, "MONTH"), "months match only months")
 }
 
 func TestNormalizeConditions_KeepsAGivenTokenType(t *testing.T) {
-	got, err := normalizeConditions([]Condition{
+	got, err := NormalizeConditions([]Condition{
 		cond(ConditionTypeTokenCount, "", `{"limits":[{"count":5,"timeUnit":"MINUTE"}],"tokenType":"prompt"}`),
 	})
 	require.NoError(t, err)
@@ -129,15 +129,15 @@ func TestNormalizeConditions_KeepsAGivenTokenType(t *testing.T) {
 }
 
 func TestSameConditions_SeesADifference(t *testing.T) {
-	a, err := normalizeConditions([]Condition{cond(ConditionTypeCustom, "x", `{"a":1}`)})
+	a, err := NormalizeConditions([]Condition{cond(ConditionTypeCustom, "x", `{"a":1}`)})
 	require.NoError(t, err)
-	b, err := normalizeConditions([]Condition{cond(ConditionTypeCustom, "x", `{"a":2}`)})
+	b, err := NormalizeConditions([]Condition{cond(ConditionTypeCustom, "x", `{"a":2}`)})
 	require.NoError(t, err)
-	assert.False(t, sameConditions(a, b))
+	assert.False(t, SameConditions(a, b))
 }
 
 func TestWindowKey_KeepsAnOverflowingLengthApart(t *testing.T) {
 	huge := math.MaxInt / 60
-	assert.Equal(t, fmt.Sprintf("HOUR%d", huge+1), windowKey(huge+1, "HOUR"))
-	assert.NotEqual(t, windowKey(huge+1, "HOUR"), windowKey(1, "MINUTE"))
+	assert.Equal(t, fmt.Sprintf("HOUR%d", huge+1), WindowKey(huge+1, "HOUR"))
+	assert.NotEqual(t, WindowKey(huge+1, "HOUR"), WindowKey(1, "MINUTE"))
 }

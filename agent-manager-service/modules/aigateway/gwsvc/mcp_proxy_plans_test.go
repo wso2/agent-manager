@@ -19,6 +19,7 @@ import (
 	"context"
 	"errors"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -29,6 +30,7 @@ import (
 
 func TestOfferedPlans(t *testing.T) {
 	ctx := context.Background()
+	past, future := time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour)
 	plans := NewSubscriptionPlans()
 	plans.Use(func() (subplanv1.Source, bool) {
 		return planList{
@@ -36,6 +38,8 @@ func TestOfferedPlans(t *testing.T) {
 			{ID: "2", Handle: "silver", Status: "ACTIVE"},
 			{ID: "3", Handle: "old", Status: "INACTIVE"},
 			{ID: "4", Handle: "retired", Status: "ACTIVE", Deprecated: true},
+			{ID: "5", Handle: "lapsed", Status: "ACTIVE", ExpiryTime: &past},
+			{ID: "6", Handle: "later", Status: "ACTIVE", ExpiryTime: &future},
 		}, true
 	})
 	svc := &MCPProxyService{plans: plans}
@@ -66,25 +70,43 @@ func TestOfferedPlans(t *testing.T) {
 		assert.Equal(t, []string{"old", "gold"}, got)
 	})
 
-	t.Run("a deprecated plan can't be added, and blocks other changes until it is removed", func(t *testing.T) {
+	t.Run("an expired plan can't be added; one already offered stays, as an inactive one does", func(t *testing.T) {
+		_, err := svc.offeredPlans(ctx, "org", list("lapsed"), nil)
+		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "expired plan: %v", err)
+		assert.Contains(t, err.Error(), "has expired")
+
+		got, err := svc.offeredPlans(ctx, "org", list("lapsed", "gold"), []string{"lapsed"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"lapsed", "gold"}, got)
+
+		got, err = svc.offeredPlans(ctx, "org", list("later"), nil)
+		require.NoError(t, err, "a plan expiring later can be added")
+		assert.Equal(t, []string{"later"}, got)
+	})
+
+	t.Run("a deprecated plan can't be added; one already offered stays beside other changes", func(t *testing.T) {
 		_, err := svc.offeredPlans(ctx, "org", list("retired"), nil)
 		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "deprecated plan: %v", err)
 		assert.Contains(t, err.Error(), "can't be offered")
 
 		got, err := svc.offeredPlans(ctx, "org", list("retired"), []string{"retired"})
-		require.NoError(t, err, "the same list sent back is kept, so other edits of the proxy save")
+		require.NoError(t, err, "the same list sent back is kept")
 		assert.Equal(t, []string{"retired"}, got)
 
-		_, err = svc.offeredPlans(ctx, "org", list("retired", "gold"), []string{"retired"})
-		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "adding beside it: %v", err)
-		assert.Contains(t, err.Error(), "remove it before changing the offered plans")
+		got, err = svc.offeredPlans(ctx, "org", list("retired", "gold"), []string{"retired"})
+		require.NoError(t, err, "adding a plan beside it")
+		assert.Equal(t, []string{"retired", "gold"}, got)
 
-		_, err = svc.offeredPlans(ctx, "org", list("retired"), []string{"retired", "gold"})
-		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "removing another plan while keeping it: %v", err)
+		got, err = svc.offeredPlans(ctx, "org", list("retired"), []string{"retired", "gold"})
+		require.NoError(t, err, "removing another plan while keeping it")
+		assert.Equal(t, []string{"retired"}, got)
 
 		got, err = svc.offeredPlans(ctx, "org", list("gold"), []string{"retired"})
 		require.NoError(t, err, "removing it is allowed")
 		assert.Equal(t, []string{"gold"}, got)
+
+		_, err = svc.offeredPlans(ctx, "org", list("gold", "retired"), []string{"gold"})
+		require.True(t, errors.Is(err, httpx.ErrInvalidInput), "adding it back once removed: %v", err)
 	})
 
 	t.Run("an inactive plan already offered stays beside other changes", func(t *testing.T) {
@@ -134,4 +156,25 @@ type failingPlans struct{ planList }
 
 func (failingPlans) ListPlans(context.Context, string) ([]subplanv1.Plan, error) {
 	return nil, errors.New("database unavailable")
+}
+
+func TestUnretainablePlan(t *testing.T) {
+	tests := []struct {
+		name                      string
+		handles, recorded, locked []string
+		want                      string
+	}{
+		{"nothing changed concurrently", []string{"retired", "silver"}, []string{"retired", "gold"}, []string{"retired", "gold"}, ""},
+		{"a kept plan was removed concurrently", []string{"retired", "silver"}, []string{"retired", "gold"}, []string{"gold"}, "retired"},
+		{"a removed plan this request also removes", []string{"silver"}, []string{"retired", "gold"}, []string{"gold"}, ""},
+		{"an added plan is checked as an addition", []string{"silver"}, []string{"gold"}, []string{}, ""},
+		{"a plan added concurrently", []string{"gold"}, []string{"gold"}, []string{"gold", "bronze"}, ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := unretainablePlan(tt.handles, tt.recorded, tt.locked); got != tt.want {
+				t.Errorf("unretainablePlan() = %q, want %q", got, tt.want)
+			}
+		})
+	}
 }

@@ -57,6 +57,10 @@ type Config struct {
 	// lists one before anything has been written to it.
 	DefaultOrg DefaultOrgConfig
 
+	// DefaultSubscriptionPlansEnabled gives every new organization the default subscription plans (tool-call and
+	// token limits, repositories.DefaultSubscriptionPlans). Existing organizations never get them.
+	DefaultSubscriptionPlansEnabled bool
+
 	// JWT Signing configuration for agent API tokens
 	JWTSigning JWTSigningConfig
 

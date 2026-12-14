@@ -64,9 +64,11 @@ type AppParams struct {
 	// LLMProviderController serves the LLM providers.
 	LLMProviderController controllers.LLMProviderController
 	// MCPServerController serves the MCP servers.
-	MCPServerController    controllers.MCPServerController
-	AgentThunderReconciler services.AgentThunderReconcilerService
-	SecretJobWorker        services.SecretJobWorker
+	MCPServerController controllers.MCPServerController
+	// SubscriptionPlanController serves the subscription plans.
+	SubscriptionPlanController controllers.SubscriptionPlanController
+	AgentThunderReconciler     services.AgentThunderReconcilerService
+	SecretJobWorker            services.SecretJobWorker
 
 	// Services
 	InfraResourceManager     services.InfraResourceManager

@@ -39,6 +39,7 @@ var CorePermissions = []Permission{
 	LLMProviderTemplateCreate, LLMProviderTemplateRead, LLMProviderTemplateUpdate, LLMProviderTemplateDelete,
 	LLMProviderCreate, LLMProviderRead, LLMProviderUpdate, LLMProviderDelete,
 	MCPServerCreate, MCPServerRead, MCPServerUpdate, MCPServerDelete,
+	SubscriptionPlanCreate, SubscriptionPlanRead, SubscriptionPlanUpdate, SubscriptionPlanDelete,
 	EventsRead, EventsManage,
 	RoleCreate, RoleRead, RoleUpdate, RoleDelete,
 	GroupCreate, GroupRead, GroupUpdate, GroupDelete,

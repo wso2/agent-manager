@@ -14,8 +14,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package aihub provides E2E operation helpers for the AI Hub module's subscription plans API.
-package aihub
+// Package subscriptionplan provides E2E operation helpers for the core's subscription plans API.
+package subscriptionplan
 
 import (
 	"fmt"

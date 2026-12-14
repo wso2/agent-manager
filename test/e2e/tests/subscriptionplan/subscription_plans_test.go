@@ -14,11 +14,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Validates the AI Hub module's subscription plans: the module is on in the full distribution, and a
-// plan is created with conditions, refused when duplicated or priced, found by search, updated (omitted
-// fields kept) and deleted.
+// Validates subscription plans, core resources served whichever modules are on: a plan is created with
+// conditions, refused when duplicated or priced, found by search, updated (omitted fields kept) and deleted.
 
-package aihub
+package subscriptionplan
 
 import (
 	"net/http"
@@ -28,26 +27,25 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/wso2/agent-manager/test/e2e/framework"
-	aihubop "github.com/wso2/agent-manager/test/e2e/operations/aihub"
+	planop "github.com/wso2/agent-manager/test/e2e/operations/subscriptionplan"
 )
 
-var _ = Describe("Subscription Plans", Label("ai-hub", "subscription-plans"), Ordered, func() {
+var _ = Describe("Subscription Plans", Label("subscription-plans"), Ordered, func() {
 	var planID string
 
 	BeforeAll(func() {
-		skipWithoutAIHub()
 		planID = "e2e-test-plan-" + uuid.New().String()[:8]
 	})
 
 	AfterAll(func() {
 		if planID != "" {
-			aihubop.DeprecatePlanBestEffort(Client, planID)
+			planop.DeprecatePlanBestEffort(Client, planID)
 		}
 	})
 
 	It("should create a plan whose conditions are normalized", func() {
 		description := "E2E plan"
-		plan := aihubop.CreatePlan(Default, Client, framework.SubscriptionPlanRequest{
+		plan := planop.CreatePlan(Default, Client, framework.SubscriptionPlanRequest{
 			ID: planID, DisplayName: "E2E Gold", Description: &description,
 			Conditions: []framework.PlanCondition{
 				{Type: "request-count", Params: framework.PlanConditionParams{
@@ -67,44 +65,44 @@ var _ = Describe("Subscription Plans", Label("ai-hub", "subscription-plans"), Or
 	})
 
 	It("should refuse a duplicate plan", func() {
-		aihubop.CreatePlanExpectError(Default, Client,
+		planop.CreatePlanExpectError(Default, Client,
 			framework.SubscriptionPlanRequest{ID: planID, DisplayName: "Duplicate"},
 			http.StatusConflict, "SUBSCRIPTION_PLAN_EXISTS")
 	})
 
 	It("should refuse a priced plan", func() {
-		aihubop.CreatePlanExpectError(Default, Client,
+		planop.CreatePlanExpectError(Default, Client,
 			framework.SubscriptionPlanRequest{ID: planID + "-paid", DisplayName: "Paid",
 				Pricing: map[string]any{"flatAmount": 10, "currency": "USD", "billingPeriod": "MONTH"}},
 			http.StatusBadRequest, "VALIDATION_FAILED")
 	})
 
 	It("should find the plan by search", func() {
-		list := aihubop.ListPlans(Default, Client, planID)
+		list := planop.ListPlans(Default, Client, planID)
 		Expect(list.List).To(HaveLen(1))
 		Expect(list.List[0].ID).To(Equal(planID))
 	})
 
 	It("should update the plan, keeping omitted fields", func() {
-		plan := aihubop.UpdatePlan(Default, Client, planID, framework.SubscriptionPlanRequest{
+		plan := planop.UpdatePlan(Default, Client, planID, framework.SubscriptionPlanRequest{
 			DisplayName: "E2E Gold v2", Status: "INACTIVE"})
 		Expect(plan.DisplayName).To(Equal("E2E Gold v2"))
 		Expect(plan.Status).To(Equal("INACTIVE"))
 		Expect(plan.Description).To(Equal("E2E plan"), "an omitted description is kept")
 		Expect(plan.Conditions).To(HaveLen(2), "omitted conditions are kept")
-		Expect(aihubop.GetPlan(Default, Client, planID).DisplayName).To(Equal("E2E Gold v2"))
+		Expect(planop.GetPlan(Default, Client, planID).DisplayName).To(Equal("E2E Gold v2"))
 	})
 
 	It("should create the plan with the control plane as its origin", func() {
-		Expect(aihubop.GetPlan(Default, Client, planID).Origin).To(Equal("ai-control-plane"))
+		Expect(planop.GetPlan(Default, Client, planID).Origin).To(Equal("ai-control-plane"))
 	})
 
 	It("should deprecate the plan, which stays read only", func() {
-		plan := aihubop.DeprecatePlan(Default, Client, planID)
+		plan := planop.DeprecatePlan(Default, Client, planID)
 		Expect(plan.Deprecated).To(BeTrue())
-		Expect(aihubop.GetPlan(Default, Client, planID).Deprecated).To(BeTrue(), "a deprecated plan is kept")
+		Expect(planop.GetPlan(Default, Client, planID).Deprecated).To(BeTrue(), "a deprecated plan is kept")
 
-		resp, err := Client.Put(aihubop.PlansPath+"/"+planID, framework.SubscriptionPlanRequest{ID: planID, DisplayName: "E2E Gold v3"})
+		resp, err := Client.Put(planop.PlansPath+"/"+planID, framework.SubscriptionPlanRequest{ID: planID, DisplayName: "E2E Gold v3"})
 		Expect(err).NotTo(HaveOccurred())
 		defer resp.Body.Close()
 		Expect(resp.StatusCode).To(Equal(http.StatusConflict), "a deprecated plan can't change")

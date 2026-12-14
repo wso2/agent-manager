@@ -33,6 +33,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
 
 var perMinute = []portalclient.PlanLimit{{LimitType: "REQUEST_COUNT", LimitCount: 100, TimeUnit: "MINUTE", TimeAmount: 1}}
@@ -298,13 +299,13 @@ func TestListingWithoutPlanLookupOffersNone(t *testing.T) {
 }
 
 func TestRequestLimits(t *testing.T) {
-	params, err := json.Marshal(Limits{Limits: []Window{{Count: 100, TimeAmount: 1, TimeUnit: "MINUTE"}, {Count: 5000, TimeAmount: 0, TimeUnit: "DAY"}}})
+	params, err := json.Marshal(subscriptionplan.Limits{Limits: []subscriptionplan.Window{{Count: 100, TimeAmount: 1, TimeUnit: "MINUTE"}, {Count: 5000, TimeAmount: 0, TimeUnit: "DAY"}}})
 	require.NoError(t, err)
-	tokens, err := json.Marshal(Limits{Limits: []Window{{Count: 9, TimeAmount: 1, TimeUnit: "HOUR"}}})
+	tokens, err := json.Marshal(subscriptionplan.Limits{Limits: []subscriptionplan.Window{{Count: 9, TimeAmount: 1, TimeUnit: "HOUR"}}})
 	require.NoError(t, err)
-	got := requestLimits([]Condition{
-		{ID: ConditionIDTokens, Type: ConditionTypeTokenCount, Params: tokens},
-		{ID: ConditionIDRequests, Type: ConditionTypeRequestCount, Params: params},
+	got := requestLimits([]subscriptionplan.Condition{
+		{ID: subscriptionplan.ConditionIDTokens, Type: subscriptionplan.ConditionTypeTokenCount, Params: tokens},
+		{ID: subscriptionplan.ConditionIDRequests, Type: subscriptionplan.ConditionTypeRequestCount, Params: params},
 	})
 	assert.Equal(t, []portalclient.PlanLimit{
 		{LimitType: "REQUEST_COUNT", LimitCount: 100, TimeUnit: "MINUTE", TimeAmount: 1},

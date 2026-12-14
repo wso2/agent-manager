@@ -32,6 +32,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -49,6 +50,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
@@ -207,6 +209,11 @@ func (m planGatewayModule) Start(_ context.Context, rt modkit.Runtime) error {
 func newPlansWorld(t *testing.T) plansWorld {
 	t.Helper()
 	database := db.GetDB() // not db.DB: its operation timeout would run out before a later restart
+	// The suite counts the plans it makes, so its organizations start without the default plans
+	// (repositories.TestDefaultSubscriptionPlans covers those).
+	cfg := config.GetConfig()
+	cfg.DefaultSubscriptionPlansEnabled = false
+	t.Cleanup(func() { cfg.DefaultSubscriptionPlansEnabled = true })
 	gateways := &planGateways{}
 	mods := []modkit.Module{aihub.Module(), planGatewayModule{gateways: gateways}}
 	err := migrate.ApplyAll(context.Background(), dbtest.AdminDB(t), config.GetConfig().Database.Driver, mods)
@@ -225,13 +232,14 @@ func newPlansWorld(t *testing.T) plansWorld {
 	org, handle := newOrg()
 	otherOrg, otherHandle := newOrg()
 	fullScopes := []string{
-		"amp:ai_hub:plan:read", "amp:ai_hub:plan:create", "amp:ai_hub:plan:update", "amp:ai_hub:plan:delete",
+		"amp:subscription_plan:read", "amp:subscription_plan:create", "amp:subscription_plan:update", "amp:subscription_plan:delete",
 		"amp:ai_hub:webhook_secret:read", "amp:ai_hub:webhook_secret:create", "amp:ai_hub:webhook_secret:rotate",
 		"amp:ai_hub:webhook_secret:delete",
 	}
 	full := params(moduleAuth(org, handle, fullScopes...))
-	reader := params(moduleAuth(org, handle, "amp:ai_hub:plan:read"))
-	limited := params(moduleAuth(org, handle))
+	// Plans are core resources an admin holds; the reader and the limited caller are admins without them.
+	reader := params(authWithoutPlans(org, handle, "amp:subscription_plan:read"))
+	limited := params(authWithoutPlans(org, handle))
 	other := params(moduleAuth(otherOrg, otherHandle, fullScopes...))
 
 	var stopCurrent func()
@@ -271,6 +279,28 @@ func newPlansWorld(t *testing.T) plansWorld {
 	})
 	// Every module starts off: tests turn ai-hub on (installPlans).
 	return start()
+}
+
+// authWithoutPlans signs in as moduleAuth does, without the core's subscription plan permissions the admin role
+// holds, plus extra.
+func authWithoutPlans(org, handle string, extra ...string) jwtassertion.Middleware {
+	scopes := extra
+	for _, p := range rbac.PredefinedRolePermissions[rbac.RoleAdmin] {
+		if !strings.HasPrefix(string(p), "subscription_plan:") {
+			scopes = append(scopes, p.Scope())
+		}
+	}
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := &jwtassertion.TokenClaims{
+				Sub: "module-tester", Scope: strings.Join(scopes, " "), OuId: org, OuHandle: handle,
+				RegisteredClaims: jwt.RegisteredClaims{ExpiresAt: jwt.NewNumericDate(time.Now().Add(time.Hour))},
+			}
+			ctx := jwtassertion.ContextWithTokenClaimsAndScope(r.Context(), claims)
+			ctx = jwtassertion.ContextWithJWT(ctx, "test-token")
+			next.ServeHTTP(w, r.WithContext(ctx))
+		})
+	}
 }
 
 // planDoc is a plan document to send: metadata.name is the handle, spec the rest.
@@ -386,7 +416,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 		projectDocument("plans", "Plans", nil))
 	require.Equal(t, http.StatusAccepted, code, string(body))
 
-	t.Run("installable: not served until it is installed", func(t *testing.T) {
+	t.Run("core: served with the AI Hub off, and on", func(t *testing.T) {
 		w = deactivatePlans(t, w)
 		w = installPlans(t, w)
 	})
@@ -420,7 +450,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 		code, body := w.call(t, w.full, http.MethodGet, plansPath+"/gold", nil)
 		require.Equal(t, http.StatusOK, code, string(body))
 		p := decodeAs[planBody](t, body)
-		assert.Equal(t, aihub.OriginControlPlane, p.Origin)
+		assert.Equal(t, subscriptionplan.OriginControlPlane, p.Origin)
 		assert.False(t, p.Deprecated)
 	})
 
@@ -674,7 +704,7 @@ func TestSubscriptionPlansModule(t *testing.T) {
 		code, _ = w.call(t, w.full, http.MethodDelete, plansPath+"/missing", nil)
 		assert.Equal(t, http.StatusNotFound, code)
 		var plans int64
-		require.NoError(t, db.DB(ctx).Raw(`SELECT COUNT(*) FROM mod_ai_hub_subscription_plans WHERE org_id = ? AND handle = ?`,
+		require.NoError(t, db.DB(ctx).Raw(`SELECT COUNT(*) FROM subscription_plans WHERE org_id = ? AND handle = ?`,
 			w.org, "legacy").Scan(&plans).Error)
 		assert.EqualValues(t, 1, plans, "nothing is removed")
 	})
@@ -876,7 +906,7 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 		assert.Contains(t, body, "SUBSCRIPTION_PLAN_DEPRECATED")
 	})
 
-	t.Run("disabled: neither the API nor the webhook answers", func(t *testing.T) {
+	t.Run("disabled: the webhook doesn't answer, and the plans API, the core's, still does", func(t *testing.T) {
 		w = deactivatePlans(t, w)
 		code, body := send(t, w.internal, delivery(t, w.org, "subscription_plan.created", gone, time.Now(), time.Now()))
 		assert.Equal(t, http.StatusUnauthorized, code, body)
@@ -884,11 +914,14 @@ func TestSubscriptionPlanWebhook(t *testing.T) {
 	})
 }
 
-// deactivatePlans restarts the world with every module off and checks the plans routes answer 501.
+// deactivatePlans restarts the world with every module off and checks the plans routes, which are the core's,
+// still answer while the AI Hub's webhook secrets answer 501.
 func deactivatePlans(t *testing.T, w plansWorld) plansWorld {
 	t.Helper()
 	w = w.restart()
 	code, _ := w.call(t, w.full, http.MethodGet, plansPath, nil)
+	require.Equal(t, http.StatusOK, code)
+	code, _ = w.call(t, w.full, http.MethodGet, "/api/v1/webhook-secrets", nil)
 	require.Equal(t, http.StatusNotImplemented, code)
 	return w
 }

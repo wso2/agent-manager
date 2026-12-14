@@ -143,6 +143,37 @@ CREATE TABLE mcp_servers (
     CONSTRAINT ck_mcp_servers_5 CHECK (server_info IS NULL OR json_valid(server_info))
 );
 
+CREATE TABLE subscription_plans (
+    id TEXT NOT NULL,
+    org_id TEXT NOT NULL,
+    handle TEXT NOT NULL,
+    display_name TEXT NOT NULL,
+    description TEXT,
+    status TEXT NOT NULL,
+    expiry_time TIMESTAMP,
+    created_by TEXT,
+    updated_by TEXT,
+    created_at TIMESTAMP NOT NULL,
+    updated_at TIMESTAMP NOT NULL,
+    source_changed_at TIMESTAMP,
+    origin TEXT NOT NULL,
+    deprecated_at TIMESTAMP,
+    CONSTRAINT pk_subscription_plans PRIMARY KEY (id),
+    CONSTRAINT uq_subscription_plans_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_subscription_plans_org_id_id UNIQUE (org_id, id)
+);
+
+CREATE TABLE subscription_plan_conditions (
+    org_id TEXT NOT NULL,
+    plan_id TEXT NOT NULL,
+    condition_id TEXT NOT NULL,
+    condition_type TEXT NOT NULL,
+    params BLOB NOT NULL,
+    sort_order INTEGER NOT NULL,
+    CONSTRAINT pk_subscription_plan_conditions PRIMARY KEY (plan_id, condition_id),
+    CONSTRAINT fk_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES subscription_plans (org_id, id) ON DELETE CASCADE
+);
+
 CREATE TABLE managed_resources (
     kind TEXT NOT NULL,
     resource_id TEXT NOT NULL,
