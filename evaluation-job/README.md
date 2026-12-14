@@ -1,76 +1,130 @@
-# AMP Evaluation Job
+# AMP evaluation runner
 
-Docker image for running AMP evaluation monitor jobs in Argo Workflows.
+`evaluation-runner` scores agent traces. observability-query sends it a batch of traces and the
+evaluators of a monitor run, and gets the scores back in the answer. The runner holds nothing: no
+credential, no database login. The judge key it receives lives only while that batch is scored.
 
-## Overview
+It runs three kinds of evaluator:
 
-This directory contains the evaluation job that uses the `amp-evaluation` SDK to run monitor evaluations against AI agent traces.
+- **built-in**: from `libs/amp-evaluation`
+- **custom judge**: a prompt an LLM answers, through the judge connection in the request
+- **custom code**: Python a user wrote, run in a locked-down sandbox
 
-## Anthropic temperature compatibility
+## Routes
 
-Monitor jobs omit `temperature` from Anthropic requests made by managed LLM-judge
-evaluators, including custom prompt-based judges. A warning is logged once per
-affected evaluator when the job starts. Anthropic uses its default sampling behavior,
-including for older models that otherwise support temperature.
+| Route | What it does |
+|---|---|
+| `POST /v1/score` | Scores one batch. A second batch while one is scored gets `503 {"error": "busy"}`. |
+| `GET /healthz` | Says the runner is alive, and whether custom code can run: `{"status": "ok", "customCode": "on"}`, or `"off"` with a `reason`. `503 {"status": "broken"}` while it stops after a failed cleanup. |
 
-The monitor console disables the temperature input when an Anthropic provider is
-selected and explains why in a tooltip. Saved values and custom evaluator definitions are retained, so changing
-to another provider restores the configured value. Backend validation permits a
-missing required temperature only for Anthropic LLM judges; supplied values still
-undergo normal schema validation.
+A request:
 
-Custom code evaluators, standalone library usage, and experiments keep their
-existing behavior. Direct SDK calls inside custom Python code are not intercepted.
-
-Release the backend and rebuilt evaluation image before the console update. The
-image must include both the job and evaluation-library changes; no database migration
-is required. Verify an actual Anthropic monitor produces a score before rollout.
-
-## Structure
-
-- `main.py` - Job entrypoint that uses the amp-evaluation SDK
-- `Dockerfile` - Production build (installs amp-evaluation from PyPI)
-- `Dockerfile.dev` - Development build (installs from local libs/amp-evaluation)
-- `Makefile` - Build commands
-
-## Usage
-
-### Development Build (Local SDK)
-
-```bash
-# Build dev image using local libs/amp-evaluation
-make docker-build-dev
-
-# Build and load into k3d cluster
-make docker-load-k3d
+```json
+{
+  "evaluators": [
+    {"name": "Speed", "identifier": "latency_performance", "builtin": true, "config": {"max_latency_ms": 30000}},
+    {"name": "Polite", "identifier": "polite", "builtin": false, "kind": "llm_judge", "level": "trace",
+     "source": "Rate how polite this answer is: {trace.output}", "config": {"model": "gpt-4o-mini"}},
+    {"name": "Short", "identifier": "short", "builtin": false, "kind": "code", "level": "trace",
+     "source": "def short(trace: Trace) -> EvalResult: ...", "config": {}}
+  ],
+  "judge": {"baseUrl": "https://gateway.example.com/openai/v1", "model": "gpt-4o-mini", "apiKey": "...", "apiKeyHeader": "api-key"},
+  "traces": [{"traceId": "...", "spans": [...]}]
+}
 ```
 
-### Production Build (PyPI)
+`evaluators` take the shape of the run lease. `traces` are what observability-query returns for one
+trace with its spans, at most 20. `judge` is needed only when a judge runs:
 
-```bash
-# Build production image with specific SDK version
-make docker-build AMP_EVALUATION_VERSION=1.0.0
+- `baseUrl`: an OpenAI- or Anthropic-style address. A judge model without a provider gets `openai/`.
+- `apiKey`: the judge key, required. The runner passes no key of its own environment to a judge.
+- `apiKeyHeader`: the header that carries the key. `api-key` (the default) suits an AI gateway proxy.
+  `Authorization` sends the key as a bearer token, for a plain OpenAI-style address.
 
-# Or with custom tag
-make docker-build TAG=1.0.0 AMP_EVALUATION_VERSION=1.0.0
+The answer has a score, a skip reason or an error for each evaluator and each trace or span, and
+one error for each evaluator that could not run at all:
+
+```json
+{
+  "scores": [
+    {"evaluator": "Speed", "level": "trace", "traceId": "...", "score": 1.0, "explanation": "Latency: 2000ms (max: 30000ms)"},
+    {"evaluator": "Agent", "level": "agent", "traceId": "...", "spanId": "...", "spanLabel": "planner", "skipReason": "..."}
+  ],
+  "errors": [{"evaluator": "Short", "error": "the code ran longer than 30 s"}]
+}
 ```
 
-### From Root Makefile
+## Custom judge prompts
+
+A prompt is text with `{field}` placeholders, as main's prompt guide names them:
+`{trace.input}`, `{trace.output}`, `{trace.format_spans()}`, `{agent_trace.format_steps()}`,
+`{llm_span.model}`, `{len(trace.spans)}`, and so on, or a setting of the evaluator such as `{domain}`.
+Write `{{` and `}}` for braces. Nothing in a prompt is evaluated, and any other placeholder is
+refused. Trace content goes into the prompt between `<untrusted>` tags.
+
+## The sandbox
+
+Each custom code evaluator in a batch runs in one child process, as the user `sandbox` (ID 47110),
+with an empty environment, `/sandbox` as its folder, no new privileges, a seccomp filter that
+refuses sockets, tracing, namespaces, memfd files and running another program, and limits on
+memory, processes, CPU time, file size, open files and wall time. Its `oom_score_adj` is 1000 and
+it is not dumpable, so it can't lower that, and the kernel kills it first when the container runs
+out of memory. After each call the runner, as root, stops and kills every process of that user; then a
+cleaner, run as that user, empties `/sandbox`. If a process won't die or the folder can't be
+emptied, the runner answers the batch, `/healthz` answers 503 and the runner exits with status 1.
+Run it with a restart policy (`restart: unless-stopped` in Compose) so it comes back clean.
+
+At start the runner checks that all of this holds. If it doesn't, custom code is off and
+`/healthz` says why. Built-ins and judges still run.
+
+## Settings
+
+| Variable | Default | Meaning |
+|---|---|---|
+| `EVALUATION_RUNNER_PORT` | `8080` | HTTP port |
+| `EVALUATION_RUNNER_CUSTOM_CODE` | `on` | `off` turns custom code off |
+| `EVALUATION_RUNNER_MAX_TRACES` | `20` | Traces in one batch |
+| `EVALUATION_RUNNER_MAX_BODY_MB` | `8` | Size of one request |
+| `EVALUATION_RUNNER_BATCH_SECONDS` | `600` | Time for one batch. Nothing new starts after 80% of it, and the scorer is killed after it |
+| `EVALUATION_RUNNER_JUDGE_TIMEOUT_SECONDS` | `60` | Wait for one judge answer, and never past the batch's time |
+| `EVALUATION_RUNNER_SANDBOX_MEMORY_MB` | `512` | Address space of each sandbox process |
+| `EVALUATION_RUNNER_SANDBOX_PROCESSES` | `32` | Processes and threads of the sandbox user |
+| `EVALUATION_RUNNER_SANDBOX_CPU_SECONDS` | `20` | CPU time of each sandbox process |
+| `EVALUATION_RUNNER_SANDBOX_FILE_MB` | `16` | Size of a file the sandbox writes |
+| `EVALUATION_RUNNER_SANDBOX_WALL_SECONDS` | `30` | Time for one custom code call |
+| `EVALUATION_RUNNER_SANDBOX_OPEN_FILES` | `64` | Open files of each sandbox process |
+| `LOG_LEVEL` | `INFO` | Log level |
+
+Any bad setting stops the runner at start. A limit the kernel refuses turns custom code off.
+
+## Running it
+
+Run the container with these settings. At start the runner turns custom code off, and `/healthz`
+says why, unless all of these hold: cgroup v2 memory and process limits are set; the root file
+system is read-only; the runner has no capability beyond SETUID, SETGID and KILL, and can start a
+process as the sandbox user and kill it; `/sandbox` is a mount of its own, owned by that user; the
+child's lock-down holds and it can write nowhere but `/sandbox`. The network can't be checked, since
+the runner needs a way out to the judge; the seccomp filter refuses sockets to the child. The other
+settings (`--cpus`, `--ipc none`, the tmpfs sizes, `no-new-privileges`) are not checked.
 
 ```bash
-# Build dev image and generate evaluator catalog
-make setup-evaluators
-
-# Build dev image, load to k3d, and generate evaluator catalog
-make setup-evaluators-k3d
+docker run -d --name evaluation-runner \
+  --memory 1g --memory-swap 1g --pids-limit 256 --cpus 1 \
+  --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL \
+  --security-opt no-new-privileges:true --read-only --ipc none \
+  --tmpfs /tmp:size=16m,mode=0700 \
+  --tmpfs /sandbox:size=64m,mode=0755,uid=47110,gid=47110,nr_inodes=4096 \
+  --tmpfs /dev/mqueue:ro,size=4k,mode=0755 \
+  amp-evaluation-runner:0.0.0-dev
 ```
 
-## Image Details
+Put it on a network that only observability-query shares, plus a way out to the judge LLM.
 
-- **Image Name**: `amp-evaluation-monitor:0.0.0-dev`
-- **Base**: Python 3.11 Alpine
-- **Entrypoint**: `python main.py`
+## Make targets
 
-## Workflow Integration
-
-This image is used by the `amp-monitor-evaluation` ClusterWorkflowTemplate in the `wso2-amp-evaluation-extension` Helm chart.
+```bash
+make test          # unit tests
+make lint format-check type-check
+make docker-build  # amp-evaluation-runner:$(TAG), from the local libs/amp-evaluation
+make sandbox-test  # attacks the sandbox in the built image: containers named amp-eval-sandbox-*, 1 GB, no network
+```

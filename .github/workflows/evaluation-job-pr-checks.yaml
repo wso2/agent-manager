@@ -1,4 +1,4 @@
-name: Evaluation Job
+name: Evaluation Runner
 
 # Evaluation is out of AMP 2.x until it returns as a module; run by hand only.
 on:
@@ -58,13 +58,12 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ../libs/amp-evaluation
-          pip install -r requirements.txt
+          pip install -c constraints.txt ../libs/amp-evaluation -r requirements.txt
           pip install pytest pytest-cov
 
       - name: Run tests
         run: |
-          pytest test_main.py -v
+          pytest -v
 
   type-check:
     name: Type Check
@@ -85,9 +84,8 @@ jobs:
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ../libs/amp-evaluation
-          pip install -r requirements.txt
+          pip install -c constraints.txt ../libs/amp-evaluation -r requirements.txt
           pip install mypy
 
       - name: Run mypy
-        run: mypy main.py --install-types --non-interactive
+        run: mypy main.py scorer.py sandbox.py sandbox_child.py settings.py prompts.py --install-types --non-interactive

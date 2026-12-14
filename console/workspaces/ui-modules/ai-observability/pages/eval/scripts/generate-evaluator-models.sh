@@ -294,11 +294,11 @@ lines.append('')
 
 print("\n".join(lines))
 
-# Write the AI copilot guide to the webapp public/prompts directory
+# Write the AI copilot guide to the web-ui public/prompts directory
 import os, sys
 output_dir = os.path.dirname(os.path.abspath(os.environ.get("OUTPUT_FILE", __file__)))
 # output_dir = console/workspaces/ui-modules/ai-observability/pages/eval/src/generated — go up 7 levels to console/
-public_prompts_dir = os.path.normpath(os.path.join(output_dir, "..", "..", "..", "..", "..", "..", "..", "apps", "webapp", "public", "prompts"))
+public_prompts_dir = os.path.normpath(os.path.join(output_dir, "..", "..", "..", "..", "..", "..", "..", "apps", "web-ui", "public", "prompts"))
 os.makedirs(public_prompts_dir, exist_ok=True)
 guide_path = os.path.join(public_prompts_dir, "writing-evaluators.md")
 with open(guide_path, "w") as f:

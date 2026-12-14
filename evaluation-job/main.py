@@ -15,800 +15,197 @@
 # under the License.
 
 """
-Monitor job for running evaluations in Argo Workflows.
+evaluation-runner: scores one batch of traces at a time and holds nothing.
 
-This script is invoked by the ClusterWorkflowTemplate to run monitor evaluations
-against agent traces within a specified time window.
+  POST /v1/score   a batch: evaluators, judge connection and traces in; scores and errors out
+  GET  /healthz    alive, and whether custom code can run
 
-Uses the amp-evaluation SDK to register evaluators and run the monitor.
-
-Usage:
-    python main.py \
-        --monitor-name=my-monitor \
-        --agent-id=agent-uid-123 \
-        --environment-id=env-uid-456 \
-        --evaluators='[{"name":"latency_performance","config":{"max_latency_ms":3000}}]' \
-        --sampling-rate=1.0 \
-        --trace-start=2026-01-01T00:00:00Z \
-        --trace-end=2026-01-02T00:00:00Z \
-        --traces-api-endpoint=http://amp-observer:8080
+Each batch is scored by scorer.py in a process of its own, killed if it runs past its time.
+A second batch while one is scored gets 503 "busy". If the sandbox can't be cleaned after a batch,
+the runner answers that batch, then exits with status 1 so the container restarts clean.
 """
 
-import argparse
 import json
-import logging
 import os
-import signal
+import socketserver
+import subprocess
 import sys
-import time
-from datetime import datetime
-from typing import Any, Dict, List
-
-import requests
-from amp_evaluation import Monitor, builtin
-from amp_evaluation.aggregators import Aggregation, AggregationType
-from amp_evaluation.aggregators.base import normalize_aggregations
-from amp_evaluation.models import EvaluatorSummary
-from amp_evaluation.trace import TraceFetcher
-
-logger = logging.getLogger(__name__)
-
-# Maximum number of retries for publishing scores
-PUBLISH_MAX_RETRIES = 3
-PUBLISH_INITIAL_BACKOFF = 2  # seconds
-
-# Max traces per /traces/export page. Kept small and deliberate -- each page is fully
-# parsed into memory at once, so this bounds peak memory regardless of how many traces
-# match the monitor's time window. Not exposed as a CLI flag; tune this constant directly.
-TRACE_FETCH_PAGE_SIZE = 10
-
-
-class OAuth2TokenManager:
-    """Manages OAuth2 client_credentials tokens with caching."""
-
-    def __init__(self, token_url: str, client_id: str, client_secret: str):
-        self.token_url = token_url
-        self.client_id = client_id
-        self.client_secret = client_secret
-        self._token: str | None = None
-        self._expires_at: float = 0
-
-    def get_token(self) -> str:
-        """Get a valid access token, refreshing if needed."""
-        if self._token and time.time() < self._expires_at - 30:
-            return self._token
-
-        # Use client_secret_basic: credentials in Authorization header (Base64 encoded)
-        import base64
-
-        auth = base64.b64encode(f"{self.client_id}:{self.client_secret}".encode()).decode()
-        response = requests.post(
-            self.token_url,
-            data={"grant_type": "client_credentials"},
-            headers={"Authorization": f"Basic {auth}"},
-            timeout=10,
-        )
-        try:
-            response.raise_for_status()
-        except requests.HTTPError as e:
-            status = e.response.status_code if e.response is not None else "unknown"
-            raise requests.HTTPError(f"Token request failed: HTTP {status}") from None
-        data = response.json()
-        self._token = data["access_token"]
-        self._expires_at = time.time() + data.get("expires_in", 3600)
-        return self._token
-
-
-def handle_sigterm(signum: int, frame: Any) -> None:
-    """Handle SIGTERM for graceful shutdown in Kubernetes."""
-    logger.info("Received SIGTERM, shutting down gracefully")
-    sys.exit(0)
-
-
-signal.signal(signal.SIGTERM, handle_sigterm)
-
-
-class JsonFormatter(logging.Formatter):
-    """Format log records as single-line JSON matching Go slog output."""
-
-    # Python uses "WARNING"; normalise to the short form used by Go slog.
-    _LEVEL_MAP = {"WARNING": "WARN"}
-
-    def format(self, record):
-        log_entry = {
-            "time": self.formatTime(record, self.datefmt),
-            "level": self._LEVEL_MAP.get(record.levelname, record.levelname),
-            "msg": record.getMessage(),
-            "logger": record.name,
-        }
-        if record.exc_info and record.exc_info[0] is not None:
-            log_entry["trace"] = self.formatException(record.exc_info)
-        if record.stack_info:
-            log_entry["stack"] = self.formatStack(record.stack_info)
-        return json.dumps(log_entry)
-
-
-def configure_logging() -> None:
-    """Configure JSON logging from LOG_LEVEL env var (default: INFO).
-
-    Logs are read by agent developers who cannot see the monitor/eval source,
-    so INFO is reserved for run progress and per-evaluator summaries, DEBUG for
-    monitor/eval internals, and WARN/ERROR for things the developer can act on
-    (LLM misconfiguration, skipped evals, parse failures).
-
-    LOG_LEVEL is applied to both the evaluation-job logger and the
-    ``amp_evaluation`` library so DEBUG is actually usable in dev; the root
-    logger is kept at INFO so noisy third-party libraries stay quiet.
-    """
-    level_name = os.environ.get("LOG_LEVEL", "INFO").upper()
-    level = getattr(logging, level_name, logging.INFO)
-    handler = logging.StreamHandler()
-    handler.setFormatter(JsonFormatter(datefmt="%Y-%m-%dT%H:%M:%S"))
-    logging.basicConfig(level=logging.INFO, handlers=[handler])
-    logging.getLogger(__name__).setLevel(level)
-    logging.getLogger("amp_evaluation").setLevel(level)
-
-    # The openai/anthropic SDKs (used internally by any_llm) log retry attempts at
-    # INFO via their own package loggers, not through evaluation-job's logger above.
-    logging.getLogger("openai").setLevel(logging.WARNING)
-    logging.getLogger("anthropic").setLevel(logging.WARNING)
-    logging.getLogger("httpx").setLevel(logging.WARNING)
-
-
-def parse_args() -> argparse.Namespace:
-    """Parse command-line arguments for monitor execution."""
-    parser = argparse.ArgumentParser(
-        description="Run monitor evaluation for AI agent traces",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-    )
-
-    parser.add_argument(
-        "--monitor-name",
-        required=True,
-        help="Unique name of the monitor",
-    )
-
-    parser.add_argument(
-        "--organization",
-        required=True,
-        help="Organisation name",
-    )
-
-    parser.add_argument(
-        "--project",
-        required=True,
-        help="Project name",
-    )
-
-    parser.add_argument(
-        "--agent",
-        required=True,
-        help="Agent name",
-    )
-
-    parser.add_argument(
-        "--environment",
-        required=True,
-        help="Environment name",
-    )
-
-    parser.add_argument(
-        "--evaluators",
-        required=True,
-        help='JSON array of evaluator configurations (e.g., \'[{"name":"latency_performance","config":{"max_latency_ms":3000}}]\')',
-    )
-
-    parser.add_argument(
-        "--sampling-rate",
-        type=float,
-        default=1.0,
-        help="Sampling rate for traces (> 0 and <= 1), default: 1.0",
-    )
-
-    parser.add_argument(
-        "--trace-start",
-        required=True,
-        help="Start time for trace evaluation (ISO 8601 format)",
-    )
-
-    parser.add_argument(
-        "--trace-end",
-        required=True,
-        help="End time for trace evaluation (ISO 8601 format)",
-    )
-
-    parser.add_argument(
-        "--traces-api-endpoint",
-        required=True,
-        help="Traces API endpoint (e.g., http://amp-observer:8080)",
-    )
-
-    parser.add_argument(
-        "--monitor-id",
-        required=True,
-        help="Monitor UUID for publishing scores",
-    )
-
-    parser.add_argument(
-        "--run-id",
-        required=True,
-        help="Run UUID for this evaluation execution",
-    )
-
-    parser.add_argument(
-        "--publisher-endpoint",
-        required=True,
-        help="Publisher API endpoint for score publishing (e.g., http://agent-manager-internal:8081)",
-    )
-
-    return parser.parse_args()
-
-
-def validate_time_format(time_str: str) -> bool:
-    """Validate ISO 8601 time format."""
-    try:
-        datetime.fromisoformat(time_str.replace("Z", "+00:00"))
-        return True
-    except ValueError:
-        return False
-
-
-def publish_scores(
-    monitor_id: str,
-    run_id: str,
-    scores: Dict[str, EvaluatorSummary],
-    display_name_to_identifier: Dict[str, str],
-    api_endpoint: str,
-    token_manager: OAuth2TokenManager,
-) -> bool:
-    """
-    Publish evaluation scores to the agent-manager internal API.
-
-    Args:
-        monitor_id: Monitor UUID
-        run_id: Run UUID
-        scores: Dict of evaluator display_name -> EvaluatorSummary from RunResult
-        display_name_to_identifier: Mapping of display_name -> evaluator identifier
-        api_endpoint: Agent Manager internal API base URL
-        token_manager: OAuth2 token manager for authentication
-
-    Returns:
-        True if publishing succeeded, False otherwise
-    """
-    if not scores:
-        logger.warning("No scores to publish")
-        return True
-
-    # Build the publish request payload
-    individual_scores: List[Dict[str, Any]] = []
-    aggregated_scores: List[Dict[str, Any]] = []
-
-    for display_name, summary in scores.items():
-        identifier = display_name_to_identifier.get(display_name, display_name)
-        # Add aggregated scores (evaluator metadata + aggregations)
-        aggregated_scores.append(
-            {
-                "identifier": identifier,
-                "evaluatorName": display_name,
-                "level": summary.level,
-                "aggregations": summary.aggregated_scores,
-                "count": summary.count,
-                "skippedCount": summary.skipped_count,
-            }
-        )
-
-        # Add individual scores (per-trace/span scores)
-        for score in summary.individual_scores:
-            item: Dict[str, Any] = {
-                "evaluatorName": display_name,
-                "level": summary.level,
-                "traceId": score.trace_id,
-            }
-
-            # Optional fields
-            if score.is_successful and score.score is not None:
-                item["score"] = score.score
-            elif score.skip_reason:
-                item["skipReason"] = score.skip_reason
-            else:
-                item["skipReason"] = "Evaluation did not produce a score"
-            if score.explanation:
-                item["explanation"] = score.explanation
-            if score.trace_start_time:
-                item["traceStartTime"] = score.trace_start_time.isoformat()
-            # Span context (enriched by the framework)
-            if score.span_context:
-                span_ctx: Dict[str, str] = {}
-                if score.span_context.span_id:
-                    span_ctx["spanId"] = score.span_context.span_id
-                if score.span_context.agent_name:
-                    span_ctx["agentName"] = score.span_context.agent_name
-                if score.span_context.model:
-                    span_ctx["model"] = score.span_context.model
-                if score.span_context.vendor:
-                    span_ctx["vendor"] = score.span_context.vendor
-                if span_ctx:
-                    item["spanContext"] = span_ctx
-
-            individual_scores.append(item)
-
-    payload = {
-        "individualScores": individual_scores,
-        "aggregatedScores": aggregated_scores,
-    }
-
-    # Publish scores to agent-manager API
-    url = f"{api_endpoint}/api/v1/publisher/monitors/{monitor_id}/runs/{run_id}/scores"
-
-    logger.debug(
-        "Publishing scores monitor_id=%s run_id=%s evaluators=%d individual_scores=%d",
-        monitor_id,
-        run_id,
-        len(scores),
-        len(individual_scores),
-    )
-
-    for attempt in range(PUBLISH_MAX_RETRIES):
-        try:
-            headers = {
-                "Authorization": f"Bearer {token_manager.get_token()}",
-                "Content-Type": "application/json",
-            }
-            response = requests.post(url, json=payload, headers=headers, timeout=30)
-            response.raise_for_status()
-
-            logger.debug("Successfully published scores to agent-manager")
-            return True
-
-        except requests.exceptions.RequestException as e:
-            logger.error(
-                "Failed to publish scores (attempt %d/%d): %s",
-                attempt + 1,
-                PUBLISH_MAX_RETRIES,
-                e,
-            )
-            if hasattr(e, "response") and e.response is not None:
-                logger.error("Response status: %d", e.response.status_code)
-                logger.error("Response body: %s", e.response.text[:500])
-                # Don't retry on 4xx client errors
-                if 400 <= e.response.status_code < 500:
-                    return False
-            if attempt < PUBLISH_MAX_RETRIES - 1:
-                backoff = PUBLISH_INITIAL_BACKOFF * (2**attempt)
-                logger.debug("Retrying in %d seconds...", backoff)
-                time.sleep(backoff)
-
-    return False
-
-
-def _load_custom_code_evaluator(identifier: str, source: str, config: dict):
-    """Dynamically load a custom code evaluator from Python source.
-
-    Supports both plain function style (preferred) and class-based style:
-
-    - Plain function (preferred): the platform wraps it with FunctionEvaluator so
-      that Param() defaults in the function signature are honoured as config fields.
-    - Class-based (backward-compatible): must be a BaseEvaluator subclass.
-    """
-    from amp_evaluation import BaseEvaluator
-    from amp_evaluation.evaluators.base import FunctionEvaluator
-
-    if not source or not source.strip():
-        raise ValueError(f"Custom evaluator '{identifier}' has empty source")
-
-    namespace = {"__name__": f"custom_evaluator_{identifier}"}
-    exec(source, namespace)  # noqa: S102
-
-    found_func: Any = None
-    found_cls: Any = None
-    for obj in namespace.values():
-        if isinstance(obj, FunctionEvaluator):
-            # Already decorated with @evaluator — use as-is
-            found_func = obj
-            break
-        if callable(obj) and not isinstance(obj, type) and not isinstance(obj, BaseEvaluator):
-            found_func = obj  # plain function — will be wrapped below
-        elif isinstance(obj, type) and issubclass(obj, BaseEvaluator) and obj is not BaseEvaluator:
-            found_cls = obj
-
-    if found_func is not None:
-        if isinstance(found_func, FunctionEvaluator):
-            instance = found_func
+import threading
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Dict, Optional, Tuple
+
+import settings as runner_settings
+from sandbox import Sandbox
+
+SCORER = str(Path(__file__).with_name("scorer.py"))
+SCORE_PATH = "/v1/score"
+HEALTH_PATH = "/healthz"
+
+
+def scorer_env() -> Dict[str, str]:
+    """The scorer's environment: PATH, the log level and the runner's settings, so no other key reaches a judge."""
+    return {k: v for k, v in os.environ.items() if k in ("PATH", "LOG_LEVEL") or k.startswith(runner_settings.PREFIX)}
+
+
+class Runner:
+    """The service's state: its settings, the batch lock and whether custom code can run."""
+
+    def __init__(self, cfg: runner_settings.Settings, logger: Any):
+        self.cfg = cfg
+        self.logger = logger
+        self.lock = threading.Lock()
+        self.custom_code_off = ""
+        self.sandbox = Sandbox(cfg.limits)
+        # Why the sandbox couldn't be cleaned; once set, the runner stops.
+        self.broken = ""
+
+    def start_up(self) -> None:
+        """Turns custom code off, and says why, when the sandbox can't be locked down here (rule R3)."""
+        if not runner_settings.hide_memory():
+            self.custom_code_off = "the harness can't make its memory unreadable (PR_SET_DUMPABLE)"
+        elif not self.cfg.custom_code:
+            self.custom_code_off = "turned off by EVALUATION_RUNNER_CUSTOM_CODE"
         else:
-            instance = FunctionEvaluator(found_func, name=identifier)
+            self.custom_code_off = self.sandbox.check()
+        if self.custom_code_off:
+            self.logger.warning("custom code is off", extra={"fields": {"reason": self.custom_code_off}})
+        else:
+            self.logger.info("custom code is on", extra={"fields": {"limits": self.cfg.limits.__dict__}})
 
-        logger.debug(
-            "Loaded custom code evaluator: %s (function=%s)", identifier, getattr(found_func, "__name__", identifier)
-        )
-        instance = instance.with_config(**config) if config else instance
-        return instance
+    def health(self) -> Tuple[int, dict]:
+        if self.broken:
+            return 503, {"status": "broken", "reason": self.broken}
+        if self.custom_code_off:
+            return 200, {"status": "ok", "customCode": "off", "reason": self.custom_code_off}
+        return 200, {"status": "ok", "customCode": "on"}
 
-    if found_cls is not None:
-        logger.debug("Loaded custom code evaluator: %s (class=%s)", identifier, found_cls.__name__)
-        return found_cls(**config)
-
-    raise ValueError(
-        f"Custom evaluator '{identifier}' source must define a plain function "
-        f"(with optional Param() defaults) or a BaseEvaluator subclass"
-    )
-
-
-def _eval_template(template: str, variables: dict) -> str:
-    """Render a prompt template by evaluating it as a Python f-string.
-
-    Uses the same trust model as custom code evaluators (which use ``exec()``).
-    """
-    try:
-        # Escape any triple-quotes in the template to avoid breaking the f-string wrapper.
-        safe = template.replace('"""', '\\"\\"\\"')
-        result = eval(f'f"""{safe}"""', {"__builtins__": __builtins__}, variables)  # noqa: S307
-        return result if result is not None else ""
-    except Exception as e:
-        raise ValueError(f"Failed to evaluate template: {e}")
-
-
-def _get_llm_base_keys() -> frozenset:
-    from amp_evaluation.evaluators.base import LLMAsJudgeEvaluator
-    from amp_evaluation.evaluators.params import _ParamDescriptor
-
-    return frozenset(name for name, val in vars(LLMAsJudgeEvaluator).items() if isinstance(val, _ParamDescriptor))
-
-
-_LLM_BASE_KEYS = _get_llm_base_keys()
-
-
-def _create_custom_llm_judge(identifier: str, prompt_template: str, level: str, config: dict):
-    """Create an LLM-as-judge evaluator from a prompt template.
-
-    The prompt template supports Python expressions inside ``{...}`` placeholders,
-    evaluated as f-string expressions. The trace/agent/LLM span object is always
-    available, along with any user-defined config params (i.e. params not in the
-    base LLM config).
-
-    Example template (agent level)::
-
-        You are an expert {domain} evaluator.
-        Agent: {agent_trace.agent_name or 'agent'}
-        Input: {agent_trace.input}
-        Output: {agent_trace.output}
-        Steps: {len(agent_trace.steps)}
-
-    Here ``domain`` would be a user-defined config param.
-    """
-    if not prompt_template or not prompt_template.strip():
-        raise ValueError(f"Custom LLM-judge evaluator '{identifier}' has empty prompt template")
-
-    from amp_evaluation.evaluators.base import FunctionLLMJudge
-    from amp_evaluation.trace.models import Trace, AgentTrace, LLMSpan
-
-    if level not in ("agent", "llm", "trace"):
-        raise ValueError(f"Unsupported evaluator level: {level}")
-
-    # User-defined params (non-LLM-base) are injected as extra template variables
-    template_extra = {k: v for k, v in config.items() if k not in _LLM_BASE_KEYS}
-    llm_config = {k: v for k, v in config.items() if k in _LLM_BASE_KEYS}
-
-    if level == "agent":
-
-        def _build_prompt(agent_trace: AgentTrace, task=None) -> str:
-            return _eval_template(prompt_template, {"agent_trace": agent_trace, "task": task, **template_extra})
-    elif level == "llm":
-
-        def _build_prompt(llm_span: LLMSpan, task=None) -> str:  # type: ignore[misc]
-            return _eval_template(prompt_template, {"llm_span": llm_span, "task": task, **template_extra})
-    else:
-
-        def _build_prompt(trace: Trace, task=None) -> str:  # type: ignore[misc]
-            return _eval_template(prompt_template, {"trace": trace, "task": task, **template_extra})
-
-    logger.debug("Created custom LLM-as-judge evaluator: %s (level=%s)", identifier, level)
-    return FunctionLLMJudge(_build_prompt, name=identifier, **llm_config)
+    def score(self, body: bytes) -> Tuple[int, dict]:
+        """Scores one batch in a scorer process, then makes sure the sandbox is empty. The caller holds the lock."""
+        options = json.dumps({"customCodeOff": self.custom_code_off, "seconds": self.cfg.batch_seconds}).encode()
+        status, payload = 500, {"error": "the batch could not be scored"}
+        try:
+            scorer = subprocess.Popen(
+                [sys.executable, "-E", "-s", SCORER],
+                stdin=subprocess.PIPE,
+                stdout=subprocess.PIPE,
+                env=scorer_env(),
+                cwd="/",
+                close_fds=True,
+                start_new_session=True,
+            )
+        except OSError as e:
+            self.logger.error("the scorer could not start", extra={"fields": {"error": type(e).__name__}})
+            return status, payload
+        try:
+            out, _ = scorer.communicate(options + b"\n" + body, timeout=self.cfg.batch_seconds)
+            answer = json.loads(out)
+            status, payload = int(answer["status"]), answer["body"]
+        except subprocess.TimeoutExpired:
+            scorer.kill()
+            scorer.communicate()
+            status, payload = 504, {"error": f"the batch took longer than {self.cfg.batch_seconds} s"}
+        except (ValueError, KeyError, TypeError):
+            self.logger.error("the scorer gave no answer", extra={"fields": {"exit": scorer.returncode}})
+        if not self.custom_code_off:
+            self.broken = self.sandbox.clean()
+            if self.broken:
+                self.logger.error(
+                    "the sandbox can't be cleaned; the runner stops", extra={"fields": {"reason": self.broken}}
+                )
+        return status, payload
 
 
-def _apply_monitor_parameter_policy(instance, eval_type: str | None) -> None:
-    """Apply monitor compatibility rules without changing saved evaluator config."""
-    from amp_evaluation.evaluators.base import LLMAsJudgeEvaluator
+class Server(ThreadingHTTPServer):
+    """A thread for each connection; binds without a DNS lookup, which would hang on a closed network."""
 
-    # Arbitrary code evaluators own their parameters and SDK calls.
-    if eval_type == "code" or not isinstance(instance, LLMAsJudgeEvaluator):
-        return
-    provider = instance.model.replace(":", "/").split("/", 1)[0].lower()
-    if provider == "anthropic":
-        instance._monitor_omit_temperature = True
-        logger.warning(
-            "%s: Temperature is not applied to Anthropic evaluations in monitors. "
-            "The provider's default sampling behavior will be used; the configured value is retained.",
-            instance.name,
-        )
+    daemon_threads = True
+
+    def server_bind(self) -> None:
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = "evaluation-runner", self.server_address[1]
 
 
-def _ensure_mean_aggregation(instance: Any, display_name: str) -> None:
-    """Add a mean to the evaluator's aggregations, keeping the others.
+class Handler(BaseHTTPRequestHandler):
+    """The two routes."""
 
-    Monitor score alerts compare the mean. A custom evaluator whose
-    aggregations cannot be set keeps its own; its runs still complete, but
-    score alerts on it have no mean to compare.
-    """
-    aggregations = normalize_aggregations(instance.aggregations)
-    if any(aggregation.name == AggregationType.MEAN.value for aggregation in aggregations):
-        return
-    aggregations.append(Aggregation(AggregationType.MEAN))
-    try:
-        instance.aggregations = aggregations
-    except AttributeError:
-        logger.warning(
-            "Evaluator '%s' does not allow setting aggregations; score alerts on it will not fire",
-            display_name,
-        )
+    runner: Runner
+    timeout = 60
+    server_version = "evaluation-runner"
+    sys_version = ""
+
+    def log_message(self, format: str, *args: Any) -> None:
+        self.runner.logger.debug("request", extra={"fields": {"line": format % args}})
+
+    def reply(self, status: int, payload: dict) -> None:
+        data = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(data)))
+        if status == 503:
+            self.send_header("Retry-After", "5")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def do_GET(self) -> None:
+        if self.path == HEALTH_PATH:
+            self.reply(*self.runner.health())
+        else:
+            self.reply(404, {"error": "not found"})
+
+    def do_POST(self) -> None:
+        if self.path != SCORE_PATH:
+            self.reply(404, {"error": "not found"})
+            return
+        body = self.read_body()
+        if body is None:
+            return
+        if self.runner.broken or not self.runner.lock.acquire(blocking=False):
+            self.reply(503, {"error": "the runner is stopping" if self.runner.broken else "busy"})
+            return
+        try:
+            status, payload = self.runner.score(body)
+        finally:
+            self.runner.lock.release()
+        del body
+        self.reply(status, payload)
+        if self.runner.broken:
+            threading.Thread(target=self.server.shutdown, daemon=True).start()
+
+    def read_body(self) -> Optional[bytes]:
+        limit = self.runner.cfg.max_body_mb << 20
+        try:
+            length = int(self.headers.get("Content-Length", ""))
+        except ValueError:
+            self.close_connection = True
+            self.reply(411, {"error": "Content-Length is required"})
+            return None
+        if not 0 < length <= limit:
+            self.close_connection = True
+            self.reply(413, {"error": f"the body must be 1 byte to {self.runner.cfg.max_body_mb} MiB"})
+            return None
+        body = self.rfile.read(length)
+        if len(body) != length:
+            self.close_connection = True
+            return None
+        return body
 
 
 def main() -> None:
-    """Main entry point for monitor job."""
-    configure_logging()
-    args = parse_args()
-
-    # Read OAuth2 client credentials for publisher authentication
-    idp_token_url = os.environ.get("IDP_TOKEN_URL")
-    idp_client_id = os.environ.get("IDP_CLIENT_ID")
-    idp_client_secret = os.environ.get("IDP_CLIENT_SECRET")
-    if not all([idp_token_url, idp_client_id, idp_client_secret]):
-        logger.error("IDP_TOKEN_URL, IDP_CLIENT_ID, and IDP_CLIENT_SECRET environment variables must all be set")
-        sys.exit(1)
-    assert idp_token_url and idp_client_id and idp_client_secret
-    token_manager = OAuth2TokenManager(idp_token_url, idp_client_id, idp_client_secret)
-
-    # LLM_API_KEY is injected from the K8s Secret (via ExternalSecret from OpenBao).
-    # LLM_API_BASE is injected as a plain workflow parameter (it is a URL, not a secret).
-    llm_api_key = os.environ.get("LLM_API_KEY")
-    llm_api_base = os.environ.get("LLM_API_BASE")
-
-    # The two are injected together (URL as a workflow parameter, key from the
-    # Secret); exactly one being set means a broken deployment, so fail fast
-    # rather than silently running judges with no gateway and no provider key.
-    if bool(llm_api_key) != bool(llm_api_base):
-        logger.error("LLM_API_BASE and LLM_API_KEY must be set together for gateway routing")
-        sys.exit(1)
-
-    gateway_enabled = bool(llm_api_key and llm_api_base)
-    if gateway_enabled:
-        assert llm_api_base and llm_api_key
-
-        # Route every judge completion through the Choreo gateway: the SDK sends
-        # each request to this base URL and the gateway api-key is injected as a
-        # request header on the underlying provider client by the evaluation lib.
-        from amp_evaluation.config import get_config
-
-        judge_cfg = get_config().llm_judge
-        judge_cfg.api_base = llm_api_base
-        judge_cfg.api_key = llm_api_key
-
-        logger.debug("Configured LLM client to route through OpenAI-compatible gateway at %s", llm_api_base)
-
-    logger.info(
-        "Starting monitor evaluation monitor=%s organization=%s project=%s agent=%s env=%s time_range=%s..%s sampling=%.2f",
-        args.monitor_name,
-        args.organization,
-        args.project,
-        args.agent,
-        args.environment,
-        args.trace_start,
-        args.trace_end,
-        args.sampling_rate,
-    )
-
-    # Validate time formats
-    if not validate_time_format(args.trace_start):
-        logger.error(
-            "Invalid time format for --trace-start: %s. Expected ISO 8601 format",
-            args.trace_start,
-        )
-        sys.exit(1)
-
-    if not validate_time_format(args.trace_end):
-        logger.error(
-            "Invalid time format for --trace-end: %s. Expected ISO 8601 format",
-            args.trace_end,
-        )
-        sys.exit(1)
-
-    if not 0 < args.sampling_rate <= 1:
-        logger.error(
-            "Invalid --sampling-rate: %s. Expected a value in (0, 1]",
-            args.sampling_rate,
-        )
-        sys.exit(1)
-
-    # Parse evaluators JSON
+    logger = runner_settings.configure_logging()
     try:
-        evaluators_config = json.loads(args.evaluators)
-    except json.JSONDecodeError as e:
-        logger.error("Invalid JSON in --evaluators: %s", e)
+        cfg = runner_settings.load()
+    except ValueError as e:
+        logger.error("bad setting", extra={"fields": {"error": str(e)}})
         sys.exit(1)
-
-    if not evaluators_config or not isinstance(evaluators_config, list):
-        logger.error("--evaluators must be a non-empty array")
-        sys.exit(1)
-
-    for i, evaluator in enumerate(evaluators_config):
-        if not isinstance(evaluator, dict):
-            logger.error(
-                "Evaluator at index %d must be an object/dict, got %s",
-                i,
-                type(evaluator).__name__,
-            )
-            sys.exit(1)
-
-    evaluator_names_summary = [e.get("displayName", e.get("identifier", "unknown")) for e in evaluators_config]
-    logger.info("Evaluators to run: %s", ", ".join(evaluator_names_summary))
-    for evaluator in evaluators_config:
-        config = evaluator.get("config", {})
-        if config:
-            logger.debug(
-                "Evaluator '%s' config: %s",
-                evaluator.get("displayName", evaluator.get("identifier")),
-                config,
-            )
-
-    # Create evaluator instances with configurations
-    # Build identifier lookup for publish: display_name -> identifier
-    display_name_to_identifier = {}
-    evaluator_instances = []
-    for evaluator in evaluators_config:
-        identifier = evaluator.get("identifier")
-        display_name = evaluator.get("displayName")
-        if not identifier:
-            logger.error("Evaluator missing 'identifier' field")
-            sys.exit(1)
-        if not display_name:
-            logger.error("Evaluator missing 'displayName' field")
-            sys.exit(1)
-
-        config = evaluator.get("config", {})
-        eval_type = evaluator.get("type")  # None for built-in, "code" or "llm_judge" for custom
-
-        try:
-            # Ensure model has a provider prefix for LLM-judge evaluators.
-            # Known providers have the prefix stored in the DB at creation time.
-            # Unknown/legacy providers fall back to openai/ with a warning.
-            if eval_type == "llm_judge" and gateway_enabled and "model" in config:
-                model = config["model"]
-                if "/" not in model:
-                    logger.warning(
-                        "LLM-judge model '%s' uses an unsupported provider for monitors; "
-                        "assuming OpenAI-compatible and trying to connect...",
-                        model,
-                    )
-                    config["model"] = "openai/" + model
-
-            if eval_type == "code":
-                source = evaluator.get("source")
-                if not source:
-                    raise ValueError(f"Code evaluator '{identifier}' has no source")
-                instance = _load_custom_code_evaluator(identifier, source, config)
-            elif eval_type == "llm_judge":
-                source = evaluator.get("source")
-                if not source:
-                    raise ValueError(f"LLM-judge evaluator '{identifier}' has no source")
-                level = evaluator.get("level", "trace")
-                instance = _create_custom_llm_judge(identifier, source, level, config)
-            else:
-                instance = builtin(identifier, **config)
-            instance.name = display_name
-            _apply_monitor_parameter_policy(instance, eval_type)
-            _ensure_mean_aggregation(instance, display_name)
-            evaluator_instances.append(instance)
-            display_name_to_identifier[display_name] = identifier
-        except Exception as e:
-            logger.error("Failed to register evaluator '%s': %s", identifier, e)
-            sys.exit(1)
-
-    # Initialize and run monitor
-    try:
-        fetcher = TraceFetcher(
-            base_url=args.traces_api_endpoint,
-            organization=args.organization,
-            project=args.project,
-            agent=args.agent,
-            environment=args.environment,
-            token_provider=token_manager.get_token,
-            page_size=TRACE_FETCH_PAGE_SIZE,
-        )
-
-        monitor = Monitor(
-            evaluators=evaluator_instances,
-            trace_fetcher=fetcher,
-        )
-
-        # Run evaluation
-        result = monitor.run(
-            start_time=args.trace_start,
-            end_time=args.trace_end,
-            sample_rate=args.sampling_rate,
-        )
-
-        # Fail if there were errors (e.g. trace fetching failed)
-        if result.errors:
-            for err in result.errors:
-                logger.error("Evaluation error: %s", err)
-            sys.exit(1)
-
-        # Check if any traces were evaluated
-        if result.traces_evaluated == 0:
-            logger.warning(
-                "No traces found in time range %s..%s",
-                args.trace_start,
-                args.trace_end,
-            )
-            sys.exit(0)
-
-        # Log results
-        logger.info(
-            "Evaluation complete: %d evaluator(s), %d trace(s), duration=%.1fs, status=%s",
-            len(evaluator_instances),
-            result.traces_evaluated,
-            result.duration_seconds,
-            "SUCCESS" if result.success else "FAILED",
-        )
-
-        if result.scores:
-            for name, summary in result.scores.items():
-                passed = summary.count - (summary.skipped_count or 0)
-                agg_info = ""
-                agg_scores = summary.aggregated_scores
-                if "mean" in agg_scores:
-                    agg_info = " mean=%.3f" % agg_scores["mean"]
-                elif agg_scores:
-                    first_key = next(iter(agg_scores))
-                    agg_info = " %s=%s" % (first_key, agg_scores[first_key])
-
-                if summary.skipped_count:
-                    logger.info(
-                        "  %s: %d/%d passed (%d skipped)%s",
-                        name,
-                        passed,
-                        summary.count,
-                        summary.skipped_count,
-                        agg_info,
-                    )
-                else:
-                    logger.info("  %s: %d/%d passed%s", name, passed, summary.count, agg_info)
-
-                # Log skip reasons with unique reason breakdown
-                if summary.skipped_count:
-                    skip_reason_counts: Dict[str, int] = {}
-                    for score in summary.individual_scores:
-                        if score.skip_reason:
-                            reason = score.skip_reason
-                        elif not score.is_successful and score.score is None:
-                            reason = "Evaluation did not produce a score"
-                        else:
-                            continue
-                        skip_reason_counts[reason] = skip_reason_counts.get(reason, 0) + 1
-
-                    for reason, count in skip_reason_counts.items():
-                        logger.warning("  %s: %d skip(s) — reason: %s", name, count, reason)
-
-        # Publish scores to agent-manager
-        publish_success = publish_scores(
-            monitor_id=args.monitor_id,
-            run_id=args.run_id,
-            scores=result.scores,
-            display_name_to_identifier=display_name_to_identifier,
-            api_endpoint=args.publisher_endpoint,
-            token_manager=token_manager,
-        )
-
-        if not publish_success:
-            logger.error("Failed to publish scores - evaluation results not persisted")
-            sys.exit(1)
-
-        # Exit with appropriate code
-        sys.exit(0 if result.success else 1)
-
-    except Exception as e:
-        logger.error("Monitor execution failed: %s", e)
-        logger.debug("Monitor execution failed", exc_info=True)
-        sys.exit(1)
+    runner = Runner(cfg, logger)
+    runner.start_up()
+    Handler.runner = runner
+    server = Server(("", cfg.port), Handler)
+    logger.info("listening", extra={"fields": {"port": cfg.port}})
+    server.serve_forever()
+    logger.error("stopped", extra={"fields": {"reason": runner.broken}})
+    sys.exit(1)
 
 
 if __name__ == "__main__":

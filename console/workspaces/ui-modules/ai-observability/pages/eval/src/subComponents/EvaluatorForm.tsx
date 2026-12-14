@@ -1305,8 +1305,7 @@ export function EvaluatorForm({
                           const info = LLM_JUDGE_VARIABLES[values.level];
                           return (
                             <>
-                              Write a prompt template using Python f-string syntax.
-                              Use{" "}
+                              Write a prompt template. Use{" "}
                               <Typography
                                 component="span"
                                 variant="body2"
@@ -1321,7 +1320,7 @@ export function EvaluatorForm({
                               >
                                 {`{${info.varName}.*}`}
                               </Typography>{" "}
-                              expressions to access{" "}
+                              placeholders to read{" "}
                               <Typography
                                 component="span"
                                 variant="body2"
@@ -1336,8 +1335,8 @@ export function EvaluatorForm({
                               >
                                 {info.className}
                               </Typography>{" "}
-                              fields. Python expressions like loops and joins are
-                              supported inside{" "}
+                              fields, their methods with (), or len() of one.
+                              Nothing else works inside{" "}
                               <Typography
                                 component="span"
                                 variant="body2"

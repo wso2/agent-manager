@@ -4,6 +4,8 @@ target-version = "py311"
 
 [tool.mypy]
 python_version = "3.11"
+# The runner runs only in its Linux image.
+platform = "linux"
 
 [[tool.mypy.overrides]]
 module = ["any_llm.*"]

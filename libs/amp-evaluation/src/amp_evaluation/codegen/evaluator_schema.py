@@ -1032,8 +1032,8 @@ def my_evaluator(
 def get_llm_judge_templates() -> Dict[str, str]:
     """Return LLM judge prompt templates per evaluator level.
 
-    Templates use Python f-string syntax — expressions inside {} are evaluated
-    at runtime with the appropriate trace object in scope.
+    Templates use {field} placeholders: a field or method of the level's
+    variable, or len() of one. The runner fills them in; nothing is evaluated.
 
     NOTE: The scoring output format (JSON with explanation + score) is
     auto-appended by the framework. Users should NOT include scoring format
@@ -1053,8 +1053,7 @@ def get_llm_judge_templates() -> Dict[str, str]:
             "\n"
             "Execution Summary:\n"
             "- Total spans: {len(trace.spans)}\n"
-            "- Agents involved: {', '.join(a.agent_name or 'unnamed'"
-            " for a in trace.get_agents()) or 'none'}\n"
+            "- Agents involved: {len(trace.get_agents())}\n"
             "\n"
             "Evaluation Steps:\n"
             "1. Identify what the user needs: what problem are they trying"
@@ -1083,7 +1082,7 @@ def get_llm_judge_templates() -> Dict[str, str]:
             " does the agent choose and use the right tools effectively to"
             " accomplish its goal?\n"
             "\n"
-            "Agent: {agent_trace.agent_name or 'agent'}\n"
+            "Agent: {agent_trace.agent_name}\n"
             "Model: {agent_trace.model}\n"
             "\n"
             "Goal:\n"
@@ -1092,10 +1091,12 @@ def get_llm_judge_templates() -> Dict[str, str]:
             "Final Response:\n"
             "{agent_trace.output}\n"
             "\n"
-            "Tools Available: {', '.join(t.name for t in agent_trace.available_tools)}\n"
-            "Tools Used: {', '.join(s.tool_name for s in"
-            " agent_trace.get_tool_steps())}\n"
-            "Total Steps: {len(agent_trace.steps)}\n"
+            "Tools Available:\n"
+            "{agent_trace.available_tools}\n"
+            "\n"
+            "Steps ({len(agent_trace.steps)} in all,"
+            " {len(agent_trace.get_tool_steps())} tool calls):\n"
+            "{agent_trace.format_steps()}\n"
             "\n"
             "Evaluation Steps:\n"
             "1. Were the right tools selected for the task? Did the agent"
@@ -1393,9 +1394,9 @@ def get_ai_copilot_guide() -> str:
     sections.append(
         "## LLM-Judge Evaluators\n\n"
         "LLM-judge evaluators are **prompt template strings** (not Python code). "
-        "Use `{expression}` syntax to access trace data. "
-        "Python **expressions** (including comprehensions) are supported inside `{ }` — "
-        "loop *statements* (`for x in y: ...`) are not.\n\n"
+        "Use `{field}` placeholders to put trace data in the prompt. "
+        "Nothing inside `{ }` is evaluated: a placeholder is a field or method listed for the level, "
+        "`len(...)` of one, or a setting of the evaluator. Any other placeholder is refused.\n\n"
         "The framework auto-appends JSON scoring instructions — "
         "**do NOT include scoring/output format instructions in your prompt**.\n"
     )
@@ -1403,12 +1404,12 @@ def get_ai_copilot_guide() -> str:
     sections.append("### Rules\n")
     sections.append(
         "- Write a **prompt template** (not a Python class or function)\n"
-        "- Use `{variable.field}` to access trace data (Python f-string syntax)\n"
-        "- Python expressions are supported: `{len(trace.spans)}`, "
-        "`{', '.join(s.tool_name for s in agent_trace.get_tool_steps())}`\n"
+        "- Use `{variable.field}` or `{variable.method()}` with the fields and methods listed for the level\n"
+        "- Use `len(...)` for a count: `{len(trace.spans)}`, `{len(agent_trace.get_tool_steps())}`\n"
+        "- Python expressions such as joins, comprehensions, `or` and arithmetic are not supported\n"
+        "- Write `{{` and `}}` for a literal brace\n"
         "- Include a **scoring rubric** (0.0 to 1.0 scale) to guide consistent scoring\n"
         "- Do NOT include output format instructions — the framework appends them\n"
-        "- Avoid imports or side effects in expressions\n"
     )
 
     for level in ["trace", "agent", "llm"]:

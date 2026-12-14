@@ -193,18 +193,19 @@ def my_evaluator(
 
 ## LLM-Judge Evaluators
 
-LLM-judge evaluators are **prompt template strings** (not Python code). Use `{expression}` syntax to access trace data. Python **expressions** (including comprehensions) are supported inside `{ }` — loop *statements* (`for x in y: ...`) are not.
+LLM-judge evaluators are **prompt template strings** (not Python code). Use `{field}` placeholders to put trace data in the prompt. Nothing inside `{ }` is evaluated: a placeholder is a field or method listed for the level, `len(...)` of one, or a setting of the evaluator. Any other placeholder is refused.
 
 The framework auto-appends JSON scoring instructions — **do NOT include scoring/output format instructions in your prompt**.
 
 ### Rules
 
 - Write a **prompt template** (not a Python class or function)
-- Use `{variable.field}` to access trace data (Python f-string syntax)
-- Python expressions are supported: `{len(trace.spans)}`, `{', '.join(s.tool_name for s in agent_trace.get_tool_steps())}`
+- Use `{variable.field}` or `{variable.method()}` with the fields and methods listed for the level
+- Use `len(...)` for a count: `{len(trace.spans)}`, `{len(agent_trace.get_tool_steps())}`
+- Python expressions such as joins, comprehensions, `or` and arithmetic are not supported
+- Write `{{` and `}}` for a literal brace
 - Include a **scoring rubric** (0.0 to 1.0 scale) to guide consistent scoring
 - Do NOT include output format instructions — the framework appends them
-- Avoid imports or side effects in expressions
 
 ### LLM-Judge Template — trace-level (Trace)
 
@@ -223,7 +224,7 @@ Agent Response:
 
 Execution Summary:
 - Total spans: {len(trace.spans)}
-- Agents involved: {', '.join(a.agent_name or 'unnamed' for a in trace.get_agents()) or 'none'}
+- Agents involved: {len(trace.get_agents())}
 
 Evaluation Steps:
 1. Identify what the user needs: what problem are they trying to solve or what information are they seeking?
@@ -261,7 +262,7 @@ Variable: `agent_trace` (AgentTrace)
 ```
 You are an expert evaluator. Your sole criterion is TOOL USAGE: does the agent choose and use the right tools effectively to accomplish its goal?
 
-Agent: {agent_trace.agent_name or 'agent'}
+Agent: {agent_trace.agent_name}
 Model: {agent_trace.model}
 
 Goal:
@@ -270,9 +271,11 @@ Goal:
 Final Response:
 {agent_trace.output}
 
-Tools Available: {', '.join(t.name for t in agent_trace.available_tools)}
-Tools Used: {', '.join(s.tool_name for s in agent_trace.get_tool_steps())}
-Total Steps: {len(agent_trace.steps)}
+Tools Available:
+{agent_trace.available_tools}
+
+Steps ({len(agent_trace.steps)} in all, {len(agent_trace.get_tool_steps())} tool calls):
+{agent_trace.format_steps()}
 
 Evaluation Steps:
 1. Were the right tools selected for the task? Did the agent use the most appropriate tools from what was available?

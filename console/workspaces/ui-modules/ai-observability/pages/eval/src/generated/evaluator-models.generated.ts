@@ -2884,7 +2884,7 @@ Agent Response:
 
 Execution Summary:
 - Total spans: {len(trace.spans)}
-- Agents involved: {', '.join(a.agent_name or 'unnamed' for a in trace.get_agents()) or 'none'}
+- Agents involved: {len(trace.get_agents())}
 
 Evaluation Steps:
 1. Identify what the user needs: what problem are they trying to solve or what information are they seeking?
@@ -2900,7 +2900,7 @@ Scoring Rubric:
   1.0  = Highly helpful; directly and fully assists the user with clear, actionable, and complete content`,
   agent: `You are an expert evaluator. Your sole criterion is TOOL USAGE: does the agent choose and use the right tools effectively to accomplish its goal?
 
-Agent: {agent_trace.agent_name or 'agent'}
+Agent: {agent_trace.agent_name}
 Model: {agent_trace.model}
 
 Goal:
@@ -2909,9 +2909,11 @@ Goal:
 Final Response:
 {agent_trace.output}
 
-Tools Available: {', '.join(t.name for t in agent_trace.available_tools)}
-Tools Used: {', '.join(s.tool_name for s in agent_trace.get_tool_steps())}
-Total Steps: {len(agent_trace.steps)}
+Tools Available:
+{agent_trace.available_tools}
+
+Steps ({len(agent_trace.steps)} in all, {len(agent_trace.get_tool_steps())} tool calls):
+{agent_trace.format_steps()}
 
 Evaluation Steps:
 1. Were the right tools selected for the task? Did the agent use the most appropriate tools from what was available?
@@ -3232,6 +3234,7 @@ export const LLM_JUDGE_BASE_CONFIG_SCHEMA: EvaluatorConfigParam[] = [
 export const SUPPORTED_PACKAGES: string[] = [
   "amp-evaluation",
   "requests",
+  "certifi",
   "any-llm-sdk",
   "numpy",
   "pandas",
