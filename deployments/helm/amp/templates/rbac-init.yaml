@@ -25,7 +25,7 @@ metadata:
 rules:
   - apiGroups: [""]
     resources: [secrets]
-    resourceNames: [{{ $s.secrets }}, {{ $s.admin }}, {{ $s.gatewayToken }}, {{ $s.gatewayKey }}, {{ $s.gatewayTls }}]
+    resourceNames: [{{ $s.secrets }}, {{ $s.admin }}, {{ $s.gatewayToken }}]
     verbs: [get, patch]
   # create cannot be limited to names.
   - apiGroups: [""]

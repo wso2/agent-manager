@@ -1,5 +1,5 @@
 {{- $s := include "amp.secretNames" . | fromYaml -}}
-{{- include "amp.checkGatewayValues" . -}}
+{{- include "amp.checkGateway" . -}}
 {{- $obs := index .Values.modules "observability" | default dict -}}
 {{- if and $obs.enabled (not (and $obs.otlpUrl $obs.queryUrl)) -}}
 {{- fail "modules.observability.enabled needs modules.observability.otlpUrl and queryUrl: where agents send spans and where the console reads traces (the observability data plane runs outside this chart)" -}}
@@ -78,8 +78,13 @@ spec:
             - name: AMP_DEFAULT_USERS
               valueFrom:
                 secretKeyRef:
-                  name: {{ .Values.auth.defaultUsersSecret | default "amp-default-users" }}
+                  name: {{ .Values.auth.defaultUsersSecret | default (printf "%s-default-users" (include "amp.name" .)) }}
                   key: users
+            {{- end }}
+            {{- if .Values.internalTls.existingSecret }}
+            # The internal server's certificate, instead of a self-signed one.
+            - name: INTERNAL_SERVER_CERT_DIR
+              value: /etc/amp-internal-tls
             {{- end }}
             {{- with .Values.extraEnv }}
             {{- toYaml . | nindent 12 }}
@@ -122,6 +127,11 @@ spec:
               readOnly: true
             - name: tmp
               mountPath: /tmp
+            {{- if .Values.internalTls.existingSecret }}
+            - name: internal-tls
+              mountPath: /etc/amp-internal-tls
+              readOnly: true
+            {{- end }}
       volumes:
         - name: config
           configMap:
@@ -136,6 +146,16 @@ spec:
             secretName: {{ $s.gatewayToken }}
         - name: tmp
           emptyDir: {}
+        {{- with .Values.internalTls.existingSecret }}
+        - name: internal-tls
+          secret:
+            secretName: {{ . }}
+            items:
+              - key: tls.crt
+                path: cert.pem
+              - key: tls.key
+                path: key.pem
+        {{- end }}
       {{- with .Values.nodeSelector }}
       nodeSelector:
         {{- toYaml . | nindent 8 }}

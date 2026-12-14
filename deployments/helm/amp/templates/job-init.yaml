@@ -1,10 +1,9 @@
 {{- $s := include "amp.secretNames" . | fromYaml -}}
-{{- $toolsImage := .Values.initJob.toolsImage -}}
-{{- $gwHost := regexReplaceAll ":[0-9]+$" (trimPrefix "https://" (trimPrefix "http://" .Values.aiGateway.defaultGateway.vhost)) "" -}}
-# Writes the Secrets Agent Manager and the bundled gateway start with, once:
-# on install, and on an upgrade only those still missing. The Secrets are
-# not the release's, so an upgrade or an uninstall leaves them, and the
-# gateway's registration token, alone.
+# Writes the Secrets Agent Manager starts with, and the bundled gateway's
+# registration token, once: on install, and on an upgrade only those still
+# missing. The Secrets are not the release's, so an upgrade or an uninstall
+# leaves them, and the gateway's registration token, alone. Runs before the
+# gateway chart's own hook (weight 5), which reads the token Secret.
 apiVersion: batch/v1
 kind: Job
 metadata:
@@ -56,43 +55,6 @@ spec:
               mountPath: /work
             - name: tmp
               mountPath: /tmp
-        # The gateway's encryption key and listener certificate, and the
-        # admin password unless auth.adminPassword sets one, with openssl
-        # (deployments/compose/gateway/render.sh writes the same files for
-        # Compose).
-        - name: gateway-files
-          image: {{ printf "%s:%s" $toolsImage.repository (toString $toolsImage.tag) | quote }}
-          imagePullPolicy: {{ $toolsImage.pullPolicy }}
-          command: ["/bin/sh", "-c"]
-          args:
-            - |
-              set -eu
-              umask 077
-              cd /work
-              openssl rand -out aesgcm-key 32
-              openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes \
-                -keyout listener.key -out listener.crt -days 825 -subj "/CN=$GATEWAY_HOST" \
-                -addext "subjectAltName=DNS:$GATEWAY_HOST,DNS:localhost" \
-                -addext "keyUsage=critical,digitalSignature" -addext "extendedKeyUsage=serverAuth" 2>/dev/null
-              if [ -n "${ADMIN_PASSWORD:-}" ]; then
-                printf '%s' "$ADMIN_PASSWORD" > admin-password
-              else
-                openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | cut -c1-24 | tr -d '\n' > admin-password
-              fi
-          env:
-            - name: GATEWAY_HOST
-              value: {{ $gwHost | quote }}
-            {{- with .Values.auth.adminPassword }}
-            - name: ADMIN_PASSWORD
-              value: {{ . | quote }}
-            {{- end }}
-          securityContext:
-            {{- include "amp.restricted" . | nindent 12 }}
-          volumeMounts:
-            - name: work
-              mountPath: /work
-            - name: tmp
-              mountPath: /tmp
       containers:
         - name: secrets
           image: {{ printf "%s:%s" .Values.initJob.image.repository (toString .Values.initJob.image.tag) | quote }}
@@ -119,9 +81,9 @@ spec:
               }
               cd /work
               create {{ $s.gatewayToken }} generic {{ $s.gatewayToken }} --from-file=token=gateway/registration-token
-              create {{ $s.gatewayKey }} generic {{ $s.gatewayKey }} --from-file=default-aesgcm256-v1.bin=aesgcm-key
-              create {{ $s.gatewayTls }} tls {{ $s.gatewayTls }} --cert=listener.crt --key=listener.key
-              create {{ $s.admin }} generic {{ $s.admin }} --from-literal=username="$ADMIN_USERNAME" --from-file=password=admin-password
+              # The admin password: auth.adminPassword, or 24 random characters.
+              (umask 077; printf '%s' "${ADMIN_PASSWORD:-$(tr -dc 'A-Za-z0-9' </dev/urandom | head -c 24)}" >/tmp/admin-password)
+              create {{ $s.admin }} generic {{ $s.admin }} --from-literal=username="$ADMIN_USERNAME" --from-file=password=/tmp/admin-password
               create {{ $s.secrets }} generic {{ $s.secrets }} \
                 --from-file=amp-api-client-secret=secrets/amp-api-client-secret \
                 --from-file=amp-console-client-secret=secrets/amp-console-client-secret \
@@ -132,6 +94,10 @@ spec:
               value: /tmp
             - name: ADMIN_USERNAME
               value: {{ .Values.auth.adminUsername | quote }}
+            {{- with .Values.auth.adminPassword }}
+            - name: ADMIN_PASSWORD
+              value: {{ . | quote }}
+            {{- end }}
           {{- with .Values.initJob.resources }}
           resources:
             {{- toYaml . | nindent 12 }}

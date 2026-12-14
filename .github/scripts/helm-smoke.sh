@@ -4,9 +4,10 @@
 # Installs the chart with deployments/helm/amp/ci/default-values.yaml,
 # port-forwards the API and the internal server, and runs
 # deployments/compose/scripts/smoke.sh amp against them with the admin
-# password from the amp-admin Secret. Then runs helm upgrade with the same
-# values and smokes again: the upgrade must keep the Secrets the init Job
-# wrote (the gateway's registration token above all) as they were.
+# password from the <release>-admin Secret. Then runs helm upgrade with the
+# same values and smokes again: the upgrade must keep the Secrets the init Job
+# and the gateway chart's hook wrote (the gateway's registration token and
+# encryption key above all) as they were.
 #
 # Usage: helm-smoke.sh <chart> [<version>] [-- <helm args>...]   (run from the repo root)
 #   <chart>     a chart folder (deployments/helm/amp) or an OCI reference
@@ -36,6 +37,8 @@ RELEASE="${RELEASE:-amp}"
 API_PORT="${API_PORT:-9000}"
 INTERNAL_PORT="${INTERNAL_PORT:-9243}"
 VALUES="deployments/helm/amp/ci/default-values.yaml"
+# The bundled gateway's names, as its chart makes them.
+case "$RELEASE" in *gateway*) GATEWAY="$RELEASE" ;; *) GATEWAY="$RELEASE-gateway" ;; esac
 SMOKE="deployments/compose/scripts/smoke.sh"
 for tool in k3d kubectl helm curl jq; do
     command -v "$tool" >/dev/null || { echo "$tool is required" >&2; exit 2; }
@@ -88,7 +91,7 @@ dump() {
 # port_forward: the API and the internal server on localhost, for smoke.sh.
 port_forward() {
     [ -n "$pf_pid" ] && kill "$pf_pid" 2>/dev/null || true
-    kubectl -n "$NAMESPACE" port-forward svc/amp "$API_PORT:http" "$INTERNAL_PORT:internal" >/dev/null 2>&1 &
+    kubectl -n "$NAMESPACE" port-forward "svc/$RELEASE" "$API_PORT:http" "$INTERNAL_PORT:internal" >/dev/null 2>&1 &
     pf_pid=$!
     for _ in $(seq 30); do
         curl -fs -o /dev/null "http://localhost:$API_PORT/healthz" && return 0
@@ -100,9 +103,9 @@ port_forward() {
 
 smoke() {
     local password vhost host port
-    password="$(kubectl -n "$NAMESPACE" get secret amp-admin -o jsonpath='{.data.password}' | base64 -d)"
+    password="$(kubectl -n "$NAMESPACE" get secret "$RELEASE-admin" -o jsonpath='{.data.password}' | base64 -d)"
     # The vhost amp registers the bundled gateway at, as smoke.sh builds it.
-    vhost="$(kubectl -n "$NAMESPACE" get configmap amp-config -o jsonpath='{.data.amp\.yaml}' |
+    vhost="$(kubectl -n "$NAMESPACE" get configmap "$RELEASE-config" -o jsonpath='{.data.amp\.yaml}' |
         sed -n 's/^ *default_gateway_vhost: *//p')"
     host="${vhost#http://}"
     port="${host##*:}"
@@ -112,10 +115,11 @@ smoke() {
         GATEWAY_HOST="$host" GATEWAY_PORT="$port" bash "$SMOKE" amp ${SMOKE_ARGS:-}
 }
 
-# secrets_state: each Secret the init Job writes, with its uid, version and data.
+# secrets_state: each Secret the init Job and the gateway's hook write, with
+# its uid, version and data.
 secrets_state() {
-    kubectl -n "$NAMESPACE" get secret amp-secrets amp-admin amp-gateway-token \
-        amp-gateway-encryption-key amp-gateway-listener-tls -o json |
+    kubectl -n "$NAMESPACE" get secret "$RELEASE-secrets" "$RELEASE-admin" "$RELEASE-gateway-token" \
+        "$GATEWAY-encryption-key" "$GATEWAY-listener-tls" -o json |
         jq -r '.items[] | "\(.metadata.name) \(.metadata.uid) \(.metadata.resourceVersion) \(.data | tostring | @base64)"'
 }
 
@@ -127,14 +131,14 @@ before="$(secrets_state)"
 
 echo "== helm upgrade"
 helm "${helm_args[@]}" || { dump; exit 1; }
-kubectl -n "$NAMESPACE" rollout status deployment/amp --timeout 5m
+kubectl -n "$NAMESPACE" rollout status "deployment/$RELEASE" --timeout 5m
 port_forward || { dump; exit 1; }
 smoke || { dump; exit 1; }
 after="$(secrets_state)"
 if [ "$before" != "$after" ]; then
-    echo "FAIL the upgrade changed the init Job's Secrets" >&2
+    echo "FAIL the upgrade changed the Secrets" >&2
     diff <(echo "$before" | cut -d' ' -f1-3) <(echo "$after" | cut -d' ' -f1-3) >&2 || true
     exit 1
 fi
-echo "PASS the upgrade kept the init Job's Secrets ($(echo "$after" | wc -l | tr -d ' ') unchanged)"
+echo "PASS the upgrade kept the Secrets ($(echo "$after" | wc -l | tr -d ' ') unchanged)"
 echo "== helm smoke: install and upgrade passed"

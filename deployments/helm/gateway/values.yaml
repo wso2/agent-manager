@@ -55,7 +55,8 @@ controlPlane:
   # which covers a publicly trusted certificate.
   caSecret: ""
   # Skip verifying Agent Manager's certificate (the internal server's and the
-  # key set's). Only for a self-signed certificate you cannot replace.
+  # key set's). Only for a self-signed certificate you cannot replace. Ignored
+  # when caSecret is set.
   insecureSkipVerify: false
 
 amp:

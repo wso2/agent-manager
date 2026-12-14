@@ -1,4 +1,4 @@
-.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core smoke smoke-core smoke-observability observability-store-setup setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
+.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core smoke smoke-core smoke-observability observability-store-setup helm-deps setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
 
 # Default target
 help:
@@ -24,6 +24,7 @@ help:
 	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
 	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also amp-api down and a key rotation, ~3 min)"
 	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
+	@echo "  make helm-deps               - Update the product chart's dependency on the gateway chart (and Chart.lock)"
 	@echo ""
 	@echo "💻 Daily Development (API hot-reloads under air, console via vite):"
 	@echo "  make dev-up                  - Start the stack and the console dev server"
@@ -125,6 +126,11 @@ reset-core:
 # Smoke checks against a running stack (scripts/smoke.sh).
 smoke:
 	@$(STACK_DIR)/scripts/smoke.sh amp
+
+# The product chart bundles deployments/helm/gateway: refresh its copy and
+# Chart.lock after changing the gateway chart.
+helm-deps:
+	helm dependency update deployments/helm/amp
 
 smoke-core:
 	@$(STACK_DIR)/scripts/smoke.sh amp-core

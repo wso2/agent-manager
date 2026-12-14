@@ -105,6 +105,7 @@ check "trust-ca-secret: trusted" grep -q 'value: "/etc/ssl/certs:/etc/gateway/co
 check "trust-ca-secret: still verifies" grep -qx '    insecure_skip_verify = false' <<<"$(toml "$ca")"
 skip="$(render gw-a --set controlPlane.insecureSkipVerify=true)"
 check "trust-skip-explicit" grep -qx '    insecure_skip_verify = true' <<<"$(toml "$skip")"
+check "trust-ca-wins-over-skip" grep -qx '    insecure_skip_verify = false' <<<"$(toml "$(render gw-a --set controlPlane.insecureSkipVerify=true --set controlPlane.caSecret=amp-ca)")"
 check "trust-skip-explicit: jwks" grep -q 'skipTlsVerify = true' <<<"$(toml "$skip")"
 check "trust-default: jwks verified" grep -q 'skipTlsVerify = false' <<<"$(toml "$a")"
 
@@ -170,7 +171,7 @@ check "existing-secret-checked: named in the error" grep -q 'Secret mytok' <<<"$
 refuses "token-required" controlPlane.token "${base[@]}"
 refuses "token-one-way" controlPlane.token "${base[@]}" --set controlPlane.token.value=t1 --set controlPlane.token.existingSecret=mytok
 check "listener-cert-sans" grep -q 'subjectAltName=DNS:$GATEWAY_HOST,DNS:localhost' <<<"$(job "$inline")"
-check "listener-cert-host" grep -A1 'name: GATEWAY_HOST' <<<"$(job "$inline")" | grep -q 'value: "gw.example.com"'
+check "listener-cert-host" grep -q 'value: "gw.example.com"' <<<"$(grep -A1 'name: GATEWAY_HOST' <<<"$(job "$inline")")"
 none "listener-cert: own Secret" "$(job "$(render gw-a --set controlPlane.token.value=t1 --set listener.tls.existingSecret=mine)")" -e 'listener-tls tls' -e 'openssl req'
 none "listener-cert: cert-manager" "$(job "$(render gw-a --set controlPlane.token.value=t1 --set certManager.enabled=true)")" -e 'listener-tls tls' -e 'openssl req'
 sum() { grep 'checksum/token:' <<<"$1" | awk '{print $2}'; }

@@ -26,7 +26,7 @@ chart uses derives from it, so two releases never share one.
 */}}
 {{- define "gateway.fullname" -}}
 {{- if .Values.fullnameOverride -}}
-{{- tpl .Values.fullnameOverride . | trunc 63 | trimSuffix "-" -}}
+{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
 {{- else -}}
 {{- $name := default .Chart.Name .Values.nameOverride -}}
 {{- if contains $name .Release.Name -}}
@@ -124,7 +124,8 @@ reads those values includes this first.
 {{- $url := include "gateway.tpl" (list . .Values.controlPlane.url) -}}
 {{- $host := trimSuffix "/" (trimPrefix "https://" $url) -}}
 {{- $_ := set $c "controlPlane" (dict "host" $host "token" (dict "source" "file" "secretName" (include "gateway.tokenSecretName" .) "key" (default "token" .Values.controlPlane.token.key) "mountPath" "/secrets/gateway-controller/controlplane")) -}}
-{{- $insecure := eq (toString .Values.controlPlane.insecureSkipVerify) "true" -}}
+{{- /* A CA to verify with turns verification on, whatever insecureSkipVerify says. */ -}}
+{{- $insecure := and (eq (toString .Values.controlPlane.insecureSkipVerify) "true") (not (include "gateway.tpl" (list . .Values.controlPlane.caSecret))) -}}
 {{- $_ := set .Values.config.controller.controlplane "insecure_skip_verify" $insecure -}}
 {{- $listenerHost := include "gateway.listenerHost" . -}}
 {{- $cm := .Values.certManager -}}
