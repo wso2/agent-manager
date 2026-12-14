@@ -348,6 +348,13 @@ export const rootRouteMap: AppRoute = {
                                     index: true,
                                     children: {},
                                 },
+                                // The server's listing on one portal: its draft, publish and
+                                // unpublish (AI Hub module), under its Publish tab.
+                                publish: {
+                                    path: 'publish/:portalHandle',
+                                    index: true,
+                                    children: {},
+                                },
                             },
                         },
                     },

@@ -42,6 +42,8 @@ type ListingPlan struct {
 	Name   string
 	// Usable: active and not deprecated, so it can be published.
 	Usable bool
+	// Deprecated: never published again, even by a listing that offers it (as Platform API).
+	Deprecated bool
 	// Expired: past its expiry time, so it can't be added to a listing (as an MCP proxy's plans).
 	Expired bool
 	// Limits are its request limits in the portal's shape; none means unlimited. The portal shows request
@@ -71,9 +73,10 @@ func (s *planService) listingPlans(ctx context.Context, orgID string, handles []
 		}
 		out[h] = ListingPlan{
 			Handle: p.Handle, Name: p.Name,
-			Usable:  p.Status == StatusActive && !p.deprecated(),
-			Expired: p.ExpiryTime != nil && !time.Now().Before(*p.ExpiryTime),
-			Limits:  requestLimits(p.Conditions),
+			Usable:     p.Status == StatusActive && !p.deprecated(),
+			Deprecated: p.deprecated(),
+			Expired:    p.ExpiryTime != nil && !time.Now().Before(*p.ExpiryTime),
+			Limits:     requestLimits(p.Conditions),
 		}
 	}
 	return out, nil
@@ -142,11 +145,12 @@ func cleanPlanHandles(handles []string) ([]string, error) {
 }
 
 // draftPlans decides the plans a saved draft offers. keep leaves the current ones, none for a
-// new draft. A requested list must name plans the proxy offers that are
-// usable; a plan the draft already offers may stay as it is, so saving other details still works after a
-// plan was deactivated (publishing then refuses it).
+// new draft. A requested list must name plans the proxy offers that are usable; a plan in kept that the proxy still offers may stay as
+// it is although since deactivated, expired or deprecated (as Platform API: the plans the live listing
+// offers and, once it is published, those the draft selects; a first draft keeps none). Publishing then
+// decides (publishPlans).
 func (s *publishingService) draftPlans(
-	ctx context.Context, orgID string, offered, current, requested []string, keep bool,
+	ctx context.Context, orgID string, offered, current, kept, requested []string, keep bool,
 ) ([]string, error) {
 	if keep {
 		return current, nil
@@ -155,15 +159,13 @@ func (s *publishingService) draftPlans(
 	if err != nil {
 		return nil, err
 	}
-	// Only the added plans the proxy offers are read, so the reads are bounded by the proxy's own list.
-	var notOffered, unusable, toRead []string
+	// Only plans the proxy offers are read, so the reads are bounded by the proxy's own list.
+	var notOffered, unusable, deprecated, toRead []string
 	for _, h := range handles {
-		switch {
-		case slices.Contains(current, h):
-		case !slices.Contains(offered, h):
-			notOffered = append(notOffered, h)
-		default:
+		if slices.Contains(offered, h) {
 			toRead = append(toRead, h)
+		} else {
+			notOffered = append(notOffered, h)
 		}
 	}
 	plans, err := s.lookupPlans(ctx, orgID, toRead)
@@ -171,34 +173,51 @@ func (s *publishingService) draftPlans(
 		return nil, err
 	}
 	for _, h := range toRead {
-		if p, ok := plans[h]; !ok || !p.Usable || p.Expired {
+		p, ok := plans[h]
+		switch {
+		case !ok:
+			unusable = append(unusable, h)
+		case slices.Contains(kept, h):
+		case p.Deprecated:
+			deprecated = append(deprecated, h)
+		case !p.Usable || p.Expired:
 			unusable = append(unusable, h)
 		}
 	}
-	if err := planProblems(notOffered, unusable); err != nil {
+	if err := planProblems(notOffered, unusable, deprecated); err != nil {
 		return nil, err
 	}
 	return handles, nil
 }
 
-// planProblems names every plan a listing can't offer, as Platform API does.
-func planProblems(notOffered, unusable []string) error {
+// planProblems names the plans a listing can't offer. Deprecated ones alone are their own conflict
+// (errPlanDeprecated), as on Platform API; a plan that is gone or not offered by the proxy comes first.
+func planProblems(notOffered, unusable, deprecated []string) error {
 	var parts []string
 	if len(unusable) > 0 {
-		parts = append(parts, "subscription plans that are not found, not active, deprecated or expired: "+strings.Join(unusable, ", "))
+		parts = append(parts, "subscription plans that are not found, not active or expired: "+strings.Join(unusable, ", "))
 	}
 	if len(notOffered) > 0 {
 		parts = append(parts, "subscription plans the MCP proxy doesn't offer (its Plans tab): "+strings.Join(notOffered, ", "))
 	}
-	if len(parts) == 0 {
-		return nil
+	if len(parts) > 0 {
+		if len(deprecated) > 0 {
+			parts = append(parts, "subscription plans that are deprecated: "+strings.Join(deprecated, ", "))
+		}
+		return fmt.Errorf("%w: %s", httpx.ErrInvalidInput, strings.Join(parts, "; "))
 	}
-	return fmt.Errorf("%w: %s", httpx.ErrInvalidInput, strings.Join(parts, "; "))
+	if len(deprecated) > 0 {
+		return fmt.Errorf("%w and can't be offered: %s", errPlanDeprecated, strings.Join(deprecated, ", "))
+	}
+	return nil
 }
 
-// publishPlans checks the plans a draft offers just before it is published: each still offered by the proxy
-// and usable.
-func (s *publishingService) publishPlans(ctx context.Context, orgID string, offered, handles []string) ([]ListingPlan, error) {
+// publishPlans checks the plans a draft offers just before it is published: each still offered by the proxy,
+// and usable, or, as on Platform API, inactive or expired but offered by the live listing already. A
+// deprecated plan is never published.
+func (s *publishingService) publishPlans(
+	ctx context.Context, orgID string, offered, live, handles []string,
+) ([]ListingPlan, error) {
 	if len(handles) == 0 {
 		return nil, nil
 	}
@@ -210,19 +229,23 @@ func (s *publishingService) publishPlans(ctx context.Context, orgID string, offe
 		return nil, err
 	}
 	out := make([]ListingPlan, 0, len(handles))
-	var notOffered, unusable []string
+	var notOffered, unusable, deprecated []string
 	for _, h := range handles {
 		p, ok := plans[h]
 		switch {
-		case !ok || !p.Usable || p.Expired:
+		case !ok:
 			unusable = append(unusable, h)
 		case !slices.Contains(offered, h):
 			notOffered = append(notOffered, h)
+		case p.Deprecated:
+			deprecated = append(deprecated, h)
+		case (!p.Usable || p.Expired) && !slices.Contains(live, h):
+			unusable = append(unusable, h)
 		default:
 			out = append(out, p)
 		}
 	}
-	if err := planProblems(notOffered, unusable); err != nil {
+	if err := planProblems(notOffered, unusable, deprecated); err != nil {
 		return nil, fmt.Errorf("%w; remove them from the listing", err)
 	}
 	return out, nil

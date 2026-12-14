@@ -365,49 +365,49 @@ type ClientInterface interface {
 	CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeprecateMCPProxy request
-	DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyPublicationDraft request
 	GetMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SaveMCPProxyPublicationDraftWithBody request with any body
-	SaveMCPProxyPublicationDraftWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	SaveMCPProxyPublicationDraftWithBody(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	SaveMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	SaveMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyPublicationDraftDefinition request
 	GetMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceMCPProxyPublicationDraftDefinitionWithBody request with any body
-	ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	ReplaceMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReplaceMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteMCPProxyPublicationDraftLandingPage request
-	DeleteMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	DeleteMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyPublicationDraftLandingPage request
 	GetMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SaveMCPProxyPublicationDraftLandingPageWithBody request with any body
-	SaveMCPProxyPublicationDraftLandingPageWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	SaveMCPProxyPublicationDraftLandingPageWithBody(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftLandingPageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyPublicationDraftSyncedDefinition request
 	GetMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody request with any body
-	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
-	ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+	ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// DeleteMCPProxyPublicationDraftThumbnail request
-	DeleteMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	DeleteMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyPublicationDraftThumbnail request
 	GetMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// SaveMCPProxyPublicationDraftThumbnailWithBody request with any body
-	SaveMCPProxyPublicationDraftThumbnailWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+	SaveMCPProxyPublicationDraftThumbnailWithBody(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftThumbnailParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetMCPProxyPublication request
 	GetMCPProxyPublication(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -425,10 +425,10 @@ type ClientInterface interface {
 	GetMCPProxyPublicationThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// PublishMCPProxy request
-	PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// UnpublishMCPProxy request
-	UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error)
+	UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// GetJWKS request
 	GetJWKS(ctx context.Context, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2214,8 +2214,8 @@ func (c *Client) CheckAPIPortalConnection(ctx context.Context, portalHandle stri
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeprecateMCPProxyRequest(c.Server, portalHandle, proxyId)
+func (c *Client) DeprecateMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeprecateMCPProxyRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2238,8 +2238,8 @@ func (c *Client) GetMCPProxyPublicationDraft(ctx context.Context, portalHandle s
 	return c.Client.Do(req)
 }
 
-func (c *Client) SaveMCPProxyPublicationDraftWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSaveMCPProxyPublicationDraftRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+func (c *Client) SaveMCPProxyPublicationDraftWithBody(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveMCPProxyPublicationDraftRequestWithBody(c.Server, portalHandle, proxyId, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2250,8 +2250,8 @@ func (c *Client) SaveMCPProxyPublicationDraftWithBody(ctx context.Context, porta
 	return c.Client.Do(req)
 }
 
-func (c *Client) SaveMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSaveMCPProxyPublicationDraftRequest(c.Server, portalHandle, proxyId, body)
+func (c *Client) SaveMCPProxyPublicationDraft(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveMCPProxyPublicationDraftRequest(c.Server, portalHandle, proxyId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2274,8 +2274,8 @@ func (c *Client) GetMCPProxyPublicationDraftDefinition(ctx context.Context, port
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+func (c *Client) ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(c.Server, portalHandle, proxyId, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2286,8 +2286,8 @@ func (c *Client) ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx context.C
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReplaceMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReplaceMCPProxyPublicationDraftDefinitionRequest(c.Server, portalHandle, proxyId, body)
+func (c *Client) ReplaceMCPProxyPublicationDraftDefinition(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMCPProxyPublicationDraftDefinitionRequest(c.Server, portalHandle, proxyId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2298,8 +2298,8 @@ func (c *Client) ReplaceMCPProxyPublicationDraftDefinition(ctx context.Context, 
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeleteMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteMCPProxyPublicationDraftLandingPageRequest(c.Server, portalHandle, proxyId)
+func (c *Client) DeleteMCPProxyPublicationDraftLandingPage(ctx context.Context, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteMCPProxyPublicationDraftLandingPageRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2322,8 +2322,8 @@ func (c *Client) GetMCPProxyPublicationDraftLandingPage(ctx context.Context, por
 	return c.Client.Do(req)
 }
 
-func (c *Client) SaveMCPProxyPublicationDraftLandingPageWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+func (c *Client) SaveMCPProxyPublicationDraftLandingPageWithBody(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftLandingPageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(c.Server, portalHandle, proxyId, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2346,8 +2346,8 @@ func (c *Client) GetMCPProxyPublicationDraftSyncedDefinition(ctx context.Context
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+func (c *Client) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(c.Server, portalHandle, proxyId, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2358,8 +2358,8 @@ func (c *Client) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx con
 	return c.Client.Do(req)
 }
 
-func (c *Client) ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequest(c.Server, portalHandle, proxyId, body)
+func (c *Client) ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequest(c.Server, portalHandle, proxyId, params, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2370,8 +2370,8 @@ func (c *Client) ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx context.Con
 	return c.Client.Do(req)
 }
 
-func (c *Client) DeleteMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewDeleteMCPProxyPublicationDraftThumbnailRequest(c.Server, portalHandle, proxyId)
+func (c *Client) DeleteMCPProxyPublicationDraftThumbnail(ctx context.Context, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteMCPProxyPublicationDraftThumbnailRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2394,8 +2394,8 @@ func (c *Client) GetMCPProxyPublicationDraftThumbnail(ctx context.Context, porta
 	return c.Client.Do(req)
 }
 
-func (c *Client) SaveMCPProxyPublicationDraftThumbnailWithBody(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(c.Server, portalHandle, proxyId, contentType, body)
+func (c *Client) SaveMCPProxyPublicationDraftThumbnailWithBody(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftThumbnailParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(c.Server, portalHandle, proxyId, params, contentType, body)
 	if err != nil {
 		return nil, err
 	}
@@ -2466,8 +2466,8 @@ func (c *Client) GetMCPProxyPublicationThumbnail(ctx context.Context, portalHand
 	return c.Client.Do(req)
 }
 
-func (c *Client) PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewPublishMCPProxyRequest(c.Server, portalHandle, proxyId)
+func (c *Client) PublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPublishMCPProxyRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -2478,8 +2478,8 @@ func (c *Client) PublishMCPProxy(ctx context.Context, portalHandle string, proxy
 	return c.Client.Do(req)
 }
 
-func (c *Client) UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*http.Response, error) {
-	req, err := NewUnpublishMCPProxyRequest(c.Server, portalHandle, proxyId)
+func (c *Client) UnpublishMCPProxy(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpublishMCPProxyRequest(c.Server, portalHandle, proxyId, params)
 	if err != nil {
 		return nil, err
 	}
@@ -9157,7 +9157,7 @@ func NewCheckAPIPortalConnectionRequest(server string, portalHandle string) (*ht
 }
 
 // NewDeprecateMCPProxyRequest generates requests for DeprecateMCPProxy
-func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId string, params *DeprecateMCPProxyParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9192,6 +9192,21 @@ func NewDeprecateMCPProxyRequest(server string, portalHandle string, proxyId str
 	req, err := http.NewRequest("POST", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -9239,18 +9254,18 @@ func NewGetMCPProxyPublicationDraftRequest(server string, portalHandle string, p
 }
 
 // NewSaveMCPProxyPublicationDraftRequest calls the generic SaveMCPProxyPublicationDraft builder with application/json body
-func NewSaveMCPProxyPublicationDraftRequest(server string, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody) (*http.Request, error) {
+func NewSaveMCPProxyPublicationDraftRequest(server string, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, body SaveMCPProxyPublicationDraftJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewSaveMCPProxyPublicationDraftRequestWithBody(server, portalHandle, proxyId, "application/json", bodyReader)
+	return NewSaveMCPProxyPublicationDraftRequestWithBody(server, portalHandle, proxyId, params, "application/json", bodyReader)
 }
 
 // NewSaveMCPProxyPublicationDraftRequestWithBody generates requests for SaveMCPProxyPublicationDraft with any type of body
-func NewSaveMCPProxyPublicationDraftRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+func NewSaveMCPProxyPublicationDraftRequestWithBody(server string, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9288,6 +9303,32 @@ func NewSaveMCPProxyPublicationDraftRequestWithBody(server string, portalHandle 
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+		if params.IfNoneMatch != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam1)
+		}
+
+	}
 
 	return req, nil
 }
@@ -9334,18 +9375,18 @@ func NewGetMCPProxyPublicationDraftDefinitionRequest(server string, portalHandle
 }
 
 // NewReplaceMCPProxyPublicationDraftDefinitionRequest calls the generic ReplaceMCPProxyPublicationDraftDefinition builder with application/json body
-func NewReplaceMCPProxyPublicationDraftDefinitionRequest(server string, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody) (*http.Request, error) {
+func NewReplaceMCPProxyPublicationDraftDefinitionRequest(server string, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server, portalHandle, proxyId, "application/json", bodyReader)
+	return NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server, portalHandle, proxyId, params, "application/json", bodyReader)
 }
 
 // NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody generates requests for ReplaceMCPProxyPublicationDraftDefinition with any type of body
-func NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+func NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server string, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9384,11 +9425,26 @@ func NewReplaceMCPProxyPublicationDraftDefinitionRequestWithBody(server string, 
 
 	req.Header.Add("Content-Type", contentType)
 
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
 	return req, nil
 }
 
 // NewDeleteMCPProxyPublicationDraftLandingPageRequest generates requests for DeleteMCPProxyPublicationDraftLandingPage
-func NewDeleteMCPProxyPublicationDraftLandingPageRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+func NewDeleteMCPProxyPublicationDraftLandingPageRequest(server string, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftLandingPageParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9423,6 +9479,21 @@ func NewDeleteMCPProxyPublicationDraftLandingPageRequest(server string, portalHa
 	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -9470,7 +9541,7 @@ func NewGetMCPProxyPublicationDraftLandingPageRequest(server string, portalHandl
 }
 
 // NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody generates requests for SaveMCPProxyPublicationDraftLandingPage with any type of body
-func NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+func NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(server string, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftLandingPageParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9508,6 +9579,21 @@ func NewSaveMCPProxyPublicationDraftLandingPageRequestWithBody(server string, po
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
 
 	return req, nil
 }
@@ -9554,18 +9640,18 @@ func NewGetMCPProxyPublicationDraftSyncedDefinitionRequest(server string, portal
 }
 
 // NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequest calls the generic ReplaceMCPProxyPublicationDraftSyncedDefinition builder with application/json body
-func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequest(server string, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody) (*http.Request, error) {
+func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequest(server string, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody) (*http.Request, error) {
 	var bodyReader io.Reader
 	buf, err := json.Marshal(body)
 	if err != nil {
 		return nil, err
 	}
 	bodyReader = bytes.NewReader(buf)
-	return NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server, portalHandle, proxyId, "application/json", bodyReader)
+	return NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server, portalHandle, proxyId, params, "application/json", bodyReader)
 }
 
 // NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody generates requests for ReplaceMCPProxyPublicationDraftSyncedDefinition with any type of body
-func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server string, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9604,11 +9690,26 @@ func NewReplaceMCPProxyPublicationDraftSyncedDefinitionRequestWithBody(server st
 
 	req.Header.Add("Content-Type", contentType)
 
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
 	return req, nil
 }
 
 // NewDeleteMCPProxyPublicationDraftThumbnailRequest generates requests for DeleteMCPProxyPublicationDraftThumbnail
-func NewDeleteMCPProxyPublicationDraftThumbnailRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+func NewDeleteMCPProxyPublicationDraftThumbnailRequest(server string, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftThumbnailParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9643,6 +9744,21 @@ func NewDeleteMCPProxyPublicationDraftThumbnailRequest(server string, portalHand
 	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -9690,7 +9806,7 @@ func NewGetMCPProxyPublicationDraftThumbnailRequest(server string, portalHandle 
 }
 
 // NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody generates requests for SaveMCPProxyPublicationDraftThumbnail with any type of body
-func NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(server string, portalHandle string, proxyId string, contentType string, body io.Reader) (*http.Request, error) {
+func NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(server string, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftThumbnailParams, contentType string, body io.Reader) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9728,6 +9844,21 @@ func NewSaveMCPProxyPublicationDraftThumbnailRequestWithBody(server string, port
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
 
 	return req, nil
 }
@@ -9938,7 +10069,7 @@ func NewGetMCPProxyPublicationThumbnailRequest(server string, portalHandle strin
 }
 
 // NewPublishMCPProxyRequest generates requests for PublishMCPProxy
-func NewPublishMCPProxyRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+func NewPublishMCPProxyRequest(server string, portalHandle string, proxyId string, params *PublishMCPProxyParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -9975,11 +10106,26 @@ func NewPublishMCPProxyRequest(server string, portalHandle string, proxyId strin
 		return nil, err
 	}
 
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
 	return req, nil
 }
 
 // NewUnpublishMCPProxyRequest generates requests for UnpublishMCPProxy
-func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId string) (*http.Request, error) {
+func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId string, params *UnpublishMCPProxyParams) (*http.Request, error) {
 	var err error
 
 	var pathParam0 string
@@ -10014,6 +10160,21 @@ func NewUnpublishMCPProxyRequest(server string, portalHandle string, proxyId str
 	req, err := http.NewRequest("POST", queryURL.String(), nil)
 	if err != nil {
 		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
 	}
 
 	return req, nil
@@ -17916,49 +18077,49 @@ type ClientWithResponsesInterface interface {
 	CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error)
 
 	// DeprecateMCPProxyWithResponse request
-	DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error)
+	DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error)
 
 	// GetMCPProxyPublicationDraftWithResponse request
 	GetMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftResp, error)
 
 	// SaveMCPProxyPublicationDraftWithBodyWithResponse request with any body
-	SaveMCPProxyPublicationDraftWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error)
+	SaveMCPProxyPublicationDraftWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error)
 
-	SaveMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error)
+	SaveMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error)
 
 	// GetMCPProxyPublicationDraftDefinitionWithResponse request
 	GetMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftDefinitionResp, error)
 
 	// ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse request with any body
-	ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error)
+	ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error)
 
-	ReplaceMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error)
+	ReplaceMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error)
 
 	// DeleteMCPProxyPublicationDraftLandingPageWithResponse request
-	DeleteMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftLandingPageResp, error)
+	DeleteMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftLandingPageResp, error)
 
 	// GetMCPProxyPublicationDraftLandingPageWithResponse request
 	GetMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftLandingPageResp, error)
 
 	// SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse request with any body
-	SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftLandingPageResp, error)
+	SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftLandingPageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftLandingPageResp, error)
 
 	// GetMCPProxyPublicationDraftSyncedDefinitionWithResponse request
 	GetMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftSyncedDefinitionResp, error)
 
 	// ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse request with any body
-	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error)
+	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error)
 
-	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error)
+	ReplaceMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error)
 
 	// DeleteMCPProxyPublicationDraftThumbnailWithResponse request
-	DeleteMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftThumbnailResp, error)
+	DeleteMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftThumbnailResp, error)
 
 	// GetMCPProxyPublicationDraftThumbnailWithResponse request
 	GetMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationDraftThumbnailResp, error)
 
 	// SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse request with any body
-	SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftThumbnailResp, error)
+	SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftThumbnailParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftThumbnailResp, error)
 
 	// GetMCPProxyPublicationWithResponse request
 	GetMCPProxyPublicationWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationResp, error)
@@ -17976,10 +18137,10 @@ type ClientWithResponsesInterface interface {
 	GetMCPProxyPublicationThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*GetMCPProxyPublicationThumbnailResp, error)
 
 	// PublishMCPProxyWithResponse request
-	PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error)
+	PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error)
 
 	// UnpublishMCPProxyWithResponse request
-	UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error)
+	UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error)
 
 	// GetJWKSWithResponse request
 	GetJWKSWithResponse(ctx context.Context, reqEditors ...RequestEditorFn) (*GetJWKSResp, error)
@@ -20430,6 +20591,7 @@ type DeprecateMCPProxyResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 	JSON503      *PortalErrorResponse
@@ -20484,6 +20646,7 @@ type SaveMCPProxyPublicationDraftResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON413      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
@@ -20537,6 +20700,7 @@ type ReplaceMCPProxyPublicationDraftDefinitionResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON413      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
@@ -20563,6 +20727,7 @@ type DeleteMCPProxyPublicationDraftLandingPageResp struct {
 	HTTPResponse *http.Response
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -20613,6 +20778,7 @@ type SaveMCPProxyPublicationDraftLandingPageResp struct {
 	HTTPResponse *http.Response
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON413      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
@@ -20666,6 +20832,7 @@ type ReplaceMCPProxyPublicationDraftSyncedDefinitionResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON413      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
@@ -20692,6 +20859,7 @@ type DeleteMCPProxyPublicationDraftThumbnailResp struct {
 	HTTPResponse *http.Response
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 }
@@ -20742,6 +20910,7 @@ type SaveMCPProxyPublicationDraftThumbnailResp struct {
 	HTTPResponse *http.Response
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON413      *PortalErrorResponse
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
@@ -20899,6 +21068,7 @@ type PublishMCPProxyResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 	JSON503      *PortalErrorResponse
@@ -20926,6 +21096,7 @@ type UnpublishMCPProxyResp struct {
 	JSON400      *PortalErrorResponse
 	JSON404      *PortalErrorResponse
 	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
 	JSON500      *PortalErrorResponse
 	JSON501      *ModuleDisabled
 	JSON503      *PortalErrorResponse
@@ -25870,8 +26041,8 @@ func (c *ClientWithResponses) CheckAPIPortalConnectionWithResponse(ctx context.C
 }
 
 // DeprecateMCPProxyWithResponse request returning *DeprecateMCPProxyResp
-func (c *ClientWithResponses) DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error) {
-	rsp, err := c.DeprecateMCPProxy(ctx, portalHandle, proxyId, reqEditors...)
+func (c *ClientWithResponses) DeprecateMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeprecateMCPProxyParams, reqEditors ...RequestEditorFn) (*DeprecateMCPProxyResp, error) {
+	rsp, err := c.DeprecateMCPProxy(ctx, portalHandle, proxyId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -25888,16 +26059,16 @@ func (c *ClientWithResponses) GetMCPProxyPublicationDraftWithResponse(ctx contex
 }
 
 // SaveMCPProxyPublicationDraftWithBodyWithResponse request with arbitrary body returning *SaveMCPProxyPublicationDraftResp
-func (c *ClientWithResponses) SaveMCPProxyPublicationDraftWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error) {
-	rsp, err := c.SaveMCPProxyPublicationDraftWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) SaveMCPProxyPublicationDraftWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error) {
+	rsp, err := c.SaveMCPProxyPublicationDraftWithBody(ctx, portalHandle, proxyId, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseSaveMCPProxyPublicationDraftResp(rsp)
 }
 
-func (c *ClientWithResponses) SaveMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error) {
-	rsp, err := c.SaveMCPProxyPublicationDraft(ctx, portalHandle, proxyId, body, reqEditors...)
+func (c *ClientWithResponses) SaveMCPProxyPublicationDraftWithResponse(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftParams, body SaveMCPProxyPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftResp, error) {
+	rsp, err := c.SaveMCPProxyPublicationDraft(ctx, portalHandle, proxyId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -25914,16 +26085,16 @@ func (c *ClientWithResponses) GetMCPProxyPublicationDraftDefinitionWithResponse(
 }
 
 // ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse request with arbitrary body returning *ReplaceMCPProxyPublicationDraftDefinitionResp
-func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error) {
-	rsp, err := c.ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error) {
+	rsp, err := c.ReplaceMCPProxyPublicationDraftDefinitionWithBody(ctx, portalHandle, proxyId, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseReplaceMCPProxyPublicationDraftDefinitionResp(rsp)
 }
 
-func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error) {
-	rsp, err := c.ReplaceMCPProxyPublicationDraftDefinition(ctx, portalHandle, proxyId, body, reqEditors...)
+func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftDefinitionParams, body ReplaceMCPProxyPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftDefinitionResp, error) {
+	rsp, err := c.ReplaceMCPProxyPublicationDraftDefinition(ctx, portalHandle, proxyId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -25931,8 +26102,8 @@ func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftDefinitionWithRespo
 }
 
 // DeleteMCPProxyPublicationDraftLandingPageWithResponse request returning *DeleteMCPProxyPublicationDraftLandingPageResp
-func (c *ClientWithResponses) DeleteMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftLandingPageResp, error) {
-	rsp, err := c.DeleteMCPProxyPublicationDraftLandingPage(ctx, portalHandle, proxyId, reqEditors...)
+func (c *ClientWithResponses) DeleteMCPProxyPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftLandingPageResp, error) {
+	rsp, err := c.DeleteMCPProxyPublicationDraftLandingPage(ctx, portalHandle, proxyId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -25949,8 +26120,8 @@ func (c *ClientWithResponses) GetMCPProxyPublicationDraftLandingPageWithResponse
 }
 
 // SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse request with arbitrary body returning *SaveMCPProxyPublicationDraftLandingPageResp
-func (c *ClientWithResponses) SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftLandingPageResp, error) {
-	rsp, err := c.SaveMCPProxyPublicationDraftLandingPageWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) SaveMCPProxyPublicationDraftLandingPageWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftLandingPageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftLandingPageResp, error) {
+	rsp, err := c.SaveMCPProxyPublicationDraftLandingPageWithBody(ctx, portalHandle, proxyId, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -25967,16 +26138,16 @@ func (c *ClientWithResponses) GetMCPProxyPublicationDraftSyncedDefinitionWithRes
 }
 
 // ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse request with arbitrary body returning *ReplaceMCPProxyPublicationDraftSyncedDefinitionResp
-func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error) {
-	rsp, err := c.ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error) {
+	rsp, err := c.ReplaceMCPProxyPublicationDraftSyncedDefinitionWithBody(ctx, portalHandle, proxyId, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
 	return ParseReplaceMCPProxyPublicationDraftSyncedDefinitionResp(rsp)
 }
 
-func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error) {
-	rsp, err := c.ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx, portalHandle, proxyId, body, reqEditors...)
+func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftSyncedDefinitionWithResponse(ctx context.Context, portalHandle string, proxyId string, params *ReplaceMCPProxyPublicationDraftSyncedDefinitionParams, body ReplaceMCPProxyPublicationDraftSyncedDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceMCPProxyPublicationDraftSyncedDefinitionResp, error) {
+	rsp, err := c.ReplaceMCPProxyPublicationDraftSyncedDefinition(ctx, portalHandle, proxyId, params, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -25984,8 +26155,8 @@ func (c *ClientWithResponses) ReplaceMCPProxyPublicationDraftSyncedDefinitionWit
 }
 
 // DeleteMCPProxyPublicationDraftThumbnailWithResponse request returning *DeleteMCPProxyPublicationDraftThumbnailResp
-func (c *ClientWithResponses) DeleteMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftThumbnailResp, error) {
-	rsp, err := c.DeleteMCPProxyPublicationDraftThumbnail(ctx, portalHandle, proxyId, reqEditors...)
+func (c *ClientWithResponses) DeleteMCPProxyPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, proxyId string, params *DeleteMCPProxyPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*DeleteMCPProxyPublicationDraftThumbnailResp, error) {
+	rsp, err := c.DeleteMCPProxyPublicationDraftThumbnail(ctx, portalHandle, proxyId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -26002,8 +26173,8 @@ func (c *ClientWithResponses) GetMCPProxyPublicationDraftThumbnailWithResponse(c
 }
 
 // SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse request with arbitrary body returning *SaveMCPProxyPublicationDraftThumbnailResp
-func (c *ClientWithResponses) SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftThumbnailResp, error) {
-	rsp, err := c.SaveMCPProxyPublicationDraftThumbnailWithBody(ctx, portalHandle, proxyId, contentType, body, reqEditors...)
+func (c *ClientWithResponses) SaveMCPProxyPublicationDraftThumbnailWithBodyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *SaveMCPProxyPublicationDraftThumbnailParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveMCPProxyPublicationDraftThumbnailResp, error) {
+	rsp, err := c.SaveMCPProxyPublicationDraftThumbnailWithBody(ctx, portalHandle, proxyId, params, contentType, body, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -26056,8 +26227,8 @@ func (c *ClientWithResponses) GetMCPProxyPublicationThumbnailWithResponse(ctx co
 }
 
 // PublishMCPProxyWithResponse request returning *PublishMCPProxyResp
-func (c *ClientWithResponses) PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error) {
-	rsp, err := c.PublishMCPProxy(ctx, portalHandle, proxyId, reqEditors...)
+func (c *ClientWithResponses) PublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *PublishMCPProxyParams, reqEditors ...RequestEditorFn) (*PublishMCPProxyResp, error) {
+	rsp, err := c.PublishMCPProxy(ctx, portalHandle, proxyId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -26065,8 +26236,8 @@ func (c *ClientWithResponses) PublishMCPProxyWithResponse(ctx context.Context, p
 }
 
 // UnpublishMCPProxyWithResponse request returning *UnpublishMCPProxyResp
-func (c *ClientWithResponses) UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error) {
-	rsp, err := c.UnpublishMCPProxy(ctx, portalHandle, proxyId, reqEditors...)
+func (c *ClientWithResponses) UnpublishMCPProxyWithResponse(ctx context.Context, portalHandle string, proxyId string, params *UnpublishMCPProxyParams, reqEditors ...RequestEditorFn) (*UnpublishMCPProxyResp, error) {
+	rsp, err := c.UnpublishMCPProxy(ctx, portalHandle, proxyId, params, reqEditors...)
 	if err != nil {
 		return nil, err
 	}
@@ -31760,6 +31931,13 @@ func ParseDeprecateMCPProxyResp(rsp *http.Response) (*DeprecateMCPProxyResp, err
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -31882,6 +32060,13 @@ func ParseSaveMCPProxyPublicationDraftResp(rsp *http.Response) (*SaveMCPProxyPub
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -31997,6 +32182,13 @@ func ParseReplaceMCPProxyPublicationDraftDefinitionResp(rsp *http.Response) (*Re
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -32050,6 +32242,13 @@ func ParseDeleteMCPProxyPublicationDraftLandingPageResp(rsp *http.Response) (*De
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse
@@ -32144,6 +32343,13 @@ func ParseSaveMCPProxyPublicationDraftLandingPageResp(rsp *http.Response) (*Save
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest PortalErrorResponse
@@ -32260,6 +32466,13 @@ func ParseReplaceMCPProxyPublicationDraftSyncedDefinitionResp(rsp *http.Response
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -32313,6 +32526,13 @@ func ParseDeleteMCPProxyPublicationDraftThumbnailResp(rsp *http.Response) (*Dele
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse
@@ -32407,6 +32627,13 @@ func ParseSaveMCPProxyPublicationDraftThumbnailResp(rsp *http.Response) (*SaveMC
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
 		var dest PortalErrorResponse
@@ -32739,6 +32966,13 @@ func ParsePublishMCPProxyResp(rsp *http.Response) (*PublishMCPProxyResp, error) 
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -32799,6 +33033,13 @@ func ParseUnpublishMCPProxyResp(rsp *http.Response) (*UnpublishMCPProxyResp, err
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse

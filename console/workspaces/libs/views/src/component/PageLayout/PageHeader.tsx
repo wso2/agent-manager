@@ -16,7 +16,8 @@
  * under the License.
  */
 
-import { Box, PageTitle, Skeleton, Stack } from '@wso2/oxygen-ui';
+import { Box, Breadcrumbs, PageTitle, Skeleton, Stack, Typography } from '@wso2/oxygen-ui';
+import { ChevronRight } from '@wso2/oxygen-ui-icons-react';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { resolveEntityAvatarProps, type EntityAvatarProps } from '../EntityAvatar';
@@ -42,8 +43,24 @@ const TITLE_TAIL_SX = {
   minWidth: 0,
 } as const;
 
+/** One step of a page's breadcrumb trail; the last one is the page itself. */
+export interface PageBreadcrumb {
+  label: string;
+  /** Where the step leads; none for the current page. */
+  href?: string;
+  /** Router state for the link, e.g. to carry where an agent was opened from. */
+  state?: unknown;
+}
+
+const CRUMB_LINK_STYLE = { color: 'inherit', textDecoration: 'none' } as const;
+
 export interface PageHeaderProps {
   title?: string;
+  /**
+   * A breadcrumb trail above the title, as on an agent's pages, for a page that sits
+   * below another one. Shown instead of the back button.
+   */
+  breadcrumbs?: PageBreadcrumb[];
   /** Renders a back button above the title. */
   backHref?: string;
   /** Router state for the back link, e.g. to carry a wizard's return-to origin between steps. */
@@ -71,6 +88,7 @@ export interface PageHeaderProps {
 
 export function PageHeader({
   title,
+  breadcrumbs,
   backHref,
   backState,
   backLabel,
@@ -107,9 +125,9 @@ export function PageHeader({
    * `children` by element type, so those have to be inlined here rather than
    * extracted into components of our own.
    */
-  return (
+  const header = (
     <PageTitle>
-      {backHref && (
+      {backHref && !breadcrumbs?.length && (
         <PageTitle.BackButton component={<Link to={backHref} state={backState} />}>
           {backLabel || 'Back'}
         </PageTitle.BackButton>
@@ -159,5 +177,24 @@ export function PageHeader({
       )}
       {actionsContent && <PageTitle.Actions>{actionsContent}</PageTitle.Actions>}
     </PageTitle>
+  );
+  if (!breadcrumbs?.length) return header;
+  return (
+    <>
+      <Breadcrumbs separator={<ChevronRight size={14} />} aria-label="Breadcrumb" sx={{ mb: 2 }}>
+        {breadcrumbs.map((crumb, i) =>
+          crumb.href && i < breadcrumbs.length - 1 ? (
+            <Link key={i} to={crumb.href} state={crumb.state} style={CRUMB_LINK_STYLE}>
+              {crumb.label}
+            </Link>
+          ) : (
+            <Typography key={i} color="text.primary">
+              {crumb.label}
+            </Typography>
+          ),
+        )}
+      </Breadcrumbs>
+      {header}
+    </>
   );
 }

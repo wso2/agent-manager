@@ -328,6 +328,11 @@ export const generatedRouteMap =  {
                   "path": "/org/:orgId/mcp-proxies/view/:proxyId/edit",
                   "wildPath": "/org/:orgId/mcp-proxies/view/:proxyId/edit/*",
                   "children": {}
+                },
+                "publish": {
+                  "path": "/org/:orgId/mcp-proxies/view/:proxyId/publish/:portalHandle",
+                  "wildPath": "/org/:orgId/mcp-proxies/view/:proxyId/publish/:portalHandle/*",
+                  "children": {}
                 }
               }
             }

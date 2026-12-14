@@ -10113,6 +10113,9 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Draft listing
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
           content:
             application/json:
               schema:
@@ -10151,6 +10154,9 @@ paths:
         thumbnail or landing page, so publishing it clears the portal's unless they
         are set on the draft first.
       operationId: saveMCPProxyPublicationDraft
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/ListingIfNoneMatch"
       requestBody:
         required: true
         content:
@@ -10162,6 +10168,9 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Draft saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
           content:
             application/json:
               schema:
@@ -10172,6 +10181,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal or MCP proxy not found
           content:
@@ -10185,7 +10196,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: The draft changed concurrently
+          description: The draft changed concurrently, or the request adds a deprecated subscription plan the listing can't keep (SUBSCRIPTION_PLAN_DEPRECATED)
           content:
             application/json:
               schema:
@@ -10252,6 +10263,8 @@ paths:
         Replaces what the portal will list. Needs at least one tool, resource
         or prompt, each an object with a name.
       operationId: replaceMCPProxyPublicationDraftDefinition
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       requestBody:
         required: true
         content:
@@ -10263,12 +10276,17 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Definition replaced
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: Invalid definition, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10354,6 +10372,8 @@ paths:
         user synced the draft with it. Each entry is an object with a name; it
         may be empty. Nothing is sent to the portal.
       operationId: replaceMCPProxyPublicationDraftSyncedDefinition
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       requestBody:
         required: true
         content:
@@ -10365,12 +10385,17 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Synced definition recorded
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: Invalid definition, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10459,6 +10484,8 @@ paths:
         Its bytes decide its type, not the declared one. The portal shows it as
         the listing's icon once the draft is published.
       operationId: saveMCPProxyPublicationDraftThumbnail
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       requestBody:
         required: true
         content:
@@ -10475,12 +10502,17 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Thumbnail saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: Not a PNG or JPEG image, or not a multipart form, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10505,17 +10537,24 @@ paths:
         - API Portals
       summary: Remove the thumbnail of the draft listing
       operationId: deleteMCPProxyPublicationDraftThumbnail
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Thumbnail removed (or there was none)
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10589,6 +10628,8 @@ paths:
         YOUR_API_KEY. A blank page is kept, and the portal is sent none, as on
         Platform API; DELETE removes it.
       operationId: saveMCPProxyPublicationDraftLandingPage
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       requestBody:
         required: true
         content:
@@ -10600,12 +10641,17 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Landing page saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: Not UTF-8 text, or the MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10630,17 +10676,24 @@ paths:
         - API Portals
       summary: Remove the landing page of the draft listing
       operationId: deleteMCPProxyPublicationDraftLandingPage
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
         "204":
           description: Landing page removed (or there was none)
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
         "400":
           description: The MCP proxy belongs to a project
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10678,6 +10731,9 @@ paths:
           $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: Published listing
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
           content:
             application/json:
               schema:
@@ -10927,6 +10983,8 @@ paths:
         (200). A listing the portal already has under the
         proxy's handle is updated, whoever made it.
       operationId: publishMCPProxy
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -10953,6 +11011,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal, MCP proxy or draft not found
           content:
@@ -10960,7 +11020,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "409":
-          description: The portal refused the listing, or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
+          description: The portal refused the listing, or the draft offers a deprecated subscription plan (SUBSCRIPTION_PLAN_DEPRECATED), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
           content:
             application/json:
               schema:
@@ -11005,6 +11065,8 @@ paths:
         Deletes the listing on the portal and keeps it here as a draft, so it
         can be published again.
       operationId: unpublishMCPProxy
+      parameters:
+        - $ref: "#/components/parameters/LiveListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -11016,6 +11078,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal or MCP proxy not found
           content:
@@ -11069,6 +11133,8 @@ paths:
         listed, marked as deprecated, until it is unpublished; publishing the
         draft again lifts the deprecation.
       operationId: deprecateMCPProxy
+      parameters:
+        - $ref: "#/components/parameters/LiveListingIfMatch"
       responses:
         "501":
           $ref: "#/components/responses/ModuleDisabled"
@@ -11084,6 +11150,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
         "404":
           description: API portal or MCP proxy not found
           content:
@@ -11826,6 +11894,31 @@ components:
       scheme: bearer
       bearerFormat: JWT
   parameters:
+    ListingIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        The ETag the change is based on: the draft's or, while there is no draft, the published listing's. Without it
+        the change is made whatever the listing's revision is.
+      schema:
+        type: string
+    LiveListingIfMatch:
+      name: If-Match
+      in: header
+      required: false
+      description: >-
+        The published listing's ETag (GET .../publication), also when there is a draft. Without it the published
+        listing is changed whatever its revision is.
+      schema:
+        type: string
+    ListingIfNoneMatch:
+      name: If-None-Match
+      in: header
+      required: false
+      description: "* makes the draft only while there is neither a draft nor a published listing."
+      schema:
+        type: string
     AgentIdentityGroupID:
       name: groupID
       in: path
@@ -11859,7 +11952,22 @@ components:
         default: 20
         minimum: 1
         maximum: 100
+  headers:
+    ListingETag:
+      description: >-
+        The listing's revision, its updatedAt in double quotes. Send it as If-Match with the next change to be
+        refused (412) when someone else changed the listing meanwhile.
+      schema:
+        type: string
   responses:
+    ListingChanged:
+      description: >-
+        The listing is not at the revision If-Match or If-None-Match asks for, as someone else changed it
+        (PUBLICATION_CHANGED). Nothing was changed.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/PortalErrorResponse"
     ModuleDisabled:
       description: >-
         The operation's module is off in this deployment, or a module it needs is (MCP proxy publishing needs
@@ -17255,12 +17363,13 @@ components:
           type: array
           description: >-
             Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as
-            Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be
-            active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated,
-            deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans,
-            none for a new draft. An empty list offers none. Every plan that
-            can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request
-            limits there.
+            Platform API's subscriptionPlanIds. Each plan must be active, not deprecated and not expired, unless the
+            live listing offers it or, once the MCP proxy is published on the portal, the draft already selects it:
+            such a plan stays after it is deactivated, deprecated or expired, and can be removed but not added back.
+            Leaving it out keeps the draft's plans, none for a new draft. An empty list offers none. Every plan that
+            can't be offered is named (400, or 409 SUBSCRIPTION_PLAN_DEPRECATED when they are all deprecated). Publishing refuses a deprecated plan (409), and an inactive or expired one the
+            live listing doesn't offer; it creates each plan on the portal if it lacks it, or updates its name and
+            request limits there.
           items:
             type: string
             maxLength: 40
