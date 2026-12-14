@@ -22,6 +22,7 @@ import (
 	"fmt"
 	"log/slog"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/google/uuid"
@@ -56,6 +57,9 @@ type Manager struct {
 	heartbeatTimeout  time.Duration
 
 	hub eventhub.EventHub
+
+	// tracing is called for each TracingChangedEvent of a connection.
+	tracing atomic.Pointer[func(*Connection)]
 
 	shutdownCtx context.Context
 	shutdownFn  context.CancelFunc
@@ -176,6 +180,15 @@ func (m *Manager) Register(gatewayID string, transport Transport, authToken stri
 // revoked token's prefix as its entity id, when one of its tokens is revoked.
 const TokenRevokedEvent = "gateway_token.revoked"
 
+// TracingChangedEvent is published on a gateway's event stream when where
+// its spans go, or its keys, change. It is not for the controller: the
+// replica holding the gateway's socket sends the gateway where its spans go.
+const TracingChangedEvent = "gateway_tracing.changed"
+
+// UseTracing sets what is called for each TracingChangedEvent on this
+// replica's connection of its gateway.
+func (m *Manager) UseTracing(fn func(*Connection)) { m.tracing.Store(&fn) }
+
 // forwardEvents reads events from the EventHub subscription channel and sends
 // them to the WebSocket connection. It exits when the channel is closed or
 // the connection is closed.
@@ -198,6 +211,12 @@ func (m *Manager) forwardEvents(conn *Connection, ch <-chan eventhub.Event) {
 						"gatewayID", conn.GatewayID, "connectionID", conn.ConnectionID)
 					go m.Unregister(conn.GatewayID, conn.ConnectionID)
 					return
+				}
+				continue
+			}
+			if evt.EventType == TracingChangedEvent {
+				if fn := m.tracing.Load(); fn != nil {
+					(*fn)(conn)
 				}
 				continue
 			}

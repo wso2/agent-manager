@@ -134,7 +134,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.HandleInternal(http.MethodPost, obsproto.PathKeysLease, obsproto.ScopeKeysSign, keys.lease)
 	rt.HandleInternal(http.MethodPost, obsproto.PathKeysDone, obsproto.ScopeKeysSign, keys.done)
 	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))
-	modkit.Provide(rt, spankeyv1.GatewayKeys, spankeyv1.GatewayIssuer(keys))
+	modkit.Provide(rt, spankeyv1.GatewayKeys, spankeyv1.GatewayIssuer(gatewayKeys{keyRequests: keys, endpoint: setup.GatewayOTLPEndpoint}))
 	return nil
 }
 

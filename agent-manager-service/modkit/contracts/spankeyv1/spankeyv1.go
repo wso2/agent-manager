@@ -97,7 +97,8 @@ type GatewayKeyCancel struct {
 	KeyID     string
 }
 
-// GatewayIssuer makes and cancels gateway keys.
+// GatewayIssuer makes and cancels gateway keys, and says where gateways send
+// their spans.
 type GatewayIssuer interface {
 	// GatewayKey writes a key request for the gateway and waits for the data
 	// plane's key, until ctx ends or the module's own wait runs out.
@@ -106,4 +107,8 @@ type GatewayIssuer interface {
 	// The data plane stops serving the keys' public halves once it takes the
 	// cancel, which it does as soon as it runs.
 	CancelGatewayKeys(ctx context.Context, tx *gorm.DB, c GatewayKeyCancel) error
+	// GatewayEndpoint is the collector's OTLP/gRPC address the organization's
+	// gateways send their spans to, http(s)://<host>:<port>, or "" when none
+	// is set and gateways keep their own settings.
+	GatewayEndpoint(ctx context.Context, orgID string) (string, error)
 }

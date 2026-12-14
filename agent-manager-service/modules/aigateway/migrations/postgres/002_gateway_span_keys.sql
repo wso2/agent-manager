@@ -5,6 +5,7 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
     org_id UUID NOT NULL,
     gateway_id UUID NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
+    sent BOOLEAN NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_gateway_span_keys PRIMARY KEY (id)
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_org_id_gateway_id ON mod_ai_gateway_gateway_span_keys (org_id, gateway_id);

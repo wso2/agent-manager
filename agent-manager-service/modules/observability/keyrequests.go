@@ -137,7 +137,7 @@ type keyRequests struct {
 
 var (
 	_ spankeyv1.Issuer        = keyRequests{}
-	_ spankeyv1.GatewayIssuer = keyRequests{}
+	_ spankeyv1.GatewayIssuer = gatewayKeys{}
 )
 
 // AgentKey writes a key request for the agent and waits for its key.

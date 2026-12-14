@@ -49,6 +49,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtracing"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 )
 
@@ -146,6 +147,14 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	// Gateway keys are signed and cancelled by the observability module: with it off there are none to make.
 	if gw.SpanKeys != nil {
 		gw.SpanKeys.Use(func() (spankeyv1.GatewayIssuer, bool) { return modkit.Lookup(rt, spankeyv1.GatewayKeys) })
+		// A controller that accepts it is sent where to send its spans, with a key for its connection, when it
+		// connects and when its keys change; a change made on any replica reaches the one holding the connection.
+		if gw.EventHub != nil {
+			gw.SpanKeys.UseChanged(gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged)
+		}
+		if gw.WebSocketController != nil {
+			gw.WebSocketController.UseTracing(gwtracing.New(gw.SpanKeys, rt.Logger()))
+		}
 	}
 	// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)

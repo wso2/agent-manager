@@ -36,6 +36,19 @@ import (
 // cancelSlotTries is how many random slots a cancel tries before it fails.
 const cancelSlotTries = 10
 
+// gatewayKeys is the gateway keys capability: key requests, and the
+// collector's address for gateways.
+type gatewayKeys struct {
+	keyRequests
+	endpoint string
+}
+
+// GatewayEndpoint is the module's gateway-otlp-endpoint setting, the same for
+// every organization.
+func (g gatewayKeys) GatewayEndpoint(context.Context, string) (string, error) {
+	return g.endpoint, nil
+}
+
 // GatewayKey writes a gateway key request for the gateway and waits for its
 // key, as AgentKey does. The request's ID is the key's: the signer names its
 // key pair after it, so a key nobody read can be cancelled.

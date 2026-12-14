@@ -77,7 +77,7 @@ type signedKey struct {
 // fakeIssuer stands in for the observability module and its data plane: it
 // signs each gateway key with a key pair of its own and keeps the public half
 // until a cancel names the key. With err set it signs nothing; with block set
-// it waits for it.
+// it waits for it. Endpoint is the collector's address for gateways.
 type fakeIssuer struct {
 	mu       sync.Mutex
 	keys     map[string]signedKey
@@ -86,6 +86,7 @@ type fakeIssuer struct {
 	err      error
 	nextID   string
 	block    chan struct{}
+	endpoint string
 }
 
 func newFakeIssuer() *fakeIssuer { return &fakeIssuer{keys: map[string]signedKey{}} }
@@ -141,6 +142,12 @@ func (f *fakeIssuer) CancelGatewayKeys(_ context.Context, _ *gorm.DB, c spankeyv
 		}
 	}
 	return nil
+}
+
+func (f *fakeIssuer) GatewayEndpoint(context.Context, string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.endpoint, nil
 }
 
 // verifies checks token as the collector's gateway port does, against the
@@ -707,4 +714,160 @@ func TestAKeyTheRegisteredGatewayCouldNotBeGivenIsCancelled(t *testing.T) {
 	cancels := issuer.cancelsOf(org)
 	require.Len(t, cancels, 1)
 	assert.NotEmpty(t, cancels[0].KeyID)
+}
+
+// sentKeys are the gateway's listed keys marked sent.
+func sentKeys(t *testing.T, org, gateway string) []string {
+	t.Helper()
+	var ids []string
+	require.NoError(t, db.GetDB().Model(&Key{}).Where("org_id = ? AND gateway_id = ? AND sent = ?", org, gateway, true).
+		Pluck("id", &ids).Error)
+	return ids
+}
+
+func TestTheConnectionIsSentTheAddressAndANewKeyListedAsSent(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	issuer := newFakeIssuer()
+	issuer.endpoint = "http://otel-collector:4319"
+	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+
+	target, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Equal(t, "http://otel-collector:4319", target.Endpoint)
+	claims, ok := issuer.verifies(target.Key)
+	require.True(t, ok, "the key doesn't verify")
+	assert.Equal(t, org, claims["org_id"])
+	assert.Equal(t, gw.UUID.String(), claims["sub"])
+	assert.Equal(t, []string{target.KeyID}, listed(t, svc, org, gw.UUID.String()))
+	assert.Equal(t, []string{target.KeyID}, sentKeys(t, org, gw.UUID.String()))
+
+	_, err = svc.ConnectionTarget(ctx, dbtest.Org(t, db.GetDB()), gw.UUID.String())
+	assert.ErrorIs(t, err, gwerr.ErrGatewayNotFound, "another organization's gateway")
+	assert.Equal(t, 1, issuer.asked())
+}
+
+func TestWithNoAddressForGatewaysTheConnectionGetsNoKey(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	issuer := newFakeIssuer()
+	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+
+	_, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	assert.ErrorIs(t, err, ErrNoGatewayEndpoint)
+	assert.Zero(t, issuer.asked())
+	assert.Empty(t, listed(t, svc, org, gw.UUID.String()))
+}
+
+func TestWithObservabilityOffTheConnectionIsToldTracingOffAndNoKeyIsAsked(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	off := newService(t, gwconfig.DefaultGateway{}, "", nil)
+
+	target, err := off.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Equal(t, Target{}, target)
+	assert.Empty(t, listed(t, off, org, gw.UUID.String()))
+	require.NoError(t, off.Delivered(ctx, org, gw.UUID.String(), "not-a-key-id"))
+	require.NoError(t, off.Undelivered(ctx, org, gw.UUID.String(), "not-a-key-id"))
+}
+
+func TestADeliveredKeyCancelsOnlyTheGatewaysOtherSentKeys(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	other := gwtest.Gateway(t, db.GetDB(), org, "both")
+	issuer := newFakeIssuer()
+	issuer.endpoint = "http://otel-collector:4319"
+	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+
+	own, err := svc.Make(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	first, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	second, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	another, err := svc.ConnectionTarget(ctx, org, other.UUID.String())
+	require.NoError(t, err)
+
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), second.KeyID))
+	assert.Equal(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw.UUID.String(), KeyID: first.KeyID}}, issuer.cancelsOf(org))
+	assert.ElementsMatch(t, []string{own.ID, second.KeyID}, listed(t, svc, org, gw.UUID.String()))
+	_, ok := issuer.verifies(first.Key)
+	assert.False(t, ok, "the key sent before still verifies")
+	for name, key := range map[string]string{"a key a user made": own.Key, "the delivered key": second.Key, "another gateway's sent key": another.Key} {
+		_, ok := issuer.verifies(key)
+		assert.True(t, ok, name)
+	}
+	require.NoError(t, svc.Delivered(ctx, org, gw.UUID.String(), second.KeyID))
+	assert.Len(t, issuer.cancelsOf(org), 1, "delivered twice cancels nothing more")
+}
+
+func TestAnUndeliveredKeyIsCancelled(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	issuer := newFakeIssuer()
+	issuer.endpoint = "http://otel-collector:4319"
+	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+	kept, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	lost, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+
+	require.NoError(t, svc.Undelivered(ctx, org, gw.UUID.String(), lost.KeyID))
+	assert.Equal(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw.UUID.String(), KeyID: lost.KeyID}}, issuer.cancelsOf(org))
+	assert.Equal(t, []string{kept.KeyID}, listed(t, svc, org, gw.UUID.String()))
+	require.NoError(t, svc.Undelivered(ctx, org, gw.UUID.String(), lost.KeyID))
+	assert.Len(t, issuer.cancelsOf(org), 1, "cancelled twice")
+}
+
+// changes records each change told, and whether it came in a transaction.
+type changes struct {
+	mu  sync.Mutex
+	got []string
+	err error
+}
+
+func (c *changes) tell(_ context.Context, tx *gorm.DB, gatewayID string) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	how := "after"
+	if tx != nil {
+		how = "in tx"
+	}
+	c.got = append(c.got, how+" "+gatewayID)
+	return c.err
+}
+
+func TestMakingOrCancellingAKeyTellsTheGatewaysConnection(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	issuer := newFakeIssuer()
+	issuer.endpoint = "http://otel-collector:4319"
+	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+	told := &changes{}
+	svc.UseChanged(told.tell)
+	id := gw.UUID.String()
+
+	made, err := svc.Make(ctx, org, gw.Name)
+	require.NoError(t, err)
+	require.NoError(t, svc.Cancel(ctx, org, id, made.ID))
+	sent, err := svc.ConnectionTarget(ctx, org, id)
+	require.NoError(t, err)
+	require.NoError(t, svc.Delivered(ctx, org, id, sent.KeyID))
+	require.NoError(t, svc.Undelivered(ctx, org, id, sent.KeyID))
+	assert.Equal(t, []string{"after " + id, "in tx " + id}, told.got, "only a key a user makes or cancels is a change")
+
+	kept, err := svc.Make(ctx, org, id)
+	require.NoError(t, err)
+	told.err = errors.New("the event table is gone")
+	assert.Error(t, svc.Cancel(ctx, org, id, kept.ID))
+	assert.Equal(t, []string{kept.ID}, listed(t, svc, org, id), "a cancel whose change wasn't told was kept")
+	_, err = svc.Make(ctx, org, id)
+	assert.NoError(t, err, "a key is still made when the change can't be told")
 }
