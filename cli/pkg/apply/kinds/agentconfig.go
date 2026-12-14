@@ -738,9 +738,11 @@ func (h *configSetHandler) Plan(ctx context.Context, d apply.Doc, _ bool) (apply
 	if len(gone) == 0 {
 		return apply.Change{Action: apply.Unchanged}, nil
 	}
+	// Fields holds the names to delete; the engine reports each as its own
+	// config row.
 	fields := make([]string, len(gone))
 	for i, it := range gone {
-		fields[i] = "delete " + it.name
+		fields[i] = it.name
 	}
 	return apply.Change{Action: apply.Updated, Fields: fields}, nil
 }

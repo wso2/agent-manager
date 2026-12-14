@@ -336,7 +336,7 @@ func TestModelConfigSetDeletesUnlisted(t *testing.T) {
 	h := NewModelConfigSet(c)
 	d := setDoc(apply.KindAgentModelConfigSet, []string{"keep"})
 	ch, err := h.Plan(context.Background(), d, false)
-	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"delete old-llm"}) {
+	if err != nil || ch.Action != apply.Updated || !reflect.DeepEqual(ch.Fields, []string{"old-llm"}) {
 		t.Fatalf("plan = %+v, %v", ch, err)
 	}
 	if s.count("DELETE /agents/triage-bot/model-configs/22222222-2222-2222-2222-222222222222") != 0 {
@@ -514,7 +514,7 @@ func TestModelConfigSetShortPageIsNotTheEnd(t *testing.T) {
 		}},
 	})
 	ch, err := NewModelConfigSet(c).Plan(context.Background(), setDoc(apply.KindAgentModelConfigSet, []string{}), false)
-	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"delete keep", "delete old-llm"}) {
+	if err != nil || !reflect.DeepEqual(ch.Fields, []string{"keep", "old-llm"}) {
 		t.Fatalf("plan = %+v, %v (queries %v)", ch, err, s.rawQueries("GET /agents/triage-bot/model-configs"))
 	}
 }

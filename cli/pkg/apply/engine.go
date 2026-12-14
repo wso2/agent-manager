@@ -108,6 +108,9 @@ type Row struct {
 	Action                     Action
 	Detail                     string
 	Err                        error
+	// removed holds the config names a config Set row deletes, until
+	// foldConfigSetRows turns them into config rows.
+	removed []string
 }
 
 // Options tunes a run.
@@ -285,7 +288,45 @@ func Apply(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 		waitSettled(ctx, reg, o, &rep, written, secrets)
 	}
 	addNotes(rep.Rows, rowDocs)
+	rep.Rows = foldConfigSetRows(rep.Rows)
 	return rep
+}
+
+// setItemKinds maps each config Set kind to the kind of config it deletes.
+var setItemKinds = map[string]struct{ kind, what string }{
+	KindAgentModelConfigSet: {KindAgentModelConfig, "model configs"},
+	KindAgentMcpConfigSet:   {KindAgentMcpConfig, "MCP configs"},
+}
+
+// foldConfigSetRows replaces the rows of the internal config Set documents,
+// whose kinds appear in no file and no server API. A Set that deletes
+// configs becomes one config row per deleted name; a failed Set becomes a
+// failed row of its Agent; any other Set row is dropped, since it did
+// nothing worth showing.
+func foldConfigSetRows(rows []Row) []Row {
+	out := make([]Row, 0, len(rows))
+	for _, r := range rows {
+		set, ok := setItemKinds[r.Kind]
+		if !ok {
+			out = append(out, r)
+			continue
+		}
+		switch r.Action {
+		case Failed:
+			r.Detail = "removing " + set.what + " not in the file: " + r.Detail
+			r.Kind, r.Name = KindAgent, r.Owner
+			out = append(out, r)
+		case Updated, WouldUpdate:
+			act := Deleted
+			if r.Action == WouldUpdate {
+				act = WouldDelete
+			}
+			for _, name := range r.removed {
+				out = append(out, Row{Kind: set.kind, Name: name, Project: r.Project, Owner: r.Owner, Action: act})
+			}
+		}
+	}
+	return out
 }
 
 // addNotes appends each document's Note to its row last, so a detail set
@@ -315,6 +356,9 @@ func applyOne(ctx context.Context, d Doc, reg Registry, o Options, rep *Report, 
 	row := baseRow(d)
 	row.Action = c.Action
 	row.Detail = strings.Join(c.Fields, ", ")
+	if _, ok := setItemKinds[d.Kind]; ok {
+		row.removed = c.Fields
+	}
 	if c.Action == Unchanged && !o.Resend && HasWriteOnlySecret(d.Body) {
 		row.Detail = SecretNotCompared
 	}
@@ -481,5 +525,6 @@ func Delete(ctx context.Context, docs []Doc, reg Registry, o Options) Report {
 		rep.Rows = append(rep.Rows, row)
 	}
 	addNotes(rep.Rows, rowDocs)
+	rep.Rows = foldConfigSetRows(rep.Rows)
 	return rep
 }

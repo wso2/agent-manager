@@ -160,11 +160,11 @@ func TestApplyDryRunTable(t *testing.T) {
 	}
 	// Expand turns the one Agent document into the Agent, its A2A, its model
 	// config and the model config Set (which prunes configs the file drops).
+	// The Set removes nothing here, so it has no row.
 	want := [][]string{
 		{"Agent", "triage-bot", "triage", "would-create"},
 		{"AgentA2A", "triage-bot", "triage", "would-create"},
 		{"AgentModelConfig", "primary-llm", "triage", "would-create"},
-		{"AgentModelConfigSet", "triage-bot", "triage", "unchanged"},
 	}
 	lines := strings.Split(strings.TrimSpace(out()), "\n")
 	if len(lines) != len(want) {

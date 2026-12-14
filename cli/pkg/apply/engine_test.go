@@ -19,6 +19,7 @@ package apply
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -562,5 +563,79 @@ func TestUnchangedRowWithSecretHintsResend(t *testing.T) {
 	rep = Apply(context.Background(), in[:1], Registry{KindMcpServer: h}, Options{})
 	if rep.Rows[0].Detail != SecretNotCompared+"; n" {
 		t.Errorf("with note detail = %q", rep.Rows[0].Detail)
+	}
+}
+
+// setStub is a config Set handler whose plan and errors the test chooses.
+type setStub struct {
+	kind    string
+	change  Change
+	planErr error
+}
+
+func (s *setStub) Kind() string { return s.kind }
+func (s *setStub) Plan(context.Context, Doc, bool) (Change, error) {
+	return s.change, s.planErr
+}
+func (s *setStub) Apply(context.Context, Doc, Change) (Result, error) { return Result{}, nil }
+func (s *setStub) Delete(context.Context, Doc, bool) (Action, error)  { return Kept, nil }
+func (s *setStub) Settle(context.Context, Doc) (Settled, error)       { return Settled{Done: true}, nil }
+
+func setDoc(kind string) Doc {
+	return Doc{Kind: kind, Name: "bot", Owner: "bot", Project: "p"}
+}
+
+func rowsText(rows []Row) string {
+	var b strings.Builder
+	for _, r := range rows {
+		fmt.Fprintf(&b, "%s %s %s %s|%s\n", r.Kind, r.Name, r.Project, r.Action, r.Detail)
+	}
+	return b.String()
+}
+
+func TestConfigSetRowHiddenWhenNothingRemoved(t *testing.T) {
+	for _, kind := range []string{KindAgentMcpConfigSet, KindAgentModelConfigSet} {
+		reg := Registry{kind: &setStub{kind: kind, change: Change{Action: Unchanged}}}
+		if rep := Apply(context.Background(), []Doc{setDoc(kind)}, reg, Options{}); len(rep.Rows) != 0 {
+			t.Errorf("apply %s rows = %q, want none", kind, rowsText(rep.Rows))
+		}
+		if rep := Delete(context.Background(), []Doc{setDoc(kind)}, reg, Options{}); len(rep.Rows) != 0 {
+			t.Errorf("delete %s rows = %q, want none", kind, rowsText(rep.Rows))
+		}
+	}
+}
+
+func TestConfigSetRowBecomesDeletedConfigRows(t *testing.T) {
+	cases := []struct {
+		kind, item string
+		dryRun     bool
+		want       Action
+	}{
+		{KindAgentMcpConfigSet, KindAgentMcpConfig, false, Deleted},
+		{KindAgentMcpConfigSet, KindAgentMcpConfig, true, WouldDelete},
+		{KindAgentModelConfigSet, KindAgentModelConfig, false, Deleted},
+	}
+	for _, c := range cases {
+		reg := Registry{c.kind: &setStub{kind: c.kind, change: Change{Action: Updated, Fields: []string{"github-mcp", "old"}}}}
+		rep := Apply(context.Background(), []Doc{setDoc(c.kind)}, reg, Options{DryRun: c.dryRun})
+		want := fmt.Sprintf("%[1]s github-mcp p %[2]s|\n%[1]s old p %[2]s|\n", c.item, c.want)
+		if got := rowsText(rep.Rows); got != want {
+			t.Errorf("%s dry=%v rows =\n%s\nwant\n%s", c.kind, c.dryRun, got, want)
+		}
+		if rep.Rows[0].Owner != "bot" {
+			t.Errorf("owner = %q", rep.Rows[0].Owner)
+		}
+	}
+}
+
+func TestConfigSetFailureShownOnAgent(t *testing.T) {
+	reg := Registry{KindAgentMcpConfigSet: &setStub{kind: KindAgentMcpConfigSet, planErr: errors.New("list failed")}}
+	rep := Apply(context.Background(), []Doc{setDoc(KindAgentMcpConfigSet)}, reg, Options{})
+	want := "Agent bot p failed|removing MCP configs not in the file: list failed\n"
+	if got := rowsText(rep.Rows); got != want {
+		t.Fatalf("rows = %q, want %q", got, want)
+	}
+	if !rep.Failed() || rep.Rows[0].Err == nil {
+		t.Fatal("the failure must still fail the run")
 	}
 }
