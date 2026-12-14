@@ -503,7 +503,7 @@ jobs:
     name: Helm smoke
     needs: [build-images]
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     permissions:
       contents: read
       packages: read
@@ -537,7 +537,8 @@ jobs:
           image="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
           docker pull -q "$image"
           product="$(find "$RUNNER_TEMP/chart" -name '*.tgz' ! -name "gateway-${VERSION}.tgz")"
-          IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$product"
+          GATEWAY_CHART="$RUNNER_TEMP/chart/gateway-${VERSION}.tgz" IMPORT_IMAGES="$image" \
+            bash .github/scripts/helm-smoke.sh "$product"
         env:
           VERSION: ${{ inputs.target_version }}
         shell: bash

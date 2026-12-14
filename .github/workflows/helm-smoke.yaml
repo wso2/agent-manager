@@ -44,10 +44,7 @@ jobs:
 
       - name: Lint
         run: |
-          helm lint --strict deployments/helm/gateway \
-            --set controlPlane.url=https://amp:9243 \
-            --set amp.jwksUrl=http://amp:8080/auth/external/jwks.json \
-            --set listener.host=gw
+          helm lint --strict deployments/helm/gateway -f deployments/helm/gateway/ci/remote-values.yaml
           helm dependency build deployments/helm/amp
           helm lint --strict deployments/helm/amp
           helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/observability-values.yaml
@@ -70,13 +67,14 @@ jobs:
           chart=deployments/helm/amp
           # Every resource is valid Kubernetes.
           helm template amp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
+          helm template gw deployments/helm/gateway -n gw -f deployments/helm/gateway/ci/remote-values.yaml >> "$RUNNER_TEMP/chart.yaml"
           go run github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7 -strict -summary "$RUNNER_TEMP/chart.yaml"
         shell: bash
 
   smoke:
     name: Install and upgrade on k3d
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
         with:
