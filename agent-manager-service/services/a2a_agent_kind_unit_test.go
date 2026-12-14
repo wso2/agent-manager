@@ -187,7 +187,7 @@ func goldenA2AKindPublished(
 	deployments := &repomocks.DeploymentRepositoryMock{
 		GetPullableFunc: func(context.Context, string, uuid.UUID, string) (*models.Deployment, error) {
 			if published == nil {
-				return nil, nil
+				return nil, nil //nolint:nilnil // as the repository: nothing is deployed yet
 			}
 			content, err := yaml.Marshal(published)
 			require.NoError(t, err)
