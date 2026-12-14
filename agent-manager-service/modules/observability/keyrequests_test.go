@@ -403,7 +403,6 @@ func TestKeyLeaseAndDone(t *testing.T) {
 		assert.Equal(t, http.StatusForbidden, callKeys(k.done, wl, obsproto.KeyDoneRequest{ID: fresh.ID, LeaseID: "x", SealedKey: "AA"}).Code, name)
 	}
 	assert.Equal(t, http.StatusBadRequest, callKeys(k.lease, QueryWorkload, "max").Code)
-	assert.Equal(t, http.StatusBadRequest, callKeys(k.done, QueryWorkload, obsproto.KeyDoneRequest{ID: fresh.ID, LeaseID: "x"}).Code, "no sealed key")
 	assert.Equal(t, http.StatusBadRequest, callKeys(k.done, QueryWorkload, obsproto.KeyDoneRequest{ID: fresh.ID, LeaseID: "x", SealedKey: "not base64url!"}).Code)
 
 	first := leasedKeys(t, callKeys(k.lease, QueryWorkload, obsproto.LeaseRequest{Max: 10}))

@@ -98,7 +98,7 @@ var workloads = []modkit.WorkloadSpec{
 			{Name: obsproto.EndpointKeysLease, Path: obsproto.PathKeysLease},
 			{Name: obsproto.EndpointKeysDone, Path: obsproto.PathKeysDone},
 		},
-		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs the span keys agents ask amp-api for, serving the public keys the collector checks them with; the only holder of the store's reader and cleaner logins and of the signing key",
+		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and signs the span keys and gateway keys amp-api asks for, serving the public keys the collector checks them with; the only holder of the store's reader and cleaner logins and of the signing key",
 	},
 }
 
@@ -134,6 +134,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.HandleInternal(http.MethodPost, obsproto.PathKeysLease, obsproto.ScopeKeysSign, keys.lease)
 	rt.HandleInternal(http.MethodPost, obsproto.PathKeysDone, obsproto.ScopeKeysSign, keys.done)
 	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))
+	modkit.Provide(rt, spankeyv1.GatewayKeys, spankeyv1.GatewayIssuer(keys))
 	return nil
 }
 

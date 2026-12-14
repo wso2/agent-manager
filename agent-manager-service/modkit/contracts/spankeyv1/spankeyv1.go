@@ -14,11 +14,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package spankeyv1 is the observability.span-keys/v1 capability: a span key
-// for one agent, signed by the observability data plane, which the collector
-// accepts with the agent's spans. The observability module provides it while
-// it is on; with the module off there is none, and a caller carries on
-// without a key.
+// Package spankeyv1 holds the observability module's key capabilities, signed
+// by the observability data plane: observability.span-keys/v1, a span key for
+// one agent, which the collector accepts with the agent's spans, and
+// observability.gateway-keys/v1, a gateway key for one gateway, which it
+// accepts with the gateway's spans. The observability module provides both
+// while it is on; with the module off there is neither, and a caller carries
+// on without a key.
 package spankeyv1
 
 import (
@@ -26,11 +28,16 @@ import (
 	"errors"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// ID is the capability.
+// ID is the span key capability.
 var ID = modkit.Cap[Issuer]("observability.span-keys/v1")
+
+// GatewayKeys is the gateway key capability.
+var GatewayKeys = modkit.Cap[GatewayIssuer]("observability.gateway-keys/v1")
 
 var (
 	// ErrNoAnswer means the data plane didn't return the key in time.
@@ -65,4 +72,38 @@ type Issuer interface {
 	// AgentKey writes a key request and waits for the data plane's key, until
 	// ctx ends or the module's own wait runs out.
 	AgentKey(ctx context.Context, req AgentKeyRequest) (Key, error)
+}
+
+// GatewayKeyRequest asks for a gateway key: the pass one gateway sends its
+// spans with. The caller takes both IDs from the gateway's own row.
+type GatewayKeyRequest struct {
+	OrgID     string
+	GatewayID string
+}
+
+// GatewayKey is a signed gateway key. ID names it for a cancel; Token is
+// shown once and stored nowhere. It doesn't run out by itself.
+type GatewayKey struct {
+	ID       string
+	Token    string
+	IssuedAt time.Time
+}
+
+// GatewayKeyCancel cancels the gateway's key KeyID, or all of the gateway's
+// keys when KeyID is empty.
+type GatewayKeyCancel struct {
+	OrgID     string
+	GatewayID string
+	KeyID     string
+}
+
+// GatewayIssuer makes and cancels gateway keys.
+type GatewayIssuer interface {
+	// GatewayKey writes a key request for the gateway and waits for the data
+	// plane's key, until ctx ends or the module's own wait runs out.
+	GatewayKey(ctx context.Context, req GatewayKeyRequest) (GatewayKey, error)
+	// CancelGatewayKeys queues the cancel in tx, or on its own when tx is nil.
+	// The data plane stops serving the keys' public halves once it takes the
+	// cancel, which it does as soon as it runs.
+	CancelGatewayKeys(ctx context.Context, tx *gorm.DB, c GatewayKeyCancel) error
 }

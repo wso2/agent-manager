@@ -24,27 +24,39 @@ import (
 	"time"
 )
 
-// KeyKindAgent is a key request for one agent's span key.
-const KeyKindAgent = "agent"
+// The kinds of key request.
+const (
+	// KeyKindAgent is a request for one agent's span key.
+	KeyKindAgent = "agent"
+	// KeyKindGateway is a request for a gateway key of one gateway, with a
+	// key pair of its own whose ID is the request's.
+	KeyKindGateway = "gateway"
+	// KeyKindGatewayCancel cancels the gateway's key KeyID, or all of the
+	// gateway's keys when KeyID is empty: their public halves are dropped.
+	KeyKindGatewayCancel = "gateway-cancel"
+)
 
 // MaxKeyLease is the most key requests one lease returns.
 const MaxKeyLease = 10
 
 // KeyTask is a leased key request: sign the key it describes, seal it to
-// SealKey, and return it under LeaseID before LeaseExpires.
+// SealKey, and return it under LeaseID before LeaseExpires; or, for a cancel,
+// drop the keys it names and confirm it the same way, with no key.
 type KeyTask struct {
 	ID              string    `json:"id"`
 	LeaseID         string    `json:"leaseId"`
 	Kind            string    `json:"kind"`
 	OrgID           string    `json:"orgId"`
-	ProjectID       string    `json:"projectId"`
-	AgentID         string    `json:"agentId"`
-	EnvironmentID   string    `json:"environmentId"`
-	Organization    string    `json:"organization"`
-	Project         string    `json:"project"`
-	Agent           string    `json:"agent"`
-	LifetimeSeconds int64     `json:"lifetimeSeconds"`
-	SealKey         string    `json:"sealKey"`
+	ProjectID       string    `json:"projectId,omitempty"`
+	AgentID         string    `json:"agentId,omitempty"`
+	EnvironmentID   string    `json:"environmentId,omitempty"`
+	GatewayID       string    `json:"gatewayId,omitempty"`
+	KeyID           string    `json:"keyId,omitempty"`
+	Organization    string    `json:"organization,omitempty"`
+	Project         string    `json:"project,omitempty"`
+	Agent           string    `json:"agent,omitempty"`
+	LifetimeSeconds int64     `json:"lifetimeSeconds,omitempty"`
+	SealKey         string    `json:"sealKey,omitempty"`
 	LeaseExpires    time.Time `json:"leaseExpires"`
 }
 
@@ -53,11 +65,12 @@ type KeyLeaseResponse struct {
 	Tasks []KeyTask `json:"tasks"`
 }
 
-// KeyDoneRequest returns a signed key, sealed, under the lease it was given with.
+// KeyDoneRequest returns a signed key, sealed, under the lease it was given
+// with; with no key it confirms a cancel.
 type KeyDoneRequest struct {
 	ID        string `json:"id"`
 	LeaseID   string `json:"leaseId"`
-	SealedKey string `json:"sealedKey"`
+	SealedKey string `json:"sealedKey,omitempty"`
 }
 
 // The suite a signed key is sealed with: HPKE with X25519, HKDF-SHA256 and

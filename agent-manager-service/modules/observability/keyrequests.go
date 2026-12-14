@@ -18,6 +18,7 @@ package observability
 
 import (
 	"context"
+	"database/sql/driver"
 	"encoding/base64"
 	"encoding/json"
 	"errors"
@@ -56,8 +57,8 @@ const (
 	// keyRequestMaxAge is the age past which a lease drops a key request: no
 	// call waits that long.
 	keyRequestMaxAge = time.Minute
-	// maxWaitingKeyRequests caps an organization's waiting key requests: its
-	// rows' slots run from 0 to one less.
+	// maxWaitingKeyRequests caps an organization's waiting key requests: their
+	// slots run from 0 to one less; cancels take slots from it up.
 	maxWaitingKeyRequests = 20
 	// defaultKeyLifetime is a span key's lifetime when the caller names none,
 	// as the core's agent key's default.
@@ -68,16 +69,19 @@ const (
 	defaultEnvironment = "default"
 )
 
-// keyRequest is a call waiting for a span key. SealedKey is the signed key
-// sealed to SealKey, whose private half only the waiting call holds.
+// keyRequest is a call waiting for an agent's span key or a gateway key, or
+// a gateway key cancel, by Kind. SealedKey is the signed key sealed to
+// SealKey, whose private half only the waiting call holds.
 type keyRequest struct {
 	ID              string     `gorm:"column:id;primaryKey"`
 	Kind            string     `gorm:"column:kind"`
 	OrgID           string     `gorm:"column:org_id"`
 	Slot            int        `gorm:"column:slot"`
-	ProjectID       string     `gorm:"column:project_id"`
-	AgentID         string     `gorm:"column:agent_id"`
-	EnvironmentID   string     `gorm:"column:environment_id"`
+	ProjectID       nullID     `gorm:"column:project_id"`
+	AgentID         nullID     `gorm:"column:agent_id"`
+	EnvironmentID   nullID     `gorm:"column:environment_id"`
+	GatewayID       nullID     `gorm:"column:gateway_id"`
+	KeyID           nullID     `gorm:"column:key_id"`
 	Organization    string     `gorm:"column:organization"`
 	Project         string     `gorm:"column:project"`
 	Agent           string     `gorm:"column:agent"`
@@ -91,9 +95,38 @@ type keyRequest struct {
 
 func (keyRequest) TableName() string { return keyRequestsTable }
 
-// keyRequests passes span key requests to observability-query: a call writes
-// a row and waits on it, observability-query leases the row, signs the key
-// and returns it sealed. amp never calls the data plane and never signs.
+// nullID is an ID column that is NULL when empty: the IDs a kind of key
+// request doesn't use.
+type nullID string
+
+// Value writes an empty ID as NULL.
+func (id nullID) Value() (driver.Value, error) {
+	if id == "" {
+		return nil, nil //nolint:nilnil // a nil value is NULL
+	}
+	return string(id), nil
+}
+
+// Scan reads NULL as empty.
+func (id *nullID) Scan(v any) error {
+	switch x := v.(type) {
+	case nil:
+		*id = ""
+	case string:
+		*id = nullID(x)
+	case []byte:
+		*id = nullID(x)
+	default:
+		return fmt.Errorf("an ID column holds a %T", v)
+	}
+	return nil
+}
+
+// keyRequests passes key requests to observability-query: a call writes a
+// row and waits on it, observability-query leases the row, signs the key and
+// returns it sealed; a gateway key cancel waits in its row until
+// observability-query confirms it. amp never calls the data plane and never
+// signs.
 type keyRequests struct {
 	db   func() *gorm.DB
 	core modkit.CoreAPI
@@ -102,7 +135,10 @@ type keyRequests struct {
 	poll time.Duration
 }
 
-var _ spankeyv1.Issuer = keyRequests{}
+var (
+	_ spankeyv1.Issuer        = keyRequests{}
+	_ spankeyv1.GatewayIssuer = keyRequests{}
+)
 
 // AgentKey writes a key request for the agent and waits for its key.
 func (k keyRequests) AgentKey(ctx context.Context, req spankeyv1.AgentKeyRequest) (spankeyv1.Key, error) {
@@ -148,7 +184,7 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 	}
 	row := keyRequest{
 		ID: uuid.NewString(), Kind: obsproto.KeyKindAgent,
-		OrgID: req.OrgID, ProjectID: agent.ProjectID, AgentID: agent.ID, EnvironmentID: env.ID,
+		OrgID: req.OrgID, ProjectID: nullID(agent.ProjectID), AgentID: nullID(agent.ID), EnvironmentID: nullID(env.ID),
 		Organization: org.Handle, Project: agent.ProjectName, Agent: agent.Name,
 		LifetimeSeconds: int64(lifetime / time.Second), SealKey: pair.Public(), CreatedAt: dbx.Now(),
 	}
@@ -171,18 +207,20 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 	return key, agent, nil
 }
 
-// insert writes row into a free slot of its organization, after dropping
-// the organization's requests older than a minute; with every slot taken it
-// returns ErrBusy. The unique (org_id, slot) holds the cap across concurrent
-// calls and amp-api copies: a slot another call took in between is skipped.
+// insert writes row, a waiting request, into a free slot of its
+// organization, after dropping the organization's waiting requests older than
+// a minute; with every slot taken it returns ErrBusy. The unique (org_id,
+// slot) holds the cap across concurrent calls and amp-api copies: a slot
+// another call took in between is skipped.
 func (k keyRequests) insert(ctx context.Context, row keyRequest) error {
 	db := k.db().WithContext(ctx)
-	if err := db.Where("org_id = ? AND created_at < ?", row.OrgID, row.CreatedAt.Add(-keyRequestMaxAge)).
-		Delete(&keyRequest{}).Error; err != nil {
+	if err := db.Where("org_id = ? AND kind <> ? AND created_at < ?", row.OrgID, obsproto.KeyKindGatewayCancel,
+		row.CreatedAt.Add(-keyRequestMaxAge)).Delete(&keyRequest{}).Error; err != nil {
 		return fmt.Errorf("dropping old key requests: %w", err)
 	}
 	var slots []int
-	if err := db.Model(&keyRequest{}).Where("org_id = ?", row.OrgID).Pluck("slot", &slots).Error; err != nil {
+	if err := db.Model(&keyRequest{}).Where("org_id = ? AND slot < ?", row.OrgID, maxWaitingKeyRequests).
+		Pluck("slot", &slots).Error; err != nil {
 		return fmt.Errorf("reading waiting key requests: %w", err)
 	}
 	taken := make(map[int]bool, len(slots))
@@ -260,8 +298,8 @@ func checkKey(token string, row keyRequest) (spankeyv1.Key, error) {
 	if _, _, err := jwt.NewParser().ParseUnverified(token, &c); err != nil {
 		return spankeyv1.Key{}, errors.New("not a JWT")
 	}
-	if c.OrgID != row.OrgID || c.ProjectUID != row.ProjectID || c.AgentUID != row.AgentID ||
-		c.Environment != row.EnvironmentID || c.Issuer != obsproto.AgentKeyIssuer || c.IssuedAt == nil || c.ExpiresAt == nil {
+	if c.OrgID != row.OrgID || c.ProjectUID != string(row.ProjectID) || c.AgentUID != string(row.AgentID) ||
+		c.Environment != string(row.EnvironmentID) || c.Issuer != obsproto.AgentKeyIssuer || c.IssuedAt == nil || c.ExpiresAt == nil {
 		return spankeyv1.Key{}, errors.New("its claims don't match the request")
 	}
 	return spankeyv1.Key{Token: token, IssuedAt: c.IssuedAt.Time, ExpiresAt: c.ExpiresAt.Time}, nil
@@ -338,8 +376,9 @@ func (k keyRequests) createSpanKey(w http.ResponseWriter, r *http.Request) {
 }
 
 // lease serves POST /internal/key-requests/lease: up to the asked number of
-// waiting key requests no live lease holds, each under a new lease. Requests
-// older than a minute are deleted first: no call waits for them.
+// waiting key requests and cancels no live lease holds, each under a new
+// lease. Requests older than a minute are deleted first: no call waits for
+// them. Cancels stay until they are confirmed.
 func (k keyRequests) lease(w http.ResponseWriter, r *http.Request) {
 	if !fromQueryService(r) {
 		writeError(w, http.StatusForbidden, "only observability-query leases key requests")
@@ -355,14 +394,15 @@ func (k keyRequests) lease(w http.ResponseWriter, r *http.Request) {
 	db := k.db().WithContext(ctx)
 	now := dbx.Now()
 	oldest := now.Add(-keyRequestMaxAge)
-	if err := db.Where("created_at < ?", oldest).Delete(&keyRequest{}).Error; err != nil {
+	if err := db.Where("kind <> ? AND created_at < ?", obsproto.KeyKindGatewayCancel, oldest).Delete(&keyRequest{}).Error; err != nil {
 		k.fail(w, r, "dropping old key requests", err)
 		return
 	}
 	claimed, err := dbx.ClaimRows(ctx, db, dbx.Claim{
 		Table: keyRequestsTable, Key: []string{"id"}, Limit: limit, Now: now, Lease: keyRequestLease,
 		Due: func(q *gorm.DB) *gorm.DB {
-			return q.Where("sealed_key IS NULL AND created_at >= ?", oldest).Order("created_at, id")
+			return q.Where("sealed_key IS NULL AND (kind = ? OR created_at >= ?)", obsproto.KeyKindGatewayCancel, oldest).
+				Order("created_at, id")
 		},
 	})
 	if err != nil {
@@ -378,8 +418,9 @@ func (k keyRequests) lease(w http.ResponseWriter, r *http.Request) {
 		}
 		for _, row := range rows {
 			task := obsproto.KeyTask{
-				ID: row.ID, LeaseID: claimed.Token, Kind: row.Kind,
-				OrgID: row.OrgID, ProjectID: row.ProjectID, AgentID: row.AgentID, EnvironmentID: row.EnvironmentID,
+				ID: row.ID, LeaseID: claimed.Token, Kind: row.Kind, OrgID: row.OrgID,
+				ProjectID: string(row.ProjectID), AgentID: string(row.AgentID), EnvironmentID: string(row.EnvironmentID),
+				GatewayID: string(row.GatewayID), KeyID: string(row.KeyID),
 				Organization: row.Organization, Project: row.Project, Agent: row.Agent,
 				LifetimeSeconds: row.LifetimeSeconds, SealKey: row.SealKey,
 			}
@@ -395,7 +436,7 @@ func (k keyRequests) lease(w http.ResponseWriter, r *http.Request) {
 // done serves POST /internal/key-requests/done: the sealed key is written
 // into the request if the caller's lease still holds it and hasn't run out,
 // and no key was returned for it yet; otherwise 409, so one request gets one
-// key.
+// key. With no key it confirms a cancel the same way, which deletes it.
 func (k keyRequests) done(w http.ResponseWriter, r *http.Request) {
 	if !fromQueryService(r) {
 		writeError(w, http.StatusForbidden, "only observability-query returns span keys")
@@ -403,19 +444,24 @@ func (k keyRequests) done(w http.ResponseWriter, r *http.Request) {
 	}
 	var req obsproto.KeyDoneRequest
 	err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSealedKey+maxInternalBody)).Decode(&req)
-	if err != nil || !isUUID(req.ID) || req.LeaseID == "" || !isBase64URL(req.SealedKey) {
-		writeError(w, http.StatusBadRequest, "a JSON body with a key request's id, its leaseId and the sealed key is required")
+	if err != nil || !isUUID(req.ID) || req.LeaseID == "" || (req.SealedKey != "" && !isBase64URL(req.SealedKey)) {
+		writeError(w, http.StatusBadRequest, "a JSON body with a key request's id, its leaseId and the sealed key, or none for a cancel, is required")
 		return
 	}
 	ctx := r.Context()
-	res := k.db().WithContext(ctx).Model(&keyRequest{}).
-		Where("id = ? AND claimed_by = ? AND claimed_until > ? AND sealed_key IS NULL", req.ID, req.LeaseID, dbx.Now()).
-		Update("sealed_key", req.SealedKey)
+	held := k.db().WithContext(ctx).Where("id = ? AND claimed_by = ? AND claimed_until > ?", req.ID, req.LeaseID, dbx.Now())
+	var res *gorm.DB
+	if req.SealedKey == "" {
+		res = held.Where("kind = ?", obsproto.KeyKindGatewayCancel).Delete(&keyRequest{})
+	} else {
+		res = held.Model(&keyRequest{}).Where("kind <> ? AND sealed_key IS NULL", obsproto.KeyKindGatewayCancel).
+			Update("sealed_key", req.SealedKey)
+	}
 	switch {
 	case res.Error != nil:
-		k.fail(w, r, "returning a span key", res.Error)
+		k.fail(w, r, "returning a key", res.Error)
 	case res.RowsAffected == 0:
-		writeError(w, http.StatusConflict, "the key request is not held under that lease, its lease ran out, it was answered or it is gone")
+		writeError(w, http.StatusConflict, "the key request is not held under that lease, its lease ran out, it was answered, it is gone or it is of another kind")
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}

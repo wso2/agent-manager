@@ -1,23 +1,35 @@
 module: observability
 tables:
-  # One row per call waiting for a span key. amp-api writes it from the
-  # caller's organization and the agent it looked up, with the public half of
-  # a one-time key pair the waiting call keeps in memory; observability-query
+  # Work for observability-query's signer, by kind.
+  #
+  # "agent" and "gateway": a call waiting for an agent's span key or a gateway
+  # key. amp-api writes it from the caller's organization and the agent it
+  # looked up, or from the gateway's own row, with the public half of a
+  # one-time key pair the waiting call keeps in memory; observability-query
   # leases it (claimed_by, claimed_until), signs the key and seals it to that
   # half into sealed_key, which only the waiting call can open. The waiting
   # call deletes the row when it reads the key or gives up; a lease skips and
-  # deletes rows older than a minute. Each waiting row takes one of its
-  # organization's slots, so the unique (org_id, slot) caps waiting rows
-  # across amp-api copies.
+  # deletes these rows older than a minute. Each takes one of its
+  # organization's slots below 20, so the unique (org_id, slot) caps waiting
+  # rows across amp-api copies.
+  #
+  # "gateway-cancel": cancels the gateway's key key_id, or all of its keys
+  # when key_id is empty; observability-query drops their public halves. It
+  # takes a free slot from 20 up and stays until observability-query confirms
+  # it.
+  #
+  # The IDs a kind doesn't use are NULL; its other columns are blank or 0.
   - name: mod_observability_key_requests
     columns:
       - {name: id, type: id}
       - {name: kind, type: text, size: 16}
       - {name: org_id, type: id}
       - {name: slot, type: int}
-      - {name: project_id, type: id}
-      - {name: agent_id, type: id}
-      - {name: environment_id, type: id}
+      - {name: project_id, type: id, nullable: true}
+      - {name: agent_id, type: id, nullable: true}
+      - {name: environment_id, type: id, nullable: true}
+      - {name: gateway_id, type: id, nullable: true}
+      - {name: key_id, type: id, nullable: true}
       - {name: organization, type: text, size: 255}
       - {name: project, type: text, size: 255}
       - {name: agent, type: text, size: 255}
