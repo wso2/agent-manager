@@ -36,7 +36,7 @@ func (r ApiCancelGatewaySpanKeyRequest) Execute() (*http.Response, error) {
 /*
 CancelGatewaySpanKey Cancel a gateway key
 
-Cancels a gateway key. Its public key leaves the gateway keys file, and the collector refuses spans sent with it from then on.
+Cancels a gateway key. The cancel waits in the observability module until the observability data plane takes it, also while the data plane is down; the data plane then stops serving the key's public key, and the collector refuses spans sent with it within 5 minutes. 501 names the observability module while it is off.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name
@@ -344,10 +344,11 @@ func (r ApiMakeGatewaySpanKeyRequest) Execute() (*GatewaySpanKeyResponse, *http.
 MakeGatewaySpanKey Make a gateway key
 
 Makes a gateway key: a signed pass the gateway sends with its spans, set as
-`OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <key>`. Only its public key is
-kept, in the gateway keys file the collector checks spans with; the key never runs out and
-is returned only in this response. A gateway may have more than one, so it can move to a
-new key before the old one is cancelled.
+`OTEL_EXPORTER_OTLP_TRACES_HEADERS=Authorization=Bearer <key>`. The observability module
+signs it, through the observability data plane, which keeps only its public key and serves
+it to the collector; the key never runs out and is returned only in this response. A
+gateway may have more than one, so it can move to a new key before the old one is
+cancelled. 501 names the observability module while it is off.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param gatewayID Gateway UUID or name
@@ -456,6 +457,17 @@ func (a *GatewaySpanKeysAPIService) MakeGatewaySpanKeyExecute(r ApiMakeGatewaySp
 			newErr.model = v
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
+		if localVarHTTPResponse.StatusCode == 429 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
 		if localVarHTTPResponse.StatusCode == 500 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
@@ -469,6 +481,17 @@ func (a *GatewaySpanKeysAPIService) MakeGatewaySpanKeyExecute(r ApiMakeGatewaySp
 		}
 		if localVarHTTPResponse.StatusCode == 501 {
 			var v ModuleDisabledResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarReturnValue, localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarReturnValue, localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 503 {
+			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
 				newErr.error = err.Error()
