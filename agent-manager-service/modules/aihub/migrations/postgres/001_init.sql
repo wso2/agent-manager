@@ -78,3 +78,22 @@ CREATE TABLE mod_ai_hub_webhook_secret_versions (
     CONSTRAINT uq_mod_ai_hub_webhook_secret_versions_secret_hash UNIQUE (secret_hash),
     CONSTRAINT fk_mod_ai_hub_webhook_secret_versions_org_id_secret_id FOREIGN KEY (org_id, secret_id) REFERENCES mod_ai_hub_webhook_secrets (org_id, id) ON DELETE CASCADE
 );
+
+CREATE TABLE mod_ai_hub_portals (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(40) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1023),
+    url VARCHAR(500) NOT NULL,
+    public_url VARCHAR(500),
+    status VARCHAR(16) NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_hub_portals PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_hub_portals_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_mod_ai_hub_portals_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT uq_mod_ai_hub_portals_org_id_url UNIQUE (org_id, url),
+    CONSTRAINT ck_mod_ai_hub_portals_1 CHECK (status IN ('pending', 'active', 'failed'))
+);

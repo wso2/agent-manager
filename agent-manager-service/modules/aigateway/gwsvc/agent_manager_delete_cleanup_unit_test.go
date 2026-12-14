@@ -93,7 +93,7 @@ func TestRevokeAgentConfigurations(t *testing.T) {
 			DeleteForAgentDeletionFunc: func(_ context.Context, got uuid.UUID, gotOU string, gotAgent uuid.UUID, external bool) error {
 				assert.Equal(t, org, gotOU)
 				assert.Equal(t, agent, gotAgent)
-				assert.True(t, external, "Lite registers external agents only")
+				assert.True(t, external, "AMP 2.x registers external agents only")
 				revoked = append(revoked, got)
 				return nil
 			},

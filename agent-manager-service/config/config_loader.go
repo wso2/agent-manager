@@ -178,7 +178,7 @@ func loadSettings(strict bool) {
 	// The default is "idp" so that a process started with no configuration
 	// behaves as it always has. File mode refuses to start without a user
 	// file — correct for a deployment that means to use it, wrong for every
-	// harness and chart that never asked for it. The standalone stack opts in
+	// harness and chart that never asked for it. The Compose stack opts in
 	// explicitly (AUTH_MODE: ${AUTH_MODE:-file}), so the shipped product still
 	// defaults to file-based sign-in.
 	config.AuthMode = strings.ToLower(strings.TrimSpace(r.readOptionalString("AUTH_MODE", AuthModeIDP)))
@@ -274,7 +274,7 @@ func loadSettings(strict bool) {
 	}
 
 	config.SecretManager = SecretManagerConfig{
-		Provider:           r.readOptionalString("SECRET_MANAGER_PROVIDER", "inhouse"),
+		Provider:           r.readOptionalString("SECRET_MANAGER_PROVIDER", "unsupported"),
 		VaultProvider:      r.readOptionalString("SECRET_VAULT_PROVIDER", "local"),
 		VaultReaders:       r.readOptionalString("SECRET_VAULT_READERS", ""),
 		VaultBindLocalRows: r.readOptionalBool("SECRET_VAULT_BIND_LOCAL_ROWS", false),

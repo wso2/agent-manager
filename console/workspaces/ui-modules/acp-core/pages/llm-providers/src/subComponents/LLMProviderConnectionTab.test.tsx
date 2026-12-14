@@ -65,6 +65,22 @@ describe("LLMProviderConnectionTab", () => {
     expect(save()).toBeDisabled();
   });
 
+  it("shows a managed provider's connection read-only, with the reason", () => {
+    renderTab({ ...makeProvider(), managed: {
+      manager: "ai-gateway",
+      managerDisplayName: "AI Gateway",
+      managerActive: true,
+      sourceLabel: "prod-eu",
+      editableFields: ["description"],
+    } });
+    expect(screen.getByText(/Managed by AI Gateway from prod-eu/)).toBeInTheDocument();
+    expect(endpoint()).toBeDisabled();
+    expect(screen.getByLabelText("Authentication Header")).toBeDisabled();
+    expect(screen.getByLabelText("Credentials")).toBeDisabled();
+    expect(screen.getByRole("combobox")).toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+  });
+
   it("saves a new endpoint and sends the redacted credential back to keep it", async () => {
     renderTab(makeProvider());
     fireEvent.change(endpoint(), { target: { value: "https://llm.example.com " } });

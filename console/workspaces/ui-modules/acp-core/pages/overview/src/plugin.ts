@@ -29,7 +29,6 @@ import {
   Cpu,
   House,
   LayoutDashboard,
-  Store,
   Tag,
 } from "@wso2/oxygen-ui-icons-react";
 import {
@@ -63,7 +62,6 @@ const COMING_SOON: ComingSoonEntry[] = [
   { id: "models", label: "Models", icon: Cpu, route: orgNav.models, section: "resources", order: 40 },
   { id: "budgets", label: "Budgets", icon: CircleDollarSign, route: orgNav.budgets, section: "cost", order: 10 },
   { id: "price-catalog", label: "Price catalog", icon: Tag, route: orgNav.priceCatalog, section: "cost", order: 20 },
-  { id: "api-portal", label: "API Portal & AI Hub", icon: Store, route: orgNav.apiPortal, section: "infrastructure", order: 20 },
 ];
 
 // Items of optional modules (Agent identities, Groups, Roles, Evaluators, and the org-wide

@@ -17,12 +17,18 @@
  */
 
 import { useMemo, useState, type ReactNode } from "react";
-import { Box, Button, Chip, Stack } from "@wso2/oxygen-ui";
-import { Server, Trash } from "@wso2/oxygen-ui-icons-react";
+import { Box, Button, Chip, Stack, Tooltip } from "@wso2/oxygen-ui";
+import { LockOpen, Server, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
-import { useDeleteMCPServer, useListMCPServers } from "@agent-management-platform/api-client";
+import {
+  useDeleteMCPServer,
+  useListMCPServers,
+  useReleaseMCPServer,
+} from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
+  ManagedBadge,
+  managedLockReason,
   ResourceListShell,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
@@ -33,7 +39,10 @@ import {
   RESOURCE_ROW_TIME,
   ResourceTable,
 } from "@agent-management-platform/views";
-import { useResourceAccess } from "@agent-management-platform/feature-management";
+import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 
 interface MCPServerTableProps {
   /** CTA shown in the empty state; the page owns how a server gets registered. */
@@ -46,8 +55,11 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
   const [searchValue, setSearchValue] = useState("");
   const { addConfirmation } = useConfirmationDialog();
   const { canWrite } = useResourceAccess("mcp_server");
+  // Releasing is gated by the delete permission, which write alone does not imply.
+  const canDelete = useFeatureAccess("mcp_server_delete");
   const { data, isLoading, error } = useListMCPServers({ orgName: orgId }, { limit: 100 });
   const { mutate: deleteServer } = useDeleteMCPServer();
+  const { mutate: releaseServer } = useReleaseMCPServer();
 
   const servers = useMemo(() => data?.servers ?? [], [data]);
   const filtered = useMemo(() => {
@@ -109,7 +121,10 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
               sx={canWrite ? RESOURCE_ROW_ACTIONS_SX : undefined}
             >
               <ResourceTable.Cell>
-                <ResourceTable.Name name={server.name} />
+                <Stack direction="row" alignItems="center" spacing={1}>
+                  <ResourceTable.Name name={server.name} />
+                  <ManagedBadge managed={server.managed} />
+                </Stack>
               </ResourceTable.Cell>
               <ResourceTable.Cell>{server.upstream.url}</ResourceTable.Cell>
               <ResourceTable.Cell>
@@ -123,28 +138,54 @@ export function MCPServerTable({ createAction }: MCPServerTableProps) {
                     </ResourceTable.Time>
                   )}
                   {canWrite && (
-                    <Box className={RESOURCE_ROW_ACTIONS}>
-                      <Button
-                        variant="outlined"
-                        color="error"
-                        size="small"
-                        startIcon={<Trash size={14} />}
-                        onClick={() =>
-                          addConfirmation({
-                            analytics: { entity: "mcp-server", action: "delete" },
-                            title: "Delete MCP Server",
-                            description:
-                              "Are you sure you want to delete this MCP server? A server an MCP proxy fronts can't be deleted.",
-                            confirmButtonText: "Delete",
-                            confirmButtonColor: "error",
-                            confirmButtonIcon: <Trash size={16} />,
-                            onConfirm: () =>
-                              deleteServer({ orgName: orgId, mcpServerId: server.id }),
-                          })
-                        }
-                      >
-                        Delete
-                      </Button>
+                    <Box className={RESOURCE_ROW_ACTIONS} sx={{ display: "flex", gap: 1 }}>
+                      {server.managed && canDelete && (
+                        <Button
+                          variant="outlined"
+                          size="small"
+                          startIcon={<LockOpen size={14} />}
+                          onClick={() =>
+                            addConfirmation({
+                              analytics: { entity: "mcp-server", action: "release" },
+                              title: "Release MCP Server",
+                              description:
+                                `${server.managed?.managerDisplayName} stops managing this server and it becomes yours to change or delete. A later import of the same name from ${server.managed?.sourceLabel} is refused.`,
+                              confirmButtonText: "Release",
+                              confirmButtonIcon: <LockOpen size={16} />,
+                              onConfirm: () =>
+                                releaseServer({ orgName: orgId, mcpServerId: server.id }),
+                            })
+                          }
+                        >
+                          Release
+                        </Button>
+                      )}
+                      <Tooltip title={server.managed ? managedLockReason(server.managed) : ""}>
+                        <span>
+                          <Button
+                            variant="outlined"
+                            color="error"
+                            size="small"
+                            disabled={Boolean(server.managed)}
+                            startIcon={<Trash size={14} />}
+                            onClick={() =>
+                              addConfirmation({
+                                analytics: { entity: "mcp-server", action: "delete" },
+                                title: "Delete MCP Server",
+                                description:
+                                  "Are you sure you want to delete this MCP server? A server an MCP proxy fronts can't be deleted.",
+                                confirmButtonText: "Delete",
+                                confirmButtonColor: "error",
+                                confirmButtonIcon: <Trash size={16} />,
+                                onConfirm: () =>
+                                  deleteServer({ orgName: orgId, mcpServerId: server.id }),
+                              })
+                            }
+                          >
+                            Delete
+                          </Button>
+                        </span>
+                      </Tooltip>
                     </Box>
                   )}
                 </Stack>

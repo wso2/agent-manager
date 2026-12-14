@@ -113,6 +113,19 @@ export async function deleteMCPServer(
   if (!res.ok) throw await res.json();
 }
 
+/** Ends a module's management of the MCP server: it stays, as one users may change or delete. */
+export async function releaseMCPServer(
+  params: DeleteMCPServerPathParams,
+  getToken?: () => Promise<string>,
+): Promise<MCPServer> {
+  const id = encodeRequired(params.mcpServerId, "mcpServerId");
+  const token = getToken ? await getToken() : undefined;
+
+  const res = await httpPOST(`${SERVERS}/${id}/release`, {}, { token });
+  if (!res.ok) throw await res.json();
+  return mcpServerFromDocument((await res.json()) as MCPServerDocument);
+}
+
 /** Probes an MCP server for its info, tools, prompts and resources before it is registered. */
 export async function fetchMCPServerInfo(
   _params: FetchMCPServerInfoPathParams,
@@ -144,6 +157,7 @@ export function mcpServerFromDocument(doc: MCPServerDocument): MCPServer {
     createdBy: doc.status?.createdBy,
     createdAt: metadata.creationTimestamp,
     updatedAt: doc.status?.updateTimestamp,
+    managed: doc.status?.managed,
   };
 }
 

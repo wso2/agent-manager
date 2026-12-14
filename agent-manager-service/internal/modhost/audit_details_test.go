@@ -58,3 +58,20 @@ func TestCheckManifestAuditActionNames(t *testing.T) {
 		}
 	}
 }
+
+// A managed kind is named <kind>/v<n>; anything else stops the server at boot.
+func TestManifestManagedKinds(t *testing.T) {
+	for kind, ok := range map[string]bool{
+		"llm_provider/v1":          true,
+		"llm_provider_template/v2": true,
+		"llm_provider":             false,
+		"LLMProvider/v1":           false,
+		"llm_provider/1":           false,
+		"":                         false,
+	} {
+		mf := modkit.Manifest{Name: "m", Manages: []string{kind}}
+		if err := checkManifest(mf); (err == nil) != ok {
+			t.Errorf("checkManifest(Manages: %q) = %v, want ok %v", kind, err, ok)
+		}
+	}
+}

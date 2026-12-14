@@ -104,7 +104,7 @@ public static class AmpTelemetry
                 {
                     options.Endpoint = new Uri(TracesEndpoint(endpoint));
                     options.Protocol = OtlpExportProtocol.HttpProtobuf;
-                    // The key goes as a bearer token, which AMP Lite's collector
+                    // The key goes as a bearer token, which AMP 2.x's collector
                     // checks, and as x-amp-api-key, which the cloud gateway reads.
                     // URL-encode: the OTLP exporter parses Headers by splitting
                     // on ',' and '=', so a key containing either would break it.

@@ -1,0 +1,7 @@
+apiVersion: ai-control-plane.choreolabs.com/v1
+kind: LlmProviderGatewayConfig
+metadata:
+  name: openai-main
+spec:
+  context: /openai
+  gateways: [default]

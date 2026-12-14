@@ -26,7 +26,7 @@ import (
 )
 
 // NewIdentityDirectory is the core's identity.directory/v1: each environment's own Thunder, reached through
-// resolver (in Lite, the platform ThunderID for the default environment).
+// resolver (in AMP 2.x, the platform ThunderID for the default environment).
 func NewIdentityDirectory(
 	resolver thundersvc.EnvThunderResolver, bindings repositories.AgentThunderClientRepository,
 ) identityv1.Directory {

@@ -1,7 +1,7 @@
 # AMP Security Tests
 
 Security tests for Agent Manager authentication, authorization, role mappings,
-observability access, AgentID credentials, and deployed-agent isolation.
+AgentID credentials, and deployed-agent isolation.
 
 ## Prerequisites
 
@@ -50,7 +50,6 @@ The live run writes its JUnit report to `test/e2e/security-report.xml`.
 |---|---|
 | `authz` | Required API scopes and positive authorization controls |
 | `tokens` | Missing, malformed, forged, tampered, and oversized tokens |
-| `observability` | Scope enforcement on trace, log, metric, and build-log routes |
 | `roles` | Predefined roles and custom-role permission changes |
 | `agentid` | AgentID credential creation, rotation, revocation, and non-disclosure |
 | `runtime` | Container hardening, Kubernetes API isolation, and AgentID-scoped MCP access |

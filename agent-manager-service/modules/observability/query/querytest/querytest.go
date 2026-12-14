@@ -14,8 +14,8 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package querytest signs tokens as the core signs workload tokens, and
-// writes the keys file that verifies them, for tests of observability-query.
+// Package querytest signs tokens as the core does, and writes the keys file
+// that verifies them, for tests of observability-query.
 package querytest
 
 import (
@@ -58,8 +58,8 @@ func (s Signer) JWK() map[string]string {
 	}
 }
 
-// WriteKeySet writes the signers' public keys to path, as the key refresher does.
-func WriteKeySet(tb testing.TB, path string, signers ...Signer) {
+// KeySet is the signers' public keys as a JWK Set, as the core serves it.
+func KeySet(tb testing.TB, signers ...Signer) []byte {
 	tb.Helper()
 	keys := []map[string]string{}
 	for _, s := range signers {
@@ -69,60 +69,66 @@ func WriteKeySet(tb testing.TB, path string, signers ...Signer) {
 	if err != nil {
 		tb.Fatal(err)
 	}
-	if err := os.WriteFile(path, b, 0o644); err != nil {
+	return b
+}
+
+// WriteKeySet writes the signers' public keys to path, as observability-query does.
+func WriteKeySet(tb testing.TB, path string, signers ...Signer) {
+	tb.Helper()
+	if err := os.WriteFile(path, KeySet(tb, signers...), 0o644); err != nil {
 		tb.Fatal(err)
 	}
 }
 
-// Claims are a workload token's claims, as the core signs them.
-type Claims struct {
-	jwt.RegisteredClaims
-	Module   string            `json:"mod"`
-	Name     string            `json:"wl,omitempty"`
-	Instance string            `json:"inst,omitempty"`
-	OrgID    string            `json:"org_id,omitempty"`
-	Scope    string            `json:"scope"`
-	Extra    map[string]string `json:"ext,omitempty"`
+// Issuer and Audience are those of a user token from file login.
+const (
+	Issuer          = "amp-file-auth"
+	Audience string = "urn:wso2:amp"
+)
+
+// User are the claims of a user of org who may read traces, signed in with
+// file login at now. The organization's ID is its name with "-id" added.
+func User(org string, now time.Time) jwt.MapClaims {
+	return jwt.MapClaims{
+		"iss": Issuer, "sub": "jane@" + org, "aud": Audience, "iat": now.Unix(), "exp": now.Add(8 * time.Hour).Unix(),
+		"scope": "amp:agent:read " + obsproto.UserTracesScope, "ouId": org + "-id", "ouHandle": org,
+	}
 }
 
-// Read are a read token's claims for org's agent in project, valid for 15
-// minutes from now. Each ID is the name with "-id" added.
-func Read(org, project, agent string, now time.Time) Claims {
-	return Claims{
-		RegisteredClaims: jwt.RegisteredClaims{
-			Issuer: obsproto.TokenIssuer, Subject: obsproto.UserSubject("u1"),
-			Audience: jwt.ClaimStrings{obsproto.TokenAudience}, ID: "jti-1",
-			IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now),
-			ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)),
-		},
-		Module: obsproto.Module, OrgID: org + "-id", Scope: obsproto.ScopeTracesRead,
-		Extra: map[string]string{
-			obsproto.ClaimProjectID: project + "-id", obsproto.ClaimAgentID: agent + "-id",
-			obsproto.ClaimOrg: org, obsproto.ClaimProject: project, obsproto.ClaimAgent: agent,
-		},
+// AgentKey are the claims of the key org's agent sends spans with.
+func AgentKey(org, project, agent string, now time.Time) jwt.MapClaims {
+	return jwt.MapClaims{
+		"iss": "agent-manager-service", "sub": agent + "-id", "iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(time.Hour).Unix(),
+		"org_id": org + "-id", "project_uid": project + "-id", "component_uid": agent + "-id", "environment_uid": "env-id",
+		"organization": org, "project": project, "agent": agent,
 	}
 }
 
 // Heartbeat are the claims of observability-query's heartbeat token in org.
-func Heartbeat(org string, now time.Time) Claims {
-	c := Read(org, "shop", "bot", now)
-	c.Name, c.Instance, c.Subject = "observability-query", "q-1", "observability-query"
-	c.Scope = obsproto.ScopeTracesDelete + " " + obsproto.ScopeHealthReport
-	c.Extra = nil
-	return c
+func Heartbeat(org string, now time.Time) jwt.MapClaims {
+	return jwt.MapClaims{
+		"iss": "agent-manager-service/workload", "sub": "observability-query", "aud": "amp-module:" + obsproto.Module, "jti": "jti-1",
+		"iat": now.Unix(), "nbf": now.Unix(), "exp": now.Add(15 * time.Minute).Unix(), "org_id": org + "-id",
+		"mod": obsproto.Module, "wl": "observability-query", "inst": "q-1",
+		"scope": obsproto.ScopeTracesDelete + " " + obsproto.ScopeHealthReport,
+	}
 }
 
-// Sign signs c as the core signs workload tokens; edit changes the token
-// before it is signed.
-func (s Signer) Sign(tb testing.TB, c Claims, edit ...func(*jwt.Token)) string {
+// Sign signs c with RS256; edit changes the token before it is signed.
+func (s Signer) Sign(tb testing.TB, c jwt.MapClaims, edit ...func(*jwt.Token)) string {
 	tb.Helper()
-	tok := jwt.NewWithClaims(jwt.SigningMethodRS256, c)
+	return s.SignWith(tb, jwt.SigningMethodRS256, s.Key, c, edit...)
+}
+
+// SignWith signs c with method and key, naming s's key.
+func (s Signer) SignWith(tb testing.TB, method jwt.SigningMethod, key any, c jwt.MapClaims, edit ...func(*jwt.Token)) string {
+	tb.Helper()
+	tok := jwt.NewWithClaims(method, c)
 	tok.Header["kid"] = s.Kid
-	tok.Header["typ"] = obsproto.TokenType
 	for _, e := range edit {
 		e(tok)
 	}
-	raw, err := tok.SignedString(s.Key)
+	raw, err := tok.SignedString(key)
 	if err != nil {
 		tb.Fatal(err)
 	}

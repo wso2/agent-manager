@@ -18,7 +18,7 @@
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { TraceFilters } from "@agent-management-platform/types";
-import type { ReadTokenSource } from "./readToken";
+import type { TraceReader } from "./traceAccess";
 import {
   exportTraces,
   getSpanDetail,
@@ -34,19 +34,19 @@ const QUERY_URL = "http://localhost:9098";
 
 const mockFetch = vi.fn<typeof fetch>();
 
-// What each call of readToken asked for: undefined, or true to renew.
-let asked: (boolean | undefined)[];
+// Adds the token of a backend session, where there is one.
+const { fetchWithBackendToken } = vi.hoisted(() => ({
+  fetchWithBackendToken: vi.fn((url: string, init?: RequestInit) => fetch(url, init)),
+}));
+vi.mock("@agent-management-platform/auth", () => ({ fetchWithBackendToken }));
 
-/** A read token source; a renewed token differs from the first. */
-const readToken: ReadTokenSource = async (renew) => {
-  asked.push(renew);
-  return {
-    token: renew ? "renewed-read-token" : "read-token",
-    expiresAt: "2099-01-01T00:00:00Z",
-    // A trailing slash, as an operator may set it.
-    queryUrl: `${QUERY_URL}/`,
-  };
-};
+const reader: TraceReader = async () => ({
+  // A trailing slash, as an operator may set it.
+  queryUrl: `${QUERY_URL}/`,
+  projectId: "p-1",
+  agentId: "a-1",
+  token: "user-token",
+});
 
 /** The URL and init of fetch's call i. */
 function sent(i = 0): { url: URL; init: RequestInit } {
@@ -55,10 +55,6 @@ function sent(i = 0): { url: URL; init: RequestInit } {
 }
 
 const BASE: ObserverTraceListParams = {
-  organization: "org",
-  project: "proj",
-  component: "agent",
-  environment: "dev",
   startTime: "2026-10-02T09:00:00Z",
   endTime: "2026-10-02T10:00:00Z",
   limit: 10,
@@ -66,10 +62,8 @@ const BASE: ObserverTraceListParams = {
 };
 
 const BASE_QUERY = {
-  organization: "org",
-  project: "proj",
-  agent: "agent",
-  environment: "dev",
+  projectId: "p-1",
+  agentId: "a-1",
   startTime: "2026-10-02T09:00:00Z",
   endTime: "2026-10-02T10:00:00Z",
   limit: "10",
@@ -78,14 +72,14 @@ const BASE_QUERY = {
 
 /** Calls getTraceList and returns the query params it sent. */
 async function sentQuery(params: ObserverTraceListParams): Promise<Record<string, string>> {
-  await getTraceList(params, readToken);
+  await getTraceList(params, reader);
   const { url } = sent();
   expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/traces`);
   return Object.fromEntries(url.searchParams);
 }
 
 beforeEach(() => {
-  asked = [];
+  fetchWithBackendToken.mockClear();
   mockFetch.mockReset();
   mockFetch.mockImplementation(
     async () =>
@@ -99,77 +93,73 @@ afterEach(() => {
 });
 
 describe("observability-query calls", () => {
-  it("send the read token as a bearer, with no cookies", async () => {
-    await getTraceList(BASE, readToken);
+  it("send the user token as a bearer, with no cookies", async () => {
+    await getTraceList(BASE, reader);
     const { init } = sent();
     expect(init.credentials).toBe("omit");
-    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer read-token");
-    expect(asked).toEqual([undefined]);
+    expect(new Headers(init.headers).get("Authorization")).toBe("Bearer user-token");
   });
 
-  it("renew the read token once on a 401 and try again", async () => {
-    mockFetch.mockResolvedValueOnce(new Response(null, { status: 401 }));
-    await expect(getTraceList(BASE, readToken)).resolves.toMatchObject({ traces: [] });
-    expect(asked).toEqual([undefined, true]);
-    expect(new Headers(sent(1).init.headers).get("Authorization")).toBe("Bearer renewed-read-token");
+  it("leave the token to a backend session when the browser holds none", async () => {
+    await getTraceList(BASE, async () => ({ ...(await reader()), token: "" }));
+    expect(fetchWithBackendToken).toHaveBeenCalledTimes(1);
+    expect(new Headers(sent().init.headers).has("Authorization")).toBe(false);
   });
 
-  it("fail on a second 401, renewing only once", async () => {
-    mockFetch.mockImplementation(async () => new Response(null, { status: 401 }));
-    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({ status: 401 });
-    expect(mockFetch).toHaveBeenCalledTimes(2);
-    expect(asked).toEqual([undefined, true]);
-  });
-
-  it("fail on a 403 without renewing", async () => {
-    mockFetch.mockResolvedValueOnce(new Response(null, { status: 403 }));
-    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({
-      status: 403,
-      message: "HTTP error! status: 403",
+  it.each([401, 403])("fail on a %s", async (status) => {
+    mockFetch.mockResolvedValueOnce(new Response(null, { status }));
+    await expect(getTraceList(BASE, reader)).rejects.toMatchObject({
+      status,
+      message: `HTTP error! status: ${status}`,
     });
-    expect(asked).toEqual([undefined]);
+    expect(mockFetch).toHaveBeenCalledTimes(1);
+  });
+
+  it("fail with the reader's error, asking observability-query nothing", async () => {
+    const err = new Error("HTTP error! status: 404");
+    await expect(getTraceList(BASE, () => Promise.reject(err))).rejects.toBe(err);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it("say observability-query is not reachable when no response comes back", async () => {
     const cause = new TypeError("Failed to fetch");
     mockFetch.mockRejectedValueOnce(cause);
-    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({
+    await expect(getTraceList(BASE, reader)).rejects.toMatchObject({
       message: "observability-query is not reachable, or doesn't allow this console's address",
       cause,
     });
-    expect(asked).toEqual([undefined]);
   });
 
   it("reject a cancelled request with its AbortError", async () => {
     const abort = new DOMException("The operation was aborted.", "AbortError");
     mockFetch.mockRejectedValueOnce(abort);
-    await expect(getTraceList(BASE, readToken)).rejects.toBe(abort);
-    expect(asked).toEqual([undefined]);
+    await expect(getTraceList(BASE, reader)).rejects.toBe(abort);
   });
 
   it("fail with observability-query's message when it gives one", async () => {
     mockFetch.mockResolvedValueOnce(
-      new Response(JSON.stringify({ error: "Forbidden", message: "the read token's agent is bot" }), { status: 403 }),
+      new Response(JSON.stringify({ error: "Forbidden", message: "the permission to read traces is required" }), { status: 403 }),
     );
-    await expect(getTraceList(BASE, readToken)).rejects.toMatchObject({
+    await expect(getTraceList(BASE, reader)).rejects.toMatchObject({
       status: 403,
-      message: "the read token's agent is bot",
+      message: "the permission to read traces is required",
     });
   });
 
   it("read a trace's spans and one span at the query URL", async () => {
     mockFetch.mockImplementation(async () => new Response(JSON.stringify({ spans: [] })));
     await listTraceSpans(
-      { traceId: "t/1", organization: "org", project: "proj", component: "agent", environment: "dev", startTime: "s", endTime: "e" },
-      readToken,
+      { traceId: "t/1", startTime: "s", endTime: "e" },
+      reader,
     );
     expect(sent(0).url.pathname).toBe("/traces/t%2F1/spans");
     expect(Object.fromEntries(sent(0).url.searchParams)).toEqual({
-      organization: "org", project: "proj", agent: "agent", environment: "dev", startTime: "s", endTime: "e",
+      projectId: "p-1", agentId: "a-1", startTime: "s", endTime: "e",
     });
-    await getSpanDetail({ traceId: "t/1", spanId: "s 1" }, readToken);
+    await getSpanDetail({ traceId: "t/1", spanId: "s 1" }, reader);
     expect(sent(1).url.pathname).toBe("/traces/t%2F1/spans/s%201");
     expect(sent(1).url.origin).toBe(QUERY_URL);
+    expect(Object.fromEntries(sent(1).url.searchParams)).toEqual({ projectId: "p-1", agentId: "a-1" });
   });
 });
 
@@ -219,7 +209,7 @@ describe("getTraceList query string", () => {
 describe("exportTraces query string", () => {
   /** Calls exportTraces and returns the query params it sent. */
   async function sentExportQuery(params: ObserverTraceListParams): Promise<Record<string, string>> {
-    await exportTraces(params, readToken);
+    await exportTraces(params, reader);
     const { url } = sent();
     expect(`${url.origin}${url.pathname}`).toBe(`${QUERY_URL}/traces/export`);
     return Object.fromEntries(url.searchParams);
@@ -290,7 +280,7 @@ describe("getTraceList tool and MCP server filters", () => {
         ...BASE,
         filters: { tool: "search_web", toolError: true, mcpServer: "github" },
       },
-      readToken,
+      reader,
     );
     const { url } = sent();
     expect(url.pathname).toBe("/traces/export");

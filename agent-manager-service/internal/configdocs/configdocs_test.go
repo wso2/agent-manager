@@ -62,10 +62,10 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	assert.Empty(t, stale, "config.Settings rows no setting reads")
 }
 
-// TestReferenceIsCurrent: docs/amp-lite/configuration.md is what Render
+// TestReferenceIsCurrent: docs/platform/configuration.md is what Render
 // writes; run `make config-docs` after changing a setting.
 func TestReferenceIsCurrent(t *testing.T) {
-	want, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "amp-lite", "configuration.md"))
+	want, err := os.ReadFile(filepath.Join("..", "..", "..", "docs", "platform", "configuration.md"))
 	require.NoError(t, err)
 	assert.Equal(t, string(want), Render(), "run make config-docs")
 }
@@ -79,8 +79,9 @@ func TestReferenceSaysWhatGoesWhere(t *testing.T) {
 	section, _, _ = strings.Cut(section, "\n## ")
 	for _, want := range []string{
 		"ThunderID", "THUNDER_PUBLIC_URL", "thunder/entrypoint.sh",
-		"gateway controller", "GATEWAY_", "gateway/render.sh", "config.toml",
-		"observability data plane", "MODULE_OBSERVABILITY_", "otlp-endpoint", "query-url",
+		"bundled gateway", "GATEWAY_", "gateway/render.sh", "config.toml",
+		"observability data plane", "observability.yaml", "otlp-endpoint", "query-url",
+		"COMPOSE_PROFILES", "BUNDLED_GATEWAY", "BUNDLED_CLICKHOUSE",
 		"AMP_CONFIG", "AMP_DATA_DIR", "AMP_MODULES", "STACK_",
 	} {
 		assert.Contains(t, section, want)

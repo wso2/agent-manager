@@ -24,7 +24,7 @@ import (
 )
 
 // AgentConfig is an agent's gateway settings in one environment. Services name the agent and environment; the hooks
-// translate them to the stored ids. Lite hosts no agents, so the instrumentation fields are not stored.
+// translate them to the stored ids. AMP 2.x hosts no agents, so the instrumentation fields are not stored.
 type AgentConfig struct {
 	ID                        uuid.UUID  `gorm:"-"`
 	OUID                      string     `gorm:"column:org_id"`

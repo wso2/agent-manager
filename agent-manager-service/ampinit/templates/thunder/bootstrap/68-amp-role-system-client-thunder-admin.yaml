@@ -2,7 +2,7 @@
 # lookups, resource-server provisioning) by assigning it into Thunder's own built-in
 # "Administrator" role (fixed id, created by Thunder's internal bootstrap,
 # backend/cmd/server/bootstrap/01-default-resources.yaml) — the same role ThunderID's
-# built-in admin user (updated by deployments/standalone/thunder/bootstrap/
+# built-in admin user (updated by deployments/compose/thunder/bootstrap/
 # 67-thunder-admin.yaml) reaches "system" permission through via the Administrators
 # group. This matches how the previous bootstrap script did the
 # exact same thing: look up Thunder's own Administrator role by name and assign the

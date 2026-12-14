@@ -187,7 +187,7 @@ func TestExportCmd_RejectsCursor(t *testing.T) {
 
 // The default list and export send exactly the scope, window, limit and sort they sent before.
 func TestTracesCmd_DefaultRequestsUnchanged(t *testing.T) {
-	want := []string{"agent", "endTime", "limit", "organization", "project", "sortOrder", "startTime"}
+	want := []string{"endTime", "limit", "sortOrder", "startTime"}
 	for _, tc := range []struct {
 		name string
 		args []string

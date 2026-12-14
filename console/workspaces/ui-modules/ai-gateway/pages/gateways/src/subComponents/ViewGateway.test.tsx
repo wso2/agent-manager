@@ -143,9 +143,8 @@ afterEach(() => {
   canWrite = true;
 });
 
-describe("ViewGateway with enableSelfHostedGateways off", () => {
+describe("ViewGateway hosting", () => {
   it("shows a self-hosted gateway's setup steps and tokens until it connects", () => {
-    featureFlags = { enableSelfHostedGateways: false };
     renderGateway("SELF_HOSTED", "INACTIVE");
 
     expect(screen.getByText("setup steps")).toBeInTheDocument();
@@ -173,7 +172,6 @@ describe("ViewGateway with enableSelfHostedGateways off", () => {
   });
 
   it("hides the setup steps of a connected self-hosted gateway, keeping its tokens", () => {
-    featureFlags = { enableSelfHostedGateways: false };
     renderGateway("SELF_HOSTED", "ACTIVE");
 
     expect(screen.queryByText("setup steps")).not.toBeInTheDocument();
@@ -188,7 +186,6 @@ describe("ViewGateway with enableSelfHostedGateways off", () => {
   });
 
   it("shows a managed gateway's identity providers", () => {
-    featureFlags = { enableSelfHostedGateways: false };
     renderGateway("MANAGED");
 
     expect(screen.getByText("identity providers card")).toBeInTheDocument();

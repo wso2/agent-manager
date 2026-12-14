@@ -22,6 +22,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -62,6 +63,8 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_FILE", keys)
+	// Nothing answers here, so serve keeps the keys file's keys.
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", "http://127.0.0.1:1/jwks.json")
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_LISTEN", addr)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
 	return addr
@@ -112,21 +115,26 @@ func startCore(t *testing.T) *coreFake {
 	return c
 }
 
-// TestServeAgainstClickHouse runs the serve command: it checks the schema,
-// answers /healthz and a read token, and stops when its context ends.
-func TestServeAgainstClickHouse(t *testing.T) {
-	core := querytest.NewSigner(t, "k1")
-	addr := serveEnv(t, core)
-	fake := startCore(t)
-	// The schema, applied as the schema step applies it, so serve starts on a
-	// ClickHouse no other test has migrated. The TTL is far off, so the store
-	// tests' November 2026 spans in the same database never expire.
+// migrateStore applies the schema as the schema step does, so serve starts on a
+// ClickHouse no other test has migrated. The TTL is far off, so the store
+// tests' November 2026 spans in the same database never expire.
+func migrateStore(t *testing.T) {
+	t.Helper()
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS", "3650")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_USER", "amp_migrator")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD_FILE", writeFile(t, "migrator-password", os.Getenv("AMP_CLICKHOUSE_MIGRATOR_PASSWORD")))
 	if err := run(context.Background(), []string{"migrate"}, &bytes.Buffer{}); err != nil {
 		t.Fatalf("migrate: %v", err)
 	}
+}
+
+// TestServeAgainstClickHouse runs the serve command: it checks the schema,
+// answers /healthz and a user token, and stops when its context ends.
+func TestServeAgainstClickHouse(t *testing.T) {
+	core := querytest.NewSigner(t, "k1")
+	addr := serveEnv(t, core)
+	fake := startCore(t)
+	migrateStore(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan error, 1)
 	var logs bytes.Buffer
@@ -153,8 +161,8 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		}
 		time.Sleep(50 * time.Millisecond)
 	}
-	token := core.Sign(t, querytest.Read("serve-acme", "shop", "bot", time.Now()))
-	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/traces?startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
+	token := core.Sign(t, querytest.User("serve-acme", time.Now()))
+	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/traces?projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -165,7 +173,7 @@ func TestServeAgainstClickHouse(t *testing.T) {
 	}
 	_ = resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Errorf("a read token: %d, want 200", resp.StatusCode)
+		t.Errorf("a user token: %d, want 200", resp.StatusCode)
 	}
 	// It heartbeats with its credential and reports the store as reachable.
 	deadline = time.Now().Add(10 * time.Second)
@@ -194,6 +202,26 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		if strings.Contains(logs.String(), leak) {
 			t.Errorf("serve logged a secret:\n%s", logs.String())
 		}
+	}
+}
+
+// TestServeConnectsOnlyOnceItListens: a serve that can't listen never heartbeats.
+func TestServeConnectsOnlyOnceItListens(t *testing.T) {
+	serveEnv(t, querytest.NewSigner(t, "k1"))
+	fake := startCore(t)
+	migrateStore(t)
+	taken := errors.New("the address is taken")
+	listen = func(string, string) (net.Listener, error) {
+		time.Sleep(500 * time.Millisecond) // time for a heartbeat
+		return nil, taken
+	}
+	if err := run(context.Background(), []string{"serve"}, &bytes.Buffer{}); !errors.Is(err, taken) {
+		t.Fatalf("serve = %v, want %v", err, taken)
+	}
+	fake.mu.Lock()
+	defer fake.mu.Unlock()
+	if len(fake.heartbeats) != 0 {
+		t.Errorf("%d heartbeats before it listened, want none", len(fake.heartbeats))
 	}
 }
 

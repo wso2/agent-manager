@@ -93,9 +93,10 @@ func ioValue(v string) string {
 	return "if(length(" + v + ") <= " + strconv.Itoa(store.MaxIOValueBytes) + ", " + v + ", '')"
 }
 
-// tokenCount is a token value read as the integer it starts with, or 0.
+// tokenCount is a token value read as the integer it starts with, or 0; a
+// negative count is read as 0 (store.Attrs.Usage).
 func tokenCount(v string) string {
-	return "toInt64OrZero(extract(trimLeft(" + v + "), " + lit(store.LeadingIntPattern) + "))"
+	return "greatest(toInt64OrZero(extract(trimLeft(" + v + "), " + lit(store.LeadingIntPattern) + ")), 0)"
 }
 
 // toolName is the tool a tool span calls, or ” (store.Attrs.ToolName).

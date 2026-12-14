@@ -27,6 +27,7 @@ export * from "./LabelsEditor";
 export * from "./MarkdownEditor";
 export * from "./LabelChips";
 export * from "./GatewayTypeChip";
+export * from "./ManagedBadge";
 export * from "./GatewayHostingChip";
 export * from "./EnvironmentCard";
 export * from "./OverviewSectionCard";

@@ -462,7 +462,7 @@ var notEmittedFeatures = map[string]bool{
 	"amp.discovery.manage-kind":               true,
 	"amp.discovery.manage-kind.add-version":   true,
 	"amp.source-control.manage-git-secret":    true,
-	// Evaluation features: Lite has no monitors or custom evaluators, so nothing emits them.
+	// Evaluation features: AMP 2.x has no monitors or custom evaluators, so nothing emits them.
 	"amp.observability.create-monitor":            true,
 	"amp.observability.create-monitor.start-stop": true,
 	"amp.observability.create-monitor.rerun":      true,

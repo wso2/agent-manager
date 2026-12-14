@@ -35,6 +35,7 @@ import {
   type EditLLMProviderFormValues,
   LLM_PROVIDER_NAME_MAX_LENGTH,
   LLM_PROVIDER_DESCRIPTION_MAX_LENGTH,
+  managedLockReason,
 } from "@agent-management-platform/shared-component";
 import { PageLayout, TextInput, useFormValidation, LoadErrorNotice } from "@agent-management-platform/views";
 import {
@@ -121,7 +122,8 @@ function EditLLMProviderForm({
           params: { orgName: orgId, providerId },
           body: {
             ...provider,
-            name: formData.name.trim(),
+            // A module may rename a managed provider while the form is open: send its current name.
+            name: provider.managed ? provider.name : formData.name.trim(),
             description: formData.description?.trim() || undefined,
           },
         });
@@ -156,6 +158,12 @@ function EditLLMProviderForm({
           </Alert>
         </Collapse>
 
+        {provider.managed && (
+          <Alert severity="info">
+            <Typography variant="body2">{managedLockReason(provider.managed)}</Typography>
+          </Alert>
+        )}
+
         <Form.Stack spacing={3}>
           <Grid container spacing={2}>
             <Grid size={{ xs: 12, md: 12, xl: 8 }}>
@@ -170,7 +178,7 @@ function EditLLMProviderForm({
                 placeholder="e.g., Production OpenAI"
                 error={Boolean(errors.name)}
                 helperText={errors.name}
-                disabled={isUpdating}
+                disabled={isUpdating || Boolean(provider.managed)}
               />
             </Grid>
             <Grid size={{ xs: 12, md: 12, xl: 8 }}>

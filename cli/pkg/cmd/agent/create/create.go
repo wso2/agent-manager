@@ -24,7 +24,6 @@ import (
 	"github.com/spf13/cobra"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
-	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmd/agent/a2acard"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
@@ -37,7 +36,6 @@ type CreateOptions struct {
 	Client func(context.Context) (*amsvc.ClientWithResponses, error)
 	// AIGateway registers the card URL of an A2A agent.
 	AIGateway    func(context.Context) (*amsvc.ClientWithResponses, error)
-	Observer     func(context.Context) (*observersvc.Client, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	MakeScope    func(string, string) render.Scope
 
@@ -81,7 +79,6 @@ func NewCreateCmd(f *cmdutil.Factory) *cobra.Command {
 		IO:           f.IOStreams,
 		Client:       f.AgentManager,
 		AIGateway:    f.AIGateway,
-		Observer:     f.Observer,
 		ResolveScope: f.ResolveOrgProject,
 		MakeScope:    f.Scope,
 	}

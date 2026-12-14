@@ -173,7 +173,7 @@ func (s *AgentGatewayService) revokeAgentConfigurations(ctx context.Context, ouI
 	}
 	var errs []error
 	for _, configUUID := range configs {
-		// Lite registers external agents only.
+		// AMP 2.x registers external agents only.
 		if err := s.agentConfigurationService.DeleteForAgentDeletion(ctx, configUUID, ouID, agentID, true); err != nil && !errors.Is(err, gwerr.ErrAgentConfigNotFound) {
 			errs = append(errs, fmt.Errorf("revoke configuration %s: %w", configUUID, err))
 		}

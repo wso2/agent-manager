@@ -52,7 +52,7 @@ fi
 # ============================================================================
 # Sized for the Compose stack: a cold `make up` peaks below 3 GB in the VM,
 # and the running stack uses about 1.6 GB.
-PROFILE="${1:-amp-lite}"
+PROFILE="${1:-amp}"
 COLIMA_CPU="${COLIMA_CPU:-2}"
 COLIMA_MEMORY="${COLIMA_MEMORY:-4}"
 COLIMA_VM_TYPE="${COLIMA_VM_TYPE:-vz}"

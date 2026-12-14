@@ -26,8 +26,7 @@ import (
 	"time"
 )
 
-func intPtr(i int) *int       { return &i }
-func strPtr(s string) *string { return &s }
+func intPtr(i int) *int { return &i }
 
 func TestWithAPIPrefix(t *testing.T) {
 	for prefix, want := range map[string]string{"": "/traces/t/spans/s", "/api/v2/": "/api/v2/traces/t/spans/s"} {
@@ -60,9 +59,8 @@ func TestListTraces_BuildsQueryAndDecodes(t *testing.T) {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		q := r.URL.Query()
-		if q.Get("organization") != "acme" || q.Get("project") != "triage" ||
-			q.Get("agent") != "my-agent" || q.Has("environment") {
-			t.Errorf("missing scope query params: %v", q)
+		if q.Get("projectId") != "p-1" || q.Get("agentId") != "a-1" {
+			t.Errorf("missing project and agent IDs: %v", q)
 		}
 		if q.Get("startTime") != start.Format(time.RFC3339) {
 			t.Errorf("startTime = %q", q.Get("startTime"))
@@ -81,19 +79,16 @@ func TestListTraces_BuildsQueryAndDecodes(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, err := NewClient(srv.URL)
+	c, err := NewClient(srv.URL, WithAgent("p-1", "a-1"))
 	if err != nil {
 		t.Fatalf("NewClient: %v", err)
 	}
 	sort := "desc"
 	resp, err := c.ListTraces(context.Background(), &ListTracesParams{
-		Organization: "acme",
-		Project:      "triage",
-		Agent:        "my-agent",
-		StartTime:    start,
-		EndTime:      end,
-		Limit:        intPtr(10),
-		SortOrder:    &sort,
+		StartTime: start,
+		EndTime:   end,
+		Limit:     intPtr(10),
+		SortOrder: &sort,
 	})
 	if err != nil {
 		t.Fatalf("ListTraces: %v", err)
@@ -123,7 +118,6 @@ func TestListTraces_SendsFiltersAndDecodesSearchFields(t *testing.T) {
 
 	c, _ := NewClient(srv.URL)
 	resp, err := c.ListTraces(context.Background(), &ListTracesParams{
-		Organization: "acme", Project: "p", Agent: "a",
 		Status: "error", MinDurationMs: int64Ptr(1500), MinTokens: int64Ptr(0), MinSpanCount: int64Ptr(4),
 		Model: "gpt-4o", ConversationID: "c-1",
 	})
@@ -149,7 +143,7 @@ func TestListTraces_OmitsUnsetFilters(t *testing.T) {
 	defer srv.Close()
 
 	c, _ := NewClient(srv.URL)
-	if _, err := c.ListTraces(context.Background(), &ListTracesParams{Organization: "acme"}); err != nil {
+	if _, err := c.ListTraces(context.Background(), &ListTracesParams{}); err != nil {
 		t.Fatalf("ListTraces: %v", err)
 	}
 }
@@ -167,7 +161,7 @@ func TestExportTraces_SendsFilters(t *testing.T) {
 
 	c, _ := NewClient(srv.URL)
 	if _, err := c.ExportTraces(context.Background(), &ExportTracesParams{
-		Organization: "acme", Status: "ok", Model: "claude",
+		Status: "ok", Model: "claude",
 	}); err != nil {
 		t.Fatalf("ExportTraces: %v", err)
 	}
@@ -190,7 +184,7 @@ func TestListTraces_SendsToolAndMCPFilters(t *testing.T) {
 
 	c, _ := NewClient(srv.URL)
 	resp, err := c.ListTraces(context.Background(), &ListTracesParams{
-		Organization: "acme", Tool: "search_web", ToolError: true, MCPServer: "github",
+		Tool: "search_web", ToolError: true, MCPServer: "github",
 	})
 	if err != nil {
 		t.Fatalf("ListTraces: %v", err)
@@ -215,7 +209,7 @@ func TestListTraces_OmitsUnsetToolAndMCPFilters(t *testing.T) {
 	defer srv.Close()
 
 	c, _ := NewClient(srv.URL)
-	if _, err := c.ListTraces(context.Background(), &ListTracesParams{Organization: "acme"}); err != nil {
+	if _, err := c.ListTraces(context.Background(), &ListTracesParams{}); err != nil {
 		t.Fatalf("ListTraces: %v", err)
 	}
 }
@@ -233,7 +227,7 @@ func TestExportTraces_SendsToolFilters(t *testing.T) {
 
 	c, _ := NewClient(srv.URL)
 	if _, err := c.ExportTraces(context.Background(), &ExportTracesParams{
-		Organization: "acme", Tool: "search", ToolError: true, MCPServer: "github",
+		Tool: "search", ToolError: true, MCPServer: "github",
 	}); err != nil {
 		t.Fatalf("ExportTraces: %v", err)
 	}
@@ -256,7 +250,6 @@ func TestExportTraces_DecodesFullTrace(t *testing.T) {
 
 	c, _ := NewClient(srv.URL)
 	resp, err := c.ExportTraces(context.Background(), &ExportTracesParams{
-		Organization: "acme", Project: "p", Agent: "a",
 		StartTime: time.Now().Add(-time.Hour), EndTime: time.Now(),
 	})
 	if err != nil {
@@ -276,11 +269,8 @@ func TestGetTraceSpans_PathAndOptionalParams(t *testing.T) {
 			t.Errorf("path = %q", r.URL.Path)
 		}
 		q := r.URL.Query()
-		if q.Get("organization") != "acme" {
-			t.Errorf("organization missing")
-		}
-		if q.Get("project") != "triage" {
-			t.Errorf("project missing")
+		if q.Get("projectId") != "p-1" || q.Get("agentId") != "a-1" {
+			t.Errorf("missing project and agent IDs: %v", q)
 		}
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(SpanListResponse{
@@ -293,12 +283,10 @@ func TestGetTraceSpans_PathAndOptionalParams(t *testing.T) {
 	}))
 	defer srv.Close()
 
-	c, _ := NewClient(srv.URL)
+	c, _ := NewClient(srv.URL, WithAgent("p-1", "a-1"))
 	resp, err := c.GetTraceSpans(context.Background(), "trace-xyz", &GetTraceSpansParams{
-		Organization: "acme",
-		Project:      strPtr("triage"),
-		StartTime:    time.Now().Add(-time.Hour),
-		EndTime:      time.Now(),
+		StartTime: time.Now().Add(-time.Hour),
+		EndTime:   time.Now(),
 	})
 	if err != nil {
 		t.Fatalf("GetTraceSpans: %v", err)
@@ -313,13 +301,16 @@ func TestGetSpanDetail_404ReturnsHTTPError(t *testing.T) {
 		if r.URL.Path != "/api/v1/traces/t/spans/s" {
 			t.Errorf("path = %q", r.URL.Path)
 		}
+		if q := r.URL.Query(); q.Get("projectId") != "p-1" || q.Get("agentId") != "a-1" {
+			t.Errorf("missing project and agent IDs: %v", q)
+		}
 		w.Header().Set("Content-Type", "application/json")
 		w.WriteHeader(http.StatusNotFound)
 		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "not_found", Message: "no such span"})
 	}))
 	defer srv.Close()
 
-	c, _ := NewClient(srv.URL)
+	c, _ := NewClient(srv.URL, WithAgent("p-1", "a-1"))
 	_, err := c.GetSpanDetail(context.Background(), "t", "s")
 	if err == nil {
 		t.Fatal("expected error")
@@ -336,197 +327,6 @@ func TestGetSpanDetail_404ReturnsHTTPError(t *testing.T) {
 	}
 }
 
-func TestGetRuntimeLogs_BuildsQueryAndDecodes(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/logs" {
-			t.Errorf("path = %q", r.URL.Path)
-		}
-		q := r.URL.Query()
-		if q.Get("organization") != "acme" || q.Get("project") != "triage" ||
-			q.Get("agent") != "my-agent" || q.Has("environment") {
-			t.Errorf("missing scope query params: %v", q)
-		}
-		if q.Get("startTime") != "2026-05-12T00:00:00Z" || q.Get("endTime") != "2026-05-13T00:00:00Z" {
-			t.Errorf("missing time range: %v", q)
-		}
-		if q.Get("searchPhrase") != "boom" {
-			t.Errorf("searchPhrase = %q", q.Get("searchPhrase"))
-		}
-		if q.Get("logLevels") != "ERROR,WARN" {
-			t.Errorf("logLevels = %q, want comma-joined", q.Get("logLevels"))
-		}
-		if q.Get("limit") != "50" {
-			t.Errorf("limit = %q", q.Get("limit"))
-		}
-		if q.Get("sortOrder") != "desc" {
-			t.Errorf("sortOrder = %q", q.Get("sortOrder"))
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(LogsResponse{
-			Logs:       []LogEntry{{Log: "boom", LogLevel: "ERROR"}},
-			TotalCount: 1,
-			TookMs:     3.5,
-		})
-	}))
-	defer srv.Close()
-
-	c, err := NewClient(srv.URL)
-	if err != nil {
-		t.Fatalf("NewClient: %v", err)
-	}
-	resp, err := c.GetRuntimeLogs(context.Background(), RuntimeLogsParams{
-		Organization: "acme",
-		Project:      "triage",
-		Agent:        "my-agent",
-		StartTime:    "2026-05-12T00:00:00Z",
-		EndTime:      "2026-05-13T00:00:00Z",
-		SearchPhrase: "boom",
-		SortOrder:    "desc",
-		LogLevels:    []string{"ERROR", "WARN"},
-		Limit:        intPtr(50),
-	})
-	if err != nil {
-		t.Fatalf("GetRuntimeLogs: %v", err)
-	}
-	if resp.TotalCount != 1 || len(resp.Logs) != 1 || resp.Logs[0].Log != "boom" {
-		t.Fatalf("unexpected resp: %+v", resp)
-	}
-}
-
-func TestGetRuntimeLogs_OmitsUnsetOptionalParams(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		q := r.URL.Query()
-		for _, key := range []string{"searchPhrase", "logLevels", "limit", "sortOrder"} {
-			if q.Has(key) {
-				t.Errorf("unexpected query param %q = %q", key, q.Get(key))
-			}
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(LogsResponse{})
-	}))
-	defer srv.Close()
-
-	c, _ := NewClient(srv.URL)
-	_, err := c.GetRuntimeLogs(context.Background(), RuntimeLogsParams{
-		Organization: "acme", Project: "triage", Agent: "my-agent",
-	})
-	if err != nil {
-		t.Fatalf("GetRuntimeLogs: %v", err)
-	}
-}
-
-func TestGetRuntimeLogs_NonOKReturnsHTTPError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(http.StatusBadGateway)
-		_ = json.NewEncoder(w).Encode(ErrorResponse{Error: "bad_gateway", Message: "upstream unavailable"})
-	}))
-	defer srv.Close()
-
-	c, _ := NewClient(srv.URL)
-	_, err := c.GetRuntimeLogs(context.Background(), RuntimeLogsParams{Organization: "acme"})
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	var herr *HTTPError
-	if !errors.As(err, &herr) {
-		t.Fatalf("expected *HTTPError, got %T: %v", err, err)
-	}
-	if herr.StatusCode != http.StatusBadGateway {
-		t.Errorf("status = %d", herr.StatusCode)
-	}
-}
-
-func TestGetBuildLogs_SendsExactlyOrgAndBuildName(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/build-logs" {
-			t.Errorf("path = %q", r.URL.Path)
-		}
-		q := r.URL.Query()
-		if len(q) != 2 {
-			t.Errorf("expected exactly 2 query params, got %v", q)
-		}
-		if q.Get("organization") != "acme" || q.Get("buildName") != "build-123" {
-			t.Errorf("query = %v", q)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(LogsResponse{
-			Logs:       []LogEntry{{Log: "starting build"}},
-			TotalCount: 1,
-		})
-	}))
-	defer srv.Close()
-
-	c, _ := NewClient(srv.URL)
-	resp, err := c.GetBuildLogs(context.Background(), BuildLogsParams{
-		Organization: "acme",
-		BuildName:    "build-123",
-	})
-	if err != nil {
-		t.Fatalf("GetBuildLogs: %v", err)
-	}
-	if len(resp.Logs) != 1 || resp.Logs[0].Log != "starting build" {
-		t.Fatalf("unexpected resp: %+v", resp)
-	}
-}
-
-func TestGetMetrics_BuildsQueryAndDecodes(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/api/v1/metrics" {
-			t.Errorf("path = %q", r.URL.Path)
-		}
-		q := r.URL.Query()
-		if q.Get("organization") != "acme" || q.Get("project") != "triage" ||
-			q.Get("agent") != "my-agent" || q.Has("environment") {
-			t.Errorf("missing scope query params: %v", q)
-		}
-		if q.Get("startTime") != "2026-05-12T00:00:00Z" || q.Get("endTime") != "2026-05-13T00:00:00Z" {
-			t.Errorf("missing time range: %v", q)
-		}
-		w.Header().Set("Content-Type", "application/json")
-		_ = json.NewEncoder(w).Encode(MetricsResponse{
-			CpuUsage: []MetricDataPoint{{Time: "2026-05-13T10:00:00Z", Value: 0.5}},
-			Memory:   []MetricDataPoint{{Time: "2026-05-13T10:00:00Z", Value: 1024}},
-		})
-	}))
-	defer srv.Close()
-
-	c, _ := NewClient(srv.URL)
-	resp, err := c.GetMetrics(context.Background(), MetricsParams{
-		Organization: "acme",
-		Project:      "triage",
-		Agent:        "my-agent",
-		StartTime:    "2026-05-12T00:00:00Z",
-		EndTime:      "2026-05-13T00:00:00Z",
-	})
-	if err != nil {
-		t.Fatalf("GetMetrics: %v", err)
-	}
-	if len(resp.CpuUsage) != 1 || resp.CpuUsage[0].Value != 0.5 {
-		t.Fatalf("unexpected CpuUsage: %+v", resp.CpuUsage)
-	}
-	if len(resp.Memory) != 1 || resp.Memory[0].Value != 1024 {
-		t.Fatalf("unexpected Memory: %+v", resp.Memory)
-	}
-}
-
-func TestGetMetrics_NonOKReturnsHTTPError(t *testing.T) {
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.WriteHeader(http.StatusInternalServerError)
-	}))
-	defer srv.Close()
-
-	c, _ := NewClient(srv.URL)
-	_, err := c.GetMetrics(context.Background(), MetricsParams{Organization: "acme"})
-	if err == nil {
-		t.Fatal("expected error")
-	}
-	var herr *HTTPError
-	if !errors.As(err, &herr) {
-		t.Fatalf("expected *HTTPError, got %T: %v", err, err)
-	}
-}
-
 func TestListTraces_SendsMissingAndCursor(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
@@ -540,7 +340,7 @@ func TestListTraces_SendsMissingAndCursor(t *testing.T) {
 
 	c, _ := NewClient(srv.URL)
 	if _, err := c.ListTraces(context.Background(), &ListTracesParams{
-		Organization: "acme", Missing: []string{"conversationId"}, Cursor: "abc",
+		Missing: []string{"conversationId"}, Cursor: "abc",
 	}); err != nil {
 		t.Fatalf("ListTraces: %v", err)
 	}
@@ -562,7 +362,7 @@ func TestExportTraces_SendsMissingButNoCursor(t *testing.T) {
 
 	c, _ := NewClient(srv.URL)
 	if _, err := c.ExportTraces(context.Background(), &ExportTracesParams{
-		Organization: "acme", Missing: []string{"conversationId"}, Cursor: "abc",
+		Missing: []string{"conversationId"}, Cursor: "abc",
 	}); err != nil {
 		t.Fatalf("ExportTraces: %v", err)
 	}
@@ -579,7 +379,7 @@ func TestListTraces_OmitsUnsetMissingAndCursor(t *testing.T) {
 	defer srv.Close()
 
 	c, _ := NewClient(srv.URL)
-	if _, err := c.ListTraces(context.Background(), &ListTracesParams{Organization: "acme"}); err != nil {
+	if _, err := c.ListTraces(context.Background(), &ListTracesParams{}); err != nil {
 		t.Fatalf("ListTraces: %v", err)
 	}
 }

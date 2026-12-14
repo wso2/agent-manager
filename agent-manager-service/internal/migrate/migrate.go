@@ -209,7 +209,7 @@ const legacyHistory = "migration_history"
 
 // refuseEarlierBuild refuses a database an earlier development build created:
 // it has legacyHistory and no Table. Its schema can't be brought forward (AMP
-// Lite is unreleased), so it must be reset.
+// AMP 2.x is unreleased), so it must be reset.
 func refuseEarlierBuild(db *gorm.DB) error {
 	current, err := dbmigrations.TableExists(db, Table)
 	if err != nil || current {

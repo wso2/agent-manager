@@ -281,7 +281,7 @@ The buffer is flushed on shutdown **after both HTTP servers stop**, so in-flight
 | `AUDIT_BATCH_SIZE` | `200` | Events written per sink call. |
 | `AUDIT_FLUSH_INTERVAL_MS` | `1000` | Maximum time an event waits before being written. |
 
-Docker Compose: the stack (`deployments/standalone/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `amp-api` service.
+Docker Compose: the stack (`deployments/compose/docker-compose.yml`) sets none of these, so the defaults apply. To change one, add it to the `environment` of the `amp-api` service.
 
 ## Adding a semantic event
 
@@ -331,6 +331,7 @@ The operations below emit a record describing what actually changed, not just th
 | Agent tokens | `agent-token:mint` | Fail-closed |
 | Module workloads | `workload-credential:issue`, `workload-token:exchange` | Fail-closed |
 | Module credential reads | `llm_provider:credential_read`, `mcp_server:credential_read` (a module reads an LLM provider's or MCP server's upstream credential through the core) | Fail-closed |
+| Managed resource writes | `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` (a module writes a core resource it manages; the route's own actions, with the module named) and `managed_resource:release` (a module ends its management of a row) | Fail-open, written after the unit of work commits, as ancillary records so the request's own record stays |
 | Module workloads | `workload-credential:revoke` | Fail-open |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
 | Agent OAuth identity | `system:agent-identity-provisioned` / `system:agent-identity-exhausted` (reconciler, system actor) | Fail-open |
@@ -340,6 +341,7 @@ The operations below emit a record describing what actually changed, not just th
 | Agent lifecycle | `agent:delete`, `project:delete` | Fail-closed |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
 | Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
+| AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
 | Event subscriptions | `event-subscription:create` / `:update` / `:delete` (organization, project and agent scope) | Fail-closed |
 | Gateways | `ai_gateway:gateway:delete`, `ai_gateway:gateway:set_identity_provider`, `ai_gateway:gateway:remove_identity_provider` | Fail-closed |
 | Gateways | `ai_gateway:gateway:create` / `:update` | Fail-open |
@@ -392,6 +394,8 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `llm_provider:credential_read` | credential | 4 critical | `module`, `upstream` |
 | `llm_provider:read` | read | 1 info | — |
 | `mcp_server:credential_read` | credential | 4 critical | `module` |
+| `llm_provider_template:create`, `llm_provider_template:update`, `llm_provider:create`, `llm_provider:update`, `mcp_server:create`, `mcp_server:update` | as derived | as derived | `module`, `managed`, `sourceLabel` |
+| `managed_resource:release` | config | 2 notice | `module`, `kind` |
 | `mcp_server:read` | read | 1 info | — |
 | `project:create` | config | 2 notice | `projectName`, `tool` |
 | `project:delete` | config | 3 warning | `projectName` |
@@ -470,10 +474,14 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 51 the module's
 
 Core read actions (`agent:read`, `project:read`, `environment:read`, `llm_provider:read`, `mcp_server:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded. An AI Gateway read action is recorded when a route names it with `modkit.Audit` — the API-key and gateway-token listings, the identity-provider listings, `gateway:read` on the platform failure summary and the gateway sync routes (`api_key:sync`, `deployment:sync`, `artifact:check_exists`). `deployment:read`, `llm_provider_gateway:read` and `mcp_proxy:read` name MCP read tools and are not recorded.
 
-AI Hub actions (`modules/aihub/aihub.go`), all the module's manifest declares. A dash means the action permits only the shared keys:
+AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), all the module's manifest declares. A dash means the action permits only the shared keys:
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
+| `ai_hub:api_portal:check_connection` | config | 1 info | — |
+| `ai_hub:api_portal:create` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
+| `ai_hub:api_portal:delete` | credential | 4 critical | `url`, `publicUrl`, `status` |
+| `ai_hub:api_portal:update` | credential | 4 critical | `url`, `publicUrl`, `status`, `keyRotated`, `keyFingerprint` |
 | `ai_hub:portal:sync` | config | 1 info | — |
 | `ai_hub:webhook_secret:create` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |

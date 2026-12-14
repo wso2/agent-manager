@@ -12,6 +12,16 @@
         },
         {
           "required": [
+            "tool.name"
+          ]
+        },
+        {
+          "required": [
+            "tool_name"
+          ]
+        },
+        {
+          "required": [
             "function.name"
           ]
         },
@@ -31,6 +41,14 @@
           "type": "string"
         },
         "gen_ai.tool.status": {
+          "type": "string"
+        },
+        "tool.name": {
+          "minLength": 1,
+          "type": "string"
+        },
+        "tool_name": {
+          "minLength": 1,
           "type": "string"
         },
         "traceloop.entity.input": {

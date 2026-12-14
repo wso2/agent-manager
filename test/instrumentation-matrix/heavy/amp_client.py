@@ -1,11 +1,12 @@
 """Client for agent-manager-service REST API — used by the heavy-tier driver
 and the sample smoke tests to register external agents against a running
-Agent Manager and read their traces back.
+Agent Manager, and by the heavy tier to find where their traces are read.
 
 The flow mirrors the Go e2e suite (`test/e2e/framework/` +
 `test/e2e/operations/`), which is the authoritative reference for the real
 endpoints and payloads:
   1. OAuth2 client_credentials grant against Thunder IDP        (auth.go)
+     or file sign-in as a user                                  (POST /auth/login)
   2. POST create project                                        (project/create_project.go)
   3. POST create external agent                                 (agent/create_agent.go)
   4. POST mint the agent's trace token                          (agent/generate_agent_token.go)
@@ -26,16 +27,11 @@ _TOKEN_REFRESH_SKEW_S = 30
 # puts a scope in a client_credentials token when it is *explicitly requested*
 # (and the app is registered for it + assigned a role that grants it — both done
 # for amp-api-client in the Thunder bootstrap). Omitting `scope` yields a token
-# with no scope claim, so every call 403s. Request exactly the permissions this
-# heavy-tier flow exercises: provisioning (create project/agent, mint the
-# agent's trace token, teardown deletes) plus reading the emitted
-# spans back from the observer (heavy/observer.py reuses this same token for
-# GET /api/v1/traces[/…], which the observer wraps in RequirePermission(
-# TraceRead) — so amp:observability:trace-read is
-# required or every trace poll 403s and the cell reports a pipeline error
-# instead of no-spans-captured). Mirrors how the console requests its scope
-# list. Unauthorised/unknown scopes are silently filtered by Thunder, so this
-# stays a tight, intention-revealing set.
+# with no scope claim, so every call 403s. Request exactly the permissions the
+# provisioning flow exercises: create project/agent, mint the agent's trace
+# token, teardown deletes. Mirrors how the console requests its scope list.
+# Unauthorised/unknown scopes are silently filtered by Thunder, so this stays a
+# tight, intention-revealing set.
 #
 # Thunder v0.45 namespaces every AMP scope with the `amp:` resource-server
 # handle (permissions are built as <resource-server>:<resource>:<action>; see
@@ -44,8 +40,7 @@ _TOKEN_REFRESH_SKEW_S = 30
 # the `amp:` prefix or every call 403s.
 _TOKEN_SCOPES = (
     "amp:project:create amp:project:read amp:project:delete "
-    "amp:agent:create amp:agent:read amp:agent:delete amp:agent:token_manage "
-    "amp:observability:trace-read"
+    "amp:agent:create amp:agent:read amp:agent:delete amp:agent:token_manage"
 )
 
 # AMP caps resource names at 25 chars (utils.MaxResourceNameLength); when a
@@ -81,8 +76,17 @@ class IdpCredentials:
 
 
 @dataclass
+class UserCredentials:
+    """A user's file sign-in (POST /auth/login). observability-query reads
+    traces only with a signed-in user's token."""
+
+    username: str
+    password: str
+
+
+@dataclass
 class DeployedAgent:
-    """An agent registered for a run; the observer is queried by these names."""
+    """An agent registered for a run, by name."""
     org: str
     project_name: str
     agent_name: str
@@ -98,15 +102,16 @@ class AmpError(RuntimeError):
 class AmpClient:
     """REST client for agent-manager-service.
 
-    Authenticates against Thunder IDP via OAuth2 `client_credentials` and
-    attaches `Authorization: Bearer <token>` to every call, refreshing the
-    token proactively before expiry.
+    Signs in as a machine client against Thunder IDP via OAuth2
+    `client_credentials`, or as a user with file sign-in, and attaches
+    `Authorization: Bearer <token>` to every call, refreshing the token
+    proactively before expiry.
     """
 
-    def __init__(self, base_url: str, idp: IdpCredentials, *, org: str = "default",
-                 environment: str = "default"):
+    def __init__(self, base_url: str, credentials: IdpCredentials | UserCredentials, *,
+                 org: str = "default", environment: str = "default"):
         self.base_url = base_url.rstrip("/")
-        self.idp = idp
+        self.credentials = credentials
         self.org = org
         self.environment = environment
         self._token: str | None = None
@@ -118,21 +123,31 @@ class AmpClient:
     def access_token(self) -> str:
         """Return a current access token, refreshing within 30s of expiry.
 
-        Follows test/e2e/framework/auth.go: POST the token endpoint with
-        `grant_type=client_credentials` and HTTP Basic client credentials, plus
-        an explicit `scope` (see _TOKEN_SCOPES) so the token carries the
-        permissions RBAC checks against.
+        With IdpCredentials, follows test/e2e/framework/auth.go: POST the token
+        endpoint with `grant_type=client_credentials` and HTTP Basic client
+        credentials, plus an explicit `scope` (see _TOKEN_SCOPES) so the token
+        carries the permissions RBAC checks against. With UserCredentials,
+        signs in with POST /auth/login, whose token carries the user's
+        permissions.
         """
         if self._token and time.monotonic() < self._token_expires_at - _TOKEN_REFRESH_SKEW_S:
             return self._token
 
-        resp = self._session.post(
-            self.idp.token_url,
-            data={"grant_type": "client_credentials", "scope": _TOKEN_SCOPES},
-            auth=(self.idp.client_id, self.idp.client_secret),
-            headers={"Content-Type": "application/x-www-form-urlencoded"},
-            timeout=_HTTP_TIMEOUT_S,
-        )
+        c = self.credentials
+        if isinstance(c, UserCredentials):
+            resp = self._session.post(
+                f"{self.base_url}/auth/login",
+                json={"username": c.username, "password": c.password},
+                timeout=_HTTP_TIMEOUT_S,
+            )
+        else:
+            resp = self._session.post(
+                c.token_url,
+                data={"grant_type": "client_credentials", "scope": _TOKEN_SCOPES},
+                auth=(c.client_id, c.client_secret),
+                headers={"Content-Type": "application/x-www-form-urlencoded"},
+                timeout=_HTTP_TIMEOUT_S,
+            )
         if resp.status_code != 200:
             raise AmpError(
                 f"token fetch failed: {resp.status_code} {resp.text[:200]}"
@@ -203,6 +218,22 @@ class AmpClient:
             json={"expires_in": "24h"}, expect=(200,),
         )
         return resp.json()["token"]
+
+    def observability_setup(self) -> tuple[str, str]:
+        """Return where agents send spans (the OTLP/HTTP base URL) and where
+        traces are read (observability-query's URL). 501 means the
+        observability module is off."""
+        body = self._request("GET", "/api/v1/observability/setup", expect=(200,)).json()
+        return body["otlpEndpoint"], body["queryUrl"]
+
+    def resource_ids(self, project: str, agent: str) -> tuple[str, str]:
+        """Return the IDs of the project and the agent, which
+        observability-query names them by."""
+        project_doc = self._request("GET", f"/api/v1/projects/{project}", expect=(200,)).json()
+        agent_doc = self._request(
+            "GET", f"/api/v1/agents/{agent}?project={project}", expect=(200,),
+        ).json()
+        return project_doc["metadata"]["uid"], agent_doc["metadata"]["uid"]
 
     def teardown_agent(self, deployed: DeployedAgent) -> None:
         """Best-effort delete of the agent + project. Never raises — teardown

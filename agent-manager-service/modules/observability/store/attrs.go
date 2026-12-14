@@ -243,15 +243,12 @@ func count(v string) int64 {
 	return n
 }
 
-// Usage is a span's input and output tokens; both 0 when neither is positive.
+// Usage is a span's input and output tokens, a negative count read as 0, so
+// a bad count never lowers a total.
 func (a Attrs) Usage() (in, out int64) {
 	i, _ := a.first(InputTokenKeys)
 	o, _ := a.first(OutputTokenKeys)
-	in, out = count(i), count(o)
-	if in <= 0 && out <= 0 {
-		return 0, 0
-	}
-	return in, out
+	return max(count(i), 0), max(count(o), 0)
 }
 
 // Tokens is a span's input plus output tokens; 0 when it reports neither.

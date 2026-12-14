@@ -29,6 +29,7 @@ import {
   listMCPServers,
   mcpServerFromDocument,
   mcpServerListFromDocuments,
+  releaseMCPServer,
   updateMCPServer,
 } from "./mcp-servers";
 
@@ -92,6 +93,12 @@ describeHttpCases("MCP server API", httpMocks, [
   {
     name: "deleteMCPServer", call: () => deleteMCPServer(server, getToken),
     method: "DELETE", url: `${SERVERS}/orders%2Fv1`, returnsBody: false,
+  },
+  {
+    name: "releaseMCPServer posts to the release route and returns the server",
+    call: () => releaseMCPServer(server, getToken),
+    method: "POST", url: `${SERVERS}/orders%2Fv1/release`,
+    response: doc, expected: mcpServerFromDocument(doc),
   },
   {
     name: "fetchMCPServerInfo",

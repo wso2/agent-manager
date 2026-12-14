@@ -25,10 +25,8 @@ import {
   useEventsEnabled,
   useTokenScopes,
 } from "@agent-management-platform/api-client";
-import {
-  useFeatureFlag,
-  useFeatureManagement,
-} from "@agent-management-platform/feature-management";
+import { hasIdentityProvider } from "@agent-management-platform/auth";
+import { useFeatureManagement } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
@@ -40,14 +38,14 @@ const orgNav = absoluteRouteMap.children.org.children;
 const agentNav = orgNav.projects.children.agents.children;
 
 /**
- * Settings is shown only when profile management is enabled, and then only if
- * RBAC grants access to at least one of its identity surfaces.
+ * Settings (its menu item and its pages) is there only when an identity
+ * provider holds the users, groups and roles, and then only if RBAC grants
+ * access to at least one of them.
  */
 const useSettingsNav = () => {
-  const profileManagementEnabled = useFeatureFlag("enableProfileManagement");
   const { hasAccess } = useFeatureManagement();
   return (
-    profileManagementEnabled &&
+    hasIdentityProvider &&
     (hasAccess("member_read") || hasAccess("role_read") || hasAccess("group_read"))
   );
 };
@@ -78,6 +76,9 @@ export const settingsPlugin: PluginManifest = {
       id: "settings-page",
       level: "org",
       path: orgNav.settings.path + "/*",
+      // Its users, groups and roles pages, by URL too, only with an identity
+      // provider to hold them.
+      useActivation: useSettingsNav,
       load: () =>
         import("./index").then((m) => ({
           default: m.metaData.levels!.organization as ComponentType,

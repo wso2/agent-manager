@@ -202,6 +202,16 @@ func (h *Host) On(name string) bool {
 	return slices.Contains(h.on, name)
 }
 
+// ModuleState is a compiled-in module's name for people and whether it is on; an unknown module is reported by
+// its name, off.
+func (h *Host) ModuleState(name string) (displayName string, on bool) {
+	displayName = name
+	if mf, ok := h.manifests[name]; ok && mf.DisplayName != "" {
+		displayName = mf.DisplayName
+	}
+	return displayName, h.On(name)
+}
+
 // Boot checks that the database is migrated for this binary, then starts the
 // modules in on once each, and their workers once every one has started. An
 // unknown module or a Start error stops it. A passive host only records on.
@@ -255,6 +265,9 @@ func (h *Host) buildView(ctx context.Context, on []string) (*view, error) {
 	for _, name := range h.names() {
 		mf := h.manifests[name]
 		if err := checkManifest(mf); err != nil {
+			return nil, fmt.Errorf("module %q: %w", name, err)
+		}
+		if err := checkManaged(mf, h.deps().Managed); err != nil {
 			return nil, fmt.Errorf("module %q: %w", name, err)
 		}
 		if err := declare(v.perms, mf); err != nil {

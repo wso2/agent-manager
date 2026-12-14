@@ -51,4 +51,4 @@ Config: ruff/mypy target **py311**, line-length 120.
 - Page size (10) is not a flag — change it in the source if needed.
 - For local iteration on the evaluator code, use `make docker-build-dev` so it picks up your local `../libs/amp-evaluation` instead of the published version.
 
-Depends on `../libs/amp-evaluation/AGENTS.md` (evaluators + `Monitor`) and hits `../agent-manager-observer/AGENTS.md` for traces.
+Depends on `../libs/amp-evaluation/AGENTS.md` (evaluators + `Monitor`) and reads traces from the trace API at `--traces-api-endpoint`.

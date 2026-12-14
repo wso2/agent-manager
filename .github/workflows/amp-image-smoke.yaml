@@ -1,12 +1,12 @@
 # Builds the amp image the way a customer does, from a release archive with
-# deployments/standalone/image/Dockerfile, on the default base image and on Red
+# deployments/compose/image/Dockerfile, on the default base image and on Red
 # Hat UBI, then runs the Compose bundle on it and the smoke test against it.
 name: amp image smoke
 
 on:
   pull_request:
     paths:
-      - 'deployments/standalone/**'
+      - 'deployments/compose/**'
       - 'agent-manager-service/**'
       - '.github/scripts/build-amp-archives.sh'
       - '.github/workflows/amp-image-smoke.yaml'
@@ -56,24 +56,24 @@ jobs:
         run: |
           args=(--build-arg "VERSION=$VERSION")
           [ -n "$BASE" ] && args+=(--build-arg "BASE_IMAGE=$BASE")
-          docker build "${args[@]}" -f deployments/standalone/image/Dockerfile -t "$AMP_API_IMAGE" "$ARCHIVES"
+          docker build "${args[@]}" -f deployments/compose/image/Dockerfile -t "$AMP_API_IMAGE" "$ARCHIVES"
         env:
           BASE: ${{ matrix.base }}
         shell: bash
 
       - name: Start the Compose bundle on the image
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: docker compose up -d --wait --quiet-pull
         shell: bash
 
       - name: Smoke test
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: bash scripts/smoke.sh amp --no-console
         shell: bash
 
       - name: Collect logs on failure
         if: failure()
-        working-directory: deployments/standalone
+        working-directory: deployments/compose
         run: |
           docker compose ps -a || true
           docker compose logs --no-color --tail 200 || true

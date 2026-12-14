@@ -239,7 +239,7 @@ func TestCoreEnvironmentsAPI(t *testing.T) {
 	assert.Equal(t, env.Id, got.Id)
 	assert.Equal(t, env.DisplayName, got.DisplayName)
 
-	// AMP Lite has one environment per organization, so the id in the path
+	// AMP 2.x has one environment per organization, so the id in the path
 	// is not looked up: every id answers the caller's own default
 	// environment. Another org's token on the same path gets its own, never
 	// this org's.

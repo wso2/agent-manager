@@ -87,7 +87,7 @@ The `ai-gateway` module adds these tools with `rt.MCPTool` while it is active. `
 
 ### docker-compose (local dev)
 
-The relevant env vars on `amp-api` are already set in `deployments/standalone/docker-compose.yml`:
+The relevant env vars on `amp-api` are already set in `deployments/compose/docker-compose.yml`:
 
 ```yaml
 - SERVER_PUBLIC_URL=http://localhost:9000
@@ -100,7 +100,7 @@ The OAuth client itself comes from `ampinit/templates/thunder/bootstrap/59-am-mc
 
 ## Adding a new tool
 
-The core's tools (projects, agents, environments) live in `mcp/tools/` with handlers in `mcp/handlers/`; the steps below are for those. A module adds its tools with `rt.MCPTool` instead (see [modules.md](../../docs/amp-lite/modules.md#mcp-tools)); the gateway's are in `modules/aigateway/gwmcp/`.
+The core's tools (projects, agents, environments) live in `mcp/tools/` with handlers in `mcp/handlers/`; the steps below are for those. A module adds its tools with `rt.MCPTool` instead (see [modules.md](../../docs/platform/modules.md#mcp-tools)); the gateway's are in `modules/aigateway/gwmcp/`.
 
 1. **Define an input struct** in the relevant file under `mcp/tools/`
    (e.g., `projects.go`). Use snake_case JSON tags for keys.

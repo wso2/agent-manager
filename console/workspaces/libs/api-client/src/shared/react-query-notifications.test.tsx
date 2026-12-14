@@ -343,6 +343,11 @@ describe("useApiMutation errors", () => {
     expect(await failWith(httpError(500))).toEqual([]);
     expect(ui.track).not.toHaveBeenCalled();
   });
+
+  it("still handles an expired session when the caller shows errors itself", async () => {
+    expect(await failWith(httpError(401), { showError: false })).toEqual([]);
+    expect(ui.markSessionExpired).toHaveBeenCalledTimes(1);
+  });
 });
 
 describe("extractServerErrorMessage", () => {

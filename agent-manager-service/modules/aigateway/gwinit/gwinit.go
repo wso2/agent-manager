@@ -16,7 +16,7 @@
 
 // Package gwinit writes the AI Gateway's registration token at "amp init ai-gateway". The
 // gateway's own configuration, keys, certificate and admin password are the deployment's
-// (deployments/standalone/gateway/render.sh in the Compose stack).
+// (deployments/compose/gateway/render.sh in the Compose stack).
 package gwinit
 
 import (
