@@ -16699,7 +16699,8 @@ components:
       type: object
       description: >-
         Gives each value of this type its own limit of the full amount. Omitted: one shared
-        limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after
+        limit for all matching usage. Cannot be the type of a filter
+        that names an id (one without an id is fine), except attribute. Fixed after
         creation.
       required: [type]
       properties:
@@ -16719,7 +16720,9 @@ components:
         currentPeriod:
           allOf:
             - $ref: "#/components/schemas/BudgetCurrentPeriod"
-          description: Spend this period; always returned, zero before any usage.
+          description: >-
+            Spend this period, zero before any usage. Left out of the reply to a create or update
+            when it cannot be read.
         createdBy:
           type: string
         createdAt:

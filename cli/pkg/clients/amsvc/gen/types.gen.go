@@ -3558,7 +3558,7 @@ type BudgetLimit struct {
 	// Period UTC calendar periods; a week starts on Monday
 	Period BudgetLimitPeriod `json:"period"`
 
-	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 	SplitBy *BudgetSplit `json:"splitBy,omitempty"`
 }
 
@@ -3593,7 +3593,7 @@ type BudgetServerStatus struct {
 	CreatedAt time.Time `json:"createdAt"`
 	CreatedBy *string   `json:"createdBy,omitempty"`
 
-	// CurrentPeriod Spend this period; always returned, zero before any usage.
+	// CurrentPeriod Spend this period, zero before any usage. Left out of the reply to a create or update when it cannot be read.
 	CurrentPeriod *BudgetCurrentPeriod `json:"currentPeriod,omitempty"`
 	UpdatedAt     time.Time            `json:"updatedAt"`
 }
@@ -3626,7 +3626,7 @@ type BudgetSpec struct {
 // BudgetSpecStatus An inactive budget is stored and listed but not enforced
 type BudgetSpecStatus string
 
-// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 type BudgetSplit struct {
 	// Expression attribute only, required: CEL returning a string or list(string)
 	Expression *string         `json:"expression,omitempty"`
