@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs LLC licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
 # test-gateway-chart.sh — renders the AI Gateway chart (deployments/helm/gateway)
 # with helm template and checks what it renders: names that follow the release,
 # the settings it refuses, how it trusts Agent Manager, and the Secrets hook.
@@ -83,6 +99,10 @@ none "names-follow-release: no amp-gateway" "$a" amp-gateway
 shared="$(comm -12 <(names "$a" | sort -u) <(names "$b" | sort -u))"
 check "two-releases-no-shared-names: $shared" test -z "$shared"
 check "names-follow-release: a release named like a gateway" grep -qx 'Deployment my-gateway-gateway-controller' <<<"$(names "$(render my-gateway)")"
+# The longest release name Helm takes (53): every name fits Kubernetes' 63.
+long="$(printf 'g%.0s' $(seq 53))"
+toolong="$(names "$(render "$long")" | awk '$1 ~ /^(Deployment|Service|Job)$/ && length($2) > 63' | tr '\n' ' ')"
+check "names-fit-63: $toolong" test -z "$toolong"
 check "names-follow-release: fullnameOverride" grep -qx 'Deployment edge-controller' <<<"$(names "$(render gw-a --set fullnameOverride=edge)")"
 
 # --- controlPlane.url ------------------------------------------------------

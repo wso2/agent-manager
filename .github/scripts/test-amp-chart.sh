@@ -1,4 +1,20 @@
 #!/usr/bin/env bash
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs LLC licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
 # test-amp-chart.sh — renders the product chart (deployments/helm/amp) with
 # helm template and checks what it renders: the modules each set of values
 # turns on, the bundled gateway's names and settings, and the settings it
@@ -86,6 +102,9 @@ beside="$(helm template amp-gateway "$gwchart" --set controlPlane.url=https://am
 	--set controlPlane.token.existingSecret=t --set amp.jwksUrl=http://amp:8080/j --set listener.host=h)"
 shared="$(comm -12 <(names "$(helm template amp "$chart")" | sort -u) <(names "$beside" | sort -u))"
 check "product amp beside gateway amp-gateway: no shared names: $shared" test -z "$shared"
+long="$(printf 'a%.0s' $(seq 53))"
+toolong="$(names "$(helm template "$long" "$chart")" | awk '$1 ~ /^(Deployment|Service|Job)$/ && length($2) > 63' | tr '\n' ' ')"
+check "names fit 63 for the longest release: $toolong" test -z "$toolong"
 refuses "internal port drift" service.internalPort --set service.internalPort=9443
 refuses "API port drift" service.port --set service.port=8000
 check "ports moved together" helm template amp "$chart" --set service.internalPort=9443 --set service.port=8000 \

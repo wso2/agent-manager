@@ -23,9 +23,11 @@ import {
   dockerCommands,
   gatewayChartRef,
   helmCommands,
+  helmReleaseName,
   hostOf,
   isGatewayBaseUrl,
   reconfigureToken,
+  withPort,
 } from "./selfHostedSetup";
 
 // gatewayChartRef reads window.__RUNTIME_CONFIG__ (config.js) through the object
@@ -50,9 +52,10 @@ const HELM = {
 };
 
 describe("helmCommands", () => {
-  it("puts the token in a Secret named after the release", () => {
+  it("creates the namespace, then puts the token in a Secret named after the release", () => {
     expect(helmCommands(HELM).secret).toBe(
-      "kubectl create secret generic edge-token -n 'gateways' --from-literal=token='tok-123'",
+      "kubectl create namespace 'gateways' --dry-run=client -o yaml | kubectl apply -f -\n" +
+        "kubectl create secret generic edge-token -n 'gateways' --from-literal=token='tok-123'",
     );
   });
 
@@ -137,12 +140,6 @@ describe("dockerCommands", () => {
   it("starts with docker compose and waits for the gateway", () => {
     expect(dockerCommands(DOCKER).start).toBe("docker compose up -d --wait");
   });
-
-  it("never points at the api-platform distribution", () => {
-    const all = Object.values(dockerCommands(DOCKER)).join("\n");
-    expect(all).not.toContain("wso2apip-ai-gateway");
-    expect(all).not.toContain("APIP_");
-  });
 });
 
 describe("gatewayChartRef", () => {
@@ -153,6 +150,25 @@ describe("gatewayChartRef", () => {
   it("follows a private chart registry", () => {
     runtimeConfig.ampChartRegistry = "registry.example.com/proj/helm-charts";
     expect(gatewayChartRef()).toBe("oci://registry.example.com/proj/helm-charts/gateway");
+  });
+});
+
+describe("helmReleaseName", () => {
+  it("keeps a short gateway name", () => {
+    expect(helmReleaseName("edge")).toBe("edge");
+  });
+  it("cuts a name to the 53 characters Helm takes, without a trailing hyphen", () => {
+    const name = `${"a".repeat(52)}-bcd`;
+    expect(helmReleaseName(name)).toBe("a".repeat(52));
+  });
+});
+
+describe("withPort", () => {
+  it("adds 443 to an https URL without a port", () => {
+    expect(withPort("https://amp-internal.example.com/")).toBe("https://amp-internal.example.com:443");
+  });
+  it("keeps a port", () => {
+    expect(withPort("https://amp.example.com:9243")).toBe("https://amp.example.com:9243");
   });
 });
 

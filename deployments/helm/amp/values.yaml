@@ -48,7 +48,7 @@ auth:
   # More console users: name:password[:admin], comma-separated, read on the
   # first start only. Better from a Secret of your own, with the list under
   # the key users: defaultUsersSecret names it. defaultUsers is put in a
-  # Secret this chart writes (amp-default-users), never in amp.yaml.
+  # Secret this chart writes (<release>-default-users), never in amp.yaml.
   defaultUsersSecret: ""
   defaultUsers: ""
 

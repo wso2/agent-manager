@@ -25,13 +25,14 @@ Secret name the chart uses derives from it, so two releases never share one, and
 gateway never shares one with the product chart of the same release name, whose
 own objects are named <release>-*. (No shortcut for a release name that already
 contains "gateway": gateway release amp-gateway beside product release amp would
-then collide with the bundled gateway.)
+then collide with the bundled gateway.) Cut to 47 characters, so the longest
+suffix the chart adds (-controller-data) still fits Kubernetes' 63.
 */}}
 {{- define "gateway.fullname" -}}
 {{- if .Values.fullnameOverride -}}
-{{- .Values.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- .Values.fullnameOverride | trunc 47 | trimSuffix "-" -}}
 {{- else -}}
-{{- printf "%s-%s" .Release.Name (default .Chart.Name .Values.nameOverride) | trunc 63 | trimSuffix "-" -}}
+{{- printf "%s-%s" .Release.Name (default .Chart.Name .Values.nameOverride) | trunc 47 | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 

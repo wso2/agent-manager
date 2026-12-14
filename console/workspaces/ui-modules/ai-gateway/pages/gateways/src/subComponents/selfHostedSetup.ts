@@ -75,7 +75,10 @@ export function helmCommands(opts: HelmOptions): HelmCommands {
       : []),
   ];
   return {
-    secret: `kubectl create secret generic ${tokenSecret} -n ${ns} --from-literal=token=${shellQuote(opts.token)}`,
+    secret: [
+      `kubectl create namespace ${ns} --dry-run=client -o yaml | kubectl apply -f -`,
+      `kubectl create secret generic ${tokenSecret} -n ${ns} --from-literal=token=${shellQuote(opts.token)}`,
+    ].join("\n"),
     install: [
       `helm install ${opts.release} ${opts.chartRef} --version ${opts.version} -n ${ns} \\`,
       ...sets.map(([key, value], i) => `  --set ${key}=${value}${i < sets.length - 1 ? " \\" : ""}`),
@@ -112,6 +115,26 @@ export function dockerCommands(opts: DockerOptions): DockerCommands {
     configure: ["cat > .env << 'ENVFILE'", ...env, "ENVFILE"].join("\n"),
     start: "docker compose up -d --wait",
   };
+}
+
+/** A gateway's name as a Helm release name: Helm takes at most 53 characters. */
+export function helmReleaseName(gatewayName: string): string {
+  return gatewayName.slice(0, 53).replace(/-+$/, "");
+}
+
+/**
+ * Agent Manager's internal URL with a port, as the gateway chart and the standalone
+ * gateway take it: an https URL without one (behind an Ingress) is on 443.
+ */
+export function withPort(url: string): string {
+  const trimmed = url.trim().replace(/\/+$/, "");
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol === "https:" && parsed.port === "") return `${trimmed}:443`;
+  } catch {
+    // Not a URL: shown as it is.
+  }
+  return trimmed;
 }
 
 /** The only product's Compose bundle name; the console has no setting for it. */

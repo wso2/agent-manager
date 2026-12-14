@@ -29,6 +29,7 @@ Every name the chart uses follows the release: a release `edge` creates `edge-ga
 Add the gateway in the console, which shows its registration token. Put the token in a Secret, then install the chart with Agent Manager's addresses and the host name agents call the gateway at:
 
 ```bash
+kubectl create namespace gateways
 kubectl create secret generic edge-token -n gateways --from-literal=token=<token>
 helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/gateway --version <version> -n gateways \
   --set controlPlane.url=https://amp.example.com:9243 \
@@ -96,6 +97,8 @@ A hook Job runs before every install and upgrade (weight 5, after a parent chart
 
 - `<fullname>-encryption-key`, the AES-256 key the controller encrypts its stored data with, and `<fullname>-listener-tls`, a self-signed certificate for `listener.host` and `localhost` (unless `listener.tls.existingSecret` or `certManager.enabled`). Each is written only while it is missing, so an upgrade never replaces them.
 - `<fullname>-token`, from `controlPlane.token.value`, rewritten whenever the value changes; the controller restarts with it. With `controlPlane.token.existingSecret` the Job only checks that Secret exists, and fails naming it when it does not.
+
+The Job runs `docker.io/alpine/k8s` for kubectl and the controller image for openssl; for a private registry, set `secretsJob.image` as well as the gateway images.
 
 The Secrets do not belong to the release: `helm uninstall` leaves them, and a reinstall picks them up again. The Job's ServiceAccount may read and update only these Secrets (and create Secrets). With `existingSecret`, a changed token takes effect after `kubectl rollout restart deployment/<fullname>-controller`.
 

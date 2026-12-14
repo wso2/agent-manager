@@ -44,4 +44,6 @@ The console shows the gateway as active once its controller connects. Agents cal
 | `GATEWAY_THUNDER_ISSUER`, `GATEWAY_THUNDER_JWKS_URL` | Also trust a ThunderID's agent tokens. Both or neither. |
 | `GATEWAY_CONTROLLER_IMAGE`, `GATEWAY_RUNTIME_IMAGE` | The gateway images, for a mirror. |
 
+One copy of this folder runs one gateway, as the Compose project `amp-gateway`. For a second gateway on the same machine, use another copy with its own `.env`, and set `COMPOSE_PROJECT_NAME` and `GATEWAY_PORT` there: otherwise it takes over the first one's containers and volumes. A Compose stack on the same machine already uses port 19080 for its bundled gateway.
+
 The gateway's encryption key, listener certificate and admin password are generated on the first start and kept in the `gateway-config` volume; `docker compose down -v` deletes them. A new token takes effect with `docker compose up -d --force-recreate`.

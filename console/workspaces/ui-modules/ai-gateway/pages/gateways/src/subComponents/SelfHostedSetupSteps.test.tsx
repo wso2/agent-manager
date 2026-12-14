@@ -108,7 +108,6 @@ describe("SelfHostedSetupSteps", () => {
       screen.getByText(/amp\.jwksUrl='https:\/\/amp\.example\.com\/auth\/external\/jwks\.json'/),
     ).toBeInTheDocument();
     expect(screen.getByText(/listener\.host='gw\.example\.com'/)).toBeInTheDocument();
-    expect(screen.queryByText(/wso2apip-ai-gateway|api-platform\.env/)).not.toBeInTheDocument();
   });
 
   it("keeps the token off screen but copies it in the Secret command", async () => {

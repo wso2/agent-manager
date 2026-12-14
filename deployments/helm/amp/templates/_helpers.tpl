@@ -105,9 +105,9 @@ The bundled gateway's base name, as its chart's gateway.fullname makes it
 */}}
 {{- define "amp.gatewayFullname" -}}
 {{- if .Values.gateway.fullnameOverride -}}
-{{- .Values.gateway.fullnameOverride | trunc 63 | trimSuffix "-" -}}
+{{- .Values.gateway.fullnameOverride | trunc 47 | trimSuffix "-" -}}
 {{- else -}}
-{{- printf "%s-%s" .Release.Name (default "gateway" .Values.gateway.nameOverride) | trunc 63 | trimSuffix "-" -}}
+{{- printf "%s-%s" .Release.Name (default "gateway" .Values.gateway.nameOverride) | trunc 47 | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 

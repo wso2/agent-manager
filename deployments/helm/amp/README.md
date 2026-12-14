@@ -122,7 +122,9 @@ A gateway verifies Agent Manager's internal server certificate. The one Agent Ma
 - `internalTls.existingSecret`: a `kubernetes.io/tls` Secret whose certificate names that host (for example `amp.amp.svc` in the cluster, or `amp-internal.example.com`). Agent Manager serves it on port 9243. Give gateways the CA that signed it in `controlPlane.caSecret` (a Secret with the key `ca.crt`), or none for a publicly trusted certificate. The bundled gateway verifies it too when `gateway.controlPlane.caSecret` names that CA in this namespace.
 - `ingress.internal`: an Ingress at `internalUrl`'s host, with your controller's TLS certificate, that passes TLS through to port 9243 or re-encrypts to it. Or expose the internal port with `service.type: LoadBalancer`.
 
-Set `internalUrl` to the address gateways use: the console shows it in its setup steps.
+Set `internalUrl` to the address gateways use, with its port (`https://amp-internal.example.com:443` behind an Ingress): the console shows it in its setup steps.
+
+The bundled gateway skips verifying Agent Manager's certificate unless `gateway.controlPlane.caSecret` names a CA, even when `internalTls` gives a publicly trusted certificate; that hop stays inside the namespace.
 
 ### Exposing the bundled gateway
 

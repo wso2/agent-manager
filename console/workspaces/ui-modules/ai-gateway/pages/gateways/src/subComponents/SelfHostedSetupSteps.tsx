@@ -48,8 +48,10 @@ import {
   dockerCommands,
   gatewayChartRef,
   helmCommands,
+  helmReleaseName,
   hostOf,
   reconfigureToken,
+  withPort,
 } from "./selfHostedSetup";
 import {
   beginGatewayTokenRequest,
@@ -190,9 +192,9 @@ export function SelfHostedSetupSteps({
   }, [connected]);
 
   const [method, setMethod] = useState<"helm" | "docker">("helm");
-  const cpUrl = (globalConfig.gatewayControlPlaneUrl || DEFAULT_CONTROL_PLANE_URL).replace(/\/+$/, "");
+  const cpUrl = withPort(globalConfig.gatewayControlPlaneUrl || DEFAULT_CONTROL_PLANE_URL);
   const jwksUrl = `${getAgentManagerUrl()}/auth/external/jwks.json`;
-  const release = gateway?.name || "gateway";
+  const release = helmReleaseName(gateway?.name || "gateway");
   const host = hostOf(gateway?.vhost ?? "") || "<gateway-host>";
   const chartVersion = getInstalledChartVersion() || "<version>";
   const bundle = composeBundle(globalConfig.ampVersion ?? "");
@@ -284,7 +286,7 @@ export function SelfHostedSetupSteps({
           <>
             {tokenNote}
             <StepText>
-              Create a Secret with the token in the namespace the gateway runs in.
+              Create the namespace the gateway runs in, and a Secret with the token in it.
             </StepText>
             <CommandField
               display={helmShown.secret}
@@ -300,7 +302,8 @@ export function SelfHostedSetupSteps({
         <StepText>
           The chart is released with Agent Manager, at the same version. Agent Manager&apos;s
           certificate is verified: for a private CA, add --set controlPlane.caSecret=&lt;a Secret
-          with its ca.crt&gt;.
+          with its ca.crt&gt;. If agents sign in with a ThunderID, also add --set
+          thunder.issuer=&lt;its issuer&gt; --set thunder.jwksUrl=&lt;its key set URL&gt;.
         </StepText>
         <CommandField display={helmShown.install} copyLabel="install command" />
         <StepText>
@@ -323,7 +326,10 @@ export function SelfHostedSetupSteps({
         {token ? (
           <>
             {tokenNote}
-            <StepText>Write the gateway&apos;s settings to .env.</StepText>
+            <StepText>
+              Write the gateway&apos;s settings to .env. If agents sign in with a ThunderID, also
+              set GATEWAY_THUNDER_ISSUER and GATEWAY_THUNDER_JWKS_URL.
+            </StepText>
             <CommandField
               display={dockerShown.configure}
               copyValue={dockerCopied.configure}
