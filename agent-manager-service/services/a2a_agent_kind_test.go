@@ -75,6 +75,10 @@ func newA2AFixture(t *testing.T) *a2aFixture {
 	require.NoError(t, gormDB.Exec(`INSERT INTO gateway_environment_mappings (gateway_uuid, environment_uuid) VALUES (?, ?)`,
 		f.gateway, f.env).Error)
 	oc := &clientmocks.OpenChoreoClientMock{
+		// REST agents read the service URL on its own; A2A agents read it from the rollout.
+		GetReleaseBindingServiceURLFunc: func(context.Context, string, string, string) (string, error) {
+			return f.url.Load().(string), nil
+		},
 		// No release name: the agent's base path is read from the component.
 		GetReleaseBindingRolloutFunc: func(context.Context, string, string, string) (client.ReleaseBindingRollout, error) {
 			return client.ReleaseBindingRollout{ServiceURL: f.url.Load().(string)}, nil

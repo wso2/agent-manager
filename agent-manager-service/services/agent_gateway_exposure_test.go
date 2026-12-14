@@ -254,8 +254,9 @@ func TestReactivateReexposes(t *testing.T) {
 	assert.Equal(t, "api.deployed", string(f.hub.published[0].EventType))
 }
 
-// trackBindingState makes the environment's binding follow the deployment state the service sets.
-func trackBindingState(svc *agentManagerService) {
+// trackBindingState makes the environment's binding follow the deployment state the service sets; it keeps serving
+// the fixture's service URL.
+func trackBindingState(f *a2aFixture, svc *agentManagerService) {
 	oc := svc.ocClient.(*clientmocks.OpenChoreoClientMock)
 	deployed := true
 	oc.UpdateDeploymentStateFunc = func(_ context.Context, _, _, _, _ string, state gen.ReleaseBindingSpecState) error {
@@ -263,7 +264,7 @@ func trackBindingState(svc *agentManagerService) {
 		return nil
 	}
 	oc.GetReleaseBindingRolloutFunc = func(context.Context, string, string, string) (client.ReleaseBindingRollout, error) {
-		return client.ReleaseBindingRollout{Deployed: deployed}, nil
+		return client.ReleaseBindingRollout{ServiceURL: f.url.Load().(string), Deployed: deployed}, nil
 	}
 	oc.UpdateReleaseBindingTraitConfigsFunc = func(context.Context, string, string, string, map[string]interface{}, map[string]interface{}) error {
 		return nil
@@ -278,7 +279,7 @@ func TestDeploySettingsAfterUndeployWaitsForReactivate(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			f := newA2AFixture(t)
 			svc, artifact, key := f.sentAgent(t, subType)
-			trackBindingState(svc)
+			trackBindingState(f, svc)
 			require.NoError(t, svc.UpdateAgentDeploymentState(tierGrantedCtx(t), key.OUID, key.ProjectName, key.AgentName,
 				"dev", utils.DeploymentStateUndeploy))
 			require.NoError(t, f.worker.RunOnceFor(context.Background(), artifact.OUID, artifact.ArtifactUUID))
