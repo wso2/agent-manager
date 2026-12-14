@@ -277,7 +277,7 @@ func (h *a2aHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) (appl
 		if card == nil {
 			return apply.Absent, nil
 		}
-		return apply.WouldDelete, nil
+		return apply.Deleted, nil
 	}
 	removed := false
 	have, err := h.getProxy(ctx, d)

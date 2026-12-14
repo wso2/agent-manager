@@ -37,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwapi"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -137,6 +138,9 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	gw.IdentityDirectory.Use(func() (identityv1.Directory, bool) { return modkit.Lookup(rt, identityv1.ID) })
 	gw.Permissions.Use(rt.Can)
 	gw.Secrets.Use(rt.Secrets())
+	if gw.Notifications != nil {
+		gw.Notifications.Use(func() (notifyv1.Notifier, bool) { return modkit.Lookup(rt, notifyv1.ID) })
+	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
@@ -193,7 +197,12 @@ func build(rt modkit.Runtime) (*gwwire.Gateway, error) {
 	gwsvc.SetAgentCORSDefaults(settings.AgentCORS)
 	// The rows' hooks translate between stored ids and the names services use through the core.
 	gwmodels.UseCore(rt.DB(), rt.Core())
-	return gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
+	gw, err := gwwire.Initialize(rt.DB(), rt.Logger(), rt.Core(), settings)
+	if err != nil {
+		return nil, err
+	}
+	gw.CostManagementDisabled = settings.CostManagementDisabled
+	return gw, nil
 }
 
 // run registers the gateway named in the module's settings, then runs the
@@ -209,14 +218,19 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 	if err != nil {
 		return fmt.Errorf("failed to register the default gateway: %w", err)
 	}
-	workers := []struct {
+	type worker struct {
 		name  string
 		start func(context.Context) error
 		stop  func() error
-	}{
+	}
+	workers := []worker{
 		{"A2A card reconciler", gw.A2ACardReconciler.Start, gw.A2ACardReconciler.Stop},
 		{"deployment timeout sweeper", gw.DeploymentTimeoutSweeper.Start, gw.DeploymentTimeoutSweeper.Stop},
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
+	}
+	if gw.BudgetWarnings != nil {
+		// A worker because it writes the usage and cost totals gateways report every BUDGET_USAGE_FLUSH_SECONDS.
+		workers = append(workers, worker{"budget usage recording", gw.BudgetWarnings.Start, gw.BudgetWarnings.Stop})
 	}
 	for i, w := range workers {
 		if err := w.start(ctx); err != nil {
