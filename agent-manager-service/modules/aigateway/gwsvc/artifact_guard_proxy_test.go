@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -58,14 +59,14 @@ func newProxyGuardFixture(t *testing.T) *proxyGuardFixture {
 	gateways := gwrepo.NewGatewayRepo(gdb)
 	coreAPI := &gwtest.Core{}
 	coreAPI.AddLLMProvider(k.ouID, modkit.LLMProvider{ID: k.providerID.String(), Handle: "openai", DisplayName: "OpenAI", Template: "openai"}, "")
-	kind := NewLLMProxyKind(gdb, coreAPI, gateways, f.deployments)
+	kind := NewLLMProxyKind(gdb, coreAPI, gateways, f.deployments, nil)
 	core := reconcile.NewCore(gdb, f.deployments, f.hub, reconcile.Kinds{kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 	guard := NewImportGuard(gdb, k.imports, f.deployments, k.managed)
 	providers := gwrepo.NewLLMProviderRepo(gdb, coreAPI)
 	f.proxySvc = NewLLMProxyService(k.llm, providers).WithImportGuard(guard)
 	f.build = func(deployments gwrepo.DeploymentRepository) *LLMProxyDeploymentService {
-		return NewLLMProxyDeploymentService(NewTxRunner(gdb), deployments, k.llm, providers, gateways, nil, core, kind).
+		return NewLLMProxyDeploymentService(NewTxRunner(gdb), deployments, k.llm, providers, gateways, nil, core, kind, nil).
 			WithImportGuard(guard)
 	}
 	return f
@@ -265,6 +266,48 @@ func TestImportedMCPProxyDeleteRechecksUnderTheLock(t *testing.T) {
 	require.Equal(t, 1, f.run(gone).Success)
 	require.NoError(t, svc.Delete(ctx, f.ouID, "deepwiki"))
 	assert.Equal(t, 2, w.locks)
+	assert.Empty(t, hub.published, "deleting an import tells no gateway")
+}
+
+// The MCP catalog describes an imported org proxy with the URL its gateway serves it on.
+func TestMCPCatalogDescribesImportedOrgProxy(t *testing.T) {
+	f := newMCPImportFixture(t)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", time.Now().UTC().Add(-time.Hour))).Success)
+	deployments := gwrepo.NewDeploymentRepo(db.GetDB())
+	svc := mcpGuardService(f, &recordingEventHub{}, deployments).WithImportGuard(NewImportGuard(db.GetDB(), f.imports, deployments, f.managed))
+
+	svc.gatewayRepo = gwrepo.NewGatewayRepo(db.GetDB())
+
+	got, err := NewMCPCatalog(svc).Describe(context.Background(), f.ouID, "deepwiki")
+
+	require.NoError(t, err)
+	assert.Equal(t, f.proxy(t, "deepwiki").UUID.String(), got.ID)
+	assert.NotEmpty(t, got.URL)
+}
+
+// Deleting an imported org proxy the gateway removed publishes ProxyDeleted, as any proxy delete does.
+func TestDeleteImportedOrgProxyPublishesProxyDeleted(t *testing.T) {
+	f := newMCPImportFixture(t)
+	at := time.Now().UTC().Add(-time.Hour)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "", at)).Success)
+	proxy := f.proxy(t, "deepwiki")
+	gone := f.item(t, "deepwiki", "", at)
+	gone.Status = ImportStatusUndeployed
+	gone.UpdatedAt = at.Add(time.Minute)
+	require.Equal(t, 1, f.run(gone).Success)
+
+	hub := &recordingEventHub{}
+	deployments := gwrepo.NewDeploymentRepo(db.GetDB())
+	svc := mcpGuardService(f, hub, deployments).WithImportGuard(NewImportGuard(db.GetDB(), f.imports, deployments, f.managed))
+	var got []mcpcatalogv1.ProxyDeletion
+	svc.UseDeletePublisher(func(_ context.Context, _ *gorm.DB, d mcpcatalogv1.ProxyDeletion) error {
+		got = append(got, d)
+		return nil
+	})
+
+	require.NoError(t, svc.Delete(context.Background(), f.ouID, "deepwiki"))
+
+	assert.Equal(t, []mcpcatalogv1.ProxyDeletion{{OrgID: f.ouID, ProxyID: proxy.UUID.String()}}, got)
 	assert.Empty(t, hub.published, "deleting an import tells no gateway")
 }
 

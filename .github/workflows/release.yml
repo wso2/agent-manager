@@ -358,6 +358,9 @@ jobs:
           # PRIVATE_EVENTS lets the webhook spec deliver to its sink on the host.
           PRIVATE_EVENTS=true bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
           export COMPOSE_FILE=docker-compose.yml:ci-settings.yml
+          # Every module on, so every suite runs: a suite whose module is off
+          # skips itself. Observability also starts its data plane.
+          export COMPOSE_PROFILES=observability,ai-hub
           sudo sysctl -w vm.max_map_count=262144
           docker compose up -d --wait --wait-timeout 600
 
@@ -423,13 +426,19 @@ jobs:
   # Gates the draft release: the released images must start with the bundle's
   # own settings and pass the smoke test. E2E above is informative only.
   smoke:
-    name: Smoke
+    name: Smoke (${{ matrix.smoke }})
     needs: [build-images]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
       contents: read
       packages: read
+    # amp is the product as it ships; observability adds the data plane from
+    # the released amp-observability image, which nothing else starts.
+    strategy:
+      fail-fast: false
+      matrix:
+        smoke: [amp, observability]
     steps:
       - name: Checkout the release
         uses: actions/checkout@v6
@@ -449,11 +458,27 @@ jobs:
         working-directory: deployments/compose
         run: |
           cp .env.example .env
+          if [ "$SMOKE" = observability ]; then
+            export COMPOSE_PROFILES=observability
+          fi
           docker compose up -d --wait --wait-timeout 600
+        env:
+          SMOKE: ${{ matrix.smoke }}
         shell: bash
 
       - name: Smoke checks
+        if: matrix.smoke == 'amp'
         run: deployments/compose/scripts/smoke.sh amp
+        shell: bash
+
+      - name: Standalone gateway smoke
+        if: matrix.smoke == 'amp'
+        run: deployments/compose/scripts/smoke-gateway-standalone.sh
+        shell: bash
+
+      - name: Observability smoke checks
+        if: matrix.smoke == 'observability'
+        run: deployments/compose/scripts/smoke-observability.sh
         shell: bash
 
       - name: Capture stack logs on failure
@@ -465,12 +490,14 @@ jobs:
           for service in $(docker compose config --services); do
             docker compose logs --no-color --tail 300 "$service" > "$RUNNER_TEMP/release-smoke/${service}.log" 2>&1 || true
           done
+        env:
+          COMPOSE_PROFILES: ${{ matrix.smoke == 'observability' && 'observability' || '' }}
         shell: bash
 
       - uses: actions/upload-artifact@bbbca2ddaa5d8feaa63e36b76fdaad77386f024f # v7.0.0
         if: failure()
         with:
-          name: release-smoke
+          name: release-smoke-${{ matrix.smoke }}
           path: ${{ runner.temp }}/release-smoke/
           retention-days: 7
 
@@ -481,7 +508,7 @@ jobs:
     name: Helm smoke
     needs: [build-images]
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     permissions:
       contents: read
       packages: read
@@ -503,9 +530,7 @@ jobs:
 
       # The chart as create-release pushes it.
       - name: Package the chart
-        run: |
-          helm dependency build deployments/helm/amp
-          helm package deployments/helm/amp --version "$VERSION" --app-version "$VERSION" -d "$RUNNER_TEMP/chart"
+        run: bash .github/scripts/package-charts.sh "$VERSION" "$RUNNER_TEMP/chart"
         env:
           VERSION: ${{ inputs.target_version }}
         shell: bash
@@ -516,7 +541,8 @@ jobs:
         run: |
           image="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
           docker pull -q "$image"
-          IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$RUNNER_TEMP"/chart/*.tgz
+          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz')"
+          IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$product"
         env:
           VERSION: ${{ inputs.target_version }}
         shell: bash
@@ -564,15 +590,18 @@ jobs:
 
       - uses: ./.github/actions/setup-helm-k3d
 
-      # The release commit's chart, stamped with the product's name and
-      # modules and pinned to the images above, at the release version:
-      # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>.
+      # The release commit's chart at the release version: the product's,
+      # stamped with its name and modules and pinned to the images above, at
+      # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>. It
+      # bundles the gateway chart; its mode gateway runs gateways of your own.
+      # A re-run pushes it again over the same version.
       - name: Package and push the Helm chart
         run: |
-          helm dependency build deployments/helm/amp
-          helm package deployments/helm/amp --version "$TARGET_RELEASE" --app-version "$TARGET_RELEASE" -d "$RUNNER_TEMP/chart"
+          bash .github/scripts/package-charts.sh "$TARGET_RELEASE" "$RUNNER_TEMP/chart"
           echo "$REGISTRY_PASSWORD" | helm registry login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
-          helm push "$RUNNER_TEMP"/chart/*.tgz "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+          for chart in "$RUNNER_TEMP"/chart/*.tgz; do
+            helm push "$chart" "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+          done
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME || github.actor }}

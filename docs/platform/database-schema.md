@@ -11,7 +11,7 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 ## Decisions that shape the schema
 
 - AMP 2.x only connects external agents. Agent runtime (builds, deployments, env vars, resources, git credentials, agent kinds) are deferred, and evaluation (evaluators, monitors, runs, scores, alerts) is not part of AMP 2.x; if they come back, they come as modules with their own tables.
-- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 36 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's two under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
+- The schema is split between the core and modules (see [Modules](#modules)). The core owns tenancy, agents, identity, secrets, events, audit and the module host's own tables. A module's tables are named `mod_<module>_<table>` and come from the module's own migrations. The AI Gateway's 40 tables are listed under [Gateway module tables](#gateway-module-tables), the AI Hub's five under [AI Hub module tables](#ai-hub-module-tables) and the observability module's two under [Observability module tables](#observability-module-tables); `amp-core` (no modules) doesn't have them.
 - Multi-tenant, with the organization taken from the caller's token. No table holds organizations: every tenant-owned row carries its `org_id`, and an organization exists in the database through its `default` environment, created on its first request.
 - Environments are kept for a later version but hidden in AMP 2.x. Every org gets one `default` environment. AMP 2.x's API and console never show or accept an environment; the service always uses the org's default. Tables that are per-environment today keep an `environment_id`, so adding more environments later needs no table changes. No deployment pipeline or promotion.
 - Console login is file-based to start with: a default username and password belong to a trial org (`DEFAULT_ORG_OU_ID`); connecting an identity provider starts in the provider's own org, and the trial org's rows stay behind under its id; a file maps scopes to roles (admin, developer). No users, roles or scopes tables. Tables refer to users by username.
@@ -254,6 +254,27 @@ One row per agent per environment (one in AMP 2.x): its Thunder identity and the
 
 External agents' client secrets are never stored, as today: regenerate creates a new secret in Thunder and returns it once.
 
+### agent_external_identities
+
+Created in the core baseline. The identity an agent has (exposed as `spec.identity` by the follow-up API PR): the issuer and the claims that name the agent in that issuer's tokens. At most one per agent. A `trusted_idp` identity is not provisioned in Thunder. Other sources will be added with the AgentID module.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | |
+| agent_id | ID | no | FK (org_id, agent_id) → agents CASCADE. Unique. |
+| source | short text (32) | no | CHECK `trusted_idp` in this phase. Can't change once set. This source rules out anything in Thunder for the agent. |
+| issuer | short text (512) | no | Exact `iss`, an https URL, kept as given. Index (org_id, issuer). |
+| claims | JSON | no | 1 to 10 `{claim, value}` rows, sorted by claim, then value. |
+| claims_hash | short text (64) | no | Hex SHA-256 of the issuer and the canonical claims. Unique (org_id, claims_hash). |
+| created_at, updated_at | time | no | |
+
+The key refuses an exact duplicate. The service in the follow-up API PR refuses two claim sets of one issuer in an org that one token could match: their values agree on every claim they share (claim sets with no claim in common always conflict).
+
+### agent_external_identity_issuers
+
+Created in the core baseline. PK (org_id, issuer), created_at. The follow-up API PR uses this lock row for an issuer: a write of an identity inserts it if absent, then locks it (rule 10) before it checks and changes that issuer's identities, so two writes can't both pass the overlap check. Never deleted by the app.
+
 ### agent_gateway_settings
 
 One row per agent per environment, in the `ai-gateway` module (`mod_ai_gateway_agent_gateway_settings`). Replaces `agent_configs`. PK (agent_id, environment_id). Removed with its agent by the module's agent finalize hook.
@@ -279,7 +300,7 @@ One row per agent per environment, in the `ai-gateway` module (`mod_ai_gateway_a
 | version | whole number | no | |
 | created_at, updated_at | time | no | |
 
-Index (org_id, owner_kind, owner_id). Core tables reference a secret by `secret_id` (FK, no action) and the service deletes it after the owner (event destination secrets). Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. Module secrets go through the same vault and jobs as core ones.
+Index (org_id, owner_kind, owner_id). Core tables reference a secret by its id (FK, no action) and the service deletes it after the owner: event destinations by `secret_id`, identity providers by `credential_ref` and OAuth2 keys by `registration_token_ref`. Modules reach theirs only through `rt.Secrets()` by path: the AI Gateway keeps its LLM provider and LLM proxy upstream auth, MCP endpoint upstream auth and A2A upstream auth there, each written and deleted in its row's transaction, and the row's configuration carries the path as its `secretRef`; its rows hold no secret columns. Module secrets go through the same vault and jobs as core ones.
 
 Values go through a vault (`agent-manager-service/vault`), selected by `SECRET_VAULT_PROVIDER`. The built-in `local` vault encrypts into the row. An external vault is a Go package that implements `vault.ExternalVault` and registers itself with `vault.Register`. It reserves a version-specific reference from the promotion job ID before writing. Retrying the job writes the same value under the same reference. Destroying the reference prevents an interrupted attempt from recreating it. Rows are opened by the vault named in `provider`. The local vault stays loaded, and `SECRET_VAULT_READERS` lists previous external providers still needed for reads and cleanup. `ENCRYPTION_KEY_PREVIOUS` keeps values sealed before a key rotation readable. The Compose file sets it from `AMP_ENCRYPTION_KEY_PREVIOUS`.
 
@@ -317,9 +338,16 @@ Common changes to every existing table here: `ou_id` becomes `org_id`, the organ
 - `gateway_environments` (was `gateway_environment_mappings`): PK (gateway_id, environment_id), org_id. Cascade from the gateway. A new gateway is attached to the org's default environment automatically; AMP 2.x never asks.
 - `environment_default_gateways` (replaces the `org_default_gateways` draft): PK (environment_id, role), org_id, role ingress | egress, gateway_id. FK (gateway_id, environment_id) → gateway_environments, no action: the default must be attached to that environment, and the gateway can't be detached or deleted while it is a default. First start points both roles at the bundled gateway. Anything placed automatically (agent model-config proxies, A2A routes, MCP mappings) goes to the matching default; users can change it or pick a gateway explicitly. A gateway can't be deleted while it is a default. This also replaces today's "at most one ingress per environment" migration checks with a plain key.
 - `gateway_tokens`: + org_id. `token_prefix` plain unique (was unique among active only).
-- `gateway_identity_providers`: + org_id. Unique (gateway_id, name).
 - `gateway_event_states`, `gateway_events` (were `eventhub_*`): gateway_id becomes a real FK, cascade. event_data is JSON. Index (gateway_id, seq).
 - Gateway deployments don't need an environment column: the gateway sets it.
+
+### Identity providers
+
+OAuth2 authorization servers that issue tokens for an org's applications (the API Portal's key managers). An org has any number; Infrastructure > Identity Providers in the console.
+
+- `identity_providers`: org_id, handle (unique per org; the document's metadata.name), display_name, description, type (the identity server product, the API Portal's key manager type: thunderid, wso2is, asgardeo or custom, whose driver the platform registers clients with, or provision when clients are created in the identity server and only recorded; fixed at creation; checked by the service, not the database, so a new driver needs no migration), config (JSON).
+- config holds everything apart from the secret: the token and authorization endpoints, how gateways trust its tokens (issuer, jwksUri, jwksSkipTlsVerify) and, unless provision, the registration endpoint, the grants keys may use (supportedGrantTypes, empty for all), and how the platform authenticates to register clients (auth method client_credentials | basic | api_key, client id, scopes, resource, username, header name, scheme). The client secret, password or API key is in `secrets` via credential_ref (FK, no action), deleted by the service after the row. A client's own grants, callback URLs and other properties live at the identity provider, not here.
+- `oauth2_keys`: org_id, handle (unique per org; the document's metadata.name), identity_provider_id (FK, no action: an identity provider with keys can't be deleted), display_name, consumer_key (unique per identity provider), config (JSON: the RFC 7592 client configuration URI), created_by, updated_by. An OAuth2 client registered on, or recorded for, an identity provider; Credentials in the console. Its consumer secret is returned once and never stored. The RFC 7592 registration access token, when the identity provider issues one, is in `secrets` via registration_token_ref (FK, no action), deleted by the service after the row.
 
 ### Artifacts and gateway deployments
 
@@ -514,12 +542,18 @@ Workload instances that heartbeated. A row is refreshed on every heartbeat; an i
 
 ### Gateway module tables
 
-The `ai-gateway` module (`modules/aigateway`) creates its tables with its own migrations, rendered from `modules/aigateway/schema/*.yaml` by `make schema`: `mod_ai_gateway_` followed by `agent_gateway_settings`, `gateways`, `gateway_environments`, `environment_default_gateways`, `gateway_tokens`, `gateway_identity_providers`, `gateway_event_states`, `gateway_events`, `artifacts`, `artifact_deployments`, `artifact_gateway_status`, `llm_provider_templates`, `llm_providers`, `llm_provider_teardowns`, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`, `mcp_proxy_scopes`, `mcp_proxy_scope_tools`, `mcp_proxy_endpoints`, `mcp_proxy_endpoint_environments`, `agent_model_configs`, `agent_model_config_llm`, `agent_model_config_mcp`, `agent_model_config_mcp_envs`, `agent_model_config_vars`, `ai_applications`, `api_keys`, `agent_exposures`, `agent_cards`, `a2a_proxies`, `agent_teardowns`, `locks` and, from `002_gateway_imports.yaml`, `imported_artifacts`, `import_claims` and `import_refused_templates`. Foreign keys between them stay; there are none into core tables.
+The `ai-gateway` module (`modules/aigateway`) creates its tables with its own migrations, rendered from `modules/aigateway/schema/*.yaml` by `make schema`: `mod_ai_gateway_` followed by `agent_gateway_settings`, `gateways`, `gateway_environments`, `environment_default_gateways`, `gateway_tokens`, `gateway_span_keys`, `gateway_event_states`, `gateway_events`, `artifacts`, `artifact_deployments`, `artifact_gateway_status`, `llm_provider_templates`, `llm_providers`, `llm_provider_teardowns`, `llm_proxies`, `mcp_proxies`, `mcp_proxy_mappings`, `mcp_proxy_scopes`, `mcp_proxy_scope_tools`, `mcp_proxy_endpoints`, `mcp_proxy_endpoint_environments`, `agent_model_configs`, `agent_model_config_llm`, `agent_model_config_mcp`, `agent_model_config_mcp_envs`, `agent_model_config_vars`, `ai_applications`, `api_keys`, `agent_exposures`, `agent_cards`, `a2a_proxies`, `agent_teardowns`, `locks` and, from `003_gateway_imports.yaml`, `imported_artifacts`, `import_claims` and `import_refused_templates`, and for budgets and AI cost management `budgets`, `budget_usage` and `cost_usage`, and for the model price catalog `model_prices`. Foreign keys between them stay; there are none into core tables.
+
+- `budgets`: one row per budget (PK id, unique (org_id, name) and (org_id, budget_key)). `budget_key` is what gateways count its spend under: the one a create request sends, else the name cut to 55 characters, `-` and 8 random hexadecimal characters; it never changes. `origin` is `control_plane` (kept for a later gateway-to-control-plane sync). There is a column for each field of the Budget kind: `display_name`, `description` and `status`, and the JSON columns `limit_config` (the limit's `amount`, `period`, `action`, `blockAt` and `splitBy`), `filters`, `exemptions`, `thresholds`, `channels` and `labels`, which are read whole and matched in code. `filters`, `exemptions` and `labels` are an empty list when not set; `description` is NULL when not set, and `thresholds` and `channels` are NULL when a budget has no warnings. A budget made on a gateway stays on that gateway and is not stored here. A budget belongs to the organization; a project is limited by a project filter in its settings. A budget created or imported in the control plane is rejected with `REFERENCE_NOT_FOUND` (400, `additionalData.field` the field path) when a filter or exemption names an LLM provider, project, agent or API key that does not exist, an API key being any permanent key, by name, of an LLM provider, LLM proxy or agent in the organization.
+- `budget_usage`: one row per budget, allowance, period and source, the spend gateways report. A source is a counter of a gateway's store (a store that lost its data is a new one); each row keeps the highest total its source reported, and the allowance's spend is the sum over its sources. A gateway that reports no source is stored as the source `-`. The spend is a decimal string in USD (a reported `spent` that is not a canonical non-negative decimal, `^(0|[1-9][0-9]*)(\.[0-9]{1,12})?$` of at most 32 characters, skips that row with a rate-limited warning). Goes with its budget; a budget's past periods are deleted by its first write in a new period. A warning threshold is crossed by the one write that takes an allowance's spend from below it to or past it, which sends the warning in that write's transaction; nothing records which warnings were sent.
+- `model_prices`: the model price catalog shown under Cost → Pricing catalog: one catalog per organization, one row per model (`(org_id, model)` is the primary key; no gateway, no foreign keys). A gateway posts its price file after it connects (`POST /api/internal/v1/gateways/{gatewayId}/pricing`); the control plane sanitizes it (keeps the provider, the input, output and cached input prices as exact USD-per-1M-token decimal strings) and puts it into the gateway's organization: models not stored yet are added and a changed price replaces the stored one, so the last push wins; a price that has not changed is not written, and models a file no longer lists are kept, so several gateways of one organization add up to the union of their files. `updated_at` is when a price was last added or changed. Read-only: `GET /api/v1/pricing` with `cost:read`.
+- `cost_usage`: what LLM traffic cost per organization and month, as gateways report it, with the combination it is for in one JSON column, `dimensions`, keyed `project`, `agent`, `apiKey`, `user`, `llmProvider` and `model` (a key is absent when the value is unknown; a new dimension needs no migration). The primary key is `(org_id, month, cost_key, source)`: a row is the running total one `source` (where a gateway counted it: a gateway controller's memory or its Redis; 1 to 64 printable characters) reached for the combination, and the cost of a combination is the sum over its sources. A reported total only raises the row: the cost and each count keep their higher value. A reported row whose `cost` is not a canonical non-negative decimal (same rule as `budget_usage.spent`), whose `month`, `costKey`, `source` or counters are invalid, or whose `llmProvider` is blank is skipped with a rate-limited warning. The last 3 months are kept; older months are deleted when a new month starts.
+- Cost reports: a gateway sends its running totals over its WebSocket (`cost.report`, `{"rows":[…]}`, at most 500 rows a message): the totals that changed, and all of them when it connects. Nothing is acknowledged: a total sent again, late or lower changes nothing, also after a restart or on another replica. Each replica holds the highest totals in memory and writes them every `budget_usage_flush_seconds`; totals the database could not take stay held for the next write, and those a crashed replica never wrote arrive again when its gateways reconnect.
 
 Its finalize hooks do what the dropped keys did, in the core's delete transaction:
 
 - **Agent deleted:** its `agent_gateway_settings` rows are deleted, and an `agent_teardowns` row records the agent's id and organization. Its `agent_model_configs` (and, through their keys, the per-config tables), `ai_applications`, `agent_exposures`, `agent_cards` and `a2a_proxies` rows, and the per-environment `artifacts` that carry its `agent_id`, stay until the `agent.deleted` handler has revoked their credentials and withdrawn them from the gateways; it then deletes them and the teardown row. The handler finds them all by the agent's id, so an agent created with the same project and name meanwhile keeps its own.
-- **Project deleted:** refused (409) while the project has LLM proxies or MCP proxies; delete them first.
+- **Project deleted:** refused (409) while the project has LLM proxies or MCP proxies; delete them first. Budgets do not belong to a project, so they do not hold it.
 - **Environment deleted:** refused (409) while a gateway mapped to it serves artifacts; otherwise its rows in the module's per-environment tables are deleted.
 
 `locks` (in `001_init.yaml`) holds the drift scan's lease, row `drift_scan`, with the columns of the core's [locks](#locks) table, so only one replica scans at a time.
@@ -535,7 +569,7 @@ Organizations are not deleted in AMP 2.x.
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its six tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
+The `ai-hub` module (`modules/aihub`) creates its eight tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
 
 **mod_ai_hub_subscription_plans**: one row per plan of an organization. A plan is never deleted, only deprecated (`deprecated_at`).
 
@@ -612,7 +646,7 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
 
-**mod_ai_hub_portals**: the API portals an organization publishes to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
+**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -628,6 +662,52 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | created_at, updated_at | time | no | |
 
 Unique (org_id, handle), (org_id, id) and (org_id, url).
+
+**mod_ai_hub_publications**: one draft and at most one live listing per published item and portal. Deleting the item or the portal removes its rows here; as in Platform API, the portal is not called, so a published listing stays there.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | The organization's id (no foreign key) |
+| portal_id | ID | no | FK (org_id, portal_id) → mod_ai_hub_portals(org_id, id) |
+| item_id | ID | no | The MCP proxy's id in the AI Gateway, or the agent's id in the core (no foreign key) |
+| kind | short text (20) | no | `mcp-proxy` or `agent` |
+| is_draft | boolean | no | |
+| status | short text (16) | yes | `PUBLISHED` or `DEPRECATED` on the live listing; null on a draft |
+| portal_ref | short text (255) | no | The listing's handle on the portal, also sent as its `referenceId` |
+| display_name | short text (255) | no | |
+| version | short text (30) | no | |
+| description | short text (1023) | yes | |
+| endpoint_url | short text (2048) | no | The gateway URL |
+| production_url | short text (255) | yes | The production URL the listing shows, null for none |
+| sandbox_url | short text (255) | yes | The sandbox URL the listing shows |
+| card_url | short text (2048) | yes | Agents: where the card is read; null means below the gateway URL |
+| definition | long text | yes | MCP tools, resources and prompts, or the agent's card, as JSON |
+| synced_definition | long text | yes | MCP proxies: the definition when the listing was last synced with the proxy |
+| agent_visibility | short text (10) | no | `VISIBLE` or `HIDDEN` |
+| tags, labels | JSON | yes | |
+| subscription_plans | JSON | yes | MCP proxies: the handles of the plans the listing offers |
+| business_owner, business_owner_email, technical_owner, technical_owner_email | short text (255) | yes | |
+| created_by, updated_by | short text (255) | yes | |
+| created_at, updated_at | time | no | |
+
+Unique (org_id, item_id, portal_id, is_draft) and (org_id, id).
+
+**mod_ai_hub_publication_contents**: a listing's thumbnail and landing page, at most one of each per draft or live listing.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK |
+| org_id | ID | no | |
+| publication_id | ID | no | FK (org_id, publication_id) → mod_ai_hub_publications(org_id, id) ON DELETE CASCADE |
+| kind | short text (20) | no | `THUMBNAIL` or `LANDING_PAGE` |
+| media_type | short text (64) | no | |
+| file_name | short text (255) | yes | |
+| content | binary | no | |
+| updated_by | short text (255) | yes | |
+| updated_at | time | no | |
+
+Unique (org_id, publication_id, kind).
 
 ### Observability module tables
 

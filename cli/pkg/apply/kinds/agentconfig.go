@@ -313,7 +313,7 @@ func (h *configHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) (a
 		return apply.Absent, nil
 	}
 	if dryRun {
-		return apply.WouldDelete, nil
+		return apply.Deleted, nil
 	}
 	u, err := parseUID(have.uid)
 	if err != nil {
@@ -738,9 +738,11 @@ func (h *configSetHandler) Plan(ctx context.Context, d apply.Doc, _ bool) (apply
 	if len(gone) == 0 {
 		return apply.Change{Action: apply.Unchanged}, nil
 	}
+	// Fields holds the names to delete; the engine reports each as its own
+	// config row.
 	fields := make([]string, len(gone))
 	for i, it := range gone {
-		fields[i] = "delete " + it.name
+		fields[i] = it.name
 	}
 	return apply.Change{Action: apply.Updated, Fields: fields}, nil
 }
@@ -751,16 +753,18 @@ func (h *configSetHandler) Apply(ctx context.Context, d apply.Doc, _ apply.Chang
 	if err != nil {
 		return apply.Result{}, err
 	}
+	var res apply.Result
 	for _, it := range gone {
 		u, err := parseUID(it.uid)
 		if err != nil {
-			return apply.Result{}, err
+			return res, err
 		}
 		if _, err := h.cfg.ops.remove(ctx, h.cfg.c, d, u); err != nil {
-			return apply.Result{}, err
+			return res, err
 		}
+		res.Removed = append(res.Removed, it.name)
 	}
-	return apply.Result{}, nil
+	return res, nil
 }
 
 // Delete keeps everything: the configs' own documents delete them.

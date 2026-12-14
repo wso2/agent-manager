@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/server"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -89,7 +90,7 @@ type Options struct {
 	AgentThunderProvisioning func(db *gorm.DB, secretMgmtClient secretmanagersvc.SecretManagementClient, encryptionKey []byte) services.AgentThunderProvisioningService
 	// OrgOverrideResolver lets a deployment's control plane act on a tenant's
 	// behalf on the few routes it drives (gateway listing, environment Thunder
-	// registration, gateway identity providers), typically by trusting an
+	// registration), typically by trusting an
 	// X-Impersonate-Org header from its own service token. nil (the open-source
 	// default) ignores any such header: the token is the sole source of org
 	// identity. See middleware.OrgOverrideResolver.
@@ -367,8 +368,15 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 		Core:          repositories.NewCoreReadAPI(database, deps.SecretStore, deps.AuditRecorder),
 		Secrets:       repositories.NewModuleSecretStore(database, deps.SecretStore),
 		InternalURL:   config.GetConfig().InternalServerPublicURL,
-		Capabilities:  map[string]any{identityv1.ID.ID(): identityDirectory(deps)},
-		Managed:       deps.ManagedResources,
+		Capabilities: map[string]any{
+			identityv1.ID.ID(): identityDirectory(deps),
+			// The nil is the secret store: the notifier only lists destinations and never
+			// reads or writes their credentials.
+			notifyv1.ID.ID(): services.NewModuleNotifier(func(db *gorm.DB) repositories.EventRepository {
+				return repositories.NewEventRepository(db, nil)
+			}, repositories.NewEventOutboxRepository, database),
+		},
+		Managed: deps.ManagedResources,
 	}
 	if signer, ok := deps.AgentTokenManagerService.(services.WorkloadTokenSigner); ok {
 		attach.Tokens = signer

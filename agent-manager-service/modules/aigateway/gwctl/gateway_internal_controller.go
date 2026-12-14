@@ -55,6 +55,8 @@ type GatewayInternalController interface {
 	CheckArtifactsExist(w http.ResponseWriter, r *http.Request)
 	GetApplications(w http.ResponseWriter, r *http.Request)
 	PushGatewayManifest(w http.ResponseWriter, r *http.Request)
+	PushPricing(w http.ResponseWriter, r *http.Request)
+	GetBudgets(w http.ResponseWriter, r *http.Request)
 	ImportGatewayArtifacts(w http.ResponseWriter, r *http.Request)
 }
 
@@ -63,6 +65,8 @@ type gatewayInternalController struct {
 	gatewayInternalService *gwsvc.GatewayInternalAPIService
 	apiKeyRepo             gwrepo.APIKeyRepository
 	aiApplicationRepo      gwrepo.AIApplicationRepository
+	budgetGateways         *gwsvc.BudgetGateways
+	pricingService         gwsvc.PricingService
 	plans                  *gwsvc.SubscriptionPlans
 	subscriptionArtifacts  gwsvc.SubscriptionArtifacts
 	importService          *gwsvc.ArtifactImportService
@@ -74,6 +78,8 @@ func NewGatewayInternalController(
 	gatewayInternalService *gwsvc.GatewayInternalAPIService,
 	apiKeyRepo gwrepo.APIKeyRepository,
 	aiApplicationRepo gwrepo.AIApplicationRepository,
+	budgetGateways *gwsvc.BudgetGateways,
+	pricingService gwsvc.PricingService,
 	plans *gwsvc.SubscriptionPlans,
 	subscriptionArtifacts gwsvc.SubscriptionArtifacts,
 	importService *gwsvc.ArtifactImportService,
@@ -83,10 +89,35 @@ func NewGatewayInternalController(
 		gatewayInternalService: gatewayInternalService,
 		apiKeyRepo:             apiKeyRepo,
 		aiApplicationRepo:      aiApplicationRepo,
+		budgetGateways:         budgetGateways,
+		pricingService:         pricingService,
 		plans:                  plans,
 		subscriptionArtifacts:  subscriptionArtifacts,
 		importService:          importService,
 	}
+}
+
+// GetBudgets handles GET /api/internal/v1/budgets: the control-plane budgets the
+// authenticated gateway enforces, in the form budget events carry. The
+// gateway calls it on connect, saves newer budgets and drops the control-plane budgets
+// not listed.
+func (c *gatewayInternalController) GetBudgets(w http.ResponseWriter, r *http.Request) {
+	log := logger.GetLogger(r.Context())
+	identity, ok := c.authenticateGateway(w, r, "internal-read")
+	if !ok {
+		return
+	}
+	budgets, err := c.budgetGateways.ForGatewayID(r.Context(), identity.OUID, identity.ID)
+	if err != nil {
+		if errors.Is(err, gwerr.ErrGatewayNotFound) {
+			http.Error(w, "Gateway not found", http.StatusNotFound)
+			return
+		}
+		log.Error("Failed to list budgets for gateway", "gatewayId", identity.ID, "error", err)
+		http.Error(w, "Failed to list budgets", http.StatusInternalServerError)
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, budgets)
 }
 
 // GetLLMProvider handles GET /api/internal/v1/llm-providers/:providerId

@@ -59,7 +59,7 @@ Every image in the bundle can be replaced from `.env`, for example with images b
 
 ## Install on Kubernetes
 
-Each release also publishes a Helm chart for the product, pinned to that release's images. It runs Agent Manager (one replica, on SQLite, with its data on a PersistentVolumeClaim) and the bundled AI Gateway, from the gateway project's own chart. It doesn't run ThunderID: operators use file sign-in, and features that need an identity provider (users, groups, roles and agent identities in the console) answer that one is required until you set `auth.mode: idp`.
+Each release also publishes a Helm chart for the product, pinned to that release's images. It runs Agent Manager (one replica, on SQLite, with its data on a PersistentVolumeClaim) and the bundled AI Gateway. It doesn't run ThunderID: operators use file sign-in, and features that need an identity provider (users, groups, roles and agent identities in the console) answer that one is required until you set `auth.mode: idp`.
 
 Requirements: Kubernetes 1.27 or later with a default StorageClass, Helm 3.8 or later, and `kubectl`.
 
@@ -69,7 +69,7 @@ kubectl -n amp get secret amp-admin -o jsonpath='{.data.password}' | base64 -d; 
 kubectl -n amp port-forward svc/amp 8080:8080 9243:9243
 ```
 
-Then sign in at http://localhost:8080 as `admin` with that password. Name the release `amp` and give it a namespace of its own: the bundled gateway's chart refers to a few resources by fixed names, so there is one install per namespace.
+Then sign in at http://localhost:8080 as `admin` with that password. Every name follows the release: release `amp` runs the Service `amp`, the Secrets `amp-*` and the gateway `amp-gateway-*` (use your release's name in the commands for another).
 
 | Task | Command |
 |---|---|
@@ -160,6 +160,8 @@ The [samples](../samples) folder has ready-to-run agents. Their traces need the 
 Add LLM providers and MCP servers in the console, deploy them through the AI Gateway, then attach them to an agent. A provider is deployed by placing it on gateways (its **Deployment** tab, or `amctl llm-provider deploy`); an MCP server is fronted by an MCP proxy, which is placed on gateways. The agent calls them through the gateway, which checks the agent's key, applies guardrails and token or cost limits, and keeps the upstream keys out of your agent.
 
 Attach them on the agent's **Configure** page once the agent is registered. Over the API, `POST` them to `/api/v1/agents/{agent}/model-configs?project={project}` and `/api/v1/agents/{agent}/mcp-configs?project={project}`. Deleting an agent also removes its gateway keys and routes in the background.
+
+To see what those calls cost and cap it, see [AI cost management: budgets](ai-cost-management.md).
 
 The gateway is the `ai-gateway` module. Its API is in `/api/v1` beside the core's (for example `GET /api/v1/llm-providers/{providerId}/deployments`, which takes the org from the token), and its permissions are the `amp:ai_gateway:<resource>:<action>` scopes, such as `amp:ai_gateway:llm_provider_gateway:read`. LLM providers (`/api/v1/llm-providers`, `amp:llm_provider:*`) and MCP servers (`/api/v1/mcp-servers`, `amp:mcp_server:*`) are the core's and work with the gateway off; a provider's gateway settings (`/api/v1/llm-providers/{providerId}/gateway-config`) and MCP proxies (`/api/v1/mcp-proxies`) are the gateway's. A change to a provider's or server's upstream redeploys it wherever the gateway serves it, and neither can be deleted while a gateway proxy uses it.
 
@@ -320,6 +322,37 @@ docker compose exec amp-api amp module health ai-gateway
 ```
 
 While it is off, its operations (gateways, a provider's gateway settings, MCP proxies, an agent's LLM and MCP configurations) answer `501 module_disabled`, its console pages show locked, and its data is kept. LLM providers and MCP servers are the core's and still work, and one a gateway proxy uses still can't be deleted. Its scopes stay registered, so roles keep them. To turn it back on, remove both lines from `.env` (or list `ai-gateway` in `AMP_MODULES` and set `BUNDLED_GATEWAY=1`) and run `docker compose up -d --wait`: the bundled gateway starts again, connects and receives its configuration. Without `BUNDLED_GATEWAY=0` the bundled gateway's controller restarts in a loop while the module is off, and the runtime keeps serving its last configuration. `amp module health ai-gateway` lists each gateway and whether it is connected.
+
+## Run your own gateway
+
+Besides the bundled gateway, you can run gateways of your own: in another namespace or cluster, or on any machine with Docker. On Kubernetes they install from the same Helm chart as the product, in mode `gateway`; on Docker from `gateway-standalone/` in the Compose bundle; both at the release's version. Add the gateway in the console (**Gateways**, then add a self-hosted gateway): it shows the registration token and the commands below, filled in.
+
+A gateway connects to Agent Manager's internal server (port 9243) and verifies its certificate. The one Agent Manager generates is self-signed for `localhost`, so for gateways elsewhere give it a certificate for the host they connect to: `AMP_INTERNAL_TLS_DIR` in `.env` (a folder with `cert.pem` and `key.pem`) on Docker, `internalTls.existingSecret` in the Helm chart. Gateways trust it through the system's CAs, or the CA you give them.
+
+On Kubernetes:
+
+```bash
+kubectl create namespace gateways
+kubectl -n gateways create secret generic edge-token --from-literal=token=<token>
+helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways \
+  --set mode=gateway \
+  --set gateway.controlPlane.url='<internal URL, with its port>' \
+  --set gateway.controlPlane.token.existingSecret=edge-token \
+  --set gateway.amp.jwksUrl=<public URL>/auth/external/jwks.json \
+  --set gateway.listener.host=<gateway host>
+```
+
+The internal URL is the one the console shows, with its port: `https://amp.example.com:9243` on the internal port, or `https://amp-internal.example.com:443` behind an Ingress. For a private CA, add `--set gateway.controlPlane.caSecret=<a Secret with its ca.crt>`. [The gateway chart's README](../deployments/helm/gateway/README.md) lists every `gateway.*` setting.
+
+On Docker, from the release's Compose bundle:
+
+```bash
+cd <bundle folder>/gateway-standalone && cp .env.example .env
+# set GATEWAY_CONTROLPLANE_URL, GATEWAY_TOKEN, GATEWAY_AMP_JWKS_URL and GATEWAY_HOST in .env
+docker compose up -d --wait
+```
+
+[Its README](../deployments/compose/gateway-standalone/README.md) lists every setting. Either way the console shows the gateway as active once it connects.
 
 ## Command line
 

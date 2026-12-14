@@ -30,17 +30,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
-
-// IdentityProviderWithContext is an identity provider mirror row enriched with the
-// gateway and environment it is registered to, for the org-wide listing.
-// EnvironmentUUID is the environment id from gateway_environments.
-type IdentityProviderWithContext struct {
-	gwmodels.GatewayIdentityProvider
-	GatewayName     string `gorm:"column:gateway_name"`
-	EnvironmentUUID string `gorm:"column:environment_uuid"`
-}
 
 // GatewayFilterOptions defines filtering options for gateway queries
 type GatewayFilterOptions struct {
@@ -144,13 +134,6 @@ type GatewayRepository interface {
 	GetEnvironmentMappingsByGatewayIDs(gatewayIDs []string) (map[string][]gwmodels.GatewayEnvironmentMapping, error)
 	GetEnvironmentMappingsByEnvironmentID(environmentID string) ([]gwmodels.GatewayEnvironmentMapping, error)
 	EnvironmentMappingExists(gatewayID, environmentID string) (bool, error)
-
-	// Identity provider mirror operations
-	UpsertIdentityProvider(provider *gwmodels.GatewayIdentityProvider) error
-	DeleteIdentityProvider(gatewayID, name string) error
-	ListIdentityProvidersByGateway(gatewayID string) ([]gwmodels.GatewayIdentityProvider, error)
-	ListIdentityProvidersByEnvironment(environmentID string) ([]gwmodels.GatewayIdentityProvider, error)
-	ListIdentityProvidersByOrg(ouID string) ([]IdentityProviderWithContext, error)
 
 	// WithTx returns the repository bound to tx.
 	WithTx(tx *gorm.DB) GatewayRepository
@@ -289,8 +272,8 @@ func (r *GatewayRepo) buildFilterQuery(filters GatewayFilterOptions) *gorm.DB {
 	return query
 }
 
-// Delete removes a gateway with organization isolation. Its environment links, tokens, identity providers and event
-// state cascade; its deployment status rows and deployments are removed here first, because their foreign keys to
+// Delete removes a gateway with organization isolation. Its environment links, tokens and event state
+// cascade; its deployment status rows and deployments are removed here first, because their foreign keys to
 // the gateway take no action (schema rule 7).
 func (r *GatewayRepo) Delete(gatewayID, ouID string) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
@@ -545,102 +528,6 @@ func (r *GatewayRepo) EnvironmentMappingExists(gatewayID, environmentID string) 
 		return false, err
 	}
 	return count > 0, nil
-}
-
-// UpsertIdentityProvider creates or updates an identity provider mirror row,
-// keyed by (gateway_id, name). The reserved internal provider is never mirrored.
-func (r *GatewayRepo) UpsertIdentityProvider(provider *gwmodels.GatewayIdentityProvider) error {
-	if provider.Name == gwmodels.ReservedIdentityProviderName {
-		return httpx.ErrInvalidInput
-	}
-	if provider.OrgID == uuid.Nil {
-		orgID, err := r.gatewayOrgID(r.db, provider.GatewayUUID)
-		if err != nil {
-			return err
-		}
-		provider.OrgID = orgID
-	}
-	_, err := dbx.Upsert(r.db, provider, func(db *gorm.DB) error {
-		return db.Model(&gwmodels.GatewayIdentityProvider{}).
-			Where("gateway_id = ? AND name = ?", provider.GatewayUUID, provider.Name).
-			Updates(map[string]any{
-				"issuer": provider.Issuer, "jwks_uri": provider.JWKSUri, "description": provider.Description,
-				"type": provider.Type, "jwks_skip_tls_verify": provider.JWKSSkipTLSVerify, "updated_at": provider.UpdatedAt,
-			}).Error
-	})
-	return err
-}
-
-// DeleteIdentityProvider removes an identity provider mirror row by gateway and
-// name. System providers (and the reserved internal provider) cannot be deleted.
-func (r *GatewayRepo) DeleteIdentityProvider(gatewayID, name string) error {
-	if name == gwmodels.ReservedIdentityProviderName || gwmodels.IsWellKnownSystemIdentityProvider(name) {
-		return httpx.ErrInvalidInput
-	}
-	// Any other provider is protected by its recorded type, not its name, so one a
-	// caller recorded as custom stays removable whatever it is called.
-	var existing gwmodels.GatewayIdentityProvider
-	err := r.db.Where("gateway_id = ? AND name = ?", gatewayID, name).First(&existing).Error
-	if err != nil {
-		return err
-	}
-	if existing.Type == gwmodels.IdentityProviderTypeSystem {
-		return httpx.ErrInvalidInput
-	}
-	return r.db.Where("gateway_id = ? AND name = ?", gatewayID, name).
-		Delete(&gwmodels.GatewayIdentityProvider{}).Error
-}
-
-// ListIdentityProvidersByGateway returns the identity providers mirrored for a
-// gateway, excluding the reserved internal provider.
-func (r *GatewayRepo) ListIdentityProvidersByGateway(gatewayID string) ([]gwmodels.GatewayIdentityProvider, error) {
-	var providers []gwmodels.GatewayIdentityProvider
-	err := r.db.Where("gateway_id = ? AND name <> ?", gatewayID, gwmodels.ReservedIdentityProviderName).
-		Order("name ASC").
-		Find(&providers).Error
-	return providers, err
-}
-
-// ListIdentityProvidersByEnvironment returns the union (deduped by name) of
-// identity providers configured on the gateways mapped to an environment,
-// excluding the reserved internal provider.
-func (r *GatewayRepo) ListIdentityProvidersByEnvironment(environmentID string) ([]gwmodels.GatewayIdentityProvider, error) {
-	var rows []gwmodels.GatewayIdentityProvider
-	err := r.db.
-		Joins("JOIN mod_ai_gateway_gateway_environments ON mod_ai_gateway_gateway_environments.gateway_id = mod_ai_gateway_gateway_identity_providers.gateway_id").
-		Where("mod_ai_gateway_gateway_environments.environment_id = ? AND mod_ai_gateway_gateway_identity_providers.name <> ?", environmentID, gwmodels.ReservedIdentityProviderName).
-		Order("mod_ai_gateway_gateway_identity_providers.name ASC").
-		Find(&rows).Error
-	if err != nil {
-		return nil, err
-	}
-	// Dedup by name — the same provider may exist on multiple gateways in the env.
-	seen := make(map[string]bool)
-	deduped := make([]gwmodels.GatewayIdentityProvider, 0, len(rows))
-	for _, row := range rows {
-		if seen[row.Name] {
-			continue
-		}
-		seen[row.Name] = true
-		deduped = append(deduped, row)
-	}
-	return deduped, nil
-}
-
-// ListIdentityProvidersByOrg returns every identity provider mirrored across the
-// organization's gateways, enriched with gateway + environment context. The
-// reserved internal provider is excluded. A provider whose gateway maps to
-// multiple environments appears once per environment.
-func (r *GatewayRepo) ListIdentityProvidersByOrg(ouID string) ([]IdentityProviderWithContext, error) {
-	var results []IdentityProviderWithContext
-	err := r.db.Table("mod_ai_gateway_gateway_identity_providers").
-		Select("mod_ai_gateway_gateway_identity_providers.*, mod_ai_gateway_gateways.name AS gateway_name, mod_ai_gateway_gateway_environments.environment_id AS environment_uuid").
-		Joins("JOIN mod_ai_gateway_gateways ON mod_ai_gateway_gateways.id = mod_ai_gateway_gateway_identity_providers.gateway_id").
-		Joins("LEFT JOIN mod_ai_gateway_gateway_environments ON mod_ai_gateway_gateway_environments.gateway_id = mod_ai_gateway_gateway_identity_providers.gateway_id").
-		Where("mod_ai_gateway_gateways.org_id = ? AND mod_ai_gateway_gateway_identity_providers.name <> ?", ouID, gwmodels.ReservedIdentityProviderName).
-		Order("mod_ai_gateway_gateway_identity_providers.name ASC").
-		Scan(&results).Error
-	return results, err
 }
 
 // Transaction runs fn inside a database transaction.

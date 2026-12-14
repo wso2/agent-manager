@@ -398,7 +398,7 @@ func notDeployedError(id string, handles []string, o *CreateOptions, cause error
 func buildCreateRequest(o *CreateOptions, key string) amsvc.LlmProviderDocument {
 	doc := amsvc.LlmProviderDocument{
 		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       amsvc.LlmProvider,
+		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
 		Metadata:   amsvc.DocumentMetadata{Name: o.ID},
 	}
 	req := &doc.Spec

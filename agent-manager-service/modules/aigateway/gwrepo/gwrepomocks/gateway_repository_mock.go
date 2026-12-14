@@ -60,9 +60,6 @@ import (
 //			DeleteEnvironmentMappingsByEnvironmentIDFunc: func(environmentID string) (int64, error) {
 //				panic("mock out the DeleteEnvironmentMappingsByEnvironmentID method")
 //			},
-//			DeleteIdentityProviderFunc: func(gatewayID string, name string) error {
-//				panic("mock out the DeleteIdentityProvider method")
-//			},
 //			EnvironmentMappingExistsFunc: func(gatewayID string, environmentID string) (bool, error) {
 //				panic("mock out the EnvironmentMappingExists method")
 //			},
@@ -102,15 +99,6 @@ import (
 //			ListFailedGatewaysAllOrgsFunc: func(ctx context.Context, window gwrepo.GatewayFailureWindow, limit int) ([]*gwmodels.Gateway, error) {
 //				panic("mock out the ListFailedGatewaysAllOrgs method")
 //			},
-//			ListIdentityProvidersByEnvironmentFunc: func(environmentID string) ([]gwmodels.GatewayIdentityProvider, error) {
-//				panic("mock out the ListIdentityProvidersByEnvironment method")
-//			},
-//			ListIdentityProvidersByGatewayFunc: func(gatewayID string) ([]gwmodels.GatewayIdentityProvider, error) {
-//				panic("mock out the ListIdentityProvidersByGateway method")
-//			},
-//			ListIdentityProvidersByOrgFunc: func(ouID string) ([]gwrepo.IdentityProviderWithContext, error) {
-//				panic("mock out the ListIdentityProvidersByOrg method")
-//			},
 //			ListWithFiltersFunc: func(filters gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 //				panic("mock out the ListWithFilters method")
 //			},
@@ -128,9 +116,6 @@ import (
 //			},
 //			UpdateGatewayFunc: func(gateway *gwmodels.Gateway) error {
 //				panic("mock out the UpdateGateway method")
-//			},
-//			UpsertIdentityProviderFunc: func(provider *gwmodels.GatewayIdentityProvider) error {
-//				panic("mock out the UpsertIdentityProvider method")
 //			},
 //			WithTxFunc: func(tx *gorm.DB) gwrepo.GatewayRepository {
 //				panic("mock out the WithTx method")
@@ -184,9 +169,6 @@ type GatewayRepositoryMock struct {
 	// DeleteEnvironmentMappingsByEnvironmentIDFunc mocks the DeleteEnvironmentMappingsByEnvironmentID method.
 	DeleteEnvironmentMappingsByEnvironmentIDFunc func(environmentID string) (int64, error)
 
-	// DeleteIdentityProviderFunc mocks the DeleteIdentityProvider method.
-	DeleteIdentityProviderFunc func(gatewayID string, name string) error
-
 	// EnvironmentMappingExistsFunc mocks the EnvironmentMappingExists method.
 	EnvironmentMappingExistsFunc func(gatewayID string, environmentID string) (bool, error)
 
@@ -226,15 +208,6 @@ type GatewayRepositoryMock struct {
 	// ListFailedGatewaysAllOrgsFunc mocks the ListFailedGatewaysAllOrgs method.
 	ListFailedGatewaysAllOrgsFunc func(ctx context.Context, window gwrepo.GatewayFailureWindow, limit int) ([]*gwmodels.Gateway, error)
 
-	// ListIdentityProvidersByEnvironmentFunc mocks the ListIdentityProvidersByEnvironment method.
-	ListIdentityProvidersByEnvironmentFunc func(environmentID string) ([]gwmodels.GatewayIdentityProvider, error)
-
-	// ListIdentityProvidersByGatewayFunc mocks the ListIdentityProvidersByGateway method.
-	ListIdentityProvidersByGatewayFunc func(gatewayID string) ([]gwmodels.GatewayIdentityProvider, error)
-
-	// ListIdentityProvidersByOrgFunc mocks the ListIdentityProvidersByOrg method.
-	ListIdentityProvidersByOrgFunc func(ouID string) ([]gwrepo.IdentityProviderWithContext, error)
-
 	// ListWithFiltersFunc mocks the ListWithFilters method.
 	ListWithFiltersFunc func(filters gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error)
 
@@ -252,9 +225,6 @@ type GatewayRepositoryMock struct {
 
 	// UpdateGatewayFunc mocks the UpdateGateway method.
 	UpdateGatewayFunc func(gateway *gwmodels.Gateway) error
-
-	// UpsertIdentityProviderFunc mocks the UpsertIdentityProvider method.
-	UpsertIdentityProviderFunc func(provider *gwmodels.GatewayIdentityProvider) error
 
 	// WithTxFunc mocks the WithTx method.
 	WithTxFunc func(tx *gorm.DB) gwrepo.GatewayRepository
@@ -347,13 +317,6 @@ type GatewayRepositoryMock struct {
 			// EnvironmentID is the environmentID argument value.
 			EnvironmentID string
 		}
-		// DeleteIdentityProvider holds details about calls to the DeleteIdentityProvider method.
-		DeleteIdentityProvider []struct {
-			// GatewayID is the gatewayID argument value.
-			GatewayID string
-			// Name is the name argument value.
-			Name string
-		}
 		// EnvironmentMappingExists holds details about calls to the EnvironmentMappingExists method.
 		EnvironmentMappingExists []struct {
 			// GatewayID is the gatewayID argument value.
@@ -431,21 +394,6 @@ type GatewayRepositoryMock struct {
 			// Limit is the limit argument value.
 			Limit int
 		}
-		// ListIdentityProvidersByEnvironment holds details about calls to the ListIdentityProvidersByEnvironment method.
-		ListIdentityProvidersByEnvironment []struct {
-			// EnvironmentID is the environmentID argument value.
-			EnvironmentID string
-		}
-		// ListIdentityProvidersByGateway holds details about calls to the ListIdentityProvidersByGateway method.
-		ListIdentityProvidersByGateway []struct {
-			// GatewayID is the gatewayID argument value.
-			GatewayID string
-		}
-		// ListIdentityProvidersByOrg holds details about calls to the ListIdentityProvidersByOrg method.
-		ListIdentityProvidersByOrg []struct {
-			// OuID is the ouID argument value.
-			OuID string
-		}
 		// ListWithFilters holds details about calls to the ListWithFilters method.
 		ListWithFilters []struct {
 			// Filters is the filters argument value.
@@ -480,11 +428,6 @@ type GatewayRepositoryMock struct {
 			// Gateway is the gateway argument value.
 			Gateway *gwmodels.Gateway
 		}
-		// UpsertIdentityProvider holds details about calls to the UpsertIdentityProvider method.
-		UpsertIdentityProvider []struct {
-			// Provider is the provider argument value.
-			Provider *gwmodels.GatewayIdentityProvider
-		}
 		// WithTx holds details about calls to the WithTx method.
 		WithTx []struct {
 			// Tx is the tx argument value.
@@ -505,7 +448,6 @@ type GatewayRepositoryMock struct {
 	lockDelete                                   sync.RWMutex
 	lockDeleteEnvironmentMapping                 sync.RWMutex
 	lockDeleteEnvironmentMappingsByEnvironmentID sync.RWMutex
-	lockDeleteIdentityProvider                   sync.RWMutex
 	lockEnvironmentMappingExists                 sync.RWMutex
 	lockGetActiveTokenByPrefix                   sync.RWMutex
 	lockGetActiveTokensByGatewayUUID             sync.RWMutex
@@ -519,16 +461,12 @@ type GatewayRepositoryMock struct {
 	lockHasGatewayDeployments                    sync.RWMutex
 	lockList                                     sync.RWMutex
 	lockListFailedGatewaysAllOrgs                sync.RWMutex
-	lockListIdentityProvidersByEnvironment       sync.RWMutex
-	lockListIdentityProvidersByGateway           sync.RWMutex
-	lockListIdentityProvidersByOrg               sync.RWMutex
 	lockListWithFilters                          sync.RWMutex
 	lockListWithFiltersCtx                       sync.RWMutex
 	lockRevokeToken                              sync.RWMutex
 	lockTransaction                              sync.RWMutex
 	lockUpdateActiveStatus                       sync.RWMutex
 	lockUpdateGateway                            sync.RWMutex
-	lockUpsertIdentityProvider                   sync.RWMutex
 	lockWithTx                                   sync.RWMutex
 }
 
@@ -1012,42 +950,6 @@ func (mock *GatewayRepositoryMock) DeleteEnvironmentMappingsByEnvironmentIDCalls
 	return calls
 }
 
-// DeleteIdentityProvider calls DeleteIdentityProviderFunc.
-func (mock *GatewayRepositoryMock) DeleteIdentityProvider(gatewayID string, name string) error {
-	if mock.DeleteIdentityProviderFunc == nil {
-		panic("GatewayRepositoryMock.DeleteIdentityProviderFunc: method is nil but GatewayRepository.DeleteIdentityProvider was just called")
-	}
-	callInfo := struct {
-		GatewayID string
-		Name      string
-	}{
-		GatewayID: gatewayID,
-		Name:      name,
-	}
-	mock.lockDeleteIdentityProvider.Lock()
-	mock.calls.DeleteIdentityProvider = append(mock.calls.DeleteIdentityProvider, callInfo)
-	mock.lockDeleteIdentityProvider.Unlock()
-	return mock.DeleteIdentityProviderFunc(gatewayID, name)
-}
-
-// DeleteIdentityProviderCalls gets all the calls that were made to DeleteIdentityProvider.
-// Check the length with:
-//
-//	len(mockedGatewayRepository.DeleteIdentityProviderCalls())
-func (mock *GatewayRepositoryMock) DeleteIdentityProviderCalls() []struct {
-	GatewayID string
-	Name      string
-} {
-	var calls []struct {
-		GatewayID string
-		Name      string
-	}
-	mock.lockDeleteIdentityProvider.RLock()
-	calls = mock.calls.DeleteIdentityProvider
-	mock.lockDeleteIdentityProvider.RUnlock()
-	return calls
-}
-
 // EnvironmentMappingExists calls EnvironmentMappingExistsFunc.
 func (mock *GatewayRepositoryMock) EnvironmentMappingExists(gatewayID string, environmentID string) (bool, error) {
 	if mock.EnvironmentMappingExistsFunc == nil {
@@ -1487,102 +1389,6 @@ func (mock *GatewayRepositoryMock) ListFailedGatewaysAllOrgsCalls() []struct {
 	return calls
 }
 
-// ListIdentityProvidersByEnvironment calls ListIdentityProvidersByEnvironmentFunc.
-func (mock *GatewayRepositoryMock) ListIdentityProvidersByEnvironment(environmentID string) ([]gwmodels.GatewayIdentityProvider, error) {
-	if mock.ListIdentityProvidersByEnvironmentFunc == nil {
-		panic("GatewayRepositoryMock.ListIdentityProvidersByEnvironmentFunc: method is nil but GatewayRepository.ListIdentityProvidersByEnvironment was just called")
-	}
-	callInfo := struct {
-		EnvironmentID string
-	}{
-		EnvironmentID: environmentID,
-	}
-	mock.lockListIdentityProvidersByEnvironment.Lock()
-	mock.calls.ListIdentityProvidersByEnvironment = append(mock.calls.ListIdentityProvidersByEnvironment, callInfo)
-	mock.lockListIdentityProvidersByEnvironment.Unlock()
-	return mock.ListIdentityProvidersByEnvironmentFunc(environmentID)
-}
-
-// ListIdentityProvidersByEnvironmentCalls gets all the calls that were made to ListIdentityProvidersByEnvironment.
-// Check the length with:
-//
-//	len(mockedGatewayRepository.ListIdentityProvidersByEnvironmentCalls())
-func (mock *GatewayRepositoryMock) ListIdentityProvidersByEnvironmentCalls() []struct {
-	EnvironmentID string
-} {
-	var calls []struct {
-		EnvironmentID string
-	}
-	mock.lockListIdentityProvidersByEnvironment.RLock()
-	calls = mock.calls.ListIdentityProvidersByEnvironment
-	mock.lockListIdentityProvidersByEnvironment.RUnlock()
-	return calls
-}
-
-// ListIdentityProvidersByGateway calls ListIdentityProvidersByGatewayFunc.
-func (mock *GatewayRepositoryMock) ListIdentityProvidersByGateway(gatewayID string) ([]gwmodels.GatewayIdentityProvider, error) {
-	if mock.ListIdentityProvidersByGatewayFunc == nil {
-		panic("GatewayRepositoryMock.ListIdentityProvidersByGatewayFunc: method is nil but GatewayRepository.ListIdentityProvidersByGateway was just called")
-	}
-	callInfo := struct {
-		GatewayID string
-	}{
-		GatewayID: gatewayID,
-	}
-	mock.lockListIdentityProvidersByGateway.Lock()
-	mock.calls.ListIdentityProvidersByGateway = append(mock.calls.ListIdentityProvidersByGateway, callInfo)
-	mock.lockListIdentityProvidersByGateway.Unlock()
-	return mock.ListIdentityProvidersByGatewayFunc(gatewayID)
-}
-
-// ListIdentityProvidersByGatewayCalls gets all the calls that were made to ListIdentityProvidersByGateway.
-// Check the length with:
-//
-//	len(mockedGatewayRepository.ListIdentityProvidersByGatewayCalls())
-func (mock *GatewayRepositoryMock) ListIdentityProvidersByGatewayCalls() []struct {
-	GatewayID string
-} {
-	var calls []struct {
-		GatewayID string
-	}
-	mock.lockListIdentityProvidersByGateway.RLock()
-	calls = mock.calls.ListIdentityProvidersByGateway
-	mock.lockListIdentityProvidersByGateway.RUnlock()
-	return calls
-}
-
-// ListIdentityProvidersByOrg calls ListIdentityProvidersByOrgFunc.
-func (mock *GatewayRepositoryMock) ListIdentityProvidersByOrg(ouID string) ([]gwrepo.IdentityProviderWithContext, error) {
-	if mock.ListIdentityProvidersByOrgFunc == nil {
-		panic("GatewayRepositoryMock.ListIdentityProvidersByOrgFunc: method is nil but GatewayRepository.ListIdentityProvidersByOrg was just called")
-	}
-	callInfo := struct {
-		OuID string
-	}{
-		OuID: ouID,
-	}
-	mock.lockListIdentityProvidersByOrg.Lock()
-	mock.calls.ListIdentityProvidersByOrg = append(mock.calls.ListIdentityProvidersByOrg, callInfo)
-	mock.lockListIdentityProvidersByOrg.Unlock()
-	return mock.ListIdentityProvidersByOrgFunc(ouID)
-}
-
-// ListIdentityProvidersByOrgCalls gets all the calls that were made to ListIdentityProvidersByOrg.
-// Check the length with:
-//
-//	len(mockedGatewayRepository.ListIdentityProvidersByOrgCalls())
-func (mock *GatewayRepositoryMock) ListIdentityProvidersByOrgCalls() []struct {
-	OuID string
-} {
-	var calls []struct {
-		OuID string
-	}
-	mock.lockListIdentityProvidersByOrg.RLock()
-	calls = mock.calls.ListIdentityProvidersByOrg
-	mock.lockListIdentityProvidersByOrg.RUnlock()
-	return calls
-}
-
 // ListWithFilters calls ListWithFiltersFunc.
 func (mock *GatewayRepositoryMock) ListWithFilters(filters gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
 	if mock.ListWithFiltersFunc == nil {
@@ -1780,38 +1586,6 @@ func (mock *GatewayRepositoryMock) UpdateGatewayCalls() []struct {
 	mock.lockUpdateGateway.RLock()
 	calls = mock.calls.UpdateGateway
 	mock.lockUpdateGateway.RUnlock()
-	return calls
-}
-
-// UpsertIdentityProvider calls UpsertIdentityProviderFunc.
-func (mock *GatewayRepositoryMock) UpsertIdentityProvider(provider *gwmodels.GatewayIdentityProvider) error {
-	if mock.UpsertIdentityProviderFunc == nil {
-		panic("GatewayRepositoryMock.UpsertIdentityProviderFunc: method is nil but GatewayRepository.UpsertIdentityProvider was just called")
-	}
-	callInfo := struct {
-		Provider *gwmodels.GatewayIdentityProvider
-	}{
-		Provider: provider,
-	}
-	mock.lockUpsertIdentityProvider.Lock()
-	mock.calls.UpsertIdentityProvider = append(mock.calls.UpsertIdentityProvider, callInfo)
-	mock.lockUpsertIdentityProvider.Unlock()
-	return mock.UpsertIdentityProviderFunc(provider)
-}
-
-// UpsertIdentityProviderCalls gets all the calls that were made to UpsertIdentityProvider.
-// Check the length with:
-//
-//	len(mockedGatewayRepository.UpsertIdentityProviderCalls())
-func (mock *GatewayRepositoryMock) UpsertIdentityProviderCalls() []struct {
-	Provider *gwmodels.GatewayIdentityProvider
-} {
-	var calls []struct {
-		Provider *gwmodels.GatewayIdentityProvider
-	}
-	mock.lockUpsertIdentityProvider.RLock()
-	calls = mock.calls.UpsertIdentityProvider
-	mock.lockUpsertIdentityProvider.RUnlock()
 	return calls
 }
 

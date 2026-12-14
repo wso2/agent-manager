@@ -21,6 +21,7 @@ import (
 	"testing"
 
 	"github.com/wso2/agent-manager/agent-manager-service/events"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub"
 )
 
 // Every operation the spec declares an event on must be a real, registered
@@ -30,7 +31,8 @@ func TestEventCatalogRoutesAreRegistered(t *testing.T) {
 	unnamed := regexp.MustCompile(`\{[^}]*\}`)
 	registered := map[string]bool{}
 	_, gateway, _ := mountedGateway(t)
-	for _, meta := range append(registerAllRoutesForAudit(t).Routes(), gateway...) {
+	_, hub, _ := mountedModule(t, aihub.Module())
+	for _, meta := range append(append(registerAllRoutesForAudit(t).Routes(), gateway...), hub...) {
 		registered[unnamed.ReplaceAllString(meta.Pattern, "{}")] = true
 	}
 	for _, pattern := range events.RoutePatterns() {

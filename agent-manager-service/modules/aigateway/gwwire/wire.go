@@ -1,5 +1,21 @@
 //go:build wireinject
 
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 package gwwire
 
 import (
@@ -11,11 +27,13 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/notifyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -43,6 +61,10 @@ var repositoryProviderSet = wire.NewSet(
 	ProvideAIApplicationRepository,
 	gwrepo.NewMCPProxyScopeRepository,
 	gwrepo.NewGatewayImportRepo,
+	ProvideBudgetRepository,
+	gwrepo.NewBudgetUsageRepository,
+	gwrepo.NewCostUsageRepository,
+	gwrepo.NewModelPriceRepository,
 )
 
 var serviceProviderSet = wire.NewSet(
@@ -65,6 +87,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewLLMProxyAPIKeyService,
 	gwsvc.NewAgentAPIKeyService,
 	ProvideLLMProxyDeploymentService,
+	gwsvc.NewProjectNamer,
 	ProvideMCPProxyService,
 	gwsvc.NewIdentityDirectory,
 	gwsvc.NewSubscriptionPlans,
@@ -72,6 +95,8 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewPermissions,
 	gwsecret.NewStore,
 	wire.Bind(new(identityv1.Directory), new(*gwsvc.IdentityDirectory)),
+	gwsvc.NewNotifications,
+	wire.Bind(new(notifyv1.Notifier), new(*gwsvc.Notifications)),
 	wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)),
 	gwsvc.NewMCPProxyScopeService,
 	// MCPProxyScopeService only needs the narrow redeploy surface; bind it to
@@ -86,6 +111,13 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewAgentGatewayService,
 	ProvideManagedResources,
 	gwsvc.NewArtifactImportService,
+	gwsvc.NewBudgetService,
+	gwsvc.NewBudgetGateways,
+	wire.Bind(new(gwsvc.BudgetGatewaySender), new(*gwsvc.BudgetGateways)),
+	gwsvc.NewBudgetWarningService,
+	gwsvc.NewCostService,
+	wire.Bind(new(gwsvc.CostRecorder), new(gwsvc.CostService)),
+	gwsvc.NewPricingService,
 )
 
 var controllerProviderSet = wire.NewSet(
@@ -106,7 +138,18 @@ var controllerProviderSet = wire.NewSet(
 	gwctl.NewMCPProxyScopeController,
 	gwctl.NewAgentIdentityController,
 	gwctl.NewAgentGatewayController,
+	gwctl.NewBudgetController,
+	gwctl.NewCostController,
+	gwctl.NewPricingController,
+	gwctl.NewGatewaySpanKeyController,
+	ProvideSpanKeys,
+	wire.Bind(new(gwctl.GatewaySpanKeyService), new(*gwspankey.Service)),
 )
+
+// ProvideSpanKeys builds the gateway key service of the module's settings.
+func ProvideSpanKeys(db *gorm.DB, s gwconfig.Settings, core modkit.CoreAPI, logger *slog.Logger) *gwspankey.Service {
+	return gwspankey.NewService(db, s, core, logger)
+}
 
 // Initialize builds the gateway on the module's database handle and logger,
 // reading core resources through coreAPI.
@@ -204,8 +247,16 @@ func ProvideDefaultGatewaySeeder(
 }
 
 // ProvideDeploymentAckHandler creates a new deployment ack handler that runs the reconcile kinds' after-live hooks.
-func ProvideDeploymentAckHandler(deploymentRepo gwrepo.DeploymentRepository, core *reconcile.Core) *gwsvc.DeploymentAckHandler {
-	return gwsvc.NewDeploymentAckHandler(deploymentRepo, core.AfterLive())
+// Usage messages go to the budget warning service.
+func ProvideDeploymentAckHandler(
+	deploymentRepo gwrepo.DeploymentRepository, core *reconcile.Core, warnings *gwsvc.BudgetWarningService,
+) *gwsvc.DeploymentAckHandler {
+	return gwsvc.NewDeploymentAckHandler(deploymentRepo, core.AfterLive(), warnings)
+}
+
+// ProvideBudgetRepository stores budgets, with their owners' handles from the core.
+func ProvideBudgetRepository(db *gorm.DB, core modkit.CoreAPI) gwrepo.BudgetRepository {
+	return gwrepo.NewBudgetRepository(db, core)
 }
 
 // ProvideReconcileKinds lists the gateway artifact kinds the reconcile core deploys.
@@ -279,9 +330,9 @@ func ProvideLLMProxyService(
 func ProvideLLMProxyDeploymentService(
 	tx gwsvc.TxRunner, deploymentRepo gwrepo.DeploymentRepository, proxyRepo gwrepo.LLMProxyRepository,
 	providerRepo gwrepo.LLMProviderRepository, gatewayRepo gwrepo.GatewayRepository, events *gwsvc.GatewayEventsService,
-	core *reconcile.Core, kind *gwsvc.LLMProxyKind, guard *gwsvc.ImportGuard,
+	core *reconcile.Core, kind *gwsvc.LLMProxyKind, projectName gwsvc.ProjectNamer, guard *gwsvc.ImportGuard,
 ) *gwsvc.LLMProxyDeploymentService {
-	return gwsvc.NewLLMProxyDeploymentService(tx, deploymentRepo, proxyRepo, providerRepo, gatewayRepo, events, core, kind).
+	return gwsvc.NewLLMProxyDeploymentService(tx, deploymentRepo, proxyRepo, providerRepo, gatewayRepo, events, core, kind, projectName).
 		WithImportGuard(guard)
 }
 

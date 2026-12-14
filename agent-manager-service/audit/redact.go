@@ -157,6 +157,15 @@ func redactDetails(action Action, details map[string]any) map[string]any {
 				v = sanitizeURL(s)
 			}
 		}
+		if kind == KindURIList {
+			if list, isList := v.([]string); isList {
+				sanitized := make([]string, len(list))
+				for i, s := range list {
+					sanitized[i] = sanitizeURI(s)
+				}
+				v = sanitized
+			}
+		}
 		out[k] = scrubValue(v)
 	}
 
@@ -209,6 +218,22 @@ func sanitizeURL(raw string) string {
 		out += "[redacted-components]"
 	}
 	return out
+}
+
+// sanitizeURI is sanitizeURL for a URI that need not be a URL. A URI with a
+// scheme and no host, such as urn:example:api, has nothing in its authority to
+// hold a credential, but its query and fragment can, so only its scheme and
+// opaque part are kept.
+func sanitizeURI(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err == nil && u.Host == "" && u.Scheme != "" && u.Opaque != "" {
+		out := u.Scheme + ":" + u.Opaque
+		if u.RawQuery != "" || u.Fragment != "" {
+			out += "[redacted-components]"
+		}
+		return out
+	}
+	return sanitizeURL(raw)
 }
 
 // scrubValue sanitises a detail value. Only scalars and string slices can reach

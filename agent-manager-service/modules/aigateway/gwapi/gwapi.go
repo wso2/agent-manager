@@ -21,13 +21,14 @@ package gwapi
 import (
 	"net/http"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // RegisterRoutes registers the gateway's public routes.
 func RegisterRoutes(rr Router, gw *gwwire.Gateway) {
-	RegisterGatewayRoutes(rr, gw.GatewayController)
+	RegisterGatewayRoutes(rr, gw.GatewayController, gw.GatewaySpanKeyController)
 	RegisterPlatformGatewayHealthRoutes(rr, gw.GatewayController)
 	registerAgentGatewayRoutes(rr, gw.AgentGatewayController)
 	registerCatalogRoutes(rr, gw.CatalogController)
@@ -41,8 +42,21 @@ func RegisterRoutes(rr Router, gw *gwwire.Gateway) {
 	RegisterLLMProxyDeploymentRoutes(rr, gw.LLMProxyDeploymentController)
 	RegisterMCPProxyRoutes(rr, gw.MCPProxyController)
 	RegisterAgentConfigRoutes(rr, gw.AgentConfigurationController)
+	budgets, costs, pricing := costControllers(gw)
+	RegisterBudgetRoutes(rr, budgets)
+	RegisterCostRoutes(rr, costs)
+	RegisterPricingRoutes(rr, pricing)
 	registerMCPProxyScopeRoutes(rr, gw.MCPProxyScopeController)
 	registerAgentIdentityRoutes(rr, gw.AgentIdentityController)
+}
+
+// costControllers are the controllers of the cost routes: the real ones, or while cost management
+// is off (COST_MANAGEMENT_ENABLED false) ones that answer every route 404.
+func costControllers(gw *gwwire.Gateway) (gwctl.BudgetController, gwctl.CostController, gwctl.PricingController) {
+	if gw.CostManagementDisabled {
+		return gwctl.DisabledCost{}, gwctl.DisabledCost{}, gwctl.DisabledCost{}
+	}
+	return gw.BudgetController, gw.CostController, gw.PricingController
 }
 
 // RegisterInternalRoutes registers the gateway-facing internal routes: the

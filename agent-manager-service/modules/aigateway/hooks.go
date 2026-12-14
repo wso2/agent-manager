@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"slices"
 	"strings"
 
 	"gorm.io/gorm"
@@ -36,8 +37,9 @@ import (
 // teardown that revokes and undeploys it, the project's refuses to delete what
 // the module still uses, the environment's and the LLM provider template's
 // remove the module's rows of them, the LLM provider's refuse while LLM
-// proxies use it and otherwise record the teardown that drops it from its
-// gateways, and the MCP server's refuse while MCP proxies front it.
+// proxies or budgets use it and otherwise record the teardown that drops it
+// from its gateways, the MCP server's refuse while MCP proxies front it, and
+// the notification channel's refuse while budgets send warnings to it.
 func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(_ context.Context, req modkit.HookRequest) error {
 		return gwsvc.RecordAgentTeardown(req.Tx, req)
@@ -53,11 +55,18 @@ func (module) DeleteHooks(h modkit.Hooks) {
 		return imports.ForgetTemplate(ctx, req.Tx, req.OrgID, handle)
 	})
 	h.OnDelete(modkit.ResourceLLMProvider, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
-		return refuseProviderInUse(h.DB().WithContext(ctx), req)
+		db := h.DB().WithContext(ctx)
+		if err := refuseProviderInUse(db, req); err != nil {
+			return err
+		}
+		return refuseProviderUsedByBudgets(ctx, db, req)
 	})
 	h.OnDelete(modkit.ResourceLLMProvider, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
-		// Checked again in the delete's transaction: a proxy may have been created since Validate.
+		// Checked again in the delete's transaction: a proxy or budget may have been created since Validate.
 		if err := refuseProviderInUse(req.Tx, req); err != nil {
+			return err
+		}
+		if err := refuseProviderUsedByBudgets(ctx, req.Tx, req); err != nil {
 			return err
 		}
 		// Read before the claim is forgotten: an imported provider is never deleted from the gateway that holds it.
@@ -76,6 +85,7 @@ func (module) DeleteHooks(h modkit.Hooks) {
 	h.OnDelete(modkit.ResourceMCPServer, modkit.Validate, func(ctx context.Context, req modkit.HookRequest) error {
 		return refuseServerInUse(h.DB().WithContext(ctx), req)
 	})
+	h.OnDelete(modkit.ResourceEventDestination, modkit.Validate, channelInUse(h.DB))
 	// Checked again in the delete's transaction: a proxy may have been created since Validate.
 	h.OnDelete(modkit.ResourceMCPServer, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
 		if err := refuseServerInUse(req.Tx, req); err != nil {
@@ -106,6 +116,30 @@ func refuseProviderInUse(db *gorm.DB, req modkit.HookRequest) error {
 	return &modkit.Error{
 		Status:  http.StatusConflict,
 		Message: fmt.Sprintf("LLM provider %q is used by %d LLM proxy(ies): %s; delete them first", handle, total, named),
+	}
+}
+
+// refuseProviderUsedByBudgets refuses, with 409, to delete an LLM provider that budgets
+// filter on, naming them. Budgets name the provider by its handle.
+func refuseProviderUsedByBudgets(ctx context.Context, db *gorm.DB, req modkit.HookRequest) error {
+	handle, _ := req.Object["handle"].(string)
+	// A budget names a provider in a filter or in an exemption.
+	budgets, err := gwrepo.BudgetsUsing(db.WithContext(ctx), req.OrgID, func(c gwmodels.BudgetConfig) bool {
+		names := func(typ string, id *string) bool {
+			return typ == gwmodels.BudgetFilterLLMProvider && id != nil && *id == handle
+		}
+		return slices.ContainsFunc(c.Filters, func(f gwmodels.BudgetFilter) bool { return names(f.Type, f.ID) }) ||
+			slices.ContainsFunc(c.Exemptions, func(e gwmodels.BudgetExemption) bool { return names(e.Type, e.ID) })
+	})
+	if err != nil {
+		return fmt.Errorf("list the budgets of LLM provider %s: %w", req.ID, err)
+	}
+	if len(budgets) == 0 {
+		return nil
+	}
+	return &modkit.Error{
+		Status:  http.StatusConflict,
+		Message: fmt.Sprintf("LLM provider %q is used by budget(s) %s; change or delete them first", handle, strings.Join(budgets, ", ")),
 	}
 }
 
@@ -225,6 +259,22 @@ func subscribeAgentTeardown(rt modkit.Runtime, agents *gwsvc.AgentGatewayService
 var projectTables = []struct{ table, what string }{
 	{"mod_ai_gateway_llm_proxies", "LLM proxy(ies)"},
 	{"mod_ai_gateway_mcp_proxies", "MCP proxy(ies)"},
+}
+
+// channelInUse refuses to delete a notification channel that budgets send warnings to
+// by name.
+func channelInUse(db func() *gorm.DB) modkit.HookFunc {
+	return func(ctx context.Context, req modkit.HookRequest) error {
+		name, _ := req.Object["name"].(string)
+		budgets, err := gwrepo.ChannelBudgets(db().WithContext(ctx), req.OrgID, name)
+		if err != nil || len(budgets) == 0 {
+			return err
+		}
+		return &modkit.Error{
+			Status:  http.StatusConflict,
+			Message: fmt.Sprintf("budget(s) %s send warnings to it; remove it from them first", strings.Join(budgets, ", ")),
+		}
+	}
 }
 
 func finalizeProject(_ context.Context, req modkit.HookRequest) error {

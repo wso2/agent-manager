@@ -37,6 +37,9 @@ const PathParamPortalHandle = "portalHandle"
 // maxAPIPortalRequestBytes bounds the JSON bodies of the portal routes.
 const maxAPIPortalRequestBytes = 64 << 10
 
+// maxDraftRequestBytes bounds a draft's details, as Platform API's 10 MiB.
+const maxDraftRequestBytes = 10 << 20
+
 // Controller serves the API portal registry.
 type Controller interface {
 	ListAPIPortals(w http.ResponseWriter, r *http.Request)
@@ -72,6 +75,10 @@ func (c *controller) ListAPIPortals(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	q := r.URL.Query()
+	if err := checkText(q.Get("query")); err != nil {
+		writeAPIPortalError(w, r, err, "")
+		return
+	}
 	list, total, err := c.portals.List(r.Context(), modkit.OrgID(r.Context()), PortalListQuery{
 		Search:    q.Get("query"),
 		SortBy:    strings.TrimSpace(q.Get("sortBy")),
@@ -164,11 +171,22 @@ func (c *controller) CheckAPIPortalConnection(w http.ResponseWriter, r *http.Req
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// decodeAPIPortalBody decodes a bounded JSON body, answering 400 itself when it cannot.
+// decodeAPIPortalBody decodes a portal route's JSON body, answering 413 or 400 itself when it cannot.
 func decodeAPIPortalBody(w http.ResponseWriter, r *http.Request, out any) bool {
+	return decodeBounded(w, r, out, maxAPIPortalRequestBytes)
+}
+
+// decodeBounded reads a JSON body of at most limit bytes: 413 when larger, as on
+// Platform API, and 400 when it is not one JSON document.
+func decodeBounded(w http.ResponseWriter, r *http.Request, out any, limit int64) bool {
 	// Read whole, then parsed, as the plan and webhook secret bodies are: anything after
 	// the document but whitespace makes it invalid.
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxAPIPortalRequestBytes))
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		httpx.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+		return false
+	}
 	if err != nil || json.Unmarshal(body, out) != nil {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
 		return false
@@ -176,10 +194,14 @@ func decodeAPIPortalBody(w http.ResponseWriter, r *http.Request, out any) bool {
 	return true
 }
 
-// writeAPIPortalError maps the portal errors to HTTP. Every
+// writeAPIPortalError maps the portal and publishing errors to HTTP. Every
 // message comes from this service's own errors; the portal's free text never
 // reaches the caller.
 func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	if errors.Is(err, ErrCatalogUnavailable) {
+		writeModuleDisabled(w, catalogModule)
+		return
+	}
 	type mapping struct {
 		target error
 		status int
@@ -187,10 +209,22 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 	}
 	for _, m := range []mapping{
 		{ErrPortalNotFound, http.StatusNotFound, CodePortalNotFound},
+		{ErrMCPProxyNotFound, http.StatusNotFound, CodeMCPProxyNotFound},
+		{ErrNotPublished, http.StatusNotFound, CodeNotPublished},
+		{ErrDraftNotFound, http.StatusNotFound, CodeDraftNotFound},
 		{ErrPortalHandleTaken, http.StatusConflict, CodePortalHandleTaken},
 		{ErrPortalURLTaken, http.StatusConflict, CodePortalURLTaken},
-		{ErrPortalNotActive, http.StatusConflict, CodePortalNotActive},
+		{ErrPortalRejected, http.StatusConflict, CodePortalRejected},
+		{ErrDraftChanged, http.StatusConflict, CodeDraftChanged},
+		{ErrListingChanged, http.StatusPreconditionFailed, CodeListingChanged},
+		{errPlanDeprecated, http.StatusConflict, codePlanDeprecated},
+		{ErrStateConflict, http.StatusConflict, CodeStateConflict},
+		{ErrContentNotFound, http.StatusNotFound, CodeContentNotFound},
+		{ErrContentTooLarge, http.StatusRequestEntityTooLarge, CodeContentTooLarge},
+		{ErrContentInvalid, http.StatusBadRequest, CodeContentInvalid},
 		{httpx.ErrConflict, http.StatusConflict, httpx.ErrCodeConflict},
+		{ErrDefinitionTooLarge, http.StatusRequestEntityTooLarge, CodeDefinitionTooLarge},
+		{ErrDefinitionInvalid, http.StatusBadRequest, CodeDefinitionInvalid},
 		{httpx.ErrInvalidInput, http.StatusBadRequest, httpx.ErrCodeInvalidInput},
 		{ErrPortalUnavailable, http.StatusServiceUnavailable, CodePortalUnavailable},
 	} {
@@ -201,4 +235,20 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 	}
 	logger.GetLogger(r.Context()).Error(fallback, "error", err)
 	httpx.WriteErrorResponse(w, http.StatusInternalServerError, fallback)
+}
+
+// catalogModule is the module that describes MCP proxies (mcp.catalog/v1).
+const catalogModule = "ai-gateway"
+
+// writeModuleDisabled answers as the core does for an operation whose module is off
+// (501 module_disabled), naming the module this one needs: without it the feature is
+// not available in this deployment.
+func writeModuleDisabled(w http.ResponseWriter, module string) {
+	w.Header().Set("Content-Type", "application/json")
+	w.WriteHeader(http.StatusNotImplemented)
+	_ = json.NewEncoder(w).Encode(map[string]string{
+		"code":    "module_disabled",
+		"module":  module,
+		"message": "The " + module + " module is not on in this deployment.",
+	})
 }

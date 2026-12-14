@@ -17,7 +17,16 @@
  */
 
 import { type ReactNode, useEffect, useState } from "react";
-import { Alert, Box, Button, CircularProgress, Stack, Typography } from "@wso2/oxygen-ui";
+import {
+  Alert,
+  Box,
+  Button,
+  CircularProgress,
+  Stack,
+  Tab,
+  Tabs,
+  Typography,
+} from "@wso2/oxygen-ui";
 import { Check, Copy } from "@wso2/oxygen-ui-icons-react";
 import {
   isGatewayActive,
@@ -26,14 +35,23 @@ import {
   useRevokeSelfHostedGatewayToken,
   useSelfHostedGatewayTokens,
 } from "@agent-management-platform/api-client";
-import { copyToClipboard } from "@agent-management-platform/shared-component";
+import {
+  copyToClipboard,
+  getAgentManagerUrl,
+  getInstalledChartVersion,
+} from "@agent-management-platform/shared-component";
 import { globalConfig } from "@agent-management-platform/types";
 import { useGatewayFeatures } from "@agent-management-platform/feature-management";
 import {
   activeTokens,
-  cpHostFromUrl,
+  composeBundle,
   dockerCommands,
+  productChartRef,
+  helmCommands,
+  helmReleaseName,
+  hostOf,
   reconfigureToken,
+  withPort,
 } from "./selfHostedSetup";
 import {
   beginGatewayTokenRequest,
@@ -42,9 +60,10 @@ import {
   useNewGatewayToken,
 } from "./newGatewayToken";
 
-const DEFAULT_GATEWAY_VERSION = "v2026.09.24";
-const DEFAULT_CONTROL_PLANE_URL = "http://localhost:9243";
+const DEFAULT_CONTROL_PLANE_URL = "https://localhost:9243";
 const TOKEN_PLACEHOLDER = "<your-gateway-token>";
+/** The namespace the Helm steps install into; the commands show it, to change. */
+const HELM_NAMESPACE = "gateways";
 const COPY_FEEDBACK_MS = 1500;
 
 interface CommandFieldProps {
@@ -172,8 +191,32 @@ export function SelfHostedSetupSteps({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
-  const version = globalConfig.gatewayVersion || DEFAULT_GATEWAY_VERSION;
-  const cpHost = cpHostFromUrl(globalConfig.gatewayControlPlaneUrl || DEFAULT_CONTROL_PLANE_URL);
+  const [method, setMethod] = useState<"helm" | "docker">("helm");
+  const cpUrl = withPort(globalConfig.gatewayControlPlaneUrl || DEFAULT_CONTROL_PLANE_URL);
+  const jwksUrl = `${getAgentManagerUrl()}/auth/external/jwks.json`;
+  const release = helmReleaseName(gateway?.name || "gateway");
+  const host = hostOf(gateway?.vhost ?? "") || "<gateway-host>";
+  const chartVersion = getInstalledChartVersion() || "<version>";
+  const bundle = composeBundle(globalConfig.ampVersion ?? "");
+  const settings = { cpUrl, jwksUrl, host };
+  const helm = (secret: string) =>
+    helmCommands({
+      ...settings,
+      gateway: gateway?.name || "gateway",
+      token: secret,
+      release,
+      namespace: HELM_NAMESPACE,
+      chartRef: productChartRef(),
+      version: chartVersion,
+    });
+  const docker = (secret: string) =>
+    dockerCommands({
+      ...settings,
+      name: gateway?.name || "gateway",
+      token: secret,
+      bundleUrl: bundle.url,
+      dist: bundle.dir,
+    });
 
   const handleReconfigure = async () => {
     setReconfiguring(true);
@@ -236,42 +279,101 @@ export function SelfHostedSetupSteps({
     </>
   );
 
-  const docker = dockerCommands(version, cpHost, token ?? TOKEN_PLACEHOLDER);
-  const dockerDisplay = dockerCommands(version, cpHost, TOKEN_PLACEHOLDER);
+  const copyToken = token ?? TOKEN_PLACEHOLDER;
+  // Each step shows the placeholder and copies the token.
+  const helmShown = helm(TOKEN_PLACEHOLDER);
+  const helmCopied = helm(copyToken);
+  const dockerShown = docker(TOKEN_PLACEHOLDER);
+  const dockerCopied = docker(copyToken);
+
+  const helmSteps = (
+    <>
+      <Step number={1} title="Store the registration token">
+        {token ? (
+          <>
+            {tokenNote}
+            <StepText>
+              Create the namespace the gateway runs in, and a Secret with the token in it.
+            </StepText>
+            <CommandField
+              display={helmShown.secret}
+              copyValue={helmCopied.secret}
+              copyLabel="token Secret command"
+            />
+          </>
+        ) : (
+          reconfigurePrompt
+        )}
+      </Step>
+      <Step number={2} title="Install the chart in gateway mode">
+        <StepText>
+          The same chart Agent Manager is installed from, at its version: mode gateway installs
+          only the gateway. Agent Manager&apos;s certificate is verified: for a private CA, add
+          --set gateway.controlPlane.caSecret=&lt;a Secret with its ca.crt&gt;. If agents sign in
+          with a ThunderID, also add --set gateway.thunder.issuer=&lt;its issuer&gt; --set
+          gateway.thunder.jwksUrl=&lt;its key set URL&gt;.
+        </StepText>
+        <CommandField display={helmShown.install} copyLabel="install command" />
+        <StepText>After a new token, update the Secret and restart the controller:</StepText>
+        <CommandField display={helmShown.restart} copyLabel="restart command" />
+      </Step>
+    </>
+  );
+
+  const dockerSteps = (
+    <>
+      <Step number={1} title="Download the gateway">
+        <StepText>
+          The release&apos;s Docker Compose bundle carries the gateway in gateway-standalone.
+          Each gateway gets a folder and a Compose project of its own; a second one on the same
+          machine also needs its own GATEWAY_PORT in .env (19080 is the default).
+        </StepText>
+        <CommandField display={dockerShown.download} copyLabel="download command" />
+      </Step>
+      <Step number={2} title="Configure the gateway">
+        {token ? (
+          <>
+            {tokenNote}
+            <StepText>
+              Write the gateway&apos;s settings to .env. If agents sign in with a ThunderID, also
+              set GATEWAY_THUNDER_ISSUER and GATEWAY_THUNDER_JWKS_URL.
+            </StepText>
+            <CommandField
+              display={dockerShown.configure}
+              copyValue={dockerCopied.configure}
+              copyLabel="configure command"
+            />
+            <StepText>
+              The gateway verifies Agent Manager&apos;s certificate, which must name the host in
+              GATEWAY_CONTROLPLANE_URL. If it is self-signed or from a private CA, put the
+              CA&apos;s PEM file in a folder and, after running the command above (it rewrites
+              .env), add GATEWAY_CONTROLPLANE_CA_DIR=./ca (or the folder&apos;s full path) to .env.
+            </StepText>
+          </>
+        ) : (
+          reconfigurePrompt
+        )}
+      </Step>
+      <Step number={3} title="Start the gateway">
+        <CommandField display={dockerShown.start} copyLabel="start command" />
+      </Step>
+    </>
+  );
 
   return (
     <Stack spacing={2}>
       {reconfigureError && <Alert severity="error">{reconfigureError}</Alert>}
+      <Tabs
+        value={method}
+        onChange={(_, value: "helm" | "docker") => setMethod(value)}
+        aria-label="How to run the gateway"
+      >
+        <Tab value="helm" label="Kubernetes (Helm)" />
+        <Tab value="docker" label="Docker" />
+      </Tabs>
       <Stack spacing={3}>
-        <Step number={1} title="Download the gateway">
-          <CommandField display={docker.download} copyLabel="download command" />
-        </Step>
-        <Step number={2} title="Set up the gateway">
-          <StepText>
-            Run the setup script. It creates the listener certificate, the at-rest encryption key
-            and the api-platform.env file.
-          </StepText>
-          <CommandField display={docker.setup} copyLabel="setup command" />
-        </Step>
-        <Step number={3} title="Configure the gateway">
-          {token ? (
-            <>
-              {tokenNote}
-              <StepText>Add the control plane connection settings to api-platform.env.</StepText>
-              <CommandField
-                display={dockerDisplay.configure}
-                copyValue={docker.configure}
-                copyLabel="configure command"
-              />
-            </>
-          ) : (
-            reconfigurePrompt
-          )}
-        </Step>
-        <Step number={4} title="Start the gateway">
-          <CommandField display={docker.start} copyLabel="start command" />
-        </Step>
-        <Step number={5} title="Wait for the gateway to connect">
+        {method === "helm" ? helmSteps : dockerSteps}
+        <Step number={method === "helm" ? 3 : 4} title="Wait for the gateway to connect">
           {connected && <Alert severity="success">The gateway is connected and active.</Alert>}
           {!connected && statusFailed && (
             <Alert

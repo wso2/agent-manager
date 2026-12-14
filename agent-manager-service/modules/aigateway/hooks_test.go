@@ -66,7 +66,7 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 	g := migrated(t)
 	var tables []string
 	require.NoError(t, g.Raw(`SELECT name FROM sqlite_master WHERE type = 'table' AND name LIKE 'mod_ai_gateway_%'`).Scan(&tables).Error)
-	require.Len(t, tables, 36)
+	require.Len(t, tables, 40)
 	cascadesFrom := func(table string) []string {
 		var fks []struct {
 			Table    string `gorm:"column:table"`
@@ -107,7 +107,8 @@ func TestFinalizeHooksCoverEveryReference(t *testing.T) {
 			assert.Equal(t, "mod_ai_gateway_mcp_proxies", table, "%s names an MCP server but the server's delete hooks do not guard its rows", table)
 		}
 		if slices.Contains(columns, "project_id") {
-			assert.True(t, slices.ContainsFunc(projectTables, func(p struct{ table, what string }) bool { return p.table == table }),
+			assert.True(t,
+				slices.ContainsFunc(projectTables, func(p struct{ table, what string }) bool { return p.table == table }),
 				"%s names a project but the project finalize hook does not guard it", table)
 		}
 	}
@@ -354,6 +355,36 @@ func TestFromThisModuleIgnoresMalformedData(t *testing.T) {
 }
 
 // The delete hooks forget what the module imported of a row, in the delete's transaction.
+// A budget on an imported provider refuses its delete before the import is forgotten.
+func TestFinalizeKeepsTheImportOfAProviderABudgetUses(t *testing.T) {
+	g := migrated(t)
+	ctx := context.Background()
+	org, provider, handle := uuid.Must(uuid.NewV7()).String(), uuid.Must(uuid.NewV7()).String(), "openai-gw"
+	repo := gwrepo.NewGatewayImportRepo(g)
+	require.NoError(t, repo.PutClaim(ctx, nil, gwmodels.ImportClaim{OUID: org, Kind: "llm_provider", Handle: handle, CoreID: provider}))
+	budget := gwmodels.Budget{OrgID: org, Configuration: gwmodels.BudgetConfig{
+		DisplayName: "Gateway cap", Status: "active",
+		Limit:   gwmodels.BudgetLimit{Amount: "50", Period: "month", Action: "allow"},
+		Filters: []gwmodels.BudgetFilter{{Type: gwmodels.BudgetFilterLLMProvider, ID: &handle}},
+	}}
+	require.NoError(t, gwrepo.NewBudgetRepository(g, nil).CreateForControlPlane(ctx, &budget, "gateway-cap"))
+
+	finalize := captureHooks(g).hooks[modkit.ResourceLLMProvider+"/"+string(modkit.Finalize)]
+	require.NotNil(t, finalize)
+	err := g.Transaction(func(tx *gorm.DB) error {
+		return finalize(ctx, modkit.HookRequest{Action: modkit.ActionDelete, OrgID: org, ID: provider, Object: map[string]any{"handle": handle}, Tx: tx})
+	})
+	var refused *modkit.Error
+	require.True(t, errors.As(err, &refused), "%v", err)
+	assert.Equal(t, http.StatusConflict, refused.Status)
+	assert.Contains(t, refused.Message, "gateway-cap")
+
+	c, err := repo.Claim(ctx, nil, org, "llm_provider", handle)
+	require.NoError(t, err)
+	require.NotNil(t, c, "the refused delete keeps the import's claim")
+	assert.Equal(t, provider, c.CoreID)
+}
+
 func TestFinalizeHooksForgetImports(t *testing.T) {
 	g := migrated(t)
 	ctx := context.Background()
@@ -382,4 +413,73 @@ func TestFinalizeHooksForgetImports(t *testing.T) {
 		require.NoError(t, err)
 		assert.Nil(t, c, kind)
 	}
+}
+
+// An LLM provider that a budget filters on, and a notification channel a budget sends warnings to, are not
+// deleted: the provider's Validate and Finalize hooks and the channel's Validate hook refuse with a 409 naming the
+// budget. Another provider, another channel and another organization are not affected.
+func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
+	g := migrated(t)
+	ctx := context.Background()
+	org, other := uuid.Must(uuid.NewV7()).String(), uuid.Must(uuid.NewV7()).String()
+	provider, exempted, channel := "openai", "mistral", "finance-email"
+	cfg := gwmodels.BudgetConfig{
+		DisplayName: "Team cap", Status: "active",
+		Limit:      gwmodels.BudgetLimit{Amount: "100", Period: "month", Action: "allow"},
+		Filters:    []gwmodels.BudgetFilter{{Type: gwmodels.BudgetFilterLLMProvider, ID: &provider}},
+		Exemptions: []gwmodels.BudgetExemption{{Type: gwmodels.BudgetFilterLLMProvider, ID: &exempted}},
+		Warnings:   &gwmodels.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{channel}},
+	}
+	budget := gwmodels.Budget{OrgID: org, Configuration: cfg}
+	require.NoError(t, gwrepo.NewBudgetRepository(g, nil).CreateForControlPlane(ctx, &budget, "team-cap"))
+
+	hooks := captureHooks(g)
+	hook := func(resource string, phase modkit.Phase) modkit.HookFunc {
+		h := hooks.hooks[resource+"/"+string(phase)]
+		require.NotNil(t, h, "a %s hook on %s", phase, resource)
+		return h
+	}
+	refusedBy := func(t *testing.T, err error) string {
+		t.Helper()
+		var refused *modkit.Error
+		require.True(t, errors.As(err, &refused), "%v", err)
+		assert.Equal(t, http.StatusConflict, refused.Status)
+		return refused.Message
+	}
+	providerReq := func(org, handle string) modkit.HookRequest {
+		return modkit.HookRequest{
+			Action: modkit.ActionDelete, OrgID: org, ID: uuid.Must(uuid.NewV7()).String(),
+			Object: map[string]any{"handle": handle},
+		}
+	}
+
+	t.Run("LLM provider", func(t *testing.T) {
+		validate := hook(modkit.ResourceLLMProvider, modkit.Validate)
+		assert.Contains(t, refusedBy(t, validate(ctx, providerReq(org, provider))),
+			`LLM provider "openai" is used by budget(s) team-cap`)
+		require.NoError(t, validate(ctx, providerReq(org, "anthropic")), "no budget filters on it")
+		assert.Contains(t, refusedBy(t, validate(ctx, providerReq(org, exempted))), "team-cap", "a budget exempts it")
+		require.NoError(t, validate(ctx, providerReq(other, provider)), "the budget is another organization's")
+
+		// A budget created after Validate passed is found by Finalize, in the delete's transaction.
+		req := providerReq(org, provider)
+		err := g.Transaction(func(tx *gorm.DB) error {
+			req.Tx = tx
+			return hook(modkit.ResourceLLMProvider, modkit.Finalize)(ctx, req)
+		})
+		assert.Contains(t, refusedBy(t, err), "team-cap")
+	})
+
+	t.Run("notification channel", func(t *testing.T) {
+		validate := hook(modkit.ResourceEventDestination, modkit.Validate)
+		req := func(org, name string) modkit.HookRequest {
+			return modkit.HookRequest{
+				Action: modkit.ActionDelete, OrgID: org, ID: uuid.Must(uuid.NewV7()).String(),
+				Object: map[string]any{"name": name},
+			}
+		}
+		assert.Contains(t, refusedBy(t, validate(ctx, req(org, channel))), "budget(s) team-cap send warnings to it")
+		require.NoError(t, validate(ctx, req(org, "ops-email")), "no budget sends to it")
+		require.NoError(t, validate(ctx, req(other, channel)), "the budget is another organization's")
+	})
 }

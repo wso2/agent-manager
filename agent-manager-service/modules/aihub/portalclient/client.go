@@ -14,9 +14,10 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package portalclient calls an API portal's REST API. Every call carries the
-// portal's shared key: a Portal Access Key made in the portal, or the portal's
-// instance key.
+// Package portalclient pushes listings to an API portal's REST API, the same
+// calls Platform API makes: a listing is addressed by its handle, created with
+// POST, updated with PUT and removed with DELETE, and every call carries the
+// portal's shared key.
 package portalclient
 
 import (
@@ -28,11 +29,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"net/url"
 	"os"
 	"strings"
 	"time"
+
+	"gopkg.in/yaml.v3"
 
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
@@ -45,12 +49,26 @@ const restBase = "/api-portal/api/v0.9"
 const errorBodyMaxBytes = 8 << 10
 
 // maxAttempts bounds how often an idempotent call is tried when the portal
-// cannot be reached or answers 5xx. Creates are tried once.
-const maxAttempts = 3
+// cannot be reached or answers 5xx, as Platform API does. Creates are tried once.
+const maxAttempts = 2
 
 // checkDeadline bounds a connection check with all its attempts, below the API
 // server's default write timeout (90s).
 const checkDeadline = 60 * time.Second
+
+// ListingKind is how the portal lists one kind of artifact.
+type ListingKind struct {
+	// Kind is the metadata envelope's kind.
+	Kind string
+	// Type is the spec's type keyword.
+	Type string
+	// Collection is the REST collection the listings live under.
+	Collection string
+}
+
+// MCPServer is the listing kind of an MCP proxy. The portal keeps MCP servers
+// in a collection of their own and refuses them on /apis.
+var MCPServer = ListingKind{Kind: "MCP", Type: "MCP", Collection: "mcp-servers"}
 
 // Target is a portal and the credential to call it with: its shared key in
 // the Authorization header.
@@ -59,6 +77,41 @@ type Target struct {
 	BaseURL string
 	// Authorization is the full Authorization header value.
 	Authorization string
+}
+
+// Listing is what is pushed to the portal for one artifact.
+type Listing struct {
+	Handle      string
+	DisplayName string
+	Version     string
+	Description string
+	// Status is PUBLISHED or DEPRECATED; empty means PUBLISHED.
+	Status string
+	// AgentVisibility is VISIBLE or HIDDEN; empty means VISIBLE.
+	AgentVisibility string
+	Tags            []string
+	// Labels are the portal views that show the listing; none means the
+	// portal's default view.
+	Labels []string
+	Owners Owners
+	// ProductionURL and SandboxURL are the URLs the listing shows; the sandbox
+	// one may be empty.
+	ProductionURL string
+	SandboxURL    string
+	// Definition is the listing's definition document, JSON. Nil sends none,
+	// and the portal keeps the one it has.
+	Definition []byte
+	// SubscriptionPlans are the handles of the plans the listing offers; the
+	// portal must have each (SyncPlans first). None offers none.
+	SubscriptionPlans []string
+}
+
+// Owners are the contacts the portal shows with a listing.
+type Owners struct {
+	BusinessOwner       string
+	BusinessOwnerEmail  string
+	TechnicalOwner      string
+	TechnicalOwnerEmail string
 }
 
 // Failure says why a call to the portal failed.
@@ -123,10 +176,30 @@ func (e *Error) Unwrap() []error {
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg aihub -out ../portal_client_mock_test.go . Client:PortalClientMock
 type Client interface {
+	// Exists reports whether the portal has a listing of kind with handle.
+	Exists(ctx context.Context, t Target, kind ListingKind, handle string) (bool, error)
+	// Create adds a listing; Update replaces the listing with the same handle.
+	Create(ctx context.Context, t Target, kind ListingKind, l Listing) error
+	Update(ctx context.Context, t Target, kind ListingKind, l Listing) error
+	// Delete removes a listing; a listing that is already gone is not an error.
+	Delete(ctx context.Context, t Target, kind ListingKind, handle string) error
+	// PutContent replaces a listing's content (thumbnail, landing page) with
+	// the files of a content ZIP (see BuildContentArchive). An archive with no
+	// files clears it.
+	PutContent(ctx context.Context, t Target, kind ListingKind, handle string, archive []byte) error
 	// CheckConnection asks the portal whether this control plane's key is valid there
 	// (GET /control-plane/connection): nil on its 204. Either kind of key works: a
 	// Portal Access Key or the portal's instance key.
 	CheckConnection(ctx context.Context, t Target) error
+	// FindPlans returns the portal's copies of the subscription plans with the
+	// handles, by handle; a plan the portal lacks is absent.
+	FindPlans(ctx context.Context, t Target, handles []string) (map[string]Plan, error)
+	// CreatePlans creates free plans, all or nothing; UpdatePlans updates their
+	// names and limits, all or nothing.
+	CreatePlans(ctx context.Context, t Target, plans []Plan) error
+	UpdatePlans(ctx context.Context, t Target, plans []Plan) error
+	// DeletePlan removes a plan; one that is already gone is not an error.
+	DeletePlan(ctx context.Context, t Target, handle string) error
 }
 
 // Config configures the client.
@@ -140,7 +213,10 @@ type Config struct {
 }
 
 type client struct {
-	http    *http.Client
+	http *http.Client
+	// content uploads a listing's content, which may take twice a call's time
+	// (Platform API: 5s a call, 10s for content).
+	content *http.Client
 	backoff time.Duration
 }
 
@@ -180,7 +256,9 @@ func New(cfg Config) (Client, error) {
 	}
 	transport.TLSClientConfig = tlsConfig
 	httpClient.CheckRedirect = func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }
-	return &client{http: httpClient, backoff: 500 * time.Millisecond}, nil
+	content := *httpClient
+	content.Timeout = 2 * cfg.Timeout
+	return &client{http: httpClient, content: &content, backoff: time.Second}, nil
 }
 
 func (c *client) CheckConnection(ctx context.Context, t Target) error {
@@ -205,8 +283,100 @@ func (c *client) CheckConnection(ctx context.Context, t Target) error {
 	}
 }
 
+func collectionURL(t Target, kind ListingKind) string {
+	return strings.TrimRight(t.BaseURL, "/") + restBase + "/" + kind.Collection
+}
+
+func listingURL(t Target, kind ListingKind, handle string) string {
+	return collectionURL(t, kind) + "/" + url.PathEscape(handle)
+}
+
+func (c *client) Exists(ctx context.Context, t Target, kind ListingKind, handle string) (bool, error) {
+	resp, err := c.do(ctx, t, http.MethodGet, listingURL(t, kind, handle), nil, "", true)
+	if err != nil {
+		return false, err
+	}
+	defer drain(resp)
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return true, nil
+	case http.StatusNotFound:
+		return false, nil
+	default:
+		return false, statusError(resp)
+	}
+}
+
+func (c *client) Create(ctx context.Context, t Target, kind ListingKind, l Listing) error {
+	return c.push(ctx, t, http.MethodPost, collectionURL(t, kind), kind, l, false)
+}
+
+func (c *client) Update(ctx context.Context, t Target, kind ListingKind, l Listing) error {
+	return c.push(ctx, t, http.MethodPut, listingURL(t, kind, l.Handle), kind, l, true)
+}
+
+func (c *client) push(ctx context.Context, t Target, method, target string, kind ListingKind, l Listing, retry bool) error {
+	body, contentType, err := buildMultipart(kind, l)
+	if err != nil {
+		return err
+	}
+	resp, err := c.do(ctx, t, method, target, body, contentType, retry)
+	if err != nil {
+		return err
+	}
+	defer drain(resp)
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	return statusError(resp)
+}
+
+func (c *client) Delete(ctx context.Context, t Target, kind ListingKind, handle string) error {
+	resp, err := c.do(ctx, t, http.MethodDelete, listingURL(t, kind, handle), nil, "", true)
+	if err != nil {
+		return err
+	}
+	defer drain(resp)
+	if resp.StatusCode == http.StatusNotFound || (resp.StatusCode >= 200 && resp.StatusCode < 300) {
+		return nil
+	}
+	return statusError(resp)
+}
+
+func (c *client) PutContent(ctx context.Context, t Target, kind ListingKind, handle string, archive []byte) error {
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("content", contentFileName)
+	if err != nil {
+		return fmt.Errorf("failed to build content request: %w", err)
+	}
+	if _, err := part.Write(archive); err != nil {
+		return fmt.Errorf("failed to build content request: %w", err)
+	}
+	if err := mw.Close(); err != nil {
+		return fmt.Errorf("failed to build content request: %w", err)
+	}
+	resp, err := c.send(ctx, c.content, t, http.MethodPut, listingURL(t, kind, handle)+"/assets", buf.Bytes(), mw.FormDataContentType(), true)
+	if err != nil {
+		return err
+	}
+	defer drain(resp)
+	if resp.StatusCode >= 200 && resp.StatusCode < 300 {
+		return nil
+	}
+	return statusError(resp)
+}
+
+// do sends a request, retrying idempotent ones on a network error or a 5xx.
+// body is replayable, so a retry resends it whole.
 func (c *client) do(
 	ctx context.Context, t Target, method, target string, body []byte, contentType string, retry bool,
+) (*http.Response, error) {
+	return c.send(ctx, c.http, t, method, target, body, contentType, retry)
+}
+
+func (c *client) send(
+	ctx context.Context, hc *http.Client, t Target, method, target string, body []byte, contentType string, retry bool,
 ) (*http.Response, error) {
 	parsed, err := url.Parse(target)
 	if err != nil || parsed.Scheme != "https" || parsed.Host == "" {
@@ -240,7 +410,7 @@ func (c *client) do(
 		if contentType != "" {
 			req.Header.Set("Content-Type", contentType)
 		}
-		resp, err := c.http.Do(req)
+		resp, err := hc.Do(req)
 		if err != nil {
 			lastErr = transportError(err)
 			// A refused address or a TLS failure fails the same way on a retry.
@@ -318,4 +488,115 @@ func isTLSFailure(err error) bool {
 	var alert tls.AlertError
 	return errors.As(err, &unknownAuthority) || errors.As(err, &hostname) || errors.As(err, &invalid) ||
 		errors.As(err, &verification) || errors.As(err, &record) || errors.As(err, &alert)
+}
+
+// metadataEnvelope is the "metadata" part of a push, YAML, in the shape
+// Platform API sends. The portal ignores apiVersion and kind.
+type metadataEnvelope struct {
+	APIVersion string       `yaml:"apiVersion"`
+	Kind       string       `yaml:"kind"`
+	Metadata   metadataName `yaml:"metadata"`
+	Spec       metadataSpec `yaml:"spec"`
+}
+
+type metadataName struct {
+	Name string `yaml:"name"`
+}
+
+type metadataSpec struct {
+	Type            string   `yaml:"type"`
+	DisplayName     string   `yaml:"displayName"`
+	Version         string   `yaml:"version"`
+	Description     string   `yaml:"description,omitempty"`
+	Status          string   `yaml:"status"`
+	AgentVisibility string   `yaml:"agentVisibility"`
+	Tags            []string `yaml:"tags"`
+	// omitempty: the portal puts a listing in its default view only when the
+	// key is absent; an empty list would leave it in no view.
+	Labels              []string             `yaml:"labels,omitempty"`
+	ReferenceID         string               `yaml:"referenceId"`
+	Endpoints           metadataEndpoints    `yaml:"endpoints"`
+	BusinessInformation metadataBusinessInfo `yaml:"businessInformation"`
+	// SubscriptionPlans is a plain list of plan handles, as Platform API sends it.
+	SubscriptionPlans []string `yaml:"subscriptionPlans"`
+}
+
+// metadataEndpoints sends both keys: the portal requires the object.
+type metadataEndpoints struct {
+	ProductionURL string `yaml:"productionUrl"`
+	SandboxURL    string `yaml:"sandboxUrl"`
+}
+
+type metadataBusinessInfo struct {
+	BusinessOwner       string `yaml:"businessOwner,omitempty"`
+	BusinessOwnerEmail  string `yaml:"businessOwnerEmail,omitempty"`
+	TechnicalOwner      string `yaml:"technicalOwner,omitempty"`
+	TechnicalOwnerEmail string `yaml:"technicalOwnerEmail,omitempty"`
+}
+
+func orDefault(v, def string) string {
+	if v == "" {
+		return def
+	}
+	return v
+}
+
+func nonNil(v []string) []string {
+	if v == nil {
+		return []string{}
+	}
+	return v
+}
+
+func buildMultipart(kind ListingKind, l Listing) ([]byte, string, error) {
+	envelope := metadataEnvelope{
+		APIVersion: "api-portal.api-platform.wso2.com/v1",
+		Kind:       kind.Kind,
+		Metadata:   metadataName{Name: l.Handle},
+		Spec: metadataSpec{
+			Type:            kind.Type,
+			DisplayName:     l.DisplayName,
+			Version:         l.Version,
+			Description:     l.Description,
+			Status:          orDefault(l.Status, "PUBLISHED"),
+			AgentVisibility: orDefault(l.AgentVisibility, "VISIBLE"),
+			Tags:            nonNil(l.Tags),
+			Labels:          l.Labels,
+			ReferenceID:     l.Handle,
+			Endpoints:       metadataEndpoints{ProductionURL: l.ProductionURL, SandboxURL: l.SandboxURL},
+			BusinessInformation: metadataBusinessInfo{
+				BusinessOwner:       l.Owners.BusinessOwner,
+				BusinessOwnerEmail:  l.Owners.BusinessOwnerEmail,
+				TechnicalOwner:      l.Owners.TechnicalOwner,
+				TechnicalOwnerEmail: l.Owners.TechnicalOwnerEmail,
+			},
+			SubscriptionPlans: nonNil(l.SubscriptionPlans),
+		},
+	}
+	metadata, err := yaml.Marshal(envelope)
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to encode listing metadata: %w", err)
+	}
+	var buf bytes.Buffer
+	mw := multipart.NewWriter(&buf)
+	part, err := mw.CreateFormFile("metadata", "metadata.yaml")
+	if err != nil {
+		return nil, "", fmt.Errorf("failed to build listing request: %w", err)
+	}
+	if _, err := part.Write(metadata); err != nil {
+		return nil, "", fmt.Errorf("failed to build listing request: %w", err)
+	}
+	if l.Definition != nil {
+		part, err := mw.CreateFormFile("definition", "definition.json")
+		if err != nil {
+			return nil, "", fmt.Errorf("failed to build listing request: %w", err)
+		}
+		if _, err := part.Write(l.Definition); err != nil {
+			return nil, "", fmt.Errorf("failed to build listing request: %w", err)
+		}
+	}
+	if err := mw.Close(); err != nil {
+		return nil, "", fmt.Errorf("failed to build listing request: %w", err)
+	}
+	return buf.Bytes(), mw.FormDataContentType(), nil
 }

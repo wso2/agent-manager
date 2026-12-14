@@ -182,6 +182,9 @@ jobs:
           # PRIVATE_EVENTS lets the webhook spec deliver to its sink on the host.
           PRIVATE_EVENTS=true bash ../../.github/scripts/compose-ci-settings.sh idp > ci-settings.yml
           export COMPOSE_FILE=docker-compose.yml:ci-settings.yml
+          # Every module on, so every suite runs: a suite whose module is off
+          # skips itself. Observability also starts its data plane.
+          export COMPOSE_PROFILES=observability,ai-hub
           docker compose up -d --wait --wait-timeout 600
 
       - name: Run e2e tests
@@ -371,10 +374,22 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           PACKAGE: ${{ matrix.package }}
+          DRY_RUN: ${{ needs.compute-version.outputs.dry-run }}
         run: |
           err=$(mktemp)
           if gh api "orgs/${REGISTRY_ORG}/packages/container/${PACKAGE}" >/dev/null 2>"$err"; then
-            echo "exists=true" >> "$GITHUB_OUTPUT"
+            # GHCR refuses to delete a package's last tagged version. A dry
+            # run's image is the only one in a package nothing was released
+            # to yet: leave it, rather than fail the run.
+            set -o pipefail
+            tagged=$(gh api --paginate "orgs/${REGISTRY_ORG}/packages/container/${PACKAGE}/versions" \
+              --jq '[.[] | select((.metadata.container.tags | length) > 0)] | length' | awk '{n += $1} END {print n + 0}')
+            if [ "$DRY_RUN" = "true" ] && [ "$tagged" -le 1 ]; then
+              echo "::warning::${PACKAGE} has no tagged version but this run's; GHCR keeps a package's last one, so it stays."
+              echo "exists=false" >> "$GITHUB_OUTPUT"
+            else
+              echo "exists=true" >> "$GITHUB_OUTPUT"
+            fi
           elif grep -q "HTTP 404" "$err"; then
             echo "::warning::Package ${PACKAGE} not found yet — skipping cleanup."
             echo "exists=false" >> "$GITHUB_OUTPUT"

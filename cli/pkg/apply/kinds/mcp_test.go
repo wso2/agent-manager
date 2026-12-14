@@ -280,7 +280,7 @@ func TestMcpProxyDeleteConflict(t *testing.T) {
 	}
 	c, _ = newServer(t, map[string]route{mcpPxGet: {status: 200, body: mcpProxyBody(mcpProxySpec()), noProject: true}})
 	act, err = NewMcpProxy(c).Delete(context.Background(), mcpProxyDoc(nil), true)
-	if err != nil || act != apply.WouldDelete {
+	if err != nil || act != apply.Deleted {
 		t.Fatalf("dry run: act = %v, err = %v", act, err)
 	}
 }

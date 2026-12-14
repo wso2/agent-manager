@@ -31,7 +31,7 @@ import (
 // hookResources are the resources whose deletes run modules' hooks.
 var hookResources = []string{
 	modkit.ResourceAgent, modkit.ResourceEnvironment, modkit.ResourceProject, modkit.ResourceLLMProviderTemplate,
-	modkit.ResourceLLMProvider, modkit.ResourceMCPServer,
+	modkit.ResourceLLMProvider, modkit.ResourceMCPServer, modkit.ResourceEventDestination,
 }
 
 // deleteHooks collects one module's delete hooks for modkit.Module.DeleteHooks.
