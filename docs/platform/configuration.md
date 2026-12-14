@@ -273,7 +273,7 @@ modules:
 | `agent_cors_allowed_methods` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_METHODS` | `GET,POST,PUT,DELETE,PATCH,OPTIONS` | CORS methods an agent's gateway route allows. |
 | `agent_cors_allowed_headers` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOWED_HEADERS` | `authorization,Content-Type,Origin,X-API-Key` | CORS headers an agent's gateway route allows. |
 | `agent_cors_allow_credentials` | `MODULE_AI_GATEWAY_AGENT_CORS_ALLOW_CREDENTIALS` | `false` | Whether an agent's gateway route allows credentials. |
-| `cost_management_enabled` | `MODULE_AI_GATEWAY_COST_MANAGEMENT_ENABLED` | `true` | Whether cost management is on: budgets, AI costs and the price catalog. Off, their REST APIs answer 404 and gateways' usage and cost reports are ignored. Gateways keep enforcing the budgets they already have from the control plane; those can be changed or deleted only when it is on again. |
+| `cost_management_enabled` | `MODULE_AI_GATEWAY_COST_MANAGEMENT_ENABLED` | `true` | Whether cost management is on: budgets, AI costs and the price catalog. Off, the console hides their pages, their REST APIs answer 404 and gateways' usage and cost reports are ignored. Gateways keep enforcing the budgets they already have from the control plane; those can be changed or deleted only when it is on again. |
 | `budget_usage_flush_seconds` | `MODULE_AI_GATEWAY_BUDGET_USAGE_FLUSH_SECONDS` | `5` | How often gateways' budget usage and AI cost totals are written to the database. |
 
 ## Module: ai-hub

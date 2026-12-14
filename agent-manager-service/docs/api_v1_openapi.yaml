@@ -12315,6 +12315,12 @@ components:
             destinations, that is, whether it runs an event bus (EVENTS_MODE is
             not off). The console hides Events when false. Absent is treated as
             false.
+        costManagementEnabled:
+          type: boolean
+          description: |
+            Whether cost management is on (the AI gateway module's
+            COST_MANAGEMENT_ENABLED). The console hides the Cost pages when
+            false. Absent is treated as true.
 
     CreateProjectRequest:
       type: object

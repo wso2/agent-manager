@@ -3277,6 +3277,11 @@ type ConfigResponse struct {
 	// one half of it. Absent is treated as false.
 	ConsoleAnalyticsEnabled *bool `json:"consoleAnalyticsEnabled,omitempty"`
 
+	// CostManagementEnabled Whether cost management is on (the AI gateway module's
+	// COST_MANAGEMENT_ENABLED). The console hides the Cost pages when
+	// false. Absent is treated as true.
+	CostManagementEnabled *bool `json:"costManagementEnabled,omitempty"`
+
 	// EventsEnabled Whether this deployment delivers platform events to event
 	// destinations, that is, whether it runs an event bus (EVENTS_MODE is
 	// not off). The console hides Events when false. Absent is treated as

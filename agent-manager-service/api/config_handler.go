@@ -19,6 +19,7 @@ package api
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
@@ -36,6 +37,11 @@ import (
 // modules lists the modules that are on; nil means none.
 func registerConfigRoutes(mux *http.ServeMux, modules func() []string) {
 	corsWrap := middleware.CORS(config.GetConfig().CORSAllowedOrigin)
+	// The AI gateway module's cost switch, on unless set to false, as the module reads it.
+	costOn := true
+	if v, err := strconv.ParseBool(config.Value(config.ModuleConfigKey("ai-gateway", "COST_MANAGEMENT_ENABLED"))); err == nil {
+		costOn = v
+	}
 	mux.Handle("/api/v1/config", corsWrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		if r.Method != http.MethodGet {
 			w.WriteHeader(http.StatusMethodNotAllowed)
@@ -58,6 +64,7 @@ func registerConfigRoutes(mux *http.ServeMux, modules func() []string) {
 		if err := json.NewEncoder(w).Encode(apiv1.ConfigResponse{
 			ConsoleAnalyticsEnabled: &consoleAnalytics,
 			EventsEnabled:           &eventsOn,
+			CostManagementEnabled:   &costOn,
 			Modules:                 on,
 		}); err != nil {
 			logger.GetLogger(r.Context()).Error("failed to encode config response", "error", err)
