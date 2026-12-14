@@ -29,6 +29,7 @@ import {
   MCPProxySubscriptionPlansTab,
   conditionsKnown,
   isAvailable,
+  newlyUnavailable,
   nextExpiry,
   planOptions,
   samePlans,
@@ -376,6 +377,17 @@ describe("plan expiry", () => {
     expect(nextExpiry(plans, at - 1)).toBe(at);
     expect(nextExpiry(plans, at)).toBe(Date.parse("2031-01-01T00:00:00Z"));
     expect(nextExpiry([plan("bronze", "Bronze")], at)).toBeUndefined();
+  });
+
+  it("refuses at save a plan ticked here that has expired since, but not one already offered", () => {
+    const at = Date.parse("2030-01-01T00:00:00Z");
+    const plans = [
+      plan("gold", "Gold", { expiryTime: "2030-01-01T00:00:00Z" }),
+      plan("silver", "Silver", { expiryTime: "2030-01-01T00:00:00Z" }),
+    ];
+    const options = planOptions(plans, ["gold", "silver"], at);
+    expect(newlyUnavailable(["gold", "silver"], ["silver"], options, at - 1)).toEqual([]);
+    expect(newlyUnavailable(["gold", "silver"], ["silver"], options, at).map((o) => o.id)).toEqual(["gold"]);
   });
 });
 

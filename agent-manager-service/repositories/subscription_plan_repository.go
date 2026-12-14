@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -498,6 +499,17 @@ func (s *planService) deprecateAt(ctx context.Context, orgID, handle, actor stri
 		changed = true
 		return emitPlan(ctx, tx, modkit.EventSubscriptionPlanUpdated, deprecated)
 	})
+	// Fail-open: deprecating a plan issues no credential, and nothing is removed.
+	if changed || err != nil {
+		opts := []audit.Option{
+			audit.Org(orgID), audit.ResourceNamed(audit.ResourceSubscriptionPlan, handle, handle),
+			audit.Detail("planHandle", handle), audit.Result(err),
+		}
+		if deprecated != nil {
+			opts = append(opts, audit.Detail("origin", deprecated.Origin))
+		}
+		audit.Record(ctx, audit.ActionSubscriptionPlanDelete, opts...)
+	}
 	if err != nil {
 		return nil, err
 	}
@@ -660,18 +672,24 @@ func (s *planService) EnsureOrg(ctx context.Context, orgID string) error {
 	return err
 }
 
-// ListAll lists every plan of the organization, deprecated ones included, a page at a time.
+// ListAll lists every plan of the organization, deprecated ones included, in List's order and from one
+// snapshot, so a plan changed meanwhile is neither repeated nor missed.
 func (s *planService) ListAll(ctx context.Context, orgID string) ([]*models.SubscriptionPlan, error) {
-	const pageSize = 100
 	var out []*models.SubscriptionPlan
-	for offset := 0; ; offset += pageSize {
-		page, _, err := s.List(ctx, orgID, models.SubscriptionPlanListOptions{Limit: pageSize, Offset: offset})
-		if err != nil {
-			return nil, err
+	err := s.read(ctx, func(tx *gorm.DB) error {
+		where, args := listFilter(orgID, models.SubscriptionPlanListOptions{})
+		var rows []planRow
+		if err := tx.Raw(`SELECT `+planColumns+` FROM subscription_plans`+where+
+			` ORDER BY CASE WHEN deprecated_at IS NULL THEN 0 ELSE 1 END, created_at DESC, id DESC`, args...).
+			Scan(&rows).Error; err != nil {
+			return fmt.Errorf("list plans: %w", err)
 		}
-		out = append(out, page...)
-		if len(page) < pageSize {
-			return out, nil
-		}
+		var err error
+		out, err = s.withConditions(tx, orgID, rows)
+		return err
+	})
+	if err != nil {
+		return nil, err
 	}
+	return out, nil
 }

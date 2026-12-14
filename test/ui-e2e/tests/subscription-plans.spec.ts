@@ -16,8 +16,11 @@ test.describe.serial('Subscription plans', () => {
   let aiHubOn = false;
 
   test.beforeAll(async ({ api }) => {
+    // A failed or malformed answer fails the suite, so it can't pass for "the AI Hub is off".
     const { status, body } = await api.get('/api/v1/config');
-    aiHubOn = status === 200 && Array.isArray(body?.modules) && body.modules.includes('ai-hub');
+    expect(status).toBe(200);
+    expect(Array.isArray(body?.modules)).toBe(true);
+    aiHubOn = body.modules.includes('ai-hub');
   });
 
   test.afterAll(async ({ api }) => {

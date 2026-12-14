@@ -138,7 +138,7 @@ MODS = (
      "<i>provides subscription.plan-offers/v1 · uses subscription.plans/v1, identity.directory/v1</i>"),
     ("mod_hub", 588, "<b>ai-hub</b> · on when COMPOSE_PROFILES names it<br/>"
      "developer portal subscriptions and webhook secrets; copies portal plans into the core<br/>"
-     "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1 · uses subscription.plan-offers/v1</i>"),
+     "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
      "tells agents where to send spans and where to read traces, and queues a deleted agent's "
      "span deletes; never opens the trace store"),
