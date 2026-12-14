@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -242,7 +243,11 @@ func (s *planService) getTx(tx *gorm.DB, orgID, handle string) (*models.Subscrip
 	return plans[0], nil
 }
 
-// withConditions reads the plans' conditions, in one query. Stored params are normalized again, because
+// conditionBatch is how many plans' conditions one query reads: PostgreSQL takes at most 65,535 bind
+// parameters, and ListAll reads every plan of an organization.
+const conditionBatch = 1000
+
+// withConditions reads the plans' conditions, a batch of plans per query, in the caller's transaction. Stored params are normalized again, because
 // PostgreSQL's JSONB reorders keys and adds spaces: without this, equal conditions would compare as different.
 // A stored condition that no longer validates is kept as it is.
 func (s *planService) withConditions(tx *gorm.DB, orgID string, rows []planRow) ([]*models.SubscriptionPlan, error) {
@@ -255,9 +260,13 @@ func (s *planService) withConditions(tx *gorm.DB, orgID string, rows []planRow) 
 		ids = append(ids, r.ID)
 	}
 	var conds []conditionRow
-	if err := tx.Raw(`SELECT plan_id, condition_id, condition_type, params FROM subscription_plan_conditions `+
-		`WHERE org_id = ? AND plan_id IN ? ORDER BY plan_id, sort_order`, orgID, ids).Scan(&conds).Error; err != nil {
-		return nil, fmt.Errorf("get conditions of plans: %w", err)
+	for batch := range slices.Chunk(ids, conditionBatch) {
+		var part []conditionRow
+		if err := tx.Raw(`SELECT plan_id, condition_id, condition_type, params FROM subscription_plan_conditions `+
+			`WHERE org_id = ? AND plan_id IN ? ORDER BY plan_id, sort_order`, orgID, batch).Scan(&part).Error; err != nil {
+			return nil, fmt.Errorf("get conditions of plans: %w", err)
+		}
+		conds = append(conds, part...)
 	}
 	byPlan := map[string][]subscriptionplan.Condition{}
 	for _, c := range conds {

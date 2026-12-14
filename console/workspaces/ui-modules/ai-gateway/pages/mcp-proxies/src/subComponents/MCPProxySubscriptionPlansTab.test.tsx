@@ -34,6 +34,7 @@ import {
   planOptions,
   samePlans,
   shortDate,
+  stillMissing,
   togglePlan,
 } from "./MCPProxySubscriptionPlansTab";
 
@@ -388,6 +389,15 @@ describe("plan expiry", () => {
     const options = planOptions(plans, ["gold", "silver"], at);
     expect(newlyUnavailable(["gold", "silver"], ["silver"], options, at - 1)).toEqual([]);
     expect(newlyUnavailable(["gold", "silver"], ["silver"], options, at).map((o) => o.id)).toEqual(["gold"]);
+  });
+});
+
+describe("stillMissing", () => {
+  it("keeps only the policies the current selection still lacks", () => {
+    const missing = [{ name: "token-limit", version: "v1" }];
+    expect(stillMissing({ name: "token-limit", version: "v1" }, missing)).toBe(true);
+    expect(stillMissing({ name: "token-limit", version: "v2" }, missing)).toBe(false);
+    expect(stillMissing({ name: "token-limit", version: "v1" }, [])).toBe(false);
   });
 });
 

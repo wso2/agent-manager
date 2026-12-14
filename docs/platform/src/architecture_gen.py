@@ -120,7 +120,8 @@ sub("core", 520, 404, 290, 234,
     "LLM providers, LLM provider templates, MCP servers and subscription plans<br/>"
     "RBAC, audit log, events, secrets<br/>"
     "a module's operations answer <b>501 module_disabled</b> while the module is off<br/>"
-    "provides identity.directory/v1 (the platform ThunderID)<br/>"
+    "<i>provides identity.directory/v1 (the platform ThunderID) · uses subscription.plan-offers/v1, "
+    "subscription.plan-subscriptions/v1</i><br/>"
     "at start on SQLite: migrates the database (one runner); with file sign-in, sets up the trial org",
     GREEN, "#F2FBF7")
 reg("core", 520, 404, 290, 234)
