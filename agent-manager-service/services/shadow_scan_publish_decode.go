@@ -60,7 +60,8 @@ func shadowPublishEvidenceError(label string, n int) error {
 // anything but white space after the object fails the decode. Unlike
 // encoding/json, a repeated "agents", "scannedRepositories",
 // "failedRepositories" or "evidence" key (in any case) replaces the earlier
-// list instead of decoding into its elements. A read error, such as the
+// list instead of decoding into its elements; a list over its limit still
+// refuses the body when a later key replaces it. A read error, such as the
 // *http.MaxBytesError of a body over its limit, is returned as it is.
 func DecodeShadowScanPublish(r io.Reader) (*models.PublishShadowScanRequest, [sha256.Size]byte, error) {
 	var sum [sha256.Size]byte

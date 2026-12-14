@@ -115,6 +115,22 @@ func TestDecodeShadowScanPublish_RepeatedListsReplace(t *testing.T) {
 	}, got)
 }
 
+// A list over its limit refuses the body even when a repeated key replaces
+// it later: the scan command never repeats a key, and a body that lists too
+// many agents, or an agent with too much evidence, is refused either way.
+func TestDecodeShadowScanPublish_ReplacedListOverALimitIsRefused(t *testing.T) {
+	for name, body := range map[string]string{
+		"agents":     manyJSON(`{"agents":[`, `{}`, 1001, `],"agents":[]}`),
+		"repository": manyJSON(`{"scannedRepositories":[`, `"r"`, 5001, `],"scannedRepositories":[]}`),
+		"evidence":   manyJSON(`{"agents":[{"evidence":[`, `{}`, 51, `]}],"agents":[]}`),
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, _, err := DecodeShadowScanPublish(strings.NewReader(body))
+			require.ErrorIs(t, err, utils.ErrInvalidInput)
+		})
+	}
+}
+
 // Unknown fields and the values past a limit are skipped by the
 // encoding/json scanner: its nesting limit still refuses a deep value.
 func TestDecodeShadowScanPublish_RefusesDeepNesting(t *testing.T) {

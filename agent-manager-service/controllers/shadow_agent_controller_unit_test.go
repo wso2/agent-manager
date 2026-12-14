@@ -804,6 +804,11 @@ func TestShadowRequests_BodyLimit(t *testing.T) {
 			assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 
 			w = httptest.NewRecorder()
+			padded := `{"name":"a"}` + strings.Repeat(" ", maxShadowRequestBodyBytes)
+			serve(NewShadowAgentController(nil), w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(padded)))
+			assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code, "the limit counts the bytes after the value too")
+
+			w = httptest.NewRecorder()
 			serve(NewShadowAgentController(nil), w, httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{`)))
 			assert.Equal(t, http.StatusBadRequest, w.Code)
 		})
@@ -883,6 +888,19 @@ func TestShadowScanResults_LimitRefusalReachesAClientSendingALargeBody(t *testin
 	msg, err := io.ReadAll(resp.Body)
 	require.NoError(t, err)
 	assert.Contains(t, string(msg), "These results list 5001 scanned repositories.")
+}
+
+// Results refused for a limit whose body is also over the size limit are
+// refused as too large, as before the body was read one agent at a time.
+func TestShadowScanResults_LimitRefusalOfABodyOverTheSizeLimitIs413(t *testing.T) {
+	body := `{"scannedRepositories":[` + strings.TrimSuffix(strings.Repeat(`"r",`, 5001), ",") +
+		`],"note":"` + strings.Repeat("a", maxShadowPublishBodyBytes) + `"}`
+	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
+	r.SetPathValue(PathParamShadowScanID, uuid.NewString())
+	w := httptest.NewRecorder()
+	// The service is never reached: calling it would panic.
+	NewShadowAgentController(nil).PublishScanResults(w, r)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
 }
 
 // A request gives its slot back however it ends: a bad body, an error from
