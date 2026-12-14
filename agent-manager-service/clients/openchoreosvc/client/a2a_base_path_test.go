@@ -154,6 +154,42 @@ func TestA2ABasePathIsRemovedWhenCleared(t *testing.T) {
 	assert.NotContains(t, params, "a2aBasePath")
 }
 
+// legacyA2AEndpointAt is the saved endpoints of an agent created through the API before the base path existed, with
+// its base path on the endpoint.
+func legacyA2AEndpointAt(path string) map[string]any {
+	return map[string]any{"endpoints": []any{map[string]any{
+		"name": "trip-planner-endpoint", "type": "HTTP", "port": 9099, "basePath": path,
+	}}}
+}
+
+func savedEndpointPath(t *testing.T, params map[string]any) any {
+	t.Helper()
+	endpoints := params["endpoints"].([]any)
+	require.Len(t, endpoints, 1)
+	return endpoints[0].(map[string]any)["basePath"]
+}
+
+// A save that sets no base path keeps a legacy agent's endpoint path, which its upstream is forwarded to; only setting
+// a base path moves it to the new model.
+func TestA2ALegacyEndpointPathIsKeptOnUpdate(t *testing.T) {
+	params, _ := savedA2AComponent(t, legacyA2AEndpointAt("/v1"), UpdateComponentBuildParametersRequest{
+		InputInterface: &InputInterfaceConfig{Type: "HTTP", Port: 9099},
+	})
+	assert.Equal(t, "/v1", savedEndpointPath(t, params))
+	assert.NotContains(t, params, "a2aBasePath")
+
+	params, _ = savedA2AComponent(t, legacyA2AEndpointAt("/v1"), UpdateComponentBuildParametersRequest{
+		InputInterface: &InputInterfaceConfig{Type: "HTTP", Port: 9099, BasePath: "/a2a"},
+	})
+	assert.Equal(t, "/", savedEndpointPath(t, params))
+	assert.Equal(t, "/a2a", params["a2aBasePath"])
+
+	params, _ = savedA2AComponent(t, legacyA2AEndpointAt("/"), UpdateComponentBuildParametersRequest{
+		InputInterface: &InputInterfaceConfig{Type: "HTTP", Port: 9099},
+	})
+	assert.Equal(t, "/", savedEndpointPath(t, params))
+}
+
 func TestA2ABasePathIsKeptWhenTheInterfaceIsNotSent(t *testing.T) {
 	params, _ := savedA2AComponent(t, map[string]any{"a2aBasePath": "/v1"}, UpdateComponentBuildParametersRequest{})
 	assert.Equal(t, "/v1", params["a2aBasePath"])

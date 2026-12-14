@@ -507,6 +507,10 @@ func buildUpdatedWorkflowParameters(componentName string, existingParams map[str
 		if err != nil {
 			return nil, fmt.Errorf("failed to build endpoints: %w", err)
 		}
+		if legacyPath := savedLegacyA2AEndpointPath(existingParams); legacyPath != "" &&
+			utils.IsA2AAgentSubType(req.AgentType.SubType) && req.InputInterface.BasePath == "" {
+			endpoints[0]["basePath"] = legacyPath
+		}
 		existingParams["endpoints"] = endpoints
 		setA2ABasePathWorkflowParameter(existingParams, req.AgentType.SubType, req.InputInterface.BasePath)
 	}
@@ -517,6 +521,22 @@ func buildUpdatedWorkflowParameters(componentName string, existingParams map[str
 	setImageScanWorkflowParameter(existingParams, req.ImageScan)
 
 	return existingParams, nil
+}
+
+// savedLegacyA2AEndpointPath is the path on the saved endpoint of an A2A agent created through the API before the base
+// path existed, which its upstream is forwarded to; empty for "/" or none. A save that sets no base path keeps it, so
+// the agent's next build still serves there; setting one moves the agent to the a2aBasePath model.
+func savedLegacyA2AEndpointPath(params map[string]any) string {
+	endpoints, _ := params["endpoints"].([]any)
+	if len(endpoints) == 0 {
+		return ""
+	}
+	endpoint, _ := endpoints[0].(map[string]any)
+	path, _ := endpoint["basePath"].(string)
+	if path == "/" {
+		return ""
+	}
+	return path
 }
 
 // buildEndpointsFromInputInterface builds endpoint configuration from InputInterface
