@@ -32,9 +32,8 @@ import {
 const orgNav = absoluteRouteMap.children.org.children;
 
 /**
- * Who sees the nav item: users who can read plans. The server registers the AI Hub's
- * permissions whether the module is on or off, so while it is off the shell shows them the
- * item locked, saying which module to turn on.
+ * Who sees the nav item: users who can read plans. Plans are core resources, so the page
+ * works whichever modules are on.
  */
 export function useSubscriptionPlansNav(): PluginActivationState {
   return useFeatureAccess("subscription_plan_read");

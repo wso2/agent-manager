@@ -78,7 +78,7 @@ export interface FeatureAccessConfig {
   /** MCP proxies: MCP servers served through the AI Gateway. */
   mcp_proxy_read: boolean;
   mcp_proxy_write: boolean;
-  /** View subscription plans (the AI Hub module). */
+  /** View subscription plans (core resources). */
   subscription_plan_read: boolean;
   /** Create subscription plans. */
   subscription_plan_create: boolean;

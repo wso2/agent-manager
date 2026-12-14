@@ -20,15 +20,13 @@ import { act } from "react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 
 const snack = vi.hoisted(() => ({ push: vi.fn() }));
-const modules = vi.hoisted(() => ({ installed: new Set(["ai-hub"]) }));
 vi.mock("@agent-management-platform/views", () => ({
   useSnackBar: () => ({ pushSnackBar: snack.push }),
-  useIsUIModuleInstalled: (id: string) => modules.installed.has(id),
 }));
 vi.mock("@agent-management-platform/auth", () => ({
   useAuthHooks: () => ({ getToken: async () => "t", isAuthenticated: true, logout: vi.fn() }),
 }));
-vi.mock("../../acp-core/hooks/telemetry", () => ({
+vi.mock("./telemetry", () => ({
   ConsoleAction: {}, markSessionExpired: vi.fn(), useTrack: () => ({ track: vi.fn() }),
 }));
 vi.mock("../apis/subscription-plans", () => ({
@@ -56,6 +54,7 @@ import {
   useCreateSubscriptionPlan,
   useDeprecateSubscriptionPlan,
   useGetSubscriptionPlan,
+  useListAllSubscriptionPlans,
   useListSubscriptionPlans,
   useUpdateSubscriptionPlan,
 } from "./subscription-plans";
@@ -79,7 +78,6 @@ beforeEach(() => {
 
 afterEach(() => {
   cleanupHooks();
-  modules.installed.add("ai-hub");
 });
 
 async function settle<T>(use: () => T) {
@@ -106,6 +104,42 @@ describe("plan queries", () => {
     expect(listSubscriptionPlans).toHaveBeenCalledWith(org, query, expect.any(Function));
   });
 
+  it("reads every page of plans", async () => {
+    const page = (n: number, from: number) =>
+      ({
+        list: Array.from({ length: n }, (_, i) => ({ id: `p${from + i}` })),
+        count: n,
+        pagination: { total: 150, offset: from, limit: 100 },
+      }) as never;
+    vi.mocked(listSubscriptionPlans).mockReset()
+      .mockResolvedValueOnce(page(100, 0))
+      .mockResolvedValueOnce(page(50, 100));
+    const { qc } = await settle(() => useListAllSubscriptionPlans(org));
+    await flush();
+    expect(listSubscriptionPlans).toHaveBeenNthCalledWith(
+      2,
+      org,
+      { limit: 100, offset: 100 },
+      expect.any(Function),
+    );
+    const all = qc.getQueryData([...subscriptionPlanKeys.lists(), org, "all"]);
+    expect((all as { list: unknown[] }).list).toHaveLength(150);
+  });
+
+  it("fails rather than returning part of the plans when there are too many", async () => {
+    vi.mocked(listSubscriptionPlans).mockReset().mockImplementation(async (_p, q) =>
+      ({
+        list: Array.from({ length: 100 }, (_, i) => ({ id: `p${(q?.offset ?? 0) + i}` })),
+        count: 100,
+        pagination: { total: 100000, offset: q?.offset ?? 0, limit: 100 },
+      }) as never);
+    const { qc } = await settle(() => useListAllSubscriptionPlans(org));
+    for (let i = 0; i < 60; i++) await flush();
+    const state = qc.getQueryState([...subscriptionPlanKeys.lists(), org, "all"]);
+    expect(state?.status).toBe("error");
+    expect(state?.data).toBeUndefined();
+  });
+
   it("gets one plan", async () => {
     const { qc } = await settle(() => useGetSubscriptionPlan({ orgName: "o", planId: "gold" }));
     expect(getSubscriptionPlan).toHaveBeenCalledWith({ orgName: "o", planId: "gold" }, expect.any(Function));
@@ -115,7 +149,6 @@ describe("plan queries", () => {
   it.each([
     ["no plan", () => useGetSubscriptionPlan({ orgName: "o" })],
     ["no org", () => useListSubscriptionPlans({ orgName: "" } as never)],
-    ["the AI Hub absent", () => { modules.installed.clear(); return useListSubscriptionPlans(org); }],
   ])("stays idle with %s", async (_n, use) => {
     const { query } = await settle(use as () => unknown);
     expect(query.fetchStatus).toBe("idle");

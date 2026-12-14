@@ -32,8 +32,8 @@ import {
   type UpdateSubscriptionPlanRequest,
 } from "@agent-management-platform/types";
 
-// The backend `ai-hub` module's routes. The organization comes from the caller's token, so
-// the path has none.
+// The core's subscription plan routes. The organization comes from the caller's token, so the path
+// has none.
 const PLANS_BASE = `${SERVICE_BASE}/subscription-plans`;
 
 // The API serves each plan as a document; the UI works on a flat plan. These convert between them.

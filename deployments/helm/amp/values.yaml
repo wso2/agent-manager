@@ -33,8 +33,9 @@ modules:
     enabled: false
     otlpUrl: ""
     queryUrl: ""
-  # Subscription plans and the API portals they are published to. It runs
-  # no workload of its own.
+  # The API portals MCP proxies are published to, and the subscriptions they
+  # send by webhook (subscription plans are core resources). It runs no
+  # workload of its own.
   ai-hub:
     enabled: false
 

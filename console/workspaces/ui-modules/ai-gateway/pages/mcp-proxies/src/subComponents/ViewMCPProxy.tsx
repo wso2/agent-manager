@@ -99,7 +99,8 @@ const BASE_TABS = [
   { label: "Rewrite", slug: "rewrite" },
   { label: "Policies", slug: "policies" },
 ];
-// Plans belong to the AI Hub module: the tab is there only while it is.
+// Plans are core resources, but an MCP proxy offers them for the subscriptions the AI Hub module
+// copies in from developer portals: the tab is there only while that module is.
 const PLANS_TAB = { label: "Subscription Plans", slug: "subscription-plans" };
 
 export function ViewMCPProxy() {

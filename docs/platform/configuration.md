@@ -98,6 +98,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `JWT_SIGNING_DEFAULT_ENVIRONMENT` | `jwt.signing_default_environment` | `default` | Environment an agent token names when none is given. |
 | `DEFAULT_ORG_OU_ID` | `default.org_ou_id` | `00000000-0000-0000-0000-000000000001` | The trial organization file sign-in tokens name, and the organization the AI Gateway registers its default gateway in. Connecting an identity provider starts in its own organization: set this to it (its tokens' ouId) for the default gateway to be there. |
 | `DEFAULT_ORG_HANDLE` | `default.org_handle` | `default` | The trial organization's handle. Do not change it once in use: traces are found by it. |
+| `DEFAULT_SUBSCRIPTION_PLANS_ENABLED` | `default.subscription_plans_enabled` | `true` | Give every new organization the default subscription plans: Tool Calls Bronze, Silver and Gold, Tokens Bronze, Silver and Gold, and Unlimited. Existing organizations never get them. |
 
 ## Identity provider
 
