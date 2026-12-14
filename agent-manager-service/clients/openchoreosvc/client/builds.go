@@ -76,7 +76,7 @@ func withRunEnvVars(params map[string]interface{}, envVars []EnvVar) map[string]
 // to the JSON workload object (including spec.container.image).
 const workflowRunWorkloadAnnotationKey = "openchoreo.dev/workload"
 
-func (c *openChoreoClient) TriggerBuild(ctx context.Context, ouID, projectName, componentName, commitID, workflowRunName string, runEnvVars []EnvVar, buildClient BuildClientSource) (*models.BuildResponse, error) {
+func (c *openChoreoClient) TriggerBuild(ctx context.Context, ouID, projectName, componentName, commitID string, resolveCommit CommitResolver, workflowRunName string, trigger BuildTrigger, runEnvVars []EnvVar, buildClient BuildClientSource) (*models.BuildResponse, error) {
 	if err := workloadpolicy.Check(ctx, ouID); err != nil {
 		return nil, err
 	}
@@ -112,6 +112,9 @@ func (c *openChoreoClient) TriggerBuild(ctx context.Context, ouID, projectName, 
 	if componentLanguage := getLabel(component.Metadata.Labels, string(LabelKeyAgentLanguage)); componentLanguage != "" {
 		labels[string(LabelKeyAgentLanguage)] = componentLanguage
 	}
+	if trigger != "" {
+		labels[string(LabelKeyBuildTrigger)] = string(trigger)
+	}
 
 	// Build parameters
 	var params map[string]interface{}
@@ -119,6 +122,12 @@ func (c *openChoreoClient) TriggerBuild(ctx context.Context, ouID, projectName, 
 		params = *component.Spec.Workflow.Parameters
 	} else {
 		params = make(map[string]interface{})
+	}
+	// The commit is resolved from this read of the component, the one the run is
+	// made from, so a build-settings change racing the build cannot pin one
+	// repository's commit onto another's run.
+	if commitID == "" && resolveCommit != nil {
+		commitID = resolveCommit(ctx, extractRepositoryFromTyped(component.Spec.Workflow))
 	}
 	if commitID != "" {
 		// Set commit in nested repository.revision.commit format expected by workflow
