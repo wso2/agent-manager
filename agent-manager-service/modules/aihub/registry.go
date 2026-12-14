@@ -106,8 +106,8 @@ type RegistryService interface {
 	CreateWithStatus(ctx context.Context, orgID string, in PortalInput, status string) (*Portal, error)
 	Update(ctx context.Context, orgID, handle string, in PortalUpdate) (*Portal, error)
 	UpdateStatus(ctx context.Context, orgID, handle, status string) error
-	// Delete removes a portal registration and its stored key. The portal is not
-	// called.
+	// Delete removes a portal and every draft and listing record made for it. As
+	// in Platform API, the portal is not called: its listings stay there.
 	Delete(ctx context.Context, orgID, handle string) error
 	Credentials
 }
@@ -155,6 +155,9 @@ func (s *registryService) List(ctx context.Context, orgID string, q PortalListQu
 }
 
 func (s *registryService) Get(ctx context.Context, orgID, handle string) (*Portal, error) {
+	if err := checkText(handle); err != nil {
+		return nil, err
+	}
 	p, err := s.repo.GetByHandle(ctx, orgID, strings.TrimSpace(handle))
 	if err != nil {
 		if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -252,9 +255,15 @@ func (s *registryService) Update(ctx context.Context, orgID, handle string, in P
 		}
 	}
 	if in.URL != nil {
-		if p.URL, err = s.validatePushURL(ctx, *in.URL); err != nil {
+		requested, err := s.validatePushURL(ctx, *in.URL)
+		if err != nil {
 			return nil, err
 		}
+		// A pending portal's URL belongs to whoever is setting it up, as on Platform API.
+		if p.Status == PortalStatusPending && requested != p.URL {
+			return nil, fmt.Errorf("%w: spec.url can't change while the API portal is pending", httpx.ErrInvalidInput)
+		}
+		p.URL = requested
 		if err := s.urlTaken(ctx, orgID, p.URL, p.Handle); err != nil {
 			return nil, err
 		}
@@ -348,7 +357,9 @@ func (s *registryService) Delete(ctx context.Context, orgID, handle string) erro
 func (s *registryService) Target(ctx context.Context, p *Portal) (portalclient.Target, error) {
 	key, err := s.secrets.Get(ctx, p.OrgID, sharedKeyPath(p))
 	if err != nil {
-		return portalclient.Target{}, fmt.Errorf("failed to read the API portal's shared key: %w", err)
+		// Unavailable, as on Platform API; the cause stays in the log and the error chain, not the reply.
+		s.logger.ErrorContext(ctx, "Failed to read an API portal's shared key", "orgID", p.OrgID, "portal", p.Handle, "error", err)
+		return portalclient.Target{}, &hiddenCause{msg: ErrPortalUnavailable.Error() + ": its key can't be read", errs: []error{ErrPortalUnavailable, err}}
 	}
 	return portalclient.Target{BaseURL: p.URL, Authorization: portalAuthorizationScheme + key}, nil
 }
@@ -550,3 +561,13 @@ func callerID(ctx context.Context) *string {
 	}
 	return &sub
 }
+
+// hiddenCause is an error whose message is safe to show, while errors.Is and errors.As
+// still reach its cause.
+type hiddenCause struct {
+	msg  string
+	errs []error
+}
+
+func (e *hiddenCause) Error() string   { return e.msg }
+func (e *hiddenCause) Unwrap() []error { return e.errs }

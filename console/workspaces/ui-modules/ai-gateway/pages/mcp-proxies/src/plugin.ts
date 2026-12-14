@@ -26,7 +26,7 @@ import {
   PLUGIN_API_VERSION,
   type PluginManifest,
 } from "@agent-management-platform/types";
-import { Network } from "@wso2/oxygen-ui-icons-react";
+import { Waypoints } from "@wso2/oxygen-ui-icons-react";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
@@ -50,14 +50,23 @@ export const mcpProxiesPlugin: PluginManifest = {
         })),
     },
     {
+      type: "route",
+      id: "llm-proxies",
+      level: "org",
+      path: orgNav.llmProxies.path + "/*",
+      load: () =>
+        import("./index").then((m) => ({ default: m.LLMProxiesOrganization as ComponentType })),
+    },
+    {
       type: "nav-item",
       id: "nav",
       level: "org",
       section: "resources",
-      order: 20,
-      label: "MCP proxies",
-      icon: Network,
+      order: 50,
+      label: "Proxies",
+      icon: Waypoints,
       route: orgNav.mcpProxies,
+      activePaths: [orgNav.llmProxies.wildPath],
       useActivation: useMCPProxiesRead,
     },
   ],

@@ -97,3 +97,60 @@ CREATE TABLE mod_ai_hub_portals (
     CONSTRAINT uq_mod_ai_hub_portals_org_id_url UNIQUE (org_id, url),
     CONSTRAINT ck_mod_ai_hub_portals_1 CHECK (status IN ('pending', 'active', 'failed'))
 );
+
+CREATE TABLE mod_ai_hub_publications (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    portal_id UUID NOT NULL,
+    item_id UUID NOT NULL,
+    kind VARCHAR(20) NOT NULL,
+    is_draft BOOLEAN NOT NULL,
+    status VARCHAR(16),
+    portal_ref VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    version VARCHAR(30) NOT NULL,
+    description VARCHAR(1023),
+    endpoint_url VARCHAR(2048) NOT NULL,
+    production_url VARCHAR(255),
+    sandbox_url VARCHAR(255),
+    card_url VARCHAR(2048),
+    definition TEXT,
+    synced_definition TEXT,
+    agent_visibility VARCHAR(10) NOT NULL,
+    tags JSONB,
+    labels JSONB,
+    subscription_plans JSONB,
+    business_owner VARCHAR(255),
+    business_owner_email VARCHAR(255),
+    technical_owner VARCHAR(255),
+    technical_owner_email VARCHAR(255),
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_by VARCHAR(255),
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_hub_publications PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_hub_publications_org_id_item_id_portal_id_is_draft UNIQUE (org_id, item_id, portal_id, is_draft),
+    CONSTRAINT uq_mod_ai_hub_publications_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_mod_ai_hub_publications_org_id_portal_id FOREIGN KEY (org_id, portal_id) REFERENCES mod_ai_hub_portals (org_id, id),
+    CONSTRAINT ck_mod_ai_hub_publications_1 CHECK (kind IN ('mcp-proxy', 'agent')),
+    CONSTRAINT ck_mod_ai_hub_publications_2 CHECK (status IS NULL OR status IN ('PUBLISHED', 'DEPRECATED')),
+    CONSTRAINT ck_mod_ai_hub_publications_3 CHECK (agent_visibility IN ('VISIBLE', 'HIDDEN'))
+);
+CREATE INDEX idx_mod_ai_hub_publications_portal_id ON mod_ai_hub_publications (portal_id);
+CREATE INDEX idx_mod_ai_hub_publications_item_id ON mod_ai_hub_publications (item_id);
+
+CREATE TABLE mod_ai_hub_publication_contents (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    publication_id UUID NOT NULL,
+    kind VARCHAR(20) NOT NULL,
+    media_type VARCHAR(64) NOT NULL,
+    file_name VARCHAR(255),
+    content BYTEA NOT NULL,
+    updated_by VARCHAR(255),
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_hub_publication_contents PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_hub_publication_contents_org_id_publication_id_kind UNIQUE (org_id, publication_id, kind),
+    CONSTRAINT fk_mod_ai_hub_publication_contents_org_id_publication_id FOREIGN KEY (org_id, publication_id) REFERENCES mod_ai_hub_publications (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_ai_hub_publication_contents_1 CHECK (kind IN ('THUMBNAIL', 'LANDING_PAGE'))
+);

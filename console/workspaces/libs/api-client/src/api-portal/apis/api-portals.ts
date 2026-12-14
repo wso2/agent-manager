@@ -256,7 +256,6 @@ const PORTAL_ERROR_MESSAGES: Record<string, string> = {
   API_PORTAL_NOT_FOUND: "This AI Hub doesn't exist. It may have been removed.",
   API_PORTAL_EXISTS: "An AI Hub with this handle already exists. Choose another handle.",
   API_PORTAL_URL_TAKEN: "This portal is already added as an AI Hub in this organization.",
-  API_PORTAL_NOT_ACTIVE: "This AI Hub isn't active yet.",
   API_PORTAL_UNAVAILABLE:
     "The AI Hub couldn't be reached, or it refused the Portal Access Key. Check the URL and the key.",
   CONFLICT: "This AI Hub was changed at the same time. Reload the page and try again.",
