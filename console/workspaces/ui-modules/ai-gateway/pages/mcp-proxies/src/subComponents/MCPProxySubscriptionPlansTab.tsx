@@ -162,6 +162,12 @@ export function newlyUnavailable(
   );
 }
 
+/** Whether a policy is among the ones the selected plans still need. */
+export const stillMissing = (
+  policy: { name: string; version: string },
+  missing: readonly { name: string; version: string }[],
+): boolean => missing.some((m) => m.name === policy.name && m.version === policy.version);
+
 // setTimeout's longest delay; an expiry further off is waited for in steps.
 const MAX_TIMER_MS = 2_147_483_647;
 
@@ -406,8 +412,16 @@ export function MCPProxySubscriptionPlansTab({
   const [endpoints, setEndpoints] = useState<MCPProxyEndpoint[]>(savedEndpoints);
   const [prompt, setPrompt] = useState<AttachPrompt>(null);
   const [saveError, setSaveError] = useState<string>();
-  useEffect(() => setSelected(offered), [offered]);
-  useEffect(() => setEndpoints(savedEndpoints), [savedEndpoints]);
+  // Saved data arriving resets the edit, and with it any open prompt to attach policies, which
+  // was worked out from the selection it replaces.
+  useEffect(() => {
+    setSelected(offered);
+    setPrompt(null);
+  }, [offered]);
+  useEffect(() => {
+    setEndpoints(savedEndpoints);
+    setPrompt(null);
+  }, [savedEndpoints]);
 
   // Every page: an offered plan past the first still needs its conditions for the policy checks.
   const { data, isLoading, error } = useListAllSubscriptionPlans({
@@ -461,6 +475,7 @@ export function MCPProxySubscriptionPlansTab({
   const discard = () => {
     setSelected(offered);
     setEndpoints(savedEndpoints);
+    setPrompt(null);
     setSaveError(undefined);
   };
   const save = async () => {
@@ -623,7 +638,8 @@ export function MCPProxySubscriptionPlansTab({
           <Button
             variant="contained"
             onClick={() => {
-              if (prompt) attachMissing(prompt.policies);
+              // Only what the current selection still lacks: it may have changed since.
+              if (prompt) attachMissing(prompt.policies.filter((p) => stillMissing(p, missing)));
               setPrompt(null);
             }}
           >
