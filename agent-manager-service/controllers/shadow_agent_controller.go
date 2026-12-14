@@ -668,19 +668,20 @@ func decodeShadowScanResults(
 	body := http.MaxBytesReader(w, r.Body, maxShadowPublishBodyBytes)
 	req, sum, err := services.DecodeShadowScanPublish(body)
 	if err != nil {
+		// A refusal can come before the end of the body. Read the rest (still
+		// bounded), so a client that sends the whole body before reading the
+		// answer gets the refusal, not a closed connection, and a body over
+		// the size limit is refused as too large whatever else is wrong with it.
 		var tooLarge *http.MaxBytesError
+		if !errors.As(err, &tooLarge) {
+			if _, drainErr := io.Copy(io.Discard, body); errors.As(drainErr, &tooLarge) {
+				err = drainErr
+			}
+		}
 		switch {
 		case errors.As(err, &tooLarge):
 			utils.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
 		case utils.IsValidationError(err) != nil:
-			// A refusal can come before the end of the body. Read the rest
-			// (still bounded), so a client that sends the whole body before
-			// reading the answer gets this message, not a closed connection.
-			// A body over the size limit is still refused as too large.
-			if _, err := io.Copy(io.Discard, body); errors.As(err, &tooLarge) {
-				utils.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
-				break
-			}
 			utils.WriteErrorResponse(w, http.StatusBadRequest, utils.IsValidationError(err).Message)
 		default:
 			logger.GetLogger(r.Context()).Warn("Failed to parse scan results", "scanId", id, "error", err)

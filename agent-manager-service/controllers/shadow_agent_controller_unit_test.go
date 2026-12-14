@@ -890,17 +890,34 @@ func TestShadowScanResults_LimitRefusalReachesAClientSendingALargeBody(t *testin
 	assert.Contains(t, string(msg), "These results list 5001 scanned repositories.")
 }
 
-// Results refused for a limit whose body is also over the size limit are
-// refused as too large, as before the body was read one agent at a time.
-func TestShadowScanResults_LimitRefusalOfABodyOverTheSizeLimitIs413(t *testing.T) {
-	body := `{"scannedRepositories":[` + strings.TrimSuffix(strings.Repeat(`"r",`, 5001), ",") +
-		`],"note":"` + strings.Repeat("a", maxShadowPublishBodyBytes) + `"}`
-	r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(body))
-	r.SetPathValue(PathParamShadowScanID, uuid.NewString())
-	w := httptest.NewRecorder()
-	// The service is never reached: calling it would panic.
-	NewShadowAgentController(nil).PublishScanResults(w, r)
-	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+// Results refused before the end of a body that is also over the size limit
+// are refused as too large, as before the body was read one agent at a time.
+// Within the limit they keep their own 400.
+func TestShadowScanResults_RefusalOfABodyOverTheSizeLimitIs413(t *testing.T) {
+	overLimit := strings.Repeat(" ", maxShadowPublishBodyBytes)
+	repos := `{"scannedRepositories":[` + strings.TrimSuffix(strings.Repeat(`"r",`, 5001), ",") + `]}`
+	cases := map[string]struct {
+		body string
+		want int
+	}{
+		"limit refusal":            {repos + overLimit, http.StatusRequestEntityTooLarge},
+		"trailing data":            {`{}x` + overLimit, http.StatusRequestEntityTooLarge},
+		"invalid JSON":             {`{"complete":tru` + overLimit, http.StatusRequestEntityTooLarge},
+		"limit refusal, in limit":  {repos, http.StatusBadRequest},
+		"trailing data, in limit":  {`{}x`, http.StatusBadRequest},
+		"invalid JSON, in limit":   {`{"complete":tru`, http.StatusBadRequest},
+		"over the limit, no error": {`{"note":"` + overLimit + `"}`, http.StatusRequestEntityTooLarge},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
+			r.SetPathValue(PathParamShadowScanID, uuid.NewString())
+			w := httptest.NewRecorder()
+			// The service is never reached: calling it would panic.
+			NewShadowAgentController(nil).PublishScanResults(w, r)
+			assert.Equal(t, tc.want, w.Code)
+		})
+	}
 }
 
 // A request gives its slot back however it ends: a bad body, an error from
