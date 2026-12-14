@@ -68,23 +68,6 @@ func (d listingDetails) applyTo(p *Publication) {
 	p.ProductionURL, p.SandboxURL = d.productionURL, d.sandboxURL
 }
 
-// startWithGateway gives a new draft that names no production URL the gateway
-// URL, as AI Workspace's publish page pre-fills it. From then on the listing
-// keeps the URL it was saved with: a later change of the gateway URL is offered
-// (endpointUrl), not applied, and a save without one clears it. A gateway URL the
-// portal can't keep is refused, so the caller names a production URL.
-func startWithGateway(p *Publication) error {
-	if p.ProductionURL != nil || p.EndpointURL == "" {
-		return nil
-	}
-	u := p.EndpointURL
-	if utf8.RuneCountInString(u) > maxListingURL {
-		return fmt.Errorf("%w: the MCP proxy's gateway URL is over %d characters; set productionUrl", httpx.ErrInvalidInput, maxListingURL)
-	}
-	p.ProductionURL = &u
-	return nil
-}
-
 // productionURL is the production URL a listing shows; empty for none.
 func productionURL(p *Publication) string {
 	return valueOrEmpty(p.ProductionURL)

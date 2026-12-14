@@ -9656,16 +9656,13 @@ paths:
       description: |
         Creates or replaces the draft. The proxy need not be deployed, as on the
         API Control Plane: the endpoint URL is the gateway URL it is deployed on,
-        empty while it is not, and a new draft's production URL starts as it.
-        A new draft gets the tools, resources and prompts its MCP server offers
-        as its definition; an existing draft keeps its definition unless
-        refreshDefinition is set. Every field is replaced: omitted tags, labels
+        empty while it is not. Every field is replaced: omitted URLs, tags, labels
         and owners are cleared; omitted subscriptionPlanIds keep the draft's plans.
-        The body is at most 10 MiB (413). A new draft whose MCP server's tools,
-        resources and prompts are over 1 MiB starts without a definition;
-        refreshDefinition then answers 413. A new draft has no thumbnail or landing page,
-        even when the listing is published (as on Platform API): publishing it
-        clears the portal's, unless they are set on the draft first.
+        The body is at most 10 MiB (413). A new draft holds only what is sent, even
+        when the listing is published (as on Platform API): it has no definition,
+        which publishing needs (set it with PUT .../draft/definition), and no
+        thumbnail or landing page, so publishing it clears the portal's unless they
+        are set on the draft first.
       operationId: saveMCPProxyPublicationDraft
       requestBody:
         required: true
@@ -9695,7 +9692,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
         "413":
-          description: The body is over 10 MiB, or refreshDefinition read a definition over 1 MiB (DEFINITION_TOO_LARGE)
+          description: The body is over 10 MiB
           content:
             application/json:
               schema:
@@ -16156,8 +16153,8 @@ components:
           maxLength: 255
           description: >-
             The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only
-            the length; an MCP server is reached over HTTP, so other schemes are refused. A new draft without one
-            starts with the gateway URL (endpointUrl); on a saved draft, leaving it out clears it.
+            the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it
+            out shows none; endpointUrl is the gateway URL to offer.
         sandboxUrl:
           type: string
           maxLength: 255
@@ -16181,17 +16178,14 @@ components:
             maxLength: 255
         owners:
           $ref: "#/components/schemas/ListingOwners"
-        refreshDefinition:
-          type: boolean
-          description: Replace an existing draft's definition with the proxy's current tools, resources and prompts.
         subscriptionPlanIds:
           type: array
           description: >-
             Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as
             Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be
             active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated,
-            deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans; a new
-            draft then starts with every active plan the proxy offers. An empty list offers none. Every plan that
+            deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans,
+            none for a new draft. An empty list offers none. Every plan that
             can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request
             limits there.
           items:
@@ -16429,8 +16423,7 @@ components:
         gatewayUrl:
           type: string
           description: >-
-            The gateway URL the proxy is served on now, which a new draft starts with as its production URL
-            unless it names another. Left out when the proxy is not deployed.
+            The gateway URL the proxy is served on now, to offer as a draft's production URL. Left out when the proxy is not deployed.
     AgentSetup:
       type: object
       required: [otlpEndpoint, queryUrl]

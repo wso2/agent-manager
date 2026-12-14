@@ -641,7 +641,7 @@ Unique (org_id, handle), (org_id, id) and (org_id, url).
 | version | short text (30) | no | |
 | description | short text (1023) | yes | |
 | endpoint_url | short text (2048) | no | The gateway URL |
-| production_url | short text (255) | yes | The production URL the listing shows, null for none; a new draft starts with the gateway URL |
+| production_url | short text (255) | yes | The production URL the listing shows, null for none |
 | sandbox_url | short text (255) | yes | The sandbox URL the listing shows |
 | card_url | short text (2048) | yes | Agents: where the card is read; null means below the gateway URL |
 | definition | long text | yes | MCP tools, resources and prompts, or the agent's card, as JSON |

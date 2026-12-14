@@ -22,7 +22,7 @@ type MCPProxyPublicationListResponse struct {
 	// Number of items.
 	Count int32                        `json:"count"`
 	List  []MCPProxyPublicationSummary `json:"list"`
-	// The gateway URL the proxy is served on now, which a new draft starts with as its production URL unless it names another. Left out when the proxy is not deployed.
+	// The gateway URL the proxy is served on now, to offer as a draft's production URL. Left out when the proxy is not deployed.
 	GatewayUrl *string `json:"gatewayUrl,omitempty"`
 }
 

@@ -17,9 +17,7 @@
 package gwsvc
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
@@ -62,8 +60,8 @@ func (c *MCPCatalog) Describe(ctx context.Context, orgID, handle string) (*mcpca
 	if proxy.ProjectUUID != nil {
 		return nil, mcpcatalogv1.ErrProjectOwned
 	}
-	// Built from the proxy just read, as Get would, so its details, tools and
-	// placement all come from the same read.
+	// Built from the proxy just read, as Get would, so its details and placement
+	// all come from the same read.
 	dto := convertModelMCPProxyToSpec(proxy)
 	if dto == nil {
 		return nil, mcpcatalogv1.ErrNotFound
@@ -80,9 +78,6 @@ func (c *MCPCatalog) Describe(ctx context.Context, orgID, handle string) (*mcpca
 		// The plans it offers, as stored: they are offered on every endpoint.
 		SubscriptionPlans: append([]string(nil), proxy.Configuration.SubscriptionPlans...),
 	}
-	if err := c.describeServer(ctx, orgID, proxy, out); err != nil {
-		return nil, err
-	}
 	// AMP 2.x has one environment per organization, so the first deployed
 	// binding is the one served. Its gateway comes from the placement just read,
 	// which reads only the organization's own gateways.
@@ -94,32 +89,4 @@ func (c *MCPCatalog) Describe(ctx context.Context, orgID, handle string) (*mcpca
 		return out, nil
 	}
 	return out, mcpcatalogv1.ErrNotDeployed
-}
-
-// describeServer fills in the tools, resources and prompts of the core MCP server the
-// proxy fronts: a proxy keeps none of its own.
-func (c *MCPCatalog) describeServer(ctx context.Context, orgID string, proxy *gwmodels.MCPProxy, out *mcpcatalogv1.Proxy) error {
-	if proxy.MCPServerID == nil {
-		return nil
-	}
-	server, err := c.proxies.coreAPI.GetMCPServerByID(ctx, orgID, *proxy.MCPServerID)
-	if err != nil {
-		return fmt.Errorf("failed to read the MCP server of MCP proxy %s: %w", proxy.UUID, err)
-	}
-	for _, list := range []struct {
-		name string
-		raw  json.RawMessage
-		out  *[]map[string]any
-	}{{"tools", server.Tools, &out.Tools}, {"resources", server.Resources, &out.Resources}, {"prompts", server.Prompts, &out.Prompts}} {
-		if len(list.raw) == 0 {
-			continue
-		}
-		// Numbers stay as written: as float64, a large one in a tool's schema would change.
-		dec := json.NewDecoder(bytes.NewReader(list.raw))
-		dec.UseNumber()
-		if err := dec.Decode(list.out); err != nil {
-			return fmt.Errorf("failed to read the %s of MCP server %s: %w", list.name, server.ID, err)
-		}
-	}
-	return nil
 }

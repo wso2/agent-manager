@@ -107,9 +107,6 @@ func (c *mcpController) SaveMCPProxyDraft(w http.ResponseWriter, r *http.Request
 			TechnicalOwnerEmail: valueOrEmpty(o.TechnicalOwnerEmail),
 		}
 	}
-	if req.RefreshDefinition != nil {
-		in.RefreshDefinition = *req.RefreshDefinition
-	}
 	ouID, portal, proxy := publicationPath(r)
 	pub, err := c.publications.SaveDraft(r.Context(), ouID, portal, proxy, in)
 	if err != nil {

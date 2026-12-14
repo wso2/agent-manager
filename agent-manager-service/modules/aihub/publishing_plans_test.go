@@ -55,7 +55,7 @@ func (f *fixture) withPlans(offered []string, plans ...ListingPlan) *publishingS
 	return s
 }
 
-func TestSaveDraftStartsWithTheProxysActivePlans(t *testing.T) {
+func TestNewDraftOffersNoPlansUnlessSent(t *testing.T) {
 	f := newFixture(t)
 	s := f.withPlans([]string{"gold", "old"},
 		ListingPlan{Handle: "gold", Name: "Gold", Usable: true},
@@ -65,8 +65,8 @@ func TestSaveDraftStartsWithTheProxysActivePlans(t *testing.T) {
 	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error { saved = p; return nil }
 	l, err := s.SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)
-	assert.Equal(t, []string{"gold"}, saved.SubscriptionPlans)
-	assert.Equal(t, []PlanRef{{Handle: "gold", Name: "Gold"}}, l.Plans)
+	assert.Empty(t, saved.SubscriptionPlans)
+	assert.Empty(t, l.Plans)
 }
 
 func TestSaveDraftPlans(t *testing.T) {
@@ -346,7 +346,7 @@ func TestSaveDraftRequestPlans(t *testing.T) {
 	}
 }
 
-// A listing can offer any number of plans, filled in or chosen.
+// A listing can offer any number of plans.
 func TestListingPlansHaveNoLimit(t *testing.T) {
 	f := newFixture(t)
 	var offered []string
@@ -356,10 +356,7 @@ func TestListingPlansHaveNoLimit(t *testing.T) {
 		offered, plans = append(offered, h), append(plans, ListingPlan{Handle: h, Usable: true})
 	}
 	s := f.withPlans(offered, plans...)
-	filledIn, err := s.draftPlans(context.Background(), testPortalOU, offered, nil, nil, true, true)
-	require.NoError(t, err)
-	assert.Equal(t, offered, filledIn)
-	chosen, err := s.draftPlans(context.Background(), testPortalOU, offered, filledIn, offered, false, false)
+	chosen, err := s.draftPlans(context.Background(), testPortalOU, offered, nil, offered, false)
 	require.NoError(t, err)
 	assert.Equal(t, offered, chosen)
 }
@@ -371,9 +368,7 @@ func TestPlanLookupFailures(t *testing.T) {
 	s := f.service()
 	s.SetPlans(func(context.Context, string, []string) (map[string]ListingPlan, error) { return nil, down })
 	ctx, gold := context.Background(), []string{"gold"}
-	_, err := s.draftPlans(ctx, testPortalOU, gold, nil, nil, true, true)
-	assert.ErrorIs(t, err, down)
-	_, err = s.draftPlans(ctx, testPortalOU, gold, nil, gold, false, true)
+	_, err := s.draftPlans(ctx, testPortalOU, gold, nil, gold, false)
 	assert.ErrorIs(t, err, down)
 	_, err = s.publishPlans(ctx, testPortalOU, gold, gold)
 	assert.ErrorIs(t, err, down)
@@ -386,13 +381,10 @@ func TestExpiredPlanCantBeAdded(t *testing.T) {
 	f := newFixture(t)
 	s := f.withPlans([]string{"gold", "old"}, ListingPlan{Handle: "gold", Usable: true}, ListingPlan{Handle: "old", Usable: true, Expired: true})
 	ctx := context.Background()
-	filled, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, nil, nil, true, true)
-	require.NoError(t, err)
-	assert.Equal(t, []string{"gold"}, filled, "a new draft doesn't start with it")
-	_, err = s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, []string{"gold"}, []string{"gold", "old"}, false, false)
+	_, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, []string{"gold"}, []string{"gold", "old"}, false)
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.Contains(t, err.Error(), "expired: old")
-	kept, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, []string{"old"}, []string{"old"}, false, false)
+	kept, err := s.draftPlans(ctx, testPortalOU, []string{"gold", "old"}, []string{"old"}, []string{"old"}, false)
 	require.NoError(t, err)
 	assert.Equal(t, []string{"old"}, kept)
 }
@@ -401,7 +393,7 @@ func TestExpiredPlanCantBeAdded(t *testing.T) {
 func TestEveryBadPlanIsNamed(t *testing.T) {
 	f := newFixture(t)
 	s := f.withPlans([]string{"gold", "off"}, ListingPlan{Handle: "gold", Usable: true}, ListingPlan{Handle: "off"})
-	_, err := s.draftPlans(context.Background(), testPortalOU, []string{"gold", "off"}, nil, []string{"off", "gone", "other"}, false, false)
+	_, err := s.draftPlans(context.Background(), testPortalOU, []string{"gold", "off"}, nil, []string{"off", "gone", "other"}, false)
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.Contains(t, err.Error(), "expired: off")
 	assert.Contains(t, err.Error(), "(its Plans tab): gone, other")
@@ -429,14 +421,14 @@ func TestPlanHandlesAreCheckedBeforeAnyRead(t *testing.T) {
 	})
 	ctx := context.Background()
 	for _, bad := range []string{"a\x00", strings.Repeat("x", maxPlanHandle+1), "\xff"} {
-		_, err := s.draftPlans(ctx, testPortalOU, []string{"gold"}, nil, []string{bad}, false, false)
+		_, err := s.draftPlans(ctx, testPortalOU, []string{"gold"}, nil, []string{bad}, false)
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput, "%q", bad)
 	}
 	many := make([]string, 0, 1000)
 	for i := range 1000 {
 		many = append(many, fmt.Sprintf("plan-%d", i))
 	}
-	_, err := s.draftPlans(ctx, testPortalOU, []string{"gold"}, nil, append(many, "gold"), false, false)
+	_, err := s.draftPlans(ctx, testPortalOU, []string{"gold"}, nil, append(many, "gold"), false)
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.Equal(t, 1, reads, "only the offered plan is read")
 }

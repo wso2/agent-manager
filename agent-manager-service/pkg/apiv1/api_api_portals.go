@@ -3512,16 +3512,13 @@ SaveMCPProxyPublicationDraft Save the draft listing of an MCP proxy for a portal
 
 Creates or replaces the draft. The proxy need not be deployed, as on the
 API Control Plane: the endpoint URL is the gateway URL it is deployed on,
-empty while it is not, and a new draft's production URL starts as it.
-A new draft gets the tools, resources and prompts its MCP server offers
-as its definition; an existing draft keeps its definition unless
-refreshDefinition is set. Every field is replaced: omitted tags, labels
+empty while it is not. Every field is replaced: omitted URLs, tags, labels
 and owners are cleared; omitted subscriptionPlanIds keep the draft's plans.
-The body is at most 10 MiB (413). A new draft whose MCP server's tools,
-resources and prompts are over 1 MiB starts without a definition;
-refreshDefinition then answers 413. A new draft has no thumbnail or landing page,
-even when the listing is published (as on Platform API): publishing it
-clears the portal's, unless they are set on the draft first.
+The body is at most 10 MiB (413). A new draft holds only what is sent, even
+when the listing is published (as on Platform API): it has no definition,
+which publishing needs (set it with PUT .../draft/definition), and no
+thumbnail or landing page, so publishing it clears the portal's unless they
+are set on the draft first.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param portalHandle API portal handle

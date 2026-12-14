@@ -149,7 +149,7 @@ tables:
       - {name: version, type: text, size: 30}
       - {name: description, type: text, size: 1023, nullable: true}
       - {name: endpoint_url, type: text, size: 2048}
-      # The URLs the listing shows; NULL shows none. A new draft starts with the gateway URL as production.
+      # The URLs the listing shows; NULL shows none.
       - {name: production_url, type: text, size: 255, nullable: true}
       - {name: sandbox_url, type: text, size: 255, nullable: true}
       # Agents: where A2A clients read the listing's card. NULL means endpoint_url's

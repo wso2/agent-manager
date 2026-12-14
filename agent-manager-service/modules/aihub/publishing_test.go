@@ -72,8 +72,7 @@ func newFixture(t *testing.T) *fixture {
 		},
 		catalog: &stubCatalog{proxy: &mcpcatalogv1.Proxy{
 			ID: uuid.NewString(), Handle: "deepwiki", Name: "DeepWiki", Version: "v1",
-			URL:   "https://gw.example.com/deepwiki/mcp",
-			Tools: []map[string]any{{"name": "read_wiki"}, {"name": "ask"}},
+			URL: "https://gw.example.com/deepwiki/mcp",
 		}},
 		// No thumbnail or landing page unless a test stores one.
 		pubs: &PublicationRepositoryMock{
@@ -129,7 +128,9 @@ func notFound(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication
 	return nil, gorm.ErrRecordNotFound
 }
 
-func TestSaveDraftCreatesFromProxy(t *testing.T) {
+// A new draft holds only what was sent, as on Platform API: no tools, URL or plans of the
+// proxy's are added.
+func TestSaveDraftCreatesWhatWasSent(t *testing.T) {
 	f := newFixture(t)
 	var saved *Publication
 	f.pubs.GetFunc = notFound
@@ -146,16 +147,16 @@ func TestSaveDraftCreatesFromProxy(t *testing.T) {
 	assert.Equal(t, "deepwiki", saved.PortalRef, "the listing handle is the proxy handle")
 	assert.Equal(t, "https://gw.example.com/deepwiki/mcp", saved.EndpointURL)
 	assert.Equal(t, f.catalog.id(), saved.ItemID)
-	assert.JSONEq(t, twoTools, *saved.Definition)
-	require.NotNil(t, saved.SyncedDefinition, "a new draft is synced with the proxy")
-	assert.JSONEq(t, twoTools, *saved.SyncedDefinition)
-	assert.Equal(t, DefinitionCounts{Tools: 2}, l.Counts)
+	assert.Nil(t, saved.Definition)
+	assert.Nil(t, saved.SyncedDefinition)
+	assert.Nil(t, saved.ProductionURL)
+	assert.Empty(t, saved.SubscriptionPlans)
+	assert.Equal(t, DefinitionCounts{}, l.Counts)
 	assert.Empty(t, l.ViewURL, "a draft has no page on the portal")
 }
 
 // As on the API Control Plane, a proxy not deployed can be listed: it has no
-// gateway URL, so the listing starts without a production URL, and its tools
-// are the ones stored when it was added.
+// gateway URL.
 func TestSaveDraftOfAProxyNotDeployed(t *testing.T) {
 	f := newFixture(t)
 	f.catalog.proxy.URL = ""
@@ -171,8 +172,6 @@ func TestSaveDraftOfAProxyNotDeployed(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, saved)
 	assert.Empty(t, saved.EndpointURL)
-	assert.Nil(t, saved.ProductionURL, "no gateway URL to start the production URL with")
-	assert.JSONEq(t, twoTools, *saved.Definition)
 
 	t.Run("with a production URL set", func(t *testing.T) {
 		saved = nil
@@ -184,7 +183,7 @@ func TestSaveDraftOfAProxyNotDeployed(t *testing.T) {
 	})
 }
 
-func TestSaveDraftKeepsDefinitionUnlessRefreshed(t *testing.T) {
+func TestSaveDraftKeepsDefinition(t *testing.T) {
 	f := newFixture(t)
 	custom := `{"tools":[{"name":"only_this"}],"resources":[],"prompts":[]}`
 	existing := f.draft(custom)
@@ -198,13 +197,6 @@ func TestSaveDraftKeepsDefinitionUnlessRefreshed(t *testing.T) {
 	_, err := svc.SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v2"})
 	require.NoError(t, err)
 	assert.JSONEq(t, custom, *stored.Definition)
-
-	_, err = svc.SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki",
-		DraftInput{DisplayName: "D", Version: "v2", RefreshDefinition: true})
-	require.NoError(t, err)
-	assert.JSONEq(t, twoTools, *stored.Definition)
-	require.NotNil(t, stored.SyncedDefinition, "a refresh syncs the draft with the proxy")
-	assert.JSONEq(t, twoTools, *stored.SyncedDefinition)
 }
 
 // The synced definition records everything the server offered at the last sync, so the
@@ -254,15 +246,6 @@ func TestSaveDraftRefusals(t *testing.T) {
 		"project proxy": {
 			setup: func(f *fixture) { f.catalog.proxy, f.catalog.err = nil, mcpcatalogv1.ErrProjectOwned },
 			in:    DraftInput{DisplayName: "D", Version: "v1"}, want: httpx.ErrInvalidInput,
-		},
-		"gateway URL the portal can't keep": {
-			setup: func(f *fixture) {
-				f.catalog.proxy.URL = "https://gw.example.com/" + strings.Repeat("a", maxListingURL)
-				f.pubs.GetFunc = func(context.Context, string, uuid.UUID, uuid.UUID, bool) (*Publication, error) {
-					return nil, gorm.ErrRecordNotFound
-				}
-			},
-			in: DraftInput{DisplayName: "D", Version: "v1"}, want: httpx.ErrInvalidInput,
 		},
 	}
 	for name, tc := range cases {
@@ -689,36 +672,6 @@ func TestClearingLabelsAfterAnUnrecordedPublish(t *testing.T) {
 	assert.Equal(t, []string{defaultView}, sent.Labels)
 }
 
-func TestDefinitionFromProxy(t *testing.T) {
-	got, err := definitionFromProxy(&mcpcatalogv1.Proxy{Tools: []map[string]any{{"name": "ask"}, {"title": "no name"}, {"name": " "}}})
-	require.NoError(t, err)
-	assert.JSONEq(t, `{"tools":[{"name":"ask"}],"resources":[],"prompts":[]}`, *got, "an unnamed tool doesn't hide the others")
-
-	got, err = definitionFromProxy(&mcpcatalogv1.Proxy{})
-	require.NoError(t, err)
-	assert.Nil(t, got)
-
-	tooBig := []map[string]any{{"name": strings.Repeat("x", MaxDefinitionBytes)}}
-	_, err = definitionFromProxy(&mcpcatalogv1.Proxy{Tools: tooBig})
-	assert.ErrorIs(t, err, ErrDefinitionTooLarge)
-
-	t.Run("a draft still saves, and a refresh says why", func(t *testing.T) {
-		f := newFixture(t)
-		f.catalog.proxy.Tools = tooBig
-		f.pubs.GetFunc = notFound
-		f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error {
-			assert.Nil(t, p.Definition)
-			return nil
-		}
-		_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
-		require.NoError(t, err)
-		f.onlyDraft(f.draft(twoTools))
-		_, err = f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki",
-			DraftInput{DisplayName: "D", Version: "v1", RefreshDefinition: true})
-		assert.ErrorIs(t, err, ErrDefinitionTooLarge)
-	})
-}
-
 // The three publishing actions record which portal they acted on.
 func TestPublishingAuditNamesThePortal(t *testing.T) {
 	rec := &recordedAudit{details: map[string]any{}}
@@ -990,8 +943,8 @@ func TestNewDraftRemovedWhenItsProxyCantBeChecked(t *testing.T) {
 // read afterwards: what is known is kept, the rest is marked unknown.
 func TestSavedDraftIsReportedWhenItsDetailsCantBeRead(t *testing.T) {
 	f := newFixture(t)
-	f.pubs.GetFunc = notFound
-	f.pubs.CreateDraftFunc = func(context.Context, *Publication) error { return nil }
+	f.onlyDraft(f.draft(twoTools))
+	f.pubs.UpdateDraftFunc = func(context.Context, *Publication, time.Time) error { return nil }
 	f.pubs.ContentKindsFunc = func(context.Context, string, uuid.UUID) ([]string, error) { return nil, errors.New("db down") }
 	l, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", DraftInput{DisplayName: "D", Version: "v1"})
 	require.NoError(t, err)

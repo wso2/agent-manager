@@ -57,7 +57,6 @@ func newPublishingWorld(t *testing.T) *publishingWorld {
 		catalog: &stubCatalog{proxy: &mcpcatalogv1.Proxy{
 			ID: uuid.NewString(), Handle: "deepwiki", Name: "DeepWiki", Version: "v1",
 			URL:               "https://gw.example.com/deepwiki/mcp",
-			Tools:             []map[string]any{{"name": "read_wiki"}, {"name": "ask"}},
 			SubscriptionPlans: []string{"gold"},
 		}},
 	}
@@ -144,8 +143,9 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 	w.call(t, http.MethodPost, "/deprecate", "", http.StatusConflict)
 
 	draft := decodeBody(t, w.call(t, http.MethodPut, "/draft", wholeDraft, http.StatusOK))
-	assert.Equal(t, "https://gw.example.com/deepwiki/mcp", draft["productionUrl"], "a new draft starts with the gateway URL")
-	assert.Equal(t, map[string]any{"tools": 2.0, "resources": 0.0, "prompts": 0.0}, draft["definition"])
+	assert.Empty(t, draft["productionUrl"], "a new draft holds only what was sent")
+	assert.Equal(t, "https://gw.example.com/deepwiki/mcp", draft["endpointUrl"])
+	assert.Equal(t, map[string]any{"tools": 0.0, "resources": 0.0, "prompts": 0.0}, draft["definition"])
 	assert.Equal(t, "HIDDEN", draft["agentVisibility"])
 
 	// The definition, and what it was last synced with. Large numbers stay as written.
@@ -183,9 +183,8 @@ func TestPublishingRoutesLifecycle(t *testing.T) {
 
 	// A second draft without labels: the portal is told to use its default view.
 	w.call(t, http.MethodPut, "/draft", `{"displayName":"DeepWiki 2","version":"v2"}`, http.StatusOK)
-	w.catalog.proxy.Tools = []map[string]any{{"name": "read_wiki"}, {"name": "ask"}, {"name": "search"}}
-	refreshed := decodeBody(t, w.call(t, http.MethodPut, "/draft", `{"displayName":"DeepWiki 2","version":"v2","refreshDefinition":true}`, http.StatusOK))
-	assert.Equal(t, 3.0, refreshed["definition"].(map[string]any)["tools"], "a refresh takes the server's current tools")
+	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest)
+	w.call(t, http.MethodPut, "/draft/definition", twoTools, http.StatusNoContent)
 	w.call(t, http.MethodPut, "/draft/landing-page", "x", http.StatusNoContent)
 	w.call(t, http.MethodGet, "/draft/landing-page", "", http.StatusOK)
 	w.call(t, http.MethodDelete, "/draft/landing-page", "", http.StatusNoContent)
@@ -229,7 +228,6 @@ func TestPublishingRoutesRefuseBadBodies(t *testing.T) {
 // A listing with no definition has none to read, as on Platform API.
 func TestPublishingRoutesDefinitionNotSet(t *testing.T) {
 	w := newPublishingWorld(t)
-	w.catalog.proxy.Tools = nil
 	w.call(t, http.MethodPut, "/draft", wholeDraft, http.StatusOK)
 	w.call(t, http.MethodGet, "/draft/definition", "", http.StatusNotFound)
 	w.call(t, http.MethodPost, "/publish", "", http.StatusBadRequest)

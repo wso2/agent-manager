@@ -31,8 +31,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
-// As on the API Control Plane's publish page: a production URL that starts as the
-// gateway URL and is kept as saved, and an optional sandbox URL.
+// As on the API Control Plane's publish page: the URLs are kept as sent, and
+// both are optional.
 func TestSaveDraftURLs(t *testing.T) {
 	f := newFixture(t)
 	f.pubs.GetFunc = notFound
@@ -45,13 +45,11 @@ func TestSaveDraftURLs(t *testing.T) {
 	}
 	gateway := f.catalog.proxy.URL
 
-	// A new draft without one starts with the gateway URL, stored; no sandbox.
+	// The gateway URL is offered (endpointUrl), not filled in.
 	require.NoError(t, save(DraftInput{}))
 	assert.Equal(t, gateway, saved.EndpointURL)
-	require.NotNil(t, saved.ProductionURL)
-	assert.Equal(t, gateway, *saved.ProductionURL)
+	assert.Nil(t, saved.ProductionURL)
 	assert.Nil(t, saved.SandboxURL)
-	assert.Equal(t, gateway, productionURL(saved))
 
 	// A URL of one's own, and a sandbox.
 	require.NoError(t, save(DraftInput{ProductionURL: "https://api.example.com/mcp", SandboxURL: "https://sandbox.example.com/mcp"}))

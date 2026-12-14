@@ -4424,16 +4424,13 @@ type MCPProxyPublicationDraftRequest struct {
 	// Owners Contacts the portal shows with the listing.
 	Owners *ListingOwners `json:"owners,omitempty"`
 
-	// ProductionUrl The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. A new draft without one starts with the gateway URL (endpointUrl); on a saved draft, leaving it out clears it.
+	// ProductionUrl The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; endpointUrl is the gateway URL to offer.
 	ProductionUrl *string `json:"productionUrl,omitempty"`
-
-	// RefreshDefinition Replace an existing draft's definition with the proxy's current tools, resources and prompts.
-	RefreshDefinition *bool `json:"refreshDefinition,omitempty"`
 
 	// SandboxUrl The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
 	SandboxUrl *string `json:"sandboxUrl,omitempty"`
 
-	// SubscriptionPlanIds Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated, deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans; a new draft then starts with every active plan the proxy offers. An empty list offers none. Every plan that can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request limits there.
+	// SubscriptionPlanIds Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated, deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans, none for a new draft. An empty list offers none. Every plan that can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request limits there.
 	SubscriptionPlanIds *[]string `json:"subscriptionPlanIds,omitempty"`
 	Tags                *[]string `json:"tags,omitempty"`
 	Version             string    `json:"version"`
@@ -4489,7 +4486,7 @@ type MCPProxyPublicationListResponse struct {
 	// Count Number of items.
 	Count int32 `json:"count"`
 
-	// GatewayUrl The gateway URL the proxy is served on now, which a new draft starts with as its production URL unless it names another. Left out when the proxy is not deployed.
+	// GatewayUrl The gateway URL the proxy is served on now, to offer as a draft's production URL. Left out when the proxy is not deployed.
 	GatewayUrl *string                      `json:"gatewayUrl,omitempty"`
 	List       []MCPProxyPublicationSummary `json:"list"`
 }

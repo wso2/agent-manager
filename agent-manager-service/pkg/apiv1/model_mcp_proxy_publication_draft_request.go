@@ -22,7 +22,7 @@ type MCPProxyPublicationDraftRequest struct {
 	DisplayName string  `json:"displayName"`
 	Version     string  `json:"version"`
 	Description *string `json:"description,omitempty"`
-	// The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. A new draft without one starts with the gateway URL (endpointUrl); on a saved draft, leaving it out clears it.
+	// The production URL the listing shows: an absolute http(s) URL, kept as saved. Platform API checks only the length; an MCP server is reached over HTTP, so other schemes are refused. Leaving it out shows none; endpointUrl is the gateway URL to offer.
 	ProductionUrl *string `json:"productionUrl,omitempty"`
 	// The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
 	SandboxUrl *string `json:"sandboxUrl,omitempty"`
@@ -32,9 +32,7 @@ type MCPProxyPublicationDraftRequest struct {
 	// Handles of the portal labels that show the listing. None means the portal's default label; clearing them on a published listing needs the portal to have a label called default.
 	Labels []string       `json:"labels,omitempty"`
 	Owners *ListingOwners `json:"owners,omitempty"`
-	// Replace an existing draft's definition with the proxy's current tools, resources and prompts.
-	RefreshDefinition *bool `json:"refreshDefinition,omitempty"`
-	// Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated, deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans; a new draft then starts with every active plan the proxy offers. An empty list offers none. Every plan that can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request limits there.
+	// Handles of the subscription plans the listing offers, from those the MCP proxy offers (its Plans tab), as Platform API's subscriptionPlanIds, following the MCP proxy's own plan rules. Each added plan must be active, not deprecated and not expired; a plan the draft already offers stays after it is deactivated, deprecated or expired, and can be removed but not added back. Leaving it out keeps the draft's plans, none for a new draft. An empty list offers none. Every plan that can't be offered is named (400). Publishing creates each plan on the portal if it lacks it, or updates its name and request limits there.
 	SubscriptionPlanIds []string `json:"subscriptionPlanIds,omitempty"`
 }
 
@@ -329,38 +327,6 @@ func (o *MCPProxyPublicationDraftRequest) SetOwners(v ListingOwners) {
 	o.Owners = &v
 }
 
-// GetRefreshDefinition returns the RefreshDefinition field value if set, zero value otherwise.
-func (o *MCPProxyPublicationDraftRequest) GetRefreshDefinition() bool {
-	if o == nil || IsNil(o.RefreshDefinition) {
-		var ret bool
-		return ret
-	}
-	return *o.RefreshDefinition
-}
-
-// GetRefreshDefinitionOk returns a tuple with the RefreshDefinition field value if set, nil otherwise
-// and a boolean to check if the value has been set.
-func (o *MCPProxyPublicationDraftRequest) GetRefreshDefinitionOk() (*bool, bool) {
-	if o == nil || IsNil(o.RefreshDefinition) {
-		return nil, false
-	}
-	return o.RefreshDefinition, true
-}
-
-// HasRefreshDefinition returns a boolean if a field has been set.
-func (o *MCPProxyPublicationDraftRequest) HasRefreshDefinition() bool {
-	if o != nil && !IsNil(o.RefreshDefinition) {
-		return true
-	}
-
-	return false
-}
-
-// SetRefreshDefinition gets a reference to the given bool and assigns it to the RefreshDefinition field.
-func (o *MCPProxyPublicationDraftRequest) SetRefreshDefinition(v bool) {
-	o.RefreshDefinition = &v
-}
-
 // GetSubscriptionPlanIds returns the SubscriptionPlanIds field value if set, zero value otherwise.
 func (o *MCPProxyPublicationDraftRequest) GetSubscriptionPlanIds() []string {
 	if o == nil || IsNil(o.SubscriptionPlanIds) {
@@ -425,9 +391,6 @@ func (o MCPProxyPublicationDraftRequest) ToMap() (map[string]interface{}, error)
 	}
 	if !IsNil(o.Owners) {
 		toSerialize["owners"] = o.Owners
-	}
-	if !IsNil(o.RefreshDefinition) {
-		toSerialize["refreshDefinition"] = o.RefreshDefinition
 	}
 	if !IsNil(o.SubscriptionPlanIds) {
 		toSerialize["subscriptionPlanIds"] = o.SubscriptionPlanIds

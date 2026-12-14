@@ -141,28 +141,15 @@ func cleanPlanHandles(handles []string) ([]string, error) {
 	return out, nil
 }
 
-// draftPlans decides the plans a saved draft offers. requested nil keeps current; a new draft (current nil and
-// isNew) starts with the usable plans the proxy offers. A requested list must name plans the proxy offers that are
+// draftPlans decides the plans a saved draft offers. keep leaves the current ones, none for a
+// new draft. A requested list must name plans the proxy offers that are
 // usable; a plan the draft already offers may stay as it is, so saving other details still works after a
 // plan was deactivated (publishing then refuses it).
 func (s *publishingService) draftPlans(
-	ctx context.Context, orgID string, offered, current, requested []string, keep, isNew bool,
+	ctx context.Context, orgID string, offered, current, requested []string, keep bool,
 ) ([]string, error) {
-	if keep && !isNew {
-		return current, nil
-	}
 	if keep {
-		plans, err := s.lookupPlans(ctx, orgID, offered)
-		if err != nil {
-			return nil, err
-		}
-		out := []string{}
-		for _, h := range offered {
-			if plans[h].Usable && !plans[h].Expired {
-				out = append(out, h)
-			}
-		}
-		return out, nil
+		return current, nil
 	}
 	handles, err := cleanPlanHandles(requested)
 	if err != nil {

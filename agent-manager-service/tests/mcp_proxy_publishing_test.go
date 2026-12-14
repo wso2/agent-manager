@@ -42,8 +42,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
-// With the real AI Gateway and AI Hub on, a draft lists the tools of the MCP server the proxy fronts, and
-// deleting the MCP proxy removes its listing records, by the AI Gateway's event.
+// With the real AI Gateway and AI Hub on, a draft holds only what was sent, and deleting the MCP proxy
+// removes its listing records, by the AI Gateway's event.
 func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 	app, _ := apitestutils.MakeAppClientWithWorkers(t, wiring.TestClients{
 		PlatformRepository: apitestutils.CreateMockPlatformRepository(),
@@ -96,8 +96,7 @@ func TestDeletingAnMCPProxyRemovesItsListings(t *testing.T) {
 
 	base := "/api-portals/" + portal + "/mcp-proxies/" + proxy
 	call(http.MethodPut, base+"/draft", map[string]any{"displayName": "Weather", "version": "v1.0"}, http.StatusOK)
-	assert.Contains(t, string(call(http.MethodGet, base+"/draft/definition", nil, http.StatusOK)), "forecast",
-		"the tools of the MCP server")
+	call(http.MethodGet, base+"/draft/definition", nil, http.StatusNotFound)
 
 	listings := func() int64 {
 		var n int64

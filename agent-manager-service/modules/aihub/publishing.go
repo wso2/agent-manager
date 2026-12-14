@@ -66,10 +66,8 @@ type DraftInput struct {
 	DisplayName string
 	Version     string
 	Description string
-	// ProductionURL is the production URL the listing shows; empty for none, except
-	// that a new draft then starts with the gateway URL. SandboxURL is its sandbox
-	// URL; empty for none. Both are absolute http(s) URLs, as on the API Control
-	// Plane's publish page.
+	// ProductionURL and SandboxURL are the URLs the listing shows; empty for none.
+	// Both are absolute http(s) URLs, as on the API Control Plane's publish page.
 	ProductionURL string
 	SandboxURL    string
 	// AgentVisibility is VISIBLE or HIDDEN; empty means VISIBLE.
@@ -79,12 +77,9 @@ type DraftInput struct {
 	// means the portal's default view.
 	Labels []string
 	Owners Owners
-	// RefreshDefinition replaces an existing draft's definition with the proxy's
-	// current tools, resources and prompts.
-	RefreshDefinition bool
 	// SubscriptionPlans are the handles of the plans the listing offers, from
-	// those the proxy offers. Nil keeps the draft's; a new draft then starts
-	// with every active plan the proxy offers. Empty offers none.
+	// those the proxy offers. Nil keeps the draft's, none for a new draft. Empty
+	// offers none.
 	SubscriptionPlans *[]string
 }
 
@@ -264,40 +259,29 @@ func (s *publishingService) SaveDraft(
 	if in.SubscriptionPlans != nil {
 		requested = *in.SubscriptionPlans
 	}
-	plans, err := s.draftPlans(ctx, orgID, proxy.SubscriptionPlans, current, requested, in.SubscriptionPlans == nil, existing == nil)
+	plans, err := s.draftPlans(ctx, orgID, proxy.SubscriptionPlans, current, requested, in.SubscriptionPlans == nil)
 	if err != nil {
 		return nil, err
 	}
-	// A definition over the limit can't be listed whole: a new draft starts without one.
-	fromProxy, defErr := definitionFromProxy(proxy.Proxy)
 	if existing == nil {
-		if defErr != nil {
-			s.logger.WarnContext(ctx, "the MCP proxy's definition can't be listed, so its draft starts without one",
-				"orgID", orgID, "proxy", proxy.Handle, "error", defErr)
-		}
+		// A new draft holds only what the caller sent, as on Platform API: the publish page
+		// fills in the gateway URL and the tools. Publishing needs a definition.
 		draft := &Publication{
-			OrgID:       orgID,
-			PortalID:    portal.ID,
-			ItemID:      proxy.itemID,
-			Kind:        KindMCPProxy,
-			IsDraft:     true,
-			PortalRef:   proxy.Handle,
-			DisplayName: displayName,
-			Version:     version,
-			Description: desc,
-			EndpointURL: proxy.URL,
-			Definition:  fromProxy,
-			// A new draft lists everything the proxy offers: it is synced with it.
-			SyncedDefinition: fromProxy,
-			CreatedBy:        actor,
-			UpdatedBy:        actor,
-			// The plans it offers: the proxy's active ones unless the request names others.
+			OrgID:             orgID,
+			PortalID:          portal.ID,
+			ItemID:            proxy.itemID,
+			Kind:              KindMCPProxy,
+			IsDraft:           true,
+			PortalRef:         proxy.Handle,
+			DisplayName:       displayName,
+			Version:           version,
+			Description:       desc,
+			EndpointURL:       proxy.URL,
+			CreatedBy:         actor,
+			UpdatedBy:         actor,
 			SubscriptionPlans: plans,
 		}
 		details.applyTo(draft)
-		if err := startWithGateway(draft); err != nil {
-			return nil, err
-		}
 		if err := s.publications.CreateDraft(ctx, draft); err != nil {
 			if errors.Is(err, httpx.ErrConflict) {
 				return nil, err
@@ -332,18 +316,6 @@ func (s *publishingService) SaveDraft(
 	existing.EndpointURL, existing.UpdatedBy = proxy.URL, actor
 	existing.SubscriptionPlans = plans
 	details.applyTo(existing)
-	if in.RefreshDefinition || existing.Definition == nil {
-		if in.RefreshDefinition && defErr != nil {
-			return nil, defErr
-		}
-		if in.RefreshDefinition && fromProxy == nil {
-			return nil, fmt.Errorf("%w: the MCP proxy lists no tools, resources or prompts; replace the definition instead",
-				ErrDefinitionInvalid)
-		}
-		if fromProxy != nil {
-			existing.Definition, existing.SyncedDefinition = fromProxy, fromProxy
-		}
-	}
 	if err := s.publications.UpdateDraft(ctx, existing, readAt); err != nil {
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
@@ -815,36 +787,6 @@ var portalConflictReasons = map[string]string{
 // mcpListingViewURL is the listing's page on the portal.
 func mcpListingViewURL(portal *Portal, ref string) string {
 	return portal.LinkBase() + viewPathMCP + url.PathEscape(ref)
-}
-
-// definitionFromProxy builds a listing definition from a proxy's tools, resources
-// and prompts; nil when it lists none. An entry without a name can't be listed
-// and is left out. ErrDefinitionTooLarge when it is over the limit.
-func definitionFromProxy(p *mcpcatalogv1.Proxy) (*string, error) {
-	doc := map[string]any{"tools": named(p.Tools), "resources": named(p.Resources), "prompts": named(p.Prompts)}
-	raw, err := json.Marshal(doc)
-	if err != nil {
-		return nil, fmt.Errorf("failed to encode the MCP proxy's definition: %w", err)
-	}
-	normalized, counts, err := normalizeDefinition(raw, false)
-	if err != nil {
-		return nil, err
-	}
-	if counts == (DefinitionCounts{}) {
-		return nil, nil //nolint:nilnil // a proxy that lists nothing has no definition
-	}
-	return &normalized, nil
-}
-
-// named are the items with a name.
-func named(items []map[string]any) []map[string]any {
-	out := make([]map[string]any, 0, len(items))
-	for _, item := range items {
-		if name, _ := item["name"].(string); strings.TrimSpace(name) != "" {
-			out = append(out, item)
-		}
-	}
-	return out
 }
 
 // definitionOrNotFound is a listing's definition; one it has none of is not found, as on Platform API.

@@ -61,11 +61,6 @@ type Proxy struct {
 	Description string
 	// URL is the public URL the gateway serves the proxy on.
 	URL string
-	// Tools, Resources and Prompts are those of the MCP server the proxy fronts, as
-	// the core keeps them, whether or not the proxy is deployed.
-	Tools     []map[string]any
-	Resources []map[string]any
-	Prompts   []map[string]any
 	// SubscriptionPlans are the handles of the subscription plans the proxy offers
 	// (its Plans tab). Empty: it offers none.
 	SubscriptionPlans []string
