@@ -984,7 +984,7 @@ type twoProjectChannels struct{ notifyv1.Notifier }
 
 func (twoProjectChannels) Unusable(_ context.Context, _, project string, names []string) ([]notifyv1.Unusable, error) {
 	if project == "shop" || project == "payments" {
-		return nil, nil
+		return []notifyv1.Unusable{}, nil
 	}
 	var out []notifyv1.Unusable
 	for _, name := range names {
@@ -1196,4 +1196,47 @@ func TestAuditSchema_PricingPushKeepsItsCounts(t *testing.T) {
 		}
 	}
 	t.Fatal("gateway:push_pricing is not declared")
+}
+
+// A CSV update that lists the same filters in another order changes none of them.
+func TestImportUpdateRefusal_IgnoresTheFiltersOrder(t *testing.T) {
+	project, key := "payments", "ci-key"
+	budget := func(filters ...gwmodels.BudgetFilter) *gwmodels.Budget {
+		return &gwmodels.Budget{Configuration: gwmodels.BudgetConfig{
+			Limit: gwmodels.BudgetLimit{Amount: "100", Period: "month"}, Filters: filters,
+		}}
+	}
+	byProject := gwmodels.BudgetFilter{Type: budgetTypeProject, ID: &project}
+	byKey := gwmodels.BudgetFilter{Type: "apiKey", ID: &key}
+
+	_, refused := importUpdateRefusal(budget(byKey, byProject), budget(byProject, byKey))
+	assert.Empty(t, refused)
+	_, refused = importUpdateRefusal(budget(byKey, byProject), budget(byProject))
+	assert.NotEmpty(t, refused, "a filter less is a change")
+}
+
+// canceledUnseen is a canceled context whose Done channel never fires, so that the worker takes
+// its stop branch with a canceled parent, as it may when both happen at once.
+type canceledUnseen struct{ context.Context }
+
+func (canceledUnseen) Err() error            { return context.Canceled }
+func (canceledUnseen) Done() <-chan struct{} { return nil }
+
+// Stopping after the parent was canceled still writes what is pending.
+func TestBudgetWarnings_StopWritesAfterTheParentIsCanceled(t *testing.T) {
+	env := newWarningsEnv(t)
+	env.svc.flush = time.Hour // only Stop writes
+	record := env.usage.RecordFunc
+	var writeErr error
+	env.usage.RecordFunc = func(ctx context.Context, rows []gwmodels.BudgetUsage, warn gwrepo.WarnFunc, publish gwrepo.WarningPublisher) error {
+		writeErr = ctx.Err()
+		return record(ctx, rows, warn, publish)
+	}
+	require.NoError(t, env.svc.Start(canceledUnseen{context.Background()}))
+	env.svc.HandleUsage(context.Background(), "gw-1", usagePayload(t, supportAgentUsage("12")))
+
+	require.NoError(t, env.svc.Stop())
+
+	require.Len(t, env.usage.RecordCalls(), 1)
+	assert.NoError(t, writeErr, "written on a context that is still live")
 }

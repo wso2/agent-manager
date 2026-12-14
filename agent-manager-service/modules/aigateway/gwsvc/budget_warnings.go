@@ -162,14 +162,10 @@ func (s *BudgetWarningService) Start(ctx context.Context) error {
 		for {
 			select {
 			case <-ctx.Done():
-				// The totals still get written, on a context that outlives ctx but not for
-				// ever: a stalled database must not hold up the shutdown.
-				final, cancel := context.WithTimeout(context.WithoutCancel(ctx), costWriteTimeout)
-				s.writePending(final)
-				cancel()
+				s.writeLast(ctx)
 				return
 			case <-s.stopCh:
-				s.writePending(ctx)
+				s.writeLast(ctx) // ctx may be canceled too: a shutdown cancels it, then stops
 				return
 			case <-ticker.C:
 				s.writePending(ctx)
@@ -177,6 +173,14 @@ func (s *BudgetWarningService) Start(ctx context.Context) error {
 		}
 	}()
 	return nil
+}
+
+// writeLast is the flush on the way out, on a context that outlives ctx but not for ever: a
+// stalled database must not hold up the shutdown.
+func (s *BudgetWarningService) writeLast(ctx context.Context) {
+	final, cancel := context.WithTimeout(context.WithoutCancel(ctx), costWriteTimeout)
+	defer cancel()
+	s.writePending(final)
 }
 
 // Stop writes what is pending and stops. Totals a crashed replica never wrote reach

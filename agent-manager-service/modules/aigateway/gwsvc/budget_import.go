@@ -572,7 +572,7 @@ func importUpdateRefusal(existing, incoming *gwmodels.Budget) (column, message s
 		return csvPeriod, msgChange
 	case !reflect.DeepEqual(was.Limit.SplitBy, now.Limit.SplitBy):
 		return csvSplitBy, msgChange
-	case !reflect.DeepEqual(was.Filters, now.Filters):
+	case !sameBudgetFilters(was.Filters, now.Filters):
 		return "", msgChange
 	}
 	return "", ""
