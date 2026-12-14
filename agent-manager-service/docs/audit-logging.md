@@ -25,7 +25,7 @@ Five surfaces are covered, and the `surface` field on every record says which on
 | `system` | Reconcilers and schedulers, plus startup posture | `system:<component>`, with `onBehalfOf` when a user requested the work earlier |
 | `publisher` | The evaluation job publishing monitor scores | The `amp-publisher-*` audience |
 
-When a semantic event describes a successful request, the coverage tier stands down so the trail carries one record rather than two. On failure the coverage record is always kept — a request rejected before it reached the service emits nothing semantic, and that rejection is exactly what must not go unrecorded.
+When a semantic event with the route's own action describes a successful request, the coverage tier stands down so the trail carries one record rather than two. A semantic event for a step inside the operation does not count: creating an LLM config mints an API key, and the `api-key:create` record does not say a config was added, so the route's record is kept beside it. A route whose semantic event deliberately uses a more precise action than its permission (for example `monitor:start` on a route gated by `monitor:execute`) declares that action in `actionOverrides`. On failure the coverage record is always kept — a request rejected before it reached the service emits nothing semantic, and that rejection is exactly what must not go unrecorded.
 
 ### Which routes and tools
 
@@ -2100,7 +2100,7 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
 <details>
 <summary><code>monitor:rerun</code> — Record · `services/monitor_manager.go:1064`</summary>
 
-The route derives `monitor:execute`, so a failed request's envelope is labelled `monitor:execute`.
+The route derives the same action through `actionOverrides`, so a failed request's envelope carries it too.
 
 ```json
 {
@@ -2178,7 +2178,7 @@ The route derives `monitor:execute`, so a failed request's envelope is labelled 
 <details>
 <summary><code>monitor:start</code> — Record · `services/monitor_manager.go:931`</summary>
 
-The route derives `monitor:execute`, so a failed request's envelope is labelled `monitor:execute`.
+The route derives the same action through `actionOverrides`, so a failed request's envelope carries it too.
 
 ```json
 {
@@ -2222,7 +2222,7 @@ The route derives `monitor:execute`, so a failed request's envelope is labelled 
 <details>
 <summary><code>monitor:stop</code> — Record · `services/monitor_manager.go:875`</summary>
 
-The route derives `monitor:execute`, so a failed request's envelope is labelled `monitor:execute`.
+The route derives the same action through `actionOverrides`, so a failed request's envelope carries it too.
 
 ```json
 {

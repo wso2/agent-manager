@@ -188,6 +188,53 @@ func TestAuditMiddlewareSuppressesEnvelopeAfterSemanticEmit(t *testing.T) {
 	}
 }
 
+// TestAuditMiddlewareKeepsEnvelopeBesideARecordOfAStep is the rule's limit: a
+// semantic record of a step inside the operation, such as the API key minted
+// for a new LLM config, does not say the operation itself happened. Before this
+// rule, creating an agent or an LLM config left only key and token records in
+// the trail and no record of the create.
+func TestAuditMiddlewareKeepsEnvelopeBesideARecordOfAStep(t *testing.T) {
+	rec, _ := serveAudited(t, mutatingMeta(t), func(w http.ResponseWriter, r *http.Request) {
+		audit.Record(r.Context(), audit.ActionAPIKeyCreate,
+			audit.ResourceNamed(audit.ResourceAPIKey, "proxy-1", "key-1"))
+		w.WriteHeader(http.StatusCreated)
+	})
+
+	if len(rec.events) != 2 {
+		t.Fatalf("recorded %d events, want the key record plus the route's envelope", len(rec.events))
+	}
+	if rec.events[0].Action != audit.ActionAPIKeyCreate {
+		t.Errorf("first event = %q, want the key record", rec.events[0].Action)
+	}
+	envelope := rec.events[1]
+	if envelope.Action != "project:create" {
+		t.Errorf("envelope action = %q, want the route's own action project:create", envelope.Action)
+	}
+	if _, isEnvelope := envelope.Details["envelope"]; !isEnvelope {
+		t.Error("the second event is not the envelope")
+	}
+}
+
+// TestAuditMiddlewareSuppressesEnvelopeAfterMatchingIntentRecord covers the
+// fail-closed path: an intent record written by Begin with the route's own
+// action describes the operation just as Record does.
+func TestAuditMiddlewareSuppressesEnvelopeAfterMatchingIntentRecord(t *testing.T) {
+	rec, _ := serveAudited(t, mutatingMeta(t), func(w http.ResponseWriter, r *http.Request) {
+		attempt, err := audit.Begin(r.Context(), "project:create", audit.Resource("project", "proj-1"))
+		if err != nil {
+			t.Fatalf("Begin: %v", err)
+		}
+		attempt.Complete(r.Context(), nil)
+		w.WriteHeader(http.StatusCreated)
+	})
+
+	for _, e := range rec.events {
+		if _, isEnvelope := e.Details["envelope"]; isEnvelope {
+			t.Fatalf("envelope written beside an intent record of the same action: %+v", rec.events)
+		}
+	}
+}
+
 // TestAuditMiddlewareKeepsEnvelopeOnFailureAfterSemanticEmit is the other half
 // of the rule. A failure after a semantic emit must still be recorded as a
 // failure, or a partially applied operation would look like it succeeded.

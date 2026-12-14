@@ -85,9 +85,15 @@ func SourceFromContext(ctx context.Context) (Source, bool) {
 // operation and the request succeeded. On failure the envelope event is still
 // written, because a request that failed before reaching the service emits
 // nothing semantic and would otherwise vanish from the trail entirely.
+//
+// "Described the operation" means a semantic event carrying the route's own
+// action, so the scope keeps the set of actions emitted rather than a flag. A
+// request often emits records for steps of the operation — the API key minted
+// for a new LLM config, the token minted for a new agent — and those must not
+// stand in for the operation itself.
 type RequestScope struct {
 	mu       sync.Mutex
-	semantic bool
+	semantic map[Action]struct{}
 	suppress bool
 	actor    scopeActor
 	resource resourceRef
@@ -120,14 +126,27 @@ func scopeFrom(ctx context.Context) *RequestScope {
 	return scope
 }
 
-// SemanticEmitted reports whether a semantic event was recorded for this request.
+// SemanticEmitted reports whether any semantic event was recorded for this request.
 func (s *RequestScope) SemanticEmitted() bool {
 	if s == nil {
 		return false
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.semantic
+	return len(s.semantic) > 0
+}
+
+// SemanticEmittedFor reports whether a semantic event with the given action was
+// recorded for this request. The coverage middleware asks this with the route's
+// action: only a record of the operation itself replaces the envelope.
+func (s *RequestScope) SemanticEmittedFor(action Action) bool {
+	if s == nil {
+		return false
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	_, ok := s.semantic[action]
+	return ok
 }
 
 // Suppressed reports whether the envelope event was explicitly suppressed.
@@ -180,13 +199,16 @@ func (s *RequestScope) Actor() (actorType ActorType, id, authMethod string) {
 	return s.actor.typ, s.actor.id, s.actor.authMethod
 }
 
-func (s *RequestScope) markSemantic() {
+func (s *RequestScope) markSemantic(action Action) {
 	if s == nil {
 		return
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.semantic = true
+	if s.semantic == nil {
+		s.semantic = make(map[Action]struct{})
+	}
+	s.semantic[action] = struct{}{}
 }
 
 // Skip suppresses the envelope audit event for this request. Intended for the

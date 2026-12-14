@@ -36,8 +36,9 @@ import (
 //
 // The event it writes describes the request envelope: who called what, and what
 // came back. It does not describe the domain effect — that is the semantic
-// tier's job, and when a semantic event was emitted for a successful request
-// this middleware stands down so the trail carries one record, not two.
+// tier's job, and when a semantic event with the route's own action was
+// emitted for a successful request this middleware stands down so the trail
+// carries one record, not two.
 func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerFunc) http.HandlerFunc {
 	if !meta.Audited {
 		return func(next http.HandlerFunc) http.HandlerFunc { return next }
@@ -110,8 +111,8 @@ func WithAuditRecorder(recorder audit.Recorder, surface audit.Surface) func(http
 	}
 }
 
-// emitEnvelope writes the envelope event unless a semantic event already
-// described this request.
+// emitEnvelope writes the envelope event unless a semantic event with the
+// route's action already described this request.
 func emitEnvelope(
 	ctx context.Context,
 	recorder audit.Recorder,
@@ -132,7 +133,13 @@ func emitEnvelope(
 	// A semantic emit already recorded what happened. Keep the envelope for
 	// failures: a request rejected before it reached the service emits nothing
 	// semantic, and that rejection is exactly what must not go unrecorded.
-	if scope.SemanticEmitted() && rec.Status() < http.StatusBadRequest {
+	//
+	// Only a semantic record of this route's own action counts. A record of a
+	// step inside the operation (the API key minted for a new config, the token
+	// minted for a new agent) does not say the operation happened, so the
+	// envelope is kept beside it. A route whose semantic record deliberately
+	// uses another action declares that action in actionOverrides.
+	if scope.SemanticEmittedFor(meta.Action) && rec.Status() < http.StatusBadRequest {
 		return
 	}
 

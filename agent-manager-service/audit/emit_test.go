@@ -146,6 +146,26 @@ func TestRecordMarksScopeSemanticButBuildEventDoesNot(t *testing.T) {
 	}
 }
 
+func TestScopeRemembersWhichActionsWereEmitted(t *testing.T) {
+	ctx, _, _ := recordingCtx(t)
+	ctx, scope := NewRequestScope(ctx)
+
+	Record(ctx, ActionAPIKeyCreate)
+	if !scope.SemanticEmittedFor(ActionAPIKeyCreate) {
+		t.Error("the emitted action should be remembered")
+	}
+	if scope.SemanticEmittedFor("agent:create") {
+		t.Error("a record of one action must not count as a record of another")
+	}
+
+	if err := RecordSync(ctx, "agent:create"); err != nil {
+		t.Fatalf("RecordSync: %v", err)
+	}
+	if !scope.SemanticEmittedFor("agent:create") {
+		t.Error("RecordSync should remember its action too")
+	}
+}
+
 func TestRecordAncillaryDoesNotMarkScope(t *testing.T) {
 	ctx, _, _ := recordingCtx(t)
 	ctx, scope := NewRequestScope(ctx)

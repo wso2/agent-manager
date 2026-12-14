@@ -144,6 +144,41 @@ func TestDomainActionsMatchRouteDerivedActions(t *testing.T) {
 		{"DELETE /orgs/{orgName}/projects/{projName}", []rbac.Permission{rbac.ProjectDelete}, ActionProjectDelete},
 		{"POST /orgs/{orgName}/gateways/{gatewayID}/environments/{envID}", nil, ActionGatewayAssignEnvironment},
 		{"DELETE /orgs/{orgName}/gateways/{gatewayID}/environments/{envID}", nil, ActionGatewayUnassignEnvironment},
+		{
+			"PUT /orgs/{orgName}/environments/{envID}/thunder-url",
+			[]rbac.Permission{rbac.OrgManageServiceAccount},
+			ActionThunderURLSet,
+		},
+		{
+			"DELETE /orgs/{orgName}/environments/{envID}/thunder-url",
+			[]rbac.Permission{rbac.OrgManageServiceAccount},
+			ActionThunderURLDelete,
+		},
+		{
+			"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/monitors/{monitorName}/start",
+			[]rbac.Permission{rbac.MonitorExecute},
+			ActionMonitorStart,
+		},
+		{
+			"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/monitors/{monitorName}/stop",
+			[]rbac.Permission{rbac.MonitorExecute},
+			ActionMonitorStop,
+		},
+		{
+			"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/monitors/{monitorName}/runs/{runId}/rerun",
+			[]rbac.Permission{rbac.MonitorExecute},
+			ActionMonitorRerun,
+		},
+		{
+			"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}",
+			[]rbac.Permission{rbac.AgentUpdate},
+			ActionAgentConfigUpdate,
+		},
+		{
+			"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}",
+			[]rbac.Permission{rbac.AgentDelete},
+			ActionAgentConfigDelete,
+		},
 		{"PUT /orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}", nil, ActionGatewaySetIdentityProvider},
 		{
 			"DELETE /orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}",
