@@ -33,7 +33,9 @@ import (
 // module names. The event goes through the outbox and the event dispatcher like any
 // other, but to the named destinations instead of to subscriptions.
 type moduleNotifier struct {
-	destinations repositories.EventRepository
+	// destinations is the event repository on a database or a transaction, so that the channels
+	// are looked up where the caller's transaction stands, and not on another connection.
+	destinations func(db *gorm.DB) repositories.EventRepository
 	// outbox is the outbox in a transaction, so a notification is queued only if the
 	// caller's transaction commits.
 	outbox func(tx *gorm.DB) events.Outbox
@@ -42,9 +44,9 @@ type moduleNotifier struct {
 }
 
 // NewModuleNotifier returns the core's notifications/v1 implementation: destinations
-// looks up the channels a module names, and outbox queues the event in the caller's
+// looks up the channels a module names, and outbox queues the event, both in the caller's
 // transaction (db when it gives none).
-func NewModuleNotifier(destinations repositories.EventRepository, outbox func(tx *gorm.DB) events.Outbox, db *gorm.DB) notifyv1.Notifier {
+func NewModuleNotifier(destinations func(db *gorm.DB) repositories.EventRepository, outbox func(tx *gorm.DB) events.Outbox, db *gorm.DB) notifyv1.Notifier {
 	return &moduleNotifier{destinations: destinations, outbox: outbox, db: db, now: time.Now}
 }
 
@@ -55,7 +57,7 @@ func (n *moduleNotifier) Notify(ctx context.Context, tx *gorm.DB, in notifyv1.No
 	if tx == nil {
 		tx = n.db
 	}
-	all, err := n.destinations.ListDestinations(ctx, in.OrgID)
+	all, err := n.destinations(tx).ListDestinations(ctx, in.OrgID)
 	if err != nil {
 		return err
 	}
@@ -89,7 +91,7 @@ func (n *moduleNotifier) Unusable(ctx context.Context, orgID, project string, na
 	if len(names) == 0 {
 		return nil, nil
 	}
-	all, err := n.destinations.ListDestinations(ctx, orgID)
+	all, err := n.destinations(n.db).ListDestinations(ctx, orgID)
 	if err != nil {
 		return nil, err
 	}

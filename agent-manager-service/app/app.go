@@ -372,7 +372,9 @@ func StartModules(ctx context.Context, host *modhost.Host, on []string, database
 			identityv1.ID.ID(): identityDirectory(deps),
 			// The nil is the secret store: the notifier only lists destinations and never
 			// reads or writes their credentials.
-			notifyv1.ID.ID(): services.NewModuleNotifier(repositories.NewEventRepository(database, nil), repositories.NewEventOutboxRepository, database),
+			notifyv1.ID.ID(): services.NewModuleNotifier(func(db *gorm.DB) repositories.EventRepository {
+				return repositories.NewEventRepository(db, nil)
+			}, repositories.NewEventOutboxRepository, database),
 		},
 		Managed: deps.ManagedResources,
 	}
