@@ -528,11 +528,11 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 			}
 		}
 		total := int32(len(reached))
-		start, end := min(offset, total), min(offset+limit, total)
+		start, end := pageBounds(offset, limit, total)
 		return apiv1.NewBudgetListResponse(reached[start:end], total, limit, offset), nil
 	}
 	total := int32(len(matched))
-	start, end := min(offset, total), min(offset+limit, total)
+	start, end := pageBounds(offset, limit, total)
 	page, err := s.responses(ctx, ouID, matched[start:end])
 	if err != nil {
 		return nil, err
@@ -622,6 +622,14 @@ func spendIn(r gwmodels.BudgetUsage, start time.Time) (*big.Rat, int64) {
 	return spent, r.UnpricedRequests
 }
 
+// pageBounds is the part of a list of total entries that a page covers; an offset past the end
+// gives an empty page. It adds within the list, so that the largest offset and limit cannot
+// wrap around: offset+limit would.
+func pageBounds(offset, limit, total int32) (start, end int32) {
+	start = min(offset, total)
+	return start, start + min(limit, total-start)
+}
+
 func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, offset int32) (*apiv1.BudgetUsageListResponse, error) {
 	if limit == 0 {
 		limit = budgetDefaultPageSize
@@ -660,7 +668,7 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 		return all[i].label < all[j].label
 	})
 	total := int32(len(all))
-	from, to := min(offset, total), min(offset+limit, total)
+	from, to := pageBounds(offset, limit, total)
 	page := make([]apiv1.BudgetUsageEntry, 0, to-from)
 	for _, u := range all[from:to] {
 		usage := u.row.Usage

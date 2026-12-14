@@ -162,7 +162,11 @@ func (s *BudgetWarningService) Start(ctx context.Context) error {
 		for {
 			select {
 			case <-ctx.Done():
-				s.writePending(context.WithoutCancel(ctx))
+				// The totals still get written, on a context that outlives ctx but not for
+				// ever: a stalled database must not hold up the shutdown.
+				final, cancel := context.WithTimeout(context.WithoutCancel(ctx), costWriteTimeout)
+				s.writePending(final)
+				cancel()
 				return
 			case <-s.stopCh:
 				s.writePending(ctx)

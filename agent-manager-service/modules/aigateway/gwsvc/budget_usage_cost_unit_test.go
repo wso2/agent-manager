@@ -947,3 +947,30 @@ func TestCostRow_NeverEchoesAnInvalidAmount(t *testing.T) {
 	require.Error(t, err)
 	assert.NotContains(t, err.Error(), "+5", "the value is never echoed")
 }
+
+// A page never reaches outside the list, however large the offset and the limit.
+func TestPageBounds(t *testing.T) {
+	const largest = int32(2147483647)
+	tests := []struct {
+		name                 string
+		offset, limit, total int32
+		wantStart, wantEnd   int32
+	}{
+		{"the first page", 0, 20, 50, 0, 20},
+		{"a last page that is not full", 40, 20, 50, 40, 50},
+		{"an offset at the end", 50, 20, 50, 50, 50},
+		{"an offset past the end", 60, 20, 50, 50, 50},
+		{"an empty list", 0, 20, 0, 0, 0},
+		{"the largest offset over an empty list", largest, 1, 0, 0, 0},
+		{"the largest offset over one entry", largest, 1, 1, 1, 1},
+		{"the largest limit", 0, largest, 3, 0, 3},
+		{"the largest offset and limit", largest, largest, 5, 5, 5},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			start, end := pageBounds(tc.offset, tc.limit, tc.total)
+			assert.Equal(t, tc.wantStart, start)
+			assert.Equal(t, tc.wantEnd, end)
+		})
+	}
+}
