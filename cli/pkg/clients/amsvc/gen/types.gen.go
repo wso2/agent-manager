@@ -5289,6 +5289,16 @@ type SubscriptionPlanDocumentApiVersion string
 // SubscriptionPlanDocumentKind Must match the route; never ignored.
 type SubscriptionPlanDocumentKind string
 
+// SubscriptionPlanErrorResponse defines model for SubscriptionPlanErrorResponse.
+type SubscriptionPlanErrorResponse struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Status  string `json:"status"`
+
+	// TrackingId Names an unexpected error in the server's logs.
+	TrackingId *string `json:"trackingId,omitempty"`
+}
+
 // SubscriptionPlanLimit The older single-limit form, read as a request-count condition.
 type SubscriptionPlanLimit struct {
 	LimitCount       int     `json:"limitCount"`
@@ -5641,6 +5651,9 @@ type ObservabilityNotFound = ObservabilityErrorResponse
 
 // ObservabilityUnauthorized defines model for ObservabilityUnauthorized.
 type ObservabilityUnauthorized = ObservabilityErrorResponse
+
+// SubscriptionPlanError defines model for SubscriptionPlanError.
+type SubscriptionPlanError = SubscriptionPlanErrorResponse
 
 // ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
 type ListAgentIdentityGroupsParams struct {
