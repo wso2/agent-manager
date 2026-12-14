@@ -259,7 +259,7 @@ card("labels", "agents", 360, AY, 240, "Agent label", "agent_labels",
 card("identity", "agents", 360, 0, 240, "Agent identity",
      "agent_identities, agent_external_identities, agent_external_identity_issuers",
      "The agent's identity in Thunder and the queue that provisions it, or the identity it has in a trusted IdP.",
-     [("source", "trusted IdP or module-managed"), ("issuer", "token issuer"), ("claims", "agent identifiers"),
+     [("source", "trusted IdP"), ("issuer", "token issuer"), ("claims", "agent identifiers"),
       ("thunder_agent_id", "Thunder binding"), ("thunder_client_id", "Thunder binding"),
       ("status", "pending ... completed | failed"), ("next_retry_at", "")],
      rel="Client secrets are never stored.", chips=["env", "queue"])
