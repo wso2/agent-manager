@@ -20,29 +20,30 @@ under the License.
 
 # AI Gateway on Kubernetes
 
-This chart runs one AI Gateway of the Choreo AI Management Platform: a gateway controller that connects to Agent Manager and takes its configuration from there, and a gateway runtime (router and policy engine) that serves agents' traffic. The product chart ([`deployments/helm/amp`](../amp/README.md)) bundles it as its default gateway; on its own it runs your own gateways, in another namespace or cluster.
+This chart runs one AI Gateway of the Choreo AI Management Platform: a gateway controller that connects to Agent Manager and takes its configuration from there, and a gateway runtime (router and policy engine) that serves agents' traffic. It is not released on its own: the product chart ([`deployments/helm/amp`](../amp/README.md)) carries it, as the bundled gateway in mode `full` and as the only thing installed in mode `gateway`, for gateways of your own in another namespace or cluster. Its values sit under `gateway.` in the product chart.
 
 Every name the chart uses follows the release: a release `edge` creates `edge-gateway-controller`, `edge-gateway-runtime`, the Secrets `edge-gateway-*`, and so on (`fullnameOverride` replaces `edge-gateway`). Several gateways can share a namespace.
 
 ## Installing
 
-Add the gateway in the console, which shows its registration token. Put the token in a Secret, then install the chart with Agent Manager's addresses and the host name agents call the gateway at:
+Add the gateway in the console, which shows its registration token. Put the token in a Secret, then install the product chart in mode `gateway` with Agent Manager's addresses and the host name agents call the gateway at:
 
 ```bash
 kubectl create namespace gateways
 kubectl create secret generic edge-token -n gateways --from-literal=token=<token>
-helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/gateway --version <version> -n gateways \
-  --set controlPlane.url=https://amp.example.com:9243 \
-  --set controlPlane.token.existingSecret=edge-token \
-  --set amp.jwksUrl=https://amp.example.com/auth/external/jwks.json \
-  --set listener.host=gw.example.com
+helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways \
+  --set mode=gateway \
+  --set gateway.controlPlane.url=https://amp.example.com:9243 \
+  --set gateway.controlPlane.token.existingSecret=edge-token \
+  --set gateway.amp.jwksUrl=https://amp.example.com/auth/external/jwks.json \
+  --set gateway.listener.host=gw.example.com
 ```
 
 `<version>` is the Agent Manager release. The controller connects to `controlPlane.url`, Agent Manager's internal server, over verified TLS: the certificate must be trusted by the system store, or by the CA in `controlPlane.caSecret`.
 
 ## Settings
 
-The first settings in `values.yaml` are the ones a gateway needs; the rest tune the controller and runtime and are described in place.
+The first settings in `values.yaml` are the ones a gateway needs; the rest tune the controller and runtime and are described in place. In the product chart each one is under `gateway.`: `gateway.controlPlane.url`, and so on.
 
 | Value | Default | Meaning |
 |---|---|---|

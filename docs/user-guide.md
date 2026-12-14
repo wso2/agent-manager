@@ -59,7 +59,7 @@ Every image in the bundle can be replaced from `.env`, for example with images b
 
 ## Install on Kubernetes
 
-Each release also publishes a Helm chart for the product, pinned to that release's images. It runs Agent Manager (one replica, on SQLite, with its data on a PersistentVolumeClaim) and the bundled AI Gateway, from the gateway chart released with it. It doesn't run ThunderID: operators use file sign-in, and features that need an identity provider (users, groups, roles and agent identities in the console) answer that one is required until you set `auth.mode: idp`.
+Each release also publishes a Helm chart for the product, pinned to that release's images. It runs Agent Manager (one replica, on SQLite, with its data on a PersistentVolumeClaim) and the bundled AI Gateway. It doesn't run ThunderID: operators use file sign-in, and features that need an identity provider (users, groups, roles and agent identities in the console) answer that one is required until you set `auth.mode: idp`.
 
 Requirements: Kubernetes 1.27 or later with a default StorageClass, Helm 3.8 or later, and `kubectl`.
 
@@ -183,7 +183,7 @@ While it is off, its operations (gateways, a provider's gateway settings, MCP pr
 
 ## Run your own gateway
 
-Besides the bundled gateway, you can run gateways of your own: in another namespace or cluster, or on any machine with Docker. Each release publishes them as the `gateway` Helm chart and as `gateway-standalone/` in the Compose bundle, at the release's version. Add the gateway in the console (**Gateways**, then add a self-hosted gateway): it shows the registration token and the commands below, filled in.
+Besides the bundled gateway, you can run gateways of your own: in another namespace or cluster, or on any machine with Docker. On Kubernetes they install from the same Helm chart as the product, in mode `gateway`; on Docker from `gateway-standalone/` in the Compose bundle; both at the release's version. Add the gateway in the console (**Gateways**, then add a self-hosted gateway): it shows the registration token and the commands below, filled in.
 
 A gateway connects to Agent Manager's internal server (port 9243) and verifies its certificate. The one Agent Manager generates is self-signed for `localhost`, so for gateways elsewhere give it a certificate for the host they connect to: `AMP_INTERNAL_TLS_DIR` in `.env` (a folder with `cert.pem` and `key.pem`) on Docker, `internalTls.existingSecret` in the Helm chart. Gateways trust it through the system's CAs, or the CA you give them.
 
@@ -192,14 +192,15 @@ On Kubernetes:
 ```bash
 kubectl create namespace gateways
 kubectl -n gateways create secret generic edge-token --from-literal=token=<token>
-helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/gateway --version <version> -n gateways \
-  --set controlPlane.url='<internal URL, with its port>' \
-  --set controlPlane.token.existingSecret=edge-token \
-  --set amp.jwksUrl=<public URL>/auth/external/jwks.json \
-  --set listener.host=<gateway host>
+helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways \
+  --set mode=gateway \
+  --set gateway.controlPlane.url='<internal URL, with its port>' \
+  --set gateway.controlPlane.token.existingSecret=edge-token \
+  --set gateway.amp.jwksUrl=<public URL>/auth/external/jwks.json \
+  --set gateway.listener.host=<gateway host>
 ```
 
-The internal URL is the one the console shows, with its port: `https://amp.example.com:9243` on the internal port, or `https://amp-internal.example.com:443` behind an Ingress. For a private CA, add `--set controlPlane.caSecret=<a Secret with its ca.crt>`. [The gateway chart's README](../deployments/helm/gateway/README.md) lists every setting.
+The internal URL is the one the console shows, with its port: `https://amp.example.com:9243` on the internal port, or `https://amp-internal.example.com:443` behind an Ingress. For a private CA, add `--set gateway.controlPlane.caSecret=<a Secret with its ca.crt>`. [The gateway chart's README](../deployments/helm/gateway/README.md) lists every `gateway.*` setting.
 
 On Docker, from the release's Compose bundle:
 

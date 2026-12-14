@@ -21,7 +21,7 @@ kubectl -n amp port-forward svc/amp 8080:8080 9243:9243
 
 Port 9243 is the internal server that gateways connect to. The console's gateway setup instructions use it.
 
-From a checkout, build the gateway chart dependency (the chart in [`deployments/helm/gateway`](../gateway/README.md)) first:
+From a checkout, build the gateway dependency (the chart in [`deployments/helm/gateway`](../gateway/README.md), which ships only inside this one) first:
 
 ```bash
 helm dependency build deployments/helm/amp
@@ -35,7 +35,7 @@ helm install amp deployments/helm/amp -n amp --create-namespace --set image.repo
 | Job `amp-init` (a pre-install and pre-upgrade hook) | Writes Agent Manager's Secrets and the bundled gateway's registration token if they are missing. It runs `amp init` for the token and the generated client secrets, and creates the Secrets with kubectl. A Secret that already exists is kept. |
 | Deployment `amp`, Service `amp`, PVC `amp-data` | Agent Manager: the API and the console on port 8080 and the internal server on 9243 (TLS, with a certificate it generates or `internalTls`'s). On its first start it migrates the database and generates its encryption key and signing keys on the volume. |
 | ConfigMap `amp-config` | `amp.yaml`, Agent Manager's settings, rendered from the values below. A change restarts the pod. |
-| The `gateway` dependency | The AI Gateway chart ([`deployments/helm/gateway`](../gateway/README.md)), released at the same version: its controller connects to `amp:9243` with the registration token, and its runtime serves agents' traffic. Its own hook writes its encryption key and listener certificate. Agent Manager registers it as the default gateway on startup. |
+| The `gateway` dependency | The AI Gateway chart ([`deployments/helm/gateway`](../gateway/README.md)), at the same version: its controller connects to `amp:9243` with the registration token, and its runtime serves agents' traffic. Its own hook writes its encryption key and listener certificate. Agent Manager registers it as the default gateway on startup. |
 
 Secrets:
 
@@ -96,25 +96,27 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `initJob.image`, `initJob.resources` | `alpine/k8s` | The init Job's kubectl step. |
 | `aiGateway.defaultGateway.name` | `default` | The name the bundled gateway is registered under. |
 | `aiGateway.defaultGateway.vhost` | the gateway runtime's Service, `http://<release>-gateway-runtime:8080` | Where agents call the gateway. The default suits agents in the cluster. For others, set the address they reach it on, and `gateway.listener.host` to its host: the chart refuses one without the other. |
+| `mode` | `full` | `full`: Agent Manager with the bundled gateway. `gateway`: only a gateway of your own, for an Agent Manager elsewhere (see below); every setting but `gateway.*` is then unused, and `ingress.enabled` is refused. |
 | `gateway.enabled` | `true` | The bundled gateway. |
-| `gateway.*` | see `values.yaml` | The gateway chart's values ([its README](../gateway/README.md)). This chart sets `controlPlane.url`, `controlPlane.token.existingSecret`, `controlPlane.insecureSkipVerify`, `amp.jwksUrl` and `listener.host` from the release. |
+| `gateway.*` | see `values.yaml` | The gateway chart's values ([its README](../gateway/README.md)). In mode `full` this chart sets `controlPlane.url`, `controlPlane.token.existingSecret`, `controlPlane.insecureSkipVerify`, `amp.jwksUrl` and `listener.host` from the release; in mode `gateway` you set them. |
 
 ## Bring your own gateway
 
-Add a gateway in the console, which shows its registration token, then run it from the gateway chart, in another namespace or another cluster, at the same version as this chart:
+Add a gateway in the console, which shows its registration token, then install this same chart in mode `gateway`, in another namespace or another cluster, at the same version as Agent Manager:
 
 ```bash
 kubectl create namespace gateways
 kubectl -n gateways create secret generic edge-token --from-literal=token=<token>
-helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/gateway --version <version> -n gateways \
-  --set controlPlane.url=https://amp.amp.svc:9243 \
-  --set controlPlane.token.existingSecret=edge-token \
-  --set controlPlane.caSecret=amp-ca \
-  --set amp.jwksUrl=http://amp.amp.svc:8080/auth/external/jwks.json \
-  --set listener.host=edge-gateway-runtime.gateways.svc
+helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/choreo-ai-gateway --version <version> -n gateways \
+  --set mode=gateway \
+  --set gateway.controlPlane.url=https://amp.amp.svc:9243 \
+  --set gateway.controlPlane.token.existingSecret=edge-token \
+  --set gateway.controlPlane.caSecret=amp-ca \
+  --set gateway.amp.jwksUrl=http://amp.amp.svc:8080/auth/external/jwks.json \
+  --set gateway.listener.host=edge-gateway-runtime.gateways.svc
 ```
 
-The [gateway chart's README](../gateway/README.md) lists its settings. Once yours are connected, `--set gateway.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
+In mode `gateway` the chart installs only the gateway, and refuses a release that still points at an Agent Manager of its own: it needs `gateway.controlPlane.url`, `gateway.controlPlane.token` and `gateway.amp.jwksUrl`. The gateway verifies Agent Manager's certificate. The [gateway chart's README](../gateway/README.md) lists the `gateway.*` settings. Once yours are connected, `--set gateway.enabled=false` leaves the bundled one out. The AI Gateway module stays on, and no default gateway is registered.
 
 ### Gateways outside the cluster
 
