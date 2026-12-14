@@ -25,14 +25,20 @@ Secret name the chart uses derives from it, so two releases never share one, and
 gateway never shares one with the product chart of the same release name, whose
 own objects are named <release>-*. (No shortcut for a release name that already
 contains "gateway": gateway release amp-gateway beside product release amp would
-then collide with the bundled gateway.) Cut to 47 characters, so the longest
-suffix the chart adds (-controller-data) still fits Kubernetes' 63.
+then collide with the bundled gateway.) At most 47 characters, so the longest
+suffix the chart adds (-controller-data) still fits Kubernetes' 63: a longer
+name is cut to 41 and ends in a hash of the whole name, so two long releases
+never share one.
 */}}
 {{- define "gateway.fullname" -}}
-{{- if .Values.fullnameOverride -}}
-{{- .Values.fullnameOverride | trunc 47 | trimSuffix "-" -}}
+{{- $name := .Values.fullnameOverride -}}
+{{- if not $name -}}
+{{- $name = printf "%s-%s" .Release.Name (default .Chart.Name .Values.nameOverride) -}}
+{{- end -}}
+{{- if gt (len $name) 47 -}}
+{{- printf "%s-%s" ($name | trunc 41 | trimSuffix "-") (sha256sum $name | trunc 5) -}}
 {{- else -}}
-{{- printf "%s-%s" .Release.Name (default .Chart.Name .Values.nameOverride) | trunc 47 | trimSuffix "-" -}}
+{{- $name | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 
@@ -83,8 +89,9 @@ config, naming the value. Called from the controller Deployment.
 {{- if not $url -}}
 {{- fail "controlPlane.url is required: Agent Manager's internal server, https://<host>:<port> (for example https://amp.example.com:9243)." -}}
 {{- end -}}
-{{- if not (regexMatch `^https://[^/:@?#\s]+:[0-9]{1,5}/?$` $url) -}}
-{{- fail (printf "controlPlane.url must be https://<host>:<port> with no path, for example https://amp.example.com:9243; got %q." $url) -}}
+{{- $port := int (regexReplaceAll `^.*:([0-9]{1,5})/?$` $url "${1}") -}}
+{{- if or (not (regexMatch `^https://[^/:@?#\s]+:[0-9]{1,5}/?$` $url)) (lt $port 1) (gt $port 65535) -}}
+{{- fail (printf "controlPlane.url must be https://<host>:<port> with no path and a port from 1 to 65535, for example https://amp.example.com:9243; got %q." $url) -}}
 {{- end -}}
 {{- if not (include "gateway.tpl" (list . .Values.amp.jwksUrl)) -}}
 {{- fail "amp.jwksUrl is required: <Agent Manager's public URL>/auth/external/jwks.json." -}}
@@ -131,7 +138,7 @@ reads those values includes this first.
 {{- $tls := dict "enabled" true "certificateProvider" "secret" "secret" (dict "name" (include "gateway.listenerSecretName" .) "certKey" "tls.crt" "keyKey" "tls.key") -}}
 {{- if $cm.enabled -}}
 {{- $_ := set $tls "certificateProvider" "cert-manager" -}}
-{{- $_ := set $tls "certManager" (dict "create" true "createIssuer" (not $cm.issuerRef.name) "issuerRef" $cm.issuerRef "commonName" $listenerHost "dnsNames" (list $listenerHost "localhost") "duration" $cm.duration "renewBefore" $cm.renewBefore) -}}
+{{- $_ := set $tls "certManager" (dict "create" true "createIssuer" (not $cm.issuerRef.name) "issuerRef" $cm.issuerRef "commonName" $listenerHost "dnsNames" (ternary (list $listenerHost) (list $listenerHost "localhost") (not (empty $cm.issuerRef.name))) "duration" $cm.duration "renewBefore" $cm.renewBefore) -}}
 {{- end -}}
 {{- $_ := set $c "tls" $tls -}}
 {{- $_ := set $c "encryptionKeys" (dict "enabled" true "secretName" (include "gateway.secretName" (list . "encryption-key")) "mountPath" "/app/data/aesgcm-keys") -}}
@@ -139,7 +146,8 @@ reads those values includes this first.
 {{- $kms := list (dict "issuer" "agent-manager-service" "name" "agent-manager-service" "jwks" (dict "remote" (dict "skipTlsVerify" $insecure "uri" (include "gateway.tpl" (list . .Values.amp.jwksUrl))))) -}}
 {{- $issuer := include "gateway.tpl" (list . .Values.thunder.issuer) -}}
 {{- if $issuer -}}
-{{- $kms = append $kms (dict "issuer" (trimSuffix "/" $issuer) "name" "ThunderKeyManager" "jwks" (dict "remote" (dict "skipTlsVerify" $insecure "uri" (include "gateway.tpl" (list . .Values.thunder.jwksUrl))))) -}}
+{{- /* ThunderID's key set is always verified: insecureSkipVerify covers Agent Manager only. */ -}}
+{{- $kms = append $kms (dict "issuer" (trimSuffix "/" $issuer) "name" "ThunderKeyManager" "jwks" (dict "remote" (dict "skipTlsVerify" false "uri" (include "gateway.tpl" (list . .Values.thunder.jwksUrl))))) -}}
 {{- end -}}
 {{- /* Key managers given in config come after Agent Manager's. */ -}}
 {{- $_ := set $pc.jwtauth_v1 "keymanagers" (concat $kms (default (list) $pc.jwtauth_v1.keymanagers)) -}}
@@ -190,8 +198,8 @@ Args (list): root, extraLabels (may be nil)
 {{- end -}}
 
 {{- define "gateway.selectorLabels" -}}
-app.kubernetes.io/name: {{ include "gateway.name" . }}
-app.kubernetes.io/instance: {{ .Release.Name }}
+app.kubernetes.io/name: {{ include "gateway.name" . | quote }}
+app.kubernetes.io/instance: {{ .Release.Name | quote }}
 {{- end -}}
 
 {{/*

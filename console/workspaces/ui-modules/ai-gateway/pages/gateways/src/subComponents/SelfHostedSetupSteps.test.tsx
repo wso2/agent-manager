@@ -127,7 +127,7 @@ describe("SelfHostedSetupSteps", () => {
     expect(screen.getByText("1. Download the gateway")).toBeInTheDocument();
     expect(screen.getByText(/gateway-standalone/, { selector: "pre" })).toBeInTheDocument();
     expect(screen.getByText(/GATEWAY_TOKEN=<your-gateway-token>/)).toBeInTheDocument();
-    expect(screen.getByText("docker compose up -d --wait")).toBeInTheDocument();
+    expect(screen.getByText("docker compose up -d --force-recreate --wait")).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole("button", { name: "Copy configure command" }));
     expect(hoisted.copy).toHaveBeenCalledWith(expect.stringContaining("GATEWAY_TOKEN=tok-secret"));
@@ -138,7 +138,9 @@ describe("SelfHostedSetupSteps", () => {
     renderSteps("tok-secret");
     fireEvent.click(screen.getByRole("tab", { name: "Docker" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy start command" }));
-    await waitFor(() => expect(hoisted.copy).toHaveBeenCalledWith("docker compose up -d --wait"));
+    await waitFor(() =>
+      expect(hoisted.copy).toHaveBeenCalledWith("docker compose up -d --force-recreate --wait"),
+    );
     expect(screen.queryByText("Copied")).not.toBeInTheDocument();
   });
 

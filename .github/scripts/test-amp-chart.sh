@@ -105,6 +105,10 @@ check "product amp beside gateway amp-gateway: no shared names: $shared" test -z
 long="$(printf 'a%.0s' $(seq 53))"
 toolong="$(names "$(helm template "$long" "$chart")" | awk '$1 ~ /^(Deployment|Service|Job)$/ && length($2) > 63' | tr '\n' ' ')"
 check "names fit 63 for the longest release: $toolong" test -z "$toolong"
+# The default vhost names the bundled runtime's Service, also for a long release.
+lr="$(helm template "$long" "$chart")"
+svc="$(names "$lr" | awk '$1 == "Service" && $2 ~ /-runtime$/ {print $2}')"
+check "long release: vhost names the runtime Service ($svc)" grep -q "default_gateway_vhost: http://$svc:8080" <<<"$lr"
 refuses "internal port drift" service.internalPort --set service.internalPort=9443
 refuses "API port drift" service.port --set service.port=8000
 check "ports moved together" helm template amp "$chart" --set service.internalPort=9443 --set service.port=8000 \

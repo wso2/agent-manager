@@ -55,7 +55,8 @@ describe("helmCommands", () => {
   it("creates the namespace, then puts the token in a Secret named after the release", () => {
     expect(helmCommands(HELM).secret).toBe(
       "kubectl create namespace 'gateways' --dry-run=client -o yaml | kubectl apply -f -\n" +
-        "kubectl create secret generic edge-token -n 'gateways' --from-literal=token='tok-123'",
+        "kubectl create secret generic edge-token -n 'gateways' --from-literal=token='tok-123' " +
+        "--dry-run=client -o yaml | kubectl apply -f -",
     );
   });
 
@@ -137,8 +138,8 @@ describe("dockerCommands", () => {
     expect(configure).toContain("GATEWAY_THUNDER_JWKS_URL=https://thunder.example.com/oauth2/jwks");
   });
 
-  it("starts with docker compose and waits for the gateway", () => {
-    expect(dockerCommands(DOCKER).start).toBe("docker compose up -d --wait");
+  it("starts with docker compose, recreating the gateway so a new token takes effect", () => {
+    expect(dockerCommands(DOCKER).start).toBe("docker compose up -d --force-recreate --wait");
   });
 });
 
@@ -166,6 +167,9 @@ describe("helmReleaseName", () => {
 describe("withPort", () => {
   it("adds 443 to an https URL without a port", () => {
     expect(withPort("https://amp-internal.example.com/")).toBe("https://amp-internal.example.com:443");
+  });
+  it("keeps an explicit 443", () => {
+    expect(withPort("https://amp-internal.example.com:443")).toBe("https://amp-internal.example.com:443");
   });
   it("keeps a port", () => {
     expect(withPort("https://amp.example.com:9243")).toBe("https://amp.example.com:9243");

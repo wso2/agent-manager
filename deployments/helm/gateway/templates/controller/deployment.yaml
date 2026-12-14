@@ -67,9 +67,13 @@ spec:
   {{- if not $controller.hpa.enabled }}
   replicas: {{ $deployment.replicaCount }}
   {{- end }}
-  {{- with $deployment.strategy }}
+  {{- if $deployment.strategy }}
   strategy:
-    {{- toYaml . | nindent 4 }}
+    {{- toYaml $deployment.strategy | nindent 4 }}
+  {{- else if and $controller.persistence.enabled (eq .Values.config.controller.storage.type "sqlite") }}
+  # One SQLite volume, attached to one node: stop the old pod before the new one.
+  strategy:
+    type: Recreate
   {{- end }}
   selector:
     matchLabels:
@@ -81,6 +85,9 @@ spec:
       {{- $podAnnotations := omit (merge (dict) (default (dict) $deployment.podAnnotations) (default (dict) .Values.commonAnnotations)) "checksum/config" }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+        {{- if and $llmPricing.enabled (not $llmPricing.configMapName) }}
+        checksum/llm-pricing: {{ .Files.Get "files/llm-pricing/model_prices.json" | sha256sum }}
+        {{- end }}
         {{- /* The controller reads its token only at startup: a new inline token rolls it. */}}
         checksum/token: {{ .Values.controlPlane.token.value | toString | sha256sum }}
         {{- with (include "gateway.adminCredentials" . | fromYaml).checksum }}

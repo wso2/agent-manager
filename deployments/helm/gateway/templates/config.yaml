@@ -997,13 +997,18 @@ data:
     enable_validation = {{ .Values.config.subscriptions.enable_validation }}
     {{- end }}
 
+    {{- $policies := deepCopy (default (dict) .Values.config.policy_configurations) }}
     {{- if .Values.runtime.policies.llmPricing.enabled }}
-    [policy_configurations.llm_cost_v1]
-    pricing_file = "/etc/policy-engine/llm-pricing/model_prices.json"
+    {{- /* The bundled price file, unless llm_cost_v1 sets its own: one table either way. */}}
+    {{- $llmCost := default (dict) (get $policies "llm_cost_v1") }}
+    {{- if not (hasKey $llmCost "pricing_file") }}
+    {{- $_ := set $llmCost "pricing_file" "/etc/policy-engine/llm-pricing/model_prices.json" }}
+    {{- end }}
+    {{- $_ := set $policies "llm_cost_v1" $llmCost }}
     {{- end }}
 
-    {{- if .Values.config.policy_configurations }}
-    {{- $policyConfigToml := dict "policy_configurations" .Values.config.policy_configurations | toToml }}
+    {{- if $policies }}
+    {{- $policyConfigToml := dict "policy_configurations" $policies | toToml }}
     {{- $policyConfigToml = regexReplaceAll "(?m)^[ \t]+" $policyConfigToml "" }}
     {{- range $i := until 6 }}
     {{- $policyConfigToml = regexReplaceAll "(?m)^\\[[^\\]\r\n]+\\]\r?\n(\\[)" $policyConfigToml "$1" }}

@@ -80,6 +80,11 @@ refuses() {
 	fi
 }
 
+# doc_of <manifests> <kind> <name>: one object's document
+doc_of() {
+	awk -v k="kind: $2" -v n="  name: $3" 'BEGIN{RS="\n---\n"} index($0, "\n" k "\n") && index($0, "\n" n "\n")' <<<"$1"
+}
+
 # names <manifests>: "<kind> <metadata.name>" for each object
 names() {
 	awk '/^kind:/{k=$2} /^metadata:/{m=1; next} m && /^  name:/{print k, $2; m=0} /^[^ ]/ && !/^metadata:/{m=0}' <<<"$1"
@@ -206,6 +211,36 @@ check "token key defaults" grep -q -- '--from-literal=token="$TOKEN"' <<<"$(job 
 sum() { grep 'checksum/token:' <<<"$1" | awk '{print $2}'; }
 check "checksum-token" test "$(sum "$inline")" != "$(sum "$(render gw-a --set controlPlane.token.value=t2)")"
 check "secrets-hook: restricted" grep -q 'readOnlyRootFilesystem: true' <<<"$(job "$inline")"
+
+# --- review fixes ----------------------------------------------------------
+# Two long releases that share their first 47 characters keep distinct names.
+la="$(printf 'q%.0s' $(seq 50))a"; lb="$(printf 'q%.0s' $(seq 50))b"
+check "long-names-distinct" test "$(names "$(render "$la")" | grep '^Deployment' | sort)" != "$(names "$(render "$lb")" | grep '^Deployment' | sort)"
+check "short-names-unchanged" grep -qx 'Deployment amp-gateway-controller' <<<"$(names "$(render amp)")"
+# A port out of range is refused.
+refuses "controlplane-url-port-range" controlPlane.url "${token[@]}" \
+	--set controlPlane.url=https://amp.example.com:70000 --set amp.jwksUrl=http://a/j --set listener.host=gw
+# cert-manager: localhost only for the chart's self-signed Issuer.
+none "cert-manager: no localhost for your issuer" "$(render gw-a --set certManager.enabled=true --set certManager.issuerRef.name=letsencrypt --set certManager.issuerRef.kind=ClusterIssuer)" -- '- "localhost"'
+check "cert-manager: localhost for the self-signed issuer" grep -q -- '- "localhost"' <<<"$cm"
+# The SQLite controller with its volume is replaced, not surged.
+check "controller-recreate type" grep -q 'type: Recreate' <<<"$(doc_of "$a" Deployment gw-a-gateway-controller)"
+# A listener Secret template that renders empty still gets the self-signed one.
+printf 'listener:\n  tls:\n    existingSecret: "{{ \\"\\" }}"\n' >"$work/review.yaml"
+printf 'nameOverride: "123"\n' >"$work/name.yaml"
+check "listener-tls template empty" grep -q 'create_missing gw-a-gateway-listener-tls tls' \
+	<<<"$(job "$(render gw-a --set controlPlane.token.value=t1 -f "$work/review.yaml")")"
+# The bundled price catalog rolls both workloads when it changes.
+check "pricing checksum: controller" grep -q 'checksum/llm-pricing:' <<<"$(doc_of "$a" Deployment gw-a-gateway-controller)"
+check "pricing checksum: runtime" grep -q 'checksum/llm-pricing:' <<<"$(doc_of "$a" Deployment gw-a-gateway-runtime)"
+# An llm_cost_v1 override is written once.
+check "llm_cost_v1 once" test "$(grep -c 'policy_configurations.llm_cost_v1\]' <<<"$(toml "$(render gw-a --set config.policy_configurations.llm_cost_v1.pricing_file=/x.json)")")" = 1
+check "llm_cost_v1 override kept" grep -q 'pricing_file = "/x.json"' <<<"$(toml "$(render gw-a --set config.policy_configurations.llm_cost_v1.pricing_file=/x.json)")"
+# ThunderID's key set is verified even when Agent Manager's certificate is not.
+thi="$(toml "$(render gw-a --set controlPlane.insecureSkipVerify=true --set thunder.issuer=https://t.example.com --set thunder.jwksUrl=https://t.example.com/jwks)")"
+check "thunder verified" test "$(grep -c 'skipTlsVerify = true' <<<"$thi")" = 1
+# Selector values stay strings.
+check "selector quoted" grep -q 'app.kubernetes.io/name: "123"' <<<"$(render gw-a -f "$work/name.yaml")"
 
 echo "test-gateway-chart: $pass passed, $fail failed"
 test "$fail" -eq 0

@@ -32,8 +32,14 @@ The Service's external address:
 To reach it from outside the cluster, set runtime.service.type=LoadBalancer or add an Ingress.
 {{- end }}
 
-When the registration token changes, update its Secret and restart the controller:
+{{- if .Values.controlPlane.token.value }}
+When the registration token changes, run helm upgrade with the new controlPlane.token.value:
+the hook rewrites the Secret and the controller restarts. Don't edit the Secret itself: the
+next upgrade writes the value back.
+{{- else }}
+When the registration token changes, update Secret {{ .Values.controller.controlPlane.token.secretName }} and restart the controller:
   $ kubectl rollout restart deployment/{{ include "gateway.controllerName" . }} -n {{ .Release.Namespace }}
+{{- end }}
 {{- $ac := include "gateway.adminCredentials" . | fromYaml }}
 {{- if eq $ac.mode "generated" }}
 

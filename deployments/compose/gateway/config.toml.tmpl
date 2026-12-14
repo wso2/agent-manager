@@ -206,7 +206,7 @@ uri = {{q GATEWAY_AMP_JWKS_URL}}
 issuer = {{q GATEWAY_THUNDER_ISSUER}}
 name = "ThunderKeyManager"
 [policy_configurations.jwtauth_v1.keymanagers.jwks.remote]
-skipTlsVerify = {{GATEWAY_CONTROLPLANE_INSECURE}}
+skipTlsVerify = false
 uri = {{q GATEWAY_THUNDER_JWKS_URL}}
 {{end}}
 [policy_configurations.llm_cost_ratelimit_v1]

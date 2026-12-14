@@ -104,10 +104,14 @@ The bundled gateway's base name, as its chart's gateway.fullname makes it
 <release>-gateway, or the gateway's fullnameOverride.
 */}}
 {{- define "amp.gatewayFullname" -}}
-{{- if .Values.gateway.fullnameOverride -}}
-{{- .Values.gateway.fullnameOverride | trunc 47 | trimSuffix "-" -}}
+{{- $name := .Values.gateway.fullnameOverride -}}
+{{- if not $name -}}
+{{- $name = printf "%s-%s" .Release.Name (default "gateway" .Values.gateway.nameOverride) -}}
+{{- end -}}
+{{- if gt (len $name) 47 -}}
+{{- printf "%s-%s" ($name | trunc 41 | trimSuffix "-") (sha256sum $name | trunc 5) -}}
 {{- else -}}
-{{- printf "%s-%s" .Release.Name (default "gateway" .Values.gateway.nameOverride) | trunc 47 | trimSuffix "-" -}}
+{{- $name | trimSuffix "-" -}}
 {{- end -}}
 {{- end -}}
 

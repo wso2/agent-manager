@@ -12,7 +12,7 @@
 # https://<host>:<port>), GATEWAY_AMP_JWKS_URL, GATEWAY_HOST (required);
 # GATEWAY_TOKEN (the registration token; default: the registration-token file
 # amp init writes into OUT_DIR); GATEWAY_CONTROLPLANE_INSECURE (true skips
-# verifying Agent Manager's certificates; false by default);
+# verifying Agent Manager's certificates, never ThunderID's; false by default);
 # GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
 # GATEWAY_THUNDER_JWKS_URL (optional, together: they seed the
 # ThunderKeyManager key manager); GATEWAY_ADMIN_PASSWORD (generated and kept

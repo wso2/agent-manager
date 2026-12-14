@@ -77,7 +77,9 @@ export function helmCommands(opts: HelmOptions): HelmCommands {
   return {
     secret: [
       `kubectl create namespace ${ns} --dry-run=client -o yaml | kubectl apply -f -`,
-      `kubectl create secret generic ${tokenSecret} -n ${ns} --from-literal=token=${shellQuote(opts.token)}`,
+      // Create or replace: after Reconfigure the Secret already holds the revoked token.
+      `kubectl create secret generic ${tokenSecret} -n ${ns} --from-literal=token=${shellQuote(opts.token)} ` +
+        "--dry-run=client -o yaml | kubectl apply -f -",
     ].join("\n"),
     install: [
       `helm install ${opts.release} ${opts.chartRef} --version ${opts.version} -n ${ns} \\`,
@@ -113,7 +115,8 @@ export function dockerCommands(opts: DockerOptions): DockerCommands {
   return {
     download: `curl -fsSL ${shellQuote(opts.bundleUrl)} | tar -xz\ncd ${opts.dist}/gateway-standalone`,
     configure: ["cat > .env << 'ENVFILE'", ...env, "ENVFILE"].join("\n"),
-    start: "docker compose up -d --wait",
+    // Recreated, so a token written by Reconfigure reaches the running controller.
+    start: "docker compose up -d --force-recreate --wait",
   };
 }
 
@@ -130,7 +133,9 @@ export function withPort(url: string): string {
   const trimmed = url.trim().replace(/\/+$/, "");
   try {
     const parsed = new URL(trimmed);
-    if (parsed.protocol === "https:" && parsed.port === "") return `${trimmed}:443`;
+    // URL drops a default port, so look for one in the text itself.
+    const explicitPort = /^https:\/\/[^/]*:\d+$/.test(trimmed);
+    if (parsed.protocol === "https:" && parsed.port === "" && !explicitPort) return `${trimmed}:443`;
   } catch {
     // Not a URL: shown as it is.
   }

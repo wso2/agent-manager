@@ -20,7 +20,7 @@
 #
 #   scripts/smoke-gateway-standalone.sh [<bundle folder>]
 #
-# Registers the gateway docker-remote through the API, mints its token, and
+# Registers a gateway of its own (docker-remote-<time>-<pid>) through the API, mints its token, and
 # starts a copy of gateway-standalone/ (from the bundle folder given, by
 # default the deployments/compose beside this script) as its own Compose
 # project, reaching the stack through this machine's published ports. The
@@ -54,8 +54,10 @@ setting() { # NAME DEFAULT: the environment, else .env, else DEFAULT
 API="http://localhost:$(setting AMP_API_PORT 9000)"
 INTERNAL_PORT="$(setting AMP_INTERNAL_PORT 9243)"
 API_PORT="$(setting AMP_API_PORT 9000)"
-NAME=docker-remote
+# A name of its own each run, so the cleanup never removes a gateway it did not create.
+NAME="docker-remote-$(date +%s)-$$"
 PROJECT=amp-gateway-smoke
+registered=
 
 PASSWORD="${AMP_ADMIN_PASSWORD:-}"
 if [ -z "$PASSWORD" ]; then
@@ -77,7 +79,9 @@ A=(-H "Authorization: Bearer $TOKEN" -H 'Content-Type: application/json')
 work="$(mktemp -d "${SMOKE_WORK_DIR:-${TMPDIR:-/tmp}}/gateway-standalone-smoke.XXXXXX")"
 cleanup() {
 	(cd "$work/bundle/gateway-standalone" 2>/dev/null && docker compose -p "$PROJECT" down -v >/dev/null 2>&1) || true
-	curl -s -o /dev/null -X DELETE "${A[@]}" "$API/api/v1/gateways/$NAME" || true
+	if [ -n "$registered" ]; then
+		curl -s -o /dev/null -X DELETE "${A[@]}" "$API/api/v1/gateways/$NAME" || true
+	fi
 	rm -rf "$work"
 }
 trap cleanup EXIT
@@ -85,7 +89,8 @@ trap cleanup EXIT
 code=$(jq -n --arg n "$NAME" --arg e "http://localhost:$(setting STANDALONE_GATEWAY_PORT 19180)" \
 	'{apiVersion: "ai-control-plane.choreolabs.com/v1", kind: "Gateway", metadata: {name: $n}, spec: {displayName: $n, endpoint: $e}}' |
 	curl -s -o /dev/null -w '%{http_code}' -X POST "${A[@]}" "$API/api/v1/gateways" -d @-)
-case "$code" in 201 | 409) ;; *) echo "FAIL registering gateway $NAME: HTTP $code" >&2; exit 1 ;; esac
+[ "$code" = 201 ] || { echo "FAIL registering gateway $NAME: HTTP $code" >&2; exit 1; }
+registered=yes
 GW_TOKEN=$(curl -fsS -X POST "${A[@]}" "$API/api/v1/gateways/$NAME/tokens" -d '{}' | jq -r .token)
 [ -n "$GW_TOKEN" ] && [ "$GW_TOKEN" != null ] || { echo "FAIL no token for gateway $NAME" >&2; exit 1; }
 

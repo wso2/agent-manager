@@ -79,6 +79,9 @@ spec:
       {{- $podAnnotations := omit (merge (dict) (default (dict) $deployment.podAnnotations) (default (dict) .Values.commonAnnotations)) "checksum/config" }}
       annotations:
         checksum/config: {{ include (print $.Template.BasePath "/config.yaml") . | sha256sum }}
+        {{- if and $policies.llmPricing.enabled (not $policies.llmPricing.configMapName) }}
+        checksum/llm-pricing: {{ .Files.Get "files/llm-pricing/model_prices.json" | sha256sum }}
+        {{- end }}
         {{- with $podAnnotations }}
         {{- include "gateway.renderStringMap" . | nindent 8 }}
         {{- end }}
