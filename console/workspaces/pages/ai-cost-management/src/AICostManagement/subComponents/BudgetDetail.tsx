@@ -1102,39 +1102,24 @@ export function BudgetDetail({
   const confirmDelete = () =>
     confirmBudgetDelete(budgetName ?? "", name, () => navigate(backHref));
 
-  // Each action shows only with its own access: update for Edit and Disable, delete for Delete.
-  const actions = budget && (canUpdate || canDelete) && (
+  // Edit and Disable need update access. Delete is at the bottom of the page.
+  const actions = budget && canUpdate && (
     <Stack direction="row" spacing={1}>
-      {canUpdate && (
-        <Button
-          variant="contained"
-          startIcon={<Pencil size={16} />}
-          onClick={() => navigate(editHref, { state: returnToState(location) })}
-        >
-          Edit
-        </Button>
-      )}
-      {canUpdate && (
-        <Button
-          variant="outlined"
-          startIcon={<Power size={16} />}
-          onClick={toggle}
-          disabled={isUpdating || reading}
-        >
-          {inactive ? "Enable" : "Disable"}
-        </Button>
-      )}
-      {canDelete && (
-        <Button
-          variant="outlined"
-          color="error"
-          startIcon={<Trash2 size={16} />}
-          onClick={confirmDelete}
-          disabled={isDeleting}
-        >
-          Delete
-        </Button>
-      )}
+      <Button
+        variant="contained"
+        startIcon={<Pencil size={16} />}
+        onClick={() => navigate(editHref, { state: returnToState(location) })}
+      >
+        Edit
+      </Button>
+      <Button
+        variant="outlined"
+        startIcon={<Power size={16} />}
+        onClick={toggle}
+        disabled={isUpdating || reading}
+      >
+        {inactive ? "Enable" : "Disable"}
+      </Button>
     </Stack>
   );
 
@@ -1291,6 +1276,40 @@ export function BudgetDetail({
               <Alerts budget={budget} orgName={orgName ?? ""} />
             </Box>
             <Usages budget={budget} orgName={orgName} />
+            {canDelete && (
+              <Card variant="outlined" sx={{ borderColor: "error.main" }}>
+                <CardContent
+                  sx={{
+                    display: "flex",
+                    flexDirection: { xs: "column", sm: "row" },
+                    alignItems: { sm: "center" },
+                    justifyContent: "space-between",
+                    gap: 2,
+                    "&:last-child": { pb: 2 },
+                  }}
+                >
+                  <Box>
+                    <Typography variant="body2" fontWeight={500}>
+                      Delete this budget
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      Deletes the budget and its spend history. This cannot be
+                      undone.
+                    </Typography>
+                  </Box>
+                  <Button
+                    variant="outlined"
+                    color="error"
+                    startIcon={<Trash2 size={16} />}
+                    onClick={confirmDelete}
+                    disabled={isDeleting}
+                    sx={{ flexShrink: 0 }}
+                  >
+                    {isDeleting ? "Deleting..." : "Delete budget"}
+                  </Button>
+                </CardContent>
+              </Card>
+            )}
           </Stack>
         )}
       </PageLayout>
