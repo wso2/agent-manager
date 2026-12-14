@@ -514,7 +514,7 @@ func TestPublishReadsTheLiveListingsPlans(t *testing.T) {
 				return live, nil
 			}
 			f.client.FindPlansFunc = func(context.Context, portalclient.Target, []string) (map[string]portalclient.Plan, error) {
-				return nil, nil
+				return map[string]portalclient.Plan{}, nil
 			}
 			f.client.CreateFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, portalclient.Listing) error {
 				return nil
@@ -550,6 +550,39 @@ func TestPublishNamesANotOfferedPlanFirst(t *testing.T) {
 	_, err := s.publishPlans(context.Background(), testPortalOU, []string{"gold"}, []string{"old"}, []string{"old"})
 	require.ErrorIs(t, err, httpx.ErrInvalidInput)
 	assert.Contains(t, err.Error(), "doesn't offer (its Plans tab): old")
+}
+
+// Without the live listing's plans it isn't known which a draft may keep or publish: both fail, nothing is sent.
+func TestUnreadableLiveListingStopsSaveAndPublish(t *testing.T) {
+	down := errors.New("db down")
+	f, s, d := publishFixture(t)
+	f.pubs.GetFunc = func(_ context.Context, _ string, _, _ uuid.UUID, isDraft bool) (*Publication, error) {
+		if isDraft {
+			return d, nil
+		}
+		return nil, down
+	}
+	ctx := context.Background()
+	_, err := s.SaveDraft(ctx, testPortalOU, "partners", "deepwiki",
+		DraftInput{DisplayName: "D", Version: "v1", SubscriptionPlans: &[]string{"gold"}})
+	require.ErrorIs(t, err, down)
+	_, _, err = s.Publish(ctx, testPortalOU, "partners", "deepwiki")
+	require.ErrorIs(t, err, down)
+	assert.Empty(t, f.client.ExistsCalls())
+}
+
+// A deprecated plan can't be added to a draft; beside another problem, both are named.
+func TestDeprecatedPlanCantBeAddedToADraft(t *testing.T) {
+	f := newFixture(t)
+	s := f.withPlans([]string{"old"}, ListingPlan{Handle: "old", Deprecated: true})
+	ctx, offered := context.Background(), []string{"old"}
+	_, err := s.draftPlans(ctx, testPortalOU, offered, nil, nil, []string{"old"}, false)
+	require.ErrorIs(t, err, errPlanDeprecated)
+	assert.Contains(t, err.Error(), "old")
+	_, err = s.draftPlans(ctx, testPortalOU, offered, nil, nil, []string{"old", "other"}, false)
+	require.ErrorIs(t, err, httpx.ErrInvalidInput)
+	assert.Contains(t, err.Error(), "doesn't offer (its Plans tab): other")
+	assert.Contains(t, err.Error(), "that are deprecated: old")
 }
 
 // Platform API's answer for a deprecated plan: a conflict with its own code.
