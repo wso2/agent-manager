@@ -23,12 +23,16 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"io/fs"
 	"log/slog"
 	"math/rand/v2"
 	"net/http"
 	"net/url"
+	"os"
 	"sync"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
@@ -80,6 +84,12 @@ type Session struct {
 	refusals int
 	off      bool
 	changed  chan struct{}
+	// org is the organization the core's tokens name, "" for the shared
+	// plane; orgKnown is false until a heartbeat or orgFile says.
+	org      string
+	orgKnown bool
+	// orgFile keeps org across restarts; empty, nothing does.
+	orgFile string
 }
 
 // NewSession heartbeats to heartbeatURL with credential through client.
@@ -87,6 +97,86 @@ func NewSession(heartbeatURL, credential, instance, version string, client *http
 	return &Session{
 		heartbeatURL: heartbeatURL, credential: credential, instance: instance, version: version,
 		client: client, log: log, kick: make(chan struct{}, 1), changed: make(chan struct{}, 1),
+	}
+}
+
+// planeOrg is what the org file holds.
+type planeOrg struct {
+	OrgID string `json:"orgId"`
+}
+
+// KeepOrgIn keeps the organization the session serves in path, and starts
+// with the one saved there, so reads are checked after a restart while the
+// core is down. A file that can't be read is left for the next heartbeat.
+func (s *Session) KeepOrgIn(path string) *Session {
+	s.orgFile = path
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the folder
+	if errors.Is(err, fs.ErrNotExist) {
+		return s
+	}
+	var saved planeOrg
+	if err == nil {
+		err = json.Unmarshal(b, &saved)
+	}
+	if err != nil {
+		s.log.Warn("observability-query: the saved organization can't be read; waiting for a heartbeat", "file", path)
+		return s
+	}
+	s.org, s.orgKnown = saved.OrgID, true
+	return s
+}
+
+// Org is the organization this plane serves: "" for the shared plane, which
+// serves every organization with no plane of its own. known is false until a
+// heartbeat, or the org file, says.
+func (s *Session) Org() (org string, known bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.org, s.orgKnown
+}
+
+// Serves reports whether this plane may act for orgID: an organization's own
+// plane for that organization only, the shared plane for any, and neither
+// before it knows which it is.
+func (s *Session) Serves(orgID string) bool {
+	org, known := s.Org()
+	return known && orgID != "" && (org == "" || org == orgID)
+}
+
+// tokenOrg is the organization a token from the core names, read without
+// checking its signature: it came from the core over the checked connection.
+func tokenOrg(token string) (string, error) {
+	var c struct {
+		jwt.RegisteredClaims
+		OrgID string `json:"org_id"`
+	}
+	if _, _, err := jwt.NewParser().ParseUnverified(token, &c); err != nil {
+		return "", errors.New("the core's token is not a JWT")
+	}
+	return c.OrgID, nil
+}
+
+// setOrg keeps org as the organization this plane serves, and saves it
+// when it changed. Call it holding mu.
+func (s *Session) setOrg(org string) {
+	if s.orgKnown && s.org == org {
+		return
+	}
+	s.org, s.orgKnown = org, true
+	if org == "" {
+		s.log.Info("observability-query: this is the shared plane: it serves every organization with no plane of its own")
+	} else {
+		s.log.Info("observability-query: this is an organization's own plane: it serves that organization alone", "org", org)
+	}
+	if s.orgFile == "" {
+		return
+	}
+	b, err := json.Marshal(planeOrg{OrgID: org})
+	if err == nil {
+		err = writePrivate(s.orgFile, b)
+	}
+	if err != nil {
+		s.log.Warn("observability-query: saving the organization this plane serves failed", "error", err)
 	}
 }
 
@@ -158,6 +248,10 @@ func (s *Session) beat(ctx context.Context) error {
 	if err == nil && (status != http.StatusOK || resp.Token == "") {
 		err = fmt.Errorf("the core answered the heartbeat with %d", status)
 	}
+	var org string
+	if err == nil {
+		org, err = tokenOrg(resp.Token)
+	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err != nil {
@@ -177,6 +271,7 @@ func (s *Session) beat(ctx context.Context) error {
 	}
 	s.token, s.endpoints, s.connected, s.refused = resp.Token, resp.Endpoints, true, false
 	s.refusals = 0
+	s.setOrg(org)
 	if s.off {
 		s.log.Info("observability-query: amp-api accepts observability-query again; accepting agent keys and reads")
 		s.setOff(false)

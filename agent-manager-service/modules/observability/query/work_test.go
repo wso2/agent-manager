@@ -19,6 +19,7 @@ package query
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
 	"crypto/x509"
 	"encoding/json"
 	"errors"
@@ -32,6 +33,8 @@ import (
 	"sync/atomic"
 	"testing"
 	"time"
+
+	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
@@ -59,6 +62,35 @@ type fakeCore struct {
 	keysDone   []obsproto.KeyDoneRequest
 	// endpoints, when set, replace the URLs the heartbeat gives.
 	endpoints map[string]string
+	// org is the organization the heartbeat's tokens name, "" for none;
+	// token is the last one it gave.
+	org   string
+	token string
+	// opaque makes the heartbeat give a token that isn't a JWT.
+	opaque bool
+}
+
+// workloadToken is a token like the core's, naming org, signed with a key
+// made for the call: the session reads it without checking it.
+func workloadToken(org string) string {
+	secret := make([]byte, 32)
+	if _, err := rand.Read(secret); err != nil {
+		panic(err)
+	}
+	tok, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.MapClaims{
+		"sub": "observability-query", "org_id": org, "exp": time.Now().Add(time.Minute).Unix(),
+	}).SignedString(secret)
+	if err != nil {
+		panic(err)
+	}
+	return tok
+}
+
+// lastToken is the last token the heartbeat gave.
+func (f *fakeCore) lastToken() string {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.token
 }
 
 // newFakeCore starts a fake core and a session that trusts its certificate.
@@ -85,7 +117,11 @@ func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
 		if f.endpoints != nil {
 			endpoints = f.endpoints
 		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"token": "workload-token", "endpoints": endpoints})
+		f.token = workloadToken(f.org)
+		if f.opaque {
+			f.token = "opaque-" + f.token[:8]
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": f.token, "endpoints": endpoints})
 	})
 	internal := func(handle func(w http.ResponseWriter, r *http.Request)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -178,7 +214,7 @@ func TestSessionHeartbeatsThenCallsWithItsToken(t *testing.T) {
 	if err := s.Call(ctx, obsproto.EndpointLease, obsproto.LeaseRequest{Max: 1}, &lease); err != nil {
 		t.Fatal(err)
 	}
-	if !slices.Equal(f.auth, []string{"Bearer workload-token"}) {
+	if !slices.Equal(f.auth, []string{"Bearer " + f.lastToken()}) {
 		t.Errorf("internal call's Authorization = %q, want the workload token", f.auth)
 	}
 }
@@ -258,7 +294,7 @@ func TestSessionStandsBy(t *testing.T) {
 	if err := s.Call(ctx, obsproto.EndpointReport, obsproto.Report{}, nil); !errors.Is(err, errStandBy) {
 		t.Errorf("a call after a refused heartbeat = %v, want standing by", err)
 	}
-	if strings.Contains(logs.String(), testCredential) || strings.Contains(logs.String(), "workload-token") {
+	if strings.Contains(logs.String(), testCredential) || strings.Contains(logs.String(), f.lastToken()) {
 		t.Errorf("the session logged its credential or token:\n%s", logs.String())
 	}
 }

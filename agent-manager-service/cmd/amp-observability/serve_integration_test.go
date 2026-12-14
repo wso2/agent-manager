@@ -80,12 +80,17 @@ type coreFake struct {
 	mu         sync.Mutex
 	heartbeats []map[string]string
 	reports    []obsproto.Report
+	// token is the heartbeat's token: the shared plane's, naming no
+	// organization.
+	token string
 }
 
 // startCore starts a coreFake and points serve's heartbeat at it.
 func startCore(t *testing.T) *coreFake {
 	t.Helper()
-	c := &coreFake{}
+	claims := querytest.Heartbeat("", time.Now())
+	delete(claims, "org_id")
+	c := &coreFake{token: querytest.NewSigner(t, "core-workload").Sign(t, claims)}
 	var srv *httptest.Server
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /api/internal/v1/workloads/heartbeat", func(w http.ResponseWriter, r *http.Request) {
@@ -94,7 +99,7 @@ func startCore(t *testing.T) *coreFake {
 		c.mu.Lock()
 		c.heartbeats = append(c.heartbeats, body)
 		c.mu.Unlock()
-		_ = json.NewEncoder(w).Encode(map[string]any{"token": "workload-token", "endpoints": map[string]string{
+		_ = json.NewEncoder(w).Encode(map[string]any{"token": c.token, "endpoints": map[string]string{
 			obsproto.EndpointLease: srv.URL + "/lease", obsproto.EndpointDone: srv.URL + "/done", obsproto.EndpointReport: srv.URL + "/report",
 		}})
 	})
@@ -199,7 +204,7 @@ func TestServeAgainstClickHouse(t *testing.T) {
 	if len(fake.reports) == 0 || fake.reports[0].Store != "clickhouse" || fake.reports[0].StoreReachable == nil || !*fake.reports[0].StoreReachable {
 		t.Errorf("reports = %+v, want the store reachable", fake.reports)
 	}
-	for _, leak := range []string{token, testCredential, "workload-token", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")} {
+	for _, leak := range []string{token, testCredential, fake.token, os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")} {
 		if strings.Contains(logs.String(), leak) {
 			t.Errorf("serve logged a secret:\n%s", logs.String())
 		}

@@ -103,11 +103,17 @@ func (d *Deleter) once(ctx context.Context) bool {
 // run deletes one task's spans and marks it done, and reports whether the
 // spans were deleted; on failure it leaves the task to be leased again. A
 // task whose lease has passed is skipped, since another instance may hold it
-// now, and a delete stops when its lease ends.
+// now, and a delete stops when its lease ends. So is a task of an
+// organization this plane doesn't serve.
 func (d *Deleter) run(ctx context.Context, task obsproto.DeleteTask) bool {
 	left := task.LeaseExpires.Sub(d.now())
 	if left <= 0 {
 		d.log.Warn("observability-query: skipped a span delete whose lease had passed; it is leased again",
+			"task", task.ID, "org", task.OrgID, "agent", task.AgentID)
+		return false
+	}
+	if !d.session.Serves(task.OrgID) {
+		d.log.Warn("observability-query: refused a span delete of an organization this plane doesn't serve",
 			"task", task.ID, "org", task.OrgID, "agent", task.AgentID)
 		return false
 	}

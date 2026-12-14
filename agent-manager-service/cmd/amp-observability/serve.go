@@ -51,6 +51,10 @@ const (
 // own folder, that keeps amp-api's last good public keys across restarts.
 const savedKeysName = "amp-api-keys.json"
 
+// planeOrgName is the file, beside the signing key, that keeps the
+// organization this plane serves across restarts.
+const planeOrgName = "plane-org.json"
+
 // listen opens observability-query's listener; tests hand in one already open.
 var listen = net.Listen
 
@@ -109,6 +113,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return err
 	}
 	signingKeyFile := cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile)
+	session.KeepOrgIn(filepath.Join(filepath.Dir(signingKeyFile), planeOrgName))
 	// With file login, user tokens are checked with amp-api's keys, saved so
 	// a restart while amp-api is down still checks them.
 	whose, keysURL, saved := "the identity provider", idp.keysURL, ""
@@ -134,7 +139,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, saved, log)
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(session).ServeKeys(signer).Handler(),
+		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(session).ServeOrgOf(session).ServeKeys(signer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,

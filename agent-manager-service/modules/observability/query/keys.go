@@ -175,7 +175,13 @@ func writeSaved(path string, s savedKeys) error {
 	if err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(filepath.Dir(path), ".keys-*")
+	return writePrivate(path, b)
+}
+
+// writePrivate writes b to path, mode 0600, through a new file renamed over
+// it, so a crash leaves the old or the new.
+func writePrivate(path string, b []byte) error {
+	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".*")
 	if err != nil {
 		return err
 	}

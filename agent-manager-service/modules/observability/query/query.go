@@ -51,6 +51,12 @@ type Server struct {
 	now     func() time.Time
 	module  moduleState
 	signer  *Signer
+	plane   planeOrgs
+}
+
+// planeOrgs says which organization this plane serves: "" for every one.
+type planeOrgs interface {
+	Org() (org string, known bool)
 }
 
 // NewServer serves traces to users' tokens, for browsers at origins.
@@ -61,6 +67,13 @@ func NewServer(traces store.TraceStore, users UserTokens, origins []string, log 
 // RefuseWhileOff makes the server refuse every read while module is off.
 func (s *Server) RefuseWhileOff(module moduleState) *Server {
 	s.module = module
+	return s
+}
+
+// ServeOrgOf makes the server read only the organization plane serves, when
+// it serves one, and refuse every read until plane knows.
+func (s *Server) ServeOrgOf(plane planeOrgs) *Server {
+	s.plane = plane
 	return s
 }
 
@@ -117,9 +130,10 @@ func scopeFrom(ctx context.Context) store.Scope {
 
 // authorized runs h with the scope of the request: the organization of its
 // user token, and the project and agent it names. It answers 503 while the
-// module is off or it has no keys to check a token with, 401 without a valid
-// token, 403 to one that may not read traces, and 400 when the project or
-// agent is missing.
+// module is off, it has no keys to check a token with or doesn't know yet
+// which organization it serves, 401 without a valid token, 403 to one that
+// may not read traces or names another organization than its own, and 400
+// when the project or agent is missing.
 func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.module != nil && s.module.Off() {
@@ -139,6 +153,17 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 			w.Header().Set("WWW-Authenticate", `Bearer error="invalid_token"`)
 			writeError(w, http.StatusUnauthorized, "a valid user token is required")
 			return
+		}
+		if s.plane != nil {
+			org, known := s.plane.Org()
+			if !known {
+				writeError(w, http.StatusServiceUnavailable, "this observability plane doesn't know yet which organization it serves")
+				return
+			}
+			if org != "" && org != orgID {
+				writeError(w, http.StatusForbidden, "this observability plane serves another organization")
+				return
+			}
 		}
 		query, err := url.ParseQuery(r.URL.RawQuery)
 		if err != nil {

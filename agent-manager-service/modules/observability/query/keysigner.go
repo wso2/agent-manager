@@ -82,11 +82,16 @@ func (k *KeySigner) once(ctx context.Context) bool {
 
 // answer signs, seals and returns one request's key, or cancels gateway
 // keys and confirms it. A request whose lease has passed is skipped: another
-// instance may hold it now.
+// instance may hold it now. So is one of an organization this plane doesn't
+// serve.
 func (k *KeySigner) answer(ctx context.Context, task obsproto.KeyTask) {
 	log := k.log.With("request", task.ID, "kind", task.Kind, "org", task.OrgID)
 	if !task.LeaseExpires.After(k.now()) {
 		log.Warn("observability-query: skipped a key request whose lease had passed")
+		return
+	}
+	if !k.session.Serves(task.OrgID) {
+		log.Warn("observability-query: refused a key request of an organization this plane doesn't serve")
 		return
 	}
 	var key string
