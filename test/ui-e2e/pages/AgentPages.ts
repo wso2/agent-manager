@@ -47,16 +47,14 @@ export class AgentOverviewPage {
 export class SetupAgentDrawer {
   readonly root: Locator;
   readonly generate: Locator;
-  readonly copyToken: Locator;
-  readonly generated: Locator;
+  readonly observabilityOff: Locator;
   readonly close: Locator;
 
   constructor(readonly page: Page) {
     this.root = page.getByRole('dialog').filter({ hasText: 'Setup Agent' })
       .or(page.getByRole('presentation').filter({ hasText: 'Setup Agent' })).first();
     this.generate = this.root.getByRole('button', { name: /^(Generate|Regenerate)$/ });
-    this.copyToken = this.root.getByRole('button', { name: 'Copy code' });
-    this.generated = this.root.getByText(/Token generated successfully/);
+    this.observabilityOff = this.root.getByText(/Observability is off/);
     this.close = this.root.getByRole('button', { name: 'Close' });
   }
 }

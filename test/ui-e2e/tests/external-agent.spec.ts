@@ -2,9 +2,7 @@ import { AgentOverviewPage, RegisterAgentPage, SetupAgentDrawer } from '../pages
 import { uniqueName } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
-test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
-
-test('register an external agent and copy its connection token', async ({ page, api, workerProject }) => {
+test('register an external agent and open its setup', async ({ page, api, workerProject }) => {
   const handle = uniqueName('agent');
   const displayName = `Agent ${handle}`;
 
@@ -22,11 +20,9 @@ test('register an external agent and copy its connection token', async ({ page, 
   expect(got.status).toBe(200);
   expect(got.body.spec.displayName).toBe(displayName);
 
-  // The drawer generates a token on open; copy it.
-  await expect(drawer.generated).toBeVisible();
-  await drawer.copyToken.click();
-  const token = await page.evaluate(() => navigator.clipboard.readText());
-  expect(token.split('.'), 'the copied token is a JWT').toHaveLength(3);
+  // This stack runs with observability off, so the setup asks for no span key.
+  await expect(drawer.observabilityOff).toBeVisible();
+  await expect(drawer.generate).toHaveCount(0);
 
   await drawer.close.click();
   await expect(drawer.root).toBeHidden();
