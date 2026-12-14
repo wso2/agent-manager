@@ -4,6 +4,8 @@
 # the settings it refuses, how it trusts Agent Manager, and the Secrets hook.
 #
 # Needs helm. Runs from any directory; changes nothing.
+# The patterns below match the rendered scripts literally.
+# shellcheck disable=SC2016
 set -euo pipefail
 
 REPO_ROOT="$(git -C "$(dirname "$0")" rev-parse --show-toplevel)"
@@ -30,11 +32,16 @@ base=(
 	--set amp.jwksUrl=https://amp.example.com/auth/external/jwks.json
 	--set listener.host=gw.example.com
 )
+token=(--set controlPlane.token.existingSecret=gw-token)
 
-render() { # render <release> [helm args]: the rendered manifests
+render() { # render <release> [helm args]: the rendered manifests, with the token Secret gw-token unless the args set the token
 	local release="$1"
 	shift
-	helm template "$release" "$chart" "${base[@]}" "$@"
+	if [[ "$*" == *controlPlane.token.* ]]; then
+		helm template "$release" "$chart" "${base[@]}" "$@"
+	else
+		helm template "$release" "$chart" "${base[@]}" "${token[@]}" "$@"
+	fi
 }
 
 # none <description> <text> <grep args...>: the text has no match
@@ -78,10 +85,10 @@ check "two-releases-no-shared-names: $shared" test -z "$shared"
 check "names-follow-release: fullnameOverride" grep -qx 'Deployment edge-controller' <<<"$(names "$(render gw-a --set fullnameOverride=edge)")"
 
 # --- controlPlane.url ------------------------------------------------------
-refuses "controlplane-url-required" controlPlane.url \
+refuses "controlplane-url-required" controlPlane.url "${token[@]}" \
 	--set amp.jwksUrl=https://amp.example.com/auth/external/jwks.json --set listener.host=gw
 for url in amp:9243 http://amp:9243 https://amp:9243/x https://amp; do
-	refuses "controlplane-url-rejects $url" controlPlane.url \
+	refuses "controlplane-url-rejects $url" controlPlane.url "${token[@]}" \
 		--set "controlPlane.url=$url" --set amp.jwksUrl=https://amp.example.com/auth/external/jwks.json --set listener.host=gw
 done
 check "controlplane-host" grep -qx '    host = "amp.example.com:9243"' <<<"$(toml "$a")"
@@ -102,7 +109,7 @@ check "trust-skip-explicit: jwks" grep -q 'skipTlsVerify = true' <<<"$(toml "$sk
 check "trust-default: jwks verified" grep -q 'skipTlsVerify = false' <<<"$(toml "$a")"
 
 # --- key managers ----------------------------------------------------------
-refuses "jwks-required" amp.jwksUrl --set controlPlane.url=https://amp:9243 --set listener.host=gw
+refuses "jwks-required" amp.jwksUrl "${token[@]}" --set controlPlane.url=https://amp:9243 --set listener.host=gw
 check "jwks-keymanager issuer" grep -q 'issuer = "agent-manager-service"' <<<"$(toml "$a")"
 check "jwks-keymanager uri" grep -q 'uri = "https://amp.example.com/auth/external/jwks.json"' <<<"$(toml "$a")"
 none "thunder-optional: absent" "$(toml "$a")" ThunderKeyManager
@@ -110,9 +117,9 @@ th="$(toml "$(render gw-a --set thunder.issuer=https://thunder.example.com/oauth
 check "thunder-optional: present" grep -q 'name = "ThunderKeyManager"' <<<"$th"
 check "thunder-optional: issuer" grep -q 'issuer = "https://thunder.example.com/oauth2/token"' <<<"$th"
 check "thunder-optional: jwks" grep -q 'uri = "https://thunder.example.com/oauth2/jwks"' <<<"$th"
-refuses "thunder-optional: issuer alone" thunder.jwksUrl "${base[@]}" --set thunder.issuer=https://thunder.example.com/oauth2/token
-refuses "thunder-optional: jwks alone" thunder.issuer "${base[@]}" --set thunder.jwksUrl=https://thunder.example.com/oauth2/jwks
-refuses "listener-host-required" listener.host --set controlPlane.url=https://amp:9243 --set amp.jwksUrl=http://amp:8080/j
+refuses "thunder-optional: issuer alone" thunder.jwksUrl "${base[@]}" "${token[@]}" --set thunder.issuer=https://thunder.example.com/oauth2/token
+refuses "thunder-optional: jwks alone" thunder.issuer "${base[@]}" "${token[@]}" --set thunder.jwksUrl=https://thunder.example.com/oauth2/jwks
+refuses "listener-host-required" listener.host "${token[@]}" --set controlPlane.url=https://amp:9243 --set amp.jwksUrl=http://amp:8080/j
 check "mcpauth gatewayhost" grep -q 'gatewayhost = "gw.example.com"' <<<"$(toml "$a")"
 
 # --- trimmed ---------------------------------------------------------------
@@ -133,6 +140,42 @@ img="$(render gw-a --set controller.image.tag=c1 --set runtime.image.tag=r1)"
 check "image-tags: controller" grep -q 'image: "ghcr.io/wso2/api-platform/gateway-controller:c1"' <<<"$img"
 check "image-tags: runtime" grep -q 'image: "ghcr.io/wso2/api-platform/gateway-runtime:r1"' <<<"$img"
 none "image-tags: pull policy" "$(grep imagePullPolicy: <<<"$a")" -v IfNotPresent
+
+# --- the Secrets hook ------------------------------------------------------
+# job <manifests>: the hook Job's document
+job() {
+	awk 'BEGIN{RS="\n---\n"} /\nkind: Job\n/' <<<"$1"
+}
+# role <manifests>: the hook Role's document
+role() {
+	awk 'BEGIN{RS="\n---\n"} /\nkind: Role\n/' <<<"$1"
+}
+inline="$(render gw-a --set controlPlane.token.value=t1)"
+existing="$(render gw-a --set controlPlane.token.existingSecret=mytok)"
+check "secrets-hook-rendered: one Job" test "$(grep -cx 'kind: Job' <<<"$inline")" -eq 1
+check "secrets-hook-rendered: hook" grep -q 'helm.sh/hook: pre-install,pre-upgrade' <<<"$(job "$inline")"
+check "secrets-hook-rendered: weight" grep -q 'helm.sh/hook-weight: "5"' <<<"$(job "$inline")"
+check "secrets-hook-rendered: delete policy" grep -q 'helm.sh/hook-delete-policy: before-hook-creation,hook-succeeded' <<<"$(job "$inline")"
+check "secrets-hook-rendered: Role names" grep -qF 'resourceNames: ["gw-a-gateway-encryption-key", "gw-a-gateway-listener-tls", "gw-a-gateway-token"]' <<<"$(role "$inline")"
+check "secrets-hook-rendered: Role names, existing token" grep -qF 'resourceNames: ["gw-a-gateway-encryption-key", "gw-a-gateway-listener-tls", "mytok"]' <<<"$(role "$existing")"
+check "secrets-hook-rendered: Role create" grep -q 'verbs: \[create\]' <<<"$(role "$inline")"
+check "hook-skips-existing: key" grep -q 'create_missing gw-a-gateway-encryption-key generic' <<<"$(job "$inline")"
+check "hook-skips-existing: listener" grep -q 'create_missing gw-a-gateway-listener-tls tls' <<<"$(job "$inline")"
+check "hook-skips-existing: guard" grep -q 'if exists "$name"; then' <<<"$(job "$inline")"
+check "token-overwritten-only-when-inline: applied" grep -q 'kubectl apply -f -' <<<"$(job "$inline")"
+check "token-overwritten-only-when-inline: from the value" grep -q 'secret generic gw-a-gateway-token --from-literal=token="$TOKEN"' <<<"$(job "$inline")"
+none "token-overwritten-only-when-inline: not with a Secret" "$(job "$existing")" -e 'kubectl apply' -e 'TOKEN'
+check "existing-secret-checked: looked up" grep -q 'exists mytok' <<<"$(job "$existing")"
+check "existing-secret-checked: named in the error" grep -q 'Secret mytok' <<<"$(job "$existing")"
+refuses "token-required" controlPlane.token "${base[@]}"
+refuses "token-one-way" controlPlane.token "${base[@]}" --set controlPlane.token.value=t1 --set controlPlane.token.existingSecret=mytok
+check "listener-cert-sans" grep -q 'subjectAltName=DNS:$GATEWAY_HOST,DNS:localhost' <<<"$(job "$inline")"
+check "listener-cert-host" grep -A1 'name: GATEWAY_HOST' <<<"$(job "$inline")" | grep -q 'value: "gw.example.com"'
+none "listener-cert: own Secret" "$(job "$(render gw-a --set controlPlane.token.value=t1 --set listener.tls.existingSecret=mine)")" -e 'listener-tls tls' -e 'openssl req'
+none "listener-cert: cert-manager" "$(job "$(render gw-a --set controlPlane.token.value=t1 --set certManager.enabled=true)")" -e 'listener-tls tls' -e 'openssl req'
+sum() { grep 'checksum/token:' <<<"$1" | awk '{print $2}'; }
+check "checksum-token" test "$(sum "$inline")" != "$(sum "$(render gw-a --set controlPlane.token.value=t2)")"
+check "secrets-hook: restricted" grep -q 'readOnlyRootFilesystem: true' <<<"$(job "$inline")"
 
 echo "test-gateway-chart: $pass passed, $fail failed"
 test "$fail" -eq 0

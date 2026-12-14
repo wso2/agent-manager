@@ -77,6 +77,17 @@ listener:
     # has the chart's hook write a self-signed one into <fullname>-listener-tls.
     existingSecret: ""
 
+# The pre-install/pre-upgrade hook that writes the gateway's Secrets: the
+# encryption key and listener certificate while missing, and the token from
+# controlPlane.token.value. openssl runs in the controller image; kubectl in
+# this one.
+secretsJob:
+  image:
+    repository: docker.io/alpine/k8s
+    tag: "1.33.4"
+    pullPolicy: IfNotPresent
+  resources: {}
+
 # Issue the listener certificate with cert-manager instead of the hook.
 certManager:
   enabled: false

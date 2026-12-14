@@ -62,3 +62,12 @@ The first settings in `values.yaml` are the ones a gateway needs; the rest tune 
 | `configToml` | | Raw TOML added at the top of `config.toml`. |
 
 Values that hold a name or a URL are rendered as templates, so a parent chart can set them from its release (`https://{{ .Release.Name }}:9243`).
+
+## The gateway's Secrets
+
+A hook Job runs before every install and upgrade (weight 5, after a parent chart's own hooks) and writes, in the release namespace:
+
+- `<fullname>-encryption-key`, the AES-256 key the controller encrypts its stored data with, and `<fullname>-listener-tls`, a self-signed certificate for `listener.host` and `localhost` (unless `listener.tls.existingSecret` or `certManager.enabled`). Each is written only while it is missing, so an upgrade never replaces them.
+- `<fullname>-token`, from `controlPlane.token.value`, rewritten whenever the value changes; the controller restarts with it. With `controlPlane.token.existingSecret` the Job only checks that Secret exists, and fails naming it when it does not.
+
+The Secrets do not belong to the release: `helm uninstall` leaves them, and a reinstall picks them up again. The Job's ServiceAccount may read and update only these Secrets (and create Secrets). With `existingSecret`, a changed token takes effect after `kubectl rollout restart deployment/<fullname>-controller`.

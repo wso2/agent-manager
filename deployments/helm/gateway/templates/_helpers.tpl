@@ -98,6 +98,13 @@ config, naming the value. Called from the controller Deployment.
 {{- if and $thunderJwks (not $issuer) -}}
 {{- fail "thunder.issuer is required with thunder.jwksUrl: set both thunder.issuer and thunder.jwksUrl, or neither." -}}
 {{- end -}}
+{{- $tokenSecret := include "gateway.tpl" (list . .Values.controlPlane.token.existingSecret) -}}
+{{- if and $tokenSecret .Values.controlPlane.token.value -}}
+{{- fail "controlPlane.token.existingSecret and controlPlane.token.value are both set: set one." -}}
+{{- end -}}
+{{- if not (or $tokenSecret .Values.controlPlane.token.value) -}}
+{{- fail "controlPlane.token.existingSecret is required (or controlPlane.token.value): the gateway's registration token, from the console." -}}
+{{- end -}}
 {{- if not (include "gateway.listenerHost" .) -}}
 {{- fail "listener.host is required: the host name agents call the gateway at." -}}
 {{- end -}}
@@ -604,4 +611,12 @@ Usage: include "gateway.controllerProbe" (dict "probe" $probe "tls" $serverTls.e
 {{- end -}}
 {{- toYaml $probe -}}
 {{- end -}}
+{{- end -}}
+
+{{/* The restricted container security context, for the Secrets hook. */}}
+{{- define "gateway.restricted" -}}
+allowPrivilegeEscalation: false
+readOnlyRootFilesystem: true
+capabilities:
+  drop: [ALL]
 {{- end -}}
