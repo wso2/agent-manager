@@ -13,12 +13,6 @@ trap 'rm -rf "$work"' EXIT
 mkdir "$work/repo"
 cp -R "$REPO_ROOT/deployments" "$REPO_ROOT/.github" "$work/repo/"
 rm -rf "$work/repo/deployments/helm/amp/charts"
-mkdir -p "$work/repo/console/apps/web-ui" \
-	"$work/repo/console/workspaces/ui-modules/ai-gateway/pages/gateways/src/subComponents"
-for f in console/apps/web-ui/.env.development \
-	console/workspaces/ui-modules/ai-gateway/pages/gateways/src/subComponents/SelfHostedSetupSteps.tsx; do
-	[ -f "$REPO_ROOT/$f" ] && cp "$REPO_ROOT/$f" "$work/repo/$f"
-done
 cd "$work/repo"
 fail=0
 check() { # check <description> <command...>

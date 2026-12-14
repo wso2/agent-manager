@@ -4,7 +4,7 @@
 #
 # deployments/gateway-version holds the tag; each function below prints the
 # tags one file holds (gateway_tags <file>), or writes a tag into it
-# (set_gateway_tag <file> <tag>). The console's default carries a leading v.
+# (set_gateway_tag <file> <tag>).
 
 # shellcheck disable=SC2034 # used by the scripts that source this file
 GATEWAY_VERSION_FILE="deployments/gateway-version"
@@ -15,8 +15,6 @@ GATEWAY_TAG_FILES=(
     deployments/compose/.env.example
     deployments/compose/gateway-standalone/docker-compose.yml
     deployments/compose/gateway-standalone/.env.example
-    console/workspaces/ui-modules/ai-gateway/pages/gateways/src/subComponents/SelfHostedSetupSteps.tsx
-    console/apps/web-ui/.env.development
 )
 
 # gateway_tags <file>: the tags the file holds, one per line.
@@ -27,8 +25,6 @@ gateway_tags() {
     */Chart.yaml) sed -nE 's/^appVersion: "?([^"]*)"?$/\1/p' "$1" ;;
     */docker-compose.yml) sed -nE 's#.*api-platform/gateway-(controller|runtime):([^}]*)}.*#\2#p' "$1" ;;
     */.env.example) sed -nE 's#^\#?GATEWAY_(CONTROLLER|RUNTIME)_IMAGE=.*:(.*)$#\2#p' "$1" ;;
-    *.tsx) sed -nE 's/^const DEFAULT_GATEWAY_VERSION = "v(.*)";$/\1/p' "$1" ;;
-    */.env.development) sed -nE 's/^GATEWAY_VERSION=v(.*)$/\1/p' "$1" ;;
     *) echo "gateway_tags: unknown file $1" >&2; return 1 ;;
     esac
 }
@@ -43,8 +39,6 @@ set_gateway_tag() {
     */Chart.yaml) sed -E "s/^appVersion: .*/appVersion: \"$tag\"/" "$f" >"$tmp" ;;
     */docker-compose.yml) sed -E "s#(api-platform/gateway-(controller|runtime)):[^}]*}#\1:$tag}#" "$f" >"$tmp" ;;
     */.env.example) sed -E "s#^(\#?GATEWAY_(CONTROLLER|RUNTIME)_IMAGE=[^:]*):.*#\1:$tag#" "$f" >"$tmp" ;;
-    *.tsx) sed -E "s/^const DEFAULT_GATEWAY_VERSION = \".*\";$/const DEFAULT_GATEWAY_VERSION = \"v$tag\";/" "$f" >"$tmp" ;;
-    */.env.development) sed -E "s/^GATEWAY_VERSION=.*/GATEWAY_VERSION=v$tag/" "$f" >"$tmp" ;;
     *) rm -f "$tmp"; echo "set_gateway_tag: unknown file $f" >&2; return 1 ;;
     esac
     cat "$tmp" >"$f"

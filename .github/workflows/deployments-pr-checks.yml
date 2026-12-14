@@ -13,8 +13,6 @@ on:
       - '.github/workflows/release-promote.yml'
       - '.github/workflows/dev-build.yml'
       - 'Makefile'
-      - 'console/apps/web-ui/.env.development'
-      - 'console/workspaces/ui-modules/ai-gateway/pages/gateways/src/subComponents/SelfHostedSetupSteps.tsx'
       - 'agent-manager-service/cmd/amp-observability/**'
       - 'agent-manager-service/modules/observability/**'
       - 'agent-manager-service/pkg/initfiles/**'

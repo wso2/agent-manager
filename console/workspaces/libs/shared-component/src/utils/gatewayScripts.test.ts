@@ -22,7 +22,6 @@ import {
   getAmpChartRegistry,
   getAmpChartRegistryHost,
   getInstalledChartVersion,
-  getPrivateRegistryEnv,
   getReleaseBundleUrl,
 } from "./gatewayScripts";
 
@@ -39,28 +38,30 @@ afterEach(() => KEYS.forEach((key) => delete config[key]));
 describe("private registry settings", () => {
   it("are empty for a public install", () => {
     set({ ampVersion: "v2.0.0" });
-    expect(getPrivateRegistryEnv()).toEqual({});
     expect(getAmpChartRegistry()).toBe("");
     expect(getAmpChartRegistryHost()).toBe("");
   });
 
-  it("point images, the gateway and the extension chart at the registry", () => {
+  it("derive the chart registry from the image registry", () => {
     set({ ampRegistry: "registry.example.com/proj/sts/" });
-    expect(getPrivateRegistryEnv()).toEqual({
-      AMP_IMAGE_REGISTRY: "registry.example.com/proj/sts",
-      GATEWAY_REGISTRY: "registry.example.com/proj/sts",
-      HELM_CHART_REGISTRY: "registry.example.com/proj/sts/helm-charts",
-      CHART_REF: "oci://registry.example.com/proj/sts/helm-charts/wso2-amp-api-platform-gateway-extension",
-    });
+    expect(getAmpChartRegistry()).toBe("registry.example.com/proj/sts/helm-charts");
     expect(getAmpChartRegistryHost()).toBe("registry.example.com");
   });
 
   it("take a configured chart registry over the derived one", () => {
     set({ ampRegistry: "registry.example.com/proj", ampChartRegistry: "charts.example.com/proj" });
-    expect(getPrivateRegistryEnv().CHART_REF).toBe(
-      "oci://charts.example.com/proj/wso2-amp-api-platform-gateway-extension",
-    );
+    expect(getAmpChartRegistry()).toBe("charts.example.com/proj");
     expect(getAmpChartRegistryHost()).toBe("charts.example.com");
+  });
+});
+
+describe("the 1.x gateway extension chart", () => {
+  it("is gone", async () => {
+    const helpers = await import("./gatewayScripts");
+    expect(Object.keys(helpers)).not.toContain("getPrivateRegistryEnv");
+    expect(JSON.stringify(Object.values(helpers).map(String))).not.toContain(
+      "wso2-amp-api-platform-gateway-extension",
+    );
   });
 });
 

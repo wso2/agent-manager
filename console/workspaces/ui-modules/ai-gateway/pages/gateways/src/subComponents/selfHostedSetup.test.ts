@@ -16,55 +16,165 @@
  * under the License.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
   activeTokens,
-  cpHostFromUrl,
+  composeBundle,
   dockerCommands,
+  gatewayChartRef,
+  helmCommands,
+  hostOf,
   isGatewayBaseUrl,
   reconfigureToken,
 } from "./selfHostedSetup";
 
-const HOST = "cp.example.com/agent-manager-internal-api";
-const TOKEN = "tok-123";
+// gatewayChartRef reads window.__RUNTIME_CONFIG__ (config.js) through the object
+// setupTests creates, so each case sets its keys on that same object.
+type RuntimeConfig = Record<string, string | undefined>;
+const runtimeConfig = (window as unknown as { __RUNTIME_CONFIG__: RuntimeConfig })
+  .__RUNTIME_CONFIG__;
+afterEach(() => {
+  delete runtimeConfig.ampChartRegistry;
+  delete runtimeConfig.ampRegistry;
+});
 
-describe("dockerCommands", () => {
-  it.each(["2026.09.24", "v2026.09.24"])(
-    "builds the download command from version %s",
-    (version) => {
-      expect(dockerCommands(version, HOST, TOKEN).download).toBe(
-        "curl -sLO https://github.com/wso2/api-platform/releases/download/ai-gateway/v2026.09.24/wso2apip-ai-gateway-2026.09.24.zip && unzip wso2apip-ai-gateway-2026.09.24.zip",
-      );
-    },
-  );
+const HELM = {
+  release: "edge",
+  namespace: "gateways",
+  cpUrl: "https://amp.example.com:9243",
+  jwksUrl: "https://amp.example.com/auth/external/jwks.json",
+  host: "gw.example.com",
+  token: "tok-123",
+  chartRef: "oci://ghcr.io/wso2/agent-manager/helm-charts/gateway",
+  version: "2.0.0-m1",
+};
 
-  it("appends the control plane host and token to api-platform.env", () => {
-    const { configure } = dockerCommands("2026.09.24", HOST, TOKEN);
-    expect(configure).toContain("api-platform.env");
-    expect(configure).toContain(`APIP_GW_CONTROLLER_CONTROLPLANE_HOST=${HOST}`);
-    expect(configure).toContain(`APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN=${TOKEN}`);
-  });
-
-  it("runs setup.sh before the configure step", () => {
-    expect(dockerCommands("2026.09.24", HOST, TOKEN).setup).toBe(
-      "cd wso2apip-ai-gateway-2026.09.24 && ./scripts/setup.sh",
+describe("helmCommands", () => {
+  it("puts the token in a Secret named after the release", () => {
+    expect(helmCommands(HELM).secret).toBe(
+      "kubectl create secret generic edge-token -n 'gateways' --from-literal=token='tok-123'",
     );
   });
 
-  it("starts with docker compose up", () => {
-    expect(dockerCommands("2026.09.24", HOST, TOKEN).start).toBe("docker compose up");
+  it("installs the gateway chart at the release's version with the gateway's settings", () => {
+    const { install } = helmCommands(HELM);
+    expect(install).toContain(
+      "helm install edge oci://ghcr.io/wso2/agent-manager/helm-charts/gateway --version 2.0.0-m1 -n 'gateways'",
+    );
+    expect(install).toContain("--set controlPlane.url='https://amp.example.com:9243'");
+    expect(install).toContain("--set controlPlane.token.existingSecret=edge-token");
+    expect(install).toContain(
+      "--set amp.jwksUrl='https://amp.example.com/auth/external/jwks.json'",
+    );
+    expect(install).toContain("--set listener.host='gw.example.com'");
+    expect(install).not.toContain("thunder");
+    expect(install).not.toContain("tok-123");
+  });
+
+  it("adds ThunderID only when given", () => {
+    const { install } = helmCommands({
+      ...HELM,
+      thunderIssuer: "https://thunder.example.com",
+      thunderJwksUrl: "https://thunder.example.com/oauth2/jwks",
+    });
+    expect(install).toContain("--set thunder.issuer='https://thunder.example.com'");
+    expect(install).toContain("--set thunder.jwksUrl='https://thunder.example.com/oauth2/jwks'");
+  });
+
+  it("adds the CA Secret only when given", () => {
+    expect(helmCommands(HELM).install).not.toContain("caSecret");
+    expect(helmCommands({ ...HELM, caSecret: "amp-ca" }).install).toContain(
+      "--set controlPlane.caSecret='amp-ca'",
+    );
+  });
+
+  it("quotes values for the shell", () => {
+    expect(helmCommands({ ...HELM, token: "a'b" }).secret).toContain(
+      `--from-literal=token='a'"'"'b'`,
+    );
   });
 });
 
-describe("cpHostFromUrl", () => {
-  it("strips the scheme and keeps host and path", () => {
-    expect(
-      cpHostFromUrl("https://dev-wso2cloud.gateway.x/agent-manager-service-agent-manager-internal-api"),
-    ).toBe("dev-wso2cloud.gateway.x/agent-manager-service-agent-manager-internal-api");
+const DOCKER = {
+  bundleUrl: "https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
+  dist: "choreo-ai-gateway-2.0.0-m1",
+  cpUrl: "https://amp.example.com:9243",
+  jwksUrl: "https://amp.example.com/auth/external/jwks.json",
+  host: "gw.example.com",
+  token: "tok-123",
+};
+
+describe("dockerCommands", () => {
+  it("downloads the release's Compose bundle", () => {
+    expect(dockerCommands(DOCKER).download).toBe(
+      "curl -fsSL 'https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz' | tar -xz\n" +
+        "cd choreo-ai-gateway-2.0.0-m1/gateway-standalone",
+    );
   });
 
-  it("keeps a port", () => {
-    expect(cpHostFromUrl("http://localhost:9243")).toBe("localhost:9243");
+  it("writes .env with the gateway's settings", () => {
+    const { configure } = dockerCommands(DOCKER);
+    expect(configure).toContain("cat > .env << 'ENVFILE'");
+    expect(configure).toContain("GATEWAY_CONTROLPLANE_URL=https://amp.example.com:9243");
+    expect(configure).toContain("GATEWAY_TOKEN=tok-123");
+    expect(configure).toContain(
+      "GATEWAY_AMP_JWKS_URL=https://amp.example.com/auth/external/jwks.json",
+    );
+    expect(configure).toContain("GATEWAY_HOST=gw.example.com");
+    expect(configure).not.toContain("THUNDER");
+  });
+
+  it("adds ThunderID only when given", () => {
+    const { configure } = dockerCommands({
+      ...DOCKER,
+      thunderIssuer: "https://thunder.example.com",
+      thunderJwksUrl: "https://thunder.example.com/oauth2/jwks",
+    });
+    expect(configure).toContain("GATEWAY_THUNDER_ISSUER=https://thunder.example.com");
+    expect(configure).toContain("GATEWAY_THUNDER_JWKS_URL=https://thunder.example.com/oauth2/jwks");
+  });
+
+  it("starts with docker compose and waits for the gateway", () => {
+    expect(dockerCommands(DOCKER).start).toBe("docker compose up -d --wait");
+  });
+
+  it("never points at the api-platform distribution", () => {
+    const all = Object.values(dockerCommands(DOCKER)).join("\n");
+    expect(all).not.toContain("wso2apip-ai-gateway");
+    expect(all).not.toContain("APIP_");
+  });
+});
+
+describe("gatewayChartRef", () => {
+  it("is the public chart by default", () => {
+    expect(gatewayChartRef()).toBe("oci://ghcr.io/wso2/agent-manager/helm-charts/gateway");
+  });
+
+  it("follows a private chart registry", () => {
+    runtimeConfig.ampChartRegistry = "registry.example.com/proj/helm-charts";
+    expect(gatewayChartRef()).toBe("oci://registry.example.com/proj/helm-charts/gateway");
+  });
+});
+
+describe("composeBundle", () => {
+  it.each(["2.0.0-m1", "v2.0.0-m1"])("is the release's bundle for version %s", (version) => {
+    expect(composeBundle(version)).toEqual({
+      url: "https://github.com/wso2/agent-manager/releases/download/amp/v2.0.0-m1/choreo-ai-gateway-2.0.0-m1.tar.gz",
+      dir: "choreo-ai-gateway-2.0.0-m1",
+    });
+  });
+
+  it.each(["", "dev"])("is a placeholder for a dev build (%s)", (version) => {
+    expect(composeBundle(version).url).toBe("<release-bundle-url>");
+  });
+});
+
+describe("hostOf", () => {
+  it("takes the host of a URL", () => {
+    expect(hostOf("https://gw.example.com:8443/")).toBe("gw.example.com");
+  });
+  it("is empty for anything else", () => {
+    expect(hostOf("not a url")).toBe("");
   });
 });
 

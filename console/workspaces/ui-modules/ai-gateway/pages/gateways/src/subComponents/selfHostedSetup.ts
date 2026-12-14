@@ -17,36 +17,129 @@
  */
 
 import type { GatewayTokenInfo } from "@agent-management-platform/types";
+import { getAmpChartRegistry, shellQuote } from "@agent-management-platform/shared-component";
 
-const RELEASE_BASE_URL = "https://github.com/wso2/api-platform/releases/download/ai-gateway";
-const ENV_FILE = "api-platform.env";
+/** Where releases publish the gateway chart, unless the install uses a private registry. */
+const PUBLIC_CHART_REGISTRY = "ghcr.io/wso2/agent-manager/helm-charts";
 
-/** Config carries the gateway version with or without the leading "v". */
-const bareVersion = (version: string): string => version.replace(/^v/, "");
+/** The gateway Helm chart, released with Agent Manager at the same version. */
+export function gatewayChartRef(): string {
+  return `oci://${getAmpChartRegistry() || PUBLIC_CHART_REGISTRY}/gateway`;
+}
+
+/** What a gateway of your own needs to connect, from the console's settings. */
+interface GatewaySettings {
+  /** Agent Manager's internal server, https://<host>:<port>. */
+  cpUrl: string;
+  /** Agent Manager's key set, <public URL>/auth/external/jwks.json. */
+  jwksUrl: string;
+  /** The host name agents call the gateway at. */
+  host: string;
+  token: string;
+  thunderIssuer?: string;
+  thunderJwksUrl?: string;
+}
+
+export interface HelmOptions extends GatewaySettings {
+  release: string;
+  namespace: string;
+  chartRef: string;
+  version: string;
+  /** A Secret with the CA that signed Agent Manager's internal certificate. */
+  caSecret?: string;
+}
+
+export interface HelmCommands {
+  secret: string;
+  install: string;
+}
+
+/**
+ * The token goes in a Secret, never on the helm command line, where it would land in
+ * the shell history and the Helm release record.
+ */
+export function helmCommands(opts: HelmOptions): HelmCommands {
+  const tokenSecret = `${opts.release}-token`;
+  const ns = shellQuote(opts.namespace);
+  const sets: [string, string][] = [
+    ["controlPlane.url", shellQuote(opts.cpUrl)],
+    ["controlPlane.token.existingSecret", tokenSecret],
+    ...(opts.caSecret ? [["controlPlane.caSecret", shellQuote(opts.caSecret)] as [string, string]] : []),
+    ["amp.jwksUrl", shellQuote(opts.jwksUrl)],
+    ["listener.host", shellQuote(opts.host)],
+    ...(opts.thunderIssuer && opts.thunderJwksUrl
+      ? ([
+          ["thunder.issuer", shellQuote(opts.thunderIssuer)],
+          ["thunder.jwksUrl", shellQuote(opts.thunderJwksUrl)],
+        ] as [string, string][])
+      : []),
+  ];
+  return {
+    secret: `kubectl create secret generic ${tokenSecret} -n ${ns} --from-literal=token=${shellQuote(opts.token)}`,
+    install: [
+      `helm install ${opts.release} ${opts.chartRef} --version ${opts.version} -n ${ns} \\`,
+      ...sets.map(([key, value], i) => `  --set ${key}=${value}${i < sets.length - 1 ? " \\" : ""}`),
+    ].join("\n"),
+  };
+}
+
+export interface DockerOptions extends GatewaySettings {
+  /** The release's Compose bundle (.tar.gz). */
+  bundleUrl: string;
+  /** The folder the bundle unpacks to: <dist>-<version>. */
+  dist: string;
+}
 
 export interface DockerCommands {
   download: string;
-  setup: string;
   configure: string;
   start: string;
 }
 
-export function dockerCommands(version: string, cpHost: string, token: string): DockerCommands {
-  const bare = bareVersion(version);
-  const distribution = `wso2apip-ai-gateway-${bare}`;
+/** gateway-standalone/ from the release's Compose bundle, configured in its .env. */
+export function dockerCommands(opts: DockerOptions): DockerCommands {
+  const env = [
+    `GATEWAY_CONTROLPLANE_URL=${opts.cpUrl}`,
+    `GATEWAY_TOKEN=${opts.token}`,
+    `GATEWAY_AMP_JWKS_URL=${opts.jwksUrl}`,
+    `GATEWAY_HOST=${opts.host}`,
+    ...(opts.thunderIssuer && opts.thunderJwksUrl
+      ? [`GATEWAY_THUNDER_ISSUER=${opts.thunderIssuer}`, `GATEWAY_THUNDER_JWKS_URL=${opts.thunderJwksUrl}`]
+      : []),
+  ];
   return {
-    download: `curl -sLO ${RELEASE_BASE_URL}/v${bare}/${distribution}.zip && unzip ${distribution}.zip`,
-    setup: `cd ${distribution} && ./scripts/setup.sh`,
-    configure: `cat >> ${ENV_FILE} << 'ENVFILE'
-APIP_GW_CONTROLLER_CONTROLPLANE_HOST=${cpHost}
-APIP_GW_CONTROLLER_CONTROLPLANE_TOKEN=${token}
-ENVFILE`,
-    start: "docker compose up",
+    download: `curl -fsSL ${shellQuote(opts.bundleUrl)} | tar -xz\ncd ${opts.dist}/gateway-standalone`,
+    configure: ["cat > .env << 'ENVFILE'", ...env, "ENVFILE"].join("\n"),
+    start: "docker compose up -d --wait",
   };
 }
 
-export function cpHostFromUrl(url: string): string {
-  return url.trim().replace(/^https?:\/\//, "");
+/** The only product's Compose bundle name; the console has no setting for it. */
+const BUNDLE_DIST = "choreo-ai-gateway";
+
+/**
+ * The release's Compose bundle and the folder it unpacks to, for a version such as
+ * "v2.0.0" or "2.0.0". Placeholders for a dev build, which has no release.
+ */
+export function composeBundle(version: string): { url: string; dir: string } {
+  const bare = version.trim().replace(/^v/, "");
+  if (!bare || bare.includes("dev")) {
+    return { url: "<release-bundle-url>", dir: `${BUNDLE_DIST}-<version>` };
+  }
+  const dir = `${BUNDLE_DIST}-${bare}`;
+  return {
+    url: `https://github.com/wso2/agent-manager/releases/download/amp/v${bare}/${dir}.tar.gz`,
+    dir,
+  };
+}
+
+/** The host of an http(s) URL, or "" when it is not one. */
+export function hostOf(url: string): string {
+  try {
+    return new URL(url.trim()).hostname;
+  } catch {
+    return "";
+  }
 }
 
 export const activeTokens = (tokens: GatewayTokenInfo[]): GatewayTokenInfo[] =>

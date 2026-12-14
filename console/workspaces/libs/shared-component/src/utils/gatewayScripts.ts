@@ -21,9 +21,8 @@ import { getAmpVersion, getScriptRef } from "./releaseRef";
 
 /**
  * Agent Manager release version without the leading "v", for contexts that need
- * bare semver — e.g. the `CHART_VERSION` passed to the gateway-extension OCI chart
- * (OCI tags are plain semver like "0.17.0-rc4", not "v0.17.0-rc4"). Empty when the
- * version is not injected (dev).
+ * bare semver — e.g. a Helm chart version (OCI tags are plain semver like
+ * "2.0.0-rc4", not "v2.0.0-rc4"). Empty when the version is not injected (dev).
  */
 export function getAmpVersionHelm(): string {
   const v = getAmpVersion();
@@ -65,8 +64,8 @@ export function getAmpChartRegistry(): string {
 }
 
 /**
- * Version of the installed Agent Manager chart, which an environment's gateway
- * extension chart is pinned to. An update moves it past the release version
+ * Version of the installed Agent Manager chart, which the gateway chart is
+ * released at too. An update moves it past the release version
  * (2.0.0-u1 against 2.0.0), so it is preferred over AMP_VERSION when injected.
  */
 export function getInstalledChartVersion(): string {
@@ -85,24 +84,6 @@ export function getReleaseBundleUrl(): string {
   if (ref === "main") return "";
   const version = ref.slice("amp/v".length);
   return `https://github.com/wso2/agent-manager/releases/download/${ref}/wso2-agent-manager-${version}.tar.gz`;
-}
-
-const GATEWAY_EXTENSION_CHART = "wso2-amp-api-platform-gateway-extension";
-
-/**
- * Variables that point a deployment script at a private registry: images, the
- * gateway, and the gateway extension chart. Empty for a public install.
- */
-export function getPrivateRegistryEnv(): Record<string, string> {
-  const registry = getAmpRegistry();
-  if (!registry) return {};
-  const chartRegistry = getAmpChartRegistry();
-  return {
-    AMP_IMAGE_REGISTRY: registry,
-    GATEWAY_REGISTRY: registry,
-    HELM_CHART_REGISTRY: chartRegistry,
-    CHART_REF: `oci://${chartRegistry}/${GATEWAY_EXTENSION_CHART}`,
-  };
 }
 
 /** Host of the private chart registry, for `helm registry login`. Empty when public. */

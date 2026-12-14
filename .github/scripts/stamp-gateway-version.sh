@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # stamp-gateway-version.sh — writes an AI Gateway image tag into every file
 # that runs the gateway: the gateway chart's images and appVersion, the
-# Compose stack's defaults and .env.example, and the console's default.
+# Compose stack's defaults and .env.example, and the standalone gateway's.
 #
 # Usage: stamp-gateway-version.sh [<tag>]   (run from the repo root)
 #   <tag>  the gateway-controller / gateway-runtime tag on

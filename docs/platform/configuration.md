@@ -179,7 +179,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_DOCS_URL` | `console.docs_url` | `https://choreolabs.com/agent-platform/docs/next` | Documentation the console links to. |
 | `CONSOLE_GATEWAY_CONTROL_PLANE_URL` | `console.gateway_control_plane_url` |  | The internal server URL a gateway is told to connect to. |
 | `CONSOLE_PORTAL_CONTROL_PLANE_URL` | `console.portal_control_plane_url` |  | The base URL of the internal server as an API portal reaches it, without a path (e.g. https://amp.internal:9243); the console adds /m/ai-hub/webhooks/events to show the portal's webhook target. Unset shows a placeholder. |
-| `CONSOLE_GATEWAY_VERSION` | `console.gateway_version` |  | Gateway version shown in setup instructions. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_BASE_URL` | `console.agent_manager_internal_base_url` |  | The internal server, as the console shows it. |
 | `CONSOLE_AGENT_MANAGER_INTERNAL_CP_HOST` | `console.agent_manager_internal_cp_host` |  | The internal server host, as the console shows it. |
 | `CONSOLE_CONFIG_DISCOVERY_BASE_URL` | `console.config_discovery_base_url` |  | Configuration discovery URL. |
