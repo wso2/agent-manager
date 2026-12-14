@@ -17,13 +17,18 @@
 package services
 
 import (
+	"context"
+	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // An A2A build's endpoint basePath is "/" whatever its base path; the agent gets the base path the build recorded.
@@ -52,8 +57,10 @@ func TestKindAgentInputInterfaceIgnoresALegacyA2AEndpoint(t *testing.T) {
 
 func TestKindAgentInputInterfaceKeepsACustomAPIsBasePath(t *testing.T) {
 	build := &models.BuildDetailsResponse{
-		InputInterface: &models.InputInterface{Type: "HTTP", Port: 8080, BasePath: "/api",
-			Schema: &models.InputInterfaceSchema{Path: "/openapi.yaml"}},
+		InputInterface: &models.InputInterface{
+			Type: "HTTP", Port: 8080, BasePath: "/api",
+			Schema: &models.InputInterfaceSchema{Path: "/openapi.yaml"},
+		},
 	}
 
 	iface := kindAgentInputInterface("custom-api", build, nil)
@@ -87,11 +94,11 @@ func TestKindAgentKeepsALegacyBuildsEndpointPath(t *testing.T) {
 	}
 	root := &models.BuildDetailsResponse{InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"}}
 
-	assert.Equal(t, "/v1", kindAgentLegacyA2AEndpointPath("a2a-agent", legacy))
-	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", current))
-	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", root))
-	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("custom-api", legacy))
-	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", nil))
+	assert.Equal(t, "/v1", kindAgentLegacyA2AEndpointPath("a2a-agent", legacy, nil))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", current, nil))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", root, nil))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("custom-api", legacy, nil))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", nil, nil))
 }
 
 func TestKindWorkloadEndpointsKeepTheA2AEndpointAtTheRoot(t *testing.T) {
@@ -110,4 +117,43 @@ func TestKindWorkloadEndpointsKeepTheA2AEndpointAtTheRoot(t *testing.T) {
 	req.InputInterface.BasePath = "/api"
 	req.LegacyA2AEndpointPath = ""
 	assert.Equal(t, "/api", kindWorkloadEndpoints(req)[0].BasePath)
+}
+
+// A version's build can be gone while the source agent lives (it was published from another agent's build, later
+// deleted): the source agent's own endpoint then tells whether it predates the base path.
+func TestKindAgentKeepsALegacySourceAgentsEndpointPath(t *testing.T) {
+	legacy := &models.AgentResponse{
+		InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099}, A2ALegacyEndpointPath: "/foo",
+	}
+	current := &models.AgentResponse{
+		InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/v1"}, A2ABasePath: "/v1",
+	}
+	build := &models.BuildDetailsResponse{InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"}}
+
+	assert.Equal(t, "/foo", kindAgentLegacyA2AEndpointPath("a2a-agent", nil, legacy))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", nil, current))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", build, legacy), "the build, when there is one, decides")
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("custom-api", nil, legacy))
+}
+
+func kindVersionBuildWith(err error) (*models.BuildDetailsResponse, error) {
+	oc := &clientmocks.OpenChoreoClientMock{
+		GetBuildByNameFunc: func(context.Context, string, string) (*models.BuildDetailsResponse, error) {
+			return nil, err
+		},
+	}
+	svc := &agentManagerService{ocClient: oc, logger: testLogger()}
+	return svc.kindVersionBuild(context.Background(), "ou", &models.AgentKindVersion{
+		Version: "1.0.0", BuildName: "run-1", Kind: &models.AgentKind{Name: "travel"},
+	})
+}
+
+// Only a build that is gone falls back to the source agent; any other failure fails the create rather than guess.
+func TestKindVersionBuildFailsOnALookupError(t *testing.T) {
+	build, err := kindVersionBuildWith(fmt.Errorf("%w: workflow run", utils.ErrNotFound))
+	require.NoError(t, err)
+	assert.Nil(t, build)
+
+	_, err = kindVersionBuildWith(errors.New("503 service unavailable"))
+	require.Error(t, err)
 }

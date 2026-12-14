@@ -799,23 +799,25 @@ func (s *agentManagerService) kindAgentFirstBindingComponentTypeConfigs(ctx cont
 	return configs
 }
 
-// kindVersionBuild reads the build that produced a kind version's image. Returns nil
-// when the version has no build, or the build can no longer be read, so callers fall
-// back rather than failing over it.
-func (s *agentManagerService) kindVersionBuild(ctx context.Context, ouID string, kindVersion *models.AgentKindVersion) *models.BuildDetailsResponse {
+// kindVersionBuild reads the build that produced a kind version's image. Returns nil when the version names no
+// build or its build is gone, so the caller falls back to the source agent; any other failure is returned, since a
+// guess would build the agent's routes from the wrong interface.
+func (s *agentManagerService) kindVersionBuild(ctx context.Context, ouID string, kindVersion *models.AgentKindVersion) (*models.BuildDetailsResponse, error) {
 	if kindVersion == nil || kindVersion.Kind == nil || kindVersion.BuildName == "" {
-		return nil
+		return nil, nil //nolint:nilnil // documented contract: nil means no build, so the source agent stands in
 	}
 	// A version's build may come from an agent other than the kind's own (see
 	// AddVersion), and the version records only the build name.
 	build, err := s.ocClient.GetBuildByName(ctx, ouID, kindVersion.BuildName)
-	if err != nil {
-		s.logger.Warn("Failed to read a kind version's build while resolving its input interface",
-			"kindName", kindVersion.Kind.Name, "kindVersion", kindVersion.Version,
-			"buildName", kindVersion.BuildName, "error", err)
-		return nil
+	if errors.Is(err, utils.ErrNotFound) {
+		s.logger.Warn("A kind version's build is gone; the source agent's input interface stands in",
+			"kindName", kindVersion.Kind.Name, "kindVersion", kindVersion.Version, "buildName", kindVersion.BuildName)
+		return nil, nil //nolint:nilnil // documented contract: nil means no build, so the source agent stands in
 	}
-	return build
+	if err != nil {
+		return nil, fmt.Errorf("failed to read build %q of kind version %q: %w", kindVersion.BuildName, kindVersion.Version, err)
+	}
+	return build, nil
 }
 
 // kindAgentInputInterface is the input interface an agent created from a kind version gets: the one recorded on the
@@ -846,11 +848,18 @@ func kindAgentInputInterface(subType string, build *models.BuildDetailsResponse,
 }
 
 // kindAgentLegacyA2AEndpointPath is the endpoint path a kind agent keeps from a build that predates the A2A base path:
-// that build recorded no a2aBasePath and served at its endpoint's path, so the agent must too. Empty for any other agent,
-// and when the build is gone, which only happens once its source agent is deleted, so there is no endpoint to read.
-func kindAgentLegacyA2AEndpointPath(subType string, build *models.BuildDetailsResponse) string {
-	if !utils.IsA2AAgentSubType(subType) || build == nil || build.InputInterface == nil {
+// that build recorded no a2aBasePath and served at its endpoint's path, so the agent must too. When the build is gone
+// (a version can be published from another agent's build, which can be deleted on its own), the source agent's legacy
+// endpoint path stands in. Empty for any other agent.
+func kindAgentLegacyA2AEndpointPath(subType string, build *models.BuildDetailsResponse, source *models.AgentResponse) string {
+	if !utils.IsA2AAgentSubType(subType) {
 		return ""
+	}
+	if build == nil || build.InputInterface == nil {
+		if source == nil {
+			return ""
+		}
+		return source.A2ALegacyEndpointPath
 	}
 	if build.A2ABasePath != "" || build.InputInterface.BasePath == "/" {
 		return ""
@@ -2440,11 +2449,14 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 		// agent's api-configuration trait — and so the gateway's upstream URL — is
 		// built from, which is why a wrong value here is a 503 rather than a
 		// cosmetic slip.
-		kindBuild := s.kindVersionBuild(ctx, ouID, kindVersion)
+		kindBuild, err := s.kindVersionBuild(ctx, ouID, kindVersion)
+		if err != nil {
+			return err
+		}
 		if iface := kindAgentInputInterface(subType, kindBuild, sourceComponent); iface != nil {
 			req.InputInterface = iface
 		}
-		legacyA2AEndpointPath = kindAgentLegacyA2AEndpointPath(subType, kindBuild)
+		legacyA2AEndpointPath = kindAgentLegacyA2AEndpointPath(subType, kindBuild, sourceComponent)
 		imageID = kindVersion.ImageId
 	}
 

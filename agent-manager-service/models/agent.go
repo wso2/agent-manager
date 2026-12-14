@@ -39,6 +39,9 @@ type AgentResponse struct {
 	// A2ABasePath is a hosted A2A agent's saved base path, from its build parameters or, for a kind agent, its
 	// annotation; empty means /rpc and /rest. Internal: the API shows it as inputInterface.basePath.
 	A2ABasePath string `json:"-"`
+	// A2ALegacyEndpointPath is the endpoint path of an A2A agent created through the API before the base path existed,
+	// which it serves at; empty for every other agent. Internal: such an agent reads back no base path.
+	A2ALegacyEndpointPath string `json:"-"`
 	// HealthChecks are the health checks saved in the build settings, which the
 	// next build records. Nil when none are saved.
 	HealthChecks *HealthChecks `json:"healthChecks,omitempty"`

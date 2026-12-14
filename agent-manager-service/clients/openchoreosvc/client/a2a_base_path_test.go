@@ -244,6 +244,21 @@ func TestA2ABasePathReadBackIgnoresTheEndpoint(t *testing.T) {
 	assert.Equal(t, "/", agent.A2ABasePath)
 }
 
+// A legacy agent's endpoint path is what it serves at; it is kept apart from the base path it reads back.
+func TestA2ALegacyEndpointPathReadBack(t *testing.T) {
+	agent, err := convertComponentFromTyped(convertA2AComponent(t, func(c map[string]any) {
+		params := c["spec"].(map[string]any)["workflow"].(map[string]any)["parameters"].(map[string]any)
+		params["endpoints"].([]any)[0].(map[string]any)["basePath"] = "/foo"
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, "", agent.InputInterface.BasePath)
+	assert.Equal(t, "/foo", agent.A2ALegacyEndpointPath)
+
+	agent, err = convertComponentFromTyped(convertA2AComponent(t, nil))
+	require.NoError(t, err)
+	assert.Equal(t, "", agent.A2ALegacyEndpointPath)
+}
+
 func TestA2ABasePathReadBackLeavesOtherAgentsAlone(t *testing.T) {
 	agent, err := convertComponentFromTyped(convertA2AComponent(t, func(c map[string]any) {
 		c["metadata"].(map[string]any)["labels"] = map[string]any{"openchoreo.dev/agent-sub-type": "custom-api"}

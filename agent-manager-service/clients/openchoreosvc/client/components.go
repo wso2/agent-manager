@@ -3652,16 +3652,21 @@ func convertComponentFromTyped(comp *gen.Component) (*models.AgentResponse, erro
 }
 
 // applyA2ABasePath replaces an A2A agent's endpoint basePath, which is "/" for every A2A agent created without a base
-// path, with the base path it actually saved: the build parameter, or for a kind agent the annotation.
+// path, with the base path it actually saved: the build parameter, or for a kind agent the annotation. A legacy
+// endpoint path is kept apart, in A2ALegacyEndpointPath.
 func applyA2ABasePath(agent *models.AgentResponse, comp *gen.Component) {
 	if comp.Spec.Workflow != nil && comp.Spec.Workflow.Parameters != nil {
 		agent.A2ABasePath = a2aBasePathFromWorkflowParameters(*comp.Spec.Workflow.Parameters)
 	} else {
 		agent.A2ABasePath = getAnnotation(comp.Metadata.Annotations, AnnotationKeyA2ABasePath)
 	}
-	if agent.InputInterface != nil {
-		agent.InputInterface.BasePath = agent.A2ABasePath
+	if agent.InputInterface == nil {
+		return
 	}
+	if endpointPath := agent.InputInterface.BasePath; agent.A2ABasePath == "" && endpointPath != "" && endpointPath != "/" {
+		agent.A2ALegacyEndpointPath = endpointPath
+	}
+	agent.InputInterface.BasePath = agent.A2ABasePath
 }
 
 func getAnnotation(annotations *map[string]string, key string) string {
