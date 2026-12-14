@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/url"
 	"slices"
 	"time"
 
@@ -151,15 +152,35 @@ func (k *A2AAgentKind) renderPlatform(
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	published, err := k.publishedTransports(ctx, artifact, exposure)
+	published, err := k.publishedRoutes(ctx, artifact, exposure)
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	transports, err := k.platformTransports(ctx, exposure, rollout, published)
+	upstreamURL = upstreamDuringRollout(upstreamURL, published.upstreamURL, rollout.Serving)
+	transports, err := k.platformTransports(ctx, exposure, rollout, published.transports)
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
 	return k.render(ctx, artifact, exposureEnv(exposure), resolvedUpstream{url: upstreamURL, transports: transports}, false)
+}
+
+// upstreamDuringRollout keeps the published upstream while a release rolls out if only its path would change: a legacy
+// agent rebuilt with a base path drops the path from its service URL, and its upstream must move with its transports,
+// which wait for the release to serve (see platformTransports). Any other upstream follows the binding.
+func upstreamDuringRollout(upstreamURL, publishedURL string, serving bool) string {
+	if serving || publishedURL == "" {
+		return upstreamURL
+	}
+	published, err := a2aUpstreamURL(publishedURL)
+	if err != nil {
+		return upstreamURL
+	}
+	rendered, renderedErr := url.Parse(upstreamURL)
+	kept, keptErr := url.Parse(published)
+	if renderedErr != nil || keptErr != nil || rendered.Host != kept.Host || rendered.Path == kept.Path {
+		return upstreamURL
+	}
+	return published
 }
 
 // platformTransports are the A2A routes the gateway publishes for a hosted agent: both bindings at the base path of
@@ -245,17 +266,16 @@ func (k *A2AAgentKind) buildOfImage(
 	return k.builds.find(ctx, exposure.OUID, exposure.ProjectName, exposure.AgentName, kindName, image)
 }
 
-// publishedTransports are the A2A routes the environment's gateway holds for the agent; nil when nothing is published.
-func (k *A2AAgentKind) publishedTransports(
+// publishedRoutes are the upstream and A2A routes the environment's gateway holds for the agent; empty when nothing is
+// published.
+func (k *A2AAgentKind) publishedRoutes(
 	ctx context.Context, artifact models.ArtifactRef, exposure *models.PlatformAgentExposure,
-) ([]A2ATransport, error) {
+) (a2aPublishedRoutes, error) {
 	gateway, ok, err := k.exposures.target(ctx, reconcile.Record{ArtifactRef: artifact, EnvironmentUUID: exposure.EnvironmentUUID})
 	if err != nil || !ok {
-		return nil, err
+		return a2aPublishedRoutes{}, err
 	}
-	published, err := deployedUpstream(ctx, k.deploymentRepo,
-		models.Placement{ArtifactRef: artifact, GatewayUUID: gateway}, publishedA2ARoutes)
-	return published.transports, err
+	return deployedUpstream(ctx, k.deploymentRepo, models.Placement{ArtifactRef: artifact, GatewayUUID: gateway}, publishedA2ARoutes)
 }
 
 // savedTransports are the routes of the base path the agent has saved.
@@ -507,6 +527,7 @@ func (k *A2AAgentKind) Drifted(ctx context.Context, p models.Placement) (string,
 		if err != nil {
 			return "", false, err
 		}
+		upstreamURL = upstreamDuringRollout(upstreamURL, deployed.upstreamURL, rollout.Serving)
 		// The URL first: it needs no lookup, so a release that can't be read doesn't hide a URL change.
 		if !sameA2AUpstream(upstreamURL, deployed.upstreamURL) {
 			return endpointChangedReason, true, nil
