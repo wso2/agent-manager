@@ -73,6 +73,7 @@ import {
   useListOrgAgents,
   useListAllProjects,
   useListEnvironments,
+  useTokenScopes,
   useUpdateBudget,
 } from "@agent-management-platform/api-client";
 import { FitPageHeader } from "../pageHeaderFit";
@@ -940,6 +941,11 @@ export function Channels({
   error?: string;
   list?: ListState;
 }) {
+  const { enforced, resolved, scopes } = useTokenScopes();
+  // Adding a channel needs events:read, which the service enforces; channels the budget
+  // already has can still be kept or removed.
+  const canAdd = !enforced || !resolved || scopes.has("amp:events:read");
+  const denied = "Needs permission to view notification channels.";
   return (
     <Form.ElementWrapper
       label="Notification channels"
@@ -948,13 +954,15 @@ export function Channels({
       <Autocomplete
         multiple
         size="small"
-        options={options}
+        options={canAdd ? options : []}
         value={value}
         onChange={(_, v) => onChange(v)}
         loading={list?.loading}
         loadingText="Loading notification channels…"
         noOptionsText={
-          list?.failed ? (
+          !canAdd ? (
+            denied
+          ) : list?.failed ? (
             <LoadFailed list={list} />
           ) : options.length ? (
             "Every channel is added"
@@ -983,6 +991,11 @@ export function Channels({
           />
         )}
       />
+      {!canAdd && (
+        <Alert severity="warning" sx={{ mt: 1 }}>
+          {denied}
+        </Alert>
+      )}
     </Form.ElementWrapper>
   );
 }
