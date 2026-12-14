@@ -34,6 +34,8 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
@@ -272,4 +274,72 @@ func TestMCPServerDeleteHooksRefuseWhileProxiesFrontIt(t *testing.T) {
 	err = validate(ctx, req)
 	require.True(t, errors.As(err, &refused), "%v", err)
 	assert.Contains(t, refused.Message, "weather-proxy")
+}
+
+// An LLM provider that a budget filters on, and a notification channel a budget sends warnings to, are not
+// deleted: the provider's Validate and Finalize hooks and the channel's Validate hook refuse with a 409 naming the
+// budget. Another provider, another channel and another organization are not affected.
+func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
+	g := migrated(t)
+	ctx := context.Background()
+	org, other := uuid.Must(uuid.NewV7()).String(), uuid.Must(uuid.NewV7()).String()
+	provider, channel := "openai", "finance-email"
+	cfg := gwmodels.BudgetConfig{
+		DisplayName: "Team cap", Status: "active",
+		Limit:      gwmodels.BudgetLimit{Amount: "100", Period: "month", Action: "allow"},
+		Filters:    []gwmodels.BudgetFilter{{Type: gwmodels.BudgetFilterLLMProvider, ID: &provider}},
+		Exemptions: []gwmodels.BudgetExemption{},
+		Warnings:   &gwmodels.BudgetWarnings{Thresholds: []int32{80}, Channels: []string{channel}},
+	}
+	budget := gwmodels.Budget{OrgID: org, Configuration: cfg}
+	require.NoError(t, gwrepo.NewBudgetRepository(g, nil).CreateForControlPlane(ctx, &budget, "team-cap"))
+
+	hooks := captureHooks(g)
+	hook := func(resource string, phase modkit.Phase) modkit.HookFunc {
+		h := hooks.hooks[resource+"/"+string(phase)]
+		require.NotNil(t, h, "a %s hook on %s", phase, resource)
+		return h
+	}
+	refusedBy := func(t *testing.T, err error) string {
+		t.Helper()
+		var refused *modkit.Error
+		require.True(t, errors.As(err, &refused), "%v", err)
+		assert.Equal(t, http.StatusConflict, refused.Status)
+		return refused.Message
+	}
+	providerReq := func(org, handle string) modkit.HookRequest {
+		return modkit.HookRequest{
+			Action: modkit.ActionDelete, OrgID: org, ID: uuid.Must(uuid.NewV7()).String(),
+			Object: map[string]any{"handle": handle},
+		}
+	}
+
+	t.Run("LLM provider", func(t *testing.T) {
+		validate := hook(modkit.ResourceLLMProvider, modkit.Validate)
+		assert.Contains(t, refusedBy(t, validate(ctx, providerReq(org, provider))),
+			`LLM provider "openai" is used by budget(s) team-cap`)
+		require.NoError(t, validate(ctx, providerReq(org, "anthropic")), "no budget filters on it")
+		require.NoError(t, validate(ctx, providerReq(other, provider)), "the budget is another organization's")
+
+		// A budget created after Validate passed is found by Finalize, in the delete's transaction.
+		req := providerReq(org, provider)
+		err := g.Transaction(func(tx *gorm.DB) error {
+			req.Tx = tx
+			return hook(modkit.ResourceLLMProvider, modkit.Finalize)(ctx, req)
+		})
+		assert.Contains(t, refusedBy(t, err), "team-cap")
+	})
+
+	t.Run("notification channel", func(t *testing.T) {
+		validate := hook(modkit.ResourceEventDestination, modkit.Validate)
+		req := func(org, name string) modkit.HookRequest {
+			return modkit.HookRequest{
+				Action: modkit.ActionDelete, OrgID: org, ID: uuid.Must(uuid.NewV7()).String(),
+				Object: map[string]any{"name": name},
+			}
+		}
+		assert.Contains(t, refusedBy(t, validate(ctx, req(org, channel))), "budget(s) team-cap send warnings to it")
+		require.NoError(t, validate(ctx, req(org, "ops-email")), "no budget sends to it")
+		require.NoError(t, validate(ctx, req(other, channel)), "the budget is another organization's")
+	})
 }

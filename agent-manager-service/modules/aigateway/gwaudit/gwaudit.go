@@ -34,6 +34,7 @@ const (
 	ResourceAPIKey  = "api-key"
 	ResourceGateway = "gateway"
 	ResourceAgent   = "agent"
+	ResourceBudget  = "budget"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -72,6 +73,10 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "api_key:rotate", Class: "credential", Severity: "critical", Description: "Rotate (api keys)"},
 	{Name: "api_key:sync", Class: "read", Severity: "notice", Description: "Sync (api keys)"},
 	{Name: "artifact:check_exists", Class: "read", Severity: "info", Description: "Check exists (artifacts)"},
+	{Name: "budget:create", Class: "config", Severity: "info", Description: "Create (budgets)"},
+	{Name: "budget:delete", Class: "config", Severity: "notice", Description: "Delete (budgets)"},
+	{Name: "budget:import", Class: "config", Severity: "notice", Description: "Import (budgets)"},
+	{Name: "budget:update", Class: "config", Severity: "info", Description: "Update (budgets)"},
 	{Name: "deployment:read", Class: "read", Severity: "info", Description: "Read (deployments)"},
 	{Name: "deployment:sync", Class: "read", Severity: "notice", Description: "Sync (deployments)"},
 	{Name: "gateway_token:list", Class: "read", Severity: "notice", Description: "List (gateway tokens)"},
@@ -80,6 +85,7 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "gateway:create", Class: "config", Severity: "notice", Description: "Create (gateways)"},
 	{Name: "gateway:delete", Class: "config", Severity: "warning", Description: "Delete (gateways)"},
 	{Name: "gateway:push_manifest", Class: "config", Severity: "info", Description: "Push manifest (gateways)"},
+	{Name: "gateway:push_pricing", Class: "config", Severity: "info", Description: "Push pricing (gateways)"},
 	{Name: "gateway:read", Class: "read", Severity: "info", Description: "Read (gateways)"},
 	{Name: "gateway:update", Class: "config", Severity: "notice", Description: "Update (gateways)"},
 	{Name: "llm_provider_gateway:read", Class: "read", Severity: "info", Description: "Read the gateway settings of LLM providers"},
@@ -135,6 +141,9 @@ const (
 	AgentAPIKeyCreated    = "ai-gateway.agent.api_key_created"
 	AgentAPIKeyRotated    = "ai-gateway.agent.api_key_rotated"
 	AgentAPIKeyRevoked    = "ai-gateway.agent.api_key_revoked"
+	BudgetCreated         = "ai-gateway.budget.created"
+	BudgetUpdated         = "ai-gateway.budget.updated"
+	BudgetDeleted         = "ai-gateway.budget.deleted"
 )
 
 // withDetails gives each action the detail keys its records may carry.
@@ -168,6 +177,11 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"gateway:update":        gatewayFields,
 		"gateway:delete":        gatewayFields,
 		"gateway:push_manifest": {"policyCount": "count"},
+		// A gateway sending its model price file: the models it listed and the ones added.
+		"gateway:push_pricing": {"modelCount": "count", "addedCount": "count"},
+		"budget:delete":        {"budgetName": "name"},
+		// An import: the budgets it created and the ones it updated.
+		"budget:import": {"createdCount": "count", "updatedCount": "count"},
 
 		"agent_config:update": {
 			"configName": "name", "configType": "enum", "agentName": "name", "updatedFields": "name-list",

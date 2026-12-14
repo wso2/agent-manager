@@ -118,7 +118,7 @@ func newProxyHarness() *proxyHarness {
 func (h *proxyHarness) controller() LLMController {
 	providerService := gwsvc.NewLLMProviderService(nil, h.providers, h.proxies, nil, h.gateways, h.status, nil, nil)
 	proxyService := gwsvc.NewLLMProxyService(h.proxies, h.providers)
-	deployments := gwsvc.NewLLMProxyDeploymentService(nil, h.status, h.proxies, h.providers, h.gateways, nil, nil, nil)
+	deployments := gwsvc.NewLLMProxyDeploymentService(nil, h.status, h.proxies, h.providers, h.gateways, nil, nil, nil, nil)
 	return NewLLMController(nil, providerService, proxyService, nil, deployments, nil, h.core, h.perms)
 }
 
