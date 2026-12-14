@@ -166,7 +166,8 @@ function fingerprint(value: string): string {
  * A gateway's name as a Helm release name: Helm takes at most 53 characters. A name of
  * up to 44 is kept; a longer one becomes its first 44 characters, "-" and a fingerprint
  * of the whole name, always 53. A kept name is never 53 long, so it never matches another
- * gateway's shortened one, and two gateways never share a release or its token Secret.
+ * gateway's shortened one. Two long names can still, rarely, share a fingerprint and so a
+ * release: helmCommands' token Secret records the full name and refuses the other gateway.
  */
 export function helmReleaseName(gatewayName: string): string {
   if (gatewayName.length <= 44) return gatewayName;
