@@ -22,10 +22,11 @@
 #   - observability-query alone mounts its signing folder, observability-init
 #     included, 0700, with its signing key and amp-api's saved public keys
 #     0600, all owned by 1000; the collector mounts no keys
-#     file, and reads observability-query's keys URL, which serves one public
-#     key and no private part;
+#     file, and reads observability-query's keys URL, which serves its
+#     signing key first, only ES256 keys, and no private part;
 #   - with the bundled gateway, amp-api writes its key 0640 in a 0750
-#     folder, both owned by 1000, and gateway-runtime can read it;
+#     folder, both owned by 1000, and gateway-runtime can read it; the key
+#     names the gateway key issuer, and the keys URL serves its public key;
 #   - observability-query skips the check of amp-api's self-signed
 #     certificate only because its setting says so, logged that warning
 #     once, and connected without a restart;
@@ -52,8 +53,8 @@
 #     span key route answers 501, the keys URL serves no key, so the
 #     collector, restarted to drop the keys it keeps for 5 minutes, refuses
 #     the span key, and reads answer 503; all work again once it is back on;
-#   - no store password, credential, span key or user token, and no private
-#     key, is in any container's logs.
+#   - no store password, credential, span key, gateway key or user token, and
+#     no private key, is in any container's logs.
 # --key-checks also checks the keys (about 3 minutes; it stops and recreates
 # amp-api, and restores its signing keys at the end): an unknown kid makes no
 # one fetch amp-api's keys sooner; while amp-api is down spans are accepted,
@@ -469,27 +470,33 @@ check query-restarts 0 "$(docker inspect -f '{{.RestartCount}}' "$QUERY_C")"
 check query-connected-to-core yes "$(yes_no grep -q 'connected to the core' <(docker logs "$QUERY_C" 2>&1))"
 # observability-query alone mounts its signing folder, observability-init
 # included, and its key and amp-api's saved public keys are its user's alone;
-# the collector mounts no keys file. The keys URL serves one public key and
-# no private part.
+# the collector mounts no keys file. The keys URL serves the signing key
+# first, then gateway keys' public keys, all ES256, and no private part.
 check query-mounts-signing-folder true "$(docker inspect -f '{{range .Mounts}}{{if eq .Destination "/amp/signing"}}{{.RW}}{{end}}{{end}}' "$QUERY_C")"
 check obs-init-mounts-no-signing-folder "" "$(volumes_of "$OBS_INIT_C" | grep -x observability-signing || true)"
 check collector-mounts-no-keys "" "$(volumes_of "$COLLECTOR_C" | grep -E '^observability-(keys|signing)$' | tr '\n' ' ')"
 check signing-folder "700 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing)"
 check signing-key-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing/signing-key.pem)"
 check saved-core-keys-file "600 1000:1000" "$(in_volumes_of "$QUERY_C" stat -c '%a %u:%g' /amp/signing/amp-api-keys.json)"
-check keys-url-one-key "1 EC ES256" "$(keys_url | jq -r '"\(.keys | length) \(.keys[0].kty) \(.keys[0].alg)"')"
+check keys-url-signing-key-first "EC ES256" "$(keys_url | jq -r '"\(.keys[0].kty) \(.keys[0].alg)"')"
+check keys-url-only-es256-keys yes "$(keys_url | jq -r 'if all(.keys[]; .kty == "EC" and .alg == "ES256" and (.kid // "") != "") then "yes" else "no" end')"
 check keys-url-no-private-part false "$(keys_url | jq '[.keys[] | has("d")] | any')"
 # With the bundled gateway, amp-api writes its key for itself and its group
-# alone, which gateway-runtime joins.
+# alone, which gateway-runtime joins. observability-query signed the key and
+# serves its public key at the keys URL under the key's kid.
 GATEWAY_C=$(container gateway-runtime)
 if [ -n "$GATEWAY_C" ]; then
   check span-key-folder "750 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key)"
   check span-key-file "640 1000:1000" "$(in_volumes_of "$API_C" stat -c '%a %u:%g' /amp/gateway-span-key/span-key)"
   check gateway-runtime-reads-span-key yes "$(yes_no docker exec "$GATEWAY_C" sh -c 'test -r /amp/gateway-span-key/span-key')"
+  in_volumes_of "$API_C" cat /amp/gateway-span-key/span-key | sed 's/^.*Bearer //' > "$DIR/gateway.jwt"
+  check gateway-key-issuer agent-manager-ai-gateway "$(claims_of "$DIR/gateway.jwt" | jq -r .iss)"
+  GATEWAY_KID=$(header_of "$DIR/gateway.jwt" | jq -r '.kid // empty')
+  check keys-url-serves-gateway-key yes "$(keys_url | jq -r --arg k "$GATEWAY_KID" 'if $k != "" and any(.keys[]; .kid == $k) then "yes" else "no" end')"
 else
-  skip span-key-folder "no gateway-runtime"
-  skip span-key-file "no gateway-runtime"
-  skip gateway-runtime-reads-span-key "no gateway-runtime"
+  for c in span-key-folder span-key-file gateway-runtime-reads-span-key gateway-key-issuer keys-url-serves-gateway-key; do
+    skip "$c" "no gateway-runtime"
+  done
 fi
 
 # --- The schema step ------------------------------------------------------------------
@@ -815,13 +822,15 @@ else
 fi
 
 # --- No secret in any log -------------------------------------------------------------
-# The store's passwords, observability-query's credential, and every agent key
-# and user token, looked for as fixed strings in every container of the project.
+# The store's passwords, observability-query's credential, every agent key
+# and user token, and the bundled gateway's key, looked for as fixed strings
+# in every container of the project.
 {
   in_volumes_of "$OBS_INIT_C" sh -c 'for f in /out/*/*-password; do cat "$f"; echo; done'
   in_volumes_of "$QUERY_C" cat /amp/credential/observability-query
   cat "$DIR/tokens"
   echo
+  [ ! -s "$DIR/gateway.jwt" ] || cat "$DIR/gateway.jwt"
 } | sed '/^[[:space:]]*$/d' > "$DIR/secrets"
 check secrets-collected yes "$(yes_no test "$(wc -l < "$DIR/secrets")" -ge 5)"
 leaks=""
