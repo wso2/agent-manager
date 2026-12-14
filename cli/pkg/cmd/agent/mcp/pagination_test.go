@@ -26,6 +26,7 @@ import (
 	"testing"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmd/agent/modelconfig"
 )
 
 // Test_findMCPConfigByName_readsPastTheFirstPage covers an agent with more
@@ -34,7 +35,7 @@ import (
 // that exists as missing.
 func Test_findMCPConfigByName_readsPastTheFirstPage(t *testing.T) {
 	const targetUUID = "44444444-4444-4444-4444-444444444444"
-	const pageSize = 20
+	const pageSize = modelconfig.ConfigPageSize
 
 	firstPage := make([]amsvc.AgentModelConfigListItem, 0, pageSize)
 	for i := 0; i < pageSize; i++ {

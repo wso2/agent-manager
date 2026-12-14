@@ -18,8 +18,41 @@
 package modelconfig
 
 import (
+	"context"
+
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
+
+// ConfigPageSize is the largest page the agent configuration list endpoints
+// return; MaxConfigItems bounds a walk so a server that ignores offset cannot
+// keep a caller looping.
+const (
+	ConfigPageSize = 100
+	MaxConfigItems = 10000
+)
+
+// ListAllAgentConfigs reads every page of an agent's configurations. The list
+// endpoint pages its response, so one request returns the first page only and a
+// caller that filters or searches the result would miss everything past it.
+func ListAllAgentConfigs(ctx context.Context,
+	fetch func(ctx context.Context, limit, offset int) ([]amsvc.AgentModelConfigListItem, error),
+) ([]amsvc.AgentModelConfigListItem, error) {
+	var all []amsvc.AgentModelConfigListItem
+	for offset := 0; offset < MaxConfigItems; {
+		page, err := fetch(ctx, ConfigPageSize, offset)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, page...)
+		// A short page is the last one: the endpoint honours limit up to
+		// ConfigPageSize, so anything smaller ends the walk.
+		if len(page) < ConfigPageSize {
+			break
+		}
+		offset += len(page)
+	}
+	return all, nil
+}
 
 // StringPtr returns a pointer to v.
 func StringPtr(v string) *string {

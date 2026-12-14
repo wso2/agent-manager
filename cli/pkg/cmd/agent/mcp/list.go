@@ -23,6 +23,7 @@ import (
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
+	"github.com/wso2/agent-manager/cli/pkg/cmd/agent/modelconfig"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 	"github.com/wso2/agent-manager/cli/pkg/render"
@@ -86,16 +87,24 @@ func runList(ctx context.Context, o *ListOptions) error {
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	resp, err := client.ListAgentMCPConfigsWithResponse(ctx, o.Org, o.Proj, o.AgentName, &amsvc.ListAgentMCPConfigsParams{})
+	all, err := modelconfig.ListAllAgentConfigs(ctx,
+		func(ctx context.Context, limit, offset int) ([]amsvc.AgentModelConfigListItem, error) {
+			resp, err := client.ListAgentMCPConfigsWithResponse(ctx, o.Org, o.Proj, o.AgentName,
+				&amsvc.ListAgentMCPConfigsParams{Limit: &limit, Offset: &offset})
+			if err != nil {
+				return nil, clierr.Newf(clierr.Transport, "%v", err)
+			}
+			if resp.JSON200 == nil {
+				return nil, cmdutil.ErrorFromServer(resp.HTTPResponse, resp.JSON500)
+			}
+			return resp.JSON200.Configs, nil
+		})
 	if err != nil {
-		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))
-	}
-	if resp.JSON200 == nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ErrorFromServer(resp.HTTPResponse, resp.JSON500))
+		return render.Error(o.IO, o.Scope, err)
 	}
 
-	configs := make([]amsvc.AgentModelConfigListItem, 0, len(resp.JSON200.Configs))
-	for _, c := range resp.JSON200.Configs {
+	configs := make([]amsvc.AgentModelConfigListItem, 0, len(all))
+	for _, c := range all {
 		if c.Type == configType {
 			configs = append(configs, c)
 		}

@@ -18,13 +18,18 @@ package mcp
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
+	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
+	"github.com/wso2/agent-manager/cli/pkg/cmd/agent/modelconfig"
 )
 
 func mixedListResponse() amsvc.AgentModelConfigListResponse {
@@ -108,5 +113,53 @@ func Test_runList_transportError(t *testing.T) {
 	}
 	if code := decodeEnvelope(t, out.String())["error"].(map[string]any)["code"]; code != clierr.Transport {
 		t.Fatalf("code = %v, want %s", code, clierr.Transport)
+	}
+}
+
+// Test_runList_readsPastTheFirstPage covers an agent whose first page holds no
+// mcp configuration: the server pages the list, so a single unpaged request
+// prints an empty table even though the agent has one further down.
+func Test_runList_readsPastTheFirstPage(t *testing.T) {
+	const pageSize = modelconfig.ConfigPageSize
+	firstPage := make([]amsvc.AgentModelConfigListItem, 0, pageSize)
+	for i := 0; i < pageSize; i++ {
+		firstPage = append(firstPage, amsvc.AgentModelConfigListItem{
+			Name: fmt.Sprintf("model-%03d", i),
+			Type: "llm",
+			Uuid: mustUUID(fmt.Sprintf("00000000-0000-0000-0000-%012d", i)),
+		})
+	}
+	secondPage := []amsvc.AgentModelConfigListItem{
+		{Name: "primary", Type: "mcp", Uuid: mustUUID("11111111-1111-1111-1111-111111111111")},
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		offset, _ := strconv.Atoi(r.URL.Query().Get("offset"))
+		var items []amsvc.AgentModelConfigListItem
+		switch {
+		case offset == 0:
+			items = firstPage
+		case offset == pageSize:
+			items = secondPage
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(amsvc.AgentModelConfigListResponse{Configs: items})
+	}))
+	defer srv.Close()
+
+	client, err := amsvc.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+
+	io, out, _ := newTestIO(false)
+	io.SetTerminal(true, true, true)
+	opts := &ListOptions{IO: io, Client: func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil },
+		Scope: baseScope(), Org: "acme", Proj: "triage", AgentName: "order-bot"}
+	if err := runList(context.Background(), opts); err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := out.String(); !strings.Contains(got, "primary") {
+		t.Errorf("output missing the mcp config from the second page:\n%s", got)
 	}
 }
