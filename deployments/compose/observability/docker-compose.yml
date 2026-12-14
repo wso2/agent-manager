@@ -1,9 +1,10 @@
-# The observability data plane on its own, apart from Agent Manager, on your
-# own ClickHouse: `docker compose up -d --wait` from this directory, with
-# ../observability.yaml naming your ClickHouse and where Agent Manager is, and
-# the credential in .env. On Agent Manager's side, AMP_MODULES in .env turns
-# the module on while COMPOSE_PROFILES leaves observability out, so no data
-# plane starts there, and amp.yaml names this data plane's two addresses.
+# The observability data plane in hybrid mode: on its own machine, apart from
+# Agent Manager, on your own ClickHouse. `docker compose up -d --wait` from
+# this directory, with ../observability.yaml naming your ClickHouse and Agent
+# Manager's host, and the credential in .env. On Agent Manager's side,
+# AMP_MODULES in .env turns the module on while COMPOSE_PROFILES leaves
+# observability out, so no data plane starts there, and amp.yaml names this
+# data plane's two addresses.
 # On another host, copy this folder with ../observability.yaml beside it.
 # docs/platform/observability.md has the steps.
 #
@@ -26,7 +27,7 @@ x-observability: &observability
 services:
   # Writes the data plane's files from ../observability.yaml. Runs as root,
   # to give each folder to its reader's user; it reaches nothing.
-  observability-init:
+  observability-init: &observability-init
     <<: *observability
     user: "0:0"
     command: ["init", "/out", "--config", "/etc/amp/observability.yaml"]
@@ -47,6 +48,15 @@ services:
       # collector reads the keys file.
       - observability-keys:/out/keys
     network_mode: none
+
+  # Runs init, then prints the SQL that creates the store's logins on your
+  # ClickHouse, with the hashes of the passwords init keeps. Off unless named:
+  # `docker compose run --rm observability-setup-sql > observability-setup.sql`.
+  observability-setup-sql:
+    <<: *observability-init
+    profiles: [setup]
+    entrypoint: ["sh", "-c"]
+    command: ["amp-observability init /out --config /etc/amp/observability.yaml >&2 && cat /out/store/setup.sql"]
 
   # Applies the trace store's schema as the migrator login, which nothing
   # else holds. It reads only its own folder.
