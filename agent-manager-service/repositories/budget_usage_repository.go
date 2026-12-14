@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"math/big"
 	"slices"
 	"sort"
@@ -58,13 +59,16 @@ type BudgetUsageRepository interface {
 	// writes of one limit follow each other. onChange, when not nil, runs in the transaction for
 	// each limit that changed, with the sum over its sources. A limit's spend rises from one value
 	// to a higher one in one write, so a threshold is crossed by exactly one write. A row without
-	// an organization is refused; one of a budget that is not its organization's is left out.
+	// an organization is refused; one of a budget that is not its organization's is left out. A row
+	// for a period that starts more than usageClockTolerance after the current time is not stored;
+	// the other rows of the call are.
 	Record(ctx context.Context, rows []models.BudgetUsage, onChange BudgetUsageChangeHook) error
 	// ForBudgets returns each limit's latest period of the organization's budgets with those IDs,
 	// one row per limit with its spend and unpriced count summed over its sources.
 	ForBudgets(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]models.BudgetUsage, error)
 	// DeletePeriodsBefore deletes the rows the organization's budget has of periods that started
-	// before before, and returns how many went.
+	// before before, and returns how many went. It deletes nothing when before is more than
+	// usageClockTolerance after the current time.
 	DeletePeriodsBefore(ctx context.Context, ouID string, budgetID uuid.UUID, before time.Time) (int64, error)
 }
 
@@ -80,9 +84,16 @@ func NewBudgetUsageRepository(db *gorm.DB) BudgetUsageRepository {
 // errNoOrganization refuses a caller that has no tenant: missing identity is an error.
 var errNoOrganization = errors.New("organization is required")
 
+// usageClockTolerance is how far ahead of this server's clock a period may start and still be
+// stored, or be the cut-off of a cleanup, to allow for a gateway whose clock runs ahead.
+const usageClockTolerance = 10 * time.Minute
+
 func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, ouID string, budgetID uuid.UUID, before time.Time) (int64, error) {
 	if ouID == "" {
 		return 0, errNoOrganization
+	}
+	if before.After(time.Now().UTC().Add(usageClockTolerance)) {
+		return 0, nil
 	}
 	res := r.db.WithContext(ctx).Where("ou_id = ? AND budget_id = ? AND period_start < ?", ouID, budgetID, before.UTC()).
 		Delete(&models.BudgetUsage{})
@@ -97,14 +108,29 @@ func (r *budgetUsageRepository) Record(ctx context.Context, rows []models.Budget
 		return nil
 	}
 	now := time.Now().UTC().Truncate(time.Microsecond)
-	batch := make([]models.BudgetUsage, len(rows))
-	for i, u := range rows {
+	limit := now.Add(usageClockTolerance)
+	batch := make([]models.BudgetUsage, 0, len(rows))
+	var skipped *models.BudgetUsage
+	for _, u := range rows {
 		if u.OUID == "" {
 			return errNoOrganization
 		}
 		u.PeriodStart = u.PeriodStart.UTC()
+		if u.PeriodStart.After(limit) {
+			if skipped == nil {
+				skipped = &u
+			}
+			continue
+		}
 		u.UpdatedAt = now
-		batch[i] = u
+		batch = append(batch, u)
+	}
+	if skipped != nil {
+		slog.Warn("Skipped budget usage for a period that has not started",
+			"budgetID", skipped.BudgetID, "periodStart", skipped.PeriodStart.Format(time.DateOnly))
+	}
+	if len(batch) == 0 {
+		return nil
 	}
 	// Rows are written in key order, so two batches never wait on each other's rows.
 	sort.Slice(batch, func(i, j int) bool {
@@ -429,6 +455,9 @@ func mergeUsage(current, report models.BudgetUsage) (models.BudgetUsage, bool) {
 }
 
 func (r *budgetUsageRepository) ForBudgets(ctx context.Context, ouID string, budgetIDs []uuid.UUID) ([]models.BudgetUsage, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	rows := []models.BudgetUsage{}
 	for chunk := range slices.Chunk(budgetIDs, maxInList) {
 		var page []models.BudgetUsage

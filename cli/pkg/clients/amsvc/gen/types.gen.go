@@ -3436,7 +3436,7 @@ type Branch struct {
 	Name string `json:"name"`
 }
 
-// Budget A spend limit on LLM traffic. The body is the gateway's Budget kind, the same document its API accepts and pipelines keep in files. spec.displayName, spec.description and spec.warnings are control-plane fields: they are not sent to gateways, and a gateway ignores them if given. status is set by the server and ignored in requests.
+// Budget A spend limit on LLM traffic, in the control plane's Budget kind. It has the fields of the gateway's Budget kind (gateway.choreolabs.com/v1), plus spec.displayName, spec.description and spec.warnings, which only the control plane uses. The control plane leaves those out when it sends a budget to a gateway, and a gateway refuses a Budget that has them. status is set by the server and ignored in requests.
 type Budget struct {
 	ApiVersion BudgetApiVersion `json:"apiVersion"`
 	Kind       BudgetKind       `json:"kind"`
