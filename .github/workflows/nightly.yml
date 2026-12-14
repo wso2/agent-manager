@@ -380,6 +380,7 @@ jobs:
             # GHCR refuses to delete a package's last tagged version. A dry
             # run's image is the only one in a package nothing was released
             # to yet: leave it, rather than fail the run.
+            set -o pipefail
             tagged=$(gh api --paginate "orgs/${REGISTRY_ORG}/packages/container/${PACKAGE}/versions" \
               --jq '[.[] | select((.metadata.container.tags | length) > 0)] | length' | awk '{n += $1} END {print n + 0}')
             if [ "$DRY_RUN" = "true" ] && [ "$tagged" -le 1 ]; then
