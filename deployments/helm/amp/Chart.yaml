@@ -18,7 +18,9 @@ keywords:
 dependencies:
   # The bundled AI Gateway, registered as the AI Gateway module's default
   # gateway; gateway.enabled=false leaves it out once your own gateways connect.
+  # The AI Gateway chart beside this one (deployments/helm/gateway), at the
+  # same version: the release stamps both.
   - name: gateway
-    version: 2026.11.29-r1
-    repository: oci://ghcr.io/wso2/api-platform/helm-charts
+    version: 0.0.0-dev
+    repository: file://../gateway
     condition: gateway.enabled

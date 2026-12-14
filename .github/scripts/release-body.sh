@@ -69,6 +69,33 @@ if [ -d deployments/helm/amp ]; then
     fi
 fi
 
+if [ -d deployments/helm/gateway ] || [ -d deployments/compose/gateway-standalone ]; then
+    echo ""
+    echo "### Run your own gateway"
+    echo "Add the gateway in the console to get its registration token."
+    if [ -d deployments/helm/gateway ]; then
+        echo "On Kubernetes, put the token in a Secret and install the same \`${DIST}\` chart in gateway mode:"
+        echo '```bash'
+        echo "kubectl create namespace gateways"
+        echo "kubectl -n gateways create secret generic edge-token --from-literal=token=<token>"
+        echo "helm install edge oci://${PREFIX}/agent-manager/helm-charts/${DIST} --version ${VERSION} -n gateways \\"
+        echo "  --set mode=gateway \\"
+        echo "  --set gateway.controlPlane.url=https://<internal host>:9243 \\"
+        echo "  --set gateway.controlPlane.token.existingSecret=edge-token \\"
+        echo "  --set gateway.amp.jwksUrl=<public URL>/auth/external/jwks.json \\"
+        echo "  --set gateway.listener.host=<gateway host>"
+        echo '```'
+    fi
+    if [ -d deployments/compose/gateway-standalone ]; then
+        echo "With Docker, from the Compose bundle above:"
+        echo '```bash'
+        echo "cd ${NAME}/gateway-standalone && cp .env.example .env"
+        echo "# set GATEWAY_CONTROLPLANE_URL, GATEWAY_TOKEN, GATEWAY_AMP_JWKS_URL and GATEWAY_HOST in .env"
+        echo "docker compose up -d --wait"
+        echo '```'
+    fi
+fi
+
 if ls "${DIST_DIR}"/amp_v"${VERSION}"_* >/dev/null 2>&1; then
     echo ""
     echo "### Binaries"

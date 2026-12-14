@@ -471,6 +471,11 @@ jobs:
         run: deployments/compose/scripts/smoke.sh amp
         shell: bash
 
+      - name: Standalone gateway smoke
+        if: matrix.smoke == 'amp'
+        run: deployments/compose/scripts/smoke-gateway-standalone.sh
+        shell: bash
+
       - name: Observability smoke checks
         if: matrix.smoke == 'observability'
         run: deployments/compose/scripts/smoke-observability.sh
@@ -503,7 +508,7 @@ jobs:
     name: Helm smoke
     needs: [build-images]
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     permissions:
       contents: read
       packages: read
@@ -525,9 +530,7 @@ jobs:
 
       # The chart as create-release pushes it.
       - name: Package the chart
-        run: |
-          helm dependency build deployments/helm/amp
-          helm package deployments/helm/amp --version "$VERSION" --app-version "$VERSION" -d "$RUNNER_TEMP/chart"
+        run: bash .github/scripts/package-charts.sh "$VERSION" "$RUNNER_TEMP/chart"
         env:
           VERSION: ${{ inputs.target_version }}
         shell: bash
@@ -538,7 +541,8 @@ jobs:
         run: |
           image="${REGISTRY}/${REGISTRY_ORG}/amp-api:v${VERSION}"
           docker pull -q "$image"
-          IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$RUNNER_TEMP"/chart/*.tgz
+          product="$(find "$RUNNER_TEMP/chart" -name '*.tgz')"
+          IMPORT_IMAGES="$image" bash .github/scripts/helm-smoke.sh "$product"
         env:
           VERSION: ${{ inputs.target_version }}
         shell: bash
@@ -586,15 +590,18 @@ jobs:
 
       - uses: ./.github/actions/setup-helm-k3d
 
-      # The release commit's chart, stamped with the product's name and
-      # modules and pinned to the images above, at the release version:
-      # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>.
+      # The release commit's chart at the release version: the product's,
+      # stamped with its name and modules and pinned to the images above, at
+      # oci://<registry>/<org>/agent-manager/helm-charts/<dist>:<version>. It
+      # bundles the gateway chart; its mode gateway runs gateways of your own.
+      # A re-run pushes it again over the same version.
       - name: Package and push the Helm chart
         run: |
-          helm dependency build deployments/helm/amp
-          helm package deployments/helm/amp --version "$TARGET_RELEASE" --app-version "$TARGET_RELEASE" -d "$RUNNER_TEMP/chart"
+          bash .github/scripts/package-charts.sh "$TARGET_RELEASE" "$RUNNER_TEMP/chart"
           echo "$REGISTRY_PASSWORD" | helm registry login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
-          helm push "$RUNNER_TEMP"/chart/*.tgz "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+          for chart in "$RUNNER_TEMP"/chart/*.tgz; do
+            helm push "$chart" "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+          done
         env:
           TARGET_RELEASE: ${{ inputs.target_version }}
           REGISTRY_USERNAME: ${{ secrets.REGISTRY_USERNAME || github.actor }}

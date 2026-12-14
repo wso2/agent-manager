@@ -50,12 +50,13 @@ export class AddGatewayPage {
 /** The setup page a new self-hosted gateway opens on, with its one-time token. */
 export class SetupGatewayPage {
   readonly created: Locator;
-  readonly copyConfigure: Locator;
+  /** The Helm tab's (the default) token Secret command, which carries the token. */
+  readonly copyTokenCommand: Locator;
   readonly finishLater: Locator;
 
   constructor(readonly page: Page) {
     this.created = page.getByText(/Gateway created\./);
-    this.copyConfigure = page.getByRole('button', { name: 'Copy configure command' });
+    this.copyTokenCommand = page.getByRole('button', { name: 'Copy token Secret command' });
     // Done stays disabled until the gateway connects, which it never does here.
     this.finishLater = page.getByRole('button', { name: 'Finish later' });
   }
