@@ -203,6 +203,8 @@ remotes_active() {
         code="$(kubectl -n "$GATEWAY_NAMESPACE" run "probe-$gw" --rm -i --restart=Never --quiet \
             --image=docker.io/alpine/k8s:1.33.4 --command -- \
             curl -s -o /dev/null -w '%{http_code}' "http://$gw-gateway-runtime:8080/helm-smoke-unknown" 2>/dev/null || true)"
+        # kubectl run -i may print the pod's output twice: the first status counts.
+        code="${code:0:3}"
         case "$code" in
             [1-5][0-9][0-9]) echo "PASS gateway $gw serves requests (HTTP $code)" ;;
             *) echo "FAIL gateway $gw's runtime did not answer: '$code'" >&2; return 1 ;;
