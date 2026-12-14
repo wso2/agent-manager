@@ -42,7 +42,7 @@ pnpm run test-watch      # vitest watch
 
 ## Golden path: add an API-backed feature
 
-1. **Pick the module** by what the API call is about, not by which page calls it: `libs/api-client/src/<module>/`, one of `acp-core` (orgs, projects, agents, identities, events, config, LLM providers and their templates, MCP servers), `agent-runtime` (environments, and an agent's deploy settings, configurations, LLM and MCP configs, agent card and A2A proxy), `ai-gateway` (gateways, a provider's gateway config, LLM and MCP proxies, guardrails, API keys), `ai-observability` (traces, logs, metrics, monitors, evaluators), `agent-identity`, `ai-hub` (subscription plans). Environment calls live in `agent-runtime` even though many pages use them.
+1. **Pick the module** by what the API call is about, not by which page calls it: `libs/api-client/src/<module>/`, one of `acp-core` (orgs, projects, agents, identities, events, config, LLM providers and their templates, MCP servers, subscription plans), `agent-runtime` (environments, and an agent's deploy settings, configurations, LLM and MCP configs, agent card and A2A proxy), `ai-gateway` (gateways, a provider's gateway config, LLM and MCP proxies, guardrails, API keys), `ai-observability` (traces, logs, metrics, monitors, evaluators), `agent-identity`, `ai-hub` (subscription plans). Environment calls live in `agent-runtime` even though many pages use them.
 2. **Add the fetch fn** in `libs/api-client/src/<module>/apis/<resource>.ts`.
 3. **Add the hook** in `libs/api-client/src/<module>/hooks/<resource>.ts`, and export both from `<module>/index.ts`. Pages keep importing everything from `@agent-management-platform/api-client`.
 4. **Gate the hook** if the module is not `acp-core`: AND its `enabled` with `useUIModulePresent("<module>")`, so it stays idle while the module is off.
@@ -115,11 +115,11 @@ The console is split into five **UI modules** under `workspaces/ui-modules/`, ea
 
 | Module | Pages |
 |---|---|
-| `acp-core` | overview, level-resource-listing, add-new-project, add-new-agent (the agent-type picker only), external-agent (Externally-Hosted agent type and its register form), settings (+ events), identities, llm-providers (providers and their connection; the gateway's settings are its tabs), mcp-servers (register a server and fetch its tools) |
+| `acp-core` | overview, level-resource-listing, add-new-project, add-new-agent (the agent-type picker only), external-agent (Externally-Hosted agent type and its register form), settings (+ events), identities, llm-providers (providers and their connection; the gateway's settings are its tabs), mcp-servers (register a server and fetch its tools), subscription-plans (an organization's subscription plans: list, create, edit, deprecate) |
 | `ai-gateway` | gateways, llm-provider-gateway (an LLM provider's Deployment, Security, Access Control, Rate Limiting, Guardrails, API Keys and Consumers tabs, and its Overview summary), mcp-proxies (an MCP server served through the gateway), agent-security (credentials), configure-agent (an agent's LLM, MCP and A2A configuration; serves external agents too) |
 | `ai-observability` | traces, logs, metrics, eval |
 | `agent-identity` | env-thunders (Agent ID, groups, roles) |
-| `ai-hub` | subscription-plans (an organization's subscription plans: list, create, edit, deprecate). An optional module, off by default: its pages show only while the backend `ai-hub` module is on (listed in `amp.yaml`'s modules) |
+| `ai-hub` | api-portals (the AI Hubs MCP proxies are published to). An optional module, off by default: its pages show only while the backend `ai-hub` module is on (listed in `amp.yaml`'s modules) |
 
 ### Pluggable structure: the rules
 

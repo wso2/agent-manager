@@ -60,8 +60,7 @@ describe("subscriptionPlansPlugin", () => {
       route: unknown;
       useActivation: () => boolean | undefined;
     };
-  // The server registers AI Hub's permissions whether the module is on or off, so the item
-  // follows the permission alone; the shell locks it while the module is off.
+  // Plans are core resources: the item follows the permission alone, whichever modules are on.
   it("shows the nav item to users who can read plans", () => {
     access.canReadPlans = true;
     expect(nav()).toMatchObject({ label: "Subscription Plans", section: "manage" });

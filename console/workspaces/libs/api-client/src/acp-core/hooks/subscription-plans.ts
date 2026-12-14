@@ -27,7 +27,6 @@ import type {
   SubscriptionPlanPathParams,
   UpdateSubscriptionPlanRequest,
 } from "@agent-management-platform/types";
-import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import {
   createSubscriptionPlan,
@@ -57,38 +56,66 @@ export function subscriptionPlanErrorCode(error: unknown): string | undefined {
   return typeof code === "string" ? code : undefined;
 }
 
-/**
- * Subscription plans belong to the AI Hub module. Without it (left out by the server UI
- * manifest, or not installed) every query below stays idle, wherever it is called from.
- */
-function useAIHubPresent(): boolean {
-  return useUIModulePresent("ai-hub");
-}
-
 export function useListSubscriptionPlans(
   params: ListSubscriptionPlansPathParams,
   query?: ListSubscriptionPlansQuery,
 ) {
   const { getToken } = useAuthHooks();
-  const present = useAIHubPresent();
   return useApiQuery<SubscriptionPlanListResponse>({
     queryKey: subscriptionPlanKeys.list(params, query),
     queryFn: () => listSubscriptionPlans(params, query, getToken),
-    enabled: present && !!params.orgName,
+    enabled: !!params.orgName,
     // Paging and searching keep the current rows until the next page arrives.
     placeholderData: keepPreviousData,
+  });
+}
+
+/** The page size, and the most pages, useListAllSubscriptionPlans reads. */
+const ALL_PLANS_PAGE = 100;
+const ALL_PLANS_MAX_PAGES = 50;
+
+/**
+ * Every plan of the organization, read a page at a time, for views that need each plan's
+ * conditions whatever page it would fall on (the plans an MCP proxy offers, for instance).
+ */
+export function useListAllSubscriptionPlans(params: ListSubscriptionPlansPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<SubscriptionPlanListResponse>({
+    queryKey: [...subscriptionPlanKeys.lists(), params, "all"] as const,
+    queryFn: async () => {
+      const list: SubscriptionPlan[] = [];
+      let total = 0;
+      for (let page = 0; page < ALL_PLANS_MAX_PAGES; page++) {
+        const res = await listSubscriptionPlans(
+          params,
+          { limit: ALL_PLANS_PAGE, offset: page * ALL_PLANS_PAGE },
+          getToken,
+        );
+        list.push(...res.list);
+        total = res.pagination.total;
+        if (res.list.length < ALL_PLANS_PAGE || list.length >= total) {
+          return { list, count: list.length, pagination: { total, offset: 0, limit: list.length } };
+        }
+      }
+      // A partial list would read the conditions of the plans past it as none: fail instead, so the
+      // view shows that the plans couldn't be loaded.
+      throw new Error(
+        `The organization has more than ${ALL_PLANS_PAGE * ALL_PLANS_MAX_PAGES} subscription plans; ` +
+          "they can't all be loaded.",
+      );
+    },
+    enabled: !!params.orgName,
   });
 }
 
 /** One plan, with its usage (what offers or uses it). `planId` undefined keeps it idle. */
 export function useGetSubscriptionPlan(params: { orgName?: string; planId?: string }) {
   const { getToken } = useAuthHooks();
-  const present = useAIHubPresent();
   return useApiQuery<SubscriptionPlan>({
     queryKey: subscriptionPlanKeys.detail({ orgName: params.orgName, planId: params.planId ?? "" }),
     queryFn: () =>
       getSubscriptionPlan({ orgName: params.orgName, planId: params.planId ?? "" }, getToken),
-    enabled: present && !!params.orgName && !!params.planId,
+    enabled: !!params.orgName && !!params.planId,
   });
 }
 

@@ -74,7 +74,7 @@ Operators sign in with file sign-in (`auth.mode: file`): Agent Manager keeps the
 | `imagePullSecrets` | `[]` | Pull secrets for every workload of this chart. Set the gateway's own under `gateway.gateway`. |
 | `modules.ai-gateway.enabled` | `true` | The AI Gateway module. |
 | `modules.observability.enabled`, `.otlpUrl`, `.queryUrl` | `false` | Traces: see below. |
-| `modules.ai-hub.enabled` | `false` | Subscription plans and the API portals they are published to. It runs no workload of its own. |
+| `modules.ai-hub.enabled` | `false` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources, there either way). It runs no workload of its own. |
 | `auth.mode` | `file` | `file`, or `idp` with `config.idp`. |
 | `auth.adminUsername`, `auth.adminPassword` | `admin`, generated | The console admin. An empty password generates one on install, kept in `amp-admin`. |
 | `auth.defaultUsersSecret` | `""` | More console users, read on the first start: the name of a Secret of yours whose key `users` holds `name:password[:admin]` entries, comma-separated. It reaches Agent Manager as `AMP_DEFAULT_USERS`. |

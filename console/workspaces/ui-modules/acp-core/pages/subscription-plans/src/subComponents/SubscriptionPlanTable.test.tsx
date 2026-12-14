@@ -18,7 +18,7 @@
 
 import type { ReactNode } from "react";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { SubscriptionPlan } from "@agent-management-platform/types";
 import { SubscriptionPlanTable } from "./SubscriptionPlanTable";
@@ -37,6 +37,13 @@ const state = vi.hoisted(() => ({
   mutateAsync: vi.fn(),
   deprecate: vi.fn(),
   addConfirmation: vi.fn(),
+  // What GET of one plan reports as its usage, for the deprecate dialog.
+  usage: undefined as { mcpProxies: number } | undefined,
+  // Whether GET of one plan is still waiting for an answer.
+  usagePending: false,
+  // When the usage read last settled: 0 is a cached answer from before the click.
+  usageReadAt: Number.MAX_SAFE_INTEGER,
+  refetchUsage: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -51,6 +58,15 @@ vi.mock("@agent-management-platform/api-client", () => ({
   },
   useUpdateSubscriptionPlan: () => ({ mutateAsync: state.mutateAsync }),
   useDeprecateSubscriptionPlan: () => ({ mutate: state.deprecate }),
+  useGetSubscriptionPlan: (params: { planId?: string }) => ({
+    data: params.planId ? { usage: state.usage } : undefined,
+    isError: false,
+    isFetching: false,
+    isSuccess: Boolean(params.planId) && !state.usagePending,
+    dataUpdatedAt: state.usageReadAt,
+    errorUpdatedAt: 0,
+    refetch: state.refetchUsage,
+  }),
 }));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
@@ -140,6 +156,33 @@ const renderTable = (createAction?: ReactNode) =>
     </MemoryRouter>,
   );
 
+// A link to another organization's plans, on the same page, so the table stays mounted.
+function OtherOrgLink() {
+  const navigate = useNavigate();
+  return (
+    <button type="button" onClick={() => navigate("/org/other/subscription-plans")}>
+      Other organization
+    </button>
+  );
+}
+
+const renderTableWithOrgSwitch = () =>
+  render(
+    <MemoryRouter initialEntries={["/org/acme/subscription-plans"]}>
+      <Routes>
+        <Route
+          element={
+            <>
+              <OtherOrgLink />
+              <SubscriptionPlanTable />
+            </>
+          }
+          path="/org/:orgId/subscription-plans"
+        />
+      </Routes>
+    </MemoryRouter>,
+  );
+
 const lastQuery = () => state.queries[state.queries.length - 1];
 
 beforeEach(() => {
@@ -162,6 +205,10 @@ beforeEach(() => {
   state.mutateAsync.mockReset();
   state.deprecate.mockReset();
   state.addConfirmation.mockReset();
+  state.usage = undefined;
+  state.usagePending = false;
+  state.usageReadAt = Number.MAX_SAFE_INTEGER;
+  state.refetchUsage.mockReset();
 });
 
 describe("SubscriptionPlanTable: the list", () => {
@@ -347,7 +394,8 @@ describe("SubscriptionPlanTable: row actions", () => {
     ).toBeInTheDocument();
   });
 
-  it("deprecates a plan once its name is typed to confirm", () => {
+  it("deprecates a plan once its name is typed to confirm, saying how many MCP servers offer it", () => {
+    state.usage = { mcpProxies: 2 };
     renderTable();
     fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
     expect(state.addConfirmation).toHaveBeenCalledTimes(1);
@@ -359,6 +407,9 @@ describe("SubscriptionPlanTable: row actions", () => {
       title: "Deprecate plan",
     });
     expect(confirmation.description).toContain('"Gold" stays for the subscriptions on it');
+    expect(confirmation.description).toContain(
+      "It is offered on 2 MCP servers, which keep it but can't offer it again once they remove it.",
+    );
     expect(state.deprecate).not.toHaveBeenCalled();
     confirmation.onConfirm();
     expect(state.deprecate).toHaveBeenCalledWith({
@@ -366,6 +417,62 @@ describe("SubscriptionPlanTable: row actions", () => {
       orgName: "acme",
       planId: "gold",
     });
+  });
+
+  it("waits for a fresh usage read, not one cached from before the click", () => {
+    // Gold was offered nowhere when it was last read; an MCP server offers it now.
+    state.usage = { mcpProxies: 0 };
+    state.usageReadAt = 0;
+    const { rerender } = renderTable();
+    fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
+    expect(state.refetchUsage).toHaveBeenCalled();
+    expect(state.addConfirmation).not.toHaveBeenCalled();
+    state.usage = { mcpProxies: 1 };
+    state.usageReadAt = Number.MAX_SAFE_INTEGER;
+    rerender(
+      <MemoryRouter initialEntries={["/org/acme/subscription-plans"]}>
+        <Routes>
+          <Route element={<SubscriptionPlanTable />} path="/org/:orgId/subscription-plans" />
+        </Routes>
+      </MemoryRouter>,
+    );
+    expect(state.addConfirmation).toHaveBeenCalledTimes(1);
+    expect(state.addConfirmation.mock.calls[0][0].description).toContain("It is offered on 1 MCP server,");
+  });
+
+  it("opens the confirmation without the count when the usage doesn't arrive in time", () => {
+    vi.useFakeTimers();
+    try {
+      state.usagePending = true;
+      renderTable();
+      fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
+      expect(state.addConfirmation).not.toHaveBeenCalled();
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(state.addConfirmation).toHaveBeenCalledTimes(1);
+      expect(state.addConfirmation.mock.calls[0][0].description).not.toContain("It is offered on");
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("drops a pending deprecation when the organization changes", () => {
+    vi.useFakeTimers();
+    try {
+      state.usagePending = true;
+      renderTableWithOrgSwitch();
+      fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
+      fireEvent.click(screen.getByRole("button", { name: "Other organization" }));
+      state.usagePending = false;
+      act(() => {
+        vi.advanceTimersByTime(3000);
+      });
+      expect(state.addConfirmation).not.toHaveBeenCalled();
+      expect(state.deprecate).not.toHaveBeenCalled();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it("lists a deprecated plan read only", () => {

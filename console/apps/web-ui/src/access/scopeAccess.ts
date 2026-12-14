@@ -91,12 +91,12 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   mcp_server_delete: { anyOf: ['amp:mcp_server:delete'] },
   mcp_proxy_read: mcpProxy.read,
   mcp_proxy_write: mcpProxy.write,
-  // Subscription plans (the installable AI Hub module). Each action has its own scope, so a role
+  // Subscription plans (core resources). Each action has its own scope, so a role
   // that may only deprecate plans doesn't get the edit page or the status switch.
-  subscription_plan_read: { anyOf: ['amp:ai_hub:plan:read'] },
-  subscription_plan_create: { anyOf: ['amp:ai_hub:plan:create'] },
-  subscription_plan_update: { anyOf: ['amp:ai_hub:plan:update'] },
-  subscription_plan_delete: { anyOf: ['amp:ai_hub:plan:delete'] },
+  subscription_plan_read: { anyOf: ['amp:subscription_plan:read'] },
+  subscription_plan_create: { anyOf: ['amp:subscription_plan:create'] },
+  subscription_plan_update: { anyOf: ['amp:subscription_plan:update'] },
+  subscription_plan_delete: { anyOf: ['amp:subscription_plan:delete'] },
   api_portal_read: apiPortal.read,
   // Each portal action is its own route permission, so a custom role may hold only some.
   api_portal_create: apiPortal.create,
