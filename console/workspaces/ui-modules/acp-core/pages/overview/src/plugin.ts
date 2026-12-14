@@ -40,6 +40,7 @@ import {
 } from "@agent-management-platform/types";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
+const orgRoot = absoluteRouteMap.children.org.path;
 const orgNav = absoluteRouteMap.children.org.children;
 const agentNav = orgNav.projects.children.agents.children;
 
@@ -104,7 +105,7 @@ export const overviewPlugin: PluginManifest = {
       index: true,
       load: () =>
         import("./index").then((m) => ({
-          default: m.metaData.levels!.organization as ComponentType,
+          default: m.HomePage as ComponentType,
         })),
     },
     {
@@ -165,8 +166,12 @@ export const overviewPlugin: PluginManifest = {
       order: 5,
       label: "Home",
       icon: House,
-      route: orgNav.home,
-      activePaths: [orgNav.projects.path, orgNav.projects.children.edit.path],
+      route: { path: orgRoot, wildPath: orgRoot },
+      activePaths: [
+        orgNav.home.wildPath,
+        orgNav.projects.path,
+        orgNav.projects.children.edit.path,
+      ],
     },
     ...comingSoonContributions,
     {

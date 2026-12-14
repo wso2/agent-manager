@@ -16,26 +16,33 @@
  * under the License.
  */
 
-import React, { useCallback, useMemo, useState } from "react";
+import React, { useCallback, useId, useMemo, useState } from "react";
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   alpha,
   Box,
   Button,
-  Card,
   Chip,
   Collapse,
+  Dialog,
   Divider,
   Form,
+  IconButton,
   PageContent,
   Skeleton,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Bot, Cpu, Lock, Network, Plug } from "@wso2/oxygen-ui-icons-react";
+import { Bot, Brain, Cpu, Lock, Network, Plug, Server, X } from "@wso2/oxygen-ui-icons-react";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import { HostingDiagram, type HostingVariant } from "./HostingDiagram";
+import { HostingDiagram, type HostingSubject, type HostingVariant } from "./HostingDiagram";
+import { HomeHero } from "./HomeHero";
+import { RecentResources } from "./RecentResources";
 import { ProjectPickerDialog } from "./ProjectPickerDialog";
+import {
+  ResourceCard,
+  type ResourceCardData,
+} from "../OrganizationOverview/subComponents/ResourceCard";
 import { prefersReducedMotion } from "../OrganizationOverview/motion";
 import { useListAllProjects, useListOrgAgents } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -59,6 +66,8 @@ import {
 } from "../OrganizationOverview/ResourceSummaryProbe";
 
 const orgRoutes = absoluteRouteMap.children.org;
+
+const noop = () => undefined;
 
 type ResourceKind = "agent" | "mcp" | "llm" | "model";
 
@@ -177,16 +186,21 @@ export function HostingCard({
   title,
   description,
   variant,
+  subject,
   selected,
   locked,
   lockedLabel,
+  comingSoon,
   onSelect,
   onLockedClick,
 }: {
   title: string;
   description: string;
   variant: HostingVariant;
+  subject?: HostingSubject;
   selected: boolean;
+  /** Shown but disabled: not built yet. */
+  comingSoon?: boolean;
   /** Shown but not selectable: its module isn't installed. Choosing it calls onLockedClick. */
   locked?: boolean;
   lockedLabel?: string;
@@ -200,8 +214,10 @@ export function HostingCard({
       aria-checked={selected}
       // Locked: never checked; choosing it explains what it needs instead.
       aria-haspopup={locked ? "dialog" : undefined}
+      aria-disabled={comingSoon || undefined}
+      disabled={comingSoon}
       selected={selected}
-      onClick={locked ? onLockedClick : onSelect}
+      onClick={comingSoon ? undefined : locked ? onLockedClick : onSelect}
       sx={(theme) => ({
         height: "100%",
         ...(selected && { bgcolor: alpha(theme.palette.primary.main, 0.06) }),
@@ -211,11 +227,16 @@ export function HostingCard({
         sx={{ width: "100%", height: "100%", p: 2, display: "flex", alignItems: "center" }}
       >
         <Stack direction="row" spacing={2.5} alignItems="center" sx={{ width: "100%" }}>
-          <HostingDiagram variant={variant} />
+          <HostingDiagram variant={variant} subject={subject} />
           <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Typography variant="h6" component="h3" fontWeight={600}>
-              {title}
-            </Typography>
+            <Stack direction="row" alignItems="center" spacing={1} flexWrap="wrap" useFlexGap>
+              <Typography variant="h6" component="h3" fontWeight={600}>
+                {title}
+              </Typography>
+              {comingSoon && (
+                <Chip size="small" variant="outlined" color="primary" label="Coming soon" />
+              )}
+            </Stack>
             {locked && lockedLabel && (
               <Stack
                 direction="row"
@@ -231,9 +252,11 @@ export function HostingCard({
             )}
             <SecondaryText sx={{ mt: 0.75 }}>{description}</SecondaryText>
           </Box>
-          <Box sx={{ alignSelf: "flex-start", flexShrink: 0 }}>
-            <RadioMark selected={selected} />
-          </Box>
+          {!comingSoon && (
+            <Box sx={{ alignSelf: "flex-start", flexShrink: 0 }}>
+              <RadioMark selected={selected} />
+            </Box>
+          )}
         </Stack>
       </Form.CardContent>
     </Form.CardButton>
@@ -283,6 +306,8 @@ export const Home: React.FC = () => {
   const [agentTypeKey, setAgentTypeKey] = useState<string>();
   const [projectPickerOpen, setProjectPickerOpen] = useState(false);
   const [runtimeDialogOpen, setRuntimeDialogOpen] = useState(false);
+  const [chooserOpen, setChooserOpen] = useState(false);
+  const chooserTitleId = useId();
 
   const summaryOf = (pluginId: string) => {
     const summary = summaries.find((s) => s.pluginId === pluginId);
@@ -402,6 +427,7 @@ export const Home: React.FC = () => {
         state: returnToState(location),
       });
   } else {
+    if (kind === "mcp") summaryLine = "MCP server · External MCP server";
     const target = kind === "mcp" ? mcp : llm;
     ctaLabel = target?.state?.actionLabel ?? "Continue";
     ctaDisabled = !target?.state;
@@ -409,6 +435,55 @@ export const Home: React.FC = () => {
       if (target?.state) navigate(target.state.to, { state: returnToState(location) });
     };
   }
+
+  const listPath = (path: string) => generatePath(path, { orgId });
+  const mcpListPath = listPath(orgRoutes.children.mcpServers.path);
+  // The MCP module links to its register form only for those who may add one.
+  const mcpCanAdd = !!mcp?.state && mcp.state.to !== mcpListPath;
+  const sideCards: ResourceCardData[] = [
+    ...(llm
+      ? [{
+          icon: <Brain size={26} />,
+          title: "LLM service providers",
+          count: llm.state?.count,
+          loading: !llm.state || llm.state.isLoading,
+          description: "Govern the models your agents call. Set up once for the organization.",
+          // The module's own link: its add form for those who may add one, else its list.
+          actionLabel: llm.state?.actionLabel ?? "Add an LLM provider",
+          to: llm.state?.to ?? listPath(orgRoutes.children.llmProviders.path),
+        }]
+      : []),
+    ...(mcp
+      ? [{
+          icon: <Server size={26} />,
+          title: "MCP servers",
+          count: mcp.state?.count,
+          loading: !mcp.state || mcp.state.isLoading,
+          description: "Govern the MCP tools your agents can call. Registered once and shared.",
+          ...(mcpCanAdd
+            ? {
+                actionLabel: "Add an MCP server",
+                to: mcp.state!.to,
+                onAction: () => {
+                  setKind("mcp");
+                  setChooserOpen(true);
+                },
+              }
+            : {
+                actionLabel: "Manage MCP servers",
+                to: mcpListPath,
+              }),
+        }]
+      : []),
+    {
+      icon: <Cpu size={26} />,
+      title: "Models",
+      countless: true,
+      description: "Add a model from a connected provider with pricing and rate limits.",
+      actionLabel: "Add a model",
+      to: listPath(orgRoutes.children.models.path),
+    },
+  ];
 
   return (
     <PageContent fullWidth footer={footer}>
@@ -431,6 +506,136 @@ export const Home: React.FC = () => {
         highlight="Platform-hosted agents"
         onClose={() => setRuntimeDialogOpen(false)}
       />
+      <Dialog
+        open={chooserOpen}
+        onClose={() => setChooserOpen(false)}
+        maxWidth="lg"
+        fullWidth
+        aria-labelledby={chooserTitleId}
+      >
+        <Stack
+          direction="row"
+          alignItems="flex-start"
+          spacing={2}
+          sx={{ px: { xs: 2, md: 3 }, pt: 3 }}
+        >
+          <Stack spacing={0.5} sx={{ flex: 1, minWidth: 0 }}>
+            <Typography id={chooserTitleId} variant="h5" component="h2">
+              {kind === "mcp" ? "Add an MCP server" : "Add an agent"}
+            </Typography>
+            <SecondaryText>
+              {kind === "mcp"
+                ? "Register an MCP server that runs elsewhere. Platform hosting is coming soon."
+                : "Connect an agent that runs elsewhere, or deploy one on the platform."}
+            </SecondaryText>
+          </Stack>
+          <IconButton aria-label="Close" onClick={() => setChooserOpen(false)} size="small">
+            <X size={18} />
+          </IconButton>
+        </Stack>
+        <Stack sx={{ px: { xs: 2, md: 3 }, pb: 3 }}>
+          <Collapse
+            in={kind === "agent"}
+            timeout={prefersReducedMotion() ? 0 : "auto"}
+            unmountOnExit
+          >
+            <Stack spacing={1.5} sx={{ pt: 2.5 }}>
+              <Typography variant="caption" sx={sectionLabelSx}>
+                Who manages the runtime?
+              </Typography>
+              <Box
+                role="radiogroup"
+                aria-label="Who manages the runtime?"
+                sx={{
+                  display: "grid",
+                  gap: 2,
+                  gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" },
+                }}
+              >
+                {agentTypes.map((type) => (
+                  <HostingCard
+                    key={type.key}
+                    title={hostingTitle(type.title)}
+                    description={type.description}
+                    // The connect-existing type runs outside; the runtime module's
+                    // runs on the platform.
+                    variant={type.pluginId === "external-agent" ? "external" : "platform"}
+                    selected={type.key === agentType?.key}
+                    onSelect={() => setAgentTypeKey(type.key)}
+                  />
+                ))}
+                {showLockedHosting && (
+                  <HostingCard
+                    title="Platform-hosted agent"
+                    description="Deploy and manage agents with full lifecycle support, including built-in CI/CD, scaling, observability, and governance."
+                    variant="platform"
+                    selected={false}
+                    onLockedClick={() => setRuntimeDialogOpen(true)}
+                    locked
+                    lockedLabel="Agent runtime module"
+                    onSelect={() => undefined}
+                  />
+                )}
+              </Box>
+            </Stack>
+          </Collapse>
+
+          <Collapse
+            in={kind === "mcp"}
+            timeout={prefersReducedMotion() ? 0 : "auto"}
+            unmountOnExit
+          >
+            <Stack spacing={1.5} sx={{ pt: 2.5 }}>
+              <Typography variant="caption" sx={sectionLabelSx}>
+                Who manages the runtime?
+              </Typography>
+              <Box
+                role="radiogroup"
+                aria-label="Who manages the MCP server's runtime?"
+                sx={{
+                  display: "grid",
+                  gap: 2,
+                  gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" },
+                }}
+              >
+                <HostingCard
+                  title="External MCP server"
+                  description="Register an MCP server running outside the platform and let your agents use its tools."
+                  variant="external"
+                  subject="mcp"
+                  selected
+                  onSelect={() => undefined}
+                />
+                <HostingCard
+                  title="Platform-hosted MCP server"
+                  description="Deploy and run MCP servers on the platform, with built-in scaling, observability, and governance."
+                  variant="platform"
+                  subject="mcp"
+                  selected={false}
+                  comingSoon
+                  onSelect={() => undefined}
+                />
+              </Box>
+            </Stack>
+          </Collapse>
+        </Stack>
+
+        <Divider />
+        <Stack
+          direction="row"
+          alignItems="center"
+          justifyContent="space-between"
+          spacing={2}
+          sx={{ px: { xs: 2, md: 3 }, py: 2 }}
+        >
+          <Typography variant="body2" color="text.secondary">
+            {summaryLine}
+          </Typography>
+          <Button variant="contained" onClick={onCreate} disabled={ctaDisabled}>
+            {ctaLabel}
+          </Button>
+        </Stack>
+      </Dialog>
       {summaries.map((summary) => (
         <ResourceSummaryBoundary key={summary.key} summaryKey={summary.key} onFail={failSummary}>
           <ResourceSummaryProbe
@@ -440,9 +645,9 @@ export const Home: React.FC = () => {
           />
         </ResourceSummaryBoundary>
       ))}
-      <Stack spacing={{ xs: 3, md: 4 }}>
-        <Stack spacing={1}>
-          <Typography variant="h1" component="h1" sx={{ fontWeight: 600 }}>
+      <Stack spacing={2.5} useFlexGap>
+        <Stack spacing={0.5}>
+          <Typography variant="h1" component="h1" sx={{ fontWeight: 600, lineHeight: 1.15 }}>
             Hello
             {userName && (
               <>
@@ -458,96 +663,33 @@ export const Home: React.FC = () => {
           </Typography>
         </Stack>
 
-        <Card variant="outlined">
-          <Stack sx={{ px: { xs: 2, md: 3 }, py: 3 }}>
-            <Stack spacing={1.5}>
-              <Typography variant="caption" sx={sectionLabelSx}>
-                1 · What do you want to create?
-              </Typography>
-              <Box
-                role="radiogroup"
-                aria-label="What do you want to create?"
-                sx={{
-                  display: "grid",
-                  gap: 2,
-                  gridTemplateColumns: { xs: "1fr", md: "repeat(2, minmax(0, 1fr))" },
-                }}
-              >
-                {options.map((option) => (
-                  <ResourceChoiceCard
-                    key={option.kind}
-                    option={option}
-                    selected={option.kind === kind}
-                    onSelect={() => setKind(option.kind)}
-                  />
-                ))}
-              </Box>
-            </Stack>
-
-            {/* The section's top gap lives inside the Collapse so it animates with it. */}
-            <Collapse
-              in={kind === "agent"}
-              timeout={prefersReducedMotion() ? 0 : "auto"}
-              unmountOnExit
-            >
-              <Stack spacing={1.5} sx={{ pt: 3 }}>
-                <Typography variant="caption" sx={sectionLabelSx}>
-                  2 · Who manages the runtime?
-                </Typography>
-                <Box
-                  role="radiogroup"
-                  aria-label="Who manages the runtime?"
-                  sx={{
-                    display: "grid",
-                    gap: 2,
-                    gridTemplateColumns: { xs: "1fr", lg: "repeat(2, minmax(0, 1fr))" },
-                  }}
-                >
-                  {agentTypes.map((type) => (
-                    <HostingCard
-                      key={type.key}
-                      title={hostingTitle(type.title)}
-                      description={type.description}
-                      // The connect-existing type runs outside; the runtime module's
-                      // runs on the platform.
-                      variant={type.pluginId === "external-agent" ? "external" : "platform"}
-                      selected={type.key === agentType?.key}
-                      onSelect={() => setAgentTypeKey(type.key)}
-                    />
-                  ))}
-                  {showLockedHosting && (
-                    <HostingCard
-                      title="Platform-hosted agent"
-                      description="Deploy and manage agents with full lifecycle support, including built-in CI/CD, scaling, observability, and governance."
-                      variant="platform"
-                      selected={false}
-                      onLockedClick={() => setRuntimeDialogOpen(true)}
-                      locked
-                      lockedLabel="Agent runtime module"
-                      onSelect={() => undefined}
-                    />
-                  )}
-                </Box>
-              </Stack>
-            </Collapse>
+        <RecentResources orgId={orgId} mcp={!!mcp} llm={!!llm} />
+        <Box
+          sx={{
+            display: "grid",
+            gap: 2,
+            gridTemplateColumns: { xs: "1fr", lg: "minmax(0, 2fr) minmax(0, 1fr)" },
+          }}
+        >
+          <HomeHero
+            onAdd={() => {
+              setKind("agent");
+              setChooserOpen(true);
+            }}
+          />
+          <Stack spacing={2} sx={{ "& > *": { flex: 1 } }}>
+            {sideCards.map((card, index) => (
+              <ResourceCard
+                key={card.title}
+                card={card}
+                index={index}
+                leaving={false}
+                onPause={noop}
+                dense
+              />
+            ))}
           </Stack>
-
-          <Divider />
-          <Stack
-            direction="row"
-            alignItems="center"
-            justifyContent="space-between"
-            spacing={2}
-            sx={{ px: { xs: 2, md: 3 }, py: 2 }}
-          >
-            <Typography variant="body2" color="text.secondary">
-              {summaryLine}
-            </Typography>
-            <Button variant="contained" onClick={onCreate} disabled={ctaDisabled}>
-              {ctaLabel}
-            </Button>
-          </Stack>
-        </Card>
+        </Box>
       </Stack>
     </PageContent>
   );

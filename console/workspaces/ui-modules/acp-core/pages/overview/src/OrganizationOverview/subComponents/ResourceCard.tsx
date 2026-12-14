@@ -49,6 +49,8 @@ export interface ResourceCardData {
   loading?: boolean;
   /** Stays on the overview with no items, so there is always a way to add one. */
   alwaysShow?: boolean;
+  /** Runs instead of following `to`, e.g. to open a dialog. */
+  onAction?: () => void;
 }
 
 interface ResourceCardProps {
@@ -58,9 +60,11 @@ interface ResourceCardProps {
   /** The content is lifting away to make room for the next card. */
   leaving: boolean;
   onPause: (paused: boolean) => void;
+  /** Drops the minimum height and tightens the padding. */
+  dense?: boolean;
 }
 /** A platform resource at a glance: what it is, how many exist, and where to add more. */
-export function ResourceCard({ card, index, leaving, onPause }: ResourceCardProps) {
+export function ResourceCard({ card, index, leaving, onPause, dense }: ResourceCardProps) {
   // Each hold is sent once, and released on unmount (no mouseleave/blur fires then),
   // so a card removed while hovered or focused can't leave rotation paused for good.
   const holds = useRef({ hover: false, focus: false });
@@ -106,7 +110,7 @@ export function ResourceCard({ card, index, leaving, onPause }: ResourceCardProp
       sx={{
         display: "flex",
         flexDirection: "column",
-        minHeight: { xs: 0, md: 170 },
+        minHeight: dense ? 0 : { xs: 0, md: 170 },
         // The cards arrive in a short cascade; nothing else on the page moves.
         animation: `overviewCardIn 480ms cubic-bezier(0.2, 0.7, 0.2, 1) ${index * CARD_STAGGER_MS}ms both`,
         "@keyframes overviewCardIn": {
@@ -116,8 +120,17 @@ export function ResourceCard({ card, index, leaving, onPause }: ResourceCardProp
         [REDUCED]: { animation: "none" },
       }}
     >
-      <Stack direction="row" spacing={2} sx={{ p: { xs: 2, md: 2.5 }, flex: 1, ...swapSx }}>
-        <IconTile selected size={52}>
+      <Stack
+        direction="row"
+        spacing={2}
+        sx={{
+          px: dense ? 2 : { xs: 2, md: 2.5 },
+          py: dense ? 1.5 : { xs: 2, md: 2.5 },
+          flex: 1,
+          ...swapSx,
+        }}
+      >
+        <IconTile selected size={dense ? 44 : 52}>
           {card.icon}
         </IconTile>
         <Box sx={{ minWidth: 0 }}>
@@ -139,16 +152,22 @@ export function ResourceCard({ card, index, leaving, onPause }: ResourceCardProp
       </Stack>
       <Divider />
       <Stack
-        component={RouterLink}
-        to={card.to}
+        {...(card.onAction
+          ? { component: "button" as const, type: "button" as const, onClick: card.onAction }
+          : { component: RouterLink, to: card.to })}
         direction="row"
         justifyContent="space-between"
         alignItems="center"
         sx={{
-          px: { xs: 2, md: 2.5 },
-          py: 1.5,
+          px: dense ? 2 : { xs: 2, md: 2.5 },
+          py: dense ? 1 : 1.5,
           color: "primary.main",
           textDecoration: "none",
+          width: "100%",
+          border: 0,
+          bgcolor: "transparent",
+          font: "inherit",
+          cursor: "pointer",
           "&:hover": { bgcolor: (theme) => alpha(theme.palette.primary.main, 0.06) },
           ...swapSx,
         }}

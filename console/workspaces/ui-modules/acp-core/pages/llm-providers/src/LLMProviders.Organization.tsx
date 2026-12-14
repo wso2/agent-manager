@@ -17,9 +17,13 @@
  */
 
 import React from "react";
-import { Button } from "@wso2/oxygen-ui";
+import { Button, Stack, Typography } from "@wso2/oxygen-ui";
 import { Plus } from "@wso2/oxygen-ui-icons-react";
-import { PageLayout } from "@agent-management-platform/views";
+import {
+  LlmProviderAnimation,
+  PageLayout,
+  SecondaryText,
+} from "@agent-management-platform/views";
 import { useListLLMProviders } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { LLMProviderTable } from "./subComponents/LLMProviderTable";
@@ -40,8 +44,14 @@ export const LLMProvidersOrganization: React.FC = () => {
   const { canWrite } = useResourceAccess("llm_provider");
 
   // Same query as the table (deduped); the header CTA only shows once the list has items.
-  const { data: providersList } = useListLLMProviders({ orgName: orgId });
+  const { data: providersList, isLoading, error } = useListLLMProviders({ orgName: orgId });
   const hasItems = (providersList?.providers?.length ?? 0) > 0;
+  // An organization with no providers gets a page-wide invitation instead of an empty table.
+  const isEmpty = !isLoading && !error && !!providersList && !hasItems;
+  const addPath = generatePath(
+    absoluteRouteMap.children.org.children.llmProviders.children.add.path,
+    { orgId },
+  );
 
   // One definition, used both as the page action and as the empty state's CTA.
   const createButton = (
@@ -49,10 +59,7 @@ export const LLMProvidersOrganization: React.FC = () => {
       variant="contained"
       color="primary"
       component={Link}
-      to={generatePath(
-        absoluteRouteMap.children.org.children.llmProviders.children.add.path,
-        { orgId },
-      )}
+      to={addPath}
       startIcon={<Plus size={16} />}
     >
       Add service provider
@@ -66,10 +73,37 @@ export const LLMProvidersOrganization: React.FC = () => {
         element={
           <PageLayout
             title="LLM Service Providers"
+            description="Connect model providers once and share them with your teams."
             disableIcon
             actions={hasItems && canWrite ? createButton : undefined}
           >
-            <LLMProviderTable createAction={canWrite ? createButton : undefined} />
+            {isEmpty ? (
+              <Stack alignItems="center" spacing={2} sx={{ pt: { xs: 2, md: 4 }, pb: 6 }}>
+                <LlmProviderAnimation scale={0.65} />
+                <Stack alignItems="center" spacing={1} sx={{ maxWidth: 560, textAlign: "center" }}>
+                  <Typography variant="h5" component="h2" fontWeight={600}>
+                    Add your first LLM service provider
+                  </Typography>
+                  <SecondaryText>
+                    Add an LLM service provider for your agents to call.
+                  </SecondaryText>
+                </Stack>
+                {canWrite && (
+                  <Button
+                    variant="contained"
+                    size="small"
+                    component={Link}
+                    to={addPath}
+                    startIcon={<Plus size={16} />}
+                    sx={{ mt: 1 }}
+                  >
+                    Add service provider
+                  </Button>
+                )}
+              </Stack>
+            ) : (
+              <LLMProviderTable createAction={canWrite ? createButton : undefined} />
+            )}
           </PageLayout>
         }
       />

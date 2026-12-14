@@ -31,6 +31,9 @@ describe("Home in the sidebar", () => {
     };
     const selects = (path: string) =>
       [home.route.wildPath, ...(home.activePaths ?? [])].some((p) => !!matchPath(p, path));
+    expect(selects("/org/acme")).toBe(true);
+    expect(selects("/org/acme/home")).toBe(true);
+    expect(selects("/org/acme/agents")).toBe(false);
     expect(selects("/org/acme/project/shop")).toBe(true);
     expect(selects("/org/acme/project/shop/edit")).toBe(true);
     expect(selects("/org/acme/project/shop/agents")).toBe(false);
