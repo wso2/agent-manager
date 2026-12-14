@@ -164,6 +164,8 @@ type reportJSON struct {
 	// Failed is set when any row failed, so a script reading only the JSON
 	// does not mistake a partial run for success.
 	Failed bool `json:"failed,omitempty"`
+	// DryRun is set for a dry run: the actions are what would happen.
+	DryRun bool `json:"dryRun,omitempty"`
 }
 
 // asValidation tags a document-loading failure (bad YAML, unset variable,
@@ -231,6 +233,15 @@ func firstFailure(rep applypkg.Report) error {
 	return nil
 }
 
+// actionText is the table's ACTION: in a dry run, as kubectl does, every
+// action but a failure is marked "(dry run)", since nothing was written.
+func actionText(a applypkg.Action, dryRun bool) string {
+	if dryRun && a != applypkg.Failed {
+		return string(a) + " (dry run)"
+	}
+	return string(a)
+}
+
 // renderReport prints the rows (and, once, any keys the server returned) and
 // then turns a failed row into the command's error. In JSON mode the rows
 // envelope is the only document on stdout, so the failure is marked rendered
@@ -248,7 +259,7 @@ func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Rep
 		fmt.Fprintln(ios.ErrOut, keysErr.Error())
 	}
 	if ios.JSON {
-		out := reportJSON{Rows: []rowJSON{}, Keys: []keyJSON{}, Failed: failure != nil}
+		out := reportJSON{Rows: []rowJSON{}, Keys: []keyJSON{}, Failed: failure != nil, DryRun: rep.DryRun}
 		for _, r := range rep.Rows {
 			j := rowJSON{Kind: r.Kind, Name: r.Name, Project: r.Project, Owner: r.Owner, Action: string(r.Action), Detail: r.Detail}
 			if r.Err != nil {
@@ -274,7 +285,7 @@ func renderReport(ios *iostreams.IOStreams, scope render.Scope, rep applypkg.Rep
 		tp.AddField(r.Kind)
 		tp.AddField(r.Name)
 		tp.AddField(r.Project)
-		tp.AddField(string(r.Action))
+		tp.AddField(actionText(r.Action, rep.DryRun))
 		tp.AddField(r.Detail)
 		tp.EndRow()
 	}

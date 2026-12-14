@@ -30,7 +30,7 @@ func sampleListResponse() amsvc.LLMProviderListResponse {
 	created := time.Date(2026, 11, 1, 10, 0, 0, 0, time.UTC)
 	doc := amsvc.LlmProviderDocument{
 		ApiVersion: amsvc.LlmProviderDocumentApiVersion("ai-control-plane.choreolabs.com/v1"),
-		Kind:       amsvc.LlmProvider,
+		Kind:       amsvc.LlmProviderDocumentKindLlmProvider,
 		Metadata:   amsvc.DocumentMetadata{Name: "openai", CreationTimestamp: &created},
 		Spec:       amsvc.LlmProviderSpec{DisplayName: "OpenAI", Template: "openai"},
 	}

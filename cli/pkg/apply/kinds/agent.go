@@ -246,7 +246,7 @@ func (h *agentHandler) Delete(ctx context.Context, d apply.Doc, dryRun bool) (ap
 		if have == nil {
 			return apply.Absent, nil
 		}
-		return apply.WouldDelete, nil
+		return apply.Deleted, nil
 	}
 	resp, err := h.c.DeleteAgentWithResponse(ctx, d.Name, &amsvc.DeleteAgentParams{Project: d.Project})
 	if err != nil {

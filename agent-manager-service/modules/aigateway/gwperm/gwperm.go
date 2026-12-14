@@ -36,6 +36,7 @@ const (
 	AgentUpdate     = "agent:update"
 	AgentDelete     = "agent:delete"
 	EnvironmentRead = "environment:read"
+	EventsRead      = "events:read"
 )
 
 // The core's predefined roles, which RoleGrants gives the module's permissions to.
@@ -92,6 +93,14 @@ const (
 
 	AgentAPIKeyManage = "ai_gateway:agent_api_key:manage"
 
+	// Cost management: cost:read views costs, budgets with their spend and the price
+	// list; budget:create, budget:update and budget:delete change budgets. Importing
+	// budgets needs create and update, since an import can update a budget.
+	CostRead     = "ai_gateway:cost:read"
+	BudgetCreate = "ai_gateway:budget:create"
+	BudgetUpdate = "ai_gateway:budget:update"
+	BudgetDelete = "ai_gateway:budget:delete"
+
 	// The environment tier is an authorization axis of its own, about where
 	// an action lands rather than what it is. DeployNonProduction is the
 	// floor ("may act on environments at all") and DeployProduction is held
@@ -140,6 +149,10 @@ var Actions = []Action{
 	{"agent_identity:update", "Update Agent Identities", "Update an agent identity"},
 	{"agent_identity:delete", "Delete Agent Identities", "Delete an agent identity"},
 	{"agent_api_key:manage", "Manage Agent API Keys", "Create, update, and delete agent API keys"},
+	{"cost:read", "Read AI Costs and Budgets", "View costs, and budgets with their spend"},
+	{"budget:create", "Create Budgets", "Create a budget; with budget:update, import budgets"},
+	{"budget:update", "Update Budgets", "Update, enable and disable a budget"},
+	{"budget:delete", "Delete Budgets", "Delete a budget"},
 	{"deploy:non_production", "Deploy to Non-Production Environments", "Deploy, promote, or suspend an agent in a non-production environment"},
 	{"deploy:production", "Deploy to Production Environments", "Deploy, promote, or suspend an agent in an environment flagged isProduction (with deploy:non_production)"},
 }
@@ -157,6 +170,7 @@ var (
 	proxyAll    = []string{"llm_proxy:create", "llm_proxy:read", "llm_proxy:update", "llm_proxy:delete", "llm_proxy:deploy", "llm_proxy:api_key_manage"}
 	identityAll = []string{"agent_identity:create", "agent_identity:read", "agent_identity:update", "agent_identity:delete"}
 	gatewayAll  = []string{"gateway:create", "gateway:read", "gateway:update", "gateway:delete", "gateway:token_manage"}
+	costAll     = []string{"cost:read", "budget:create", "budget:update", "budget:delete"}
 )
 
 func join(lists ...[]string) []string {
@@ -170,16 +184,17 @@ func join(lists ...[]string) []string {
 // RoleGrants is what each predefined role holds, by action name: what the
 // roles held of these permissions under their former names.
 var RoleGrants = map[string][]string{
-	RoleAdmin: join(gatewayAll, providerGatewayAll, proxyAll, mcpAll, scopeAll, identityAll,
+	RoleAdmin: join(gatewayAll, providerGatewayAll, proxyAll, mcpAll, scopeAll, identityAll, costAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
+	// A Developer reads the organization's costs and budgets (cost:read) but cannot change them.
 	RoleDeveloper: join([]string{
 		"gateway:read",
 		"llm_provider_gateway:read", "llm_provider_gateway:configure_guardrail", "llm_provider_gateway:connect",
 		"mcp_proxy:read", "mcp_proxy:configure_guardrail", "mcp_proxy:connect", "mcp_proxy:api_key_manage",
 		"scope:read",
-	}, proxyAll, []string{"agent_identity:read", "catalog:read", "agent_api_key:manage", "deploy:non_production"}),
-	RoleAILead: join(providerGatewayAll, mcpAll, scopeAll,
+	}, proxyAll, []string{"agent_identity:read", "catalog:read", "agent_api_key:manage", "deploy:non_production", "cost:read"}),
+	RoleAILead: join(providerGatewayAll, mcpAll, scopeAll, costAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production"}),
-	RolePlatformEngineer: join(gatewayAll, providerGatewayAll, mcpAll, scopeAll, identityAll,
+	RolePlatformEngineer: join(gatewayAll, providerGatewayAll, mcpAll, scopeAll, identityAll, costAll,
 		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
 }
