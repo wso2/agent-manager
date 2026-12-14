@@ -45,14 +45,16 @@ What it already does as a module:
 
   | Variable | What it sets |
   |---|---|
-  | `GATEWAY_CONTROLPLANE_HOST` | Agent Manager's internal server as the controller dials it (`amp-api:9243`, `internal.server_port`). Required. |
+  | `GATEWAY_CONTROLPLANE_URL` | Agent Manager's internal server, `https://<host>:<port>` (`https://amp-api:9243`, `internal.server_port`). Required. |
+  | `GATEWAY_CONTROLPLANE_INSECURE` | `true` skips verifying Agent Manager's certificates (its internal server's and its key set's); `false` by default. The bundled gateway sets it, since the internal server's own certificate is self-signed for `localhost` unless `AMP_INTERNAL_TLS_DIR` gives one. |
+  | `GATEWAY_TOKEN` | The registration token; unset, the one `amp init` wrote (below). The standalone gateway (`gateway-standalone/`) sets it. |
   | `GATEWAY_AMP_JWKS_URL` | Agent Manager's public key set, which the gateway checks the tokens Agent Manager issues against. Required. |
   | `GATEWAY_HOST`, `GATEWAY_LISTENER_PORT` | The host agents reach the gateway at, which its listener certificate and MCP authorization name, and the runtime's port (`19080`). The host is required. |
   | `GATEWAY_THUNDER_ISSUER`, `GATEWAY_THUNDER_JWKS_URL` | The platform ThunderID, trusted for agent identities as the `ThunderKeyManager` key manager. Optional, but set together; Compose sets the issuer from `THUNDER_PUBLIC_URL`, ThunderID's own public URL, which `amp-api` also takes as `thunder.base_url`, so the three cannot drift. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. |
   | `GATEWAY_ADMIN_PASSWORD` | The gateway's admin password; generated on the first run and kept when unset. |
   | `GATEWAY_FILE_OWNER` | The `uid:gid` every file is given (`10001:10001`, the gateway's user). |
 
-  `gateway-config` also generates the gateway's encryption key and listener certificate on the first run and keeps them. Agent Manager hands the gateway one thing, its registration token: `amp init ai-gateway DIR` writes it to `DIR/registration-token`, from `default_gateway_token`, or generated on the first run and kept when unset, and `gateway-config` renders it into `config.toml`. The server reads none of the gateway's settings.
+  `gateway-config` also generates the gateway's encryption key and listener certificate on the first run and keeps them. Agent Manager hands the bundled gateway one thing, its registration token: `amp init ai-gateway DIR` writes it to `DIR/registration-token`, from `default_gateway_token`, or generated on the first run and kept when unset, and `gateway-config` renders it into `config.toml`. The server reads none of the gateway's settings.
 
   Identity providers a gateway trusts for agent OAuth live in its `config.toml` (`[[policy_configurations.jwtauth_v1.keymanagers]]`), which the gateway reads at start. An agent's OAuth settings name the issuers it accepts, those of the organization's identity providers; the gateway trusts each through the key manager with that issuer.
 

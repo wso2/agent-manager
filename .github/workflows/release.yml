@@ -471,6 +471,11 @@ jobs:
         run: deployments/compose/scripts/smoke.sh amp
         shell: bash
 
+      - name: Standalone gateway smoke
+        if: matrix.smoke == 'amp'
+        run: deployments/compose/scripts/smoke-gateway-standalone.sh
+        shell: bash
+
       - name: Observability smoke checks
         if: matrix.smoke == 'observability'
         run: deployments/compose/scripts/smoke-observability.sh

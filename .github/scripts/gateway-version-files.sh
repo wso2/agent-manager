@@ -13,6 +13,8 @@ GATEWAY_TAG_FILES=(
     deployments/helm/gateway/Chart.yaml
     deployments/compose/docker-compose.yml
     deployments/compose/.env.example
+    deployments/compose/gateway-standalone/docker-compose.yml
+    deployments/compose/gateway-standalone/.env.example
     console/workspaces/ui-modules/ai-gateway/pages/gateways/src/subComponents/SelfHostedSetupSteps.tsx
     console/apps/web-ui/.env.development
 )

@@ -159,6 +159,8 @@ services:
       STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
       # The internal server as self-hosted gateways and API portals reach it.
       STACK_INTERNAL_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
+      # Its certificate, when AMP_INTERNAL_TLS_DIR names one (amp.yaml).
+      STACK_INTERNAL_CERT_DIR: ${AMP_INTERNAL_TLS_DIR:+/etc/amp-internal-tls}
       # Where agents send spans, and where observability-query serves traces.
       STACK_OTLP_URL: http://localhost:${AMP_OTLP_PORT:-4318}
       STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
@@ -168,6 +170,9 @@ services:
       - amp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/amp/gw:ro
       - fileauth-config:/amp/fileauth:ro
+      # AMP_INTERNAL_TLS_DIR, a folder with cert.pem and key.pem; unset, an
+      # empty volume that nothing reads.
+      - ${AMP_INTERNAL_TLS_DIR:-amp-internal-tls}:/etc/amp-internal-tls:ro
     depends_on:
       thunder:
         condition: service_healthy
@@ -197,8 +202,10 @@ services:
     environment:
       # amp-api's internal server (internal.server_port in amp.yaml) and its
       # API's key set, on the API's port in the container (8080): change them
-      # with amp.yaml.
-      GATEWAY_CONTROLPLANE_HOST: amp-api:9243
+      # with amp.yaml. Its certificate is self-signed for localhost unless
+      # AMP_INTERNAL_TLS_DIR gives one, so the bundled gateway does not verify it.
+      GATEWAY_CONTROLPLANE_URL: https://amp-api:9243
+      GATEWAY_CONTROLPLANE_INSECURE: "true"
       GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
       GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
       # The platform ThunderID, trusted for agent identities as
@@ -466,6 +473,7 @@ volumes:
   gateway-config:
   gateway-data:
   fileauth-config:
+  amp-internal-tls:
   observability-query-credential:
   observability-query-files:
   observability-migrate-files:

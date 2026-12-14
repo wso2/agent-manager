@@ -36,6 +36,10 @@ jobs:
         run: bash .github/scripts/check-gateway-version.sh
         shell: bash
 
+      - name: Check Docker and Helm write the same gateway policy defaults
+        run: bash .github/scripts/check-gateway-policy-defaults.sh
+        shell: bash
+
       - name: Assert no raw-GitHub fetches of this repository
         run: bash .github/scripts/check-no-raw-github-fetches.sh
         shell: bash
@@ -81,6 +85,9 @@ jobs:
           test -z "$(docker compose config -q 2>&1)"
           cp .env.example .env
           docker compose config -q
+          # The standalone gateway, with its example settings.
+          (cd gateway-standalone && cp .env.example .env && sed -i 's/^GATEWAY_TOKEN=$/GATEWAY_TOKEN=x/' .env &&
+            docker compose config -q && rm .env)
           # Every overlay, with and without the observability profile, as the
           # make targets combine them.
           for overlays in "" \

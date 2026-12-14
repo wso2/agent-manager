@@ -76,6 +76,11 @@ jobs:
         if: matrix.smoke != 'observability'
         run: deployments/compose/scripts/smoke.sh ${{ matrix.smoke }} --no-console
 
+      # A gateway of your own, from gateway-standalone/, against the stack.
+      - name: Standalone gateway smoke
+        if: matrix.smoke == 'amp'
+        run: deployments/compose/scripts/smoke-gateway-standalone.sh
+
       - name: Observability smoke checks
         if: matrix.smoke == 'observability'
         env:
