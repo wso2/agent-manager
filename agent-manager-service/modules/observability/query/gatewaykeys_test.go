@@ -26,6 +26,7 @@ import (
 	"errors"
 	"io/fs"
 	"log/slog"
+	"math/big"
 	"os"
 	"path/filepath"
 	"reflect"
@@ -255,7 +256,7 @@ func privateEncodings(t *testing.T, key *ecdsa.PrivateKey) []string {
 	if err != nil {
 		t.Fatal(err)
 	}
-	out := []string{string(raw), hex.EncodeToString(raw), key.D.String()}
+	out := []string{string(raw), hex.EncodeToString(raw), new(big.Int).SetBytes(raw).String()}
 	for _, b := range [][]byte{raw, pkcs8, sec1} {
 		out = append(out, base64.RawURLEncoding.EncodeToString(b), base64.StdEncoding.EncodeToString(b))
 	}
