@@ -74,7 +74,7 @@ func TestCreateRefusedWhenEntitlementDenied(t *testing.T) {
 	checker := &stubEntitlementChecker{err: &utils.EntitlementDeniedError{Message: "Quota limit reached for platform_agents."}}
 	svc, rec := entitlementFixture(checker)
 
-	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), "")
+	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), "", "")
 
 	require.ErrorIs(t, err, utils.ErrEntitlementDenied)
 	assert.EqualError(t, err, "Quota limit reached for platform_agents.")
@@ -85,7 +85,7 @@ func TestCreateFailsWithContextWhenEntitlementCheckFails(t *testing.T) {
 	checker := &stubEntitlementChecker{err: fmt.Errorf("%w: billing is unreachable", utils.ErrServiceUnavailable)}
 	svc, rec := entitlementFixture(checker)
 
-	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), "")
+	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), "", "")
 
 	require.ErrorIs(t, err, utils.ErrServiceUnavailable)
 	require.NotErrorIs(t, err, utils.ErrEntitlementDenied)
@@ -106,7 +106,7 @@ func TestCreateChecksTheAgentsComponentType(t *testing.T) {
 			checker := &stubEntitlementChecker{}
 			svc, rec := entitlementFixture(checker)
 
-			err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(tc.provisioning), "")
+			err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(tc.provisioning), "", "")
 
 			require.ErrorIs(t, err, errStopAfterTier, "an allowed create goes on to create the component")
 			assert.Equal(t, []entitlementCall{{ouID: "acme", resourceType: tc.want, quantity: 1}}, checker.calls)
@@ -118,7 +118,7 @@ func TestCreateChecksTheAgentsComponentType(t *testing.T) {
 func TestCreateWithoutEntitlementCheckerProceeds(t *testing.T) {
 	svc, rec := entitlementFixture(nil)
 
-	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), "")
+	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), "", "")
 
 	require.ErrorIs(t, err, errStopAfterTier)
 	assert.Contains(t, rec.calls, "CreateComponent")
@@ -197,7 +197,7 @@ func TestCreateOfSourceBuiltAgentRefusedWhenBuildEntitlementDenied(t *testing.T)
 	checker := &stubBuildEntitlementChecker{buildErr: buildMinutesUsedUp}
 	svc, rec := entitlementFixture(checker)
 
-	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), "")
+	err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(utils.InternalAgent), "", "")
 
 	require.ErrorIs(t, err, utils.ErrEntitlementDenied)
 	assert.EqualError(t, err, buildMinutesUsedUp.Message)
@@ -220,7 +220,7 @@ func TestCreateThatBuildsNothingSkipsBuildEntitlement(t *testing.T) {
 			checker := &stubBuildEntitlementChecker{buildErr: buildMinutesUsedUp}
 			svc, rec := entitlementFixture(checker)
 
-			err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(tc.provisioning), tc.imageID)
+			err := svc.createComponentAgent(tierGrantedCtx(t), "acme", "proj1", createAgentRequest(tc.provisioning), tc.imageID, "")
 
 			require.NotErrorIs(t, err, utils.ErrEntitlementDenied)
 			assert.Empty(t, checker.buildChecks)

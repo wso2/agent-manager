@@ -85,6 +85,23 @@ func TestA2AEndpointIsAlwaysAtTheRoot(t *testing.T) {
 	assert.Equal(t, "/v1", params["a2aBasePath"])
 }
 
+// A kind agent from a build that predates the base path keeps the path that build served at; no user-supplied create
+// can set it.
+func TestA2AEndpointKeepsALegacyKindPath(t *testing.T) {
+	req := a2aRequest("")
+	req.LegacyA2AEndpointPath = "/v1"
+	endpoints, err := buildEndpoints(req)
+	require.NoError(t, err)
+	assert.Equal(t, "/v1", endpoints[0]["basePath"])
+
+	kind := a2aRequest("")
+	kind.Repository = nil
+	kind.AgentKind = &AgentKindRef{Name: "trip", Version: "v1"}
+	body, err := buildInternalAgentFromKindComponentRequestBody("ns", "proj", kind)
+	require.NoError(t, err)
+	assert.NotContains(t, *body.Metadata.Annotations, "openchoreo.dev/a2a-base-path")
+}
+
 // savedA2AComponent runs UpdateComponentBuildParameters against legacyA2AComponentJSON (with extra saved workflow
 // parameters merged in) and returns the workflow parameters and component parameters it writes back.
 func savedA2AComponent(t *testing.T, saved map[string]any, req UpdateComponentBuildParametersRequest) (map[string]any, map[string]any) {

@@ -818,6 +818,16 @@ func buildBuildpackEnv(bp *BuildpackConfig) []map[string]any {
 // DefaultEndpointVisibility is the default visibility for endpoints
 var DefaultEndpointVisibility = []string{string(gen.WorkloadEndpointVisibilityExternal)}
 
+// A2AEndpointBasePath is the path an A2A agent's endpoint gets. OpenChoreo copies it into the service URL and the
+// gateway forwards to that URL, so it is "/" and the agent's base path is only the a2aBasePath parameter; the one
+// exception is a kind agent from a build that predates the base path, which keeps the path it was served at.
+func (r CreateComponentRequest) A2AEndpointBasePath() string {
+	if r.LegacyA2AEndpointPath != "" {
+		return r.LegacyA2AEndpointPath
+	}
+	return "/"
+}
+
 func buildEndpoints(req CreateComponentRequest) ([]map[string]any, error) {
 	endpoints := make([]map[string]any, 0)
 
@@ -855,13 +865,11 @@ func buildEndpoints(req CreateComponentRequest) ([]map[string]any, error) {
 	// and renders the component's Service and HTTPRoutes from it.
 	if req.AgentType.Type == string(utils.AgentTypeAPI) &&
 		utils.IsA2AAgentSubType(req.AgentType.SubType) && req.InputInterface != nil {
-		// The service URL takes this path and the gateway forwards to it, so it stays "/"; the requested base path is
-		// the a2aBasePath build parameter.
 		endpoints = append(endpoints, map[string]any{
 			"name":       AgentEndpointName(req.Name),
 			"port":       req.InputInterface.Port,
 			"type":       req.InputInterface.Type,
-			"basePath":   "/",
+			"basePath":   req.A2AEndpointBasePath(),
 			"visibility": DefaultEndpointVisibility,
 		})
 	}

@@ -73,6 +73,9 @@ type CreateComponentRequest struct {
 	Configurations   *Configurations       // nil for external agents or if no env vars
 	InputInterface   *InputInterfaceConfig // nil unless custom-api
 	HealthChecks     *HealthChecksConfig   // nil when none are sent; saved next to the endpoints
+	// LegacyA2AEndpointPath is set only when an A2A agent is created from a kind version whose build predates the A2A
+	// base path and served at its endpoint's path. The new agent keeps that path on its endpoint; see A2AEndpointBasePath.
+	LegacyA2AEndpointPath string
 	// Labels holds user-defined labels to attach to the component alongside
 	// the system-managed ones. User label keys can never collide with system
 	// keys (all system keys are namespaced "openchoreo.dev/...", which user

@@ -845,6 +845,28 @@ func kindAgentInputInterface(subType string, build *models.BuildDetailsResponse,
 	return result
 }
 
+// kindAgentLegacyA2AEndpointPath is the endpoint path a kind agent keeps from a build that predates the A2A base path:
+// that build recorded no a2aBasePath and served at its endpoint's path, so the agent must too. Empty for any other agent.
+func kindAgentLegacyA2AEndpointPath(subType string, build *models.BuildDetailsResponse, source *models.AgentResponse) string {
+	if !utils.IsA2AAgentSubType(subType) {
+		return ""
+	}
+	var iface *models.InputInterface
+	var a2aBasePath string
+	switch {
+	case build != nil && build.InputInterface != nil:
+		iface, a2aBasePath = build.InputInterface, build.A2ABasePath
+	case source != nil && source.InputInterface != nil:
+		iface, a2aBasePath = source.InputInterface, source.A2ABasePath
+	default:
+		return ""
+	}
+	if a2aBasePath != "" || iface.BasePath == "/" {
+		return ""
+	}
+	return iface.BasePath
+}
+
 // ErrInstrumentationVersionNotPinned indicates an agent has no pinned AMP
 // instrumentation version: no row in agent_configs yet, no project pipeline,
 // or the column is NULL. Callers should treat it as "fall back to the platform
@@ -2381,6 +2403,7 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	}
 
 	imageID := ""
+	legacyA2AEndpointPath := ""
 	if req.Provisioning.AgentKind != nil {
 		kindVersion, err := s.agentKindService.GetKindVersion(ctx, ouID, req.Provisioning.AgentKind.Name, req.Provisioning.AgentKind.Version)
 		if err != nil {
@@ -2426,9 +2449,11 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 		// agent's api-configuration trait — and so the gateway's upstream URL — is
 		// built from, which is why a wrong value here is a 503 rather than a
 		// cosmetic slip.
-		if iface := kindAgentInputInterface(subType, s.kindVersionBuild(ctx, ouID, kindVersion), sourceComponent); iface != nil {
+		kindBuild := s.kindVersionBuild(ctx, ouID, kindVersion)
+		if iface := kindAgentInputInterface(subType, kindBuild, sourceComponent); iface != nil {
 			req.InputInterface = iface
 		}
+		legacyA2AEndpointPath = kindAgentLegacyA2AEndpointPath(subType, kindBuild, sourceComponent)
 		imageID = kindVersion.ImageId
 	}
 
@@ -2445,7 +2470,7 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 			return err
 		}
 	}
-	return s.createComponentAgent(ctx, ouID, projectName, req, imageID)
+	return s.createComponentAgent(ctx, ouID, projectName, req, imageID, legacyA2AEndpointPath)
 }
 
 func (s *agentManagerService) SetEntitlementChecker(checker EntitlementChecker) {
@@ -2531,7 +2556,7 @@ func (s *agentManagerService) checkBuildEntitlement(ctx context.Context, ouID, a
 // createComponentAgent is the shared agent creation flow for all internal agents.
 // For source-based (imageID == ""): CreateComponent (with Workflow) → AttachTraits → TriggerBuild
 // For kind-based (imageID != ""): CreateComponent (no Workflow) → AttachTraits → CreateInternalAgentFromKindWorkload
-func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, projectName string, req *spec.CreateAgentRequest, imageID string) error {
+func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, projectName string, req *spec.CreateAgentRequest, imageID, legacyA2AEndpointPath string) error {
 	s.logger.Info("Creating agent", "agentName", req.Name, "ouID", ouID, "projectName", projectName, "provisioningType", req.Provisioning.Type)
 
 	_, err := s.ocClient.GetOrganization(ctx, ouID)
@@ -2671,6 +2696,7 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 	}
 
 	createAgentReq := s.toCreateAgentRequestWithSecrets(req, secretReference)
+	createAgentReq.LegacyA2AEndpointPath = legacyA2AEndpointPath
 	createStartedAt := time.Now()
 	if err := s.ocClient.CreateComponent(ctx, ouID, projectName, createAgentReq); err != nil {
 		s.logger.Error("Failed to create agent component", "agentName", req.Name, "error", err)
@@ -2824,7 +2850,7 @@ func (s *agentManagerService) createComponentAgent(ctx context.Context, ouID, pr
 			}
 			kindEnvVars = append(kindEnvVars, identityEnvVars...)
 			kindEnvVars = append(kindEnvVars, apiKeyEnvVars...)
-			kindEndpoints := inputInterfaceToEndpoints(createAgentReq.InputInterface, req.Name)
+			kindEndpoints := kindWorkloadEndpoints(createAgentReq)
 			// Env/Files are carried to the binding below, not the Workload: a value on the
 			// Workload is inherited by every environment and a binding can replace but never
 			// remove it. CreateInternalAgentFromKindWorkload writes only image + endpoints.
@@ -8199,6 +8225,18 @@ func inputInterfaceToEndpoints(cfg *client.InputInterfaceConfig, componentName s
 		ep.Schema = &client.EndpointSchema{Content: cfg.SchemaContent, Type: client.SchemaTypeOpenAPI}
 	}
 	return []client.InputInterfaceEndpoint{ep}
+}
+
+// kindWorkloadEndpoints is the endpoint a kind agent's workload declares. An A2A agent's endpoint path is its service
+// URL's path, not its base path (see client.CreateComponentRequest.A2AEndpointBasePath).
+func kindWorkloadEndpoints(req client.CreateComponentRequest) []client.InputInterfaceEndpoint {
+	endpoints := inputInterfaceToEndpoints(req.InputInterface, req.Name)
+	if utils.IsA2AAgentSubType(req.AgentType.SubType) {
+		for i := range endpoints {
+			endpoints[i].BasePath = req.A2AEndpointBasePath()
+		}
+	}
+	return endpoints
 }
 
 // buildNameOf returns a triggered build's name for an audit record, tolerating

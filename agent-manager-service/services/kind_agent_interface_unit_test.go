@@ -22,6 +22,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
 
@@ -74,4 +75,40 @@ func TestKindAgentInputInterfaceFallsBackToTheSourceAgent(t *testing.T) {
 	require.NotNil(t, iface)
 	assert.Equal(t, "/v2", *iface.BasePath)
 	assert.Nil(t, kindAgentInputInterface("a2a-agent", nil, &models.AgentResponse{}))
+}
+
+// A build from before the base path existed served at its endpoint's path, so the agent keeps that path on its own
+// endpoint and records no base path; any newer build keeps "/" on the endpoint and its base path in the annotation.
+func TestKindAgentKeepsALegacyBuildsEndpointPath(t *testing.T) {
+	legacy := &models.BuildDetailsResponse{InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/v1"}}
+	current := &models.BuildDetailsResponse{
+		BuildResponse:  models.BuildResponse{A2ABasePath: "/v1"},
+		InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"},
+	}
+	root := &models.BuildDetailsResponse{InputInterface: &models.InputInterface{Type: "HTTP", Port: 9099, BasePath: "/"}}
+
+	assert.Equal(t, "/v1", kindAgentLegacyA2AEndpointPath("a2a-agent", legacy, nil))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", current, nil))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("a2a-agent", root, nil))
+	assert.Equal(t, "", kindAgentLegacyA2AEndpointPath("custom-api", legacy, nil))
+	assert.Equal(t, "/v1", kindAgentLegacyA2AEndpointPath("a2a-agent", nil,
+		&models.AgentResponse{InputInterface: &models.InputInterface{BasePath: "/v1"}}))
+}
+
+func TestKindWorkloadEndpointsKeepTheA2AEndpointAtTheRoot(t *testing.T) {
+	req := client.CreateComponentRequest{
+		Name:           "trip",
+		AgentType:      client.AgentTypeConfig{Type: "agent-api", SubType: "a2a-agent"},
+		InputInterface: &client.InputInterfaceConfig{Type: "HTTP", Port: 9099, BasePath: "/v1"},
+	}
+	assert.Equal(t, "/", kindWorkloadEndpoints(req)[0].BasePath)
+
+	req.InputInterface.BasePath = ""
+	req.LegacyA2AEndpointPath = "/v1"
+	assert.Equal(t, "/v1", kindWorkloadEndpoints(req)[0].BasePath)
+
+	req.AgentType.SubType = "custom-api"
+	req.InputInterface.BasePath = "/api"
+	req.LegacyA2AEndpointPath = ""
+	assert.Equal(t, "/api", kindWorkloadEndpoints(req)[0].BasePath)
 }
