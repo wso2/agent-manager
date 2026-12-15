@@ -36,7 +36,7 @@ const (
 	// projectEndpointKey is the properties.endpoints key that holds the
 	// project endpoint (Learn quickstart CLI query; evidence/foundry.md §2).
 	projectEndpointKey = "AI Foundry API"
-	agentsPageSize     = 100
+	agentsPageSize     = 20
 	classicKind        = "classic"
 )
 

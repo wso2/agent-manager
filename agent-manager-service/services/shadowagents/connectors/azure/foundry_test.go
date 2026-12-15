@@ -185,7 +185,7 @@ func TestFoundryRequestBuilding(t *testing.T) {
 	q := a[0].URL.Query()
 	assert.Equal(t, http.MethodGet, a[0].Method)
 	assert.Equal(t, "v1", q.Get("api-version"))
-	assert.Equal(t, "100", q.Get("limit"))
+	assert.Equal(t, "20", q.Get("limit"))
 	assert.Equal(t, "asc", q.Get("order"))
 	assert.Empty(t, q.Get("after"))
 	assert.Empty(t, a[0].Header.Get("Foundry-Features"))

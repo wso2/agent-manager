@@ -248,5 +248,6 @@ If you set `keyManager.audience`, add `amp-shadow-scan-client` to it.
 - Agent Manager cannot tell which OpenAI projects or Anthropic workspaces have no key: add a key for each one to scan.
 - Some platform fields (such as the AWS Agent Registry provenance and the Google `RuntimeReference`) are not documented exhaustively; connectors parse them leniently and record a call as `unsupported_response` when a response no longer has the documented shape.
 - A code agent is found only in the repositories the scan command scanned, and only when it runs: Agent Manager does not scan repositories on its own.
+- A platform reply is read up to 32 MiB and 100,000 JSON values (each list, object and comma counts), the AWS and Azure SDKs' replies included. A larger reply fails that call with *response larger than the allowed size* or *the response holds more than 100000 items*; the scan is **partial** and no agent is marked gone. OpenAI, Anthropic, Microsoft Foundry and Google Agent Engine agents are listed 20 to a page, since each carries its tools' schemas.
 - AI review can make mistakes.
 - A scan token is valid for 1 hour, and each scan accepts one publish or upload: run each command once, and get a new one with **Generate command**.

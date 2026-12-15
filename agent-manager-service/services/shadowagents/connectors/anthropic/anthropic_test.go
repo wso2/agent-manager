@@ -148,7 +148,7 @@ func TestRequestBuilding(t *testing.T) {
 	}
 	for i, r := range ag {
 		q := queryOf(t, r.RawQuery)
-		if q.Get("include_archived") != "true" || q.Get("limit") != "100" {
+		if q.Get("include_archived") != "true" || q.Get("limit") != "20" {
 			t.Errorf("agents page %d query = %v", i, q)
 		}
 		if r.WS != wsA {
