@@ -23,8 +23,8 @@ import type { ManagedStatus } from "@agent-management-platform/types";
 export function managedLockReason(managed: ManagedStatus): string {
   return (
     `Managed by ${managed.managerDisplayName} from ${managed.sourceLabel}. ` +
-    "Change or remove it there, or release it to manage it here." +
-    (managed.managerActive ? "" : ` ${managed.managerDisplayName} is off; it stays locked until released.`)
+    "Change or remove it there." +
+    (managed.managerActive ? "" : ` ${managed.managerDisplayName} is off; it stays locked.`)
   );
 }
 

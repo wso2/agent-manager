@@ -33,13 +33,13 @@ const managed: ManagedStatus = {
 describe("managedLockReason", () => {
   it("names the module and the source, and how to take the resource over", () => {
     expect(managedLockReason(managed)).toBe(
-      "Managed by AI Gateway from prod-eu. Change or remove it there, or release it to manage it here.",
+      "Managed by AI Gateway from prod-eu. Change or remove it there.",
     );
   });
 
   it("says the resource stays locked while its module is off", () => {
     expect(managedLockReason({ ...managed, managerActive: false })).toMatch(
-      /AI Gateway is off; it stays locked until released\.$/,
+      /AI Gateway is off; it stays locked\.$/,
     );
   });
 });

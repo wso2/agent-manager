@@ -100,11 +100,10 @@ beforeEach(() => {
 });
 
 describe("MCPProxyTable of managed proxies", () => {
-  it("marks managed rows with the badge and no others", () => {
+  it("shows no managed pill in the list", () => {
     renderTable();
-    expect(screen.getAllByText("Managed by AI Gateway · gw-prod")).toHaveLength(3);
     expect(row("plain")).toBeTruthy();
-    expect(within(row("plain")).queryByText(/Managed by/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Managed by/)).not.toBeInTheDocument();
   });
 
   it("disables Delete with a tooltip while the gateway still runs the proxy", () => {

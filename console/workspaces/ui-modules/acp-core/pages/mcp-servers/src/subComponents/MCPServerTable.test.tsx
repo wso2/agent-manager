@@ -22,7 +22,6 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const hoisted = vi.hoisted(() => ({
   list: { data: undefined as unknown, isLoading: false, error: null as unknown },
   deleteServer: vi.fn(),
-  releaseServer: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -30,7 +29,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useTrack: () => ({ track: vi.fn() }),
   useListMCPServers: () => hoisted.list,
   useDeleteMCPServer: () => ({ mutate: hoisted.deleteServer }),
-  useReleaseMCPServer: () => ({ mutate: hoisted.releaseServer }),
 }));
 
 import { renderWithProviders } from "../__test__/renderWithProviders";
@@ -70,30 +68,12 @@ beforeEach(() => {
 });
 
 describe("MCPServerTable", () => {
-  it("marks a managed server and keeps it from being deleted", () => {
+  it("keeps a managed server from being deleted, without a pill or Release in the list", () => {
     renderTable();
-    expect(within(row("Orders")).getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
-    expect(within(row("Weather")).queryByText(/Managed by/)).not.toBeInTheDocument();
+    expect(within(row("Orders")).queryByText(/Managed by/)).not.toBeInTheDocument();
     expect(within(row("Orders")).getByRole("button", { name: "Delete" })).toBeDisabled();
     expect(within(row("Weather")).getByRole("button", { name: "Delete" })).toBeEnabled();
-    expect(within(row("Weather")).queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
-  });
-
-  it("releases a managed server after confirmation", async () => {
-    renderTable();
-    fireEvent.click(within(row("Orders")).getByRole("button", { name: "Release" }));
-    const dialog = await screen.findByRole("dialog");
-    expect(within(dialog).getByText(/AI Gateway stops managing this server/)).toBeInTheDocument();
-    fireEvent.click(within(dialog).getByRole("button", { name: "Release" }));
-    await waitFor(() =>
-      expect(hoisted.releaseServer).toHaveBeenCalledWith({ orgName: "acme", mcpServerId: "orders" }),
-    );
-  });
-
-  it("offers release only to users who may delete servers", () => {
-    renderTable({ mcp_server_delete: false });
     expect(within(row("Orders")).queryByRole("button", { name: "Release" })).not.toBeInTheDocument();
-    expect(within(row("Orders")).getByText("Managed by AI Gateway · prod-eu")).toBeInTheDocument();
   });
 
   it("deletes a server it does not manage after confirmation", async () => {

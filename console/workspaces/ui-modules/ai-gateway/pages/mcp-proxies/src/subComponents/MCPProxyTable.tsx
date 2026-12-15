@@ -23,7 +23,6 @@ import { generatePath, useNavigate, useParams } from "react-router-dom";
 import { useDeleteMCPProxy, useListMCPProxies } from "@agent-management-platform/api-client";
 import {
   formatRelativeTime,
-  ManagedBadge,
   ResourceListShell,
   useConfirmationDialog,
   MCPLogo,
@@ -146,10 +145,7 @@ export function MCPProxyTable({ createAction, toolbarAction }: MCPProxyTableProp
                 }}
               >
                 <ResourceTable.Cell>
-                  <Stack direction="row" alignItems="center" spacing={1}>
-                    <ResourceTable.Name name={displayName} />
-                    <ManagedBadge managed={proxy.managed} />
-                  </Stack>
+                  <ResourceTable.Name name={displayName} />
                 </ResourceTable.Cell>
                 <ResourceTable.Cell>
                   <ResourceTable.Text>{proxy.version ?? "-"}</ResourceTable.Text>
