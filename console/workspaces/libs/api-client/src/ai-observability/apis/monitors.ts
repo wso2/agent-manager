@@ -46,7 +46,7 @@ import {
   httpGET,
   httpPATCH,
   httpPOST,
-  moduleBase,
+  SERVICE_BASE,
 } from "../../shared/utils";
 import { queryGET } from "./traces";
 import type { TraceReader } from "./traceAccess";
@@ -54,7 +54,7 @@ import type { TraceReader } from "./traceAccess";
 /** An agent's monitors in the observability module, and the project query they need. */
 function monitorsPath(params: ListMonitorsPathParams, suffix = ""): string {
   const agent = encodeRequired(params.agentName, "agentName");
-  return `${moduleBase("observability")}/agents/${agent}/monitors${suffix}`;
+  return `${SERVICE_BASE}/observability/agents/${agent}/monitors${suffix}`;
 }
 
 function projectQuery(params: ListMonitorsPathParams): Record<string, string> {
