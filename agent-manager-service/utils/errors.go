@@ -183,7 +183,6 @@ var (
 	// or its organization, generated as many as it may this minute.
 	ErrShadowScanCommandLimit = errors.New("too many scan commands")
 	ErrShadowAlreadyOnboarded = errors.New("the agent is already onboarded")
-	ErrShadowNotOnboarded     = errors.New("only an onboarded agent can be removed from the list")
 	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
 	// scan that is no longer waiting for results: it was published already,
 	// cancelled, or it expired (before pending scans stopped expiring).

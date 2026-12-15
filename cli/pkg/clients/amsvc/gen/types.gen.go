@@ -7285,10 +7285,7 @@ type ShadowFindingDetail struct {
 
 	// FoundBy Every connection that found this agent.
 	FoundBy []ShadowFindingSource `json:"foundBy"`
-
-	// Hidden The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can still be opened by its ID.
-	Hidden bool               `json:"hidden"`
-	Id     openapi_types.UUID `json:"id"`
+	Id      openapi_types.UUID    `json:"id"`
 
 	// Kind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
 	Kind       ShadowFindingDetailKind `json:"kind"`
@@ -7333,12 +7330,6 @@ type ShadowFindingDetail struct {
 
 // ShadowFindingDetailKind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
 type ShadowFindingDetailKind string
-
-// ShadowFindingHiddenRequest defines model for ShadowFindingHiddenRequest.
-type ShadowFindingHiddenRequest struct {
-	// Hidden true removes the onboarded agent from the unmanaged agents list; false puts it back.
-	Hidden bool `json:"hidden"`
-}
 
 // ShadowFindingListResponse defines model for ShadowFindingListResponse.
 type ShadowFindingListResponse struct {
@@ -7387,10 +7378,7 @@ type ShadowFindingSummary struct {
 
 	// FoundBy Every connection that found this agent.
 	FoundBy []ShadowFindingSource `json:"foundBy"`
-
-	// Hidden The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can still be opened by its ID.
-	Hidden bool               `json:"hidden"`
-	Id     openapi_types.UUID `json:"id"`
+	Id      openapi_types.UUID    `json:"id"`
 
 	// Kind runtime is an AgentCore runtime or a Google Agent Runtime engine; platform_agent is any other agent object a platform lists; code_agent is an agent found in a repository's source code by the source code scan.
 	Kind       ShadowFindingSummaryKind `json:"kind"`
@@ -9452,9 +9440,6 @@ type UploadShadowInventoryMultipartRequestBody UploadShadowInventoryMultipartBod
 
 // CreateShadowRunnerScanJSONRequestBody defines body for CreateShadowRunnerScan for application/json ContentType.
 type CreateShadowRunnerScanJSONRequestBody = ShadowRunnerScanRequest
-
-// SetShadowFindingHiddenJSONRequestBody defines body for SetShadowFindingHidden for application/json ContentType.
-type SetShadowFindingHiddenJSONRequestBody = ShadowFindingHiddenRequest
 
 // OnboardShadowFindingJSONRequestBody defines body for OnboardShadowFinding for application/json ContentType.
 type OnboardShadowFindingJSONRequestBody = ShadowOnboardingRequest
