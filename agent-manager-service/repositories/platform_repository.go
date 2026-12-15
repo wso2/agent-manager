@@ -369,11 +369,11 @@ func (r *platformRepo) agentByID(ctx context.Context, ouID string, agentID uuid.
 		return nil, nil, nil, utils.ErrAgentNotFound
 	}
 	if err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, fmt.Errorf("looking up agent by ID: %w", err)
 	}
 	var p models.Project
 	if err := r.db.WithContext(ctx).Where("org_id = ? AND id = ?", org.ID, a.ProjectID).First(&p).Error; err != nil {
-		return nil, nil, nil, err
+		return nil, nil, nil, fmt.Errorf("looking up agent project by ID: %w", err)
 	}
 	return org, &p, &a, nil
 }
