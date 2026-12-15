@@ -35,7 +35,7 @@ import (
 func TestCreateLLMProviderRejectsIdentitySecurity(t *testing.T) {
 	// Any repository call would panic because this config must be rejected before persistence.
 	repo := &repomocks.LLMProviderRepositoryMock{}
-	svc := services.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	svc := services.NewLLMProviderService(nil, repo, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	controller := NewLLMController(nil, svc, nil, nil, nil, nil, nil)
 	request := httptest.NewRequest(http.MethodPost, "/orgs/acme/llm-providers", strings.NewReader(`{
 		"id":"provider","name":"Provider","version":"v1.0","context":"/provider","template":"openai",

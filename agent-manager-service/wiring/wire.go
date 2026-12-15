@@ -41,6 +41,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/instrumentation"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -152,6 +153,21 @@ var serviceProviderSet = wire.NewSet(
 	services.NewShadowAgentServiceWithScanRunner,
 	wire.Bind(new(services.ShadowAgentLookup), new(services.AgentManagerService)),
 	services.NewShadowAgentScanner,
+	services.NewBudgetService,
+	// Gateways get budget events and the budget list on connect; the usage they report is written
+	// by BudgetUsageService, whose change hook is the seam of the warning service.
+	ProvideBudgetOrgHandleLookup,
+	services.NewBudgetGatewayService,
+	wire.Bind(new(services.BudgetGatewayNotifier), new(services.BudgetGatewayService)),
+	services.NewPricingService,
+	services.NewCostService,
+	services.NewConfiguredBudgetUsageService,
+	services.NewConfiguredCostReportService,
+	services.NewBudgetWarningService,
+	services.NewBudgetUsageChangeHook,
+	services.NewBudgetUsageWrittenHook,
+	// The LLM provider and event destination services only ask which budgets name a resource.
+	wire.Bind(new(services.BudgetReferenceGuard), new(services.BudgetService)),
 )
 
 var instrumentationProviderSet = wire.NewSet(
@@ -195,6 +211,9 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewEventsController,
 	controllers.NewMonitorAlertController,
 	controllers.NewShadowAgentController,
+	controllers.NewBudgetController,
+	controllers.NewCostController,
+	controllers.NewPricingController,
 )
 
 var testClientProviderSet = wire.NewSet(
@@ -464,6 +483,11 @@ var repositoryProviderSet = wire.NewSet(
 	repositories.NewEventRepository,
 	repositories.NewMonitorAlertRepository,
 	repositories.NewShadowAgentRepository,
+	repositories.NewBudgetRepository,
+	repositories.NewBudgetUsageRepository,
+	repositories.NewBudgetWarningRepository,
+	repositories.NewCostUsageRepository,
+	repositories.NewModelPriceRepository,
 )
 
 var reconcileProviderSet = wire.NewSet(
@@ -542,9 +566,17 @@ func ProvideWebSocketController(
 	return controllers.NewWebSocketController(manager, hub, gatewayService, ackHandler, rateLimitCount)
 }
 
-// ProvideDeploymentAckHandler creates a new deployment ack handler that runs the reconcile kinds' after-live hooks.
-func ProvideDeploymentAckHandler(deploymentRepo repositories.DeploymentRepository, core *reconcile.Core) *services.DeploymentAckHandler {
-	return services.NewDeploymentAckHandler(deploymentRepo, core.AfterLive())
+// ProvideDeploymentAckHandler creates a new deployment ack handler that runs the reconcile kinds' after-live hooks
+// and hands the usage gateways report (budget.usage) to the budget usage service and their cost
+// batches (cost.report) to the cost report service.
+func ProvideDeploymentAckHandler(
+	deploymentRepo repositories.DeploymentRepository, core *reconcile.Core, usage services.BudgetUsageService,
+	costs services.CostReportService,
+) *services.DeploymentAckHandler {
+	h := services.NewDeploymentAckHandler(deploymentRepo, core.AfterLive())
+	h.RegisterMessageHandler(models.GatewayMessageBudgetUsage, usage)
+	h.RegisterMessageHandler(models.GatewayMessageCostReport, costs)
+	return h
 }
 
 // ProvideReconcileKinds lists the gateway artifact kinds the reconcile core deploys.
@@ -848,6 +880,12 @@ func ProvideOUHandleLookup(client thundersvc.IdentityClient) middleware.OUHandle
 		}
 		return handle, err
 	}
+}
+
+// ProvideBudgetOrgHandleLookup gives the budget services the organization lookup, for the handle in
+// the organization annotation of the budgets gateways get and push.
+func ProvideBudgetOrgHandleLookup(lookup middleware.OUHandleLookup) services.OrgHandleLookup {
+	return services.OrgHandleLookup(lookup)
 }
 
 // ProvideTestOUHandleLookup uses the test's lookup when it supplies one, and

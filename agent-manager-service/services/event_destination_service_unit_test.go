@@ -411,7 +411,7 @@ func (m *memEventStore) mock() *repomocks.EventRepositoryMock {
 func newTestDestinationService(drivers ...eventdestinations.Driver) (EventDestinationService, *memEventStore, *repomocks.EventRepositoryMock) {
 	store := newMemEventStore()
 	repo := store.mock()
-	svc := NewEventDestinationService(repo, eventdestinations.NewRegistry(drivers...), testEventKey, slog.New(slog.DiscardHandler))
+	svc := NewEventDestinationService(repo, eventdestinations.NewRegistry(drivers...), testEventKey, slog.New(slog.DiscardHandler), nil)
 	return svc, store, repo
 }
 

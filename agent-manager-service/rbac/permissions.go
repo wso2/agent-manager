@@ -250,6 +250,13 @@ const (
 	AgentRegistryRead Permission = "agent-registry:read"
 )
 
+// Cost permissions - budgets, AI costs and the model price catalog.
+const (
+	CostsRead   Permission = "costs:read"
+	CostsWrite  Permission = "costs:write"
+	CostsDelete Permission = "costs:delete"
+)
+
 // Observability permissions — data-read scopes enforced by agent-manager-observer
 const (
 	ObservabilityTraceRead    Permission = "observability:trace-read"

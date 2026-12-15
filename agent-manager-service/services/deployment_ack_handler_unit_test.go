@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"testing"
 
 	"github.com/google/uuid"
@@ -113,4 +114,51 @@ func TestDeploymentAckHandlerPassesItsAfterLiveHook(t *testing.T) {
 	require.NotNil(t, calls[0].AfterLive)
 	require.NoError(t, calls[0].AfterLive(context.Background(), nil, models.Placement{}, uuid.Nil))
 	assert.True(t, called)
+}
+
+// usageSink is a registered message handler that remembers what it was given.
+type usageSink struct {
+	gatewayID string
+	payload   string
+	calls     int
+}
+
+func (u *usageSink) HandleGatewayMessage(_ context.Context, gatewayID string, payload json.RawMessage) {
+	u.calls++
+	u.gatewayID, u.payload = gatewayID, string(payload)
+}
+
+func TestDeploymentAckHandlerHandsBudgetUsageToItsRegisteredHandler(t *testing.T) {
+	repo := &repomocks.DeploymentRepositoryMock{} // a usage message must not reach the deployment repository
+	sink := &usageSink{}
+	h := NewDeploymentAckHandler(repo, nil)
+	h.RegisterMessageHandler(models.GatewayMessageBudgetUsage, sink)
+	msg := `{"type":"budget.usage","payload":{"usages":[{"budget":"support-llm-monthly","spent":"12.50"}],"costs":[]}}`
+
+	assert.True(t, h.HandleMessage("gw-1", []byte(msg)))
+
+	assert.Equal(t, 1, sink.calls)
+	assert.Equal(t, "gw-1", sink.gatewayID)
+	assert.JSONEq(t, `{"usages":[{"budget":"support-llm-monthly","spent":"12.50"}],"costs":[]}`, sink.payload)
+	assert.Empty(t, repo.ApplyAckCalls())
+}
+
+func TestDeploymentAckHandlerLeavesBudgetUsageUnhandledWithoutAHandler(t *testing.T) {
+	h := NewDeploymentAckHandler(&repomocks.DeploymentRepositoryMock{}, nil)
+
+	assert.False(t, h.HandleMessage("gw-1", []byte(`{"type":"budget.usage","payload":{}}`)))
+}
+
+func TestDeploymentAckHandlerStillHandlesAcksWhenAMessageHandlerIsRegistered(t *testing.T) {
+	repo := recordingAckRepo()
+	sink := &usageSink{}
+	h := NewDeploymentAckHandler(repo, nil)
+	h.RegisterMessageHandler(models.GatewayMessageBudgetUsage, sink)
+	msg := `{"type":"deployment.ack","payload":{"deploymentId":"d-1","artifactId":"a-1","resourceType":"Agent",` +
+		`"action":"deploy","status":"success"}}`
+
+	assert.True(t, h.HandleMessage("gw-1", []byte(msg)))
+
+	assert.Len(t, repo.ApplyAckCalls(), 1)
+	assert.Zero(t, sink.calls)
 }

@@ -151,14 +151,36 @@ type eventDestinationService struct {
 	drivers       *eventdestinations.Registry
 	encryptionKey []byte
 	logger        *slog.Logger
-	now           func() time.Time
+	// budgetGuard names the budgets whose warnings use a destination, so renaming or deleting it
+	// is refused; nil disables the check.
+	budgetGuard BudgetReferenceGuard
+	now         func() time.Time
 }
 
 // NewEventDestinationService creates an EventDestinationService.
 func NewEventDestinationService(
 	repo repositories.EventRepository, drivers *eventdestinations.Registry, encryptionKey []byte, logger *slog.Logger,
+	budgetGuard BudgetReferenceGuard,
 ) EventDestinationService {
-	return &eventDestinationService{repo: repo, drivers: drivers, encryptionKey: encryptionKey, logger: logger, now: time.Now}
+	return &eventDestinationService{
+		repo: repo, drivers: drivers, encryptionKey: encryptionKey, logger: logger, budgetGuard: budgetGuard, now: time.Now,
+	}
+}
+
+// checkNoBudgetsName refuses changing or removing a destination that budgets name as a warning
+// channel; budgets name destinations by their name.
+func (s *eventDestinationService) checkNoBudgetsName(ctx context.Context, ouID, name, change string) error {
+	if s.budgetGuard == nil {
+		return nil
+	}
+	budgets, err := s.budgetGuard.BudgetsNamingChannel(ctx, ouID, name)
+	if err != nil {
+		return fmt.Errorf("failed to check budgets using the event destination: %w", err)
+	}
+	if len(budgets) > 0 {
+		return fmt.Errorf("%w: %s would break the warnings of %s", utils.ErrEventDestinationInUse, change, describeBudgets(budgets))
+	}
+	return nil
 }
 
 func (s *eventDestinationService) Kinds() []DestinationKind {
@@ -315,6 +337,11 @@ func (s *eventDestinationService) Update(
 		// service's URL), so it cannot be kept.
 		return nil, fmt.Errorf("%w: enter the url again when changing the service", utils.ErrInvalidInput)
 	}
+	if in.Name != d.Name {
+		if err := s.checkNoBudgetsName(ctx, ouID, d.Name, "renaming it"); err != nil {
+			return nil, err
+		}
+	}
 	d.Name, d.Description, d.Config = in.Name, in.Description, in.Config
 	d.Availability, d.Projects = in.Availability, in.Projects
 	attempt, err := audit.Begin(ctx, audit.ActionEventDestinationUpdate, s.auditOpts(ouID, d, driver)...)
@@ -360,6 +387,9 @@ func (s *eventDestinationService) Delete(ctx context.Context, ouID string, id uu
 	}
 	if len(using) > 0 {
 		return fmt.Errorf("%w: delete or move %s first", utils.ErrEventDestinationInUse, describeSubscriptions(using))
+	}
+	if err := s.checkNoBudgetsName(ctx, ouID, d.Name, "deleting it"); err != nil {
+		return err
 	}
 	driver, _ := s.drivers.Get(d.Kind)
 	attempt, err := audit.Begin(ctx, audit.ActionEventDestinationDelete, s.auditOpts(ouID, d, driver)...)

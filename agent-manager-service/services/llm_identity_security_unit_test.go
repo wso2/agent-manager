@@ -38,7 +38,7 @@ func TestLLMIdentitySecurityRejectedOnWrite(t *testing.T) {
 	proxy := goldenProxy()
 	proxy.Configuration.Security = utils.ConvertSpecToModelLLMProxyConfig(spec.LLMProxyConfig{Security: security}).Security
 
-	providerService := NewLLMProviderService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
+	providerService := NewLLMProviderService(nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil, nil)
 	proxyService := NewLLMProxyService(nil, nil, nil)
 
 	_, err := providerService.Create(ctx, "org", "user", provider)
@@ -65,7 +65,7 @@ func TestLLMIdentitySecurityRejectedDuringRendering(t *testing.T) {
 	require.ErrorIs(t, err, utils.ErrLLMIdentityUnsupported)
 	require.Empty(t, providerYAML)
 
-	proxyYAML, err := renderLLMProxy(proxy, provider)
+	proxyYAML, err := renderLLMProxy(proxy, provider, nil)
 	require.ErrorIs(t, err, utils.ErrLLMIdentityUnsupported)
 	require.Empty(t, proxyYAML)
 }
