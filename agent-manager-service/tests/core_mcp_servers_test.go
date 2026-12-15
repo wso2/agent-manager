@@ -176,10 +176,18 @@ func TestCoreMCPServersWithGatewayOff(t *testing.T) {
 	secretID := storedMCPServerSecretID(t, org, "weather")
 	assert.NotEmpty(t, secretID, "the credential is sealed in the secrets store")
 	assert.EqualValues(t, 1, mcpServerSecrets(t, org))
-	var row string
-	require.NoError(t, db.GetDB().Raw(`SELECT url || coalesce(auth_header, '') FROM mcp_servers WHERE org_id = ? AND handle = ?`,
+	// Two columns, joined here: SQL Server before 2025 has no || to join them in SQL.
+	var row struct {
+		URL        string
+		AuthHeader *string
+	}
+	require.NoError(t, db.GetDB().Raw(`SELECT url, auth_header FROM mcp_servers WHERE org_id = ? AND handle = ?`,
 		org, "weather").Scan(&row).Error)
-	assert.NotContains(t, row, "mcp-secret")
+	stored := row.URL
+	if row.AuthHeader != nil {
+		stored += *row.AuthHeader
+	}
+	assert.NotContains(t, stored, "mcp-secret")
 
 	status, body := call(t, app, http.MethodPost, mcpServersPath(""),
 		mcpServerDocument("weather", "Again", "https://mcp.example.com/mcp", nil))

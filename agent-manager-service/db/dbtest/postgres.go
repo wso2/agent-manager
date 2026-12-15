@@ -39,7 +39,7 @@ import (
 // connection closes when the test ends.
 func PostgresAdmin(t *testing.T, dbName string) *gorm.DB {
 	t.Helper()
-	pg := config.GetConfig().POSTGRESQL
+	pg := config.GetConfig().DBServer
 	pg.DBName = dbName
 	if u := os.Getenv("TEST_DB_ADMIN_USER"); u != "" {
 		pg.User, pg.Password = u, os.Getenv("TEST_DB_ADMIN_PASSWORD")
@@ -56,15 +56,18 @@ func PostgresAdmin(t *testing.T, dbName string) *gorm.DB {
 	return g
 }
 
-// AdminDB is the integration database as the admin role on PostgreSQL, and
+// AdminDB is the integration database as the admin role on PostgreSQL and SQL Server, and
 // the configured connection on SQLite.
 func AdminDB(t *testing.T) *gorm.DB {
 	t.Helper()
 	cfg := config.GetConfig()
-	if cfg.Database.Driver != config.DBDriverPostgres {
-		return db.DB(context.Background())
+	switch cfg.Database.Driver {
+	case config.DBDriverPostgres:
+		return PostgresAdmin(t, cfg.DBServer.DBName)
+	case config.DBDriverSQLServer:
+		return SQLServerAdmin(t, cfg.DBServer.DBName)
 	}
-	return PostgresAdmin(t, cfg.POSTGRESQL.DBName)
+	return db.DB(context.Background())
 }
 
 // ScratchPostgres creates an empty database on the configured server, dropped
@@ -76,7 +79,7 @@ func ScratchPostgres(t *testing.T, prefix string) string {
 	if cfg.Database.Driver != config.DBDriverPostgres {
 		t.Skip("needs DB_DRIVER=postgres")
 	}
-	admin := PostgresAdmin(t, cfg.POSTGRESQL.DBName)
+	admin := PostgresAdmin(t, cfg.DBServer.DBName)
 	name := prefix + "_" + strings.ReplaceAll(uuid.NewString(), "-", "")
 	require.NoError(t, admin.Exec(`CREATE DATABASE `+name).Error)
 	// Registered after admin's close, so it runs first.

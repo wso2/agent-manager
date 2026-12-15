@@ -68,7 +68,7 @@ type EventDestination struct {
 	Description string    `gorm:"column:description" json:"description"`
 	Kind        string    `gorm:"column:kind" json:"kind"`
 	// Config holds the kind's non-secret settings, e.g. {"url": "..."}.
-	Config json.RawMessage `gorm:"column:config" json:"config"`
+	Config json.RawMessage `gorm:"column:config;serializer:json" json:"config"`
 	// SecretID is the secrets row holding Secret.
 	SecretID *uuid.UUID `gorm:"column:secret_id" json:"-"`
 	// Secret holds the kind's secret, if it has one: a webhook's signing

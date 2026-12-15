@@ -55,8 +55,9 @@ func (module) Health(ctx context.Context, rt modkit.Runtime) map[string]any {
 		return map[string]any{"error": "reading gateways: " + err.Error()}
 	}
 	gateways := []gatewayHealth{}
-	if err := db.Raw(`SELECT id, org_id AS organization_id, name, is_active AS connected, updated_at AS since
-		FROM mod_ai_gateway_gateways ORDER BY org_id, name LIMIT ?`, healthGateways).Scan(&gateways).Error; err != nil {
+	if err := db.Table("mod_ai_gateway_gateways").
+		Select("id, org_id AS organization_id, name, is_active AS connected, updated_at AS since").
+		Order("org_id, name").Limit(healthGateways).Scan(&gateways).Error; err != nil {
 		return map[string]any{"error": "reading gateways: " + err.Error()}
 	}
 	detail := map[string]any{"gateways": total, "connected": connected, "registered": gateways}

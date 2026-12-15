@@ -19,6 +19,7 @@ package gwsvc
 import (
 	"context"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -28,6 +29,7 @@ import (
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgconn"
+	mssql "github.com/microsoft/go-mssqldb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
@@ -38,6 +40,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlnames"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
 
@@ -737,102 +740,83 @@ func TestMCPDeployErrorIsFatal_UnrelatedError(t *testing.T) {
 }
 
 // -----------------------------------------------------------------------------
-// mapMCPProxyWriteError — maps Postgres unique-violation constraints from the
-// proxy write path to friendly sentinels.
+// mapMCPProxyWriteError — maps unique violations of the generated schema's
+// constraints on the proxy write path to friendly sentinels.
 // -----------------------------------------------------------------------------
 
-func TestMapMCPProxyWriteError_ProxyEnvSingleViolation(t *testing.T) {
-	svc := &MCPProxyService{}
-	err := &pgconn.PgError{Code: "23505", ConstraintName: "uq_proxy_env_single"}
+func uniqueViolation(constraint string) error {
+	return fmt.Errorf("create: %w", &pgconn.PgError{Code: "23505", ConstraintName: constraint})
+}
 
-	mapped := svc.mapMCPProxyWriteError(err, "some-handle", "org-uuid")
+var (
+	proxyEnvUnique = sqlnames.Constraint("uq", "mod_ai_gateway_mcp_proxy_endpoint_environments", []string{"mcp_proxy_id", "environment_id"})
+	endpointEnvPK  = sqlnames.Constraint("pk", "mod_ai_gateway_mcp_proxy_endpoint_environments", nil)
+	handleUnique   = sqlnames.Constraint("uq", "mod_ai_gateway_artifacts", []string{"org_id", "kind", "handle"})
+)
+
+func TestMapMCPProxyWriteError_ProxyEnvSingleViolation(t *testing.T) {
+	err := uniqueViolation(proxyEnvUnique)
+
+	mapped := mapMCPProxyWriteError(err)
 
 	assert.ErrorIs(t, mapped, gwerr.ErrMCPEnvAlreadyBound)
 }
 
 func TestMapMCPProxyWriteError_EndpointEnvViolation(t *testing.T) {
-	svc := &MCPProxyService{}
-	err := &pgconn.PgError{Code: "23505", ConstraintName: "uq_endpoint_env"}
+	err := uniqueViolation(endpointEnvPK)
 
-	mapped := svc.mapMCPProxyWriteError(err, "some-handle", "org-uuid")
+	mapped := mapMCPProxyWriteError(err)
 
 	assert.ErrorIs(t, mapped, gwerr.ErrMCPEnvAlreadyBound)
 }
 
-func TestMapMCPProxyWriteError_HandleConflictWithMCPProxy(t *testing.T) {
-	svc := &MCPProxyService{
-		artifactRepo: &gwrepomocks.ArtifactRepositoryMock{
-			GetByHandleFunc: func(_, _ string) (*gwmodels.Artifact, error) {
-				return &gwmodels.Artifact{Kind: gwmodels.KindMCPProxy}, nil
-			},
-		},
-	}
-	err := &pgconn.PgError{Code: "23505", ConstraintName: "uq_artifact_handle_ou_id"}
-
-	mapped := svc.mapMCPProxyWriteError(err, "some-handle", "org-uuid")
+// The handle key holds per artifact kind, so a violation is always with another MCP proxy: the mapping answers that
+// without looking the handle up, which could find an artifact of another kind with the same handle (it is a function
+// of the error alone).
+func TestMapMCPProxyWriteError_HandleConflictIsAnMCPProxy(t *testing.T) {
+	mapped := mapMCPProxyWriteError(uniqueViolation(handleUnique))
 
 	assert.ErrorIs(t, mapped, gwerr.ErrMCPProxyExists)
-}
-
-func TestMapMCPProxyWriteError_HandleConflictWithNonMCPArtifact(t *testing.T) {
-	svc := &MCPProxyService{
-		artifactRepo: &gwrepomocks.ArtifactRepositoryMock{
-			GetByHandleFunc: func(_, _ string) (*gwmodels.Artifact, error) {
-				return &gwmodels.Artifact{Kind: gwmodels.KindLLMProvider}, nil
-			},
-		},
-	}
-	err := &pgconn.PgError{Code: "23505", ConstraintName: "uq_artifact_handle_ou_id"}
-
-	mapped := svc.mapMCPProxyWriteError(err, "some-handle", "org-uuid")
-
-	// The conflicting artifact is an LLM provider, not an MCP proxy: must not
-	// falsely report "MCP proxy already exists".
-	assert.ErrorIs(t, mapped, gwerr.ErrArtifactExists)
-	assert.NotErrorIs(t, mapped, gwerr.ErrMCPProxyExists)
-}
-
-func TestMapMCPProxyWriteError_HandleConflictLookupFailureFallsBackToMCPProxyExists(t *testing.T) {
-	svc := &MCPProxyService{
-		artifactRepo: &gwrepomocks.ArtifactRepositoryMock{
-			GetByHandleFunc: func(_, _ string) (*gwmodels.Artifact, error) {
-				return nil, gorm.ErrRecordNotFound
-			},
-		},
-	}
-	err := &pgconn.PgError{Code: "23505", ConstraintName: "uq_artifact_handle_ou_id"}
-
-	mapped := svc.mapMCPProxyWriteError(err, "some-handle", "org-uuid")
-
-	assert.ErrorIs(t, mapped, gwerr.ErrMCPProxyExists)
+	assert.ErrorIs(t, mapped, gwerr.ErrMCPProxyHandleInUse)
+	assert.NotErrorIs(t, mapped, gwerr.ErrArtifactExists)
 }
 
 func TestMapMCPProxyWriteError_NameVersionConflict(t *testing.T) {
-	svc := &MCPProxyService{}
-	err := &pgconn.PgError{Code: "23505", ConstraintName: "uq_artifact_name_version_ou_id"}
+	err := uniqueViolation(sqlnames.Constraint("uq", "mod_ai_gateway_artifacts", []string{"org_id", "kind", "name", "version"}))
 
-	mapped := svc.mapMCPProxyWriteError(err, "some-handle", "org-uuid")
+	mapped := mapMCPProxyWriteError(err)
 
 	assert.ErrorIs(t, mapped, httpx.ErrInvalidInput)
 }
 
+func TestMapMCPProxyWriteError_EndpointHandleConflict(t *testing.T) {
+	err := uniqueViolation(sqlnames.Constraint("uq", "mod_ai_gateway_mcp_proxy_endpoints", []string{"mcp_proxy_id", "handle"}))
+
+	assert.ErrorIs(t, mapMCPProxyWriteError(err), httpx.ErrInvalidInput)
+}
+
+// SQL Server names the constraint only in its message.
+func TestMapMCPProxyWriteError_SQLServerViolation(t *testing.T) {
+	err := fmt.Errorf("create: %w", mssql.Error{Number: 2627, Message: "Violation of UNIQUE KEY constraint '" + proxyEnvUnique +
+		"'. Cannot insert duplicate key in object 'dbo.mod_ai_gateway_mcp_proxy_endpoint_environments'."})
+
+	assert.ErrorIs(t, mapMCPProxyWriteError(err), gwerr.ErrMCPEnvAlreadyBound)
+}
+
 func TestMapMCPProxyWriteError_UnrecognizedConstraintReturnsNil(t *testing.T) {
-	svc := &MCPProxyService{}
 	err := &pgconn.PgError{Code: "23505", ConstraintName: "some_other_constraint"}
 
-	assert.Nil(t, svc.mapMCPProxyWriteError(err, "some-handle", "org-uuid"))
+	assert.Nil(t, mapMCPProxyWriteError(err))
 }
 
 func TestMapMCPProxyWriteError_NonUniqueViolationReturnsNil(t *testing.T) {
-	svc := &MCPProxyService{}
-	err := &pgconn.PgError{Code: "23503", ConstraintName: "uq_proxy_env_single"}
+	err := &pgconn.PgError{Code: "23503", ConstraintName: proxyEnvUnique}
 
-	assert.Nil(t, svc.mapMCPProxyWriteError(err, "some-handle", "org-uuid"))
+	assert.Nil(t, mapMCPProxyWriteError(err))
 }
 
 func TestMapMCPProxyWriteError_NonPgErrorReturnsNil(t *testing.T) {
-	svc := &MCPProxyService{}
-	assert.Nil(t, svc.mapMCPProxyWriteError(errors.New("plain error"), "some-handle", "org-uuid"))
+	assert.Nil(t, mapMCPProxyWriteError(errors.New("plain error")))
 }
 
 const privateMCPUpstream = "http://10.0.0.5/mcp"
