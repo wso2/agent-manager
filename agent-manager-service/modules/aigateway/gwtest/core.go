@@ -31,6 +31,7 @@ import (
 // the servers AddMCPServer gave it. The other methods panic.
 type Core struct {
 	GetAgentFunc         func(ctx context.Context, orgID, projectName, agentName string) (*modkit.Agent, error)
+	GetAgentByIDFunc     func(ctx context.Context, orgID, agentID string) (modkit.Agent, error)
 	GetProjectFunc       func(ctx context.Context, orgID, projectName string) (*modkit.Project, error)
 	GetEnvironmentFunc   func(ctx context.Context, orgID, envName string) (*modkit.Environment, error)
 	ListEnvironmentsFunc func(ctx context.Context, orgID string) ([]*modkit.Environment, error)
@@ -38,6 +39,8 @@ type Core struct {
 	GetOrgFunc           func(ctx context.Context, orgID string) (modkit.Org, error)
 	// DefaultOrg answers DefaultOrgID.
 	DefaultOrg string
+	// TrustedIssuers answers ListTrustedIssuers for every organization.
+	TrustedIssuers []modkit.TrustedIssuer
 	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
@@ -122,6 +125,11 @@ func (c *Core) findLLMProvider(orgID string, match func(modkit.LLMProvider) bool
 
 var _ modkit.CoreAPI = (*Core)(nil)
 
+// ListTrustedIssuers returns TrustedIssuers.
+func (c *Core) ListTrustedIssuers(context.Context, string) ([]modkit.TrustedIssuer, error) {
+	return c.TrustedIssuers, nil
+}
+
 // DefaultOrgID returns DefaultOrg.
 func (c *Core) DefaultOrgID(context.Context) string { return c.DefaultOrg }
 
@@ -192,8 +200,11 @@ func (c *Core) ListAgents(context.Context, string, string) ([]modkit.Agent, erro
 	panic("gwtest.Core: ListAgents")
 }
 
-func (c *Core) GetAgent(context.Context, string, string) (modkit.Agent, error) {
-	panic("gwtest.Core: GetAgent")
+func (c *Core) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agent, error) {
+	if c.GetAgentByIDFunc == nil {
+		panic("gwtest.Core: GetAgent")
+	}
+	return c.GetAgentByIDFunc(ctx, orgID, agentID)
 }
 
 func (c *Core) GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error) {

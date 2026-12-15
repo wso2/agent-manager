@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -613,6 +614,25 @@ func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref 
 		return "", fmt.Errorf("refusing to read the credential: %w", err)
 	}
 	return value, nil
+}
+
+func (c *coreReadAPI) ListTrustedIssuers(ctx context.Context, orgID string) ([]modkit.TrustedIssuer, error) {
+	if foreign(ctx, orgID) {
+		return []modkit.TrustedIssuer{}, nil
+	}
+	idps, err := TrustedIssuers(ctx, NewIdentityProviderRepository(c.db, c.secrets), orgID)
+	if err != nil {
+		return nil, err
+	}
+	platform := strings.TrimRight(strings.TrimSpace(config.GetConfig().Thunder.BaseURL), "/")
+	out := make([]modkit.TrustedIssuer, 0, len(idps))
+	for _, idp := range idps {
+		out = append(out, modkit.TrustedIssuer{
+			Name: idp.Handle, DisplayName: idp.DisplayName, Issuer: idp.Config.Issuer,
+			Platform: platform != "" && strings.TrimRight(idp.Config.Issuer, "/") == platform,
+		})
+	}
+	return out, nil
 }
 
 // DefaultOrgID is the configured default organization (default.org_ou_id).

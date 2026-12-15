@@ -31,10 +31,11 @@ type Action string
 // Resource kinds the module's records name with modkit.AuditResource. Kept as
 // constants so a query written against one route matches every other.
 const (
-	ResourceAPIKey  = "api-key"
-	ResourceGateway = "gateway"
-	ResourceAgent   = "agent"
-	ResourceBudget  = "budget"
+	ResourceAPIKey         = "api-key"
+	ResourceGateway        = "gateway"
+	ResourceAgent          = "agent"
+	ResourceBudget         = "budget"
+	ResourceMCPProxyIssuer = "mcp-proxy-issuer"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -103,6 +104,9 @@ var Actions = withDetails([]modkit.AuditAction{
 	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
 	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},
 	{Name: "mcp_proxy:update", Class: "config", Severity: "info", Description: "Update (mcp proxies)"},
+	{Name: "mcp_proxy_issuer:create", Class: "identity", Severity: "critical", Description: "Accept a token issuer (mcp proxy issuers)"},
+	{Name: "mcp_proxy_issuer:delete", Class: "identity", Severity: "critical", Description: "Stop accepting a token issuer (mcp proxy issuers)"},
+	{Name: "mcp_proxy_issuer:update", Class: "identity", Severity: "critical", Description: "Update the rules of a token issuer (mcp proxy issuers)"},
 	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
 	{Name: "scope:delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
 	{Name: "scope:update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
@@ -160,6 +164,7 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A refused request whose body named another organization.
 		"requestedOrgId": "identifier",
 	}
+	issuerFields := map[string]string{"toolRuleCount": "count", "audienceOverridden": "flag"}
 	a2aProxyFields := map[string]string{
 		"agentName": "name", "upstreamAuthHeader": "name", "upstreamAuthChanged": "flag",
 	}
@@ -186,7 +191,9 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		"gateway:push_pricing": {"modelCount": "count", "addedCount": "count", "updatedCount": "count"},
 		"budget:delete":        {"budgetName": "name"},
 		// An import: the budgets it created and the ones it updated.
-		"budget:import": {"createdCount": "count", "updatedCount": "count"},
+		"budget:import":           {"createdCount": "count", "updatedCount": "count"},
+		"mcp_proxy_issuer:create": issuerFields,
+		"mcp_proxy_issuer:update": issuerFields,
 
 		"agent_config:update": {
 			"configName": "name", "configType": "enum", "agentName": "name", "updatedFields": "name-list",

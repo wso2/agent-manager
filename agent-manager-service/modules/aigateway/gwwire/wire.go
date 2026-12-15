@@ -97,6 +97,9 @@ var serviceProviderSet = wire.NewSet(
 	wire.Bind(new(notifyv1.Notifier), new(*gwsvc.Notifications)),
 	wire.Bind(new(modkit.Secrets), new(*gwsecret.Store)),
 	gwsvc.NewMCPProxyScopeService,
+	gwsvc.NewMCPProxyIssuerService,
+	wire.Bind(new(gwsvc.MCPProxyIssuerProxies), new(*gwsvc.MCPProxyService)),
+	gwrepo.NewMCPProxyIssuerRepository,
 	// MCPProxyScopeService only needs the narrow redeploy surface; bind it to
 	// the concrete service so scope mutations can re-emit gateway policies.
 	wire.Bind(new(gwsvc.MCPProxyRedeployer), new(*gwsvc.MCPProxyService)),
@@ -132,6 +135,7 @@ var controllerProviderSet = wire.NewSet(
 	gwctl.NewCatalogController,
 	gwctl.NewAgentConfigurationController,
 	gwctl.NewMCPProxyScopeController,
+	gwctl.NewMCPProxyIssuerController,
 	gwctl.NewAgentIdentityController,
 	gwctl.NewAgentGatewayController,
 	gwctl.NewBudgetController,

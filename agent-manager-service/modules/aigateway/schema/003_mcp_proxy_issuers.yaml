@@ -1,0 +1,32 @@
+module: ai-gateway
+# External token issuers an MCP proxy's owner accepts, and the claim rules per tool for each (AgentID M1).
+# Rows go with the proxy (cascade); a rule also goes with its issuer.
+tables:
+
+  - name: mod_ai_gateway_mcp_proxy_issuers
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: mcp_proxy_id, type: id}
+      - {name: issuer, type: text, size: 512}
+      - {name: audience, type: text, size: 512, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[mcp_proxy_id, issuer], [org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, mcp_proxy_id], references: mod_ai_gateway_mcp_proxies, ref_columns: [org_id, id], on_delete: cascade}
+
+  - name: mod_ai_gateway_mcp_proxy_tool_rules
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: mcp_proxy_issuer_id, type: id}
+      - {name: tool_name, type: text, size: 255}
+      - {name: claims, type: json}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[mcp_proxy_issuer_id, tool_name]]
+    foreign_keys:
+      - {columns: [org_id, mcp_proxy_issuer_id], references: mod_ai_gateway_mcp_proxy_issuers, ref_columns: [org_id, id], on_delete: cascade}

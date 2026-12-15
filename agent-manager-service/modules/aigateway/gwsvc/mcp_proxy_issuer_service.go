@@ -1,0 +1,645 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package gwsvc
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/url"
+	"sort"
+	"strings"
+	"unicode"
+	"unicode/utf8"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+)
+
+// Limits on what an owner may configure per issuer.
+const (
+	maxIssuerAudienceLen   = 512
+	maxIssuerLen           = 512 // the issuer column's size
+	maxToolRuleClaims      = 10
+	maxIssuerTools         = 500
+	maxClaimValues         = 20
+	maxClaimValueLen       = 256
+	maxClaimNameLen        = 128
+	maxToolNameLen         = 255
+	agentIdentityTrustedID = "trusted_idp"
+)
+
+// reservedRuleClaims are checked by the gateway itself (the audience has its own field), so a rule may not use them.
+var reservedRuleClaims = map[string]struct{}{"iss": {}, "aud": {}, "exp": {}, "nbf": {}, "iat": {}, "jti": {}}
+
+// MCPProxyIssuerService manages the external token issuers an MCP proxy accepts, their audience and tool rules.
+type MCPProxyIssuerService interface {
+	List(ctx context.Context, ouID, proxyHandle string) ([]gwmodels.MCPProxyIssuerView, error)
+	Get(ctx context.Context, ouID, proxyHandle, issuerID string) (*gwmodels.MCPProxyIssuerView, error)
+	Create(ctx context.Context, ouID, proxyHandle string, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuerView, error)
+	Update(ctx context.Context, ouID, proxyHandle, issuerID string, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuerView, error)
+	Delete(ctx context.Context, ouID, proxyHandle, issuerID string) error
+}
+
+// MCPProxyIssuerProxies is the MCPProxyService surface the issuer service needs.
+type MCPProxyIssuerProxies interface {
+	RedeployMCPProxy(ctx context.Context, proxy *gwmodels.MCPProxy, ouID string) error
+	MCPResourceServerIdentifier(ctx context.Context, ouID string, envID uuid.UUID, proxy *gwmodels.MCPProxy) (string, error)
+}
+
+type mcpProxyIssuerService struct {
+	repo      gwrepo.MCPProxyIssuerRepository
+	proxyRepo gwrepo.MCPProxyRepository
+	core      modkit.CoreAPI
+	proxies   MCPProxyIssuerProxies
+	logger    *slog.Logger
+}
+
+// NewMCPProxyIssuerService creates the MCP proxy issuer service.
+func NewMCPProxyIssuerService(
+	repo gwrepo.MCPProxyIssuerRepository,
+	proxyRepo gwrepo.MCPProxyRepository,
+	core modkit.CoreAPI,
+	proxies MCPProxyIssuerProxies,
+	logger *slog.Logger,
+) MCPProxyIssuerService {
+	return &mcpProxyIssuerService{repo: repo, proxyRepo: proxyRepo, core: core, proxies: proxies, logger: logger}
+}
+
+func (s *mcpProxyIssuerService) resolveProxy(ctx context.Context, ouID, handle string, forWrite bool) (*gwmodels.MCPProxy, error) {
+	proxy, err := s.proxyRepo.GetByHandle(ctx, handle, ouID)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrMCPProxyNotFound
+		}
+		return nil, fmt.Errorf("failed to resolve MCP proxy: %w", err)
+	}
+	if forWrite && proxy.ProjectUUID != nil {
+		return nil, gwerr.ErrMCPProxyProjectOwned
+	}
+	return proxy, nil
+}
+
+// proxyToolNames are the tool names of the MCP server the proxy fronts; empty when none are known.
+func (s *mcpProxyIssuerService) proxyToolNames(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) ([]string, error) {
+	if proxy.MCPServerID == nil {
+		return nil, nil
+	}
+	server, err := s.core.GetMCPServerByID(ctx, ouID, *proxy.MCPServerID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read the MCP server of the proxy: %w", err)
+	}
+	return MCPServerToolNames(server)
+}
+
+func (s *mcpProxyIssuerService) issuerUUID(id string) (uuid.UUID, error) {
+	u, err := uuid.Parse(id)
+	if err != nil {
+		return uuid.Nil, gwerr.ErrMCPProxyIssuerNotFound
+	}
+	return u, nil
+}
+
+func (s *mcpProxyIssuerService) List(ctx context.Context, ouID, proxyHandle string) ([]gwmodels.MCPProxyIssuerView, error) {
+	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle, false)
+	if err != nil {
+		return nil, err
+	}
+	issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return nil, err
+	}
+	return s.views(ctx, ouID, proxy, issuers)
+}
+
+func (s *mcpProxyIssuerService) Get(ctx context.Context, ouID, proxyHandle, issuerID string) (*gwmodels.MCPProxyIssuerView, error) {
+	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle, false)
+	if err != nil {
+		return nil, err
+	}
+	issuer, err := s.load(ctx, ouID, proxy, issuerID)
+	if err != nil {
+		return nil, err
+	}
+	views, err := s.views(ctx, ouID, proxy, []gwmodels.MCPProxyIssuer{*issuer})
+	if err != nil {
+		return nil, err
+	}
+	return &views[0], nil
+}
+
+func (s *mcpProxyIssuerService) load(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, issuerID string) (*gwmodels.MCPProxyIssuer, error) {
+	id, err := s.issuerUUID(issuerID)
+	if err != nil {
+		return nil, err
+	}
+	issuer, err := s.repo.Get(ctx, ouID, proxy.UUID, id)
+	if err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrMCPProxyIssuerNotFound
+		}
+		return nil, fmt.Errorf("failed to load MCP proxy issuer: %w", err)
+	}
+	return issuer, nil
+}
+
+func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle string, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuerView, error) {
+	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle, true)
+	if err != nil {
+		return nil, err
+	}
+	issuerURL := strings.TrimSpace(in.Issuer)
+	if issuerURL == "" || len(issuerURL) > maxIssuerLen {
+		return nil, fmt.Errorf("%w: spec.issuer is required and must be at most %d characters", httpx.ErrInvalidInput, maxIssuerLen)
+	}
+	if err := s.requireTrustedIssuer(ctx, ouID, issuerURL); err != nil {
+		return nil, err
+	}
+	if ok, err := s.repo.IssuerConfigured(ctx, ouID, proxy.UUID, issuerURL); err != nil {
+		return nil, err
+	} else if ok {
+		return nil, fmt.Errorf("%w: this issuer is already configured on the proxy", httpx.ErrConflict)
+	}
+	issuer, err := s.build(ctx, ouID, proxy, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireCommonAudience(ctx, ouID, proxy, uuid.Nil, issuer.Audience); err != nil {
+		return nil, err
+	}
+	if thunder, err := s.hasConnectedThunderAgents(ctx, ouID, proxy); err != nil {
+		return nil, err
+	} else if thunder {
+		return nil, fmt.Errorf("%w: agents that use the platform identity are connected to this proxy; disconnect them before adding an external issuer", httpx.ErrConflict)
+	}
+	issuer.Issuer = issuerURL
+	if err := s.repo.Create(ctx, issuer); err != nil {
+		if dberr.IsDuplicateKey(err) {
+			return nil, fmt.Errorf("%w: this issuer is already configured on the proxy", httpx.ErrConflict)
+		}
+		return nil, err
+	}
+	s.logChange("create", proxy, issuer)
+	return s.afterWrite(ctx, ouID, proxy, issuer)
+}
+
+func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, issuerID string, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuerView, error) {
+	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle, true)
+	if err != nil {
+		return nil, err
+	}
+	existing, err := s.load(ctx, ouID, proxy, issuerID)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireTrustedIssuer(ctx, ouID, existing.Issuer); err != nil {
+		return nil, err
+	}
+	issuer, err := s.build(ctx, ouID, proxy, in)
+	if err != nil {
+		return nil, err
+	}
+	if err := s.requireCommonAudience(ctx, ouID, proxy, existing.UUID, issuer.Audience); err != nil {
+		return nil, err
+	}
+	issuer.UUID, issuer.Issuer = existing.UUID, existing.Issuer
+	if err := s.repo.Replace(ctx, issuer); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return nil, gwerr.ErrMCPProxyIssuerNotFound
+		}
+		return nil, err
+	}
+	issuer.CreatedAt = existing.CreatedAt
+	s.logChange("update", proxy, issuer)
+	return s.afterWrite(ctx, ouID, proxy, issuer)
+}
+
+func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, issuerID string) error {
+	proxy, err := s.resolveProxy(ctx, ouID, proxyHandle, true)
+	if err != nil {
+		return err
+	}
+	issuer, err := s.load(ctx, ouID, proxy, issuerID)
+	if err != nil {
+		return err
+	}
+	agents, err := s.connectedAgents(ctx, ouID, proxy, issuer.Issuer)
+	if err != nil {
+		return err
+	}
+	if len(agents) > 0 {
+		return fmt.Errorf("%w: %d connected agents use this issuer; disconnect them first", httpx.ErrConflict, len(agents))
+	}
+	if err := s.repo.Delete(ctx, ouID, proxy.UUID, issuer.UUID); err != nil {
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return gwerr.ErrMCPProxyIssuerNotFound
+		}
+		return err
+	}
+	s.logChange("delete", proxy, issuer)
+	if err := s.proxies.RedeployMCPProxy(ctx, proxy, ouID); err != nil {
+		return fmt.Errorf("issuer removed but gateway re-emission failed (retry by redeploying the proxy): %w", err)
+	}
+	return nil
+}
+
+// afterWrite re-emits the proxy (its rendering ignores issuers until the renderer reads them) and returns the view.
+func (s *mcpProxyIssuerService) afterWrite(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, issuer *gwmodels.MCPProxyIssuer) (*gwmodels.MCPProxyIssuerView, error) {
+	if err := s.proxies.RedeployMCPProxy(ctx, proxy, ouID); err != nil {
+		return nil, fmt.Errorf("issuer saved but gateway re-emission failed (retry by redeploying the proxy): %w", err)
+	}
+	stored, err := s.repo.Get(ctx, ouID, proxy.UUID, issuer.UUID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to reload MCP proxy issuer: %w", err)
+	}
+	views, err := s.views(ctx, ouID, proxy, []gwmodels.MCPProxyIssuer{*stored})
+	if err != nil {
+		return nil, err
+	}
+	return &views[0], nil
+}
+
+func (s *mcpProxyIssuerService) logChange(op string, proxy *gwmodels.MCPProxy, issuer *gwmodels.MCPProxyIssuer) {
+	s.logger.Info("MCP proxy issuer changed", "op", op, "proxyId", proxy.UUID, "issuerId", issuer.UUID,
+		"toolRuleCount", len(issuer.Rules), "audienceOverridden", issuer.Audience != nil)
+}
+
+// requireTrustedIssuer refuses an issuer that is not one of the organization's identity providers, and the
+// platform's own issuer, whose rules stay the proxy's scopes.
+func (s *mcpProxyIssuerService) requireTrustedIssuer(ctx context.Context, ouID, issuer string) error {
+	trusted, err := s.core.ListTrustedIssuers(ctx, ouID)
+	if err != nil {
+		return fmt.Errorf("failed to list trusted issuers: %w", err)
+	}
+	for _, t := range trusted {
+		if t.Issuer != issuer {
+			continue
+		}
+		if t.Platform {
+			return fmt.Errorf("%w: the platform identity provider is configured through the proxy's scopes", httpx.ErrInvalidInput)
+		}
+		return nil
+	}
+	return fmt.Errorf("%w: the issuer is not one of the organization's identity providers", httpx.ErrInvalidInput)
+}
+
+// build validates the input and returns the issuer (audience and rules) to store.
+func (s *mcpProxyIssuerService) build(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuer, error) {
+	audience, overridden, err := validateIssuerAudience(in.Audience)
+	if err != nil {
+		return nil, err
+	}
+	var override *string
+	if overridden {
+		override = &audience
+	}
+	names, err := s.proxyToolNames(ctx, ouID, proxy)
+	if err != nil {
+		return nil, err
+	}
+	known := make(map[string]struct{}, len(names))
+	for _, n := range names {
+		known[n] = struct{}{}
+	}
+	rules, err := validateToolRules(in.Tools, known)
+	if err != nil {
+		return nil, err
+	}
+	return &gwmodels.MCPProxyIssuer{OrgID: ouID, MCPProxyUUID: proxy.UUID, Audience: override, Rules: rules}, nil
+}
+
+// validateIssuerAudience trims the audience and checks it is an absolute URI. set is false for nil, which means the
+// proxy's public URL.
+func validateIssuerAudience(audience *string) (value string, set bool, err error) {
+	if audience == nil {
+		return "", false, nil
+	}
+	a := strings.TrimSpace(*audience)
+	if a == "" || len(a) > maxIssuerAudienceLen {
+		return "", false, fmt.Errorf("%w: spec.audience must be an absolute URI of at most %d characters, or null", httpx.ErrInvalidInput, maxIssuerAudienceLen)
+	}
+	if strings.IndexFunc(a, func(r rune) bool { return unicode.IsSpace(r) || unicode.IsControl(r) }) >= 0 {
+		return "", false, fmt.Errorf("%w: spec.audience must not contain spaces or control characters", httpx.ErrInvalidInput)
+	}
+	if u, perr := url.Parse(a); perr != nil || !u.IsAbs() {
+		return "", false, fmt.Errorf("%w: spec.audience must be an absolute URI", httpx.ErrInvalidInput)
+	}
+	return a, true, nil
+}
+
+// validateToolRules normalizes the tool rules into stored rows. Tools with no claims get no row (open). known is the
+// proxy's discovered tool names; when it is empty any name is accepted.
+func validateToolRules(tools []gwmodels.MCPToolRuleInput, known map[string]struct{}) ([]gwmodels.MCPProxyToolRule, error) {
+	if len(tools) > maxIssuerTools {
+		return nil, fmt.Errorf("%w: at most %d tools can have rules per issuer", httpx.ErrInvalidInput, maxIssuerTools)
+	}
+	seen := make(map[string]struct{}, len(tools))
+	rules := make([]gwmodels.MCPProxyToolRule, 0, len(tools))
+	for _, tool := range tools {
+		name := strings.TrimSpace(tool.Name)
+		if name == "" || len(name) > maxToolNameLen {
+			return nil, fmt.Errorf("%w: tool names must be 1 to %d characters", httpx.ErrInvalidInput, maxToolNameLen)
+		}
+		if _, dup := seen[name]; dup {
+			return nil, fmt.Errorf("%w: tool %q is listed twice", httpx.ErrInvalidInput, name)
+		}
+		seen[name] = struct{}{}
+		if len(known) > 0 {
+			if _, ok := known[name]; !ok {
+				return nil, fmt.Errorf("%w: tool %q is not among the proxy's discovered tools", httpx.ErrInvalidInput, name)
+			}
+		}
+		claims, err := validateClaims(name, tool.Claims)
+		if err != nil {
+			return nil, err
+		}
+		if len(claims) == 0 {
+			continue
+		}
+		raw, err := json.Marshal(claims)
+		if err != nil {
+			return nil, fmt.Errorf("failed to encode tool rule: %w", err)
+		}
+		rules = append(rules, gwmodels.MCPProxyToolRule{ToolName: name, Claims: string(raw)})
+	}
+	sort.Slice(rules, func(i, j int) bool { return rules[i].ToolName < rules[j].ToolName })
+	return rules, nil
+}
+
+func validateClaims(tool string, claims []gwmodels.MCPToolClaim) ([]gwmodels.MCPToolClaim, error) {
+	if len(claims) > maxToolRuleClaims {
+		return nil, fmt.Errorf("%w: tool %q has more than %d claims", httpx.ErrInvalidInput, tool, maxToolRuleClaims)
+	}
+	seen := make(map[string]struct{}, len(claims))
+	out := make([]gwmodels.MCPToolClaim, 0, len(claims))
+	for _, c := range claims {
+		key := strings.TrimSpace(c.Claim)
+		if key == "" || len(key) > maxClaimNameLen || hasUnsafeRune(key) {
+			return nil, fmt.Errorf("%w: tool %q has an invalid claim name", httpx.ErrInvalidInput, tool)
+		}
+		if _, reserved := reservedRuleClaims[key]; reserved {
+			return nil, fmt.Errorf("%w: claim %q cannot be used in a rule", httpx.ErrInvalidInput, key)
+		}
+		if _, dup := seen[key]; dup {
+			return nil, fmt.Errorf("%w: tool %q lists claim %q twice", httpx.ErrInvalidInput, tool, key)
+		}
+		seen[key] = struct{}{}
+		values, err := validateClaimValues(tool, key, c.Values)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, gwmodels.MCPToolClaim{Claim: key, Values: values})
+	}
+	return out, nil
+}
+
+func validateClaimValues(tool, claim string, values []string) ([]string, error) {
+	if len(values) == 0 || len(values) > maxClaimValues {
+		return nil, fmt.Errorf("%w: claim %q of tool %q needs 1 to %d values", httpx.ErrInvalidInput, claim, tool, maxClaimValues)
+	}
+	seen := make(map[string]struct{}, len(values))
+	out := make([]string, 0, len(values))
+	for _, v := range values {
+		v = strings.TrimSpace(v)
+		if v == "" || utf8.RuneCountInString(v) > maxClaimValueLen || hasUnsafeRune(v) {
+			return nil, fmt.Errorf("%w: claim %q of tool %q has an empty, too long or invalid value", httpx.ErrInvalidInput, claim, tool)
+		}
+		if _, dup := seen[v]; dup {
+			continue
+		}
+		seen[v] = struct{}{}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// hasUnsafeRune reports control and format characters (including bidirectional overrides and zero-width ones).
+func hasUnsafeRune(s string) bool {
+	return !utf8.ValidString(s) || strings.IndexFunc(s, func(r rune) bool { return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) }) >= 0
+}
+
+// connectedAgents are the agents with an active MCP binding to the proxy whose identity comes from the issuer.
+func (s *mcpProxyIssuerService) connectedAgents(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, issuer string) ([]gwmodels.MCPAgentRef, error) {
+	ids, err := s.repo.ConnectedAgentIDs(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return nil, err
+	}
+	refs := []gwmodels.MCPAgentRef{}
+	for _, id := range ids {
+		agent, err := s.core.GetAgent(ctx, ouID, id)
+		if errors.Is(err, modkit.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return nil, fmt.Errorf("failed to read a connected agent: %w", err)
+		}
+		if agent.Identity != nil && agent.Identity.Source == agentIdentityTrustedID && agent.Identity.Issuer == issuer {
+			refs = append(refs, gwmodels.MCPAgentRef{Name: agent.Name, Project: agent.ProjectName})
+		}
+	}
+	sort.Slice(refs, func(i, j int) bool {
+		if refs[i].Project != refs[j].Project {
+			return refs[i].Project < refs[j].Project
+		}
+		return refs[i].Name < refs[j].Name
+	})
+	return refs, nil
+}
+
+// hasConnectedThunderAgents reports an agent connected to the proxy without an identity from a trusted identity
+// provider: it uses Thunder tokens, which the gateway cannot accept beside external issuers on one proxy.
+func (s *mcpProxyIssuerService) hasConnectedThunderAgents(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) (bool, error) {
+	ids, err := s.repo.ConnectedAgentIDs(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return false, err
+	}
+	for _, id := range ids {
+		agent, err := s.core.GetAgent(ctx, ouID, id)
+		if errors.Is(err, modkit.ErrNotFound) {
+			continue
+		}
+		if err != nil {
+			return false, fmt.Errorf("failed to read a connected agent: %w", err)
+		}
+		if agent.Identity == nil || agent.Identity.Source != agentIdentityTrustedID {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
+// requireCommonAudience refuses an audience whose effective value differs from the proxy's other issuers' (self
+// excluded): the gateway enforces one audience on every method, so the renderer refuses differing ones.
+func (s *mcpProxyIssuerService) requireCommonAudience(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, self uuid.UUID, audience *string) error {
+	issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return err
+	}
+	var defaults []gwmodels.MCPEnvironmentAudience
+	for _, other := range issuers {
+		if other.UUID == self {
+			continue
+		}
+		if (other.Audience == nil) != (audience == nil) && defaults == nil {
+			defaults = s.defaultAudiences(ctx, ouID, proxy)
+		}
+		if !sameEffectiveAudience(defaults, other.Audience, audience) {
+			return fmt.Errorf("%w: spec.audience must be the same as the audience of the proxy's other issuers", httpx.ErrInvalidInput)
+		}
+	}
+	return nil
+}
+
+// sameEffectiveAudience reports whether two issuers' audiences (nil is the proxy's public URL) are equal in every
+// environment the proxy is deployed to. An override and the default are equal only where the default is known.
+func sameEffectiveAudience(defaults []gwmodels.MCPEnvironmentAudience, a, b *string) bool {
+	if a == nil || b == nil {
+		if a == b {
+			return true
+		}
+		override := a
+		if override == nil {
+			override = b
+		}
+		deployed := false
+		for _, d := range defaults {
+			if d.Audience == "" {
+				continue
+			}
+			deployed = true
+			if d.Audience != *override {
+				return false
+			}
+		}
+		return deployed
+	}
+	return *a == *b
+}
+
+// views derives each issuer's trust, connected agents, effective audiences and per-tool access.
+func (s *mcpProxyIssuerService) views(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, issuers []gwmodels.MCPProxyIssuer) ([]gwmodels.MCPProxyIssuerView, error) {
+	views := make([]gwmodels.MCPProxyIssuerView, 0, len(issuers))
+	if len(issuers) == 0 {
+		return views, nil
+	}
+	registered, err := s.core.ListTrustedIssuers(ctx, ouID)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list trusted issuers: %w", err)
+	}
+	trusted := make(map[string]struct{}, len(registered))
+	for _, t := range registered {
+		if !t.Platform {
+			trusted[t.Issuer] = struct{}{}
+		}
+	}
+	toolNames, err := s.proxyToolNames(ctx, ouID, proxy)
+	if err != nil {
+		return nil, err
+	}
+	defaults := s.defaultAudiences(ctx, ouID, proxy)
+	for _, issuer := range issuers {
+		agents, err := s.connectedAgents(ctx, ouID, proxy, issuer.Issuer)
+		if err != nil {
+			return nil, err
+		}
+		rules, access := ruleViews(issuer.Rules, toolNames)
+		_, isTrusted := trusted[issuer.Issuer]
+		views = append(views, gwmodels.MCPProxyIssuerView{
+			Issuer: issuer, Rules: rules, ConnectedAgents: agents, Tools: access, Trusted: isTrusted,
+			EffectiveAudiences: effectiveAudiences(defaults, issuer.Audience),
+		})
+	}
+	return views, nil
+}
+
+// ruleViews decodes the stored rules and lists the access of every tool: the server's tools, or only the ruled ones
+// when the server's tools are not known.
+func ruleViews(rules []gwmodels.MCPProxyToolRule, serverTools []string) ([]gwmodels.MCPProxyToolRuleView, []gwmodels.MCPToolAccess) {
+	views := make([]gwmodels.MCPProxyToolRuleView, 0, len(rules))
+	restricted := make(map[string]struct{}, len(rules))
+	for _, rule := range rules {
+		var claims []gwmodels.MCPToolClaim
+		if err := json.Unmarshal([]byte(rule.Claims), &claims); err != nil || len(claims) == 0 {
+			continue // an unreadable rule is not shown as a restriction
+		}
+		views = append(views, gwmodels.MCPProxyToolRuleView{ToolName: rule.ToolName, Claims: claims})
+		restricted[rule.ToolName] = struct{}{}
+	}
+	names := append([]string(nil), serverTools...)
+	if len(names) == 0 {
+		for name := range restricted {
+			names = append(names, name)
+		}
+	}
+	sort.Strings(names)
+	access := make([]gwmodels.MCPToolAccess, 0, len(names))
+	for _, name := range names {
+		_, isRestricted := restricted[name]
+		access = append(access, gwmodels.MCPToolAccess{Name: name, Restricted: isRestricted})
+	}
+	return views, access
+}
+
+// defaultAudiences is the proxy's public URL per environment it is deployed to, the audience when none is set.
+func (s *mcpProxyIssuerService) defaultAudiences(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) []gwmodels.MCPEnvironmentAudience {
+	envs, err := ListEnvironments(ctx, s.core, ouID)
+	if err != nil {
+		s.logger.Warn("MCP proxy issuer: listing environments failed", "proxyId", proxy.UUID, "error", err)
+		return nil
+	}
+	out := make([]gwmodels.MCPEnvironmentAudience, 0, len(envs))
+	for _, env := range envs {
+		envID, err := uuid.Parse(env.ID)
+		if err != nil {
+			continue
+		}
+		audience, err := s.proxies.MCPResourceServerIdentifier(ctx, ouID, envID, proxy)
+		if err != nil {
+			if !errors.Is(err, ErrMCPProxyNotDeployedToEnvironment) {
+				s.logger.Warn("MCP proxy issuer: deriving the default audience failed", "proxyId", proxy.UUID, "environment", env.Name, "error", err)
+			}
+			out = append(out, gwmodels.MCPEnvironmentAudience{Environment: env.Name})
+			continue
+		}
+		out = append(out, gwmodels.MCPEnvironmentAudience{Environment: env.Name, Audience: audience})
+	}
+	return out
+}
+
+// effectiveAudiences applies the issuer's override to each environment; an environment with neither an override nor a
+// derivable default is left out.
+func effectiveAudiences(defaults []gwmodels.MCPEnvironmentAudience, override *string) []gwmodels.MCPEnvironmentAudience {
+	out := make([]gwmodels.MCPEnvironmentAudience, 0, len(defaults))
+	for _, d := range defaults {
+		if override != nil {
+			d.Audience = *override
+		}
+		if d.Audience != "" {
+			out = append(out, d)
+		}
+	}
+	return out
+}
