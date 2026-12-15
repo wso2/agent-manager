@@ -143,6 +143,7 @@ def test_no_match(source: str) -> None:
     [
         ("{ model, tools: { weather }, maxSteps: 5 }", True),
         ("{ model, tools, stopWhen: stepCountIs(5) }", True),
+        ("{ model, tools, stopWhen: isStepCount(5) }", True),
         ("{ model, tools, stopWhen }", True),
         ("{ model, tools: { weather }, maxSteps: 2 }", True),
         # Tools but no loop: Not sure.
@@ -161,6 +162,10 @@ def test_no_match(source: str) -> None:
         ("{ model, tools, stopWhen: ai.stepCountIs(0) }", False),
         ("{ model, tools, stopWhen: stepCountIs(n) }", True),
         ("{ model, tools, stopWhen: [stepCountIs(1)] }", True),
+        # AI SDK 7 renamed stepCountIs to isStepCount.
+        ("{ model, tools, stopWhen: isStepCount(1) }", False),
+        ("{ model, tools, stopWhen: ai.isStepCount(0) }", False),
+        ("{ model, tools, stopWhen: isStepCount(n) }", True),
     ],
 )
 def test_ai_sdk_tool_loop(options: str, met: bool) -> None:
