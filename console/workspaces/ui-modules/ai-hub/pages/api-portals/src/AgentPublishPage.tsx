@@ -41,9 +41,10 @@ import { LoadingBox } from "./subComponents/LoadingBox";
  * read a note says why and Publish is off; existing listings can still be opened.
  */
 export function AgentPublishPage() {
-  const { agentId } = useParams();
-  // Remount per agent so per-agent state doesn't leak.
-  return <AgentPublishContent key={agentId} />;
+  const { orgId, projectId, agentId } = useParams();
+  // Remount per agent so per-agent state doesn't leak: an agent is named by its organization,
+  // project and name, and two projects can each have an agent of the same name.
+  return <AgentPublishContent key={JSON.stringify([orgId, projectId, agentId])} />;
 }
 
 function AgentPublishContent() {

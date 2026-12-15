@@ -39,6 +39,9 @@ import {
   apiPortalErrorMessage,
   isListingChangedError,
   isListingHandleTakenError,
+  isNestedTooDeeply,
+  CARD_TOO_DEEP_MESSAGE,
+  MAX_AGENT_CARD_DEPTH,
   useDeprecateAgent,
   useGetAgent,
   useGetAgentListingCard,
@@ -69,6 +72,7 @@ import {
   MAX_URL,
   MAX_VERSION,
   sameDetails,
+  stableJSON,
   thumbnailProblem,
   urlProblem,
   type ListingDetails,
@@ -113,9 +117,9 @@ const EMPTY_DETAILS: ListingDetails = {
 };
 const noop = () => undefined;
 const NO_THUMBNAIL = "none";
-/** The fields whose problem shows once the user leaves them: the details' and the card URL. */
-type BlurField = ListingBlurField | "cardUrl";
-const BLUR_FIELDS: BlurField[] = ["displayName", "version", "productionUrl", "sandboxUrl", "cardUrl"];
+/** The fields whose problem shows once the user leaves them. */
+type BlurField = ListingBlurField;
+const BLUR_FIELDS: BlurField[] = ["displayName", "version", "productionUrl", "sandboxUrl"];
 /** Statuses that mean the service won't take this image, whenever it is sent. */
 const IMAGE_REFUSED = [400, 413, 415];
 const CHANGED_MEANWHILE =
@@ -124,11 +128,7 @@ const UNSAVED_LOST = " Your unsaved changes on this page will be lost.";
 const NEEDS_PRODUCTION_URL = "Enter the URL A2A clients call to publish";
 
 /** Problems in the form; publishing also needs a production URL (the server refuses none). */
-function validate(
-  details: ListingDetails,
-  cardUrl: string,
-  forPublish = false,
-): ListingDetailsErrors {
+function validate(details: ListingDetails, forPublish = false): ListingDetailsErrors {
   const name = details.displayName.trim();
   const version = details.version.trim();
   return {
@@ -151,7 +151,6 @@ function validate(
         ? NEEDS_PRODUCTION_URL
         : urlProblem(details.productionUrl, MAX_URL),
     sandboxUrl: urlProblem(details.sandboxUrl, MAX_URL),
-    cardUrl: urlProblem(cardUrl, MAX_URL),
   };
 }
 
@@ -275,9 +274,11 @@ function ListingEditor() {
   const agentNow = listingsQuery.data;
   // Only external agents are published (the server refuses others).
   const external = agent?.provisioning?.type === "external";
+  // As on the API Control Plane: the agent, the listings and the Agent Cards are what the page
+  // is made of, so one that fails stops it. A thumbnail or landing page that fails is shown
+  // where it goes, with its own Try again, and the page and its actions stay usable.
   const failedQueries = [
     portalQuery, agentQuery, listingsQuery, draftQuery, liveQuery, draftCardQuery, liveCardQuery,
-    draftThumbQuery, liveThumbQuery, draftPageQuery, livePageQuery,
   ].filter((q) => !!q.error);
   const loadError = failedQueries[0]?.error;
   const reload = () => failedQueries.forEach((q) => void q.refetch());
@@ -286,12 +287,27 @@ function ListingEditor() {
   // Loaded and not being fetched again (a query switched back on first serves its cache).
   const fresh = (q: { isSuccess: boolean; isFetching: boolean }, needed = true) =>
     !needed || (q.isSuccess && !q.isFetching);
+  // Content is done once read or failed: a failure doesn't hold the page.
+  const settledContent = (
+    q: { isSuccess: boolean; isError: boolean; isFetching: boolean },
+    needed: boolean,
+  ) => !needed || ((q.isSuccess || q.isError) && !q.isFetching);
+  // A part the listing has but that couldn't be read (an older copy, still held, counts as read).
+  const unread = (q: { isError: boolean; data?: unknown }, has: boolean | undefined) =>
+    !!has && q.isError && q.data === undefined;
+  const draftThumbFailed = unread(draftThumbQuery, draft?.hasThumbnail);
+  const draftPageFailed = unread(draftPageQuery, draft?.hasLandingPage);
+  const liveThumbFailed = unread(liveThumbQuery, live?.hasThumbnail);
+  const livePageFailed = unread(livePageQuery, live?.hasLandingPage);
+  // The parts of the saved state the form starts from that couldn't be read.
+  const thumbnailFailed = draft ? draftThumbFailed : liveThumbFailed;
+  const landingPageFailed = draft ? draftPageFailed : livePageFailed;
   const contentReady = draft
-    ? fresh(draftThumbQuery, !!draft.hasThumbnail) &&
-      fresh(draftPageQuery, !!draft.hasLandingPage)
+    ? settledContent(draftThumbQuery, !!draft.hasThumbnail) &&
+      settledContent(draftPageQuery, !!draft.hasLandingPage)
     : live
-      ? fresh(liveThumbQuery, !!live.hasThumbnail) &&
-        fresh(livePageQuery, !!live.hasLandingPage)
+      ? settledContent(liveThumbQuery, !!live.hasThumbnail) &&
+        settledContent(livePageQuery, !!live.hasLandingPage)
       : true;
   const ready =
     !!portal &&
@@ -372,14 +388,8 @@ function ListingEditor() {
   // A field's problem shows once the user leaves it, or tries to save or publish.
   const [touched, setTouched] = useState<BlurField[]>([]);
   const editDetails = (next: ListingDetails) => {
-    setTouched((fields) =>
-      fields.filter((field) => field === "cardUrl" || next[field] === details[field]),
-    );
+    setTouched((fields) => fields.filter((field) => next[field] === details[field]));
     setDetails(next);
-  };
-  const editCardUrl = (next: string) => {
-    setTouched((fields) => fields.filter((field) => field !== "cardUrl"));
-    setCardUrl(next);
   };
   // Why the last action failed, in the service's words, until the next one.
   const [failure, setFailure] = useState<string>();
@@ -394,7 +404,8 @@ function ListingEditor() {
   // Refill the form whenever what is saved changes, once all of it has loaded. A new listing
   // follows the agent it starts from until the user edits it.
   const newListingKey = useMemo(
-    () => JSON.stringify([baselineDetails, baselineCardUrl, agentCard]),
+    // stableJSON, not JSON.stringify: it walks the card without recursion, however deep it is.
+    () => stableJSON([baselineDetails, baselineCardUrl, agentCard]),
     [baselineDetails, baselineCardUrl, agentCard],
   );
   const sourceKey = source
@@ -421,6 +432,14 @@ function ListingEditor() {
   const keepForm = useRef(false);
   const thumbnailInDraft = useRef(false);
   const [, rerender] = useReducer((n: number) => n + 1, 0);
+  // Whether the page is still shown: an action can finish after the user has left it.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   /** Takes what is saved now as what the form is compared with. */
   const settle = () => {
     appliedKey.current = sourceKey;
@@ -478,6 +497,24 @@ function ListingEditor() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [ready, sourceKey, holdRefill]);
 
+  // A part that failed and is then read (Try again) goes into the form, which held nothing for
+  // it; a thumbnail the user has picked or removed meanwhile is kept.
+  const contentFailedBefore = useRef({ thumbnail: false, page: false });
+  useEffect(() => {
+    if (!ready || holdRefill) return;
+    const before = contentFailedBefore.current;
+    if (before.thumbnail && !thumbnailFailed && thumbnailToken === filled.current.thumbnailToken) {
+      setThumbnail(baselineThumbnail);
+    }
+    if (before.page && !landingPageFailed) {
+      setLandingPage(baselineLandingPage);
+      filled.current = { ...filled.current, landingPage: baselineLandingPage };
+    }
+    contentFailedBefore.current = { thumbnail: thumbnailFailed, page: landingPageFailed };
+    // Only when a part's failure starts or ends.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [ready, holdRefill, thumbnailFailed, landingPageFailed]);
+
   const isDirty =
     shown &&
     (ready && appliedKey.current === sourceKey
@@ -491,7 +528,7 @@ function ListingEditor() {
 
   // Set by a Publish click: the production URL it needs shows as a problem until it is filled.
   const [publishTried, setPublishTried] = useState(false);
-  const errors = validate(details, cardUrl, publishTried);
+  const errors = validate(details, publishTried);
   const shownErrors: ListingDetailsErrors = { ...errors };
   for (const field of BLUR_FIELDS) {
     if (!touched.includes(field)) shownErrors[field] = undefined;
@@ -503,7 +540,15 @@ function ListingEditor() {
   const isBusy = !!action;
   // The agent serves another card than the form holds: offered, never taken on its own.
   const cardChanged = ready && hasCard(agentCard) && !sameCard(agentCard, card);
-  const loadCurrentCard = () => setCard(agentCard);
+  // Not edited here: the card URL comes from the agent, as the card does. A listing keeps the
+  // one it was saved with until the agent's current card is taken, or a new draft is made.
+  const agentCardUrl = agentNow?.cardUrl || undefined;
+  const loadCurrentCard = () => {
+    setCard(agentCard);
+    if (agentCardUrl) setCardUrl(agentCardUrl);
+  };
+  /** The card URL the next save sends: the agent's current one for a new draft. */
+  const cardUrlToSend = (draft ? cardUrl : (agentCardUrl ?? cardUrl)).trim();
 
   const deprecated = live?.status === "DEPRECATED";
   // As for MCP proxies: Save draft once there are edits; Publish always, once the listing holds
@@ -515,15 +560,14 @@ function ListingEditor() {
 
   /** Shows why the form can't be saved or published: opens the tab with the problem. */
   const reveal = (forPublish = false): boolean => {
-    const problems = validate(details, cardUrl, forPublish);
+    const problems = validate(details, forPublish);
     if (forPublish && problems.productionUrl === NEEDS_PRODUCTION_URL) setPublishTried(true);
     const where: TabId | undefined =
       problems.displayName ||
       problems.version ||
       problems.description ||
       problems.productionUrl ||
-      problems.sandboxUrl ||
-      problems.cardUrl
+      problems.sandboxUrl
         ? "details"
         : landingPageError
           ? "landing"
@@ -535,10 +579,13 @@ function ListingEditor() {
     pushSnackBar({ message: "Fix the problems on this tab, then try again.", type: "error" });
     return true;
   };
-  /** After Publish, Unpublish or Deprecate the page is done: back to where it was opened. */
+  /**
+   * After Publish, Unpublish or Deprecate the page is done: back to where it was opened. If the
+   * user has left meanwhile, the toast still says it worked, but they aren't pulled back.
+   */
   const done = (message: string) => {
     pushSnackBar({ message, type: "success" });
-    allowNavigation(() => navigate(backHref));
+    if (mounted.current) allowNavigation(() => navigate(backHref));
   };
 
   /** The draft's details as the form holds them, for a save. */
@@ -550,7 +597,7 @@ function ListingEditor() {
     // An empty URL means none.
     productionUrl: details.productionUrl.trim() || undefined,
     sandboxUrl: details.sandboxUrl.trim() || undefined,
-    cardUrl: cardUrl.trim() || undefined,
+    cardUrl: cardUrlToSend || undefined,
     // Not edited here (as for MCP proxies): kept as they are.
     tags: source?.tags ?? [],
     labels: source?.labels ?? [],
@@ -573,14 +620,17 @@ function ListingEditor() {
       from = await replaceCard.mutateAsync({ params, body: card, from });
       noteRevision();
     }
+    // Nor a thumbnail that couldn't be read, unless the user has picked or removed one since.
     const thumbnailChange =
-      thumbnailToken === draftThumbnailToken
+      thumbnailToken === draftThumbnailToken ||
+      (thumbnailFailed && thumbnailToken === baselineThumbnailToken)
         ? undefined
         : thumbnail
           ? { file: thumbnail, name: thumbnailName }
           : null;
+    // A landing page that couldn't be read is never sent: the form doesn't hold it.
     const pageChange =
-      landingPage.trim() === draftLandingPage.trim() ? undefined : landingPage;
+      landingPageFailed || landingPage.trim() === draftLandingPage.trim() ? undefined : landingPage;
     // Each on its own: one refused must not leave the other unsaved.
     const failures: unknown[] = [];
     if (thumbnailChange !== undefined) {
@@ -662,13 +712,45 @@ function ListingEditor() {
     if (worked) onDone();
   };
 
+  /**
+   * A card nested too deeply can't be sent: said before anything is saved, so the draft isn't
+   * left half saved.
+   */
+  const refuseDeepCard = (): boolean => {
+    if (!isNestedTooDeeply(card)) return false;
+    setFailure(
+      `${CARD_TOO_DEEP_MESSAGE} Change the card on the agent so it nests at most ` +
+        `${MAX_AGENT_CARD_DEPTH} levels deep, then load it again.`,
+    );
+    setTab("card");
+    return true;
+  };
+
+  /**
+   * A first draft copies the live listing's thumbnail and landing page. When one of them couldn't
+   * be read, a draft made now would lose it, and so would publishing it: said instead.
+   */
+  const refuseUnreadLiveContent = (): boolean => {
+    if (draft || !live) return false;
+    const thumbLost = liveThumbFailed && thumbnailToken === baselineThumbnailToken;
+    if (!thumbLost && !livePageFailed) return false;
+    setFailure(
+      `The published ${thumbLost ? "thumbnail" : "landing page"} couldn't be loaded, so a draft ` +
+        "made now would leave it out. Try again to load it, then save.",
+    );
+    setTab(thumbLost ? "details" : "landing");
+    return true;
+  };
+
   const handleSave = () => {
-    if (reveal()) return;
+    if (reveal() || refuseDeepCard() || refuseUnreadLiveContent()) return;
     void runAction("saving", save, () => pushSnackBar({ message: "Draft saved.", type: "success" }));
   };
 
   const handlePublish = () => {
-    if (reveal(true)) return;
+    if (reveal(true) || refuseDeepCard()) return;
+    // Publishing an untouched draft sends nothing of the form; anything else saves first.
+    if ((isDirty || !draft) && refuseUnreadLiveContent()) return;
     void runAction(
       "publishing",
       async () => {
@@ -801,7 +883,6 @@ function ListingEditor() {
   );
   // Offered for the URLs: where the agent is reached now, else where it was when last saved.
   const offeredUrl = agentNow?.agentUrl || draft?.endpointUrl || live?.endpointUrl || undefined;
-  const offeredCardUrl = agentNow?.cardUrl || undefined;
   const offeredLabel = agentNow?.direct ? "Agent" : "Gateway";
 
   const publishedDetails: ListingDetails | undefined = live
@@ -822,6 +903,12 @@ function ListingEditor() {
       (tab === "card" && liveCardQuery.isLoading) ||
       (tab === "landing" && live?.hasLandingPage && livePageQuery.isLoading));
   const settled = shown && appliedKey.current === sourceKey;
+  // A part of the version shown that couldn't be read, and reading it again.
+  const thumbnailUnread = showingPublished ? liveThumbFailed : thumbnailFailed;
+  const landingPageUnread = showingPublished ? livePageFailed : landingPageFailed;
+  const fromLive = showingPublished || !draft;
+  const retryThumbnail = () => void (fromLive ? liveThumbQuery : draftThumbQuery).refetch();
+  const retryLandingPage = () => void (fromLive ? livePageQuery : draftPageQuery).refetch();
   const editable = canEdit && !isBusy && settled && !showingPublished;
   // Why Publish is off when the listing holds no card: the agent's card can't be read either.
   const cardBlocked = !hasCard(card) && !showingPublished && agentNow?.cardStatus !== "READY";
@@ -941,6 +1028,24 @@ function ListingEditor() {
             ) : (
               <>
                 {tab === "details" &&
+                  thumbnailUnread && (
+                    <Alert
+                      severity="warning"
+                      sx={{ mb: 2 }}
+                      action={
+                        <Button
+                          color="inherit"
+                          size="small"
+                          onClick={retryThumbnail}
+                        >
+                          Try again
+                        </Button>
+                      }
+                    >
+                      {"The thumbnail couldn't be loaded."}
+                    </Alert>
+                  )}
+                {tab === "details" &&
                   (showingPublished && publishedDetails ? (
                     <ListingDetailsTab
                       value={publishedDetails}
@@ -950,7 +1055,6 @@ function ListingEditor() {
                       thumbnail={publishedThumbnail}
                       itemNoun="agent"
                       productionUrlRequired
-                      cardUrl={{ value: live?.cardUrl ?? "" }}
                       disabled
                     />
                   ) : (
@@ -961,12 +1065,6 @@ function ListingEditor() {
                       errors={shownErrors}
                       gatewayUrl={offeredUrl}
                       offeredLabel={offeredLabel}
-                      cardUrl={{
-                        value: cardUrl,
-                        onChange: canEdit ? editCardUrl : undefined,
-                        onBlur: () => setTouched((fields) => [...fields, "cardUrl"]),
-                        offered: offeredCardUrl,
-                      }}
                       thumbnail={thumbnail}
                       onThumbnailPick={canEdit ? pickThumbnail : undefined}
                       onThumbnailRemove={
@@ -989,6 +1087,7 @@ function ListingEditor() {
                   ) : showingPublished ? (
                     <AgentCardTab
                       card={liveCardQuery.data}
+                      cardUrl={live?.cardUrl}
                       source="publication"
                       portalName={portal.name}
                       direct={agentNow?.direct}
@@ -996,15 +1095,29 @@ function ListingEditor() {
                   ) : (
                     <AgentCardTab
                       card={card}
+                      cardUrl={cardUrlToSend}
                       source="draft"
                       portalName={portal.name}
                       direct={agentNow?.direct}
                     />
                   ))}
                 {tab === "landing" &&
-                  (showingPublished && livePageQuery.isError ? (
-                    <Alert severity="error">
-                      {"The published landing page couldn't be loaded."}
+                  (landingPageUnread ? (
+                    <Alert
+                      severity="error"
+                      action={
+                        <Button
+                          color="inherit"
+                          size="small"
+                          onClick={retryLandingPage}
+                        >
+                          Try again
+                        </Button>
+                      }
+                    >
+                      {showingPublished
+                        ? "The published landing page couldn't be loaded."
+                        : "The landing page couldn't be loaded. It is kept as it is until it can be."}
                     </Alert>
                   ) : showingPublished ? (
                     <ListingLandingPageTab
@@ -1025,7 +1138,7 @@ function ListingEditor() {
                             details,
                             cardSkills(card),
                             details.productionUrl.trim() || undefined,
-                            cardUrl.trim() || undefined,
+                            cardUrlToSend || undefined,
                           ),
                         )
                       }

@@ -66,12 +66,26 @@ test.describe('A2A agent listing', () => {
 
   test.afterAll(async ({ api }) => {
     if (!project) return;
-    // Not published (409) or never registered (404) is fine.
-    const gone = await api.ctx.post(`${listing()}/unpublish${q()}`);
-    expect([204, 404, 409], await gone.text()).toContain(gone.status());
-    await api.delete(api.agentPath(project, agentName));
-    const res = await api.ctx.delete(`${hub}/api-portals/${portalHandle}`);
-    expect([204, 404], await res.text()).toContain(res.status());
+    // Each step runs even when one before it fails; the first failure is still reported.
+    const failures: unknown[] = [];
+    const step = async (run: () => Promise<unknown>) => {
+      try {
+        await run();
+      } catch (err) {
+        failures.push(err);
+      }
+    };
+    await step(async () => {
+      // Not published (409) or never registered (404) is fine.
+      const gone = await api.ctx.post(`${listing()}/unpublish${q()}`);
+      expect([204, 404, 409], await gone.text()).toContain(gone.status());
+    });
+    await step(() => api.delete(api.agentPath(project, agentName)));
+    await step(async () => {
+      const res = await api.ctx.delete(`${hub}/api-portals/${portalHandle}`);
+      expect([204, 404], await res.text()).toContain(res.status());
+    });
+    if (failures.length > 0) throw failures[0];
   });
 
   test('an agent whose card nobody can read cannot be published', async ({ page, api }) => {
@@ -138,10 +152,11 @@ test.describe('A2A agent listing', () => {
     await expect(page.getByText('This listing has no Agent Card yet')).toHaveCount(0);
     await page.getByRole('tab', { name: 'Agent Card' }).click();
     await expect(page.getByRole('button', { name: 'Load the current Agent Card' })).toHaveCount(0);
+    // The card URL comes from the agent with its card: shown read only, not edited.
+    await expect(page.getByLabel('Agent Card URL', { exact: true })).toHaveValue(now.cardUrl);
     await page.getByRole('tab', { name: 'Details' }).click();
     const production = page.getByLabel('Production URL', { exact: true });
     await production.fill(now.agentUrl);
-    await page.getByLabel('Agent Card URL (optional)').fill(now.cardUrl);
     await expect(page.getByText('Unsaved changes')).toBeVisible();
 
     // Publish saves the details, then the card, then publishes; back on the Publish tab.

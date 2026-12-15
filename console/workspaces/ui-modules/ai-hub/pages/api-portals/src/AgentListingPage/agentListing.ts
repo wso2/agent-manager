@@ -147,6 +147,23 @@ function codeSafe(url: string): string {
 }
 
 /**
+ * A URL fit for a public page: trimmed, and undefined when there is none or it carries
+ * credentials (user:password@), which the listing's fields refuse too.
+ */
+function shareableUrl(url: string | undefined): string | undefined {
+  const trimmed = url?.trim();
+  if (!trimmed) return undefined;
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.username || parsed.password) return undefined;
+  } catch {
+    // Not a URL the browser reads: still left out if it looks like it has credentials.
+    if (/^[^/?#]*\/\/[^/?#]*@/.test(trimmed)) return undefined;
+  }
+  return trimmed;
+}
+
+/**
  * A starter landing page from what the listing shows: its name, description, the URL A2A
  * clients call and where they read the card, and the skills the Agent Card lists.
  */
@@ -159,10 +176,13 @@ export function agentLandingPageFromDetails(
   const sections: string[] = [`# ${literal(details.displayName) || "Agent"}`];
   const description = plainText(details.description.trim());
   if (description) sections.push(description);
-  if (endpoint) {
-    const card = cardUrl ? ` Its Agent Card is at \`${codeSafe(cardUrl)}\`.` : "";
+  // Never a URL that carries a user name or password.
+  const url = shareableUrl(endpoint);
+  if (url) {
+    const cardAt = shareableUrl(cardUrl);
+    const card = cardAt ? ` Its Agent Card is at \`${codeSafe(cardAt)}\`.` : "";
     sections.push(
-      `## Connect\n\nCall this agent over A2A at its URL.${card}\n\n\`\`\`\n${codeSafe(endpoint)}\n\`\`\``,
+      `## Connect\n\nCall this agent over A2A at its URL.${card}\n\n\`\`\`\n${codeSafe(url)}\n\`\`\``,
     );
   }
   if (skills.length > 0) {

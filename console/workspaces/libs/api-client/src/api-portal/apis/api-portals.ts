@@ -46,6 +46,7 @@ import type {
   WebhookSecretPathParams,
   WebhookSecretVersionPathParams,
 } from "@agent-management-platform/types";
+import { CARD_TOO_DEEP_MESSAGE, isNestedTooDeeply } from "../card-depth";
 import {
   encodeRequired,
   httpDELETE,
@@ -605,6 +606,8 @@ export async function replaceAgentPublicationDraftCard(
   getToken?: () => Promise<string>,
   from?: ListingRevision,
 ): Promise<string | undefined> {
+  // Serializing it would overflow the call stack, and the server wouldn't take it anyway.
+  if (isNestedTooDeeply(card)) throw new Error(CARD_TOO_DEEP_MESSAGE);
   const token = getToken ? await getToken() : undefined;
   const res = await httpPUT(agentListingPath(params, "draft/definition"), card, {
     searchParams: projectParams(params.projectName),

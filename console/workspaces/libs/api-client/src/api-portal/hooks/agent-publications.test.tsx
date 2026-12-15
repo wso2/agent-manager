@@ -57,6 +57,7 @@ vi.mock("../apis/api-portals", async (importOriginal) => ({
 }));
 
 import * as hooks from "./api-portals";
+import { POLL_INTERVAL } from "../../shared/utils";
 
 let rendered: RenderedHook<unknown> | undefined;
 async function render<T>(useHook: () => T) {
@@ -138,47 +139,89 @@ describe("agent publication hooks", () => {
     },
   );
 
-  it("polls the publications only while the agent's card is being fetched", () => {
+  it("polls every POLL_INTERVAL only while the agent's card is being fetched", () => {
     const at = (cardStatus: AgentPublicationCardStatus) =>
       hooks.agentCardPollInterval({ data: { count: 0, list: [], cardStatus }, status: "success" });
-    expect(at("NOT_READY")).toBe(hooks.AGENT_CARD_POLL_MS);
+    expect(POLL_INTERVAL).toBe(5000);
+    expect(at("NOT_READY")).toBe(POLL_INTERVAL);
     expect(at("READY")).toBe(false);
     expect(at("NOT_EXPOSED")).toBe(false);
     // Failed for good: nothing changes until someone fixes it, so no polling.
     expect(at("FAILED")).toBe(false);
+    // No data, or the last read failed (even with NOT_READY held from before).
     expect(hooks.agentCardPollInterval({})).toBe(false);
-  });
-
-  it("stops polling when a read fails, and after a few minutes of reads", () => {
-    const data = { count: 0, list: [], cardStatus: "NOT_READY" as const };
-    // The last good answer said NOT_READY, but the read after it failed.
-    expect(hooks.agentCardPollInterval({ data, status: "error" })).toBe(false);
-    expect(
-      hooks.agentCardPollInterval({ data, status: "success", dataUpdateCount: hooks.AGENT_CARD_MAX_POLLS }),
-    ).toBe(hooks.AGENT_CARD_POLL_MS);
     expect(
       hooks.agentCardPollInterval({
-        data, status: "success", dataUpdateCount: hooks.AGENT_CARD_MAX_POLLS + 1,
+        data: { count: 0, list: [], cardStatus: "NOT_READY" },
+        status: "error",
       }),
     ).toBe(false);
   });
 
-  it("polls the hook's query while the card is being fetched, and stops once it is read", async () => {
+  it("polls the hook's query at 5 s, stops once the card is read, and resumes on NOT_READY", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const answer = (cardStatus: string) => ({ count: 0, list: [], cardStatus });
+    try {
+      api.listAgentPublications.mockResolvedValue(answer("NOT_READY"));
+      const hook = await render(() => hooks.useListAgentPublications(agent));
+      await waitFor(() => hook.result.current.data !== undefined);
+      // Polled every 5 s, with no cap: well past five minutes it still polls.
+      let calls = api.listAgentPublications.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL);
+      });
+      expect(api.listAgentPublications.mock.calls.length).toBe(calls + 1);
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 70);
+      });
+      calls = api.listAgentPublications.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL);
+      });
+      expect(api.listAgentPublications.mock.calls.length).toBe(calls + 1);
+
+      // Read: no more polls.
+      api.listAgentPublications.mockResolvedValue(answer("READY"));
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL);
+      });
+      await waitFor(() => hook.result.current.data?.cardStatus === "READY");
+      calls = api.listAgentPublications.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 3);
+      });
+      expect(api.listAgentPublications.mock.calls.length).toBe(calls);
+
+      // The card source changes and the card is fetched again: polled again.
+      api.listAgentPublications.mockResolvedValue(answer("NOT_READY"));
+      await act(async () => {
+        await hook.client.invalidateQueries({ queryKey: ["agent-publications"] });
+      });
+      calls = api.listAgentPublications.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 2);
+      });
+      expect(api.listAgentPublications.mock.calls.length).toBe(calls + 2);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("stops polling when a read fails", async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
       api.listAgentPublications
         .mockResolvedValueOnce({ count: 0, list: [], cardStatus: "NOT_READY" })
-        .mockResolvedValue({ count: 0, list: [], cardStatus: "READY" });
+        .mockRejectedValue(new Error("away"));
       const hook = await render(() => hooks.useListAgentPublications(agent));
       await waitFor(() => hook.result.current.data !== undefined);
-      expect(hook.result.current.data?.cardStatus).toBe("NOT_READY");
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(hooks.AGENT_CARD_POLL_MS);
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL);
       });
-      await waitFor(() => hook.result.current.data?.cardStatus === "READY");
+      await waitFor(() => hook.result.current.isError);
       const calls = api.listAgentPublications.mock.calls.length;
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(hooks.AGENT_CARD_POLL_MS * 3);
+        await vi.advanceTimersByTimeAsync(POLL_INTERVAL * 3);
       });
       expect(api.listAgentPublications.mock.calls.length).toBe(calls);
     } finally {

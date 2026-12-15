@@ -18,7 +18,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation, useNavigate } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
@@ -217,5 +217,38 @@ describe("AgentPublishPage", () => {
     expect(screen.getByText("Couldn't load the agent")).toBeInTheDocument();
     expect(screen.getByText(text)).toBeInTheDocument();
     expect(screen.queryByText(/Wait a few minutes/)).not.toBeInTheDocument();
+  });
+
+  it("starts afresh for an agent of the same name in another project", () => {
+    const Go = () => {
+      const navigate = useNavigate();
+      return (
+        <button
+          type="button"
+          onClick={() => navigate("/org/acme/project/hr/agents/triage/environment/default/publish")}
+        >
+          Other project
+        </button>
+      );
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={["/org/acme/project/finance/agents/triage/environment/default/publish"]}>
+          <Go />
+          <Routes>
+            <Route
+              path="/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish"
+              element={<AgentPublishPage />}
+            />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+    const search = () => screen.getByPlaceholderText("Search AI Hubs");
+    fireEvent.change(search(), { target: { value: "partners" } });
+    expect(search()).toHaveValue("partners");
+    fireEvent.click(screen.getByRole("button", { name: "Other project" }));
+    // The search typed for the finance agent doesn't carry over to the hr agent.
+    expect(search()).toHaveValue("");
   });
 });

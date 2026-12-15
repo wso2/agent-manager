@@ -131,6 +131,35 @@ describe("agentLandingPageFromDetails", () => {
     // No "[" is left unescaped, so Markdown reads no link or image.
     expect(page).not.toMatch(/(^|[^\\])\[/m);
   });
+  it("leaves out any URL that carries a user name or password", () => {
+    const page = agentLandingPageFromDetails(
+      { displayName: "Triage", description: "" },
+      [],
+      "https://gw/a2a",
+      "https://user:secret@gw/a2a/card.json",
+    );
+    expect(page).not.toContain("secret");
+    expect(page).not.toContain("Agent Card is at");
+    expect(page).toContain("```\nhttps://gw/a2a\n```");
+    // A production URL with credentials: no Connect section at all.
+    expect(
+      agentLandingPageFromDetails(
+        { displayName: "Triage", description: "" },
+        [],
+        "https://token@gw/a2a",
+        "https://gw/a2a/card.json",
+      ),
+    ).toBe("# Triage\n");
+    // Not a URL the browser reads, but it looks like one with credentials.
+    expect(
+      agentLandingPageFromDetails(
+        { displayName: "Triage", description: "" },
+        [],
+        "not a url://me:pw@x/a2a",
+      ),
+    ).toBe("# Triage\n");
+  });
+
   it("leaves out what it doesn't know", () => {
     expect(agentLandingPageFromDetails({ displayName: "", description: "" }, [])).toBe("# Agent\n");
   });

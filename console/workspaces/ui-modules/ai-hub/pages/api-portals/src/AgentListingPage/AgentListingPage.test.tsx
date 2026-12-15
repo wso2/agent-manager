@@ -18,7 +18,7 @@
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
 import { SnackBarProvider } from "@agent-management-platform/views";
@@ -39,6 +39,9 @@ const state = vi.hoisted(() => ({
   liveCard: null as Record<string, unknown> | null,
   liveCardFails: false,
   livePageFails: false,
+  draftPageFails: false,
+  thumbFails: [] as string[],
+  contentRefetch: vi.fn(),
   draftFails: false,
   portalStatus: "active",
   image: null as Blob | null,
@@ -71,11 +74,20 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
     isError: false,
     error: null,
   });
+  const failed = (message: string) => ({
+    ...loaded(undefined),
+    isSuccess: false,
+    isError: true,
+    error: new Error(message),
+  });
   const mutation = (fn: unknown) => ({ mutateAsync: fn, mutate: fn, isPending: false });
   return {
     useTrack: () => ({ track: vi.fn() }),
     isListingChangedError: real.isListingChangedError,
     isListingHandleTakenError: real.isListingHandleTakenError,
+    isNestedTooDeeply: real.isNestedTooDeeply,
+    CARD_TOO_DEEP_MESSAGE: real.CARD_TOO_DEEP_MESSAGE,
+    MAX_AGENT_CARD_DEPTH: real.MAX_AGENT_CARD_DEPTH,
     apiPortalErrorMessage: real.apiPortalErrorMessage,
     useGetAPIPortal: () => loaded({ handle: "partners", name: "Partners", status: state.portalStatus }),
     useGetAgent: () => loaded(state.agent),
@@ -108,10 +120,13 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
       tier === "publication" && state.liveCardFails
         ? { ...loaded(undefined), isSuccess: false, isError: true, error: new Error("card away") }
         : loaded(tier === "draft" ? state.draftCard : state.liveCard),
-    useGetAgentListingThumbnail: () => loaded(state.image),
+    useGetAgentListingThumbnail: (_p: unknown, tier: string) =>
+      state.thumbFails.includes(tier)
+        ? { ...failed("image away"), refetch: state.contentRefetch }
+        : loaded(state.image),
     useGetAgentListingLandingPage: (_p: unknown, tier: string) =>
-      tier === "publication" && state.livePageFails
-        ? { ...loaded(undefined), isSuccess: false, isError: true, error: new Error("page away") }
+      (tier === "publication" && state.livePageFails) || (tier === "draft" && state.draftPageFails)
+        ? { ...failed("page away"), refetch: state.contentRefetch }
         : loaded(state.page),
     useSaveAgentPublicationDraft: () => mutation(state.save),
     useReplaceAgentPublicationDraftCard: () => mutation(state.card),
@@ -195,6 +210,8 @@ beforeEach(() => {
   state.liveCard = null;
   state.liveCardFails = false;
   state.livePageFails = false;
+  state.draftPageFails = false;
+  state.thumbFails = [];
   state.draftFails = false;
   state.portalStatus = "active";
   state.image = null;
@@ -216,9 +233,8 @@ describe("AgentListingPage", () => {
     expect(screen.getByLabelText("Production URL")).toHaveValue(
       "https://gw.example.com/a2a/triage",
     );
-    expect(screen.getByLabelText("Agent Card URL (optional)")).toHaveValue(
-      "https://gw.example.com/a2a/triage/.well-known/agent-card.json",
-    );
+    // The card URL isn't edited here: it comes from the agent.
+    expect(screen.queryByLabelText(/Agent Card URL/)).not.toBeInTheDocument();
     expect(button("Save draft")).toBeDisabled();
 
     fireEvent.click(button("Publish"));
@@ -691,5 +707,231 @@ describe("AgentListingPage", () => {
     renderPage();
     expect(screen.getByText(/has changed since this listing was saved/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Load the current Agent Card" })).not.toBeInTheDocument();
+  });
+
+  it("still says an action worked after the user left the page, without pulling them back", async () => {
+    let finish = () => {};
+    state.live = published;
+    state.liveCard = card;
+    state.unpublish.mockImplementation(
+      () => new Promise<void>((resolve) => (finish = resolve)),
+    );
+    const Where = () => <div data-testid="where">{useLocation().pathname}</div>;
+    const start = "/org/acme/project/finance/agents/triage/environment/default/publish/partners";
+    const client = new QueryClient();
+    const tree = (shown: boolean) => (
+      <QueryClientProvider client={client}>
+        <MemoryRouter initialEntries={[start]}>
+          <SnackBarProvider>
+            <ConfirmationDialogProvider>
+              {shown ? (
+                <Routes>
+                  <Route path={PATH} element={<AgentListingPage />} />
+                </Routes>
+              ) : (
+                <div>another page</div>
+              )}
+              <Where />
+            </ConfirmationDialogProvider>
+          </SnackBarProvider>
+        </MemoryRouter>
+      </QueryClientProvider>
+    );
+    const { rerender } = render(tree(true));
+    fireEvent.click(button("Unpublish"));
+    typeToConfirm("Triage");
+    fireEvent.click(screen.getAllByRole("button", { name: "Unpublish" }).at(-1)!);
+    await waitFor(() => expect(state.unpublish).toHaveBeenCalled());
+    // The user goes elsewhere while it runs.
+    rerender(tree(false));
+    finish();
+    expect(await screen.findByText("Unpublished from Partners.")).toBeInTheDocument();
+    expect(screen.getByTestId("where")).toHaveTextContent(start);
+  });
+
+  it("refuses an Agent Card nested too deeply before saving anything, and still opens", async () => {
+    let deep: Record<string, unknown> = { leaf: true };
+    for (let i = 0; i < 10_000; i++) deep = { x: deep };
+    const deepCard = { ...card, extensions: deep };
+    state.agentNow = { ...state.agentNow, agentCard: deepCard };
+    renderPage();
+    // Details work.
+    expect(screen.getByLabelText("Name")).toHaveValue("Invoice triage");
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v9" } });
+    expect(screen.getByLabelText("Version")).toHaveValue("v9");
+    fireEvent.click(button("Save draft"));
+    expect(
+      await screen.findByText(/The Agent Card is nested too deeply to publish\./),
+    ).toBeInTheDocument();
+    fireEvent.click(button("Publish"));
+    expect(state.save).not.toHaveBeenCalled();
+    expect(state.card).not.toHaveBeenCalled();
+    expect(state.publish).not.toHaveBeenCalled();
+    // On the Agent Card tab: the preview, and a note instead of the JSON.
+    expect(screen.getByText("Sort invoices")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "JSON" }));
+    expect(screen.getByText(/nested too deeply to show as JSON/)).toBeInTheDocument();
+  });
+
+  describe("a thumbnail or landing page that can't be read", () => {
+    it("keeps a live listing usable: Unpublish works, and the landing tab says so with a retry", async () => {
+      state.live = { ...published, hasLandingPage: true };
+      state.liveCard = card;
+      state.livePageFails = true;
+      renderPage();
+      expect(screen.queryByText("Couldn't load this listing")).not.toBeInTheDocument();
+      expect(screen.queryByText("Part of this listing couldn't be loaded")).not.toBeInTheDocument();
+      openTab("Landing page");
+      expect(screen.getByText("The published landing page couldn't be loaded.")).toBeInTheDocument();
+      fireEvent.click(button("Try again"));
+      expect(state.contentRefetch).toHaveBeenCalled();
+      fireEvent.click(button("Unpublish"));
+      typeToConfirm("Triage");
+      fireEvent.click(screen.getAllByRole("button", { name: "Unpublish" }).at(-1)!);
+      expect(await screen.findByText("elsewhere")).toBeInTheDocument();
+      expect(state.unpublish).toHaveBeenCalled();
+    });
+
+    it("keeps Deprecate working when the published landing page can't be read", async () => {
+      state.live = { ...published, hasLandingPage: true };
+      state.liveCard = card;
+      state.livePageFails = true;
+      renderPage();
+      fireEvent.click(button("More publish actions"));
+      fireEvent.click(screen.getByRole("menuitem", { name: /Deprecate/ }));
+      fireEvent.click(button("Deprecate"));
+      typeToConfirm("Triage");
+      fireEvent.click(screen.getAllByRole("button", { name: "Deprecate" }).at(-1)!);
+      expect(await screen.findByText("elsewhere")).toBeInTheDocument();
+      expect(state.deprecate).toHaveBeenCalled();
+    });
+
+    it("opens with the thumbnail missing, and saves without touching it", async () => {
+      state.draft = { ...listing, hasThumbnail: true };
+      state.draftCard = card;
+      state.thumbFails = ["draft"];
+      renderPage();
+      expect(screen.getByText("The thumbnail couldn't be loaded.")).toBeInTheDocument();
+      expect(button("Add thumbnail")).toBeInTheDocument();
+      fireEvent.click(button("Try again"));
+      expect(state.contentRefetch).toHaveBeenCalled();
+      fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+      fireEvent.click(button("Save draft"));
+      await waitFor(() => expect(state.save).toHaveBeenCalled());
+      // Neither removed nor replaced.
+      expect(state.content).not.toHaveBeenCalled();
+    });
+
+    it("never sends a draft landing page it couldn't read, and fills it in once read", async () => {
+      state.draft = { ...listing, hasLandingPage: true };
+      state.draftCard = card;
+      state.draftPageFails = true;
+      state.page = "# Saved page";
+      state.contentRefetch.mockImplementation(() => {
+        state.draftPageFails = false;
+      });
+      renderPage();
+      openTab("Landing page");
+      expect(screen.getByText(/The landing page couldn't be loaded/)).toBeInTheDocument();
+      openTab("Details");
+      fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+      fireEvent.click(button("Save draft"));
+      await waitFor(() => expect(state.save).toHaveBeenCalled());
+      expect(state.content).not.toHaveBeenCalled();
+      // Read on Try again: the tab shows what is saved.
+      openTab("Landing page");
+      fireEvent.click(button("Try again"));
+      openTab("Details");
+      openTab("Landing page");
+      expect(await screen.findByDisplayValue("# Saved page")).toBeInTheDocument();
+    });
+
+    it("won't make a first draft that would drop the published landing page it couldn't read", async () => {
+      state.live = { ...published, hasLandingPage: true };
+      state.liveCard = card;
+      state.livePageFails = true;
+      renderPage();
+      fireEvent.click(button("Draft"));
+      fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+      fireEvent.click(button("Save draft"));
+      expect(
+        await screen.findByText(/The published landing page couldn't be loaded, so a draft/),
+      ).toBeInTheDocument();
+      expect(state.save).not.toHaveBeenCalled();
+    });
+
+    it("still stops the page when the Agent Card can't be read", () => {
+      state.live = published;
+      state.liveCardFails = true;
+      renderPage();
+      expect(screen.getByText("Couldn't load this listing")).toBeInTheDocument();
+    });
+  });
+
+  describe("the Agent Card URL, taken from the agent", () => {
+    const gatewayCardUrl = "https://gw.example.com/a2a/triage/.well-known/agent-card.json";
+
+    it("is shown read only, to copy, on the Agent Card tab", () => {
+      renderPage();
+      openTab("Agent Card");
+      const field = screen.getByLabelText("Agent Card URL");
+      expect(field).toHaveValue(gatewayCardUrl);
+      expect(field).toHaveAttribute("readonly");
+    });
+
+    it("uses a direct agent's registered card URL", async () => {
+      const registered = "https://agent.example.com/.well-known/agent-card.json";
+      state.agentNow = {
+        ...state.agentNow,
+        direct: true,
+        agentUrl: "https://agent.example.com/a2a",
+        cardUrl: registered,
+      };
+      renderPage();
+      openTab("Agent Card");
+      expect(screen.getByLabelText("Agent Card URL")).toHaveValue(registered);
+      fireEvent.click(button("Publish"));
+      await waitFor(() => expect(state.save).toHaveBeenCalled());
+      expect(state.save.mock.calls[0][0].body.cardUrl).toBe(registered);
+    });
+
+    it("keeps the listing's saved card URL until the agent's current card is loaded", async () => {
+      const current = "https://gw.example.com/a2a/triage-v2/.well-known/agent-card.json";
+      state.agentNow = { ...state.agentNow, cardUrl: current };
+      state.draft = listing;
+      state.draftCard = { name: "Invoice triage", version: "2.0.0" };
+      renderPage();
+      openTab("Agent Card");
+      expect(screen.getByLabelText("Agent Card URL")).toHaveValue(gatewayCardUrl);
+      openTab("Details");
+      fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+      fireEvent.click(button("Save draft"));
+      await waitFor(() => expect(state.save).toHaveBeenCalledTimes(1));
+      expect(state.save.mock.calls[0][0].body.cardUrl).toBe(gatewayCardUrl);
+      // Taking the agent's current card takes its card URL too.
+      fireEvent.click(button("Load the current Agent Card"));
+      openTab("Agent Card");
+      expect(screen.getByLabelText("Agent Card URL")).toHaveValue(current);
+      fireEvent.click(button("Save draft"));
+      await waitFor(() => expect(state.save).toHaveBeenCalledTimes(2));
+      expect(state.save.mock.calls[1][0].body.cardUrl).toBe(current);
+    });
+
+    it("sends the agent's current card URL when a new draft is made from the live listing", async () => {
+      const current = "https://gw.example.com/a2a/triage-v2/.well-known/agent-card.json";
+      state.agentNow = { ...state.agentNow, cardUrl: current };
+      state.live = published;
+      state.liveCard = card;
+      renderPage();
+      // The published version shows the URL it was published with.
+      openTab("Agent Card");
+      expect(screen.getByLabelText("Agent Card URL")).toHaveValue(gatewayCardUrl);
+      fireEvent.click(button("Draft"));
+      openTab("Details");
+      fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+      fireEvent.click(button("Save draft"));
+      await waitFor(() => expect(state.save).toHaveBeenCalled());
+      expect(state.save.mock.calls[0][0].body.cardUrl).toBe(current);
+    });
   });
 });

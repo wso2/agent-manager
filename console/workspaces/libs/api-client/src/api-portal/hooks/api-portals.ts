@@ -104,6 +104,8 @@ import {
   useApiQuery,
 } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
+import { POLL_INTERVAL } from "../../shared/utils";
+import { depthSafeSharing } from "../card-depth";
 
 export function useListAPIPortals(
   params: ListAPIPortalsPathParams,
@@ -561,24 +563,18 @@ export function useSaveMCPProxyDraftContent() {
 // A2A agents. The keys sit under "agent-publications", so every agent publishing mutation
 // refreshes them all, as for MCP proxies.
 
-/** How often the agent's publications are read again while its card is being fetched. */
-export const AGENT_CARD_POLL_MS = 10_000;
-
-/** How many reads polling makes at most (about five minutes); then the page is left as it is. */
-export const AGENT_CARD_MAX_POLLS = 30;
-
 /**
- * Polls while the agent's card is being fetched; stops once it is read or can't be, when a read
- * fails (the page shows the error and its Try again), and after AGENT_CARD_MAX_POLLS reads.
+ * Agent Manager's rule for a status the server is still working on (as for the gateway's Agent
+ * Card): read again every POLL_INTERVAL while the card is being fetched (NOT_READY), and stop on
+ * any other status, with no data, or when a read fails (the page shows the error and its Try
+ * again). No cap: a NOT_READY that comes back later is polled again.
  */
 export function agentCardPollInterval(state: {
   data?: AgentPublicationListResponse;
   status?: string;
-  dataUpdateCount?: number;
 }): number | false {
   if (state.status === "error") return false;
-  if ((state.dataUpdateCount ?? 0) > AGENT_CARD_MAX_POLLS) return false;
-  return state.data?.cardStatus === "NOT_READY" ? AGENT_CARD_POLL_MS : false;
+  return state.data?.cardStatus === "NOT_READY" ? POLL_INTERVAL : false;
 }
 
 export function useListAgentPublications(params: AgentPublicationsPathParams) {
@@ -590,6 +586,8 @@ export function useListAgentPublications(params: AgentPublicationsPathParams) {
     enabled: portalPresent && !!params.orgName && !!params.projectName && !!params.agentName,
     // The card is being fetched: read again until it is, so Publish turns on by itself.
     refetchInterval: (query) => agentCardPollInterval(query.state),
+    // The answer holds the agent's card, which may be nested too deeply to share by recursion.
+    structuralSharing: depthSafeSharing,
   });
 }
 
@@ -628,6 +626,7 @@ export function useGetAgentListingCard(
   return useApiQuery<AgentCard | null>({
     queryKey: ["agent-publications", `${tier}-card`, params, options?.revision],
     queryFn: () => getAgentListingCard(params, tier, getToken),
+    structuralSharing: depthSafeSharing,
     enabled: portalPresent && agentListingEnabled(params) && (options?.enabled ?? true),
   });
 }
