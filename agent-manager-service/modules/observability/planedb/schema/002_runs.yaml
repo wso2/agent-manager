@@ -1,7 +1,8 @@
 module: observability
 # The runs the plane's schedule makes from its copy of the monitors, and each
-# run's totals for each evaluator. Per-trace scores and explanations are never
-# kept here, only totals. Fractions are stored as parts per million.
+# run's totals for each evaluator, span label and hour. Per-trace scores and
+# explanations are never kept here, only totals. Fractions are stored as parts
+# per million.
 tables:
 
   # One execution of a monitor over one time window. The schedule adds it
@@ -34,14 +35,19 @@ tables:
       - "state IN ('pending', 'running', 'success', 'failed')"
     indexes: [[monitor_id, created_at], [state, created_at], [monitor_id, state], [monitor_id, trace_end], [reported, completed_at]]
 
-  # A run's totals for one of its evaluators, by its display name: how many
-  # traces or spans it scored, skipped and failed, and the mean score. Never
-  # a single score.
+  # A run's totals for one of its evaluators, by its display name, for one span
+  # label and one hour: how many traces or spans it scored, skipped and failed,
+  # and the mean score. Never a single score. The monitor summary, chart and
+  # breakdown add these rows up.
   - name: mod_observability_run_totals
     columns:
       - {name: org_id, type: id}
       - {name: run_id, type: id}
       - {name: display_name, type: text, size: 128}
+      # The scored span's agent name or model; empty for a trace's own score.
+      - {name: span_label, type: text, size: 256}
+      # The hour, in UTC, the scored trace started in.
+      - {name: hour, type: time}
       - {name: identifier, type: text, size: 128}
       - {name: level, type: text, size: 16}
       # Every trace or span it was given, skipped and failed ones included.
@@ -50,7 +56,7 @@ tables:
       - {name: failed, type: int}
       # The mean of its scores, 0 to 1,000,000; null when none was scored.
       - {name: mean_ppm, type: int, nullable: true}
-    primary_key: [run_id, display_name]
+    primary_key: [run_id, display_name, span_label, hour]
     foreign_keys:
       - {columns: [org_id, run_id], references: mod_observability_runs, ref_columns: [org_id, id], on_delete: cascade}
 

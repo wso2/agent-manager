@@ -31,13 +31,15 @@ CREATE TABLE mod_observability_run_totals (
     org_id UUID NOT NULL,
     run_id UUID NOT NULL,
     display_name VARCHAR(128) NOT NULL,
+    span_label VARCHAR(256) NOT NULL,
+    hour TIMESTAMPTZ NOT NULL,
     identifier VARCHAR(128) NOT NULL,
     level VARCHAR(16) NOT NULL,
     total INTEGER NOT NULL,
     skipped INTEGER NOT NULL,
     failed INTEGER NOT NULL,
     mean_ppm INTEGER,
-    CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, display_name),
+    CONSTRAINT pk_mod_observability_run_totals PRIMARY KEY (run_id, display_name, span_label, hour),
     CONSTRAINT fk_mod_observability_run_totals_org_id_run_id FOREIGN KEY (org_id, run_id) REFERENCES mod_observability_runs (org_id, id) ON DELETE CASCADE
 );
 

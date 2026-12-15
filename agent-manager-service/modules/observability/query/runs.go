@@ -95,10 +95,10 @@ func (row runRow) response(monitorName string, totals []runTotalRow) RunResponse
 	if out.Evaluators == nil {
 		out.Evaluators = []obsproto.MonitorEvaluator{}
 	}
-	for _, t := range totals {
+	for _, t := range byEvaluator(totals) {
 		mean := any(nil)
-		if t.MeanPPM != nil {
-			mean = float64(*t.MeanPPM) / 1e6
+		if t.Mean != nil {
+			mean = *t.Mean
 		}
 		out.Scores = append(out.Scores, ScoreSummary{
 			EvaluatorName: t.DisplayName, Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
@@ -120,7 +120,7 @@ func runTotals(db *gorm.DB, runIDs []string) (map[string][]runTotalRow, error) {
 		return out, nil
 	}
 	var rows []runTotalRow
-	if err := db.Where("run_id IN ?", runIDs).Order("run_id, display_name").Find(&rows).Error; err != nil {
+	if err := db.Where("run_id IN ?", runIDs).Order("run_id, display_name, span_label, hour").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {

@@ -120,7 +120,11 @@ func TestOneRunOfAMonitorAtATime(t *testing.T) {
 		assert.Equal(t, runPending, runNow(t, db, newer).State)
 
 		mean := 750_000
-		totals := []runTotalRow{{OrgID: orgOne, RunID: older, DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 4, Skipped: 1, MeanPPM: &mean}}
+		hour := clock.now().UTC().Truncate(time.Hour)
+		totals := []runTotalRow{{
+			OrgID: orgOne, RunID: older, DisplayName: "Speed", SpanLabel: "planner", Hour: hour, Identifier: "latency_performance", Level: "agent",
+			Total: 4, Skipped: 1, MeanPPM: &mean,
+		}}
 		require.ErrorIs(t, q.finish(ctx, older, "not-its-lease", runSuccess, "", totals), errNotHeld)
 		require.NoError(t, q.finish(ctx, older, deref(first.ClaimedBy), runSuccess, "", totals))
 		require.ErrorIs(t, q.finish(ctx, older, deref(first.ClaimedBy), runFailed, "again", nil), errNotHeld, "a run ends once")
@@ -130,6 +134,9 @@ func TestOneRunOfAMonitorAtATime(t *testing.T) {
 		require.NotNil(t, done.CompletedAt)
 		var kept []runTotalRow
 		require.NoError(t, db.Where("run_id = ?", older).Find(&kept).Error)
+		require.Len(t, kept, 1)
+		assert.True(t, kept[0].Hour.Equal(hour), "the hour is kept: %s", kept[0].Hour)
+		kept[0].Hour = hour
 		assert.Equal(t, totals, kept)
 
 		second, err := q.claim(ctx)
@@ -208,4 +215,25 @@ func TestRunIsTakenThreeTimesThenFails(t *testing.T) {
 			assert.Equal(t, message, deref(row.Error))
 		}
 	})
+}
+
+// TestRunTotalsAddUpPerEvaluator: a run's totals for each span label and hour add up to one line per evaluator, whose
+// mean weighs each row by the scores it holds.
+func TestRunTotalsAddUpPerEvaluator(t *testing.T) {
+	ppm := func(v int) *int { return &v }
+	hour := testNow.Truncate(time.Hour)
+	got := byEvaluator([]runTotalRow{
+		{DisplayName: "Tone", SpanLabel: "planner", Hour: hour, Identifier: "tone", Level: "agent", Total: 3, Skipped: 1, MeanPPM: ppm(500_000)},
+		{DisplayName: "Tone", SpanLabel: "writer", Hour: hour, Identifier: "tone", Level: "agent", Total: 6, Failed: 2, MeanPPM: ppm(1_000_000)},
+		{DisplayName: "Tone", SpanLabel: "writer", Hour: hour.Add(time.Hour), Identifier: "tone", Level: "agent", Total: 2, Skipped: 2},
+		{DisplayName: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
+	})
+	require.Len(t, got, 2)
+	require.NotNil(t, got[0].Mean)
+	assert.InDelta(t, (0.5*2+1.0*4)/6, *got[0].Mean, 1e-9)
+	got[0].Mean = nil
+	assert.Equal(t, []evaluatorTotal{
+		{DisplayName: "Tone", Identifier: "tone", Level: "agent", Total: 11, Skipped: 3, Failed: 2},
+		{DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 1, Failed: 1},
+	}, got)
 }

@@ -174,10 +174,13 @@ func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope, obsproto.UserMonitorExecuteScope)
 	mon := addMonitor(t, db, orgOne, monitorPast, nil, testNow)
 	first := addRun(t, db, mon, testNow.Add(-time.Hour))
-	done, mean := testNow.Add(-30*time.Minute), 750_000
+	done, half, most := testNow.Add(-30*time.Minute), 500_000, 875_000
 	require.NoError(t, db.Model(&runRow{}).Where("id = ?", first).Updates(map[string]any{"state": runSuccess, "started_at": done, "completed_at": done}).Error)
-	require.NoError(t, db.Create(&runTotalRow{
-		OrgID: orgOne, RunID: first, DisplayName: "Speed", Identifier: "latency_performance", Level: "trace", Total: 4, Skipped: 1, MeanPPM: &mean,
+	// One evaluator's totals over two hours add up to 4 given, 1 skipped and a mean of 0.75.
+	hour := testNow.Add(-3 * time.Hour).Truncate(time.Hour)
+	require.NoError(t, db.Create(&[]runTotalRow{
+		{OrgID: orgOne, RunID: first, DisplayName: "Speed", Hour: hour, Identifier: "latency_performance", Level: "trace", Total: 2, Skipped: 1, MeanPPM: &half},
+		{OrgID: orgOne, RunID: first, DisplayName: "Speed", Hour: hour.Add(time.Hour), Identifier: "latency_performance", Level: "trace", Total: 2, MeanPPM: &most},
 	}).Error)
 	require.NoError(t, db.Model(&monitorCopy{}).Where("id = ?", mon.ID).
 		Update("evaluators", `[{"identifier":"answer_relevancy","displayName":"Relevance"}]`).Error)

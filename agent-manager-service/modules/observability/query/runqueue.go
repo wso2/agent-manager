@@ -54,6 +54,8 @@ const (
 	maxWaitingRuns = 5
 	// maxRunError is the error column's size.
 	maxRunError = 1024
+	// totalsBatch is how many totals rows one insert holds.
+	totalsBatch = 200
 	// runOrder is the order runs are taken in: oldest first.
 	runOrder = "created_at, id"
 )
@@ -95,20 +97,60 @@ type runRow struct {
 
 func (runRow) TableName() string { return runsTable }
 
-// runTotalRow is a run's totals for one of its evaluators; mean_ppm is the mean score in millionths.
+// runTotalRow is a run's totals for one of its evaluators, one span label and one hour of trace starts; mean_ppm is
+// the mean score in millionths.
 type runTotalRow struct {
 	OrgID       string `gorm:"column:org_id"`
 	RunID       string `gorm:"column:run_id;primaryKey"`
 	DisplayName string `gorm:"column:display_name;primaryKey"`
-	Identifier  string `gorm:"column:identifier"`
-	Level       string `gorm:"column:level"`
-	Total       int    `gorm:"column:total"`
-	Skipped     int    `gorm:"column:skipped"`
-	Failed      int    `gorm:"column:failed"`
-	MeanPPM     *int   `gorm:"column:mean_ppm"`
+	// SpanLabel is the scored spans' agent name or model; empty for a trace's own score.
+	SpanLabel string `gorm:"column:span_label;primaryKey"`
+	// Hour is the hour, in UTC, the scored traces started in.
+	Hour       time.Time `gorm:"column:hour;primaryKey"`
+	Identifier string    `gorm:"column:identifier"`
+	Level      string    `gorm:"column:level"`
+	Total      int       `gorm:"column:total"`
+	Skipped    int       `gorm:"column:skipped"`
+	Failed     int       `gorm:"column:failed"`
+	MeanPPM    *int      `gorm:"column:mean_ppm"`
 }
 
 func (runTotalRow) TableName() string { return runTotalsTable }
+
+// evaluatorTotal is a run's totals for one evaluator, over every span label and hour.
+type evaluatorTotal struct {
+	DisplayName, Identifier, Level string
+	Total, Skipped, Failed         int
+	// Mean is the mean of the scores, from 0 to 1; nil when none was scored.
+	Mean *float64
+}
+
+// byEvaluator adds a run's totals up for each evaluator, in the rows' order.
+func byEvaluator(rows []runTotalRow) []evaluatorTotal {
+	var out []evaluatorTotal
+	index := map[string]int{}
+	scored, sums := map[string]int{}, map[string]float64{}
+	for _, row := range rows {
+		i, ok := index[row.DisplayName]
+		if !ok {
+			i = len(out)
+			index[row.DisplayName] = i
+			out = append(out, evaluatorTotal{DisplayName: row.DisplayName, Identifier: row.Identifier, Level: row.Level})
+		}
+		out[i].Total, out[i].Skipped, out[i].Failed = out[i].Total+row.Total, out[i].Skipped+row.Skipped, out[i].Failed+row.Failed
+		if n := row.Total - row.Skipped - row.Failed; row.MeanPPM != nil && n > 0 {
+			scored[row.DisplayName] += n
+			sums[row.DisplayName] += float64(*row.MeanPPM) / 1e6 * float64(n)
+		}
+	}
+	for i := range out {
+		if n := scored[out[i].DisplayName]; n > 0 {
+			mean := min(max(sums[out[i].DisplayName]/float64(n), 0), 1)
+			out[i].Mean = &mean
+		}
+	}
+	return out
+}
 
 // lockMonitor locks a monitor's row for the rest of tx, so its runs change one at a time; gorm.ErrRecordNotFound when the copy holds no such monitor.
 func lockMonitor(tx *gorm.DB, orgID, monitorID string) error {
@@ -225,7 +267,7 @@ func (q runQueue) finish(ctx context.Context, runID, lease, state, message strin
 		case len(totals) == 0:
 			return nil
 		}
-		return tx.Create(&totals).Error
+		return tx.CreateInBatches(&totals, totalsBatch).Error
 	})
 }
 
