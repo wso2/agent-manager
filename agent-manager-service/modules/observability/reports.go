@@ -42,6 +42,9 @@ const (
 	// keepReports is how long an instance's last report is kept: an instance
 	// silent for longer, such as a replaced container, is forgotten.
 	keepReports = 24 * time.Hour
+	// staleRunner is how long ago a runner may have last asked for work and
+	// still count as there; a runner asks at least once a minute.
+	staleRunner = 2 * time.Minute
 )
 
 // Health's notes.
@@ -49,14 +52,16 @@ const (
 	noReport      = "observability-query has not reported yet"
 	reportIsStale = "observability-query has not reported in the last 90 seconds"
 	keysAreStale  = "observability-query has not fetched the keys that check user tokens in the last 10 minutes: a key added or removed may not be in use yet"
+	runsWaitAlone = "monitor runs are waiting and no evaluation runner has asked for work in the last 2 minutes: start a runner, or check that it reaches the runner port with the runner token"
 	noRecentSpans = "no spans in the last day: the collector may be down, or no agent is sending"
 )
 
 // Health's lines from observability-query's report: the collector, which
 // opens no channel, and the keys observability-query keeps for it.
 const (
-	collector = "otel-collector"
-	keysLine  = "keys"
+	collector  = "otel-collector"
+	keysLine   = "keys"
+	runnerLine = "evaluation-runner"
 )
 
 // storeName is a store's name as observability-query reports it.
@@ -70,7 +75,10 @@ type healthReport struct {
 	NewestSpan         *time.Time `gorm:"column:newest_span"`
 	KeysFileAgeSeconds int64      `gorm:"column:keys_file_age_seconds"`
 	Error              string     `gorm:"column:error"`
-	ReportedAt         time.Time  `gorm:"column:reported_at"`
+	// RunnerAskedAgeSeconds is nil when no runner asked since the instance started.
+	RunnerAskedAgeSeconds *int64    `gorm:"column:runner_asked_age_seconds"`
+	RunsWaiting           *int64    `gorm:"column:runs_waiting"`
+	ReportedAt            time.Time `gorm:"column:reported_at"`
 }
 
 func (healthReport) TableName() string { return "mod_observability_reports" }
@@ -91,6 +99,7 @@ func (h reports) report(ctx context.Context, from *planeConn, msg obsproto.Messa
 	row := healthReport{
 		Instance: from.instance, Store: rep.Store, StoreReachable: rep.StoreReachable,
 		KeysFileAgeSeconds: max(rep.KeysFileAgeSeconds, 0), Error: rep.Error, ReportedAt: dbx.Now(),
+		RunnerAskedAgeSeconds: notBelowZero(rep.RunnerAskedAgeSeconds), RunsWaiting: notBelowZero(rep.RunsWaiting),
 	}
 	if rep.NewestSpan != nil {
 		t := rep.NewestSpan.UTC().Truncate(time.Microsecond)
@@ -101,6 +110,7 @@ func (h reports) report(ctx context.Context, from *planeConn, msg obsproto.Messa
 		return db.Model(&healthReport{}).Where("instance = ?", row.Instance).Updates(map[string]any{
 			"store": row.Store, "store_reachable": row.StoreReachable, "newest_span": row.NewestSpan,
 			"keys_file_age_seconds": row.KeysFileAgeSeconds, "error": row.Error, "reported_at": row.ReportedAt,
+			"runner_asked_age_seconds": row.RunnerAskedAgeSeconds, "runs_waiting": row.RunsWaiting,
 		}).Error
 	}); err != nil {
 		return fmt.Errorf("keeping the report: %w", err)
@@ -109,6 +119,15 @@ func (h reports) report(ctx context.Context, from *planeConn, msg obsproto.Messa
 		h.log.WarnContext(ctx, "observability: removing old health reports failed", "error", err)
 	}
 	return nil
+}
+
+// notBelowZero is v, or 0 when v is below it.
+func notBelowZero(v *int64) *int64 {
+	if v != nil && *v < 0 {
+		zero := int64(0)
+		return &zero
+	}
+	return v
 }
 
 // health is the newest report: the store, whether it answered, its newest
@@ -130,8 +149,15 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 		"keysFileAgeSeconds": r.KeysFileAgeSeconds,
 		collector:            collectorLine(r, now),
 		keysLine:             keysAgeLine(r, now),
+		runnerLine:           runnerAskedLine(r, now),
 	}
 	var notes []string
+	if r.RunsWaiting != nil {
+		detail["runsWaiting"] = *r.RunsWaiting
+		if *r.RunsWaiting > 0 && !runnerAskedLately(r, now) {
+			notes = append(notes, runsWaitAlone)
+		}
+	}
 	if now.Sub(r.ReportedAt) > staleReport {
 		notes = append(notes, reportIsStale)
 	}
@@ -157,7 +183,33 @@ func (h reports) health(ctx context.Context, now time.Time) map[string]any {
 
 // withoutReport is Health's detail when there is no report to show.
 func withoutReport(why string) map[string]any {
-	return map[string]any{"report": why, collector: "unknown: " + why, keysLine: "unknown: " + why}
+	return map[string]any{"report": why, collector: "unknown: " + why, keysLine: "unknown: " + why, runnerLine: "unknown: " + why}
+}
+
+// runnerAsked is how long before now a runner last asked for work, as far as the report shows; false when none has.
+func runnerAsked(r healthReport, now time.Time) (time.Duration, bool) {
+	if r.RunnerAskedAgeSeconds == nil {
+		return 0, false
+	}
+	return time.Duration(*r.RunnerAskedAgeSeconds)*time.Second + max(now.Sub(r.ReportedAt), 0), true
+}
+
+// runnerAskedLately reports whether a runner asked for work within staleRunner.
+func runnerAskedLately(r healthReport, now time.Time) bool {
+	ago, asked := runnerAsked(r, now)
+	return asked && ago <= staleRunner
+}
+
+// runnerAskedLine says when an evaluation runner last asked for work.
+func runnerAskedLine(r healthReport, now time.Time) string {
+	ago, asked := runnerAsked(r, now)
+	switch {
+	case !asked:
+		return "no runner has asked for work since observability-query started"
+	case ago > staleRunner:
+		return "no runner has asked for work for " + age(ago)
+	}
+	return "a runner asked for work " + age(ago) + " ago"
 }
 
 // collectorLine says when the newest span arrived, as far as the report shows.

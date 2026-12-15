@@ -59,5 +59,9 @@ tables:
       - {name: newest_span, type: time, nullable: true}
       - {name: keys_file_age_seconds, type: int}
       - {name: error, type: text, size: 32}
+      # How long before the report an evaluation runner last asked for work,
+      # and how many monitor runs waited for one.
+      - {name: runner_asked_age_seconds, type: int, nullable: true}
+      - {name: runs_waiting, type: int, nullable: true}
       - {name: reported_at, type: time}
     primary_key: [instance]

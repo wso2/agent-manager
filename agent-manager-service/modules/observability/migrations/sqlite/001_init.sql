@@ -40,6 +40,8 @@ CREATE TABLE mod_observability_reports (
     newest_span TIMESTAMP,
     keys_file_age_seconds INTEGER NOT NULL,
     error TEXT NOT NULL,
+    runner_asked_age_seconds INTEGER,
+    runs_waiting INTEGER,
     reported_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance),
     CONSTRAINT ck_mod_observability_reports_1 CHECK (store_reachable IS NULL OR store_reachable IN (0, 1))

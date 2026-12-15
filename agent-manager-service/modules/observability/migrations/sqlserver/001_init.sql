@@ -44,6 +44,8 @@ CREATE TABLE mod_observability_reports (
     newest_span DATETIMEOFFSET(6) NULL,
     keys_file_age_seconds INT NOT NULL,
     error NVARCHAR(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    runner_asked_age_seconds INT NULL,
+    runs_waiting INT NULL,
     reported_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY NONCLUSTERED (instance),
     CONSTRAINT ck_mod_observability_reports_1 CHECK (LEN(CONCAT(CAST(instance AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),

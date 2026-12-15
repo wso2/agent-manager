@@ -84,6 +84,11 @@ type Report struct {
 	// Error is a code when the store didn't answer: ErrorUnreachable or
 	// ErrorTimeout. Never the store's own text.
 	Error string `json:"error,omitempty"`
+	// RunnerAskedAgeSeconds is how long ago an evaluation runner last asked this observability-query for work or
+	// renewed a job; absent when none has since it started.
+	RunnerAskedAgeSeconds *int64 `json:"runnerAskedAgeSeconds,omitempty"`
+	// RunsWaiting is how many monitor runs wait for a runner; absent when it could not be counted.
+	RunsWaiting *int64 `json:"runsWaiting,omitempty"`
 }
 
 // Report error codes.

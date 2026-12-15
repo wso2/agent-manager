@@ -224,7 +224,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	scheduling.Go(func() { runReports.Run(ctx) })
 	scheduling.Go(func() { worker.Run(ctx) })
 	go runners.Sweep(ctx)
-	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
+	go query.NewReporter(channel, b.Name, traces, users.Keys, log).ReportRuns(runners, db).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "runnerAddr", runnerLn.Addr().String(), "store", b.Name)
 	return listenAndServe(ctx, served{srv, ln}, served{runnerSrv, runnerLn})
 }

@@ -28,6 +28,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 // reportAs handles rep as a health.report from instance's channel.
@@ -74,15 +75,60 @@ func TestReportKeepsEachInstancesLatest(t *testing.T) {
 	assert.Zero(t, rows[1].KeysFileAgeSeconds)
 }
 
+// TestHealthShowsTheRunnerAndTheWaitingRuns: Health says when an evaluation runner last asked for work and how many
+// runs wait, and notes runs that wait while no runner has asked for two minutes; a report keeps both figures, never
+// below zero.
+func TestHealthShowsTheRunnerAndTheWaitingRuns(t *testing.T) {
+	db := queueDB(t)
+	h := reports{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	ctx := context.Background()
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	n := func(v int64) *int64 { return &v }
+
+	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse", RunnerAskedAgeSeconds: n(20), RunsWaiting: n(3)}))
+	got := h.health(ctx, dbx.Now())
+	assert.Regexp(t, `^a runner asked for work 2\d s ago$`, got["evaluation-runner"])
+	assert.Equal(t, int64(3), got["runsWaiting"])
+	assert.Nil(t, got["notes"], "runs wait, but a runner asked for work lately")
+
+	put := func(r healthReport) { require.NoError(t, db.Save(&r).Error) }
+	put(healthReport{Instance: "q-0", Store: "clickhouse", RunnerAskedAgeSeconds: n(600), RunsWaiting: n(2), ReportedAt: now})
+	got = h.health(ctx, now)
+	assert.Equal(t, "no runner has asked for work for 10 min", got["evaluation-runner"])
+	assert.ElementsMatch(t, []string{runsWaitAlone}, got["notes"])
+
+	put(healthReport{Instance: "q-0", Store: "clickhouse", RunsWaiting: n(1), ReportedAt: now})
+	got = h.health(ctx, now)
+	assert.Equal(t, "no runner has asked for work since observability-query started", got["evaluation-runner"])
+	assert.ElementsMatch(t, []string{runsWaitAlone}, got["notes"])
+
+	// No run waits: a plane with no runner is not a problem.
+	put(healthReport{Instance: "q-0", Store: "clickhouse", RunsWaiting: n(0), ReportedAt: now})
+	got = h.health(ctx, now)
+	assert.Equal(t, int64(0), got["runsWaiting"])
+	assert.Nil(t, got["notes"])
+
+	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse", RunnerAskedAgeSeconds: n(-5), RunsWaiting: n(-1)}))
+	var row healthReport
+	require.NoError(t, db.Where("instance = ?", "q-0").Take(&row).Error)
+	assert.Zero(t, *row.RunnerAskedAgeSeconds)
+	assert.Zero(t, *row.RunsWaiting)
+	require.NoError(t, reportAs(h, "q-0", obsproto.Report{Store: "clickhouse"}))
+	require.NoError(t, db.Where("instance = ?", "q-0").Take(&row).Error)
+	assert.Nil(t, row.RunnerAskedAgeSeconds, "a later report clears what it no longer says")
+	assert.Nil(t, row.RunsWaiting)
+}
+
 func TestHealthShowsTheNewestReport(t *testing.T) {
 	db := queueDB(t)
 	h := reports{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
 	ctx := context.Background()
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	assert.Equal(t, map[string]any{
-		"report":         noReport,
-		"otel-collector": "unknown: observability-query has not reported yet",
-		"keys":           "unknown: observability-query has not reported yet",
+		"report":            noReport,
+		"otel-collector":    "unknown: observability-query has not reported yet",
+		"keys":              "unknown: observability-query has not reported yet",
+		"evaluation-runner": "unknown: observability-query has not reported yet",
 	}, h.health(ctx, now))
 
 	yes, no := true, false
@@ -94,6 +140,7 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 		"store": "clickhouse", "instance": "q-0", "reportedAt": now.Add(-10 * time.Second), "keysFileAgeSeconds": int64(5),
 		"storeReachable": true, "newestSpan": span,
 		"otel-collector": "newest span 1 min ago", "keys": "fetched 15 s ago",
+		"evaluation-runner": "no runner has asked for work since observability-query started",
 	}, h.health(ctx, now))
 
 	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &yes, KeysFileAgeSeconds: 3600, ReportedAt: now.Add(-10 * time.Second)})
@@ -114,6 +161,7 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 	assert.Equal(t, map[string]any{
 		"store": "clickhouse", "instance": "q-0", "reportedAt": now, "keysFileAgeSeconds": int64(0), "storeReachable": false,
 		"otel-collector": "unknown: the store didn't answer", "keys": "fetched 0 s ago",
+		"evaluation-runner": "no runner has asked for work since observability-query started",
 	}, h.health(ctx, now))
 
 	// A store with no reachability check and no newest span says nothing of the collector.

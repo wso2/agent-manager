@@ -39,6 +39,8 @@ CREATE TABLE mod_observability_reports (
     newest_span TIMESTAMPTZ,
     keys_file_age_seconds INTEGER NOT NULL,
     error VARCHAR(32) NOT NULL,
+    runner_asked_age_seconds INTEGER,
+    runs_waiting INTEGER,
     reported_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY (instance)
 );

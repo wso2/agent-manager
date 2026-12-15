@@ -23,6 +23,8 @@ import (
 	"log/slog"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
@@ -83,12 +85,40 @@ type Reporter struct {
 	keys    *Keys
 	log     *slog.Logger
 	now     func() time.Time
+	// runners and runs are set by ReportRuns.
+	runners *Runners
+	runs    *gorm.DB
 }
 
 // NewReporter reports the health of the store named name; keys check user
 // tokens.
 func NewReporter(channel *Channel, name string, traces store.TraceStore, keys *Keys, log *slog.Logger) *Reporter {
 	return &Reporter{channel: channel, name: name, traces: traces, keys: keys, log: log, now: time.Now}
+}
+
+// ReportRuns adds to each report when a runner last asked runners for work and how many runs in db wait for one.
+func (r *Reporter) ReportRuns(runners *Runners, db *gorm.DB) *Reporter {
+	r.runners, r.runs = runners, db
+	return r
+}
+
+// runsWaiting adds to rep when a runner last asked for work and how many runs wait.
+func (r *Reporter) runsWaiting(ctx context.Context, rep *obsproto.Report, now time.Time) {
+	if r.runners == nil {
+		return
+	}
+	if asked := r.runners.LastAsked(); !asked.IsZero() {
+		ago := max(int64(now.Sub(asked).Seconds()), 0)
+		rep.RunnerAskedAgeSeconds = &ago
+	}
+	ctx, cancel := context.WithTimeout(ctx, storeCheckTimeout)
+	defer cancel()
+	var waiting int64
+	if err := r.runs.WithContext(ctx).Model(&runRow{}).Where("state = ?", runPending).Count(&waiting).Error; err != nil {
+		r.log.WarnContext(ctx, "observability-query: counting the waiting runs failed", "error", err)
+		return
+	}
+	rep.RunsWaiting = &waiting
 }
 
 // Run sends a report on the channel every reportInterval until ctx ends, and at once when the channel opens.
@@ -116,6 +146,7 @@ func (r *Reporter) Run(ctx context.Context) {
 func (r *Reporter) report(ctx context.Context) obsproto.Report {
 	now := r.now()
 	rep := obsproto.Report{Store: r.name, KeysFileAgeSeconds: max(int64(now.Sub(r.keys.checkedAt()).Seconds()), 0)}
+	r.runsWaiting(ctx, &rep, now)
 	reader, ok := r.traces.(store.NewestSpanReader)
 	if !ok {
 		return rep

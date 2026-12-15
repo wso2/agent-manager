@@ -1492,6 +1492,8 @@ CREATE TABLE mod_observability_reports (
     newest_span DATETIMEOFFSET(6) NULL,
     keys_file_age_seconds INT NOT NULL,
     error NVARCHAR(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    runner_asked_age_seconds INT NULL,
+    runs_waiting INT NULL,
     reported_at DATETIMEOFFSET(6) NOT NULL,
     CONSTRAINT pk_mod_observability_reports PRIMARY KEY NONCLUSTERED (instance),
     CONSTRAINT ck_mod_observability_reports_1 CHECK (LEN(CONCAT(CAST(instance AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255),
@@ -1619,7 +1621,7 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'001_init', N'f2bd66a2d53f3fdc732080f33e0a977f34d11fa90026aeb909297d72bce4a1f2', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-gateway', N'002_gateway_span_keys', N'251ae4f4c9176d6173698919498264af9af816d5e6083c2ff9498023a59aaaa5', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'ai-hub', N'001_init', N'7bbc072cc017ca75444f06c2bef9235474c97298fcb8af7628216a676bf0a828', SYSUTCDATETIME());
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'31230a8d983af81375fa46da1bb95ce2ca24ef00fdef14b0ec9dd990d9883c55', SYSUTCDATETIME());
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'001_init', N'd0727ba3d436bad07f0c122998db1a83cac738b541cc56ba972201df20226d4d', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'002_evaluation', N'0d3aa5771602c3b3353691f9b02b8a6149d3e82e7beb640e483824d7b4917ba0', SYSUTCDATETIME());
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES (N'observability', N'003_last_runs', N'2740dea35e489f9068591992e013507e7c4204cd6b7b4045d5a1261030f66b2f', SYSUTCDATETIME());
 
