@@ -21,6 +21,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   agent: undefined as unknown,
+  agentLoading: false,
+  allowNavigation: (fn: () => void) => fn(),
   catalog: { data: undefined as unknown, isLoading: false },
   envs: { environments: [] as unknown[], isLoading: false },
   create: {
@@ -35,7 +37,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   useListCatalogLLMProviders: () => state.catalog,
   useListLLMProviderTemplates: () => ({ data: { templates: [] } }),
-  useGetAgent: () => ({ data: state.agent }),
+  useGetAgent: () => ({ data: state.agent, isLoading: state.agentLoading }),
   useListAgentModelConfigs: () => ({ data: { configs: [{ name: "openai" }] } }),
   useCreateAgentModelConfig: () => state.create,
 }));
@@ -43,7 +45,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   ENV_VAR_KEYS: ["url", "apikey"],
   getErrorMessage: (e: unknown) => (e instanceof Error ? e.message : ""),
   useOrgEnvironmentsState: () => state.envs,
-  useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
+  useUnsavedChangesGuard: () => ({ allowNavigation: state.allowNavigation }),
   // The guardrail picker has its own tests; this stand-in adds one guardrail.
   PolicyListSection: ({
     providerId,
@@ -107,6 +109,8 @@ beforeEach(() => {
   // Pins the generated name's random suffix to "aaaa".
   vi.spyOn(Math, "random").mockReturnValue(0);
   state.agent = { provisioning: { type: "internal" } };
+  state.agentLoading = false;
+  state.allowNavigation = vi.fn((fn: () => void) => fn());
   state.catalog = {
     data: {
       entries: [
@@ -189,8 +193,9 @@ describe("AddLLMConfigPanel", () => {
     );
     const onClose = renderPanel();
     pick("OpenAI");
-    expect(screen.getByText("Development")).toBeInTheDocument();
-    expect(screen.getByText("Production")).toBeInTheDocument();
+    // Environments are mapped behind the scenes, never shown.
+    expect(screen.queryByText("Environments")).not.toBeInTheDocument();
+    expect(screen.queryByText("Production")).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "add guardrail for u-openai" }));
     fireEvent.click(save());
 
@@ -221,10 +226,10 @@ describe("AddLLMConfigPanel", () => {
     expect(screen.getByTestId("state")).toHaveTextContent("sk-once");
   });
 
-  it("skips environments the provider isn't deployed in, and says so", () => {
+  it("maps only the environments the provider is deployed in", () => {
     renderPanel();
     pick("Anthropic");
-    expect(screen.getByText(/Not deployed in Production/)).toBeInTheDocument();
+    expect(screen.queryByText(/Not deployed in/)).not.toBeInTheDocument();
     fireEvent.click(save());
     expect(Object.keys(state.create.mutate.mock.calls[0][0].body.envMappings)).toEqual(["dev"]);
   });
@@ -232,7 +237,7 @@ describe("AddLLMConfigPanel", () => {
   it("can't save a provider deployed nowhere", () => {
     renderPanel();
     pick("Idle");
-    expect(screen.getByText(/isn't deployed in any environment yet/)).toBeInTheDocument();
+    expect(screen.getByText(/This provider isn't deployed yet/)).toBeInTheDocument();
     expect(save()).toBeDisabled();
   });
 
@@ -255,9 +260,48 @@ describe("AddLLMConfigPanel", () => {
     expect(screen.getByText("name already taken")).toBeInTheDocument();
   });
 
-  it("closes on cancel", () => {
+  it("closes on cancel without the leave-page prompt", () => {
     const onClose = renderPanel();
+    pick("OpenAI");
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(state.allowNavigation).toHaveBeenCalledWith(onClose);
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("matches a deployment named by its environment's UUID", () => {
+    state.envs = {
+      environments: [
+        { id: "env-1", name: "dev", displayName: "Development" },
+        { id: "env-2", name: "prod", displayName: "Production" },
+      ],
+      isLoading: false,
+    };
+    const entries = (state.catalog.data as { entries: Record<string, unknown>[] }).entries;
+    entries[0] = { ...entries[0], deployments: [deployment("env-1"), deployment("env-2")] };
+    renderPanel();
+    pick("OpenAI");
+    fireEvent.click(save());
+    expect(Object.keys(state.create.mutate.mock.calls[0][0].body.envMappings)).toEqual([
+      "dev",
+      "prod",
+    ]);
+  });
+
+  it("gives a new provider a new name, even after a rename", () => {
+    renderPanel();
+    pick("OpenAI");
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    fireEvent.change(screen.getByDisplayValue("openai-aaaa"), { target: { value: "mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Selected: OpenAI. Click to change." }));
+    pick("Anthropic");
+    expect(screen.getByDisplayValue("anthropic-aaaa")).toBeInTheDocument();
+  });
+
+  it("waits for the agent before saving", () => {
+    state.agentLoading = true;
+    state.agent = undefined;
+    renderPanel();
+    pick("OpenAI");
+    expect(save()).toBeDisabled();
   });
 });

@@ -388,9 +388,10 @@ export const PLUGIN_MOUNT_POINTS = {
    */
   agentOverviewEnvironment: "agent-overview-environment",
   /**
-   * Buttons in the headers of an agent's overview (the agent map's and the first-run
-   * checklist's), in `order`: an action a module offers on the agent, such as setting up
-   * its traces. Props: AgentOverviewActionProps.
+   * Buttons in the headers of an externally hosted agent's overview (the agent map's and
+   * the first-run checklist's), in `order`: an action a module offers on the agent, such
+   * as setting up its traces. With none, core shows its own Set up agent button.
+   * Props: AgentOverviewActionProps.
    */
   agentOverviewActions: "agent-overview-actions",
   /**

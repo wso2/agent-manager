@@ -17,6 +17,7 @@
  */
 
 import type { EnvVarKey } from "@agent-management-platform/shared-component";
+import { INPUT_LIMITS } from "@agent-management-platform/types";
 
 // The key list itself now lives in shared-component alongside resolveMCPEnvVarSpec,
 // which decides which of these keys a given endpoint's security actually needs.
@@ -51,7 +52,7 @@ export function randomNameSuffix(random: () => number = Math.random): string {
 /**
  * A configuration name for a provider or MCP server: its name as a handle, then
  * a random four-letter suffix, e.g. "openai-kxqe". A suffix the agent already
- * uses is drawn again.
+ * uses is drawn again. The name never exceeds INPUT_LIMITS.NAME.
  */
 export function generateConfigName(
   identifier: string,
@@ -59,10 +60,13 @@ export function generateConfigName(
   suffix: string,
   existingNames: string[],
 ): string {
+  // Trimmed so the name with its "-xxxx" suffix fits the name field's limit: the
+  // field is read-only until unlocked, so an over-long name could not be fixed.
   const base =
     (identifier || fallback)
       .toLowerCase()
       .replace(/[^a-z0-9]+/g, "-")
+      .slice(0, INPUT_LIMITS.NAME - 5)
       .replace(/^-+|-+$/g, "") || fallback;
   let name = `${base}-${suffix}`;
   while (existingNames.includes(name)) {

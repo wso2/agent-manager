@@ -27,6 +27,7 @@ const hoisted = vi.hoisted(() => ({
   agents: { data: undefined as unknown, isLoading: false, error: null as unknown },
   orgAgents: { data: undefined as unknown, isLoading: false, error: null as unknown },
   projects: { data: undefined as unknown },
+  canWriteProject: true,
   deleteAgent: vi.fn(),
   addConfirmation: vi.fn(),
 }));
@@ -41,6 +42,7 @@ vi.mock("@agent-management-platform/api-client", () => ({
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: (feature: string) => hoisted.access[feature],
+  useResourceAccess: () => ({ canWrite: hoisted.canWriteProject }),
 }));
 vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
   ...(await importOriginal<object>()),
@@ -95,6 +97,7 @@ beforeEach(() => {
   hoisted.agents = someAgents();
   hoisted.orgAgents = { data: undefined, isLoading: false, error: null };
   hoisted.projects = { data: undefined };
+  hoisted.canWriteProject = true;
 });
 
 describe("AgentListing", () => {
@@ -376,5 +379,25 @@ describe("every project's agents (no project in the URL)", () => {
       screen.getByText("Agents live in a project. Open a project to create one."),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "New agent" })).not.toBeInTheDocument();
+  });
+
+  it("offers to create a project when the org has none", () => {
+    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
+    hoisted.projects = { data: { list: [] } };
+    renderOrgLevel(<AgentList />);
+
+    expect(screen.getByText("No projects yet")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Create a project" }));
+    expect(screen.getByText(/^at \/org\/acme\/newProject/)).toBeInTheDocument();
+  });
+
+  it("offers no Create a project without project write access", () => {
+    hoisted.canWriteProject = false;
+    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
+    hoisted.projects = { data: { list: [] } };
+    renderOrgLevel(<AgentList />);
+
+    expect(screen.getByText("No projects yet")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create a project" })).not.toBeInTheDocument();
   });
 });

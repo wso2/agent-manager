@@ -101,9 +101,24 @@ describe("useAgentOverviewActions", () => {
     ]);
   });
 
-  it("is null when no active module contributes a button", () => {
+  it("falls back to the core Set up agent button when no module contributes one", () => {
     panelsByMount[PLUGIN_MOUNT_POINTS.agentOverviewActions] = [];
-    render(<Host />);
+    render(
+      <MemoryRouter initialEntries={["/agent"]}>
+        <Host />
+      </MemoryRouter>,
+    );
+    expect(screen.getByRole("button", { name: "Set up agent" })).toBeInTheDocument();
+  });
+
+  it("is null for a platform-hosted agent", () => {
+    panelsByMount[PLUGIN_MOUNT_POINTS.agentOverviewActions] = [action("x")];
+    const Internal = () => (
+      <div data-testid="host">
+        {useAgentOverviewActions({ ...actionProps, external: false }) ?? "none"}
+      </div>
+    );
+    render(<Internal />);
     expect(screen.getByTestId("host")).toHaveTextContent("none");
   });
 });

@@ -31,11 +31,7 @@ import type {
 } from "@agent-management-platform/types";
 import { formatRelativeTime } from "@agent-management-platform/shared-component";
 
-type DeploymentSummary = {
-  gatewayName?: string;
-  deployedAt?: string;
-  environmentName?: string;
-};
+type DeploymentSummary = { gatewayName?: string; deployedAt?: string };
 
 function getLatestDeployment(
   deployments: DeploymentSummary[] | undefined,
@@ -47,16 +43,6 @@ function getLatestDeployment(
       new Date(a.deployedAt ?? 0).getTime(),
   );
   return sorted[0] ?? null;
-}
-
-function getEnvironmentNames(
-  deployments: DeploymentSummary[] | undefined,
-): string[] {
-  const names = new Set<string>();
-  deployments?.forEach((d) => {
-    if (d.environmentName) names.add(d.environmentName);
-  });
-  return [...names];
 }
 
 function formatCost(amount: number): string {
@@ -184,7 +170,6 @@ export const ProviderDisplay: React.FC<{
   hideCheckbox,
 }) => {
   const latest = getLatestDeployment(provider?.deployments);
-  const envNames = getEnvironmentNames(provider?.deployments);
   const templateLabel = provider?.template
     ? templateInfo?.displayName ?? provider.template
     : undefined;
@@ -213,7 +198,7 @@ export const ProviderDisplay: React.FC<{
       </Avatar>
 
       <Stack spacing={1} flexGrow={1} sx={{ minWidth: 0 }}>
-        {/* Name and the environments it is served in, with the template underneath. */}
+        {/* Name, with the template it is built on underneath. */}
         <Box sx={{ pr: hideCheckbox ? 8 : 0, minWidth: 0 }}>
           <Stack
             direction="row"
@@ -225,19 +210,14 @@ export const ProviderDisplay: React.FC<{
             <Typography variant="subtitle1" sx={{ fontWeight: 600 }} noWrap>
               {provider?.name ?? fallbackLabel}
             </Typography>
-            {provider?.deployments &&
-              (envNames.length > 0 ? (
-                envNames.map((env) => (
-                  <Chip key={env} label={env} size="small" variant="outlined" />
-                ))
-              ) : (
-                <Chip
-                  label="Not deployed"
-                  size="small"
-                  color="warning"
-                  variant="outlined"
-                />
-              ))}
+            {provider?.deployments && provider.deployments.length === 0 && (
+              <Chip
+                label="Not deployed"
+                size="small"
+                color="warning"
+                variant="outlined"
+              />
+            )}
           </Stack>
           {templateLabel && (
             <Typography

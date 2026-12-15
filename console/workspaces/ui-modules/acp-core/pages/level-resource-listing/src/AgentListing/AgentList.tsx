@@ -49,7 +49,10 @@ import {
   useParams,
 } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
-import { useFeatureAccess } from "@agent-management-platform/feature-management";
+import {
+  useFeatureAccess,
+  useResourceAccess,
+} from "@agent-management-platform/feature-management";
 import {
   useDeleteAgent,
   useListAgents,
@@ -123,7 +126,16 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
   const { mutate: deleteAgent } = useDeleteAgent();
   const canCreate = useFeatureAccess("agent_create");
   const canDelete = useFeatureAccess("agent_delete");
+  const { canWrite: canCreateProject } = useResourceAccess("project");
+  // An org with no projects has nowhere to put an agent yet: offer to create a project.
+  const noProjects = allProjects && projectList !== undefined && !projectList.list?.length;
   const { addConfirmation } = useConfirmationDialog();
+
+  const handleCreateProject = useCallback(() => {
+    navigate(generatePath(absoluteRouteMap.children.org.children.newProject.path, { orgId }), {
+      state: returnToState(location),
+    });
+  }, [navigate, orgId, location]);
 
   const handleAddAgent = useCallback(() => {
     navigate(generatePath(projectRoutes.children.newAgent.path, { orgId, projectId }), {
@@ -217,18 +229,31 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
         isEmpty={!data?.agents?.length}
         isSearchEmpty={filteredAgents.length === 0}
         loadingPlaceholder={<AgentListSkeleton />}
-        emptyState={{
-          illustration: <User size={64} />,
-          title: "No agents found",
-          description: allProjects
-            ? "Agents live in a project. Open a project to create one."
-            : "Create a new agent to get started",
-          action: canCreate && !allProjects ? (
-            <Button variant="contained" startIcon={<Add />} onClick={handleAddAgent}>
-              New agent
-            </Button>
-          ) : undefined,
-        }}
+        emptyState={
+          noProjects
+            ? {
+              illustration: <User size={64} />,
+              title: "No projects yet",
+              description: "Agents live in a project. Create one to add your first agent.",
+              action: canCreateProject ? (
+                <Button variant="contained" startIcon={<Add />} onClick={handleCreateProject}>
+                  Create a project
+                </Button>
+              ) : undefined,
+            }
+            : {
+              illustration: <User size={64} />,
+              title: "No agents found",
+              description: allProjects
+                ? "Agents live in a project. Open a project to create one."
+                : "Create a new agent to get started",
+              action: canCreate && !allProjects ? (
+                <Button variant="contained" startIcon={<Add />} onClick={handleAddAgent}>
+                  New agent
+                </Button>
+              ) : undefined,
+            }
+        }
         searchEmptyState={{
           illustration: <User size={64} />,
           title: "No agents found",

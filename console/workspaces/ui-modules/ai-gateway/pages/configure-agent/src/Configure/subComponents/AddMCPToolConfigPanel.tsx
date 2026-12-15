@@ -98,7 +98,7 @@ export function AddMCPToolConfigPanel({
 }: AddMCPToolConfigPanelProps) {
   const navigate = useNavigate();
 
-  const { data: agent } = useGetAgent({
+  const { data: agent, isLoading: isLoadingAgent } = useGetAgent({
     orgName: orgId,
     projName: projectId,
     agentName: agentId,
@@ -202,6 +202,12 @@ export function AddMCPToolConfigPanel({
     setConfigName(suggestedConfigName);
   }, [suggestedConfigName, configNameEditable]);
 
+  const selectServer = (id: string | null) => {
+    setSelectedProxyId(id);
+    // A new server gets a new generated name, even after a rename.
+    setConfigNameEditable(false);
+  };
+
   const handleSave = useCallback(() => {
     if (!orgId || !projectId || !agentId || !selectedProxyId) return;
 
@@ -296,7 +302,13 @@ export function AddMCPToolConfigPanel({
     allowNavigation,
   ]);
 
+  // Cancel, the close icon and the backdrop discard the form on purpose. Closing
+  // drops ?add from the URL, which the unsaved-changes guard would take for leaving
+  // the page, so it runs unguarded.
+  const dismiss = useCallback(() => allowNavigation(onClose), [allowNavigation, onClose]);
+
   const canSave =
+    !isLoadingAgent &&
     Boolean(selectedProxyId) &&
     !createConfig.isPending &&
     !isLoadingEnvironments &&
@@ -307,11 +319,11 @@ export function AddMCPToolConfigPanel({
     (isExternal || !isSecurityPending);
 
   return (
-    <DrawerWrapper open={open} onClose={onClose} minWidth={740}>
+    <DrawerWrapper open={open} onClose={dismiss} minWidth={740}>
       <DrawerHeader
         icon={<ServerCog size={24} />}
         title="Add Tool Configuration"
-        onClose={onClose}
+        onClose={dismiss}
       />
       <DrawerContent>
         <Stack spacing={3}>
@@ -389,7 +401,7 @@ export function AddMCPToolConfigPanel({
                     <Form.CardButton
                       key={server.id}
                       selected={false}
-                      onClick={() => setSelectedProxyId(server.id ?? null)}
+                      onClick={() => selectServer(server.id ?? null)}
                       aria-label={`${server.name}. Click to select`}
                     >
                       <Form.CardContent>
@@ -406,7 +418,7 @@ export function AddMCPToolConfigPanel({
               <Form.Section>
                 <Form.Subheader>MCP Server</Form.Subheader>
                 <Form.CardButton
-                  onClick={() => setSelectedProxyId(null)}
+                  onClick={() => selectServer(null)}
                   selected
                   aria-label={`Selected: ${selectedProxy?.name}. Click to change.`}
                   sx={{ position: "relative" }}
@@ -548,7 +560,7 @@ export function AddMCPToolConfigPanel({
           )}
 
           <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
-            <Button variant="outlined" onClick={onClose}>
+            <Button variant="outlined" onClick={dismiss}>
               Cancel
             </Button>
             <Button variant="contained" onClick={handleSave} disabled={!canSave}>

@@ -53,7 +53,13 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import { AlertTriangle, BookOpen, Edit, ExternalLink, Plus } from "@wso2/oxygen-ui-icons-react";
-import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
+import {
+  Link as RouterLink,
+  generatePath,
+  useLocation,
+  useNavigate,
+  useParams,
+} from "react-router-dom";
 import { absoluteRouteMap, type CatalogLLMProviderEntry } from "@agent-management-platform/types";
 import {
   useGetAgent,
@@ -1319,7 +1325,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
                         <IconButton
                           size="small"
                           color="primary"
-                          onClick={() => navigate(providerHref)}
+                          component={RouterLink}
+                          to={providerHref}
                           aria-label={`View LLM provider ${displayCatalog?.name ?? ""} in the organization`}
                         >
                           <ExternalLink size={16} />

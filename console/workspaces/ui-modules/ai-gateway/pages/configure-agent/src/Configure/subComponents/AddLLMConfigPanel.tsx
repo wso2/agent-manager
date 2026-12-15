@@ -22,7 +22,6 @@ import {
   Alert,
   Box,
   Button,
-  Chip,
   Form,
   ListingTable,
   SearchBar,
@@ -94,7 +93,7 @@ export function AddLLMConfigPanel({
 }: AddLLMConfigPanelProps) {
   const navigate = useNavigate();
 
-  const { data: agent } = useGetAgent({
+  const { data: agent, isLoading: isLoadingAgent } = useGetAgent({
     orgName: orgId,
     projName: projectId,
     agentName: agentId,
@@ -163,18 +162,30 @@ export function AddLLMConfigPanel({
 
   // The environments the provider is deployed in: the configuration is mapped to
   // each of them, as the service refuses an environment without a deployment.
+  // The catalog names a deployment's environment by name, or by its UUID when the
+  // service could not resolve the name, so match either and show the name.
+  const withEnvNames = useCallback(
+    <T extends { deployments?: { environmentName?: string }[] }>(provider: T): T => ({
+      ...provider,
+      deployments: provider.deployments?.map((d) => {
+        const env = environments.find(
+          (e) => e.name === d.environmentName || (e.id && e.id === d.environmentName),
+        );
+        return env ? { ...d, environmentName: env.name } : d;
+      }),
+    }),
+    [environments],
+  );
+
   const targetEnvs = useMemo(() => {
     if (!selected) return [];
     const deployedIn = new Set(
-      (selected.deployments ?? [])
+      (withEnvNames(selected).deployments ?? [])
         .map((d) => d.environmentName)
         .filter((name): name is string => Boolean(name)),
     );
     return environments.filter((env) => deployedIn.has(env.name));
-  }, [environments, selected]);
-  const skippedEnvs = selected
-    ? environments.filter((env) => !targetEnvs.includes(env))
-    : [];
+  }, [environments, selected, withEnvNames]);
 
   const filteredProviders = useMemo(() => {
     const query = search.trim().toLowerCase();
@@ -214,6 +225,8 @@ export function AddLLMConfigPanel({
     setSelectedUuid(uuid);
     // Another provider's gateways may not support the guardrails already chosen.
     setGuardrails([]);
+    // A new provider gets a new generated name, even after a rename.
+    setConfigNameEditable(false);
   };
 
   const handleSave = useCallback(() => {
@@ -303,7 +316,13 @@ export function AddLLMConfigPanel({
     allowNavigation,
   ]);
 
+  // Cancel, the close icon and the backdrop discard the form on purpose. Closing
+  // drops ?add from the URL, which the unsaved-changes guard would take for leaving
+  // the page, so it runs unguarded.
+  const dismiss = useCallback(() => allowNavigation(onClose), [allowNavigation, onClose]);
+
   const canSave =
+    !isLoadingAgent &&
     Boolean(selected) &&
     targetEnvs.length > 0 &&
     !createConfig.isPending &&
@@ -327,8 +346,8 @@ export function AddLLMConfigPanel({
   ) : undefined;
 
   return (
-    <DrawerWrapper open={open} onClose={onClose} minWidth={740}>
-      <DrawerHeader icon={<Link size={24} />} title="Add LLM Configuration" onClose={onClose} />
+    <DrawerWrapper open={open} onClose={dismiss} minWidth={740}>
+      <DrawerHeader icon={<Link size={24} />} title="Add LLM Configuration" onClose={dismiss} />
       <DrawerContent>
         <Stack spacing={3}>
           {createConfig.isError ? (
@@ -429,42 +448,17 @@ export function AddLLMConfigPanel({
                 </Form.CardButton>
               </Form.Section>
 
-              <Form.Section>
-                <Form.Subheader>Environments</Form.Subheader>
-                {targetEnvs.length === 0 ? (
-                  <Alert severity="warning">
-                    This provider isn&apos;t deployed in any environment yet. Deploy it
-                    from the organization LLM providers page, or choose another provider.
-                  </Alert>
-                ) : (
-                  <Stack spacing={1}>
-                    <Stack direction="row" spacing={1} flexWrap="wrap" useFlexGap>
-                      {targetEnvs.map((env) => (
-                        <Chip
-                          key={env.name}
-                          label={env.displayName ?? env.name}
-                          size="small"
-                          variant="outlined"
-                        />
-                      ))}
-                    </Stack>
-                    {skippedEnvs.length > 0 && (
-                      <Typography variant="body2" color="text.secondary">
-                        Not deployed in{" "}
-                        {skippedEnvs.map((env) => env.displayName ?? env.name).join(", ")}.
-                        Choose a provider for{" "}
-                        {skippedEnvs.length === 1 ? "it" : "them"} on the configuration
-                        page after saving.
-                      </Typography>
-                    )}
-                  </Stack>
-                )}
-              </Form.Section>
+              {targetEnvs.length === 0 && (
+                <Alert severity="warning">
+                  This provider isn&apos;t deployed yet. Deploy it from the organization
+                  LLM providers page, or choose another provider.
+                </Alert>
+              )}
 
               <PolicyListSection
                 providerId={selected.uuid}
                 title="Guardrails"
-                description="Add safety policies to enforce consistent protections in every environment."
+                description="Add safety policies to enforce consistent protections on this configuration."
                 addButtonLabel="Add guardrail"
                 drawerAddTitle="Add Guardrail"
                 drawerEditTitle="Edit Guardrail"
@@ -509,9 +503,8 @@ export function AddLLMConfigPanel({
                 <Form.Section>
                   <Form.Subheader>Environment Variable Names</Form.Subheader>
                   <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
-                    These names are shared across all environments. The platform injects the
-                    actual URL and API key values at runtime per environment. Edit only if your
-                    code uses different names.
+                    The platform injects the URL and API key into your agent at runtime under
+                    these names. Edit only if your code uses different names.
                   </Typography>
                   <ListingTable.Container>
                     <ListingTable density="compact">
@@ -561,7 +554,7 @@ export function AddLLMConfigPanel({
           )}
 
           <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
-            <Button variant="outlined" onClick={onClose}>
+            <Button variant="outlined" onClick={dismiss}>
               Cancel
             </Button>
             <Button variant="contained" onClick={handleSave} disabled={!canSave}>

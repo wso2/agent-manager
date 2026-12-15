@@ -22,6 +22,8 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const state = vi.hoisted(() => ({
   agent: undefined as unknown,
+  agentLoading: false,
+  allowNavigation: (fn: () => void) => fn(),
   proxies: { data: undefined as unknown, isLoading: false },
   envs: { environments: [] as unknown[], isLoading: false },
   security: {} as Record<string, unknown>,
@@ -36,7 +38,7 @@ const state = vi.hoisted(() => ({
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useListMCPProxies: vi.fn(() => state.proxies),
-  useGetAgent: () => ({ data: state.agent }),
+  useGetAgent: () => ({ data: state.agent, isLoading: state.agentLoading }),
   useListAgentMCPConfigs: () => ({ data: { configs: [{ name: "weather-mcp" }] } }),
   useCreateAgentMCPConfig: () => state.create,
 }));
@@ -45,7 +47,7 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   EnvironmentVariablesReference: ({ title }: { title: string }) => <div>{title}</div>,
   useOrgEnvironmentsState: () => state.envs,
   useMCPProxySecurity: () => state.security,
-  useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
+  useUnsavedChangesGuard: () => ({ allowNavigation: state.allowNavigation }),
 }));
 vi.mock("./MCPServerDisplay", () => ({
   MCPServerDisplay: ({ server }: { server: { name?: string } | null }) => (
@@ -93,6 +95,8 @@ beforeEach(() => {
   // Pins the generated name's random suffix to "aaaa".
   vi.spyOn(Math, "random").mockReturnValue(0);
   state.agent = { provisioning: { type: "internal" } };
+  state.agentLoading = false;
+  state.allowNavigation = vi.fn((fn: () => void) => fn());
   state.proxies = {
     data: {
       list: [
@@ -255,5 +259,31 @@ describe("AddMCPToolConfigPanel", () => {
     const onClose = renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
     expect(onClose).toHaveBeenCalled();
+  });
+
+  it("closes on cancel without the leave-page prompt", () => {
+    const onClose = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Weather MCP. Click to select" }));
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(state.allowNavigation).toHaveBeenCalledWith(onClose);
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("gives a new server a new name, even after a rename", () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Weather MCP. Click to select" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    fireEvent.change(screen.getByLabelText("Configuration name"), { target: { value: "mine" } });
+    fireEvent.click(screen.getByRole("button", { name: "Selected: Weather MCP. Click to change." }));
+    fireEvent.click(screen.getByRole("button", { name: "GitHub. Click to select" }));
+    expect(screen.getByLabelText("Configuration name")).toHaveValue("github-aaaa");
+  });
+
+  it("waits for the agent before saving", () => {
+    state.agentLoading = true;
+    state.agent = undefined;
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Weather MCP. Click to select" }));
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
   });
 });
