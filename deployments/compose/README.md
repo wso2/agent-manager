@@ -201,7 +201,9 @@ Stored secrets are sealed into the database by default. To keep them in a standa
      kv_mount: secret
    ```
 
-4. Run `docker compose up -d`. `/healthz` reports 503 while OpenBao is unreachable, sealed, refuses the login or token, the token lacks a capability in the policy, or the mount is not KV v2.
+4. For a new stack, run `docker compose up -d`. If the stack is already running, run `docker compose up -d --force-recreate --no-deps amp-api` after changing the vault settings. The API reads `amp.yaml` at startup, and editing the mounted file alone leaves the running API on its previous provider.
+
+   Check `/healthz` after startup. It reports 503 while OpenBao is unreachable, sealed, refuses the login or token, the token lacks a capability in the policy, or the mount is not KV v2.
 
 `addr` must be reachable from inside the container and use `https://`; plain `http://` is accepted only for `localhost`. For a disposable development server on the host (`http://host.docker.internal:8200`), also set `allow_insecure_http: true` under `openbao:`; it sends credentials unencrypted.
 
