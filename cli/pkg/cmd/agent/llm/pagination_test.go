@@ -74,3 +74,48 @@ func Test_findLLMConfigByName_readsPastTheFirstPage(t *testing.T) {
 		t.Errorf("uuid = %v, want %s", id, targetUUID)
 	}
 }
+
+// A lookup that has already found the name does not need the rest of the list, and a later page
+// that fails must not turn a found configuration into an error.
+func Test_findLLMConfigByName_stopsAtTheMatch(t *testing.T) {
+	const targetUUID = "44444444-4444-4444-4444-444444444444"
+	pageSize := modelconfig.ConfigPageSize
+
+	firstPage := make([]amsvc.AgentModelConfigListItem, 0, pageSize)
+	firstPage = append(firstPage, llmItem("primary", targetUUID))
+	for i := 1; i < pageSize; i++ {
+		firstPage = append(firstPage, llmItem(fmt.Sprintf("filler-%02d", i),
+			fmt.Sprintf("00000000-0000-0000-0000-%012d", i)))
+	}
+
+	pages := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		pages++
+		if offset, _ := strconv.Atoi(r.URL.Query().Get("offset")); offset != 0 {
+			w.WriteHeader(http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(listResponse(firstPage...))
+	}))
+	defer srv.Close()
+
+	client, err := amsvc.NewClientWithResponses(srv.URL)
+	if err != nil {
+		t.Fatalf("new client: %v", err)
+	}
+
+	id, found, err := findLLMConfigByName(context.Background(), client, "acme", "triage", "order-bot", "primary")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if !found {
+		t.Fatal("found = false, want true: the configuration is on the first page")
+	}
+	if id != mustUUID(targetUUID) {
+		t.Errorf("uuid = %v, want %s", id, targetUUID)
+	}
+	if pages != 1 {
+		t.Errorf("read %d pages, want 1: the lookup stops at the page the match is on", pages)
+	}
+}

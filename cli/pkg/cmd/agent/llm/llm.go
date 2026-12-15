@@ -62,12 +62,11 @@ func toEnvModelConfigRequest(m amsvc.EnvProviderConfigMappings) amsvc.EnvModelCo
 
 // findLLMConfigByName resolves a config name to its UUID via List, considering
 // only llm-typed configs. found is false when no llm config matches the name.
-// The list is paged, so every page is read.
+// The list is paged, so pages are read until the name is found: one request
+// returns the server's first page only, and a configuration past it would be
+// reported as missing.
 func findLLMConfigByName(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent, name string) (openapi_types.UUID, bool, error) {
-	// The list endpoint is paged, so every page is read: one request returns the
-	// server's first page only, and a configuration past it would be reported as
-	// missing.
-	configs, err := modelconfig.ListAllAgentConfigs(ctx,
+	item, found, err := modelconfig.FindAgentConfig(ctx,
 		func(ctx context.Context, limit, offset int) ([]amsvc.AgentModelConfigListItem, error) {
 			resp, err := client.ListAgentModelConfigsWithResponse(ctx, org, proj, agent, &amsvc.ListAgentModelConfigsParams{Limit: &limit, Offset: &offset})
 			if err != nil {
@@ -77,14 +76,13 @@ func findLLMConfigByName(ctx context.Context, client *amsvc.ClientWithResponses,
 				return nil, cmdutil.ErrorFromServer(resp.HTTPResponse, resp.JSON500)
 			}
 			return resp.JSON200.Configs, nil
-		})
+		},
+		func(c amsvc.AgentModelConfigListItem) bool { return c.Type == configType && c.Name == name })
 	if err != nil {
 		return openapi_types.UUID{}, false, err
 	}
-	for _, c := range configs {
-		if c.Type == configType && c.Name == name {
-			return c.Uuid, true, nil
-		}
+	if !found {
+		return openapi_types.UUID{}, false, nil
 	}
-	return openapi_types.UUID{}, false, nil
+	return item.Uuid, true, nil
 }

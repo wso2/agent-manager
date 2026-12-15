@@ -19,6 +19,7 @@ package modelconfig
 
 import (
 	"context"
+	"fmt"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
@@ -47,11 +48,38 @@ func ListAllAgentConfigs(ctx context.Context,
 		// A short page is the last one: the endpoint honours limit up to
 		// ConfigPageSize, so anything smaller ends the walk.
 		if len(page) < ConfigPageSize {
-			break
+			return all, nil
 		}
 		offset += len(page)
 	}
-	return all, nil
+	// The walk stopped at its bound with a full page in hand, so there may be more.
+	// Returning what was read would present a partial list as the whole one.
+	return nil, fmt.Errorf("the configuration list did not end within %d entries; refusing to report a partial list as complete", MaxConfigItems)
+}
+
+// FindAgentConfig walks the pages of an agent's configurations and returns the first entry that
+// matches. It stops at the page the match is on, so a later page that fails cannot lose an
+// answer the walk already has.
+func FindAgentConfig(ctx context.Context,
+	fetch func(ctx context.Context, limit, offset int) ([]amsvc.AgentModelConfigListItem, error),
+	match func(amsvc.AgentModelConfigListItem) bool,
+) (amsvc.AgentModelConfigListItem, bool, error) {
+	for offset := 0; offset < MaxConfigItems; {
+		page, err := fetch(ctx, ConfigPageSize, offset)
+		if err != nil {
+			return amsvc.AgentModelConfigListItem{}, false, err
+		}
+		for _, item := range page {
+			if match(item) {
+				return item, true, nil
+			}
+		}
+		if len(page) < ConfigPageSize {
+			return amsvc.AgentModelConfigListItem{}, false, nil
+		}
+		offset += len(page)
+	}
+	return amsvc.AgentModelConfigListItem{}, false, nil
 }
 
 // StringPtr returns a pointer to v.

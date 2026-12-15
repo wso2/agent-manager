@@ -17,6 +17,7 @@
 package modelconfig
 
 import (
+	"context"
 	"reflect"
 	"testing"
 
@@ -114,5 +115,23 @@ func Test_MergeExistingEnvMappings_empty(t *testing.T) {
 	})
 	if got == nil || len(got) != 0 {
 		t.Errorf("got %#v, want empty non-nil map", got)
+	}
+}
+
+// A walk that stops at its bound has not seen the end of the list, so what it read must not be
+// handed back as the whole list.
+func Test_ListAllAgentConfigs_refusesAPartialListAtTheBound(t *testing.T) {
+	full := make([]amsvc.AgentModelConfigListItem, ConfigPageSize)
+	calls := 0
+
+	got, err := ListAllAgentConfigs(context.Background(),
+		func(_ context.Context, _, _ int) ([]amsvc.AgentModelConfigListItem, error) {
+			calls++
+			return full, nil
+		})
+
+	if err == nil {
+		t.Fatalf("returned %d entries over %d pages and no error; a partial list must not look complete",
+			len(got), calls)
 	}
 }
