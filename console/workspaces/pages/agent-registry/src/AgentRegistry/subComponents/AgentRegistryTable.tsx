@@ -208,7 +208,7 @@ function UnmanagedRows({
           <ListingTable.Cell>Agent</ListingTable.Cell>
           <ListingTable.Cell>Source</ListingTable.Cell>
           <ListingTable.Cell>Connector</ListingTable.Cell>
-          <ListingTable.Cell align="right">Last seen</ListingTable.Cell>
+          <ListingTable.Cell align="right">Last scanned</ListingTable.Cell>
           {canDelete && <ListingTable.Cell align="right" aria-label="Actions" />}
         </ListingTable.Row>
       </ListingTable.Head>
