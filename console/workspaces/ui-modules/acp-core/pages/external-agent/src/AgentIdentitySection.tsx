@@ -25,6 +25,7 @@ import {
   CircularProgress,
   Collapse,
   FormControlLabel,
+  Grid,
   IconButton,
   MenuItem,
   Stack,
@@ -39,6 +40,7 @@ import {
   useIsUIModuleInstalled,
 } from "@agent-management-platform/views";
 import { useListIdentityProviders } from "@agent-management-platform/api-client";
+import { isAgentIdentityIssuer } from "@agent-management-platform/shared-component";
 import {
   AGENT_IDENTITY_LIMITS,
   type AgentExternalIdentity,
@@ -72,13 +74,14 @@ export function AgentIdentitySection({
     isFetching,
     error: providerError,
     refetch,
-  } = useListIdentityProviders({ orgName: orgId });
+  } = useListIdentityProviders({ orgName: orgId }, { enabled: !!value });
   const [drawerOpen, setDrawerOpen] = useState(false);
   const [claimsTouched, setClaimsTouched] = useState(false);
-  // The org's identity providers that have an issuer, one per issuer.
+  // The org's identity providers whose issuer an agent identity can use, one per issuer.
   const providers = (data?.list ?? []).filter(
     (provider, index, all) =>
       !!provider.issuer &&
+      isAgentIdentityIssuer(provider.issuer) &&
       all.findIndex((other) => other.issuer === provider.issuer) === index,
   );
   const loading = installed === undefined || isLoading || isFetching;
@@ -91,7 +94,7 @@ export function AgentIdentitySection({
     (available &&
       trusted &&
       value.source === "trusted_idp" &&
-      value.issuer.length <= AGENT_IDENTITY_LIMITS.issuer &&
+      isAgentIdentityIssuer(value.issuer) &&
       validIdentityClaims(value.claims));
   useEffect(() => {
     onValidityChange?.(valid);
@@ -138,7 +141,8 @@ export function AgentIdentitySection({
         {value && (
           <Stack spacing={2} sx={{ pt: 1 }}>
             <Stack spacing={2}>
-              <Box sx={{ maxWidth: 600 }}>
+              <Grid container>
+                <Grid size={{ xs: 12, md: 6, xl: 4 }}>
                 <TextInput
                   select
                   label="Identity mode"
@@ -171,8 +175,9 @@ export function AgentIdentitySection({
                     trusted identity provider to continue.
                   </Alert>
                 )}
-              </Box>
-              {value.source === "trusted_idp" && <Box sx={{ maxWidth: 600 }}>
+                </Grid>
+              </Grid>
+              {value.source === "trusted_idp" && <Grid container><Grid size={{ xs: 12, md: 6, xl: 4 }}>
                 {installed === false ? (
                   <StateNotice
                     compact
@@ -234,7 +239,7 @@ export function AgentIdentitySection({
                     ))}
                   </TextInput>
                 )}
-              </Box>}
+              </Grid></Grid>}
             </Stack>
             {value.source === "trusted_idp" && value.issuer && (
               <Typography variant="body2" sx={{ overflowWrap: "anywhere" }}>
@@ -300,18 +305,20 @@ export function AgentIdentitySection({
             {!trusted && <Typography variant="body2" color="text.secondary">Select a trusted identity provider before setting identifying claims.</Typography>}
             <Stack spacing={1}>
               {value.claims.map((row, index) => (
-                <Stack
-                  key={index}
-                  direction="row"
-                  spacing={1}
-                  alignItems="flex-start"
-                >
+                <Grid key={index} container spacing={1} alignItems="flex-end">
                   {(["claim", "value"] as const).map((field) => (
-                    <TextInput
+                    <Grid
                       key={field}
+                      size={
+                        field === "claim"
+                          ? { xs: 12, md: 4 }
+                          : { xs: 10, md: 7 }
+                      }
+                    >
+                    <TextInput
                       label={`${field === "claim" ? "Claim" : "Value"} ${index + 1}`}
                       size="small"
-                      sx={{ minWidth: 0, flex: field === "claim" ? 1 : 2 }}
+                      sx={{ minWidth: 0, width: "100%" }}
                       value={row[field]}
                       placeholder={
                         field === "claim"
@@ -342,15 +349,16 @@ export function AgentIdentitySection({
                         });
                       }}
                     />
+                    </Grid>
                   ))}
+                  <Grid size={{ xs: 2, md: 1 }}>
                   {/* Same height as a small input (40px), so the icon centres on the input. */}
                   <Box
                     sx={{
-                      alignSelf: "flex-end",
-                      mb: 0.5,
                       height: 40,
                       display: "flex",
                       alignItems: "center",
+                      justifyContent: "flex-end",
                     }}
                   >
                     <Tooltip title={`Remove claim ${index + 1}`}>
@@ -373,7 +381,8 @@ export function AgentIdentitySection({
                       </span>
                     </Tooltip>
                   </Box>
-                </Stack>
+                  </Grid>
+                </Grid>
               ))}
             </Stack>
             {claimsTouched && !validIdentityClaims(value.claims) && (

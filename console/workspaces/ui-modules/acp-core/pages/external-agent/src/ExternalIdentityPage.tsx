@@ -229,14 +229,14 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
     return <Navigate to={overviewHref} replace />;
   if (edit)
     return (
-      <IdentityEditForm key={agent.name} agent={agent} viewHref={viewHref} />
+      <IdentityEditForm key={viewHref} agent={agent} viewHref={viewHref} />
     );
   const editAction = canWrite ? (
     <Button
       component={Link}
       to={editHref}
       state={returnToState(location)}
-      variant={agent.identity ? "outlined" : "contained"}
+      variant="contained"
       size="small"
       startIcon={agent.identity ? <Edit size={16} /> : undefined}
     >
@@ -244,7 +244,7 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
     </Button>
   ) : undefined;
   return (
-    <PageLayout title="Agent ID">
+    <PageLayout title="Agent ID" actions={agent.identity ? editAction : undefined}>
       <Form.Section>
         <Stack component="section" aria-label="Agent identity" spacing={2}>
           {!agent.identity ? (
@@ -258,27 +258,19 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
             />
           ) : (
             <>
-              <Stack
-                direction={{ xs: "column", sm: "row" }}
-                alignItems={{ xs: "flex-start", sm: "center" }}
-                justifyContent="space-between"
-                spacing={2}
-              >
-                <Stack direction="row" alignItems="center" spacing={1.5}>
-                  <Box
-                    sx={{
-                      display: "flex",
-                      p: 1,
-                      borderRadius: 1,
-                      bgcolor: "action.hover",
-                      color: "primary.main",
-                    }}
-                  >
-                    <IdCard size={24} />
-                  </Box>
-                  <Typography variant="h6">Agent identity</Typography>
-                </Stack>
-                {editAction}
+              <Stack direction="row" alignItems="center" spacing={1.5}>
+                <Box
+                  sx={{
+                    display: "flex",
+                    p: 1,
+                    borderRadius: 1,
+                    bgcolor: "action.hover",
+                    color: "primary.main",
+                  }}
+                >
+                  <IdCard size={24} />
+                </Box>
+                <Typography variant="h6">Agent identity</Typography>
               </Stack>
               <Divider />
               <Box

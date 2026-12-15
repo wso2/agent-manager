@@ -158,11 +158,15 @@ describe("External identity view and edit", () => {
     const card = screen.getByRole("region", { name: "Agent identity" });
     expect(within(card).getByText("Example IdP")).toBeInTheDocument();
     expect(
-      within(card).getByRole("link", { name: "Edit identity" }),
+      screen.getByRole("link", { name: "Edit identity" }),
     ).toHaveAttribute(
       "href",
       "/org/acme/project/shop/agents/bot/agent-id/edit",
     );
+    // The edit action sits in the page header, not inside the card.
+    expect(
+      within(card).queryByRole("link", { name: "Edit identity" }),
+    ).not.toBeInTheDocument();
   });
   it("allows read-only viewing and denies the edit route", () => {
     h.canWrite = false;
