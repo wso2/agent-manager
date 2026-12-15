@@ -22,18 +22,20 @@ import (
 	"log/slog"
 
 	"github.com/google/uuid"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
-// deletes tells the organization's plane of a deleted agent, so the plane deletes its spans.
+// deletes removes a deleted agent's monitors and tells the organization's plane, so the plane deletes its spans.
 type deletes struct {
+	db  func() *gorm.DB
 	hub *hub
 	log *slog.Logger
 }
 
-// agentDeleted handles agent.deleted by queuing one message per agent for its plane; an event it can never queue is dropped.
+// agentDeleted handles agent.deleted by deleting the agent's monitors and queuing one message per agent for its plane; an event it can never queue is dropped.
 func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 	var agent struct {
 		ID    string `json:"id"`
@@ -50,6 +52,9 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 	if !isUUID(org) || !isUUID(agent.ID) {
 		d.log.Error("observability: agent.deleted event names no org or agent UUID", "event", e.ID)
 		return nil
+	}
+	if err := d.db().WithContext(ctx).Where("org_id = ? AND agent_id = ?", org, agent.ID).Delete(&monitorRow{}).Error; err != nil {
+		return err
 	}
 	return d.hub.queue(ctx, planeFor(org), outbound{
 		ID: agentDeletedID(org, agent.ID), Kind: obsproto.KindAgentDeleted,

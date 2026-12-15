@@ -20,6 +20,8 @@ import (
 	"context"
 	"encoding/json"
 	"io/fs"
+	"log/slog"
+	"net/http"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -35,10 +37,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
 
-// queueDB is a SQLite database with the module's tables.
+// queueDB is a SQLite database with the module's tables, foreign keys on as amp has them.
 func queueDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
+	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
 	db, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
 	migrate(t, db)
@@ -77,7 +79,7 @@ func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 	db := queueDB(t)
 	core := &fakeCore{}
 	h := startHub(t, db, core, nil)
-	d := deletes{hub: h.hub, log: h.log}
+	d := deletes{db: func() *gorm.DB { return db }, hub: h.hub, log: h.log}
 	ctx := context.Background()
 	for range 2 {
 		require.NoError(t, d.agentDeleted(ctx, agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)), "a redelivery")
@@ -119,4 +121,33 @@ func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 		p.confirm(msg.ID)
 	}
 	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
+}
+
+// TestAgentDeletedDeletesItsMonitors: a deleted agent's monitors go, with their evaluators; other agents' stay.
+func TestAgentDeletedDeletesItsMonitors(t *testing.T) {
+	w := newEvalWorld(t)
+	var a, b MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &a))
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("speed", eval("latency_performance", "Latency", nil)), nil))
+	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &b))
+
+	db := func() *gorm.DB { return w.db }
+	log := slog.New(slog.DiscardHandler)
+	d := deletes{db: db, hub: newHub(db, log, nil), log: log}
+	event := agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)
+	require.NoError(t, d.agentDeleted(context.Background(), event))
+	require.NoError(t, d.agentDeleted(context.Background(), event), "a redelivery")
+
+	var n int64
+	require.NoError(t, w.db.Table(monitorsTable).Where("org_id = ?", orgA).Count(&n).Error)
+	assert.Zero(t, n, "both of the agent's monitors are gone")
+	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("org_id = ?", orgA).Count(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", b.ID).Count(&n).Error)
+	assert.Equal(t, int64(1), n, "orgB's agent keeps its monitor")
+	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("monitor_id = ?", b.ID).Count(&n).Error)
+	assert.Equal(t, int64(1), n)
+	require.NoError(t, w.db.Model(&planeMessage{}).Where("id = ?", agentDeletedID(orgA, agent1)).Count(&n).Error)
+	assert.Equal(t, int64(1), n, "the plane is still told of the deleted agent, once")
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, nil))
 }

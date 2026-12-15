@@ -15,7 +15,7 @@
 // under the License.
 
 // Package observability is an installable module for an organization's
-// traces. Their content is served by observability-query, outside amp.
+// traces and evaluation settings. Trace content is served by observability-query, outside amp.
 package observability
 
 import (
@@ -23,6 +23,7 @@ import (
 	"embed"
 	"io/fs"
 	"net/http"
+	"slices"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -54,30 +55,34 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "Observability",
-		Description: "Traces of the organization's agents",
+		Description: "Traces of the organization's agents, and the evaluators and monitors that score them",
 		CoreAPI:     modkit.CoreAPIVersion,
-		Permissions: []modkit.Permission{
+		Permissions: append([]modkit.Permission{
 			{Name: PermTracesRead, DisplayName: "Read Traces", Description: "Read the organization's traces"},
-		},
-		Subscribes: []string{modkit.EventAgentDeleted},
-		RoleGrants: map[string][]string{
-			"Agent Manager Admin": {PermTracesRead},
-			"Developer":           {PermTracesRead},
-			"AI Lead":             {PermTracesRead},
-			"Platform Engineer":   {PermTracesRead},
-		},
+		}, evaluationPermissions...),
+		Subscribes:   []string{modkit.EventAgentDeleted},
+		RoleGrants:   roleGrants(),
 		Workloads:    workloads,
 		Settings:     controlSettings,
-		AuditActions: auditActions,
+		AuditActions: append(slices.Clone(auditActions), evaluationAuditActions...),
 	}
 }
 
-// auditActions are the module's audit actions beside its permissions.
+// auditActions are the module's audit actions beside its permissions and the evaluation ones.
 var auditActions = []modkit.AuditAction{
 	{
 		Name: auditSpanKeyCreate, Class: "credential", Severity: "critical", Description: "Create (span keys)",
 		Details: map[string]string{"agentName": "name", "expiresIn": "count"},
 	},
+}
+
+// roleGrants gives every role trace:read and its evaluation permissions.
+func roleGrants() map[string][]string {
+	grants := map[string][]string{}
+	for role, perms := range evaluationGrants {
+		grants[role] = append([]string{PermTracesRead}, perms...)
+	}
+	return grants
 }
 
 // QueryWorkload is observability-query, the data plane's query service.
@@ -118,11 +123,12 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	h := newHub(rt.DB, rt.Logger(), rt.CheckIn)
 	keys := keyRequests{db: rt.DB, core: rt.Core(), hub: h, log: rt.Logger(), wait: keyWait, poll: keyPoll}
 	observabilityControlRoutes(rt, setup, keys)
+	evaluationRoutes(rt)
 	h.on(obsproto.KindHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
 	h.on(obsproto.KindKeySigned, keys.signed)
 	rt.HandleInternalAt(http.MethodGet, obsproto.PathChannel, h.serveChannel)
 	rt.Go("plane-channel", h.run)
-	rt.Subscribe(modkit.EventAgentDeleted, deletes{hub: h, log: rt.Logger()}.agentDeleted)
+	rt.Subscribe(modkit.EventAgentDeleted, deletes{db: rt.DB, hub: h, log: rt.Logger()}.agentDeleted)
 	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))
 	return nil
 }

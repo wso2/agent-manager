@@ -47,9 +47,9 @@ Today there is one, `ai-gateway`. At release, `.github/scripts/stamp-product.sh`
 | Core | Modules |
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry, LLM providers and their templates, MCP servers, subscription plans | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
-| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, the channel that tells its data plane of deleted agents); its data plane runs outside the binary |
+| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, the channel that tells its data plane of deleted agents) and the evaluation settings (evaluators, monitors, the judge connection); its data plane runs outside the binary |
 | Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): the subscriptions made in a developer portal, synced to the gateways, and the portal's plans, copied into the core; the developer-portal webhook receiver and its secrets, the API portal registry, and publishing MCP proxies and A2A agents to portals |
-| HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: evaluation, agent identity, A2A and other product areas as they are split out |
+| HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: running evaluation (with the observability data plane), agent identity, A2A and other product areas as they are split out |
 
 Before putting something in the core, ask:
 
@@ -484,7 +484,8 @@ The `observability` module is split as the AI Gateway is: the binary holds only 
 - keeps one WebSocket per observability-query instance, which observability-query opens with its credential at `/api/internal/v1/ws/observability/connect` ([The channel to amp-api](observability.md#the-channel-to-amp-api)); each message for the data plane waits in the module's own table until it is confirmed;
 - writes an `agent.deleted` message on `agent.deleted`, which observability-query handles as the store's cleaner login;
 - serves `POST /observability/agents/{agentName}/span-key` and provides `observability.span-keys/v1`: each writes a row for the waiting call in its own table and asks observability-query, which alone signs span keys, with a `key.sign` message; observability-query signs the key and answers with it sealed to the waiting call (`key.signed`);
-- keeps observability-query's last report, a `health.report` message on the channel, and shows the newest in its Health, with whether the channel is open.
+- keeps observability-query's last report, a `health.report` message on the channel, and shows the newest in its Health, with whether the channel is open;
+- owns the evaluation settings: custom evaluators, monitors and the judge connection, in its own tables and the module's secret store, with their own permissions and audit actions ([Evaluation settings](observability.md#evaluation-settings)). Nothing in the control part runs a monitor; a deleted agent's monitors are deleted on `agent.deleted`.
 
 It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
 
