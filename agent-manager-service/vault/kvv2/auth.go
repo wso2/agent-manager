@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -220,14 +221,21 @@ type authResponse struct {
 }
 
 func readSecretID(path string) (string, error) {
-	info, err := os.Stat(path)
+	// Open without waiting for a FIFO writer, then check the same descriptor
+	// we read. A projected secret may be replaced between any two path lookups.
+	file, err := os.OpenFile(path, os.O_RDONLY|secretIDOpenFlags, 0)
+	if err != nil {
+		return "", fmt.Errorf("open the AppRole secret ID file: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
 	if err != nil {
 		return "", fmt.Errorf("stat the AppRole secret ID file: %w", err)
 	}
 	if !info.Mode().IsRegular() {
 		return "", errors.New("the AppRole secret ID file must be a regular file")
 	}
-	raw, err := os.ReadFile(path)
+	raw, err := io.ReadAll(file)
 	if err != nil {
 		return "", fmt.Errorf("read the AppRole secret ID file: %w", err)
 	}
