@@ -17,12 +17,7 @@
  */
 
 import { describe, expect, it } from "vitest";
-import {
-  cleanAddresses,
-  PLANE_ADDRESS_MAX_LENGTH,
-  planeAddressesSchema,
-  planeErrorMessage,
-} from "./planeForm";
+import { cleanAddresses, PLANE_ADDRESS_MAX_LENGTH, planeAddressesSchema } from "./planeForm";
 
 const VALID = {
   otlpEndpoint: "https://otel.example.com",
@@ -37,30 +32,16 @@ const problem = (field: keyof typeof VALID, value: string) => {
 };
 
 describe("planeAddressesSchema", () => {
-  it("takes three good addresses", () => {
+  it("takes any address, and leaves its shape to the module, which names what is wrong", () => {
     expect(planeAddressesSchema.safeParse(VALID).success).toBe(true);
-    expect(problem("otlpEndpoint", "http://10.0.0.5:4318/otel")).toBeUndefined();
+    expect(problem("gatewayOtlpEndpoint", "https://gateway-otel.example.com:443")).toBeUndefined();
+    expect(problem("gatewayOtlpEndpoint", "http://gateway-otel.example.com:80")).toBeUndefined();
+    expect(problem("queryUrl", "http://traces.example.com")).toBeUndefined();
   });
 
-  it.each([
-    ["otlpEndpoint", "", "Enter the address."],
-    ["otlpEndpoint", "otel.example.com", "Enter an http or https address, such as https://otel.example.com."],
-    ["otlpEndpoint", "ftp://otel.example.com", "Enter an http or https address, such as https://otel.example.com."],
-    ["otlpEndpoint", "https://user:pw@otel.example.com", "Leave the user name and password out of the address."],
-    ["otlpEndpoint", "https://otel.example.com?a=1", "Leave out the parts after ? or #."],
-    ["otlpEndpoint", "https://otel.example.com/v1/traces", "Leave out /v1/traces."],
-    ["gatewayOtlpEndpoint", "https://gateway-otel.example.com", "Enter http(s)://host:port, with no path."],
-    ["gatewayOtlpEndpoint", "https://gateway-otel.example.com:4319/x", "Enter http(s)://host:port, with no path."],
-    ["queryUrl", "http://traces.example.com", "Use https: browsers send the user's sign-in token to this address."],
-  ] as const)("refuses %s %j", (field, value, message) => {
-    expect(problem(field, value)).toBe(message);
-  });
-
-  it("takes plain http for the traces address only on this machine", () => {
-    expect(problem("queryUrl", "http://localhost:9098")).toBeUndefined();
-    expect(problem("queryUrl", "http://127.0.0.1:9098")).toBeUndefined();
-    expect(problem("queryUrl", "http://[::1]:9098")).toBeUndefined();
-    expect(problem("queryUrl", "http://query.localhost:9098")).toBeUndefined();
+  it("asks for each address", () => {
+    expect(problem("otlpEndpoint", "")).toBe("Enter the address.");
+    expect(problem("queryUrl", "   ")).toBe("Enter the address.");
   });
 
   it("caps each address at the module's length", () => {
@@ -78,28 +59,5 @@ describe("cleanAddresses", () => {
         queryUrl: "https://traces.example.com//",
       }),
     ).toEqual(VALID);
-  });
-});
-
-describe("planeErrorMessage", () => {
-  it("names the field as the page does", () => {
-    expect(planeErrorMessage(new Error("gatewayOtlpEndpoint must be host:port"), "x")).toBe(
-      '"AI gateways send spans to" must be host:port',
-    );
-    expect(planeErrorMessage(new Error("otlpEndpoint is required"), "x")).toBe(
-      '"Agents send spans to" is required',
-    );
-  });
-
-  it("starts the message with a capital letter", () => {
-    expect(planeErrorMessage(new Error("the plane is connected already"), "x")).toBe(
-      "The plane is connected already",
-    );
-  });
-
-  it("falls back when the error says nothing useful", () => {
-    expect(planeErrorMessage(new Error("HTTP error! status: 500"), "Try again.")).toBe("Try again.");
-    expect(planeErrorMessage(new Error(""), "Try again.")).toBe("Try again.");
-    expect(planeErrorMessage(undefined, "Try again.")).toBe("Try again.");
   });
 });

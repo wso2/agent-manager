@@ -31,6 +31,7 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import {
+  extractServerErrorMessage,
   useAgentSetup,
   useConnectObservabilityPlane,
   useObservabilityPlane,
@@ -54,7 +55,6 @@ import {
   PLANE_FIELD_ORDER,
   PLANE_FIELDS,
   planeAddressesSchema,
-  planeErrorMessage,
   SWITCH_NOTE,
 } from "../planeForm";
 import { PlaneCredential } from "./PlaneCredential";
@@ -136,7 +136,8 @@ export function ConnectPlane() {
       onSuccess: (answer) => setCredential(answer.credential),
       onError: (err) =>
         setSubmitError(
-          planeErrorMessage(err, "Couldn't connect the plane. Check the addresses and try again."),
+          extractServerErrorMessage(err) ??
+            "Couldn't connect the plane. Check the addresses and try again.",
         ),
     });
   };
@@ -228,7 +229,8 @@ export function ConnectPlane() {
                       </Button>
                     }
                   >
-                    {planeErrorMessage(plane.error, "Couldn't check whether your plane called.")}
+                    {extractServerErrorMessage(plane.error) ??
+                      "Couldn't check whether your plane called."}
                   </Alert>
                 )}
                 {slow && (

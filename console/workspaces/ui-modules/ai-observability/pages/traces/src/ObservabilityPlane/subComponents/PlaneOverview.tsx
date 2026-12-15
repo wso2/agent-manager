@@ -31,6 +31,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { AlertTriangle, KeyRound, Unplug } from "@wso2/oxygen-ui-icons-react";
 import {
+  extractServerErrorMessage,
   useAgentSetup,
   useDisconnectObservabilityPlane,
   useObservabilityPlane,
@@ -43,7 +44,7 @@ import {
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap, type ObservabilityPlane } from "@agent-management-platform/types";
 import { PageLayout, returnToState, StateNotice } from "@agent-management-platform/views";
-import { planeErrorMessage, SWITCH_NOTE } from "../planeForm";
+import { SWITCH_NOTE } from "../planeForm";
 import { PlaneCredential } from "./PlaneCredential";
 import { addressRows, PlaneDetails, type PlaneDetailRow } from "./PlaneDetails";
 
@@ -142,7 +143,9 @@ function OwnPlane({ plane }: { plane: ObservabilityPlane }) {
         rotate.mutate(undefined, {
           onSuccess: (answer) => setCredential(answer.credential),
           onError: (err) =>
-            setRotateError(planeErrorMessage(err, "Couldn't make a new credential. Try again.")),
+            setRotateError(
+              extractServerErrorMessage(err) ?? "Couldn't make a new credential. Try again.",
+            ),
         });
       },
     });
@@ -160,7 +163,9 @@ function OwnPlane({ plane }: { plane: ObservabilityPlane }) {
         setDisconnectError(undefined);
         disconnect.mutate(undefined, {
           onError: (err) =>
-            setDisconnectError(planeErrorMessage(err, "Couldn't disconnect the plane. Try again.")),
+            setDisconnectError(
+              extractServerErrorMessage(err) ?? "Couldn't disconnect the plane. Try again.",
+            ),
         });
       },
     });

@@ -44,7 +44,10 @@ const state = vi.hoisted(() => ({
   copied: [] as string[],
 }));
 
-vi.mock("@agent-management-platform/api-client", () => ({
+vi.mock("@agent-management-platform/api-client", async (orig) => ({
+  extractServerErrorMessage: (
+    await orig<typeof import("@agent-management-platform/api-client")>()
+  ).extractServerErrorMessage,
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
   useAgentSetup: () => state.setup,
@@ -104,6 +107,9 @@ const mutation = (): Mutation => ({ mutate: vi.fn(), isPending: false });
 // What httpGET throws for a status that isn't OK.
 const httpError = (status: number) =>
   Object.assign(new Error(`HTTP error! status: ${status}`), { status });
+// What a POST or DELETE throws when the API answers with a message.
+const apiError = (status: number, message: string) =>
+  Object.assign(new Error(message), { status, body: { message } });
 
 const ownPlane = (extra: Record<string, unknown> = {}) => ({
   ...OWN_ADDRESSES,
@@ -313,16 +319,15 @@ describe("ObservabilityPlane: connect", () => {
   });
 
   it("shows a failed connect's message and keeps what the admin typed", () => {
+    const message = "queryUrl must be https unless its host is this machine";
     state.connect.mutate.mockImplementation((_body: unknown, cb: Callbacks) =>
-      cb.onError?.(new Error("queryUrl must be https unless its host is this machine")),
+      cb.onError?.(apiError(400, message)),
     );
     renderPage(true, CONNECT_PATH);
     fillAddresses();
     fireEvent.click(screen.getByRole("button", { name: "Connect plane" }));
 
-    expect(
-      screen.getByText('"The console reads traces from" must be https unless its host is this machine'),
-    ).toBeInTheDocument();
+    expect(screen.getByText(message)).toBeInTheDocument();
     expect(field("Agents send spans to")).toHaveValue(` ${OWN_ADDRESSES.otlpEndpoint}/ `);
     expect(field("The console reads traces from")).toHaveValue(`${OWN_ADDRESSES.queryUrl}/`);
     expect(field("Agents send spans to")).not.toBeDisabled();
@@ -330,16 +335,22 @@ describe("ObservabilityPlane: connect", () => {
     expect(screen.queryByText("Start your plane with its credential")).not.toBeInTheDocument();
   });
 
-  it("checks the addresses before it sends them", () => {
+  it("asks for each address, and leaves the rest of the checks to the module", () => {
     renderPage(true, CONNECT_PATH);
-    type("AI gateways send spans to", "https://gw-otel.acme.example.com");
-    type("The console reads traces from", "http://traces.acme.example.com");
+    type("Agents send spans to", "   ");
     fireEvent.click(screen.getByRole("button", { name: "Connect plane" }));
-
     expect(state.connect.mutate).not.toHaveBeenCalled();
-    expect(screen.getByText("Enter the address.")).toBeInTheDocument();
-    expect(screen.getByText("Enter http(s)://host:port, with no path.")).toBeInTheDocument();
-    expect(screen.getByText(/Use https/)).toBeInTheDocument();
+    expect(screen.getAllByText("Enter the address.")).toHaveLength(3);
+
+    // A default port is still a port: the module takes it.
+    type("Agents send spans to", "https://otel.acme.example.com");
+    type("AI gateways send spans to", "https://gw-otel.acme.example.com:443");
+    type("The console reads traces from", "https://traces.acme.example.com");
+    fireEvent.click(screen.getByRole("button", { name: "Connect plane" }));
+    expect(state.connect.mutate).toHaveBeenCalledWith(
+      expect.objectContaining({ gatewayOtlpEndpoint: "https://gw-otel.acme.example.com:443" }),
+      expect.anything(),
+    );
   });
 
   it("sends an admin whose organization has its own plane already to that plane", () => {
@@ -417,7 +428,7 @@ describe("ObservabilityPlane: connected", () => {
       cb.onError?.(new Error("HTTP error! status: 502")),
     );
     state.disconnect.mutate.mockImplementation((_v: unknown, cb: Callbacks) =>
-      cb.onError?.(new Error("the organization has no observability plane of its own")),
+      cb.onError?.(apiError(404, "the organization has no observability plane of its own")),
     );
     renderPage();
 
@@ -428,7 +439,7 @@ describe("ObservabilityPlane: connected", () => {
     fireEvent.click(screen.getByRole("button", { name: "Disconnect" }));
     act(() => lastConfirmation().onConfirm());
     expect(
-      screen.getByText("The organization has no observability plane of its own"),
+      screen.getByText("the organization has no observability plane of its own"),
     ).toBeInTheDocument();
   });
 
