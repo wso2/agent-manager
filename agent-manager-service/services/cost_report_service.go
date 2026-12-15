@@ -328,12 +328,8 @@ func costRow(ouID string, c models.ReportedCostUsage) (models.CostUsage, error) 
 		{models.CostDimUser, c.User},
 		{models.CostDimModel, c.Model},
 	} {
-		// An unknown value has no key. llmProvider is stored as reported (it is never blank, which
-		// checkCostDimensions enforces); the others trimmed.
+		// An unknown value has no key; the others are stored trimmed.
 		if v := strings.TrimSpace(f.value); v != "" {
-			if f.name == models.CostDimLLMProvider {
-				v = f.value
-			}
 			dims[f.name] = v
 		}
 	}
