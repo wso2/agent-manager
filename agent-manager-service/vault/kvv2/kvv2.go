@@ -381,7 +381,12 @@ func (v *Vault) check(ctx context.Context, bootstrap bool) error {
 	var status requestError
 	if errors.As(err, &status) && status.code == http.StatusNotFound {
 		if status.version > 0 {
-			return fmt.Errorf("%w: KV v2 health probe %s is deleted or destroyed", err, healthPath)
+			// CAS=0 cannot recreate a deleted probe. Verify the mount directly
+			// before allowing credentials to be written to new paths.
+			if mountErr := v.checkReaderMount(ctx); mountErr != nil {
+				return fmt.Errorf("KV v2 health probe %s is deleted or destroyed: %w", healthPath, mountErr)
+			}
+			return nil
 		}
 		if !status.missingKey {
 			return fmt.Errorf("%w: the KV v2 mount does not exist", err)
@@ -491,7 +496,7 @@ func (v *Vault) Seal(ctx context.Context, ref vault.Ref, value []byte, _ *vault.
 		return vault.Sealed{}, err
 	}
 	// Health checks are independent of readiness. Never send a credential
-	// until the configured mount has returned a versioned probe.
+	// until the versioned probe or mount preflight confirms KV v2.
 	if err := v.Check(ctx); err != nil {
 		return vault.Sealed{}, fmt.Errorf("verify mount before writing credential: %w", err)
 	}

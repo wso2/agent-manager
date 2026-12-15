@@ -567,3 +567,33 @@ func TestUnconfirmedVersionCannotBePublishedOrAbandoned(t *testing.T) {
 		}
 	})
 }
+
+func TestSealVerifiesMountAfterProbeDeletion(t *testing.T) {
+	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
+		for _, version := range []string{"1", "2", ""} {
+			v, calls := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
+				switch r.URL.Path {
+				case "/v1/secret/data/amp/healthz":
+					w.WriteHeader(http.StatusNotFound)
+					_, _ = io.WriteString(w, `{"data":{"metadata":{"version":1,"destroyed":false}}}`)
+				case "/v1/sys/internal/ui/mounts/secret/data/amp/healthz":
+					if version == "" {
+						w.WriteHeader(http.StatusForbidden)
+						return
+					}
+					_, _ = fmt.Fprintf(w, `{"data":{"path":"secret/","type":"kv","options":{"version":%q}}}`, version)
+				default:
+					_, _ = io.WriteString(w, `{"data":{"version":1}}`)
+				}
+			})
+			sealed, err := v.Seal(t.Context(), testRef(), []byte("test"), nil)
+			if version == "2" {
+				require.NoError(t, err)
+				assert.Contains(t, *calls, "POST /v1/secret/data/"+sealed.ExternalRef)
+			} else {
+				require.ErrorContains(t, err, "health probe amp/healthz is deleted")
+				assert.Len(t, *calls, 2)
+			}
+		}
+	})
+}
