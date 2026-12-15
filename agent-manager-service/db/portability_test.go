@@ -23,6 +23,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -33,12 +34,28 @@ import (
 
 var updatePortability = flag.Bool("update-portability", false, "rewrite testdata/portability_baseline.txt from the code")
 
-// postgresOnly matches SQL and GORM clauses that do not run unchanged on every database (schema rule 10).
-var postgresOnly = regexp.MustCompile(strings.Join([]string{
+// nonPortable matches SQL and GORM clauses that do not run unchanged on every database (schema rule 10): PostgreSQL's
+// own, and raw LIMIT/OFFSET, which SQL Server spells OFFSET … FETCH (GORM's Limit and Offset render it).
+var nonPortable = regexp.MustCompile(strings.Join([]string{
 	`\bNOW\(\)`, `CURRENT_TIMESTAMP`, `INTERVAL\b`, `::[a-z]`, `ON CONFLICT`, `\bRETURNING\b`, `FOR UPDATE`,
 	`SKIP LOCKED`, `FOR SHARE`, `ILIKE`, `DISTINCT ON`, `\bpg_[a-z_]+\(`, `jsonb`, `->>`, `@>`, `gen_random_uuid`,
 	`clause\.OnConflict`, `clause\.Locking`, `clause\.Returning`, `pgconn\.`, `GREATEST\(`, `date_trunc`, `EXTRACT\(`,
+	`\bLIMIT (\?|[0-9])`, `\bOFFSET \?`,
 }, "|"))
+
+// dbName is a database handle's Name(): a receiver named as GORM handles are here (db, tx, conn, core, gdb, gormDB),
+// or a call that returns one (GetDB(), DB()). Other types' Name methods are not database names.
+const dbName = `(?:\b(?:db|tx|conn|core|gdb|gormDB)|\b[A-Za-z_]*DB\(\))\.Name\(\)`
+
+// driverBranch matches code that branches on the database's name: a database handle's Name() compared with anything,
+// or a switch on one. Only the packages that hold what differs by database may (driverBranchAllowed).
+var driverBranch = regexp.MustCompile(dbName + `\s*(==|!=)|\bswitch\s+(?:[A-Za-z_][A-Za-z0-9_]*(?:\(\))?\.)*` + dbName + `\s*\{`)
+
+var driverBranchAllowed = []string{
+	"pkg/dbx/", "pkg/dberr/", "db_migrations/", "db/", "internal/dbschema/",
+	// The test module's slow statement must hang on every database, which each spells differently.
+	"tests/modules/testmod/",
+}
 
 const portabilityBaseline = "testdata/portability_baseline.txt"
 
@@ -72,6 +89,10 @@ func countPostgresOnly(t *testing.T, root string) map[string]int {
 		if strings.HasPrefix(rel, "internal/dbschema/") {
 			return nil
 		}
+		// The observability module's trace store is ClickHouse, not the control plane's database.
+		if strings.HasPrefix(rel, "modules/observability/store/clickhouse/") {
+			return nil
+		}
 		body, err := os.ReadFile(path)
 		if err != nil {
 			return err
@@ -81,7 +102,12 @@ func countPostgresOnly(t *testing.T, root string) map[string]int {
 			if strings.HasPrefix(code, "//") {
 				continue
 			}
-			if postgresOnly.MatchString(code) {
+			if nonPortable.MatchString(code) {
+				counts[rel]++
+			}
+			if driverBranch.MatchString(code) && !slices.ContainsFunc(driverBranchAllowed, func(p string) bool {
+				return strings.HasPrefix(rel, p)
+			}) {
 				counts[rel]++
 			}
 		}
@@ -102,7 +128,7 @@ func TestNoNewPostgresOnlySQL(t *testing.T) {
 			lines = append(lines, fmt.Sprintf("%s %d", f, n))
 		}
 		sort.Strings(lines)
-		body := "# PostgreSQL-only lines per file (schema rule 10). Only ever lowered: go test ./db -run TestNoNewPostgresOnlySQL -update-portability\n" +
+		body := "# Non-portable lines per file (schema rule 10). Only ever lowered: go test ./db -run TestNoNewPostgresOnlySQL -update-portability\n" +
 			strings.Join(lines, "\n") + "\n"
 		require.NoError(t, os.WriteFile(portabilityBaseline, []byte(body), 0o600))
 		return
@@ -122,12 +148,36 @@ func TestNoNewPostgresOnlySQL(t *testing.T) {
 
 	for f, n := range got {
 		if n > want[f] {
-			t.Errorf("%s: %d PostgreSQL-only lines, %d allowed. Use the portable patterns in db/dbx (schema rule 10).", f, n, want[f])
+			t.Errorf("%s: %d non-portable lines, %d allowed. Use the portable patterns in pkg/dbx (schema rule 10).", f, n, want[f])
 		}
 	}
 	for f, n := range want {
 		if got[f] < n {
 			t.Errorf("%s: down to %d PostgreSQL-only lines from %d; lower the record: go test ./db -run TestNoNewPostgresOnlySQL -update-portability", f, got[f], n)
 		}
+	}
+}
+
+// The driver-branch check catches a switch on the database's name and a comparison with a constant, not only with a
+// literal, and leaves other uses of a Name method alone.
+func TestDriverBranchMatches(t *testing.T) {
+	for _, code := range []string{
+		`switch db.Name() {`,
+		`if db.Name() == config.DBDriverSQLServer {`,
+		`if tx.Name() != "postgres" {`,
+		`return conn.Name()=="sqlite"`,
+		`if r.db.Name() == "postgres" {`,
+		`switch db.GetDB().Name() {`,
+	} {
+		require.True(t, driverBranch.MatchString(code), code)
+	}
+	for _, code := range []string{
+		`name := f.Name()`,
+		`return db.Name()`,
+		`log.Info("driver", "name", db.Name())`,
+		`if file.Name() == "settings.json" {`,
+		`switch entry.Name() {`,
+	} {
+		require.False(t, driverBranch.MatchString(code), code)
 	}
 }
