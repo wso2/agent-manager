@@ -194,9 +194,15 @@ describe("TopNavigation", () => {
   ])("keeps %s when switching between the org and a project", (_page, orgPath, projectPath) => {
     mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
 
-    // Org level -> pick a project: that project's version of the page.
+    // Org level -> pick a project: that project's version of the page. (Org Agents
+    // selects "All projects", so its menu is a switch menu.)
     const { unmount } = renderAt(orgPath);
-    fireEvent.click(screen.getByRole("button", { name: "Select or create a project", hidden: true }));
+    fireEvent.click(
+      screen.getByRole("button", {
+        name: /^(Select or create a project|Switch project)$/,
+        hidden: true,
+      }),
+    );
     expect(screen.getByRole("menuitemradio", { name: "Project One", hidden: true })).toHaveAttribute(
       "href",
       projectPath,
@@ -210,6 +216,43 @@ describe("TopNavigation", () => {
       orgPath,
     );
   });
+
+  it("reads All projects on the org's Agents page", () => {
+    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    renderAt("/org/acme/agents");
+    expect(screen.getByRole("button", { name: "All projects", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme/agents",
+    );
+  });
+
+  it("offers All projects inside a project's Agents and an agent's pages", () => {
+    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    renderAt("/org/acme/project/p1/agents/a1/builds");
+    fireEvent.click(screen.getByRole("button", { name: "Switch project", hidden: true }));
+    expect(screen.getByRole("menuitemradio", { name: "All projects", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme/agents",
+    );
+  });
+
+  it.each(["/org/acme/gateways", "/org/acme/events", "/org/acme/project/p1/settings"])(
+    "has no All projects entry outside Agents (%s)",
+    (path) => {
+      mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+      renderAt(path);
+      expect(screen.queryByRole("button", { name: "All projects", hidden: true })).not.toBeInTheDocument();
+      fireEvent.click(
+        screen.getByRole("button", {
+          name: /^(Select or create a project|Switch project)$/,
+          hidden: true,
+        }),
+      );
+      expect(
+        screen.queryByRole("menuitemradio", { name: "All projects", hidden: true }),
+      ).not.toBeInTheDocument();
+    },
+  );
 
   it("opens a project's overview from an org page it has no version of", () => {
     mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };

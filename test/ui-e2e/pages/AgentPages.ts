@@ -32,10 +32,10 @@ export class RegisterAgentPage {
 export class AgentOverviewPage {
   // Reopens the setup drawer (?setup=true): in the setup checklist's title row while
   // nothing is configured, then in the agent map's header.
-  readonly viewApiKey: Locator;
+  readonly configureObservability: Locator;
 
   constructor(readonly page: Page) {
-    this.viewApiKey = page.getByRole('button', { name: 'View API key' });
+    this.configureObservability = page.getByRole('button', { name: 'Configure observability' });
   }
 
   async goto(project: string, agent: string): Promise<void> {
@@ -55,7 +55,7 @@ export class SetupAgentDrawer {
     this.root = page.getByRole('dialog').filter({ hasText: 'Setup Agent' })
       .or(page.getByRole('presentation').filter({ hasText: 'Setup Agent' })).first();
     this.generate = this.root.getByRole('button', { name: /^(Generate|Regenerate)$/ });
-    this.copyToken = this.root.getByRole('button', { name: 'Copy code' });
+    this.copyToken = this.root.getByRole('button', { name: 'Copy API key' });
     this.generated = this.root.getByText(/Token generated successfully/);
     this.close = this.root.getByRole('button', { name: 'Close' });
   }

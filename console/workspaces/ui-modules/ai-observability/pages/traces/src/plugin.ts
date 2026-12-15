@@ -95,6 +95,18 @@ export const tracesPlugin: PluginManifest = {
       load: () => import("./index").then((m) => ({ default: m.SetupAgentStepsPanel as ComponentType })),
     },
     {
+      // External agent overview headers: opens the Set up agent drawer above.
+      type: "panel",
+      id: "overview-configure-observability",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewActions,
+      order: 10,
+      useActivation: useObservabilityModule,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.ConfigureObservabilityButton as ComponentType,
+        })),
+    },
+    {
       type: "route",
       id: "page",
       level: "agent",

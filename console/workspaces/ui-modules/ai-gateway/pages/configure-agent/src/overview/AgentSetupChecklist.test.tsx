@@ -16,11 +16,14 @@
  * under the License.
  */
 
-import { fireEvent, render, screen } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
-const mocks = vi.hoisted(() => ({ canWrite: true }));
+const mocks = vi.hoisted(() => ({
+  canWrite: true,
+  actionProps: undefined as undefined | Record<string, unknown>,
+}));
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: vi.fn(),
@@ -30,6 +33,15 @@ vi.mock("@agent-management-platform/api-client", () => ({
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useResourceAccess: () => ({ canWrite: mocks.canWrite }),
+}));
+// Contributed actions are tested in shared-component and their modules; here, what the
+// checklist asks for and where it puts them.
+vi.mock("@agent-management-platform/shared-component", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useAgentOverviewActions: (props: Record<string, unknown>) => {
+    mocks.actionProps = props;
+    return <button type="button">Module action</button>;
+  },
 }));
 
 import {
@@ -72,7 +84,7 @@ const Where = () => {
 const renderChecklist = () =>
   render(
     <MemoryRouter initialEntries={[BASE]}>
-      <AgentSetupChecklist orgId="org" projectId="proj" agentId="agent" envId="dev" />
+      <AgentSetupChecklist orgId="org" projectId="proj" agentId="agent" envId="dev" external />
       <Where />
     </MemoryRouter>,
   );
@@ -103,13 +115,15 @@ describe("AgentSetupChecklist", () => {
     );
   });
 
-  it("opens the setup drawer from View API key in the title row", () => {
+  it("puts the modules' overview actions in the title row, as text buttons", () => {
     setup();
     renderChecklist();
 
-    fireEvent.click(screen.getByRole("button", { name: "View API key" }));
-
-    expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}?setup=true`);
+    expect(screen.getByRole("button", { name: "Module action" })).toBeInTheDocument();
+    expect(mocks.actionProps).toEqual({
+      orgId: "org", projectId: "proj", agentId: "agent", envId: "dev", external: true,
+      variant: "text",
+    });
   });
 
   it("leaves out the A2A step for an agent that does not serve A2A", () => {

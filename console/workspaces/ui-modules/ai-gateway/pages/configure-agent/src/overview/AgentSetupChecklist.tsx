@@ -25,15 +25,18 @@ import {
   returnToState,
   SecondaryText,
 } from "@agent-management-platform/views";
-import { useAgentSetupState } from "@agent-management-platform/shared-component";
+import {
+  useAgentOverviewActions,
+  useAgentSetupState,
+} from "@agent-management-platform/shared-component";
 import { buildAddLLMProviderHref } from "./configureTabLink";
-import { ViewApiKeyButton } from "./ViewApiKeyButton";
 
 interface AgentSetupChecklistProps {
   orgId: string;
   projectId: string;
   agentId: string;
   envId: string;
+  external?: boolean;
 }
 
 interface StepProps {
@@ -99,9 +102,13 @@ function SetupStep({
  * Counts are agent-wide, not per environment.
  */
 export function AgentSetupChecklist({
-  orgId, projectId, agentId, envId,
+  orgId, projectId, agentId, envId, external,
 }: AgentSetupChecklistProps) {
   const { status, isA2A } = useAgentSetupState(orgId, projectId, agentId, envId);
+  // Buttons other modules add, such as observability's "Configure observability".
+  const actions = useAgentOverviewActions({
+    orgId, projectId, agentId, envId, external, variant: "text",
+  });
   if (status !== "needed") {
     return null;
   }
@@ -123,7 +130,7 @@ export function AgentSetupChecklist({
             Once these are added, this page shows how the agent is connected.
           </SecondaryText>
         </Box>
-        <ViewApiKeyButton />
+        {actions}
       </Stack>
       <Divider />
       <SetupStep

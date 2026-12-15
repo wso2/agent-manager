@@ -17,10 +17,11 @@
  */
 
 import { Box, Skeleton } from "@wso2/oxygen-ui";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useParams } from "react-router-dom";
 import {
   EnvironmentCard,
   useOrgEnvironmentsState,
+  useSetupAgentDrawer,
   UppercaseCaptionLabel,
 } from "@agent-management-platform/shared-component";
 import { SetupAgentDrawer } from "./SetupAgentDrawer";
@@ -31,7 +32,8 @@ import { useSelectedEnvironmentParam } from "./useSelectedEnvironmentParam";
 
 export const ExternalAgentOverview = () => {
   const { agentId, orgId, projectId } = useParams();
-  const [searchParams, setSearchParams] = useSearchParams();
+  // Opened by modules' overview actions, such as observability's "Configure observability".
+  const setupDrawer = useSetupAgentDrawer();
 
   const {
     environments: sortedEnvironmentList,
@@ -40,17 +42,6 @@ export const ExternalAgentOverview = () => {
   const { selectedEnvironment, selectEnvironment } =
     useSelectedEnvironmentParam(sortedEnvironmentList);
   const selectedEnvironmentId = selectedEnvironment?.id ?? "";
-
-  const closeSetupDrawer = () => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.delete("setup");
-        return next;
-      },
-      { replace: true },
-    );
-  };
 
   // Once loaded, a single environment doesn't need a "which environment" tab
   // strip or section label — only shown when there's more than one, or while
@@ -112,10 +103,8 @@ export const ExternalAgentOverview = () => {
         )}
       </Box>
       <SetupAgentDrawer
-        open={
-          searchParams.get("setup") === "true" && selectedEnvironmentId !== ""
-        }
-        onClose={closeSetupDrawer}
+        open={setupDrawer.isOpen && selectedEnvironmentId !== ""}
+        onClose={setupDrawer.close}
         orgName={orgId ?? "default"}
         projName={projectId ?? "default"}
         agentName={agentId ?? ""}

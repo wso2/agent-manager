@@ -17,10 +17,11 @@
  */
 
 import { fireEvent, render, screen } from "@testing-library/react";
-import { MemoryRouter } from "react-router-dom";
+import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import type { ExternalComponentModule } from "@agent-management-platform/views";
+import { PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
 
 const panelsByMount: Record<string, ExternalComponentModule[]> = {};
 vi.mock("@agent-management-platform/views", async (importOriginal) => ({
@@ -30,6 +31,9 @@ vi.mock("@agent-management-platform/views", async (importOriginal) => ({
 
 import { DonutIcon, getDonutColorForPercent } from "./DonutIcon";
 import { OverviewPanels } from "./OverviewPanels";
+import { useAgentOverviewActions } from "./AgentOverviewActions";
+import type { AgentOverviewActionProps } from "./panelProps";
+import { useSetupAgentDrawer } from "../setupAgent";
 import { SectionHeader, UppercaseCaptionLabel } from "./SectionHeader";
 
 const panel = (name: string, width?: "half" | "full"): ExternalComponentModule =>
@@ -71,6 +75,63 @@ describe("OverviewPanels", () => {
   it("renders nothing for an empty mount point", () => {
     const { container } = render(<OverviewPanels mountPoint="nothing" props={{}} />);
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("useAgentOverviewActions", () => {
+  const actionProps: AgentOverviewActionProps = {
+    orgId: "o", projectId: "p", agentId: "a", envId: "dev", external: true, variant: "outlined",
+  };
+  const action = (name: string): ExternalComponentModule =>
+    ({
+      moduleName: name,
+      kind: "component",
+      component: ((props: AgentOverviewActionProps) => (
+        <button type="button">{`${name}:${props.agentId}:${props.variant}`}</button>
+      )) as never,
+    }) as unknown as ExternalComponentModule;
+  const Host = () => <div data-testid="host">{useAgentOverviewActions(actionProps) ?? "none"}</div>;
+
+  it("renders the contributed buttons in order, with the header's props", () => {
+    panelsByMount[PLUGIN_MOUNT_POINTS.agentOverviewActions] = [action("x"), action("y")];
+    render(<Host />);
+    expect(screen.getAllByRole("button").map((b) => b.textContent)).toEqual([
+      "x:a:outlined",
+      "y:a:outlined",
+    ]);
+  });
+
+  it("is null when no active module contributes a button", () => {
+    panelsByMount[PLUGIN_MOUNT_POINTS.agentOverviewActions] = [];
+    render(<Host />);
+    expect(screen.getByTestId("host")).toHaveTextContent("none");
+  });
+});
+
+describe("useSetupAgentDrawer", () => {
+  const Probe = () => {
+    const drawer = useSetupAgentDrawer();
+    const location = useLocation();
+    return (
+      <>
+        <div data-testid="state">{`${drawer.isOpen} ${location.search}`}</div>
+        <button type="button" onClick={drawer.open}>open</button>
+        <button type="button" onClick={drawer.close}>close</button>
+      </>
+    );
+  };
+
+  it("opens and closes through ?setup=true, keeping the other params", () => {
+    render(
+      <MemoryRouter initialEntries={["/agent?env=dev"]}>
+        <Probe />
+      </MemoryRouter>,
+    );
+    expect(screen.getByTestId("state")).toHaveTextContent("false ?env=dev");
+    fireEvent.click(screen.getByRole("button", { name: "open" }));
+    expect(screen.getByTestId("state")).toHaveTextContent("true ?env=dev&setup=true");
+    fireEvent.click(screen.getByRole("button", { name: "close" }));
+    expect(screen.getByTestId("state")).toHaveTextContent("false ?env=dev");
   });
 });
 

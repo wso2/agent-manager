@@ -388,6 +388,12 @@ export const PLUGIN_MOUNT_POINTS = {
    */
   agentOverviewEnvironment: "agent-overview-environment",
   /**
+   * Buttons in the headers of an agent's overview (the agent map's and the first-run
+   * checklist's), in `order`: an action a module offers on the agent, such as setting up
+   * its traces. Props: AgentOverviewActionProps.
+   */
+  agentOverviewActions: "agent-overview-actions",
+  /**
    * An LLM provider's Overview tab, below the provider's own details: what a module adds
    * about the provider (e.g. where the gateway serves it). Props: LLMProviderTabProps.
    */

@@ -16,34 +16,30 @@
  * under the License.
  */
 
-import { Button } from "@wso2/oxygen-ui";
-import { KeyRound } from "@wso2/oxygen-ui-icons-react";
 import { useSearchParams } from "react-router-dom";
 
-/** Opens the agent setup drawer (API key and connection details) via its search param. */
-const SETUP_SEARCH_PARAM = "setup";
+/**
+ * The search param that opens acp-core's Set up agent drawer on an external agent's
+ * overview (`?setup=true`): its API key, then the steps modules contribute.
+ */
+export const SETUP_AGENT_SEARCH_PARAM = "setup";
 
-/** Opens the agent setup drawer, which the agent overview shows for `?setup=true`. */
-export function ViewApiKeyButton({ variant = "text" }: { variant?: "text" | "outlined" }) {
-  const [, setSearchParams] = useSearchParams();
-  const open = () =>
+/** Opens and closes the Set up agent drawer, keeping the rest of the URL. */
+export function useSetupAgentDrawer() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const setOpen = (open: boolean) =>
     setSearchParams(
       (prev) => {
         const next = new URLSearchParams(prev);
-        next.set(SETUP_SEARCH_PARAM, "true");
+        if (open) next.set(SETUP_AGENT_SEARCH_PARAM, "true");
+        else next.delete(SETUP_AGENT_SEARCH_PARAM);
         return next;
       },
       { replace: true },
     );
-  return (
-    <Button
-      variant={variant}
-      size="small"
-      startIcon={<KeyRound size={16} />}
-      onClick={open}
-      sx={variant === "outlined" ? { borderRadius: 999 } : undefined}
-    >
-      View API key
-    </Button>
-  );
+  return {
+    isOpen: searchParams.get(SETUP_AGENT_SEARCH_PARAM) === "true",
+    open: () => setOpen(true),
+    close: () => setOpen(false),
+  };
 }
