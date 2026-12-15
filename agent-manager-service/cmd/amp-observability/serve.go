@@ -27,6 +27,7 @@ import (
 	"os"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -132,8 +133,14 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return fmt.Errorf("observability: observability-query's own database (%s, %s): %w", backends.EnvName("query.database-url"), backends.EnvName("query.database-file"), err)
 	}
-	defer planedb.Close(db)
 	settings := query.NewSettings(db, sealer, channel.Reopen, log)
+	// The schedule ends before its database closes.
+	var scheduling sync.WaitGroup
+	defer func() {
+		cancel()
+		scheduling.Wait()
+		planedb.Close(db)
+	}()
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
@@ -157,11 +164,18 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if cleaner == nil {
 		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
 	}
-	channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
+	deleter := query.NewDeleter(cleaner, log)
+	channel.Handle(obsproto.KindAgentDeleted, func(ctx context.Context, msg obsproto.Message) error {
+		if err := settings.AgentDeleted(ctx, msg); err != nil {
+			return err
+		}
+		return deleter.AgentDeleted(ctx, msg)
+	})
 	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
 	channel.HandleCopy(obsproto.CopySettings, settings)
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
 	go channel.Run(ctx)
+	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).Run(ctx) })
 	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
 	return listenAndServe(ctx, srv, ln)

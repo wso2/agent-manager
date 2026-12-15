@@ -1,0 +1,64 @@
+module: observability
+# The runs the plane's schedule makes from its copy of the monitors, and each
+# run's totals for each evaluator. Per-trace scores and explanations are never
+# kept here, only totals. Fractions are stored as parts per million.
+tables:
+
+  # One execution of a monitor over one time window. The schedule adds it
+  # pending; a runner takes it (claimed_by, claimed_until, one more attempt)
+  # and says how it ended. evaluators is the monitor's evaluators when the run
+  # was made.
+  - name: mod_observability_runs
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: monitor_id, type: id}
+      - {name: trace_start, type: time}
+      - {name: trace_end, type: time}
+      - {name: evaluators, type: json}
+      - {name: state, type: text, size: 16}
+      - {name: attempts, type: int}
+      - {name: claimed_by, type: text, size: 64, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+      - {name: started_at, type: time, nullable: true}
+      - {name: completed_at, type: time, nullable: true}
+      - {name: error, type: text, size: 1024, nullable: true}
+      - {name: created_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, monitor_id], references: mod_observability_copy_monitors, ref_columns: [org_id, id], on_delete: cascade}
+    checks:
+      - "state IN ('pending', 'running', 'success', 'failed')"
+    indexes: [[monitor_id, created_at], [state, created_at], [monitor_id, state], [monitor_id, trace_end]]
+
+  # A run's totals for one of its evaluators, by its display name: how many
+  # traces or spans it scored, skipped and failed, and the mean score. Never
+  # a single score.
+  - name: mod_observability_run_totals
+    columns:
+      - {name: org_id, type: id}
+      - {name: run_id, type: id}
+      - {name: display_name, type: text, size: 128}
+      - {name: identifier, type: text, size: 128}
+      - {name: level, type: text, size: 16}
+      # Every trace or span it was given, skipped and failed ones included.
+      - {name: total, type: int}
+      - {name: skipped, type: int}
+      - {name: failed, type: int}
+      # The mean of its scores, 0 to 1,000,000; null when none was scored.
+      - {name: mean_ppm, type: int, nullable: true}
+    primary_key: [run_id, display_name]
+    foreign_keys:
+      - {columns: [org_id, run_id], references: mod_observability_runs, ref_columns: [org_id, id], on_delete: cascade}
+
+  # Worker leases: of several observability-query copies on one database, one
+  # at a time makes the schedule's runs.
+  - name: mod_observability_locks
+    columns:
+      - {name: name, type: text, size: 128}
+      - {name: owner, type: text, size: 255, nullable: true}
+      - {name: expires_at, type: time, nullable: true}
+    primary_key: [name]
+    seed:
+      - {name: scheduler}

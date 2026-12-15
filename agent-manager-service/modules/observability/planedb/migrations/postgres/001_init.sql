@@ -32,6 +32,7 @@ CREATE TABLE mod_observability_copy_monitors (
     started BOOLEAN NOT NULL,
     evaluators JSONB NOT NULL,
     next_run_at TIMESTAMPTZ,
+    started_at TIMESTAMPTZ,
     CONSTRAINT pk_mod_observability_copy_monitors PRIMARY KEY (id),
     CONSTRAINT uq_mod_observability_copy_monitors_org_id_id UNIQUE (org_id, id)
 );

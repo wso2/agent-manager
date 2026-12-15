@@ -154,8 +154,10 @@ func judgeEvaluator(org, identifier string) obsproto.Evaluator {
 
 // TestFullCopyReplacesWhatThePlaneHolds: after a full copy the plane holds exactly its settings, so one deleted while
 // the plane was away is gone, and a monitor that stays keeps its schedule.
-func TestFullCopyReplacesWhatThePlaneHolds(t *testing.T) {
-	ts := newTestSettings(t, planeDB(t))
+func TestFullCopyReplacesWhatThePlaneHolds(t *testing.T) { eachDB(t, fullCopyReplaces) }
+
+func fullCopyReplaces(t *testing.T, db *gorm.DB) {
+	ts := newTestSettings(t, db)
 	stays, goes := futureMonitor(orgOne, 60), futureMonitor(orgTwo, 30)
 	polite, kind := judgeEvaluator(orgOne, "polite"), judgeEvaluator(orgOne, "kind")
 	require.NoError(t, ts.copy(t, 4, obsproto.Settings{
@@ -202,7 +204,7 @@ func TestFullCopyReplacesWhatThePlaneHolds(t *testing.T) {
 // TestFullCopyInPiecesReplacesEachOrganizationWhenItIsWhole: an organization keeps the settings the plane holds until
 // the piece that completes its settings arrived, and a copy that stops before its end drops nothing.
 func TestFullCopyInPiecesReplacesEachOrganizationWhenItIsWhole(t *testing.T) {
-	fullCopyInPieces(t, planeDB(t))
+	eachDB(t, fullCopyInPieces)
 }
 
 func fullCopyInPieces(t *testing.T, db *gorm.DB) {
@@ -272,8 +274,10 @@ func TestUnreadJudgeConnectionIsKept(t *testing.T) {
 
 // TestSettingChangeIsKeptOnce: a change is kept or its setting dropped; one numbered at or before the copy is
 // skipped, so a message sent again never puts back what a newer one changed.
-func TestSettingChangeIsKeptOnce(t *testing.T) {
-	ts := newTestSettings(t, planeDB(t))
+func TestSettingChangeIsKeptOnce(t *testing.T) { eachDB(t, settingChangeKeptOnce) }
+
+func settingChangeKeptOnce(t *testing.T, db *gorm.DB) {
+	ts := newTestSettings(t, db)
 	require.NoError(t, ts.copy(t, 5, obsproto.Settings{}))
 	ev := judgeEvaluator(orgOne, "polite")
 	evChange := obsproto.SettingChanged{OrgID: orgOne, Setting: obsproto.SettingEvaluator, ID: ev.ID, Evaluator: &ev}
@@ -336,8 +340,10 @@ func TestSettingChangeThatCannotBeKeptAsksForAFullCopy(t *testing.T) {
 
 // TestOlderFullCopyIsAskedForAgainOnce: a full copy read before changes the plane already holds is refused, so the
 // channel opens again; the next one is kept whatever its number, as after amp-api's database was restored.
-func TestOlderFullCopyIsAskedForAgainOnce(t *testing.T) {
-	ts := newTestSettings(t, planeDB(t))
+func TestOlderFullCopyIsAskedForAgainOnce(t *testing.T) { eachDB(t, olderFullCopy) }
+
+func olderFullCopy(t *testing.T, db *gorm.DB) {
+	ts := newTestSettings(t, db)
 	m := futureMonitor(orgOne, 60)
 	require.NoError(t, ts.copy(t, 10, obsproto.Settings{}))
 	require.NoError(t, ts.change(t, 12, monitorChange(m)))
@@ -354,8 +360,10 @@ func TestOlderFullCopyIsAskedForAgainOnce(t *testing.T) {
 
 // TestMonitorChangeSetsWhenItRunsNext: a stop clears the next run, a start sets it to now, a past monitor runs again
 // only when what it scores changed, and any other change keeps the time.
-func TestMonitorChangeSetsWhenItRunsNext(t *testing.T) {
-	ts := newTestSettings(t, planeDB(t))
+func TestMonitorChangeSetsWhenItRunsNext(t *testing.T) { eachDB(t, monitorChangeSetsNextRun) }
+
+func monitorChangeSetsNextRun(t *testing.T, db *gorm.DB) {
+	ts := newTestSettings(t, db)
 	seq := int64(0)
 	put := func(m obsproto.Monitor) *time.Time {
 		t.Helper()
@@ -367,6 +375,7 @@ func TestMonitorChangeSetsWhenItRunsNext(t *testing.T) {
 
 	future := futureMonitor(orgOne, 60)
 	require.True(t, put(future).Equal(at(0)))
+	assert.Nil(t, ts.monitor(t, future.ID).StartedAt, "a new monitor was never stopped")
 	ts.clock = at(time.Minute)
 	future.Name, future.SamplingPPM = "renamed", 500_000
 	*future.IntervalMinutes = 15
@@ -378,6 +387,7 @@ func TestMonitorChangeSetsWhenItRunsNext(t *testing.T) {
 	ts.clock = at(2 * time.Hour)
 	future.Started = true
 	assert.True(t, put(future).Equal(at(2*time.Hour)), "started again: from now, with no backlog")
+	assert.True(t, ts.monitor(t, future.ID).StartedAt.Equal(at(2*time.Hour)), "and no window begins before the start")
 
 	stopped := futureMonitor(orgOne, 60)
 	stopped.Started = false
@@ -454,4 +464,20 @@ func TestJudgeKeyIsSealedInThePlanesDatabase(t *testing.T) {
 	got, err = ts.Judge(context.Background(), orgOne)
 	require.NoError(t, err)
 	assert.Nil(t, got)
+}
+
+// TestPlaneTablesAreMadeFromAnEmptyDatabase: on SQLite and PostgreSQL, a first start makes every table the plane reads, and a second applies nothing.
+func TestPlaneTablesAreMadeFromAnEmptyDatabase(t *testing.T) {
+	eachDB(t, func(t *testing.T, db *gorm.DB) {
+		for _, model := range []any{&copyStateRow{}, &evaluatorCopy{}, &monitorCopy{}, &judgeCopy{}, &runRow{}, &runTotalRow{}} {
+			var n int64
+			require.NoError(t, db.Model(model).Count(&n).Error)
+		}
+		var locks int64
+		require.NoError(t, db.Table(locksTable).Where("name = ?", schedulerLock).Count(&locks).Error)
+		assert.Equal(t, int64(1), locks, "the scheduler's lock row is seeded")
+		applied, err := planedb.Migrate(context.Background(), db)
+		require.NoError(t, err)
+		assert.Zero(t, applied)
+	})
 }

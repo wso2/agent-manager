@@ -28,6 +28,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -45,10 +46,18 @@ type obsPlane struct {
 	db     *gorm.DB
 	sealer *query.Sealer
 	logs   *logBuffer
+	// scheduler is the schedule of the plane's last start.
+	scheduler *query.Scheduler
+}
+
+// tick has the schedule make the runs that are due now.
+func (p *obsPlane) tick(t *testing.T) {
+	t.Helper()
+	require.NoError(t, p.scheduler.Tick(context.Background()))
 }
 
 // newObsPlane makes the plane's database, a SQLite file, and its encryption key.
-func newObsPlane(t *testing.T) obsPlane {
+func newObsPlane(t *testing.T) *obsPlane {
 	t.Helper()
 	logs := &logBuffer{}
 	dir := t.TempDir()
@@ -57,11 +66,12 @@ func newObsPlane(t *testing.T) obsPlane {
 	t.Cleanup(func() { planedb.Close(database) })
 	sealer, err := query.LoadSealer(filepath.Join(dir, "encryption-key"))
 	require.NoError(t, err)
-	return obsPlane{db: database, sealer: sealer, logs: logs}
+	return &obsPlane{db: database, sealer: sealer, logs: logs}
 }
 
-// start runs observability-query's evaluation work on w's channel, as serve does, until the returned stop is called or the test ends.
-func (p obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
+// start runs observability-query's evaluation work on w's channel, as serve does, until the returned stop is called or
+// the test ends. The schedule ticks only when the test calls tick.
+func (p *obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
 	t.Helper()
 	target, cfg := w.channelServer(t)
 	log := slog.New(slog.NewTextHandler(p.logs, nil))
@@ -69,6 +79,8 @@ func (p obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
 	settings := query.NewSettings(p.db, p.sealer, c.Reopen, log)
 	c.HandleCopy(obsproto.CopySettings, settings)
 	c.Handle(obsproto.KindSettingChanged, settings.Changed)
+	c.Handle(obsproto.KindAgentDeleted, settings.AgentDeleted)
+	p.scheduler = query.NewScheduler(p.db, c.Off, log)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -87,7 +99,7 @@ func (p obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
 }
 
 // copied are the plane's rows of table for an organization, by ID (the organization's, for its judge connection).
-func (p obsPlane) copied(t *testing.T, table, org string) map[string]map[string]any {
+func (p *obsPlane) copied(t *testing.T, table, org string) map[string]map[string]any {
 	t.Helper()
 	var rows []map[string]any
 	require.NoError(t, p.db.Table(table).Where("org_id = ?", org).Find(&rows).Error)
@@ -256,4 +268,75 @@ func TestObservabilityLargeSettingsReachThePlane(t *testing.T) {
 		assert.Equal(t, source, ev["source"])
 	}
 	eventually(t, "the changes that waited confirmed", func() bool { return w.planeMessages(t, obsproto.KindSettingChanged) == 0 })
+}
+
+// planeRuns are the plane's runs of a monitor, oldest first.
+func (p *obsPlane) planeRuns(t *testing.T, monitorID string) []map[string]any {
+	t.Helper()
+	var rows []map[string]any
+	require.NoError(t, p.db.Table("mod_observability_runs").Where("monitor_id = ?", monitorID).Order("created_at, id").Find(&rows).Error)
+	return rows
+}
+
+// TestObservabilityPlaneRunsFromItsCopy: the plane makes a started monitor's runs from its copy, also with no
+// channel to amp-api; a monitor stopped in amp-api gets no further run and its waiting run fails; a deleted agent's
+// monitors and runs leave the plane.
+func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	a, b := w.as(w.a, evaluationScopes...), w.as(w.b, evaluationScopes...)
+	p := newObsPlane(t)
+	stop := p.start(t, w)
+	monitor := map[string]any{
+		"name": "quality", "displayName": "Quality", "type": "future",
+		"evaluators": []any{map[string]any{"identifier": "accuracy", "displayName": "Accuracy"}},
+	}
+	ids := map[string]string{}
+	for org, h := range map[string]http.Handler{w.a.id: a, w.b.id: b} {
+		code, raw := w.call(t, h, http.MethodPost, evalMonitors+evalProject, monitor)
+		require.Equal(t, http.StatusCreated, code, string(raw))
+		var made map[string]any
+		require.NoError(t, json.Unmarshal(raw, &made))
+		ids[org] = made["id"].(string)
+	}
+	mine, theirs := ids[w.a.id], ids[w.b.id]
+	eventually(t, "both monitors in the plane's copy", func() bool {
+		return len(p.copied(t, planeMonitors, w.a.id)) == 1 && len(p.copied(t, planeMonitors, w.b.id)) == 1
+	})
+	p.tick(t)
+	p.tick(t)
+	require.Len(t, p.planeRuns(t, mine), 1, "one run for the window")
+	require.Len(t, p.planeRuns(t, theirs), 1)
+	assert.Equal(t, "pending", p.planeRuns(t, mine)[0]["state"], "the run waits: nothing takes it yet")
+
+	// With no channel to amp-api, the monitor's next run is made when it is due.
+	stop()
+	eventually(t, "the channel shown as closed", func() bool { return w.channelLine(t) != "connected" })
+	require.NoError(t, p.db.Table("mod_observability_runs").Where("monitor_id = ?", mine).Updates(map[string]any{"state": "success", "started_at": time.Now().UTC()}).Error)
+	require.NoError(t, p.db.Table(planeMonitors).Where("id = ?", mine).Update("next_run_at", time.Now().UTC().Add(-time.Second)).Error)
+	p.tick(t)
+	runs := p.planeRuns(t, mine)
+	require.Len(t, runs, 2, "the next run, made without amp-api")
+	assert.Equal(t, "pending", runs[1]["state"])
+
+	// Stopped in amp-api: the waiting run fails, and no run follows.
+	p.start(t, w)
+	code, raw := w.call(t, a, http.MethodPost, evalMonitor("/stop"), nil)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	eventually(t, "the stopped monitor's waiting run failed", func() bool { return p.planeRuns(t, mine)[1]["state"] == "failed" })
+	assert.Equal(t, "the monitor was stopped before the run started", p.planeRuns(t, mine)[1]["error"])
+	assert.Nil(t, p.copied(t, planeMonitors, w.a.id)[mine]["next_run_at"])
+	p.tick(t)
+	assert.Len(t, p.planeRuns(t, mine), 2, "stopped: no further run")
+	assert.Len(t, p.planeRuns(t, theirs), 1, "another organization's monitor is untouched")
+
+	// The agent is deleted in amp-api.
+	code, raw = w.call(t, w.b.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+	require.Equal(t, http.StatusNoContent, code, string(raw))
+	eventually(t, "the deleted agent's monitor and runs gone from the plane", func() bool {
+		return len(p.copied(t, planeMonitors, w.b.id)) == 0 && len(p.planeRuns(t, theirs)) == 0
+	})
+	assert.Len(t, p.copied(t, planeMonitors, w.a.id), 1)
+	assert.Len(t, p.planeRuns(t, mine), 2)
 }

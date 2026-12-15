@@ -32,7 +32,8 @@ tables:
 
   # A monitor, as a run needs it: its agent, its interval (future) or window
   # (past), its sampling rate, whether it is started, and its evaluators in
-  # order with their settings. next_run_at is the plane's own, not a copy.
+  # order with their settings. next_run_at and started_at are the plane's own,
+  # not a copy.
   - name: mod_observability_copy_monitors
     columns:
       - {name: id, type: id}
@@ -52,6 +53,9 @@ tables:
       # When the schedule makes the monitor's next run; null while it is
       # stopped, and for a past monitor whose run was made.
       - {name: next_run_at, type: time, nullable: true}
+      # When the monitor was last started after a stop: no run's window begins
+      # before it. Null for a monitor that was never stopped.
+      - {name: started_at, type: time, nullable: true}
     primary_key: [id]
     unique: [[org_id, id]]
     indexes: [[org_id, agent_id], [next_run_at]]

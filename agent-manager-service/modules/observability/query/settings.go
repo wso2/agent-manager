@@ -69,7 +69,7 @@ type evaluatorCopy struct {
 
 func (evaluatorCopy) TableName() string { return evaluatorCopiesTable }
 
-// monitorCopy is a monitor as its runs need it, and when the schedule makes its next run.
+// monitorCopy is a monitor as its runs need it, when the schedule makes its next run, and when it was last started after a stop.
 type monitorCopy struct {
 	ID              string                      `gorm:"column:id;primaryKey"`
 	OrgID           string                      `gorm:"column:org_id"`
@@ -84,6 +84,7 @@ type monitorCopy struct {
 	Started         bool                        `gorm:"column:started"`
 	Evaluators      []obsproto.MonitorEvaluator `gorm:"column:evaluators;serializer:json"`
 	NextRunAt       *time.Time                  `gorm:"column:next_run_at"`
+	StartedAt       *time.Time                  `gorm:"column:started_at"`
 }
 
 func (monitorCopy) TableName() string { return monitorCopiesTable }
@@ -377,6 +378,8 @@ func (s *Settings) apply(tx *gorm.DB, c obsproto.SettingChanged, now time.Time) 
 
 // putMonitor keeps a monitor and sets when it runs next: a new one and one started again run from now, a stopped one
 // not at all, and a past one again when its window, sampling rate or evaluators changed. Any other keeps its time.
+// One started again also keeps the time of the start, which no later window begins before. Stopping it fails its
+// waiting runs, so none starts after the stop.
 func (s *Settings) putMonitor(tx *gorm.DB, m obsproto.Monitor, now time.Time) error {
 	row := monitorCopy{
 		ID: m.ID, OrgID: m.OrgID, ProjectID: m.ProjectID, AgentID: m.AgentID, Name: m.Name, Kind: m.Kind,
@@ -396,14 +399,31 @@ func (s *Settings) putMonitor(tx *gorm.DB, m obsproto.Monitor, now time.Time) er
 	}
 	switch {
 	case !row.Started:
-	case len(held) == 0, !held[0].Started:
+	case len(held) == 0:
 		row.NextRunAt = &now
+	case !held[0].Started:
+		row.NextRunAt, row.StartedAt = &now, &now
 	case row.Kind == monitorPast && !sameRun(held[0], row):
-		row.NextRunAt = &now
+		row.NextRunAt, row.StartedAt = &now, held[0].StartedAt
 	default:
-		row.NextRunAt = held[0].NextRunAt
+		row.NextRunAt, row.StartedAt = held[0].NextRunAt, held[0].StartedAt
 	}
-	return tx.Save(&row).Error
+	if err := tx.Save(&row).Error; err != nil {
+		return err
+	}
+	if len(held) == 1 && held[0].Started && !row.Started {
+		return failWaitingRuns(tx, row.OrgID, row.ID, errMonitorStopped, now)
+	}
+	return nil
+}
+
+// AgentDeleted handles an agent.deleted message: it drops the agent's monitors, and with them their runs and totals.
+func (s *Settings) AgentDeleted(ctx context.Context, msg obsproto.Message) error {
+	var agent obsproto.AgentDeleted
+	if !readBody(msg, &agent) || !isUUID(agent.OrgID) || !isUUID(agent.AgentID) {
+		return nil
+	}
+	return s.db.WithContext(ctx).Where("org_id = ? AND agent_id = ?", agent.OrgID, agent.AgentID).Delete(&monitorCopy{}).Error
 }
 
 // sameRun reports whether a past monitor's run would score the same: the window, sampling rate and evaluators are unchanged.

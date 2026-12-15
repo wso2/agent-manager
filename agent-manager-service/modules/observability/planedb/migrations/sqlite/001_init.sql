@@ -32,6 +32,7 @@ CREATE TABLE mod_observability_copy_monitors (
     started INTEGER NOT NULL,
     evaluators TEXT NOT NULL,
     next_run_at TIMESTAMP,
+    started_at TIMESTAMP,
     CONSTRAINT pk_mod_observability_copy_monitors PRIMARY KEY (id),
     CONSTRAINT uq_mod_observability_copy_monitors_org_id_id UNIQUE (org_id, id),
     CONSTRAINT ck_mod_observability_copy_monitors_1 CHECK (started IN (0, 1)),
