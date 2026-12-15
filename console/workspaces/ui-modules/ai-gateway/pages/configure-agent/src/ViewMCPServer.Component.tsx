@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import { ExternalIssuerConnectNotice } from "./ExternalIssuerConnectNotice";
 import { useEffect, useId, useMemo, useState } from "react";
 import {
   DrawerContent,
@@ -1053,6 +1054,13 @@ export const ViewMCPServerComponent = () => {
                       <ExternalLink size={16} />
                     </IconButton>
                   </Tooltip>
+                )}
+                {agent?.identity?.source === "trusted_idp" && configProxyName && (
+                  <ExternalIssuerConnectNotice
+                    orgName={orgId}
+                    proxyId={configProxyName}
+                    issuer={agent.identity.issuer}
+                  />
                 )}
                 <MCPServerDisplay
                   server={configProxy}

@@ -106,3 +106,4 @@ agent-manager-service/modules/aigateway/api/api-reports/
 # the release stamps both charts' versions, so neither is committed.
 deployments/helm/*/charts/
 deployments/helm/*/Chart.lock
+.gstack/

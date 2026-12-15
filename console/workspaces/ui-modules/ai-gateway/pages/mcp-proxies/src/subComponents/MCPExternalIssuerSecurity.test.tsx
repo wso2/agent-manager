@@ -1,0 +1,370 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { useRef, useState } from "react";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type {
+  MCPProxyIssuerDocument,
+  GatewayResponse,
+  IdentityProvider,
+} from "@agent-management-platform/types";
+import {
+  MCPExternalIssuerSecurity,
+  type MCPExternalIssuerController,
+} from "./MCPExternalIssuerSecurity";
+vi.hoisted(() => {
+  (window as unknown as { __RUNTIME_CONFIG__: unknown }).__RUNTIME_CONFIG__ = {
+    authConfig: { baseUrl: "https://thunder.example.com" },
+  };
+});
+const h = vi.hoisted(() => ({
+  list: {
+    data: {
+      list: [] as MCPProxyIssuerDocument[],
+    },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  },
+  providers: {
+    data: { list: [] as IdentityProvider[] },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  },
+  gateways: {
+    data: { gateways: [] as GatewayResponse[] },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  },
+  proxy: {
+    data: {
+      endpoints: [
+        {
+          id: "edge",
+          gateways: ["edge"],
+          security: { enabled: true, identity: { enabled: true } },
+        },
+      ],
+    },
+    refetch: vi.fn(),
+  },
+  create: vi.fn(),
+  update: vi.fn(),
+  remove: vi.fn(),
+  endpoint: vi.fn(),
+  dirty: vi.fn(),
+}));
+vi.mock("@agent-management-platform/api-client", async (orig) => ({
+  ...(await orig<object>()),
+  useListMCPProxyIssuers: () => h.list,
+  useListIdentityProviders: () => h.providers,
+  useListGateways: () => h.gateways,
+  useGetMCPProxy: () => h.proxy,
+  useCreateMCPProxyIssuer: () => ({ mutateAsync: h.create }),
+  useUpdateMCPProxyIssuer: () => ({ mutateAsync: h.update }),
+  useDeleteMCPProxyIssuer: () => ({ mutateAsync: h.remove }),
+}));
+
+const doc = (
+  id = "corp",
+  issuer = "https://corp.example.com",
+  audience: string | null = null,
+): MCPProxyIssuerDocument => ({
+  apiVersion: "ai-control-plane.choreolabs.com/v1",
+  kind: "MCPProxyIssuer",
+  metadata: { name: id },
+  spec: { issuer, audience, tools: [] },
+  status: {
+    effectiveAudiences: [
+      { environment: "dev", audience: audience ?? "https://mcp.example.com/ledger/mcp" },
+    ],
+  },
+});
+function Harness({ readonly = false, legacy = false }: { readonly?: boolean; legacy?: boolean }) {
+  const controller = useRef<MCPExternalIssuerController | null>(null);
+  const [failure, setFailure] = useState("");
+  return (
+    <>
+      <MCPExternalIssuerSecurity
+        orgName="org"
+        proxyId="ledger"
+        selectedEndpointId="edge"
+        gatewayNames={["edge"]}
+        tools={["read", "write"]}
+        canWrite={!readonly}
+        legacyAvailable={legacy}
+        controllerRef={controller}
+        onDirtyChange={h.dirty}
+        onExternalModeChange={() => {}}
+      />
+      <button
+        onClick={() =>
+          void (async () => {
+            try {
+              await controller.current!.save();
+              await h.endpoint();
+              controller.current!.complete();
+            } catch (e) {
+              setFailure((e as Error).message);
+            }
+          })()
+        }
+      >
+        Save
+      </button>
+      <button onClick={() => void controller.current!.discard()}>Discard</button>
+      <div data-testid="result">{failure}</div>
+    </>
+  );
+}
+const click = (name: string) => fireEvent.click(screen.getByRole("button", { name }));
+const addClaim = (key: string, value: string, toolNames = ["read"]) => {
+  click("Create claim");
+  fireEvent.change(screen.getByLabelText("Claim key"), { target: { value: key } });
+  fireEvent.change(screen.getByLabelText("Value", { exact: true }), { target: { value } });
+  for (const tool of toolNames) {
+    const input = screen.getByRole("combobox", { name: "Tools" });
+    fireEvent.change(input, { target: { value: tool } });
+    fireEvent.click(screen.getByRole("option", { name: tool }));
+  }
+  fireEvent.click(screen.getAllByRole("button", { name: "Create claim" }).slice(-1)[0]);
+};
+beforeEach(() => {
+  vi.clearAllMocks();
+  h.list.data.list = [];
+  h.list.isLoading = false;
+  h.list.error = null;
+  h.providers.data.list = [
+    { id: "corp", displayName: "Corp", type: "oauth2", tokenEndpoint: "", issuer: "https://corp.example.com", keyProperties: [] },
+    { id: "partner", displayName: "Partner", type: "oauth2", tokenEndpoint: "", issuer: "https://partner.example.com", keyProperties: [] },
+  ];
+  h.gateways.data.gateways = [
+    {
+      uuid: "gw-edge",
+      name: "edge",
+      environments: [{ id: "dev", name: "dev" }],
+    } as GatewayResponse,
+  ];
+  h.proxy.data.endpoints = [
+    { id: "edge", gateways: ["edge"], security: { enabled: true, identity: { enabled: true } } },
+  ];
+  h.list.refetch.mockImplementation(async () => ({ data: h.list.data }));
+  h.providers.refetch.mockImplementation(async () => ({ data: h.providers.data }));
+  h.gateways.refetch.mockImplementation(async () => ({ data: h.gateways.data }));
+  h.proxy.refetch.mockImplementation(async () => ({ data: h.proxy.data }));
+  h.create.mockImplementation(async ({ body }) => {
+    const created = { ...body, metadata: { name: `created-${h.list.data.list.length}` } };
+    h.list.data.list = [...h.list.data.list, created];
+    return created;
+  });
+  h.update.mockImplementation(async ({ body }) => {
+    h.list.data.list = h.list.data.list.map((d) =>
+      d.metadata.name === body.metadata.name ? body : d,
+    );
+    return body;
+  });
+  h.remove.mockImplementation(async ({ params }) => {
+    h.list.data.list = h.list.data.list.filter((d) => d.metadata.name !== params.issuerId);
+  });
+  h.endpoint.mockResolvedValue(undefined);
+});
+describe("unified OAuth draft", () => {
+  it("hydrates async data without writes or dirty state", async () => {
+    h.list.isLoading = true;
+    const view = render(<Harness />);
+    expect(screen.getByLabelText("Loading OAuth settings")).toBeInTheDocument();
+    h.list.isLoading = false;
+    h.list.data.list = [doc()];
+    view.rerender(<Harness />);
+    expect(await screen.findByRole("checkbox", { name: "Corp" })).toBeChecked();
+    expect(h.dirty).toHaveBeenLastCalledWith(false);
+    expect(h.create).not.toHaveBeenCalled();
+  });
+  it("groups values by key, reuses options on multiple tools and saves once", async () => {
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    addClaim("scope", "read");
+    addClaim("scope", "admin");
+    addClaim("roles", "reader", ["read", "write"]);
+    expect(h.create).not.toHaveBeenCalled();
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    const body = h.create.mock.calls[0][0].body;
+    expect(body.metadata.name).toBe("issuer");
+    expect(body.spec.tools).toEqual([
+      {
+        name: "read",
+        claims: [
+          { claim: "scope", values: ["read", "admin"] },
+          { claim: "roles", values: ["reader"] },
+        ],
+      },
+      { name: "write", claims: [{ claim: "roles", values: ["reader"] }] },
+    ]);
+    expect(h.dirty).toHaveBeenLastCalledWith(false);
+  });
+  it("edits a claim and its tool assignments without leaving the old rule", async () => {
+    render(<Harness />);
+    fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
+    addClaim("roles", "reader", ["read", "write"]);
+    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.change(screen.getByLabelText("Claim key"), { target: { value: "team" } });
+    fireEvent.change(screen.getByLabelText("Value", { exact: true }), { target: { value: "finance" } });
+    click("Save claim");
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.create.mock.calls[0][0].body.spec.tools).toEqual([
+      { name: "read", claims: [{ claim: "team", values: ["finance"] }] },
+      { name: "write", claims: [{ claim: "team", values: ["finance"] }] },
+    ]);
+  });
+  it("offers each organization issuer once, on every selected gateway", async () => {
+    h.proxy.data.endpoints.push({
+      id: "other",
+      gateways: ["second"],
+      security: { enabled: true, identity: { enabled: true } },
+    });
+    h.gateways.data.gateways.push({
+      uuid: "gw-second",
+      name: "second",
+      environments: [],
+    } as unknown as GatewayResponse);
+    h.providers.data.list.push({
+      id: "corp-second",
+      displayName: "Corp second",
+      type: "oauth2",
+      tokenEndpoint: "",
+      issuer: "https://corp.example.com",
+      keyProperties: [],
+    });
+    render(<Harness />);
+    expect(await screen.findByRole("checkbox", { name: "Corp" })).toBeInTheDocument();
+    expect(screen.getByRole("checkbox", { name: "Partner" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Corp second" })).not.toBeInTheDocument();
+    expect(screen.getByText("Issuer selection applies to all endpoints.")).toBeInTheDocument();
+  });
+  it("leaves out the platform identity provider, which the API refuses", async () => {
+    h.providers.data.list.push({
+      id: "platform",
+      displayName: "Platform",
+      type: "thunderid",
+      tokenEndpoint: "",
+      issuer: "https://thunder.example.com/",
+      keyProperties: [],
+    });
+    render(<Harness />);
+    expect(await screen.findByRole("checkbox", { name: "Corp" })).toBeInTheDocument();
+    expect(screen.queryByRole("checkbox", { name: "Platform" })).not.toBeInTheDocument();
+  });
+  it("preserves differing rules and other endpoint tools until explicit replacement", async () => {
+    const a = doc(),
+      b = doc("partner", "https://partner.example.com");
+    a.spec.tools = [
+      { name: "read", claims: [{ claim: "roles", values: ["reader"] }] },
+      { name: "hidden", claims: [{ claim: "team", values: ["A"] }] },
+    ];
+    b.spec.tools = [
+      { name: "read", claims: [{ claim: "scope", values: ["read"] }] },
+      { name: "hidden", claims: [{ claim: "team", values: ["B"] }] },
+    ];
+    h.list.data.list = [a, b];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).not.toHaveBeenCalled();
+    click("Use first issuer’s rules for all");
+    click("Save");
+    await waitFor(() => expect(h.update).toHaveBeenCalledOnce());
+    expect(h.update.mock.calls[0][0].body.spec.tools).toContainEqual({
+      name: "hidden",
+      claims: [{ claim: "team", values: ["B"] }],
+    });
+  });
+  it("never silently flattens inherited audiences", async () => {
+    h.list.data.list = [
+      doc("corp", "https://corp.example.com", "api://A"),
+      doc("partner", "https://partner.example.com", "api://B"),
+    ];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    expect(h.dirty).toHaveBeenLastCalledWith(false);
+    click("Save");
+    await waitFor(() =>
+      expect(screen.getByTestId("result")).toHaveTextContent("Edit or reset Audience"),
+    );
+    expect(h.update).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Audience"), { target: { value: "api://common" } });
+    click("Save");
+    await waitFor(() => expect(h.update).toHaveBeenCalledTimes(2));
+  });
+  it("keeps partial progress and retries only remaining issuer writes", async () => {
+    h.list.data.list = [doc(), doc("partner", "https://partner.example.com")];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    fireEvent.change(screen.getByLabelText("Audience"), { target: { value: "api://new" } });
+    const normal = h.update.getMockImplementation()!;
+    h.update.mockImplementationOnce(normal).mockRejectedValueOnce(new Error("offline"));
+    click("Save");
+    expect(await screen.findByTestId("result")).toHaveTextContent("Partial save");
+    expect(h.endpoint).not.toHaveBeenCalled();
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update).toHaveBeenCalledTimes(3);
+  });
+  it("rejects whole-set concurrent changes before any write", async () => {
+    h.list.data.list = [doc()];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    fireEvent.change(screen.getByLabelText("Audience"), { target: { value: "api://new" } });
+    h.list.data.list = [...h.list.data.list, doc("new", "https://new.example.com")];
+    click("Save");
+    await waitFor(() =>
+      expect(screen.getByTestId("result")).toHaveTextContent("changed on the server"),
+    );
+    expect(h.update).not.toHaveBeenCalled();
+  });
+  it("shows invalid audience errors inline and Discard reloads the saved draft", async () => {
+    h.list.data.list = [doc()];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    fireEvent.change(screen.getByLabelText("Audience"), { target: { value: "not a URI" } });
+    click("Save");
+    await waitFor(() => expect(screen.getByText(/absolute audience URI/)).toBeInTheDocument());
+    click("Discard");
+    await waitFor(() =>
+      expect(screen.getByLabelText("Audience")).toHaveValue("https://mcp.example.com/ledger/mcp"),
+    );
+  });
+  it("has no mutable controls for read-only users", async () => {
+    h.list.data.list = [doc()];
+    render(<Harness readonly />);
+    expect(await screen.findByRole("checkbox", { name: "Corp" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Create claim" })).toBeDisabled();
+  });
+  it("keeps the separate Thunder path and refuses mixing", async () => {
+    render(<Harness legacy />);
+    expect(await screen.findByRole("checkbox", { name: "Agent Identity (Thunder)" })).toBeChecked();
+    fireEvent.click(screen.getByRole("checkbox", { name: "Corp" }));
+    expect(screen.getByRole("checkbox", { name: "Agent Identity (Thunder)" })).not.toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Agent Identity (Thunder)" })).toBeDisabled();
+  });
+});

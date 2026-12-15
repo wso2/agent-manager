@@ -16,7 +16,8 @@
  * under the License.
  */
 
-import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { useEffect } from "react";
 import { MemoryRouter } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,6 +27,12 @@ import type { MCPEndpointConfig } from "@agent-management-platform/types";
 
 const hoisted = vi.hoisted(() => ({
   canWrite: true,
+  identityInstalled: true,
+  externalReady: false,
+  issuerSave: vi.fn(),
+  issuerDiscard: vi.fn(),
+  issuerComplete: vi.fn(),
+  scopeEnabled: [] as boolean[],
   scopes: { data: undefined as unknown, isPending: false },
   updateScope: { mutateAsync: vi.fn(), isPending: false },
   deleteScope: { mutateAsync: vi.fn(), isPending: false },
@@ -35,7 +42,10 @@ const hoisted = vi.hoisted(() => ({
 
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
-  useListMCPProxyScopes: () => hoisted.scopes,
+  useListMCPProxyScopes: (_params: unknown, options: { enabled: boolean }) => {
+    hoisted.scopeEnabled.push(options.enabled);
+    return hoisted.scopes;
+  },
   useUpdateMCPProxyScope: () => hoisted.updateScope,
   useDeleteMCPProxyScope: () => hoisted.deleteScope,
 }));
@@ -45,6 +55,35 @@ vi.mock("@agent-management-platform/feature-management", () => ({
 vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useConfirmationDialog: () => ({ addConfirmation: hoisted.addConfirmation }),
+}));
+vi.mock("@agent-management-platform/views", async (orig) => ({
+  ...(await orig<Record<string, unknown>>()),
+  useIsUIModuleInstalled: () => hoisted.identityInstalled,
+}));
+vi.mock("./MCPExternalIssuerSecurity", () => ({
+  MCPExternalIssuerSecurity: ({
+    onExternalModeChange,
+    onDirtyChange,
+    controllerRef,
+  }: {
+    onExternalModeChange: (external: boolean) => void;
+    onDirtyChange: (dirty: boolean) => void;
+    controllerRef: { current: unknown };
+  }) => {
+    controllerRef.current = {
+      save: hoisted.issuerSave,
+      discard: hoisted.issuerDiscard,
+      complete: hoisted.issuerComplete,
+    };
+    useEffect(() => {
+      onExternalModeChange(hoisted.externalReady);
+    }, [onExternalModeChange]);
+    return (
+      <div>
+        external issuer form<button onClick={() => onDirtyChange(true)}>Change audience</button>
+      </div>
+    );
+  },
 }));
 vi.mock("./CreateScopeDrawer", () => ({
   CreateScopeDrawer: (props: Record<string, unknown>) => {
@@ -109,6 +148,12 @@ const chooseOption = (comboboxIndex: number, label: string) => {
 
 beforeEach(() => {
   hoisted.canWrite = true;
+  hoisted.identityInstalled = true;
+  hoisted.externalReady = false;
+  hoisted.issuerSave.mockReset().mockResolvedValue(undefined);
+  hoisted.issuerDiscard.mockReset().mockResolvedValue(undefined);
+  hoisted.issuerComplete.mockReset();
+  hoisted.scopeEnabled = [];
   hoisted.scopes = { data: { scopes }, isPending: false };
   hoisted.updateScope.mutateAsync.mockReset().mockResolvedValue({});
   hoisted.deleteScope.mutateAsync.mockReset().mockResolvedValue({});
@@ -168,7 +213,7 @@ describe("MCPProxySecurityTab with API key security", () => {
     fireEvent.change(screen.getByLabelText("Header Key"), { target: { value: "X-Key" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
 
-    expect(await screen.findByText("Failed to update security.")).toBeInTheDocument();
+    expect(await screen.findByText("boom")).toBeInTheDocument();
   });
 
   it("discards unsaved edits", () => {
@@ -194,19 +239,17 @@ describe("MCPProxySecurityTab with API key security", () => {
     expect(screen.getByLabelText("Header Key")).toBeInTheDocument();
 
     confirmation.onConfirm();
-    return waitFor(() =>
-      expect(screen.queryByLabelText("Header Key")).not.toBeInTheDocument(),
-    );
+    return waitFor(() => expect(screen.queryByLabelText("Header Key")).not.toBeInTheDocument());
   });
 
-  it("explains why OAuth is unavailable on a self-hosted gateway", () => {
+  it("allows selecting OAuth before any issuer is saved", () => {
+    hoisted.identityInstalled = false;
     renderTab(apiKeyConfig, { isOnSelfHostedGateway: true });
-
-    expect(
-      screen.getByText(
-        "OAuth isn't available on self-hosted gateways yet. Use API key security.",
-      ),
-    ).toBeInTheDocument();
+    fireEvent.mouseDown(screen.getByRole("combobox", { name: "Method" }));
+    expect(screen.getByRole("option", { name: "OAuth" })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
   });
 
   it("is read-only without write access", () => {
@@ -253,13 +296,7 @@ describe("MCPProxySecurityTab with OAuth security", () => {
       }),
     );
     expect(hoisted.updateScope.mutateAsync).toHaveBeenCalledTimes(1);
-    expect(onUpdate).toHaveBeenCalledWith({
-      security: {
-        enabled: true,
-        apiKey: { enabled: false, key: "", in: "header" },
-        identity: { enabled: true },
-      },
-    });
+    expect(onUpdate).not.toHaveBeenCalled();
     expect(await screen.findByText("Updated security settings.")).toBeInTheDocument();
   });
 
@@ -307,5 +344,64 @@ describe("MCPProxySecurityTab with OAuth security", () => {
     const props = hoisted.drawerProps[hoisted.drawerProps.length - 1];
     expect(props.tools).toEqual(["search", "delete_repo"]);
     expect([...(props.blockedTools as Set<string>)]).toEqual(["delete_repo"]);
+  });
+});
+
+describe("external OAuth without Thunder", () => {
+  it("hides all external issuer controls while API key is selected", () => {
+    hoisted.identityInstalled = false;
+    renderTab({ ...apiKeyConfig, security: { enabled: false } } as MCPEndpointConfig);
+    expect(screen.queryByText("external issuer form")).not.toBeInTheDocument();
+    expect(screen.queryByText("Authorization")).not.toBeInTheDocument();
+    expect(hoisted.scopeEnabled.length).toBeGreaterThan(0);
+    expect(hoisted.scopeEnabled.every((enabled) => !enabled)).toBe(true);
+  });
+
+  it("allows external OAuth on self-hosted gateways and suppresses Thunder scopes without its module", () => {
+    hoisted.identityInstalled = false;
+    hoisted.externalReady = true;
+    renderTab(identityConfig, { isOnSelfHostedGateway: true });
+    expect(screen.getByText("external issuer form")).toBeInTheDocument();
+    expect(screen.queryByText("Authorization")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Create scope" })).not.toBeInTheDocument();
+    expect(hoisted.scopeEnabled.every((enabled) => !enabled)).toBe(true);
+    fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+    expect(within(screen.getByRole("listbox")).getByText("OAuth")).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+  });
+});
+
+describe("unified issuer save and discard", () => {
+  it("saves issuer-only changes without a full endpoint PUT", async () => {
+    hoisted.externalReady = true;
+    renderTab(identityConfig);
+    fireEvent.click(screen.getByRole("button", { name: "Change audience" }));
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(hoisted.issuerComplete).toHaveBeenCalledOnce());
+    expect(hoisted.issuerSave).toHaveBeenCalledOnce();
+    expect(onUpdate).not.toHaveBeenCalled();
+  });
+  it("reports issuer success plus endpoint failure and keeps Save retryable", async () => {
+    hoisted.externalReady = true;
+    onUpdate.mockRejectedValueOnce(new Error("endpoint offline"));
+    renderTab(apiKeyConfig);
+    chooseOption(0, "OAuth");
+    await act(() => hoisted.addConfirmation.mock.calls[0][0].onConfirm());
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() =>
+      expect(screen.getByText(/Issuer settings saved; endpoint security/)).toBeInTheDocument(),
+    );
+    expect(hoisted.issuerComplete).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    await waitFor(() => expect(hoisted.issuerComplete).toHaveBeenCalledOnce());
+  });
+  it("discards both the issuer draft and authentication edits", async () => {
+    hoisted.externalReady = true;
+    renderTab(identityConfig);
+    fireEvent.click(screen.getByRole("button", { name: "Change audience" }));
+    fireEvent.click(screen.getByRole("button", { name: "Discard" }));
+    await waitFor(() => expect(hoisted.issuerDiscard).toHaveBeenCalledOnce());
   });
 });

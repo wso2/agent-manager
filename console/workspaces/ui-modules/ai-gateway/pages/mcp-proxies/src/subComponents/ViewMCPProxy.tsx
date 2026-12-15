@@ -16,6 +16,7 @@
  * under the License.
  */
 
+import isEqual from "lodash/isEqual";
 import {
   type SyntheticEvent,
   useCallback,
@@ -117,6 +118,7 @@ export function ViewMCPProxy() {
     data: proxy,
     isLoading,
     error,
+    refetch: refetchProxy,
   } = useGetMCPProxy({
     orgName: orgId,
     proxyId: routeProxyId,
@@ -317,6 +319,18 @@ export function ViewMCPProxy() {
     [endpoints, selectedEndpointId],
   );
 
+  const currentEndpointRef = useRef(selectedEndpoint);
+  currentEndpointRef.current = selectedEndpoint;
+  const draftEndpointRef = useRef<MCPProxyEndpoint | undefined>(undefined);
+  const reportSecurityDirty = useCallback((dirty: boolean) => {
+    if (dirty && !draftEndpointRef.current && currentEndpointRef.current) {
+      draftEndpointRef.current = structuredClone(currentEndpointRef.current);
+    } else if (!dirty) {
+      draftEndpointRef.current = undefined;
+    }
+    setHasUnsavedChanges(dirty);
+  }, []);
+
   // The MCP versions the proxy's server supports (copied onto each endpoint when read).
   const selectedEndpointSpecVersions = useMemo<string[]>(
     () => selectedEndpoint?.mcpSpecVersions ?? [],
@@ -381,17 +395,44 @@ export function ViewMCPProxy() {
       if (!orgId || !proxy?.id || !selectedEndpointId) {
         throw new Error("MCP proxy or endpoint is not loaded.");
       }
-      const nextEndpoints = (proxy.endpoints ?? []).map((endpoint) =>
+      const refreshed = await refetchProxy();
+      if (refreshed.error || !refreshed.data) {
+        throw new Error(
+          "Could not refresh the MCP proxy. Your changes have not been saved.",
+        );
+      }
+      const current = refreshed.data;
+      const originalEndpoint =
+        draftEndpointRef.current ??
+        proxy.endpoints?.find((e) => e.id === selectedEndpointId);
+      const currentEndpoint = current.endpoints?.find(
+        (e) => e.id === selectedEndpointId,
+      );
+      const settings = (endpoint: MCPProxyEndpoint | undefined) =>
+        Object.fromEntries(
+          Object.entries(endpoint ?? {}).filter(
+            ([key]) => key !== "placements",
+          ),
+        );
+      if (
+        !currentEndpoint ||
+        !isEqual(settings(originalEndpoint), settings(currentEndpoint))
+      ) {
+        throw new Error(
+          "This endpoint changed on the server. Reload before saving.",
+        );
+      }
+      const nextEndpoints = (current.endpoints ?? []).map((endpoint) =>
         endpoint.id === selectedEndpointId
           ? { ...endpoint, ...fields }
           : endpoint,
       );
       return updateMCPProxy.mutateAsync({
         params: { orgName: orgId, proxyId: proxy.id },
-        body: { ...proxy, endpoints: nextEndpoints },
+        body: { ...current, endpoints: nextEndpoints },
       });
     },
-    [orgId, proxy, selectedEndpointId, updateMCPProxy],
+    [orgId, proxy, selectedEndpointId, updateMCPProxy, refetchProxy],
   );
 
   // Saves the plans the proxy offers; they belong to the whole proxy, not to one endpoint.
@@ -658,11 +699,12 @@ export function ViewMCPProxy() {
                       proxyId={routeProxyId}
                       environments={selectedEnvironments}
                       otherEndpointTools={otherEndpointTools}
+                      gatewayNames={selectedEndpoint?.gateways ?? []}
                       isOnSelfHostedGateway={isOnSelfHostedGateway}
                       isLoading={isTabContentLoading}
                       onUpdate={updateSelectedEndpointConfig}
                       isUpdating={updateMCPProxy.isPending}
-                      onDirtyChange={setHasUnsavedChanges}
+                      onDirtyChange={reportSecurityDirty}
                     />
                   )}
                   {activeTabSlug === "rewrite" && (

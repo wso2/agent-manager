@@ -39,6 +39,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useGetAgent: () => ({ data: state.agent }),
   useListAgentMCPConfigs: () => ({ data: { configs: [{ name: "weather-mcp" }] } }),
   useCreateAgentMCPConfig: () => state.create,
+  extractServerErrorMessage: (error: unknown) =>
+    error instanceof Error ? error.message : undefined,
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   AGENTID_ENV_VAR_ROWS: [],

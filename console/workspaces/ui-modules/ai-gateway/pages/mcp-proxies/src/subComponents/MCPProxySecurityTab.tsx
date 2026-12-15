@@ -16,8 +16,16 @@
  * under the License.
  */
 
-import { type SetStateAction, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  type SetStateAction,
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+} from "react";
+import {
+  extractServerErrorMessage,
   useDeleteMCPProxyScope,
   useListMCPProxyScopes,
   useUpdateMCPProxyScope,
@@ -27,7 +35,10 @@ import {
   type ScopeToolUpdate,
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
-import { TextInput, useIsUIModuleInstalled } from "@agent-management-platform/views";
+import {
+  TextInput,
+  useIsUIModuleInstalled,
+} from "@agent-management-platform/views";
 import {
   type APIKeyLocation,
   type Environment,
@@ -64,6 +75,10 @@ import {
 } from "./mcpEndpoints";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CreateScopeDrawer } from "./CreateScopeDrawer";
+import {
+  MCPExternalIssuerSecurity,
+  type MCPExternalIssuerController,
+} from "./MCPExternalIssuerSecurity";
 
 const KEY_LOCATION_OPTIONS: { value: APIKeyLocation; label: string }[] = [
   { value: "header", label: "header" },
@@ -137,7 +152,8 @@ export type MCPProxySecurityTabProps = {
    * table lists only the selected endpoint's, so Save keeps these tools on the scopes it updates.
    */
   otherEndpointTools?: readonly string[];
-  /** OAuth (Agent Identity) is unavailable while the endpoint is on a self-hosted gateway. */
+  gatewayNames?: readonly string[];
+  /** External OAuth can use self-hosted gateways with trusted issuers and supported policies. */
   isOnSelfHostedGateway?: boolean;
   isLoading?: boolean;
   onUpdate: (fields: Partial<MCPEndpointConfig>) => Promise<MCPProxy>;
@@ -153,6 +169,7 @@ export function MCPProxySecurityTab({
   proxyId,
   environments,
   otherEndpointTools = NO_TOOLS,
+  gatewayNames = NO_TOOLS,
   isOnSelfHostedGateway = false,
   isLoading = false,
   onUpdate,
@@ -160,10 +177,15 @@ export function MCPProxySecurityTab({
   onDirtyChange,
 }: MCPProxySecurityTabProps) {
   const { canWrite } = useResourceAccess("mcp_proxy");
-  // OAuth (AgentID) security issues tokens through Agent Identity. Only a
-  // module known to be off blocks it; while it is still being detected the
-  // option stays as it was.
-  const identityInstalled = useIsUIModuleInstalled("agent-identity") !== false;
+  // External issuer trust is independent of the optional Thunder identity module.
+  const identityInstalled = useIsUIModuleInstalled("agent-identity") === true;
+  const issuerController = useRef<MCPExternalIssuerController | null>(null);
+  const saveLock = useRef(false);
+  const seededEndpoint = useRef("");
+  const [externalMode, setExternalMode] = useState(true);
+  const [externalDirty, setExternalDirty] = useState(false);
+  const [, setAuthRevision] = useState(0);
+  const legacyAvailable = identityInstalled && !isOnSelfHostedGateway;
   const [authenticationType, setAuthenticationType] =
     useState<AuthenticationType>("apiKey");
   const [keyValue, setKeyValue] = useState("");
@@ -178,7 +200,9 @@ export function MCPProxySecurityTab({
   // scope-update loop below it is still running.
   const [isSaving, setIsSaving] = useState(false);
   const [createScopeDrawerOpen, setCreateScopeDrawerOpen] = useState(false);
-  const [authorizationTab, setAuthorizationTab] = useState<"tools" | "scopes">("tools");
+  const [authorizationTab, setAuthorizationTab] = useState<"tools" | "scopes">(
+    "tools",
+  );
   const { addConfirmation } = useConfirmationDialog();
 
   // Tracks what was last confirmed persisted (seeded from config, refreshed on
@@ -192,26 +216,33 @@ export function MCPProxySecurityTab({
     in: APIKeyLocation;
   }>({ type: "apiKey", key: "", in: "header" });
 
-  const authIsDirty = useMemo(() => {
-    if (!config) return false;
-    const saved = lastSavedAuthRef.current;
-    if (authenticationType !== saved.type) return true;
-    if (keyValue.trim() !== saved.key) return true;
-    if (keyIn !== saved.in) return true;
-    return false;
-  }, [config, authenticationType, keyValue, keyIn]);
+  const savedAuth = lastSavedAuthRef.current;
+  const authIsDirty =
+    !!config &&
+    (authenticationType !== savedAuth.type ||
+      (authenticationType === "apiKey" &&
+        (keyValue.trim() !== savedAuth.key || keyIn !== savedAuth.in)));
 
   useEffect(() => {
     if (!config || !selectedEndpointId) return;
+    if (
+      seededEndpoint.current === selectedEndpointId &&
+      (saveLock.current || authIsDirty)
+    )
+      return;
+    seededEndpoint.current = selectedEndpointId;
     const nextType = resolveAuthenticationType(config);
     const nextKey =
-      config.security?.apiKey?.key ?? (nextType === "apiKey" ? "X-API-Key" : "");
+      config.security?.apiKey?.key ??
+      (nextType === "apiKey" ? "X-API-Key" : "");
     const nextIn = (config.security?.apiKey?.in as APIKeyLocation) ?? "header";
     setAuthenticationType(nextType);
     setKeyValue(nextKey);
     setKeyIn(nextIn);
     setFieldErrors({});
     lastSavedAuthRef.current = { type: nextType, key: nextKey, in: nextIn };
+    //only adopt when the server configuration changes
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [config, selectedEndpointId]);
 
   // --- Agent Identity: per-tool scope-binding (RBAC) state ---
@@ -241,7 +272,13 @@ export function MCPProxySecurityTab({
 
   const { data: scopesData, isPending: scopesPending } = useListMCPProxyScopes(
     { orgName: orgName ?? "", proxyId: proxyId ?? "" },
-    { enabled: authenticationType === "identity" && !!proxyId },
+    {
+      enabled:
+        legacyAvailable &&
+        !externalMode &&
+        authenticationType === "identity" &&
+        !!proxyId,
+    },
   );
   // The persisted source of truth: what the tool-scope table diffs against on
   // Save, and the only source of options the Autocomplete offers (scopes are
@@ -263,15 +300,20 @@ export function MCPProxySecurityTab({
   // pinned as dirty and never adopt the refetched catalog. (lastSavedAuthRef
   // above can stay a ref: authIsDirty already re-derives from the config prop,
   // which the same refetch replaces.)
-  const [lastSavedToolScopeRows, setLastSavedToolScopeRows] = useState<ToolScopeRow[]>([]);
+  const [lastSavedToolScopeRows, setLastSavedToolScopeRows] = useState<
+    ToolScopeRow[]
+  >([]);
 
   // Rows and their saved snapshot move together whenever the server's state
   // changes, as opposed to a user edit, which moves the rows alone. Missing the
   // paired write is what pinned the tab as dirty before.
-  const resetToolScopeRows = useCallback((rows: SetStateAction<ToolScopeRow[]>) => {
-    setToolScopeRows(rows);
-    setLastSavedToolScopeRows(rows);
-  }, []);
+  const resetToolScopeRows = useCallback(
+    (rows: SetStateAction<ToolScopeRow[]>) => {
+      setToolScopeRows(rows);
+      setLastSavedToolScopeRows(rows);
+    },
+    [],
+  );
 
   const toolScopesDirty = useMemo(
     () =>
@@ -309,11 +351,14 @@ export function MCPProxySecurityTab({
     // eslint-disable-next-line react-hooks/exhaustive-deps -- guard, not a trigger dep
   }, [catalogScopes, toolEntries]);
 
-  const setRowScopes = useCallback((tool: string, scopes: MCPProxyScopeResponse[]) => {
-    setToolScopeRows((prev) =>
-      prev.map((row) => (row.tool === tool ? { ...row, scopes } : row)),
-    );
-  }, []);
+  const setRowScopes = useCallback(
+    (tool: string, scopes: MCPProxyScopeResponse[]) => {
+      setToolScopeRows((prev) =>
+        prev.map((row) => (row.tool === tool ? { ...row, scopes } : row)),
+      );
+    },
+    [],
+  );
 
   const handleToolScopeRowScopesChange = useCallback(
     (tool: string, options: MCPProxyScopeResponse[]) => {
@@ -345,14 +390,14 @@ export function MCPProxySecurityTab({
     [addConfirmation, config],
   );
 
-  const isDirty = authIsDirty || toolScopesDirty;
+  const isDirty = authIsDirty || toolScopesDirty || externalDirty;
   // Gates every control a save touches, so no edit or second Save can land
   // while updates are still in flight.
   const saveInProgress = isUpdating || isSaving;
 
   useEffect(() => {
-    onDirtyChange?.(isDirty);
-  }, [isDirty, onDirtyChange]);
+    onDirtyChange?.(isDirty || externalDirty);
+  }, [isDirty, externalDirty, onDirtyChange]);
 
   // Unmounting drops the edits, so stop the parent guarding for them.
   useEffect(() => () => onDirtyChange?.(false), [onDirtyChange]);
@@ -360,32 +405,54 @@ export function MCPProxySecurityTab({
   // The Save bar is easy to miss on a long page, so warn before a reload or
   // tab close would silently drop pending edits.
   useEffect(() => {
-    if (!isDirty) return undefined;
+    if (!isDirty && !externalDirty) return undefined;
     const handleBeforeUnload = (e: BeforeUnloadEvent) => {
       e.preventDefault();
       e.returnValue = "";
     };
     window.addEventListener("beforeunload", handleBeforeUnload);
     return () => window.removeEventListener("beforeunload", handleBeforeUnload);
-  }, [isDirty]);
+  }, [isDirty, externalDirty]);
 
-  const handleDiscard = useCallback(() => {
+  const handleDiscard = useCallback(async () => {
+    if (saveLock.current) return;
+    if (authenticationType === "identity" && issuerController.current) {
+      try {
+        await issuerController.current.discard();
+      } catch (error) {
+        setStatus({
+          message:
+            extractServerErrorMessage(error) ??
+            "Could not reload issuer settings.",
+          severity: "error",
+        });
+        return;
+      }
+    }
     if (!config) return;
     const nextType = resolveAuthenticationType(config);
     setAuthenticationType(nextType);
     setKeyValue(
       config.security?.apiKey?.key ??
-      (nextType === "apiKey" ? "X-API-Key" : ""),
+        (nextType === "apiKey" ? "X-API-Key" : ""),
     );
     setKeyIn((config.security?.apiKey?.in as APIKeyLocation) ?? "header");
+    lastSavedAuthRef.current = {
+      type: nextType,
+      key:
+        config.security?.apiKey?.key ??
+        (nextType === "apiKey" ? "X-API-Key" : ""),
+      in: (config.security?.apiKey?.in as APIKeyLocation) ?? "header",
+    };
+    setAuthRevision((revision) => revision + 1);
     setFieldErrors({});
     setStatus(null);
 
     setToolScopeRows(lastSavedToolScopeRows);
-  }, [config, lastSavedToolScopeRows]);
+  }, [config, lastSavedToolScopeRows, authenticationType]);
 
   const handleSave = useCallback(async () => {
-    if (!config) return;
+    if (!config || saveLock.current || !canWrite) return;
 
     if (authenticationType === "apiKey" && keyValue.trim().length === 0) {
       const message = "API Key is required when using API Key authentication";
@@ -395,37 +462,59 @@ export function MCPProxySecurityTab({
     }
     setFieldErrors({});
 
+    saveLock.current = true;
     setIsSaving(true);
+    let issuerSaved = false;
     try {
-      await onUpdate({
-        security: {
-          enabled: config.security?.enabled ?? true,
-          apiKey: {
-            enabled: authenticationType === "apiKey",
-            key: authenticationType === "apiKey" ? keyValue.trim() : "",
-            in: keyIn,
+      if (authenticationType === "identity") {
+        if (!issuerController.current)
+          throw new Error("OAuth settings are still loading.");
+        await issuerController.current.save();
+        issuerSaved = true;
+      }
+      if (authIsDirty) {
+        await onUpdate({
+          security: {
+            enabled: config.security?.enabled ?? true,
+            apiKey: {
+              enabled: authenticationType === "apiKey",
+              key: authenticationType === "apiKey" ? keyValue.trim() : "",
+              in: keyIn,
+            },
+            identity: {
+              enabled: authenticationType === "identity",
+            },
           },
-          identity: {
-            enabled: authenticationType === "identity",
-          },
-        },
-      });
+        });
 
-      // Record the auth snapshot as soon as the auth mutation itself
-      // succeeds — independent of whether the scope-update step below
-      // (a separate set of REST calls) succeeds, so a failure there doesn't
-      // leave the already-saved auth settings looking dirty.
-      lastSavedAuthRef.current = {
-        type: authenticationType,
-        key: authenticationType === "apiKey" ? keyValue.trim() : "",
-        in: keyIn,
-      };
+        // Record the auth snapshot as soon as the auth mutation itself
+        // succeeds — independent of whether the scope-update step below
+        // (a separate set of REST calls) succeeds, so a failure there doesn't
+        // leave the already-saved auth settings looking dirty.
+        lastSavedAuthRef.current = {
+          type: authenticationType,
+          key: authenticationType === "apiKey" ? keyValue.trim() : "",
+          in: keyIn,
+        };
+        setAuthRevision((revision) => revision + 1);
+      }
 
       // Scopes belong to the proxy, not this endpoint's auth mode, and are
       // saved via their own REST calls rather than bundled into the security
       // payload above.
-      if (authenticationType === "identity" && toolScopesDirty && orgName && proxyId) {
-        const updates = computeScopeToolUpdates(toolScopeRows, catalogScopes, otherEndpointTools);
+      if (
+        legacyAvailable &&
+        !externalMode &&
+        authenticationType === "identity" &&
+        toolScopesDirty &&
+        orgName &&
+        proxyId
+      ) {
+        const updates = computeScopeToolUpdates(
+          toolScopeRows,
+          catalogScopes,
+          otherEndpointTools,
+        );
 
         // Sequential rather than Promise.all: a rejection must not leave the
         // remaining updates in flight, and the committed prefix has to be
@@ -445,21 +534,30 @@ export function MCPProxySecurityTab({
           setLastSavedToolScopeRows(
             committedCount === updates.length
               ? toolScopeRows
-              : toolScopeRowsFor(toolEntries, catalogScopes, updates.slice(0, committedCount)),
+              : toolScopeRowsFor(
+                  toolEntries,
+                  catalogScopes,
+                  updates.slice(0, committedCount),
+                ),
           );
         }
       }
 
+      if (authenticationType === "identity")
+        issuerController.current?.complete();
       setStatus({
         message: "Updated security settings.",
         severity: "success",
       });
-    } catch {
+    } catch (error) {
       setStatus({
-        message: "Failed to update security.",
+        message: issuerSaved
+          ? `Issuer settings saved; endpoint security was not fully saved. Retry Save. ${extractServerErrorMessage(error) ?? ""}`
+          : (extractServerErrorMessage(error) ?? "Failed to update security."),
         severity: "error",
       });
     } finally {
+      saveLock.current = false;
       setIsSaving(false);
     }
   }, [
@@ -476,6 +574,10 @@ export function MCPProxySecurityTab({
     proxyId,
     onUpdate,
     updateMCPProxyScope,
+    legacyAvailable,
+    externalMode,
+    canWrite,
+    authIsDirty,
   ]);
 
   const handleDeleteScope = useCallback(
@@ -508,11 +610,18 @@ export function MCPProxySecurityTab({
         },
       });
     },
-    [orgName, proxyId, addConfirmation, deleteMCPProxyScope, resetToolScopeRows],
+    [
+      orgName,
+      proxyId,
+      addConfirmation,
+      deleteMCPProxyScope,
+      resetToolScopeRows,
+    ],
   );
 
   const isDisabled = isLoading || !config || !canWrite;
-  const hasNoDiscoveredTools = !isLoading && !!config && toolEntries.length === 0;
+  const hasNoDiscoveredTools =
+    !isLoading && !!config && toolEntries.length === 0;
 
   if (isLoading) {
     return (
@@ -543,14 +652,16 @@ export function MCPProxySecurityTab({
           <TextInput
             select
             label="Method"
-            disabled={isDisabled}
-            helperText={
-              isOnSelfHostedGateway
-                ? "OAuth isn't available on self-hosted gateways yet. Use API key security."
-                : !identityInstalled
-                  ? "OAuth (AgentID) needs the Agent Identity module, which is off."
-                  : undefined
-            }
+            id="mcp-authentication-method"
+            slotProps={{
+              select: {
+                SelectDisplayProps: {
+                  "aria-label": "Method",
+                  "aria-labelledby": undefined,
+                },
+              },
+            }}
+            disabled={isDisabled || saveInProgress}
             size="small"
             value={authenticationType || ""}
             onChange={(e) =>
@@ -558,11 +669,7 @@ export function MCPProxySecurityTab({
             }
           >
             {AUTHENTICATION_TYPE_OPTIONS.map((type) => (
-              <MenuItem
-                key={type || "none"}
-                value={type}
-                disabled={type === "identity" && (isOnSelfHostedGateway || !identityInstalled)}
-              >
+              <MenuItem key={type || "none"} value={type}>
                 {getAuthenticationTypeLabel(type)}
               </MenuItem>
             ))}
@@ -570,165 +677,191 @@ export function MCPProxySecurityTab({
         </Grid>
       </Grid>
 
-      {authenticationType === "identity" && (
-        <Stack spacing={2}>
-          <Stack spacing={0.5}>
-            <Typography variant="h6">Authorization</Typography>
-            <Typography variant="body2" color="text.secondary">
-              Restrict access to individual tools by assigning catalog
-              scopes. Callers need a token that includes every scope
-              required by a tool to invoke it.
-            </Typography>
-          </Stack>
+      {authenticationType === "identity" &&
+        legacyAvailable &&
+        !externalMode && (
+          <Stack spacing={2}>
+            <Stack spacing={0.5}>
+              <Typography variant="h6">Authorization</Typography>
+              <Typography variant="body2" color="text.secondary">
+                Restrict access to individual tools by assigning catalog scopes.
+                Callers need a token that includes every scope required by a
+                tool to invoke it.
+              </Typography>
+            </Stack>
 
-          {canWrite && (
-          <Stack direction="row" alignItems="center" justifyContent="flex-end">
-            <Button
-              variant="outlined"
-              size="small"
-              startIcon={<Plus size={16} />}
-              onClick={() => setCreateScopeDrawerOpen(true)}
+            {canWrite && (
+              <Stack
+                direction="row"
+                alignItems="center"
+                justifyContent="flex-end"
+              >
+                <Button
+                  variant="outlined"
+                  size="small"
+                  startIcon={<Plus size={16} />}
+                  onClick={() => setCreateScopeDrawerOpen(true)}
+                >
+                  Create scope
+                </Button>
+              </Stack>
+            )}
+
+            <Tabs
+              value={authorizationTab}
+              onChange={(_e, value) => setAuthorizationTab(value)}
+              sx={{ borderBottom: 1, borderColor: "divider" }}
             >
-              Create scope
-            </Button>
-          </Stack>
-          )}
+              <Tab label="Tools" value="tools" />
+              <Tab label="Scopes" value="scopes" />
+            </Tabs>
 
-          <Tabs
-            value={authorizationTab}
-            onChange={(_e, value) => setAuthorizationTab(value)}
-            sx={{ borderBottom: 1, borderColor: "divider" }}
-          >
-            <Tab label="Tools" value="tools" />
-            <Tab label="Scopes" value="scopes" />
-          </Tabs>
+            {authorizationTab === "tools" &&
+              (hasNoDiscoveredTools ? (
+                <ListingTable.Container>
+                  <ListingTable.EmptyState
+                    illustration={<ShieldX size={64} />}
+                    title="No Tools Available"
+                    description="This MCP proxy's server has no tools to bind scopes to. Scopes can still be created and granted to roles."
+                  />
+                </ListingTable.Container>
+              ) : (
+                <ListingTable.Container>
+                  <ListingTable density="compact">
+                    <ListingTable.Head>
+                      <ListingTable.Row>
+                        <ListingTable.Cell width="30%">Tool</ListingTable.Cell>
+                        <ListingTable.Cell>Scopes</ListingTable.Cell>
+                      </ListingTable.Row>
+                    </ListingTable.Head>
+                    <ListingTable.Body>
+                      {toolScopeRows.map((row) => (
+                        <ListingTable.Row key={row.tool}>
+                          <ListingTable.Cell>
+                            <Stack
+                              direction="row"
+                              alignItems="center"
+                              spacing={1}
+                            >
+                              <Typography
+                                component="span"
+                                variant="body2"
+                                sx={{ fontFamily: "monospace" }}
+                                noWrap
+                              >
+                                {row.tool}
+                              </Typography>
+                              {blockedToolIds.has(row.tool) && (
+                                <Tooltip title="Blocked by Manage Tools">
+                                  <Stack
+                                    color="warning.main"
+                                    direction="row"
+                                    alignItems="center"
+                                  >
+                                    <ShieldX size={14} />
+                                  </Stack>
+                                </Tooltip>
+                              )}
+                            </Stack>
+                          </ListingTable.Cell>
+                          <ListingTable.Cell>
+                            <Autocomplete
+                              multiple
+                              size="small"
+                              disableCloseOnSelect
+                              disabled={isDisabled || saveInProgress}
+                              options={catalogScopes}
+                              value={row.scopes}
+                              onChange={(_e, value) =>
+                                handleToolScopeRowScopesChange(row.tool, value)
+                              }
+                              getOptionLabel={(option) => option.action}
+                              isOptionEqualToValue={(option, value) =>
+                                option.action === value.action
+                              }
+                              renderTags={(value, getTagProps) =>
+                                value.map((option, index) => (
+                                  <Chip
+                                    {...getTagProps({ index })}
+                                    key={option.action}
+                                    label={option.action}
+                                    size="small"
+                                  />
+                                ))
+                              }
+                              renderInput={(params) => (
+                                <TextField
+                                  {...params}
+                                  placeholder="Assign scopes..."
+                                />
+                              )}
+                              noOptionsText="No scopes in the catalog"
+                              sx={{ minWidth: 280 }}
+                            />
+                          </ListingTable.Cell>
+                        </ListingTable.Row>
+                      ))}
+                    </ListingTable.Body>
+                  </ListingTable>
+                </ListingTable.Container>
+              ))}
 
-          {authorizationTab === "tools" &&
-            (hasNoDiscoveredTools ? (
-              <ListingTable.Container>
-                <ListingTable.EmptyState
-                  illustration={<ShieldX size={64} />}
-                  title="No Tools Available"
-                  description="This MCP proxy's server has no tools to bind scopes to. Scopes can still be created and granted to roles."
-                />
-              </ListingTable.Container>
-            ) : (
-              <ListingTable.Container>
-                <ListingTable density="compact">
-                  <ListingTable.Head>
-                    <ListingTable.Row>
-                      <ListingTable.Cell width="30%">Tool</ListingTable.Cell>
-                      <ListingTable.Cell>Scopes</ListingTable.Cell>
-                    </ListingTable.Row>
-                  </ListingTable.Head>
-                  <ListingTable.Body>
-                    {toolScopeRows.map((row) => (
-                      <ListingTable.Row key={row.tool}>
-                        <ListingTable.Cell>
-                          <Stack direction="row" alignItems="center" spacing={1}>
+            {authorizationTab === "scopes" &&
+              (!scopesPending && catalogScopes.length === 0 ? (
+                <ListingTable.Container>
+                  <ListingTable.EmptyState
+                    illustration={<ShieldX size={64} />}
+                    title="No scopes yet"
+                    description={
+                      canWrite ? 'Click "Create Scope" to add one.' : undefined
+                    }
+                  />
+                </ListingTable.Container>
+              ) : (
+                <ListingTable.Container>
+                  <ListingTable density="compact">
+                    <ListingTable.Head>
+                      <ListingTable.Row>
+                        <ListingTable.Cell width="30%">Name</ListingTable.Cell>
+                        <ListingTable.Cell>Description</ListingTable.Cell>
+                        <ListingTable.Cell align="center" width="60px" />
+                      </ListingTable.Row>
+                    </ListingTable.Head>
+                    <ListingTable.Body>
+                      {catalogScopes.map((scope) => (
+                        <ListingTable.Row key={scope.action}>
+                          <ListingTable.Cell>
                             <Typography
-                              component="span"
                               variant="body2"
                               sx={{ fontFamily: "monospace" }}
-                              noWrap
                             >
-                              {row.tool}
+                              {scope.action}
                             </Typography>
-                            {blockedToolIds.has(row.tool) && (
-                              <Tooltip title="Blocked by Manage Tools">
-                                <Stack color="warning.main" direction="row" alignItems="center">
-                                  <ShieldX size={14} />
-                                </Stack>
+                          </ListingTable.Cell>
+                          <ListingTable.Cell>
+                            {scope.description || "-"}
+                          </ListingTable.Cell>
+                          <ListingTable.Cell align="center">
+                            {canWrite && (
+                              <Tooltip title="Delete scope">
+                                <IconButton
+                                  size="small"
+                                  color="error"
+                                  onClick={() => handleDeleteScope(scope)}
+                                >
+                                  <Trash size={16} />
+                                </IconButton>
                               </Tooltip>
                             )}
-                          </Stack>
-                        </ListingTable.Cell>
-                        <ListingTable.Cell>
-                          <Autocomplete
-                            multiple
-                            size="small"
-                            disableCloseOnSelect
-                            disabled={isDisabled || saveInProgress}
-                            options={catalogScopes}
-                            value={row.scopes}
-                            onChange={(_e, value) =>
-                              handleToolScopeRowScopesChange(row.tool, value)
-                            }
-                            getOptionLabel={(option) => option.action}
-                            isOptionEqualToValue={(option, value) => option.action === value.action}
-                            renderTags={(value, getTagProps) =>
-                              value.map((option, index) => (
-                                <Chip
-                                  {...getTagProps({ index })}
-                                  key={option.action}
-                                  label={option.action}
-                                  size="small"
-                                />
-                              ))
-                            }
-                            renderInput={(params) => (
-                              <TextField {...params} placeholder="Assign scopes..." />
-                            )}
-                            noOptionsText="No scopes in the catalog"
-                            sx={{ minWidth: 280 }}
-                          />
-                        </ListingTable.Cell>
-                      </ListingTable.Row>
-                    ))}
-                  </ListingTable.Body>
-                </ListingTable>
-              </ListingTable.Container>
-            ))}
-
-          {authorizationTab === "scopes" &&
-            (!scopesPending && catalogScopes.length === 0 ? (
-              <ListingTable.Container>
-                <ListingTable.EmptyState
-                  illustration={<ShieldX size={64} />}
-                  title="No scopes yet"
-                  description={canWrite ? 'Click "Create Scope" to add one.' : undefined}
-                />
-              </ListingTable.Container>
-            ) : (
-              <ListingTable.Container>
-                <ListingTable density="compact">
-                  <ListingTable.Head>
-                    <ListingTable.Row>
-                      <ListingTable.Cell width="30%">Name</ListingTable.Cell>
-                      <ListingTable.Cell>Description</ListingTable.Cell>
-                      <ListingTable.Cell align="center" width="60px" />
-                    </ListingTable.Row>
-                  </ListingTable.Head>
-                  <ListingTable.Body>
-                    {catalogScopes.map((scope) => (
-                      <ListingTable.Row key={scope.action}>
-                        <ListingTable.Cell>
-                          <Typography variant="body2" sx={{ fontFamily: "monospace" }}>
-                            {scope.action}
-                          </Typography>
-                        </ListingTable.Cell>
-                        <ListingTable.Cell>{scope.description || "-"}</ListingTable.Cell>
-                        <ListingTable.Cell align="center">
-                          {canWrite && (
-                          <Tooltip title="Delete scope">
-                            <IconButton
-                              size="small"
-                              color="error"
-                              onClick={() => handleDeleteScope(scope)}
-                            >
-                              <Trash size={16} />
-                            </IconButton>
-                          </Tooltip>
-                          )}
-                        </ListingTable.Cell>
-                      </ListingTable.Row>
-                    ))}
-                  </ListingTable.Body>
-                </ListingTable>
-              </ListingTable.Container>
-            ))}
-        </Stack>
-      )}
+                          </ListingTable.Cell>
+                        </ListingTable.Row>
+                      ))}
+                    </ListingTable.Body>
+                  </ListingTable>
+                </ListingTable.Container>
+              ))}
+          </Stack>
+        )}
 
       {authenticationType === "apiKey" && (
         <Grid container spacing={2}>
@@ -736,16 +869,16 @@ export function MCPProxySecurityTab({
             <TextInput
               select
               label="Key Location"
-              disabled={isDisabled}
-                size="small"
-                value={keyIn}
-                onChange={(e) => setKeyIn(e.target.value as APIKeyLocation)}
+              disabled={isDisabled || saveInProgress}
+              size="small"
+              value={keyIn}
+              onChange={(e) => setKeyIn(e.target.value as APIKeyLocation)}
             >
-                {KEY_LOCATION_OPTIONS.map((opt) => (
-                  <MenuItem key={opt.value} value={opt.value}>
-                    {opt.label}
-                  </MenuItem>
-                ))}
+              {KEY_LOCATION_OPTIONS.map((opt) => (
+                <MenuItem key={opt.value} value={opt.value}>
+                  {opt.label}
+                </MenuItem>
+              ))}
             </TextInput>
           </Grid>
           <Grid size={{ xs: 12, md: 6, xl: 4 }}>
@@ -753,7 +886,7 @@ export function MCPProxySecurityTab({
               label={keyIn === "query" ? "Query Param Key" : "Header Key"}
               maxLength={INPUT_LIMITS.KEY}
               hideCharacterCount={(keyValue?.length ?? 0) < INPUT_LIMITS.KEY}
-              disabled={isDisabled}
+              disabled={isDisabled || saveInProgress}
               size="small"
               value={keyValue}
               onChange={(e) => {
@@ -772,10 +905,30 @@ export function MCPProxySecurityTab({
         </Grid>
       )}
 
+      {authenticationType === "identity" && orgName && proxyId && (
+        <MCPExternalIssuerSecurity
+          key={`${orgName}/${proxyId}/${selectedEndpointId}`}
+          orgName={orgName}
+          proxyId={proxyId}
+          selectedEndpointId={selectedEndpointId}
+          gatewayNames={gatewayNames}
+          tools={toolEntries}
+          canWrite={canWrite}
+          disabled={saveInProgress}
+          legacyAvailable={legacyAvailable}
+          controllerRef={issuerController}
+          onDirtyChange={setExternalDirty}
+          onExternalModeChange={setExternalMode}
+        />
+      )}
+
       {/* Success messages hide as soon as the user edits again, but errors
           must not: a failed save leaves the rows it couldn't commit dirty,
           which would otherwise swallow the only report of the failure. */}
-      <Collapse in={!!status && (status.severity === "error" || !isDirty)} timeout={300}>
+      <Collapse
+        in={!!status && (status.severity === "error" || !isDirty)}
+        timeout={300}
+      >
         {status && (
           <Alert
             severity={status.severity}
@@ -790,59 +943,64 @@ export function MCPProxySecurityTab({
           only updates the form, and a Save scrolled out of view left users
           navigating away thinking the change had applied. */}
       {canWrite && (
-      <Stack
-        direction="row"
-        spacing={1.5}
-        alignItems="center"
-        justifyContent="flex-end"
-        sx={{
-          position: "sticky",
-          bottom: 0,
-          zIndex: 1,
-          py: 1.5,
-          bgcolor: "background.paper",
-          borderTop: 1,
-          borderColor: isDirty ? "divider" : "transparent",
-        }}
-      >
-        {/* Kept mounted so screen readers announce when edits become unsaved. */}
-        <Typography
-          variant="body2"
-          color="warning.main"
-          role="status"
-          aria-live="polite"
-          sx={{ mr: "auto" }}
+        <Stack
+          direction="row"
+          spacing={1.5}
+          alignItems="center"
+          justifyContent="flex-end"
+          sx={{
+            position: "sticky",
+            bottom: 0,
+            zIndex: 1,
+            py: 1.5,
+            bgcolor: "background.paper",
+            borderTop: 1,
+            borderColor: isDirty ? "divider" : "transparent",
+          }}
         >
-          {isDirty ? "You have unsaved changes" : ""}
-        </Typography>
-        <Button
-          variant="outlined"
-          onClick={handleDiscard}
-          disabled={!isDirty || saveInProgress}
-        >
-          Discard
-        </Button>
-        <Button
-          variant="contained"
-          onClick={() => void handleSave()}
-          disabled={saveInProgress || !isDirty}
-        >
-          {saveInProgress ? "Saving..." : "Save"}
-        </Button>
-      </Stack>
+          {/* Kept mounted so screen readers announce when edits become unsaved. */}
+          <Typography
+            variant="body2"
+            color="warning.main"
+            role="status"
+            aria-live="polite"
+            sx={{ mr: "auto" }}
+          >
+            {isDirty ? "You have unsaved changes" : ""}
+          </Typography>
+          <Button
+            variant="outlined"
+            onClick={() => void handleDiscard()}
+            disabled={!isDirty || saveInProgress}
+          >
+            Discard
+          </Button>
+          <Button
+            variant="contained"
+            onClick={() => void handleSave()}
+            disabled={saveInProgress || !isDirty}
+          >
+            {saveInProgress ? "Saving..." : "Save"}
+          </Button>
+        </Stack>
       )}
 
-      {canWrite && orgName && proxyId && (
-        <CreateScopeDrawer
-          open={createScopeDrawerOpen}
-          onClose={() => setCreateScopeDrawerOpen(false)}
-          orgName={orgName}
-          proxyId={proxyId}
-          environments={environments}
-          tools={toolEntries}
-          blockedTools={blockedToolIds}
-        />
-      )}
+      {legacyAvailable &&
+        !externalMode &&
+        authenticationType === "identity" &&
+        canWrite &&
+        orgName &&
+        proxyId && (
+          <CreateScopeDrawer
+            open={createScopeDrawerOpen}
+            onClose={() => setCreateScopeDrawerOpen(false)}
+            orgName={orgName}
+            proxyId={proxyId}
+            environments={environments}
+            tools={toolEntries}
+            blockedTools={blockedToolIds}
+          />
+        )}
     </Stack>
   );
 }

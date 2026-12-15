@@ -71,6 +71,7 @@ export function MCPProxyPoliciesTab({
   config,
   orgName,
   onUpdate,
+  isUpdating,
 }: MCPProxyPoliciesTabProps) {
   const { canWrite } = useResourceAccess("mcp_proxy");
   const {
@@ -85,7 +86,7 @@ export function MCPProxyPoliciesTab({
 
   const onPoliciesChange = useCallback(
     (nextPolicies: MCPProxyPolicy[]) => {
-      void onUpdate({ policies: nextPolicies });
+      void onUpdate({ policies: nextPolicies }).catch(() => undefined);
     },
     [onUpdate],
   );
@@ -152,7 +153,7 @@ export function MCPProxyPoliciesTab({
       onEdit={replacePolicy}
       onRemove={removePolicy}
       onReorder={reorderPolicies}
-      readOnly={!canWrite}
+      readOnly={!canWrite || isUpdating || !config}
       catalogData={catalogData}
       isLoadingCatalog={isLoadingCatalog}
       catalogError={catalogError}

@@ -189,3 +189,12 @@ describe("MCPProxyPoliciesTab", () => {
     expect(onUpdate).not.toHaveBeenCalled();
   });
 });
+
+it("locks edits during save and handles rejected persistence without changing saved policies",async()=>{
+ const view=render(<MCPProxyPoliciesTab config={{policies:[rateLimit]}} selectedEndpointId="primary" onUpdate={onUpdate} isUpdating/>);
+ expect(hoisted.section?.readOnly).toBe(true);view.unmount();
+ onUpdate.mockRejectedValueOnce(new Error("offline"));renderTab();
+ hoisted.section?.onRemove("rate-limit","v1");
+ await Promise.resolve();await Promise.resolve();
+ expect(screen.getByText("Rate limit")).toBeInTheDocument();
+});
