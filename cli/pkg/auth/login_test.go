@@ -20,6 +20,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"net"
 	"net/http"
@@ -195,6 +196,29 @@ func TestLogin_DiscoveryFailure(t *testing.T) {
 				OpenBrowser: func(string) error { t.Fatal("browser must not open"); return nil }})
 			if err == nil || !strings.Contains(err.Error(), "protected-resource metadata") {
 				t.Fatalf("err = %v", err)
+			}
+		})
+	}
+}
+
+// A file-mode instance answers its protected-resource metadata with 503, since
+// it has no authorization server. Login without --username must say to use it.
+func TestLogin_NoIdentityProvider(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "protected resource metadata not configured", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	io, _, _, _ := iostreams.Test()
+
+	for name, secret := range map[string]string{"client_credentials": "s", "pkce": ""} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Login(context.Background(), LoginOptions{URL: srv.URL, ClientSecret: secret, IO: io,
+				OpenBrowser: func(string) error { t.Fatal("browser must not open"); return nil }})
+			if !errors.Is(err, ErrNoIdentityProvider) {
+				t.Fatalf("err = %v, want ErrNoIdentityProvider", err)
+			}
+			if !strings.Contains(err.Error(), "--username") {
+				t.Errorf("err = %v, want it to name --username", err)
 			}
 		})
 	}

@@ -5,8 +5,10 @@ MCP-capable assistants (Claude Code, etc.) can read and create platform
 resources directly from the developer's workflow — no Console required.
 
 The server speaks MCP over Streamable HTTP and is protected by the existing
-JWT middleware, which means every tool call goes through the standard OAuth
-2.0 authorization-code + PKCE flow against Thunder. Each tool additionally
+JWT middleware: every tool call carries a bearer token. With `auth.mode: idp`
+the client gets it through the OAuth 2.0 authorization-code + PKCE flow
+against the identity provider; with `auth.mode: file` you sign in with
+`POST /auth/login` and give the client the token (see below). Each tool additionally
 declares the `rbac` permission(s) it requires; calls are denied unless the
 token carries the matching `amp:*` scopes.
 
@@ -17,8 +19,9 @@ org the caller authenticated against.
 ## Quick start with Claude Code
 
 1. **Make sure Agent Manager is running** — `make dev-up` brings up the
-   service on `http://localhost:9000`. MCP sign-in goes through ThunderID,
-   so the stack needs `AUTH_MODE=idp`.
+   service on `http://localhost:9000`. The steps below are for
+   `auth.mode: idp`, where MCP sign-in goes through ThunderID; for file
+   mode, see [File-based sign-in](#file-based-sign-in).
 
 2. **Register the MCP server** in Claude Code:
 
@@ -39,6 +42,25 @@ org the caller authenticated against.
    until it expires.
 
 That's it — Claude Code now sees the platform's tools alongside its own.
+
+### File-based sign-in
+
+With `auth.mode: file` there is no identity provider to discover:
+`/.well-known/oauth-protected-resource` answers `503`, because the only tokens
+the API accepts are the ones it issues itself. Sign in and pass the token:
+
+```bash
+TOKEN=$(curl -sf -X POST http://localhost:9000/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"username":"admin","password":"<password>"}' \
+  | python3 -c 'import json,sys; print(json.load(sys.stdin)["access_token"])')
+
+claude mcp add --transport http agent-manager http://localhost:9000/mcp \
+  --header "Authorization: Bearer $TOKEN"
+```
+
+The token expires after `FILE_AUTH_TOKEN_TTL` (8 hours by default) and is not
+refreshed; sign in again and re-add the server when calls start returning `401`.
 
 ## Available tools
 
