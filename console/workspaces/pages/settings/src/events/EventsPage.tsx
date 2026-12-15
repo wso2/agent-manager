@@ -36,7 +36,6 @@ import {
   useLocation,
   useNavigate,
   useParams,
-  useResolvedPath,
   useSearchParams,
 } from "react-router-dom";
 import { PageLayout, returnToState, StateNotice } from "@agent-management-platform/views";
@@ -249,7 +248,14 @@ export function EventsPage({ scope }: { scope: EventScope }) {
     projectId: string;
     agentId: string;
   }>();
-  const listPath = useResolvedPath(".").pathname;
+  const listPath = generatePath(
+    scope === "agent"
+      ? absoluteRouteMap.children.org.children.projects.children.agents.children.events.path
+      : scope === "project"
+        ? absoluteRouteMap.children.org.children.projects.children.events.path
+        : absoluteRouteMap.children.org.children.events.path,
+    { orgId: orgId ?? "", projectId: projectId ?? "", agentId: agentId ?? "" },
+  );
   const config = useRuntimeConfig();
   const access = useEventsAccess(scope);
   const target = useMemo<EventTargetParams>(

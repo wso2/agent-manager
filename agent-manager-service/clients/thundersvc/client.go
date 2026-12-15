@@ -128,6 +128,7 @@ func SystemResourceIdentifier(issuerURL string) string {
 // resource indicator used to obtain system-scoped tokens.
 func NewThunderClient(baseURL, clientID, clientSecret string) ThunderClient {
 	httpClient := &http.Client{Timeout: httpClientTimeout}
+	httpClient.CheckRedirect = stopThunderRedirect
 	return &thunderClient{
 		baseURL:          baseURL,
 		tokenURL:         strings.TrimRight(baseURL, "/") + "/oauth2/token",
@@ -194,6 +195,7 @@ func newThunderClientWithDialOverride(baseURL, clientID, clientSecret, resolveTo
 	} else if ssrfHardenDirectDial {
 		httpClient = ssrf.NewClient(httpClientTimeout)
 	}
+	httpClient.CheckRedirect = stopThunderRedirect
 	return &thunderClient{
 		baseURL:          baseURL,
 		tokenURL:         strings.TrimRight(baseURL, "/") + "/oauth2/token",
@@ -244,6 +246,12 @@ func validateThunderEndpointURL(endpoint string) error {
 	return nil
 }
 
+// Thunder endpoints are configured explicitly. Never replay a token or
+// management request at a redirect target, including an HTTP downgrade.
+func stopThunderRedirect(*http.Request, []*http.Request) error {
+	return http.ErrUseLastResponse
+}
+
 func thunderEndpointHTTPClient(endpoint, resolveToHost string, trusted bool) (string, *http.Client) {
 	httpClient := &http.Client{Timeout: httpClientTimeout}
 	if resolveToHost != "" {
@@ -255,6 +263,7 @@ func thunderEndpointHTTPClient(endpoint, resolveToHost string, trusted bool) (st
 	} else if !trusted {
 		httpClient = ssrf.NewClient(httpClientTimeout)
 	}
+	httpClient.CheckRedirect = stopThunderRedirect
 	return endpoint, httpClient
 }
 

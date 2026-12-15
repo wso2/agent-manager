@@ -101,7 +101,7 @@ export const GroupsOrganization: React.FC = () => {
       <Route index element={<GroupsListPage />} />
       <Route path="create" element={<GroupCreateWrapper />} />
       <Route path=":groupId" element={<GroupEditWrapper />} />
-      <Route path="*" element={<Navigate to="." replace />} />
+      <Route path="*" element={<Navigate to=".." replace />} />
     </Routes>
   );
 };

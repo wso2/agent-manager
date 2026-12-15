@@ -166,6 +166,8 @@ export interface CrewAITaskData {
 }
 
 export interface AmpAttributes {
+  inputTruncated?: boolean;
+  outputTruncated?: boolean;
   kind: string;
   input?: PromptMessage[] | string[] | string;
   output?: PromptMessage[] | string;

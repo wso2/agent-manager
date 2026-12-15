@@ -136,7 +136,6 @@ const renderRegistry = (search = "?management=unmanaged") => {
   const ui = () => (
     <MemoryRouter
       initialEntries={[`/organizations/acme/agent-registry${search}`]}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       <Routes>
         <Route path="/organizations/:orgId/agent-registry" element={<AgentRegistry />} />

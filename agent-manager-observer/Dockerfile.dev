@@ -1,5 +1,5 @@
 # Build stage
-FROM public.ecr.aws/docker/library/golang:1.26.10-alpine AS builder
+FROM public.ecr.aws/docker/library/golang:1.26.12-alpine AS builder
 
 # Add build args for cross-platform support
 ARG TARGETOS

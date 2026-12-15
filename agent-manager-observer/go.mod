@@ -1,6 +1,6 @@
 module github.com/wso2/agent-manager/agent-manager-observer
 
-go 1.26.10
+go 1.26.12
 
 require github.com/golang-jwt/jwt/v5 v5.3.1
 

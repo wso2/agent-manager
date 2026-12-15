@@ -15,23 +15,39 @@
 // under the License.
 package opensearch
 
-import "reflect"
+import (
+	"encoding/json"
+	"reflect"
+)
 
-// MaxTraceIOItems is the most elements a trace-level input or output array
-// carries in an API response. Root span I/O is often a chat message list, and
-// longer lists are cut to their first MaxTraceIOItems elements. Keep in step
-// with maxItems on FullTrace and TraceOverview input/output in docs/openapi.yaml.
-const MaxTraceIOItems = 1000
+// Keep these limits aligned with FullTrace, TraceOverview and AmpAttributes in docs/openapi.yaml.
+const (
+	MaxTraceIOItems = 1000
+	MaxSpanIOItems  = 10000
+)
 
-// CapTraceIO returns v with any top-level array cut to MaxTraceIOItems
-// elements. Strings, objects and nil pass through unchanged.
-func CapTraceIO(v interface{}) interface{} {
-	if v == nil {
-		return nil
-	}
+// CapTraceIO limits trace summaries independently of the richer span details.
+func CapTraceIO(v any) any {
+	value, _ := capIO(v, MaxTraceIOItems)
+	return value
+}
+
+func capIO(v any, limit int) (any, bool) {
 	rv := reflect.ValueOf(v)
-	if rv.Kind() != reflect.Slice || rv.Len() <= MaxTraceIOItems {
-		return v
+	if rv.Kind() != reflect.Slice || rv.Len() <= limit {
+		return v, false
 	}
-	return rv.Slice(0, MaxTraceIOItems).Interface()
+	return rv.Slice(0, limit).Interface(), true
+}
+
+// MarshalJSON limits a copy so evaluation can still use the full span.
+func (a AmpAttributes) MarshalJSON() ([]byte, error) {
+	type wireAttributes AmpAttributes
+	var inputCut, outputCut bool
+	a.Input, inputCut = capIO(a.Input, MaxSpanIOItems)
+	a.Output, outputCut = capIO(a.Output, MaxSpanIOItems)
+	// Preserve flags when forwarding an already truncated response.
+	a.InputTruncated = a.InputTruncated || inputCut
+	a.OutputTruncated = a.OutputTruncated || outputCut
+	return json.Marshal(wireAttributes(a))
 }

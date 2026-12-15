@@ -440,7 +440,6 @@ const router = (ui: React.ReactNode, path = "/organizations/acme/shadow-agent-di
   render(
     <MemoryRouter
       initialEntries={[path]}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
     >
       {ui}
       <ShowLocation />
@@ -1088,7 +1087,6 @@ describe("ConnectionsTab (Platforms)", () => {
     const tree = () => (
       <MemoryRouter
         initialEntries={["/organizations/acme/shadow-agent-discovery?tab=platforms"]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
       </MemoryRouter>
@@ -1256,7 +1254,7 @@ describe("ConnectionsTab (Platforms)", () => {
       connection({ id: `c${i}`, name: `OpenAI ${i}` }),
     );
     const ui = () => (
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
       </MemoryRouter>
     );
@@ -1351,7 +1349,7 @@ describe("ConnectionsTab (Platforms)", () => {
     });
     hoisted.summary = summary("succeeded");
     const ui = () => (
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
       </MemoryRouter>
     );
@@ -1484,7 +1482,7 @@ describe("ConnectionsTab (Platforms)", () => {
       latestScan,
     });
     const ui = () => (
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
       </MemoryRouter>
     );
@@ -1664,7 +1662,7 @@ describe("ScansTab", () => {
     hoisted.scans = [scan()];
     hoisted.scansTotal = 21;
     const ui = () => (
-      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+      <MemoryRouter>
         <ScansTab orgName="acme" canManage />
       </MemoryRouter>
     );
@@ -1885,6 +1883,15 @@ describe("ScanStatusChip", () => {
 });
 
 describe("ScanFindings (scan page)", () => {
+  it("links a directly opened scan back to the scan list", () => {
+    hoisted.scanDetail = runningScan();
+    page("/organizations/acme/shadow-agent-discovery/scans/s1");
+    expect(screen.getByRole("link", { name: /Back to scans/ })).toHaveAttribute(
+      "href",
+      "/organizations/acme/shadow-agent-discovery?tab=scans",
+    );
+  });
+
   const scanPage = (canManage = true) =>
     router(
       <Routes>
@@ -1929,7 +1936,6 @@ describe("ScanFindings (scan page)", () => {
     const ui = () => (
       <MemoryRouter
         initialEntries={["/organizations/acme/shadow-agent-discovery/scans/s1"]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Routes>
           <Route
@@ -2455,7 +2461,6 @@ describe("ConnectionEditor (source code repositories)", () => {
     render(
       <MemoryRouter
         initialEntries={[{ pathname: "/new", state: { from: "/list?tab=platforms&type=code" } }]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Routes>
           <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
@@ -2570,7 +2575,6 @@ describe("ConnectionEditor (source code repositories)", () => {
     render(
       <MemoryRouter
         initialEntries={[{ pathname: "/c7/edit", state: { from: "/list?tab=platforms" } }]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <Routes>
           <Route
@@ -2889,7 +2893,6 @@ describe("Inventory tab (Bring your own inventory)", () => {
     view.rerender(
       <MemoryRouter
         initialEntries={[INVENTORY]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         {tab()}
         <ShowLocation />
@@ -2959,7 +2962,6 @@ describe("Inventory tab (Bring your own inventory)", () => {
     view.rerender(
       <MemoryRouter
         initialEntries={[INVENTORY]}
-        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
       >
         <ConnectionsTab orgName="other" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
         <ShowLocation />

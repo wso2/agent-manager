@@ -42,7 +42,7 @@
     "clsx": "2.1.1",
     "@fontsource/roboto": "5.2.5",
     "react-dom": "19.2.3",
-    "react-router-dom": "6.30.6",
+    "react-router-dom": "7.18.3",
     "react-markdown": "10.1.0",
     "remark-gfm": "4.0.1",
     "rehype-raw": "7.0.0",

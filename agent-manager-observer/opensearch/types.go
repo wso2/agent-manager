@@ -60,11 +60,13 @@ type Span struct {
 
 // AmpAttributes holds custom attributes added by the AMP platform
 type AmpAttributes struct {
-	Kind   string      `json:"kind"`             // Semantic span kind: llm, tool, embedding, retriever, rerank, agent, task, unknown
-	Input  interface{} `json:"input,omitempty"`  // Input data (type varies by kind)
-	Output interface{} `json:"output,omitempty"` // Output data (type varies by kind)
-	Status *SpanStatus `json:"status,omitempty"` // Execution status with error information
-	Data   interface{} `json:"data,omitempty"`   // Kind-specific data: *LLMData, *ToolData, *EmbeddingData, *RetrieverData, etc.
+	InputTruncated  bool        `json:"inputTruncated,omitempty"`
+	OutputTruncated bool        `json:"outputTruncated,omitempty"`
+	Kind            string      `json:"kind"`             // Semantic span kind: llm, tool, embedding, retriever, rerank, agent, task, unknown
+	Input           interface{} `json:"input,omitempty"`  // Input data (type varies by kind)
+	Output          interface{} `json:"output,omitempty"` // Output data (type varies by kind)
+	Status          *SpanStatus `json:"status,omitempty"` // Execution status with error information
+	Data            interface{} `json:"data,omitempty"`   // Kind-specific data: *LLMData, *ToolData, *EmbeddingData, *RetrieverData, etc.
 }
 
 // LLMData contains LLM-specific span information
