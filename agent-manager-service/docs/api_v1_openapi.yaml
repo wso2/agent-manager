@@ -15824,7 +15824,7 @@ paths:
       - name: search
         in: query
         required: false
-        description: Match the name, platform ID or scope
+        description: Match the name, platform ID, scope, platform name or connection name
         schema:
           type: string
       - name: limit

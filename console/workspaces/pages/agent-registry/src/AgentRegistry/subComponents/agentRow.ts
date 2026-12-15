@@ -28,6 +28,17 @@ import {
 // Shared by the table and the tile views.
 
 /**
+ * A list paged by the server: the agents given are the page shown, out of `total`. Without
+ * it, a view pages the agents it is given itself.
+ */
+export interface ServerPaging {
+  total: number;
+  page: number;
+  rowsPerPage: number;
+  onChange: (page: number, rowsPerPage: number) => void;
+}
+
+/**
  * Hosting, interface and kind in one line, e.g. "Platform · A2A · Kind reviewer 0.4.1".
  * For an unmanaged agent: where it was found, e.g. "Found on OpenAI · proj_cs".
  */

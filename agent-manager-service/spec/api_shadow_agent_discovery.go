@@ -2208,7 +2208,7 @@ func (r ApiListShadowFindingsRequest) ScanId(scanId string) ApiListShadowFinding
 	return r
 }
 
-// Match the name, platform ID or scope
+// Match the name, platform ID, scope, platform name or connection name
 func (r ApiListShadowFindingsRequest) Search(search string) ApiListShadowFindingsRequest {
 	r.search = &search
 	return r

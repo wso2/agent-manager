@@ -9189,7 +9189,7 @@ type ListShadowFindingsParams struct {
 	// ScanId Keep the agents this scan found
 	ScanId *openapi_types.UUID `form:"scanId,omitempty" json:"scanId,omitempty"`
 
-	// Search Match the name, platform ID or scope
+	// Search Match the name, platform ID, scope, platform name or connection name
 	Search *string `form:"search,omitempty" json:"search,omitempty"`
 	Limit  *int    `form:"limit,omitempty" json:"limit,omitempty"`
 	Offset *int    `form:"offset,omitempty" json:"offset,omitempty"`

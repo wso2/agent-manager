@@ -1821,3 +1821,23 @@ func TestShadowCredentialConfigChanged(t *testing.T) {
 		assert.False(t, shadowCredentialConfigChanged(base(), after), name)
 	}
 }
+
+func TestShadowListFindings_SearchAlsoMatchesPlatformNames(t *testing.T) {
+	var got []repositories.ShadowFindingFilter
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		ListFindingsFunc: func(_ context.Context, _ string, f repositories.ShadowFindingFilter) ([]repositories.ShadowFindingRow, int, error) {
+			got = append(got, f)
+			return []repositories.ShadowFindingRow{}, 0, nil
+		},
+	}
+	svc := newShadowSvc(repo)
+	for _, search := range []string{" anthropic ", "inventory", "no such platform", ""} {
+		_, _, err := svc.ListFindings(context.Background(), shadowTestOU, repositories.ShadowFindingFilter{Search: search})
+		require.NoError(t, err)
+	}
+	require.Len(t, got, 4)
+	assert.Equal(t, []string{models.ShadowProviderAnthropic}, got[0].SearchProviders, "case and spaces are ignored")
+	assert.Equal(t, []string{models.ShadowProviderCustom}, got[1].SearchProviders, "part of the name matches")
+	assert.Empty(t, got[2].SearchProviders)
+	assert.Empty(t, got[3].SearchProviders, "no search, no platform")
+}

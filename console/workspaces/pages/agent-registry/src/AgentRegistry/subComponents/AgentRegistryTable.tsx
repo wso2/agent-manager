@@ -40,11 +40,11 @@ import type {
   AgentRegistryManagement,
 } from "@agent-management-platform/types";
 import { isDeployedByAgentManager, lastDeployedAt, NOT_APPLICABLE } from "../agentRegistryFilters";
-import { agentTypeText, shadowSourceText, useOpenAgent } from "./agentRow";
+import { agentTypeText, type ServerPaging, shadowSourceText, useOpenAgent } from "./agentRow";
 import { UnknownOwnerLabel } from "./UnknownOwnerLabel";
 import { deleteAgentConfirmation } from "../../UnmanagedAgent/deleteConfirmation";
 
-const ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
+export const ROWS_PER_PAGE_OPTIONS = [10, 25, 50];
 
 const NO_SELECTION: readonly string[] = [];
 
@@ -304,6 +304,8 @@ export interface AgentRegistryTableProps {
   onSelectedChange?: (ids: string[]) => void;
   /** A selection delete is running: checkboxes and row deletes are disabled. */
   busy?: boolean;
+  /** Set when the server pages the list: `agents` is then the page shown. */
+  paging?: ServerPaging;
 }
 
 /** The registry's agents, one row each, with the columns of the chosen management. */
@@ -315,18 +317,34 @@ export function AgentRegistryTable({
   selected = NO_SELECTION,
   onSelectedChange,
   busy = false,
+  paging,
 }: AgentRegistryTableProps) {
-  const [page, setPage] = useState(0);
-  const [rowsPerPage, setRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[0]);
+  const [ownPage, setOwnPage] = useState(0);
+  const [ownRowsPerPage, setOwnRowsPerPage] = useState(ROWS_PER_PAGE_OPTIONS[0]);
 
   // A new filter can leave the current page past the end, so go back to the first page.
   useEffect(() => {
-    setPage(0);
+    setOwnPage(0);
   }, [agents]);
 
+  const page = paging ? paging.page : ownPage;
+  const rowsPerPage = paging ? paging.rowsPerPage : ownRowsPerPage;
+  const count = paging ? paging.total : agents.length;
+  const setPage = (next: number) =>
+    paging ? paging.onChange(next, rowsPerPage) : setOwnPage(next);
+  const setRowsPerPage = (next: number) => {
+    if (paging) {
+      paging.onChange(0, next);
+    } else {
+      setOwnRowsPerPage(next);
+      setOwnPage(0);
+    }
+  };
+
+  // A server-paged list is given only the page shown.
   const pageOfAgents = useMemo(
-    () => agents.slice(page * rowsPerPage, (page + 1) * rowsPerPage),
-    [agents, page, rowsPerPage],
+    () => (paging ? agents : agents.slice(page * rowsPerPage, (page + 1) * rowsPerPage)),
+    [paging, agents, page, rowsPerPage],
   );
 
   // Delete acts only on rows the user can see: a selected agent that a filter, a refresh or
@@ -356,17 +374,16 @@ export function AgentRegistryTable({
           />
         )}
       </Box>
-      {agents.length > ROWS_PER_PAGE_OPTIONS[0] && (
+      {count > ROWS_PER_PAGE_OPTIONS[0] && (
         <TablePagination
           rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}
           component="div"
-          count={agents.length}
+          count={count}
           rowsPerPage={rowsPerPage}
           page={page}
           onPageChange={(_, newPage) => setPage(newPage)}
           onRowsPerPageChange={(e) => {
             setRowsPerPage(parseInt(e.target.value, 10));
-            setPage(0);
           }}
         />
       )}

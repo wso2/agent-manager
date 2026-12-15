@@ -22,11 +22,11 @@ import { Bot } from "@wso2/oxygen-ui-icons-react";
 import { formatRelativeTime } from "@agent-management-platform/shared-component";
 import type { AgentRegistryEntry } from "@agent-management-platform/types";
 import { isDeployedByAgentManager, lastDeployedAt, NOT_APPLICABLE } from "../agentRegistryFilters";
-import { agentTypeText, shadowSourceText, useOpenAgent } from "./agentRow";
+import { agentTypeText, type ServerPaging, shadowSourceText, useOpenAgent } from "./agentRow";
 import { UnknownOwnerLabel } from "./UnknownOwnerLabel";
 
 // Multiples of the columns at each breakpoint, so a full page has no ragged last row.
-const TILES_PER_PAGE_OPTIONS = [12, 24, 48];
+export const TILES_PER_PAGE_OPTIONS = [12, 24, 48];
 
 // Same columns as the Projects page.
 const GRID_TEMPLATE = {
@@ -111,21 +111,38 @@ function UnmanagedTile({ orgId, agent }: { orgId: string; agent: AgentRegistryEn
 export interface AgentRegistryTilesProps {
   orgId: string;
   agents: AgentRegistryEntry[];
+  /** Set when the server pages the list: `agents` is then the page shown. */
+  paging?: ServerPaging;
 }
 
 /** The registry's agents as a grid of tiles. A managed agent's tile opens its overview. */
-export function AgentRegistryTiles({ orgId, agents }: AgentRegistryTilesProps) {
-  const [page, setPage] = useState(0);
-  const [tilesPerPage, setTilesPerPage] = useState(TILES_PER_PAGE_OPTIONS[0]);
+export function AgentRegistryTiles({ orgId, agents, paging }: AgentRegistryTilesProps) {
+  const [ownPage, setOwnPage] = useState(0);
+  const [ownTilesPerPage, setOwnTilesPerPage] = useState(TILES_PER_PAGE_OPTIONS[0]);
 
   // A new filter can leave the current page past the end, so go back to the first page.
   useEffect(() => {
-    setPage(0);
+    setOwnPage(0);
   }, [agents]);
 
+  const page = paging ? paging.page : ownPage;
+  const tilesPerPage = paging ? paging.rowsPerPage : ownTilesPerPage;
+  const count = paging ? paging.total : agents.length;
+  const setPage = (next: number) =>
+    paging ? paging.onChange(next, tilesPerPage) : setOwnPage(next);
+  const setTilesPerPage = (next: number) => {
+    if (paging) {
+      paging.onChange(0, next);
+    } else {
+      setOwnTilesPerPage(next);
+      setOwnPage(0);
+    }
+  };
+
+  // A server-paged list is given only the page shown.
   const pageOfAgents = useMemo(
-    () => agents.slice(page * tilesPerPage, (page + 1) * tilesPerPage),
-    [agents, page, tilesPerPage],
+    () => (paging ? agents : agents.slice(page * tilesPerPage, (page + 1) * tilesPerPage)),
+    [paging, agents, page, tilesPerPage],
   );
 
   return (
@@ -143,18 +160,17 @@ export function AgentRegistryTiles({ orgId, agents }: AgentRegistryTilesProps) {
           ),
         )}
       </Box>
-      {agents.length > TILES_PER_PAGE_OPTIONS[0] && (
+      {count > TILES_PER_PAGE_OPTIONS[0] && (
         <TablePagination
           rowsPerPageOptions={TILES_PER_PAGE_OPTIONS}
           labelRowsPerPage="Tiles per page:"
           component="div"
-          count={agents.length}
+          count={count}
           rowsPerPage={tilesPerPage}
           page={page}
           onPageChange={(_, newPage) => setPage(newPage)}
           onRowsPerPageChange={(e) => {
             setTilesPerPage(parseInt(e.target.value, 10));
-            setPage(0);
           }}
         />
       )}
