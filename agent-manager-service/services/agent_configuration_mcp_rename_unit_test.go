@@ -198,12 +198,12 @@ func TestApplyRenamedMCPEnvVars_ResolutionFailureWritesNothing(t *testing.T) {
 
 // The live rewrite runs while the caller holds the configuration's variable rows locked, so a
 // hung OpenChoreo call must not hold that lock for as long as the client's own retries allow.
-// The rewrite gives up at mcpRenameApplyTimeout with a deadline error, which rolls the rename
+// The rewrite gives up at envVarRenameApplyTimeout with a deadline error, which rolls the rename
 // back and releases the lock.
 func TestApplyRenamedMCPEnvVars_HungOpenChoreoCallTimesOut(t *testing.T) {
-	prev := mcpRenameApplyTimeout
-	mcpRenameApplyTimeout = 50 * time.Millisecond
-	t.Cleanup(func() { mcpRenameApplyTimeout = prev })
+	prev := envVarRenameApplyTimeout
+	envVarRenameApplyTimeout = 50 * time.Millisecond
+	t.Cleanup(func() { envVarRenameApplyTimeout = prev })
 
 	f := newMCPURLTestFixture()
 	configUUID := uuid.New()
@@ -365,9 +365,9 @@ func TestApplyRenamedMCPEnvVars_RollbackFailureStillRestoresOtherResources(t *te
 }
 
 func TestApplyRenamedMCPEnvVars_HungRollbackRestoresHealthyResources(t *testing.T) {
-	prev := mcpRenameApplyTimeout
-	mcpRenameApplyTimeout = 100 * time.Millisecond
-	t.Cleanup(func() { mcpRenameApplyTimeout = prev })
+	prev := envVarRenameApplyTimeout
+	envVarRenameApplyTimeout = 100 * time.Millisecond
+	t.Cleanup(func() { envVarRenameApplyTimeout = prev })
 	f := newMCPURLTestFixture()
 	configUUID, stageEnv := uuid.New(), uuid.New()
 	writeErr := errors.New("stage write failed")

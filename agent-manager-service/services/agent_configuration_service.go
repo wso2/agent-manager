@@ -3060,7 +3060,7 @@ func (s *agentConfigurationService) updateMCPConfigEnvironmentVariableNames(
 		// The callback can succeed while COMMIT fails. Keep the undo plan until
 		// transaction completion; apply failures already compensate inside the callback.
 		if recovery != nil {
-			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mcpRenameApplyTimeout)
+			recoveryCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), envVarRenameApplyTimeout)
 			defer cancel()
 			recoveryErr := s.db.WithContext(recoveryCtx).Transaction(func(tx *gorm.DB) error {
 				agentVars, lockErr := s.envVariableRepo.LockAndListByAgent(recoveryCtx, tx, ouID, projectName, agentName)
@@ -3156,7 +3156,7 @@ func (s *agentConfigurationService) removeOrphanedMCPRenameKeys(ctx context.Cont
 			return nil
 		})
 	}
-	return s.rollbackMCPEnvVarRename(ctx, steps)
+	return s.rollbackEnvVarRename(ctx, steps)
 }
 
 // mcpRenameRecovery retains the undo plan and pre-existing rename targets through COMMIT.
@@ -3167,7 +3167,7 @@ type mcpRenameRecovery struct {
 	protectedNames   map[string]bool
 }
 
-// mcpRenameApplyTimeout bounds the whole live-rewrite phase of an MCP env var rename. That
+// envVarRenameApplyTimeout bounds the whole live-rewrite phase of an LLM or MCP env var rename. That
 // phase runs while the caller's transaction holds the configuration's variable rows locked
 // (the lock is what serialises concurrent renames), so it must not inherit the OpenChoreo
 // client's per-attempt timeout times its retries times the number of environments. On
@@ -3175,7 +3175,7 @@ type mcpRenameRecovery struct {
 // rolls back the DB and releases the lock. Apply and compensation each have this
 // budget: together they may hold the agent lock and DB connection for about 60s
 // at the default 30s timeout, excluding database work. A var so tests can shorten it.
-var mcpRenameApplyTimeout = mcpRefreshTimeout
+var envVarRenameApplyTimeout = mcpRefreshTimeout
 
 // applyRenamedMCPEnvVars rewrites the agent's live MCP env vars under their new names. Every
 // environment the configuration has variable rows for is rebuilt from that environment's own
@@ -3194,7 +3194,7 @@ func (s *agentConfigurationService) applyRenamedMCPEnvVars(
 	newTemplates []EnvConfigTemplate,
 	changedOldKeys []string,
 ) (recovery *mcpRenameRecovery, applyErr error) {
-	ctx, cancel := context.WithTimeout(ctx, mcpRenameApplyTimeout)
+	ctx, cancel := context.WithTimeout(ctx, envVarRenameApplyTimeout)
 	defer cancel()
 
 	// Loaded through the mapping repository rather than read off config.EnvMCPMappings:
@@ -3380,7 +3380,7 @@ func (s *agentConfigurationService) applyRenamedMCPEnvVars(
 				return nil
 			})
 		}
-		return s.rollbackMCPEnvVarRename(ctx, steps)
+		return s.rollbackEnvVarRename(ctx, steps)
 	}
 	defer func() {
 		if applyErr != nil {
@@ -3415,12 +3415,273 @@ func (s *agentConfigurationService) applyRenamedMCPEnvVars(
 	return targets, nil
 }
 
-// rollbackMCPEnvVarRename gives each remaining restoration attempt a share of a
+// updateLLMConfigEnvironmentVariableNames renames the env vars an LLM configuration injects
+// and carries the rename to every place the agent reads them from: the Component CR (the
+// first environment's base) and each environment's ReleaseBinding.
+//
+// As for MCP configurations (updateMCPConfigEnvironmentVariableNames), the live rewrite runs
+// inside the transaction that renames the rows, so any failure is returned and rolls the
+// rename back. The rename used to be committed first and carried to the deployment
+// best-effort: an environment that failed or was skipped was only logged, the caller was told
+// the update succeeded, and because the diff is computed against the stored names, retrying
+// the same rename found nothing to do and left the agent on the old names for good.
+//
+// If COMMIT itself fails after the live rewrite, the deployment carries the new names and the
+// rows the old ones; the caller gets the error, and retrying re-applies the rename from the
+// stored names, which the OpenChoreo calls tolerate (remove-then-upsert).
+func (s *agentConfigurationService) updateLLMConfigEnvironmentVariableNames(
+	ctx context.Context,
+	config *models.AgentConfiguration,
+	ouID, projectName, agentName string,
+	uuidToEnvName map[string]string,
+	policy placementPolicy,
+	overrides []models.EnvironmentVariableConfig,
+) error {
+	return s.db.Transaction(func(tx *gorm.DB) error {
+		// Lock the rows so concurrent renames on the same config are serialised.
+		vars, err := s.envVariableRepo.ListByConfigForUpdate(ctx, tx, config.UUID)
+		if err != nil {
+			return fmt.Errorf("failed to load existing variable names: %w", err)
+		}
+		// Key → name from the locked rows (first occurrence wins per key).
+		oldVarNames := make(map[string]string)
+		for _, v := range vars {
+			if _, ok := oldVarNames[v.VariableKey]; !ok {
+				oldVarNames[v.VariableKey] = v.VariableName
+			}
+		}
+		merged := varNamesToOverrides(oldVarNames)
+		for _, ev := range overrides {
+			found := false
+			for i := range merged {
+				if merged[i].Key == ev.Key {
+					merged[i].Name = ev.Name
+					found = true
+					break
+				}
+			}
+			if !found {
+				merged = append(merged, ev)
+			}
+		}
+		// Only the variables this config actually has: a legacy config has no provider
+		// variable, and its would-be default name must not reject a valid rename.
+		keys := persistedLLMEnvVarKeys(oldVarNames)
+		newTemplates, err := s.buildEnvironmentVariablesForKeys(config.Name, merged, keys)
+		if err != nil {
+			return errors.Join(utils.ErrInvalidInput, err)
+		}
+
+		keyNameMap := make(map[string]string, len(overrides))
+		for _, ev := range overrides {
+			keyNameMap[ev.Key] = ev.Name
+		}
+		if err := s.envVariableRepo.UpdateVariableNames(ctx, tx, config.UUID, keyNameMap); err != nil {
+			return err
+		}
+
+		changedOldKeys := make([]string, 0, len(overrides))
+		for _, ev := range overrides {
+			if old, ok := oldVarNames[ev.Key]; ok && old != ev.Name {
+				changedOldKeys = append(changedOldKeys, old)
+			}
+		}
+		// An external agent reads its configuration from AMS, not from injected variables.
+		if len(changedOldKeys) == 0 || policy.external() {
+			return nil
+		}
+		// The current names, to restore if the rewrite fails part-way. Built straight from the
+		// rows rather than validated again: they are what the deployment carries today.
+		oldTemplates := make([]EnvConfigTemplate, 0, len(keys))
+		for _, key := range keys {
+			if name, ok := oldVarNames[key]; ok {
+				oldTemplates = append(oldTemplates, EnvConfigTemplate{
+					Key: key, Name: name, IsSecret: key == "apikey", Value: "", SecretReference: "",
+				})
+			}
+		}
+		return s.applyRenamedLLMEnvVars(ctx, config, ouID, projectName, agentName, uuidToEnvName,
+			vars, oldTemplates, newTemplates, changedOldKeys)
+	})
+}
+
+// applyRenamedLLMEnvVars rewrites the agent's live LLM env vars under their new names. Every
+// value is resolved before the first write, so an environment whose gateway, proxy URL or API
+// key reference cannot be resolved fails the rename with nothing written. If a write fails, the
+// writes already made are put back under the current names before the error is returned.
+func (s *agentConfigurationService) applyRenamedLLMEnvVars(
+	ctx context.Context,
+	config *models.AgentConfiguration,
+	ouID, projectName, agentName string,
+	uuidToEnvName map[string]string,
+	vars []models.AgentEnvConfigVariable,
+	oldTemplates, newTemplates []EnvConfigTemplate,
+	changedOldKeys []string,
+) (applyErr error) {
+	ctx, cancel := context.WithTimeout(ctx, envVarRenameApplyTimeout)
+	defer cancel()
+
+	// The first environment's values also live on the Component CR. A project with no
+	// pipeline has no first environment (as in agentDeploymentShape); any other lookup
+	// failure would leave the Component on the old names, so it fails the rename.
+	firstEnvName := ""
+	pipeline, err := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName)
+	switch {
+	case err == nil && pipeline != nil:
+		firstEnvName = client.FindFirstEnvironment(pipeline.PromotionPaths)
+	case err != nil && !errors.Is(err, utils.ErrProjectNotFound) && !errors.Is(err, utils.ErrDeploymentPipelineNotFound):
+		return fmt.Errorf("failed to get deployment pipeline for project %s: %w", projectName, err)
+	}
+
+	rowsByEnv := make(map[uuid.UUID][]models.AgentEnvConfigVariable)
+	for _, v := range vars {
+		rowsByEnv[v.EnvironmentUUID] = append(rowsByEnv[v.EnvironmentUUID], v)
+	}
+
+	type envRewrite struct {
+		envName string
+		newVars []client.EnvVar
+		oldVars []client.EnvVar
+	}
+	rewrites := make([]envRewrite, 0, len(config.EnvMappings))
+	for i := range config.EnvMappings {
+		mapping := &config.EnvMappings[i]
+		envName := uuidToEnvName[mapping.EnvironmentUUID.String()]
+		if envName == "" {
+			// The environment was deleted: nothing is deployed there to rewrite.
+			continue
+		}
+		if mapping.LLMProxy == nil {
+			return fmt.Errorf("no LLM proxy found for environment %s", envName)
+		}
+		gateway, err := s.llmProxyGateway(ctx, platformAgentPolicy, mapping.LLMProxy.Handle, ouID, mapping.EnvironmentUUID)
+		if err != nil {
+			return fmt.Errorf("failed to resolve the gateway for environment %s: %w", envName, err)
+		}
+		// The persisted SecretReference, not one derived from the (mutable) config name.
+		rows := rowsByEnv[mapping.EnvironmentUUID]
+		secretRefName := ""
+		for _, v := range rows {
+			if v.SecretReference != "" {
+				secretRefName = v.SecretReference
+				break
+			}
+		}
+		if secretRefName == "" {
+			return fmt.Errorf("no stored API key reference for environment %s", envName)
+		}
+		providerHandle := s.providerTemplateHandle(mapping.LLMProxy.Configuration.Provider, ouID)
+		// Templates are config-wide, but the rows are per environment: an environment added
+		// after the provider variable shipped has the row, an older one does not. Inject only
+		// what this environment tracks so later renames can manage it.
+		newVars, err := internalLLMEnvVars(templatesTrackedIn(newTemplates, rows), gateway,
+			mapping.LLMProxy.Configuration.Context, secretRefName, providerHandle)
+		if err != nil {
+			return fmt.Errorf("failed to resolve the proxy URL for environment %s: %w", envName, err)
+		}
+		oldVars, err := internalLLMEnvVars(templatesTrackedIn(oldTemplates, rows), gateway,
+			mapping.LLMProxy.Configuration.Context, secretRefName, providerHandle)
+		if err != nil {
+			return fmt.Errorf("failed to resolve the proxy URL for environment %s: %w", envName, err)
+		}
+		rewrites = append(rewrites, envRewrite{envName: envName, newVars: newVars, oldVars: oldVars})
+	}
+
+	// What the Component carries under the current names, to restore on failure.
+	baseVars, err := s.ocClient.GetComponentBaseEnvVars(ctx, ouID, agentName)
+	if err != nil {
+		return fmt.Errorf("failed to read the agent's Component variables: %w", err)
+	}
+	oldNames := make(map[string]bool, len(changedOldKeys))
+	for _, name := range changedOldKeys {
+		oldNames[name] = true
+	}
+	var componentOldVars []client.EnvVar
+	for _, v := range baseVars {
+		if oldNames[v.Key] {
+			componentOldVars = append(componentOldVars, v)
+		}
+	}
+	newNames := make([]string, 0, len(changedOldKeys))
+	for _, template := range newTemplates {
+		if !oldNames[template.Name] && templateRenamed(template, oldTemplates) {
+			newNames = append(newNames, template.Name)
+		}
+	}
+
+	attempted := 0
+	componentTouched := false
+	defer func() {
+		if applyErr == nil {
+			return
+		}
+		// A failed request may already have reached OpenChoreo, so the failed write is
+		// compensated too.
+		steps := make([]func(context.Context) error, 0, attempted+2)
+		for i := attempted - 1; i >= 0; i-- {
+			rw := rewrites[i]
+			steps = append(steps, func(rollbackCtx context.Context) error {
+				if err := s.ocClient.ReplaceReleaseBindingEnvVars(rollbackCtx, ouID, projectName, agentName, rw.envName, newNames, rw.oldVars); err != nil {
+					return fmt.Errorf("failed to restore env vars in ReleaseBinding for environment %s: %w", rw.envName, err)
+				}
+				return nil
+			})
+		}
+		if componentTouched {
+			steps = append(steps, func(rollbackCtx context.Context) error {
+				if err := s.ocClient.RemoveComponentEnvironmentVariables(rollbackCtx, ouID, projectName, agentName, newNames); err != nil {
+					return fmt.Errorf("failed to remove renamed env vars from Component during rollback: %w", err)
+				}
+				return nil
+			}, func(rollbackCtx context.Context) error {
+				if len(componentOldVars) == 0 {
+					return nil
+				}
+				if err := s.ocClient.UpdateComponentEnvVars(rollbackCtx, ouID, projectName, agentName, componentOldVars); err != nil {
+					return fmt.Errorf("failed to restore env vars in Component: %w", err)
+				}
+				return nil
+			})
+		}
+		applyErr = errors.Join(applyErr, s.rollbackEnvVarRename(ctx, steps))
+	}()
+
+	componentTouched = true
+	if err := s.ocClient.RemoveComponentEnvironmentVariables(ctx, ouID, projectName, agentName, changedOldKeys); err != nil {
+		return fmt.Errorf("failed to remove old env vars from Component: %w", err)
+	}
+	// Remove and add in one ReleaseBinding Get/Update cycle per environment: separate calls
+	// conflict on the resource version.
+	for _, rw := range rewrites {
+		attempted++
+		if err := s.ocClient.ReplaceReleaseBindingEnvVars(ctx, ouID, projectName, agentName, rw.envName, changedOldKeys, rw.newVars); err != nil {
+			return fmt.Errorf("failed to replace env vars in ReleaseBinding for environment %s: %w", rw.envName, err)
+		}
+		if firstEnvName != "" && rw.envName == firstEnvName {
+			if err := s.ocClient.UpdateComponentEnvVars(ctx, ouID, projectName, agentName, rw.newVars); err != nil {
+				return fmt.Errorf("failed to update Component with renamed env vars: %w", err)
+			}
+		}
+	}
+	return nil
+}
+
+// templateRenamed reports whether template's key carried a different name in before.
+func templateRenamed(template EnvConfigTemplate, before []EnvConfigTemplate) bool {
+	for _, old := range before {
+		if old.Key == template.Key {
+			return old.Name != template.Name
+		}
+	}
+	return false
+}
+
+// rollbackEnvVarRename gives each remaining restoration attempt a share of a
 // fixed total budget. A hung environment cannot consume the time reserved for
 // healthy bindings or the Component. Cancellation of the original request does
 // not cancel recovery.
-func (s *agentConfigurationService) rollbackMCPEnvVarRename(ctx context.Context, steps []func(context.Context) error) error {
-	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), mcpRenameApplyTimeout)
+func (s *agentConfigurationService) rollbackEnvVarRename(ctx context.Context, steps []func(context.Context) error) error {
+	rollbackCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), envVarRenameApplyTimeout)
 	defer cancel()
 	deadline, _ := rollbackCtx.Deadline()
 	var restoreErr error
@@ -3893,223 +4154,12 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 		}
 	}
 
-	// Phase 1b — Update env var names if provided (global rename across all environments).
-	// Read, validate, and write happen inside a single transaction with a row-level lock to
-	// prevent concurrent rename requests from bypassing uniqueness checks.
+	// Phase 1b — Rename env vars if requested (global rename across all environments).
+	// MCP configs never get here: Update hands them to updateMCPConfig above.
 	if len(req.EnvironmentVariables) > 0 {
-		// oldVarNames is populated inside the transaction (under the row lock) so the
-		// snapshot is consistent with the locked state used for the rename.
-		var oldVarNames map[string]string
-
-		if err := s.db.Transaction(func(tx *gorm.DB) error {
-			// Lock the rows so concurrent renames on the same config are serialised.
-			vars, err := s.envVariableRepo.ListByConfigForUpdate(ctx, tx, configUUID)
-			if err != nil {
-				return fmt.Errorf("failed to load existing variable names: %w", err)
-			}
-			// Build key→name map from locked rows (first-occurrence wins per key).
-			persistedVarNames := make(map[string]string)
-			for _, v := range vars {
-				if _, already := persistedVarNames[v.VariableKey]; !already {
-					persistedVarNames[v.VariableKey] = v.VariableName
-				}
-			}
-			// Capture old names under the same lock used for the rename.
-			oldVarNames = persistedVarNames
-			// Merge requested renames over persisted names.
-			mergedOverrides := make([]models.EnvironmentVariableConfig, 0, len(persistedVarNames))
-			for key, name := range persistedVarNames {
-				mergedOverrides = append(mergedOverrides, models.EnvironmentVariableConfig{Key: key, Name: name})
-			}
-			for _, ev := range req.EnvironmentVariables {
-				found := false
-				for i, mo := range mergedOverrides {
-					if mo.Key == ev.Key {
-						mergedOverrides[i].Name = ev.Name
-						found = true
-						break
-					}
-				}
-				if !found {
-					mergedOverrides = append(mergedOverrides, ev)
-				}
-			}
-			// Validate using the merged result (catches uniqueness and format errors against locked names).
-			var validateErr error
-			if existingConfig.TypeID == models.AgentConfigTypeIDMCP {
-				_, validateErr = s.buildMCPMappingEnvironmentVariables(existingConfig.Name, mergedOverrides)
-			} else {
-				// Only the variables this config actually has: a legacy config has no provider
-				// variable, and its would-be default name must not reject a valid rename.
-				_, validateErr = s.buildEnvironmentVariablesForKeys(existingConfig.Name, mergedOverrides, persistedLLMEnvVarKeys(persistedVarNames))
-			}
-			if validateErr != nil {
-				return errors.Join(utils.ErrInvalidInput, validateErr)
-			}
-			keyNameMap := make(map[string]string, len(req.EnvironmentVariables))
-			for _, ev := range req.EnvironmentVariables {
-				keyNameMap[ev.Key] = ev.Name
-			}
-			return s.envVariableRepo.UpdateVariableNames(ctx, tx, configUUID, keyNameMap)
-		}); err != nil {
+		if err := s.updateLLMConfigEnvironmentVariableNames(ctx, existingConfig, ouID, projectName, agentName,
+			uuidToEnvName, policy, req.EnvironmentVariables); err != nil {
 			return nil, fmt.Errorf("failed to update environment variable names: %w", err)
-		}
-
-		// For internal agents: remove old env var names from the Component CR and all
-		// per-environment ReleaseBindings so stale variables don't linger after a rename.
-		// Only runs when at least one name actually changed; skipped entirely if nothing differed.
-		// Best-effort — failures are logged but do not abort the update.
-		if len(oldVarNames) > 0 {
-			// Collect names that were actually renamed (old name != new name).
-			changedOldKeys := make([]string, 0, len(req.EnvironmentVariables))
-			for _, ev := range req.EnvironmentVariables {
-				if existing, ok := oldVarNames[ev.Key]; ok && existing != ev.Name {
-					changedOldKeys = append(changedOldKeys, existing)
-				}
-			}
-			if len(changedOldKeys) > 0 {
-				agentComp, compErr := s.ocClient.GetComponent(ctx, ouID, projectName, agentName)
-				if compErr != nil {
-					s.logger.Warn("Phase 1b: failed to determine agent type for env var cleanup", "err", compErr)
-				} else if agentComp.Provisioning.Type != string(utils.ExternalAgent) {
-					// Remove old names from Component CR.
-					if rmErr := s.ocClient.RemoveComponentEnvironmentVariables(ctx, ouID, projectName, agentName, changedOldKeys); rmErr != nil {
-						s.logger.Warn("Phase 1b: failed to remove old env vars from Component CR", "err", rmErr)
-					}
-
-					// Build new env var templates for re-injection.
-					newOverrides := make([]models.EnvironmentVariableConfig, 0, len(oldVarNames))
-					for key, name := range oldVarNames {
-						newOverrides = append(newOverrides, models.EnvironmentVariableConfig{Key: key, Name: name})
-					}
-					for _, ev := range req.EnvironmentVariables {
-						for j, o := range newOverrides {
-							if o.Key == ev.Key {
-								newOverrides[j].Name = ev.Name
-								break
-							}
-						}
-					}
-					var newEnvConfigTemplates []EnvConfigTemplate
-					var buildErr error
-					if existingConfig.TypeID == models.AgentConfigTypeIDMCP {
-						newEnvConfigTemplates, buildErr = s.buildMCPMappingEnvironmentVariables(existingConfig.Name, newOverrides)
-					} else {
-						newEnvConfigTemplates, buildErr = s.buildEnvironmentVariablesForKeys(existingConfig.Name, newOverrides, persistedLLMEnvVarKeys(oldVarNames))
-					}
-					if buildErr != nil {
-						s.logger.Warn("Phase 1b: failed to build new env var templates for re-injection after rename", "err", buildErr)
-					}
-					// Determine first env for Component CR bootstrap update.
-					firstEnvName1b := ""
-					if pipeline, pipelineErr := s.ocClient.GetProjectDeploymentPipeline(ctx, ouID, projectName); pipelineErr == nil && pipeline != nil {
-						firstEnvName1b = client.FindFirstEnvironment(pipeline.PromotionPaths)
-					}
-
-					// Atomic per-environment: remove old keys + inject new env vars in a single
-					// ReleaseBinding Get/Update cycle to avoid resource version conflicts that
-					// cause 500 errors when remove and add are separate API calls.
-					if existingConfig.TypeID == models.AgentConfigTypeIDMCP {
-						for i := range existingConfig.EnvMCPMappings {
-							mapping := &existingConfig.EnvMCPMappings[i]
-							envUUID := mapping.EnvironmentUUID.String()
-							envName := uuidToEnvName[envUUID]
-							if envName == "" || buildErr != nil || mapping.MCPProxy == nil {
-								continue
-							}
-							envEnvUUID, parseErr := uuid.Parse(envUUID)
-							if parseErr != nil {
-								continue
-							}
-							sharedArtifactUUID := s.resolveMCPMappingAPIID(ctx, mapping, ouID)
-							if sharedArtifactUUID == uuid.Nil {
-								s.logger.Warn("Phase 1b: missing MCP shared artifact for re-injection", "environment", envName)
-								continue
-							}
-							gateway, gwErr := s.mcpArtifactGateway(ctx, platformAgentPolicy, mapping.MCPProxy, sharedArtifactUUID, ouID, envEnvUUID)
-							if gwErr != nil {
-								s.logger.Warn("Phase 1b: failed to resolve MCP gateway for re-injection", "environment", envName, "err", gwErr)
-								continue
-							}
-							deployedProxy := buildAgentMCPConfigProxy(existingConfig, mapping, mapping.MCPProxy, envName, ouID,
-								mcpMappingProxyName(existingConfig.ProjectName, existingConfig.AgentID, existingConfig.Name, envName))
-							secretRefName, refErr := s.loadSecretRefForConfigEnv(ctx, existingConfig.UUID, mapping.EnvironmentUUID)
-							if refErr != nil {
-								s.logger.Warn("Phase 1b: failed to load MCP SecretReference for re-injection", "environment", envName, "err", refErr)
-								continue
-							}
-							envVarsToInject := buildMCPEnvVars(newEnvConfigTemplates, buildMCPProxyURL(gateway, deployedProxy.Configuration), secretRefName)
-							s.logger.Info("Phase 1b: atomically replacing MCP env vars in ReleaseBinding",
-								"environment", envName, "keysToRemove", changedOldKeys, "envVarsToAdd", len(envVarsToInject))
-							if rbErr := s.ocClient.ReplaceReleaseBindingEnvVars(ctx, ouID, projectName, agentName, envName, changedOldKeys, envVarsToInject); rbErr != nil {
-								s.logger.Warn("Phase 1b: failed to replace MCP env vars in ReleaseBinding", "environment", envName, "err", rbErr)
-							}
-							if firstEnvName1b != "" && envName == firstEnvName1b {
-								if uvErr := s.ocClient.UpdateComponentEnvVars(ctx, ouID, projectName, agentName, envVarsToInject); uvErr != nil {
-									s.logger.Warn("Phase 1b: failed to re-inject new MCP env var names into Component CR", "environment", envName, "err", uvErr)
-								}
-							}
-						}
-					} else {
-						for i := range existingConfig.EnvMappings {
-							mapping := &existingConfig.EnvMappings[i]
-							envUUID := mapping.EnvironmentUUID.String()
-							envName := uuidToEnvName[envUUID]
-							if envName == "" || buildErr != nil || mapping.LLMProxy == nil {
-								continue
-							}
-							envEnvUUID, parseErr := uuid.Parse(envUUID)
-							if parseErr != nil {
-								continue
-							}
-							gateway, gwErr := s.llmProxyGateway(ctx, platformAgentPolicy, mapping.LLMProxy.Handle, ouID, envEnvUUID)
-							if gwErr != nil {
-								s.logger.Warn("Phase 1b: failed to resolve gateway for re-injection", "environment", envName, "err", gwErr)
-								continue
-							}
-							// Use persisted SecretReference from DB rather than deriving from mutable config name.
-							envVars1b, varErr1b := s.envVariableRepo.ListByConfigAndEnv(ctx, existingConfig.UUID, mapping.EnvironmentUUID)
-							secretRefName := ""
-							if varErr1b != nil {
-								s.logger.Warn("Phase 1b: failed to load persisted SecretReference", "environment", envName, "err", varErr1b)
-								continue
-							}
-							for _, v := range envVars1b {
-								if v.SecretReference != "" {
-									secretRefName = v.SecretReference
-									s.logger.Info("Phase 1b: using persisted SecretReference for re-injection",
-										"secretRef", secretRefName, "variableName", v.VariableName,
-										"configUUID", existingConfig.UUID, "environment", envName)
-									break
-								}
-							}
-							if secretRefName == "" {
-								s.logger.Warn("Phase 1b: no persisted SecretReference found, skipping re-injection", "environment", envName)
-								continue
-							}
-							// Templates are config-wide, but the rows are per environment: an environment
-							// added after the provider variable shipped has the row, an older one does not.
-							// Inject only what this environment tracks so later renames can manage it.
-							envTemplates := templatesTrackedIn(newEnvConfigTemplates, envVars1b)
-							envVarsToInject, urlErr := internalLLMEnvVars(envTemplates, gateway, mapping.LLMProxy.Configuration.Context, secretRefName, s.providerTemplateHandle(mapping.LLMProxy.Configuration.Provider, ouID))
-							if urlErr != nil {
-								s.logger.Warn("Phase 1b: failed to resolve internal proxy URL for re-injection", "environment", envName, "err", urlErr)
-								continue
-							}
-							s.logger.Info("Phase 1b: atomically replacing env vars in ReleaseBinding",
-								"environment", envName, "keysToRemove", changedOldKeys, "envVarsToAdd", len(envVarsToInject))
-							if rbErr := s.ocClient.ReplaceReleaseBindingEnvVars(ctx, ouID, projectName, agentName, envName, changedOldKeys, envVarsToInject); rbErr != nil {
-								s.logger.Warn("Phase 1b: failed to replace env vars in ReleaseBinding", "environment", envName, "err", rbErr)
-							}
-							if firstEnvName1b != "" && envName == firstEnvName1b {
-								if uvErr := s.ocClient.UpdateComponentEnvVars(ctx, ouID, projectName, agentName, envVarsToInject); uvErr != nil {
-									s.logger.Warn("Phase 1b: failed to re-inject new env var names into Component CR", "environment", envName, "err", uvErr)
-								}
-							}
-						}
-					}
-				}
-			}
 		}
 	}
 
