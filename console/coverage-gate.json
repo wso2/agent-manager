@@ -3,8 +3,7 @@
   "area_min": 70,
   "area_exceptions": {
     "workspaces/ui-modules/ai-observability/pages/eval": 0.0,
-    "workspaces/ui-modules/ai-observability/pages/metrics": 49.1,
-    "workspaces/ui-modules/ai-observability/pages/traces": 52.1
+    "workspaces/ui-modules/ai-observability/pages/metrics": 49.1
   },
   "changed_min": 80,
   "changed_min_lines": 10,
