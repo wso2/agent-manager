@@ -388,8 +388,8 @@ func applyConnectionUpdate(
 // checkEndpointSchemes refuses http:// endpoints on a platform that holds a
 // credential, since the credential would travel in cleartext, unless the
 // install allows private endpoints (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS),
-// such as a plain-http gateway on its own network. A source host holds no
-// credential, so its self-hosted server may use http://.
+// such as a plain-http gateway on its own network. A source host or an
+// uploaded inventory holds no credential, so it is not checked.
 func checkEndpointSchemes(spec sa.ProviderSpec, endpoints map[string]string) error {
 	if !spec.HoldsCredential() || shadowPrivateEndpointsAllowed() {
 		return nil
@@ -552,9 +552,35 @@ func validateConnectionBasics(in ShadowConnectionInput) (sa.ProviderSpec, error)
 	return spec, nil
 }
 
+// withoutGitHubAPI drops a GitHub connection's API URL when it is blank (as if
+// not given) or github.com's, which clients sent back as the default before
+// self-hosted servers were removed, and refuses any other: only github.com is
+// scanned.
+func withoutGitHubAPI(spec sa.ProviderSpec, given map[string]string) (map[string]string, error) {
+	v, ok := given[sa.EPGitHubAPI]
+	if spec.Provider != models.ShadowProviderGitHub || !ok {
+		return given, nil
+	}
+	if strings.TrimSpace(v) != "" && !sa.IsGitHubComAPI(v) {
+		return nil, fmt.Errorf("%w: self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer supported; "+
+			"only organizations on github.com can be scanned", utils.ErrInvalidInput)
+	}
+	out := make(map[string]string, len(given)-1)
+	for k, e := range given {
+		if k != sa.EPGitHubAPI {
+			out[k] = e
+		}
+	}
+	return out, nil
+}
+
 // resolveEndpoints merges the given endpoints over the current ones (or the
 // official defaults) and validates every one.
 func resolveEndpoints(spec sa.ProviderSpec, current, given map[string]string) (map[string]string, error) {
+	given, err := withoutGitHubAPI(spec, given)
+	if err != nil {
+		return nil, err
+	}
 	known := map[string]sa.EndpointSpec{}
 	for _, e := range spec.Endpoints {
 		known[e.Key] = e
@@ -698,6 +724,9 @@ func connectionAuditOpts(ouID string, c *models.ShadowConnection, secretChanged 
 		// Scheme and host only.
 		ep := strings.NewReplacer("{", "", "}", "").Replace(c.Config.Endpoints[spec.Endpoints[0].Key])
 		opts = append(opts, audit.Detail("endpoint", sa.Origin(ep)))
+	} else if c.Provider == models.ShadowProviderGitHub {
+		// github.com only: recorded as when its API URL was a stored endpoint.
+		opts = append(opts, audit.Detail("endpoint", sa.GitHubAPIURL))
 	}
 	if c.ID != uuid.Nil {
 		opts = append(opts, audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name))

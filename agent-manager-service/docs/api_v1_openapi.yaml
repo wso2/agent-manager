@@ -15282,7 +15282,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ShadowRunnerScanResponse"
         "400":
-          description: Invalid request, or the connection is not a source code repository host
+          description: Invalid request, the connection is not a source code repository host, or it was saved with a self-hosted GitHub server, which is no longer supported (edit and save it to scan on github.com)
           content:
             application/json:
               schema:

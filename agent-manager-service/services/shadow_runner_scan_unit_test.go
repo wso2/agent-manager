@@ -34,6 +34,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
+	sa "github.com/wso2/agent-manager/agent-manager-service/services/shadowagents"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -244,6 +245,40 @@ func TestShadowCreateRunnerScan_RejectsInvalidRequests(t *testing.T) {
 			CreateRunnerScan(auditableCtx(t), shadowTestOU, source.ID, models.ShadowScanOptions{})
 		require.Error(t, err)
 		assert.NotErrorIs(t, err, utils.ErrShadowConnectionNotFound)
+	})
+	t.Run("source saved with a self-hosted GitHub server", func(t *testing.T) {
+		selfHosted := source
+		selfHosted.Config = models.ShadowConnectionConfig{
+			Endpoints:    map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+			Organization: "acme", AllRepositories: true,
+		}
+		repo := shadowRepoWith(selfHosted)
+		repo.CreatePendingScanFunc = func(context.Context, *models.ShadowScan) error {
+			t.Fatal("no scan is created for a self-hosted GitHub server")
+			return nil
+		}
+		issuer := &stubScanTokenIssuer{IssueScanTokenFunc: func(context.Context, string) (string, time.Time, error) {
+			t.Fatal("no scan token is issued for a self-hosted GitHub server")
+			return "", time.Time{}, nil
+		}}
+		_, err := newRunnerShadowSvc(repo, shadowRunner(issuer)).
+			CreateRunnerScan(auditableCtx(t), shadowTestOU, selfHosted.ID, models.ShadowScanOptions{DirectUpload: true})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), "self-hosted GitHub servers")
+	})
+	t.Run("source saved with the github.com API URL", func(t *testing.T) {
+		// Connections saved before the removal stored the default URL: still github.com.
+		github := source
+		github.Config = models.ShadowConnectionConfig{
+			Endpoints:    map[string]string{sa.EPGitHubAPI: sa.GitHubAPIURL + "/"},
+			Organization: "acme", AllRepositories: true,
+		}
+		assert.False(t, sa.SelfHostedGitHub(github.Config))
+		repo := shadowRepoWith(github)
+		repo.CreatePendingScanFunc = func(context.Context, *models.ShadowScan) error { return nil }
+		_, err := newRunnerShadowSvc(repo, shadowRunner(&stubScanTokenIssuer{})).
+			CreateRunnerScan(auditableCtx(t), shadowTestOU, github.ID, models.ShadowScanOptions{})
+		require.NoError(t, err)
 	})
 }
 
