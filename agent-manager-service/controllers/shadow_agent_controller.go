@@ -1069,6 +1069,9 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 			w.Header().Set("Retry-After", strconv.Itoa(shadowRetryAfterSeconds(limit.RetryAfter)))
 		}
 		utils.WriteErrorResponse(w, http.StatusTooManyRequests, err.Error())
+	case errors.Is(err, utils.ErrShadowStoredAgentsLimit):
+		// The message names the cap and what to delete; waiting does not help.
+		utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, utils.ErrShadowScanCommandUnavailable):
 		utils.WriteErrorResponse(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, utils.ErrServiceUnavailable):

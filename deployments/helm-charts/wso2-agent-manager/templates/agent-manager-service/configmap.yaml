@@ -54,6 +54,7 @@ data:
   SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS: {{ dig "shadowAgents" "maxConcurrentUploads" 2 .Values.agentManagerService.config | quote }}
   SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR: {{ dig "shadowAgents" "inventoryUploadsPerHour" 10 .Values.agentManagerService.config | int | quote }}
   SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR: {{ dig "shadowAgents" "resultUploadsPerHour" 30 .Values.agentManagerService.config | int | quote }}
+  SHADOW_AGENTS_MAX_STORED_AGENTS: {{ dig "shadowAgents" "maxStoredAgents" 50000 .Values.agentManagerService.config | int | quote }}
   # Domain suffix env-Thunder's developer-facing hostnames are built from:
   # "<handle>.<IDP_HOST_BASE_DOMAIN>". Must match the value the
   # deployment-wide provisioning uses, or the identity-provider endpoints the API

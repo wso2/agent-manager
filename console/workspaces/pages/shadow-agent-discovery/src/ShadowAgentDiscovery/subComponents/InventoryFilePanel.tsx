@@ -131,6 +131,9 @@ export function inventoryUploadErrorMessage(e: unknown): string {
       return said || "Agent Manager could not read the file. Check it against the template.";
     case 413:
       return "The file is larger than 5 MB, the most Agent Manager accepts.";
+    case 409:
+      return said || "This organization stores the most discovered agents it can. Delete " +
+        "agents it no longer needs, then upload again.";
     case 429:
       return said || "This organization uploaded the most inventory files it can in an hour. " +
         "Try again later.";

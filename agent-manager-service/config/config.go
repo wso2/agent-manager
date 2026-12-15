@@ -181,6 +181,14 @@ type Config struct {
 	// to the route's limit, and discarded. An upload answered 503 as busy
 	// does not count.
 	ShadowAgentsResultUploadsPerHour int
+	// ShadowAgentsMaxStoredAgents is how many discovered agents (finding
+	// rows, one for each source that found an agent, present or not) an
+	// organization may store before an inventory upload or a scan results
+	// upload or publish is refused with 409
+	// (SHADOW_AGENTS_MAX_STORED_AGENTS, default 50000). An upload, or several
+	// running at once, may take the organization past it; platform scans are
+	// never refused.
+	ShadowAgentsMaxStoredAgents int
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string

@@ -17,7 +17,9 @@
 package services
 
 import (
+	"context"
 	"fmt"
+	"strconv"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
@@ -62,4 +64,35 @@ func (s *shadowAgentService) CountInventoryUpload(ouID string) error {
 func (s *shadowAgentService) CountResultUpload(ouID string) error {
 	perOrg := max(config.GetConfig().ShadowAgentsResultUploadsPerHour, 1)
 	return s.resultUploads.take(perOrg, "scan results", utils.ErrShadowResultUploadLimit, ouID, s.now())
+}
+
+// checkStoredAgents refuses an inventory upload, or a scan results upload or
+// publish, with a *utils.ShadowLimitError for
+// utils.ErrShadowStoredAgentsLimit while the organization stores
+// SHADOW_AGENTS_MAX_STORED_AGENTS finding rows or more, present or not. It is
+// one count before the save, so an upload, or several running at once, may
+// take the organization past the cap. Platform scans are never refused: they list the platforms' real
+// agents.
+func (s *shadowAgentService) checkStoredAgents(ctx context.Context, ouID string) error {
+	stored, err := s.repo.CountStoredFindings(ctx, ouID)
+	if err != nil {
+		return fmt.Errorf("failed to count the stored agents: %w", err)
+	}
+	limit := max(config.GetConfig().ShadowAgentsMaxStoredAgents, 1)
+	if stored < int64(limit) {
+		return nil
+	}
+	return &utils.ShadowLimitError{Sentinel: utils.ErrShadowStoredAgentsLimit, Message: fmt.Sprintf(
+		"This organization stores %s discovered agents, the most it can. Delete the agents it no longer needs "+
+			"in Unmanaged agents, or delete a source and its agents in Sources, then upload again.",
+		withThousands(limit)), RetryAfter: 0}
+}
+
+// withThousands writes n with a comma between each group of three digits.
+func withThousands(n int) string {
+	out := strconv.Itoa(n)
+	for i := len(out) - 3; i > 0 && out[i-1] != '-'; i -= 3 {
+		out = out[:i] + "," + out[i:]
+	}
+	return out
 }

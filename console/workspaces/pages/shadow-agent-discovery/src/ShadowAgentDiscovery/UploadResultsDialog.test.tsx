@@ -262,6 +262,13 @@ describe("uploadErrorMessage", () => {
     expect(uploadErrorMessage(err(500))).toBe("The results could not be uploaded. Try again.");
   });
 
+  it("shows Agent Manager's own message when the organization stores the most agents", () => {
+    const cap = "This organization stores 50,000 discovered agents, the most it can. Delete the agents " +
+      "it no longer needs in Unmanaged agents, or delete a source and its agents in Sources, " +
+      "then upload again.";
+    expect(uploadErrorMessage(err(409, cap))).toBe(cap);
+  });
+
   it("shows Agent Manager's own message for the hourly limit and a busy server", () => {
     const limit = "This organization uploaded 30 scan results in the last hour, the most it " +
       "can. Try again after 14:05 UTC.";

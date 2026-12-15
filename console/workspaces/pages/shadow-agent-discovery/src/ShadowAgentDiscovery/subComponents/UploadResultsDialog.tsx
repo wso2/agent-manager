@@ -141,6 +141,9 @@ export function uploadErrorMessage(e: unknown): string {
     case 503:
       return /busy/i.test(said) ? said : "The results could not be uploaded. Try again.";
     case 409:
+      if (/discovered agents/i.test(said)) {
+        return said; // The organization stores the most agents it can.
+      }
       return /newer/i.test(message)
         ? "A newer scan of this connector has already uploaded its results, so these are out " +
             "of date. Run a new scan."

@@ -895,6 +895,14 @@
                   "required": [],
                   "title": "resultUploadsPerHour",
                   "type": "integer"
+                },
+                "maxStoredAgents": {
+                  "default": 50000,
+                  "description": "How many discovered agents an organization can store, once for each source that found an agent, present or not (SHADOW_AGENTS_MAX_STORED_AGENTS). At or above it, inventory uploads and scan results uploads and publishes are answered 409; platform scans are never refused.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "maxStoredAgents",
+                  "type": "integer"
                 }
               },
               "required": [],

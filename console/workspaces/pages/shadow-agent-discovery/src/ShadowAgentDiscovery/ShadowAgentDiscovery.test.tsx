@@ -3477,6 +3477,18 @@ describe("inventory file helpers", () => {
     expect(inventoryUploadErrorMessage(err(503, "audit unavailable"))).toMatch(/audit log/);
   });
 
+  it("shows Agent Manager's own message when the organization stores the most agents", () => {
+    const cap = "This organization stores 50,000 discovered agents, the most it can. Delete the agents " +
+      "it no longer needs in Unmanaged agents, or delete a source and its agents in Sources, " +
+      "then upload again.";
+    expect(inventoryUploadErrorMessage(Object.assign(new Error(cap), { status: 409 }))).toBe(cap);
+    expect(
+      inventoryUploadErrorMessage(Object.assign(new Error("HTTP error! status: 409"), {
+        status: 409,
+      })),
+    ).toMatch(/stores the most discovered agents it can/);
+  });
+
   it("never takes an upload for the latest cloud scan", () => {
     expect(latestCloudScan({ latestScan: scan({ inventoryUpload: true }) })).toBeUndefined();
     expect(latestCloudScan({ latestScan: scan() })?.id).toBe("s1");

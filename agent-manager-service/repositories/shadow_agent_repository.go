@@ -317,6 +317,9 @@ type ShadowAgentRepository interface {
 	// DeleteFindings deletes every agent of the org with its evidence, and
 	// returns how many agents it deleted. Connections and scans are kept.
 	DeleteFindings(ctx context.Context, ouID string) (int64, error)
+	// CountStoredFindings returns how many finding rows the org stores, one
+	// for each connection that found an agent, present or not.
+	CountStoredFindings(ctx context.Context, ouID string) (int64, error)
 	Summary(ctx context.Context, ouID string) (ShadowSummary, error)
 }
 
@@ -1907,6 +1910,14 @@ func (r *shadowAgentRepository) DeleteFindings(ctx context.Context, ouID string)
 		return nil
 	})
 	return agents, err
+}
+
+// CountStoredFindings counts on the indexes that start with ou_id (the
+// unique key and idx_shadow_findings_agent).
+func (r *shadowAgentRepository) CountStoredFindings(ctx context.Context, ouID string) (int64, error) {
+	var n int64
+	err := r.db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM shadow_findings WHERE ou_id = ?`, ouID).Scan(&n).Error
+	return n, err
 }
 
 func (r *shadowAgentRepository) Summary(ctx context.Context, ouID string) (ShadowSummary, error) {

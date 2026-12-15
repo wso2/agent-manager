@@ -67,6 +67,11 @@ func (s *shadowAgentService) UploadInventory(
 	if spec, ok := sa.Provider(c.Provider); !ok || !spec.FileUpload {
 		return nil, fmt.Errorf("%w: not a Bring your own inventory connection", utils.ErrShadowConnectionNotFound)
 	}
+	// An upload has no repeat to answer, so the cap is checked before the
+	// file is parsed.
+	if err := s.checkStoredAgents(ctx, ouID); err != nil {
+		return nil, err
+	}
 	file, err := sa.ParseInventoryFile(fileName, data)
 	if err != nil {
 		var bad *sa.InventoryFileError
