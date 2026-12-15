@@ -5,7 +5,7 @@ CREATE TABLE mod_testmod_agent_tags (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     tag NVARCHAR(128) COLLATE Latin1_General_100_BIN2 NOT NULL,
     CONSTRAINT pk_mod_testmod_agent_tags PRIMARY KEY (agent_id),
-    CONSTRAINT ck_mod_testmod_agent_tags_1 CHECK (LEN(CONCAT(tag, N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
+    CONSTRAINT ck_mod_testmod_agent_tags_1 CHECK (LEN(CONCAT(CAST(tag AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 64)
 );
 
 CREATE TABLE mod_testmod_received (
@@ -14,7 +14,7 @@ CREATE TABLE mod_testmod_received (
     org_id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,
     subject NVARCHAR(510) COLLATE Latin1_General_100_BIN2,
     CONSTRAINT pk_mod_testmod_received PRIMARY KEY NONCLUSTERED (event_id, event_type),
-    CONSTRAINT ck_mod_testmod_received_1 CHECK (LEN(CONCAT(event_id, N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
-    CONSTRAINT ck_mod_testmod_received_2 CHECK (LEN(CONCAT(event_type, N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
-    CONSTRAINT ck_mod_testmod_received_3 CHECK (subject IS NULL OR LEN(CONCAT(subject, N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
+    CONSTRAINT ck_mod_testmod_received_1 CHECK (LEN(CONCAT(CAST(event_id AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
+    CONSTRAINT ck_mod_testmod_received_2 CHECK (LEN(CONCAT(CAST(event_type AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 128),
+    CONSTRAINT ck_mod_testmod_received_3 CHECK (subject IS NULL OR LEN(CONCAT(CAST(subject AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 255)
 );

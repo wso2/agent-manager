@@ -220,8 +220,10 @@ var dialects = map[string]dialect{
 				check = "ISJSON(" + c.Name + ", VALUE) = 1"
 			case c.Type == TypeText && !narrow:
 				// LEN counts a character outside the Basic Multilingual Plane as one only under an _SC collation,
-				// and leaves out trailing spaces, so it counts the text with one more character after it.
-				check = fmt.Sprintf("LEN(CONCAT(%s, N'.') COLLATE %s) - 1 <= %d", c.Name, sqlServerCharCollation, c.Size)
+				// and leaves out trailing spaces, so it counts the text with one more character after it. CONCAT
+				// returns at most NVARCHAR(4000) unless an argument is MAX, which would cut that character off a
+				// full NVARCHAR(4000) column.
+				check = fmt.Sprintf("LEN(CONCAT(CAST(%s AS NVARCHAR(MAX)), N'.') COLLATE %s) - 1 <= %d", c.Name, sqlServerCharCollation, c.Size)
 			default:
 				return nil
 			}

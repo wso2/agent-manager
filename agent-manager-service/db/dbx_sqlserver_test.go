@@ -31,6 +31,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -120,6 +121,38 @@ func TestSQLServerTextLimitCountsTrailingSpaces(t *testing.T) {
 	}
 	require.NoError(t, insert(strings.Repeat("x", 255)))
 	err := insert(strings.Repeat("x", 255) + " ")
+	require.Error(t, err)
+	assert.True(t, dberr.IsInvalidData(err), "refused by the length check: %v", err)
+}
+
+// A column of 2,000 characters is NVARCHAR(4000), the widest CONCAT returns without a MAX argument: its check must
+// still see the character after a full column, so 4,000 spaces are refused and 2,000 emoji (4,000 units) fit.
+func TestSQLServerTextLimitAtTheConcatBoundary(t *testing.T) {
+	s, err := schema.Parse([]byte(`
+tables:
+  - name: edge
+    columns:
+      - {name: id, type: int}
+      - {name: body, type: text, size: 2000}
+    primary_key: [id]`))
+	require.NoError(t, err)
+	ddl, err := s.Render(schema.DialectSQLServer)
+	require.NoError(t, err)
+	g := dbtest.SQLServerAdmin(t, dbtest.ScratchSQLServer(t, "edge"))
+	for _, stmt := range strings.Split(ddl, schema.StatementSeparator) {
+		if strings.TrimSpace(stmt) != "" {
+			require.NoError(t, g.Exec(stmt).Error)
+		}
+	}
+	insert := func(id int, body string) error {
+		return g.Exec("INSERT INTO edge (id, body) VALUES (?, ?)", id, body).Error
+	}
+	require.NoError(t, insert(1, strings.Repeat("😀", 2000)), "2,000 characters of 4,000 units fit")
+	require.NoError(t, insert(2, strings.Repeat("x", 2000)))
+	err = insert(3, strings.Repeat(" ", 4000))
+	require.Error(t, err)
+	assert.True(t, dberr.IsInvalidData(err), "refused by the length check: %v", err)
+	err = insert(4, strings.Repeat("x", 2000)+" ")
 	require.Error(t, err)
 	assert.True(t, dberr.IsInvalidData(err), "refused by the length check: %v", err)
 }

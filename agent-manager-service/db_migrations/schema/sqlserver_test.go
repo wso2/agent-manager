@@ -52,7 +52,7 @@ tables:
 	for _, want := range []string{
 		"    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,\n",
 		"    label NVARCHAR(80) COLLATE Latin1_General_100_BIN2 NOT NULL,\n",
-		"CHECK (LEN(CONCAT(label, N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40)",
+		"CHECK (LEN(CONCAT(CAST(label AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40)",
 		"    notes NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,\n",
 		"    body NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,\n",
 		"    doc NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2,\n",
@@ -155,6 +155,7 @@ tables:
       - {name: url, type: text, size: 500}
       - {name: note, type: text, size: 50, nullable: true}
       - {name: big, type: text, size: 3000}
+      - {name: edge, type: text, size: 2000}
     primary_key: [id]
     unique: [[handle], [id, url]]
   - name: prices
@@ -163,12 +164,15 @@ tables:
       - {name: model, type: text, size: 255}
     primary_key: [org_id, model]`)
 	assert.Contains(t, ddl, "    handle NVARCHAR(200) COLLATE Latin1_General_100_BIN2 NOT NULL,\n", "a key that fits widened")
-	assert.Contains(t, ddl, "CHECK (LEN(CONCAT(handle, N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 100)")
+	assert.Contains(t, ddl, "CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 100)")
 	assert.Contains(t, ddl, "    url NVARCHAR(500) COLLATE Latin1_General_100_BIN2 NOT NULL,\n", "72 + 4 x 500 bytes would not fit")
-	assert.NotContains(t, ddl, "CONCAT(url,")
+	assert.NotContains(t, ddl, "CAST(url AS")
 	assert.Contains(t, ddl, "    note NVARCHAR(100) COLLATE Latin1_General_100_BIN2,\n")
-	assert.Contains(t, ddl, "CHECK (note IS NULL OR LEN(CONCAT(note, N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 50)")
+	assert.Contains(t, ddl, "CHECK (note IS NULL OR LEN(CONCAT(CAST(note AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 50)")
 	assert.Contains(t, ddl, "    big NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,\n")
+	assert.Contains(t, ddl, "    edge NVARCHAR(4000) COLLATE Latin1_General_100_BIN2 NOT NULL,\n")
+	assert.Contains(t, ddl, "CHECK (LEN(CONCAT(CAST(edge AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 2000)",
+		"CONCAT of a full NVARCHAR(4000) would drop the sentinel without the MAX cast")
 	assert.Contains(t, ddl, "    model NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,\n")
 	assert.Contains(t, ddl, "CONSTRAINT pk_prices PRIMARY KEY NONCLUSTERED (org_id, model)", "72 + 1,020 bytes")
 }
