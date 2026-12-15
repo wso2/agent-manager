@@ -391,6 +391,30 @@ func TestEachPlaneLeasesOnlyItsOrganizationsWork(t *testing.T) {
 	assert.Equal(t, []string{orgA}, orgsOf(leased(t, callAs(d.lease, sharedQuery, lease))))
 }
 
+// TestGatewayKeyCancelsGoOnlyToTheirOrganizationsPlane: a gateway key cancel
+// is leased, as a key request is, only by its organization's own plane, or by
+// the shared plane when the organization has none.
+func TestGatewayKeyCancelsGoOnlyToTheirOrganizationsPlane(t *testing.T) {
+	p, _, db := newPlanes(t)
+	connectPlane(t, p, orgA, "a.example.com")
+	connectPlane(t, p, orgB, "b.example.com")
+	k := newKeyRequests(db, time.Second, slog.New(slog.DiscardHandler))
+	for _, org := range []string{orgA, orgB, orgC} {
+		c := spankeyv1.GatewayKeyCancel{OrgID: org, GatewayID: uuid.NewString(), KeyID: uuid.NewString()}
+		require.NoError(t, k.CancelGatewayKeys(context.Background(), nil, c))
+	}
+	cancels := func(wl modkit.Workload) []string {
+		tasks := leasedKeys(t, callAs(k.lease, wl, obsproto.LeaseRequest{Max: 10}))
+		for _, task := range tasks {
+			assert.Equal(t, obsproto.KeyKindGatewayCancel, task.Kind)
+		}
+		return orgsOf(tasks)
+	}
+	assert.Equal(t, []string{orgA}, cancels(planeOf(t, db, orgA)))
+	assert.Equal(t, []string{orgB}, cancels(planeOf(t, db, orgB)))
+	assert.Equal(t, []string{orgC}, cancels(sharedQuery))
+}
+
 // TestAPlaneCantAnswerAnotherOrganizationsWork: a plane that returns a key or
 // marks a delete done for another organization's request, by an ID it
 // guessed, or even under that request's lease, is refused, and the request

@@ -19,19 +19,29 @@
 package tests
 
 import (
+	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
+	"net/http/httptest"
+	"path/filepath"
+	"slices"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/api"
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
+	"github.com/wso2/agent-manager/agent-manager-service/coreext"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
@@ -255,4 +265,139 @@ func TestObservabilityOwnPlaneKeepsToItsOrganization(t *testing.T) {
 	var n int64
 	require.NoError(t, w.db.Table("mod_observability_planes").Where("org_id = ?", w.b.id).Count(&n).Error)
 	assert.Zero(t, n)
+}
+
+// orgDeletes is a trace store that records whose agents' spans it deleted.
+type orgDeletes struct {
+	mu   sync.Mutex
+	orgs []string
+}
+
+func (d *orgDeletes) DeleteAgent(_ context.Context, orgID, _ string) error {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.orgs = append(d.orgs, orgID)
+	return nil
+}
+
+func (d *orgDeletes) deleted() []string {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return slices.Clone(d.orgs)
+}
+
+// runPlane runs observability-query's session, key signer and deleter with
+// credential against amp-api's internal server srv until the test ends, and
+// returns its signer and its store.
+func runPlane(t *testing.T, srv *httptest.Server, credential, instance string) (*query.Signer, *orgDeletes) {
+	t.Helper()
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	require.NoError(t, err)
+	log := slog.New(slog.DiscardHandler)
+	session := query.NewSession(srv.URL+"/api/internal/v1/workloads/heartbeat", credential, instance, "test", srv.Client(), log)
+	store := &orgDeletes{}
+	ctx, cancel := context.WithCancel(context.Background())
+	var wg sync.WaitGroup
+	for _, run := range []func(context.Context){session.Run, query.NewKeySigner(session, signer, log).Run, query.NewDeleter(session, store, log).Run} {
+		wg.Go(func() { run(ctx) })
+	}
+	t.Cleanup(func() { cancel(); wg.Wait() })
+	return signer, store
+}
+
+// TestObservabilityTwoOwnPlanesAndTheSharedOneAtOnce: organizations A and B
+// each run a plane of their own and a third organization uses the shared
+// plane, all as observability-query sessions against one amp-api. The shared
+// plane runs alone first, while every organization's work waits, then all
+// three at once. Each organization's gateway keys are signed by its own plane
+// alone, and each deleted agent's spans are deleted by its organization's
+// plane alone.
+func TestObservabilityTwoOwnPlanesAndTheSharedOneAtOnce(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	srv := httptest.NewTLSServer(w.internal)
+	t.Cleanup(srv.Close)
+	records := &auditRecords{}
+	orgC := uuid.Must(uuid.NewV7()).String()
+	credentials := map[string]string{}
+	for _, o := range []obsOrg{w.a, w.b} {
+		code, body := w.call(t, w.planeAdmin(t, o, records), http.MethodPost, planePath, map[string]string{
+			"otlpEndpoint": "https://otel." + o.handle + ".example.com", "queryUrl": "https://traces." + o.handle + ".example.com",
+			"gatewayOtlpEndpoint": "https://otel-grpc." + o.handle + ".example.com:4319",
+		})
+		require.Equal(t, http.StatusCreated, code, string(body))
+		var connected observability.PlaneCredential
+		require.NoError(t, json.Unmarshal(body, &connected))
+		credentials[o.id] = connected.Credential
+	}
+	shared, err := w.host.IssueCredential(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()),
+		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
+	require.NoError(t, err)
+	credentials[orgC] = shared.Secret
+
+	// A deleted agent in each organization; the third has none in the core,
+	// so its delete is queued as the module queues one.
+	for _, o := range []obsOrg{w.a, w.b} {
+		code, body := w.call(t, o.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+		require.Equal(t, http.StatusNoContent, code, string(body))
+	}
+	require.NoError(t, w.db.Table("mod_observability_span_deletes").Create(map[string]any{
+		"id": uuid.NewString(), "org_id": orgC, "agent_id": uuid.NewString(), "attempts": 0, "created_at": time.Now().UTC(),
+	}).Error)
+	queued := func() int64 {
+		var n int64
+		require.NoError(t, w.db.Table("mod_observability_span_deletes").Count(&n).Error)
+		return n
+	}
+	eventually(t, "the three span deletes queued", func() bool { return queued() == 3 })
+
+	signers, stores := map[string]*query.Signer{}, map[string]*orgDeletes{}
+	signers[orgC], stores[orgC] = runPlane(t, srv, credentials[orgC], "q-shared")
+	eventually(t, "the shared plane's first delete lease", func() bool { return len(stores[orgC].deleted()) > 0 })
+
+	issuer, on := coreext.Lookup[spankeyv1.GatewayIssuer](spankeyv1.GatewayKeys.ID())
+	require.True(t, on)
+	var mu sync.Mutex
+	keys := map[string][]string{}
+	keysOf := func(org string) []string {
+		mu.Lock()
+		defer mu.Unlock()
+		return slices.Clone(keys[org])
+	}
+	var wg sync.WaitGroup
+	for range 3 {
+		for org := range credentials {
+			wg.Go(func() {
+				key, err := issuer.GatewayKey(context.Background(), spankeyv1.GatewayKeyRequest{OrgID: org, GatewayID: uuid.NewString()})
+				if assert.NoError(t, err, org) {
+					mu.Lock()
+					keys[org] = append(keys[org], key.Token)
+					mu.Unlock()
+				}
+			})
+		}
+	}
+	eventually(t, "the shared plane's gateway keys", func() bool { return len(keysOf(orgC)) == 3 })
+	assert.Empty(t, keysOf(w.a.id), "the shared plane signed none of A's keys")
+	assert.Empty(t, keysOf(w.b.id), "the shared plane signed none of B's keys")
+
+	for _, o := range []obsOrg{w.a, w.b} {
+		signers[o.id], stores[o.id] = runPlane(t, srv, credentials[o.id], "q-"+o.handle)
+	}
+	wg.Wait()
+	for org := range credentials {
+		tokens := keysOf(org)
+		assert.Len(t, tokens, 3, org)
+		for _, token := range tokens {
+			for signerOrg, signer := range signers {
+				_, ok := gatewayKeyAt(t, signer, token)
+				assert.Equal(t, signerOrg == org, ok, "a gateway key of %s at the plane of %s", org, signerOrg)
+			}
+		}
+	}
+	eventually(t, "each organization's span delete done", func() bool { return queued() == 0 })
+	for org, store := range stores {
+		assert.Equal(t, []string{org}, store.deleted(), "the spans deleted by the plane of %s", org)
+	}
 }
