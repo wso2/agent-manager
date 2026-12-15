@@ -24,6 +24,7 @@ import (
 	"mime"
 	"net/http"
 	"strconv"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
@@ -214,7 +215,8 @@ func (c *budgetController) DeleteBudget(w http.ResponseWriter, r *http.Request) 
 func decodeBudgetKind(w http.ResponseWriter, r *http.Request) (apiv1.Budget, bool) {
 	var kind apiv1.Budget
 	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBudgetRequestBytes))
-	if err != nil {
+	// JSON decoding would replace bytes that are not UTF-8 instead of refusing them.
+	if err != nil || !utf8.Valid(body) {
 		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Budget is invalid", "", httpx.ErrCodeValidation)
 		return kind, false
 	}

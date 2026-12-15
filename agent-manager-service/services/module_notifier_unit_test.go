@@ -124,14 +124,19 @@ func TestModuleNotifier_FailuresAreReturned(t *testing.T) {
 
 	listing := errors.New("database unavailable")
 	n, _ := notifierOver(nil, listing)
-	assert.ErrorIs(t, n.Notify(ctx, nil, in), listing)
-	_, err := n.Unusable(ctx, "ou-1", "", []string{"finance-slack"})
+	err := n.Notify(ctx, nil, in)
 	assert.ErrorIs(t, err, listing)
+	assert.ErrorContains(t, err, "notification channels")
+	_, err = n.Unusable(ctx, "ou-1", "", []string{"finance-slack"})
+	assert.ErrorIs(t, err, listing)
+	assert.ErrorContains(t, err, "notification channels")
 
 	n, out := notifierOver([]models.EventDestination{channel("finance-slack", models.DestinationAvailableAll)}, nil)
 	queuing := errors.New("outbox unavailable")
 	out.err = queuing
-	assert.ErrorIs(t, n.Notify(ctx, nil, in), queuing)
+	err = n.Notify(ctx, nil, in)
+	assert.ErrorIs(t, err, queuing)
+	assert.ErrorContains(t, err, "queue")
 }
 
 // Unusable names the channels a module has to refuse, and says why.

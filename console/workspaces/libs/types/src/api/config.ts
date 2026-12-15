@@ -32,6 +32,11 @@ export interface ConfigResponse {
    */
   eventsEnabled?: boolean;
   /**
+   * Whether cost management is on. The console hides the Cost pages when
+   * false. Absent is treated as true.
+   */
+  costManagementEnabled?: boolean;
+  /**
    * The server modules that are on, by name ("ai-gateway"). A console UI
    * module runs its pages only while its serverModule is listed, and shows
    * them locked otherwise. Read at boot; changes only with a restart.

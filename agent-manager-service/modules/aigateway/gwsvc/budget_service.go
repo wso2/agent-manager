@@ -43,6 +43,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwutil"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -524,13 +525,13 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 	})
 	if status == budgetListStatusLimitReached {
 		// Needs this period's spend: read for every match, then paged.
-		resps, err := s.responses(ctx, ouID, matched)
+		resps, spends, err := s.responses(ctx, ouID, matched)
 		if err != nil {
 			return nil, err
 		}
 		reached := make([]apiv1.Budget, 0, len(resps))
-		for _, r := range resps {
-			if budgetLimitReached(&r) {
+		for i, r := range resps {
+			if budgetLimitReached(&r, spends[i]) {
 				reached = append(reached, r)
 			}
 		}
@@ -540,7 +541,7 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 	}
 	total := int32(len(matched))
 	start, end := pageBounds(offset, limit, total)
-	page, err := s.responses(ctx, ouID, matched[start:end])
+	page, _, err := s.responses(ctx, ouID, matched[start:end])
 	if err != nil {
 		return nil, err
 	}
@@ -549,7 +550,7 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 
 // response is a budget as the API returns it, with its spend this period.
 func (s *budgetService) response(ctx context.Context, ouID string, b *gwmodels.Budget) (*apiv1.Budget, error) {
-	resps, err := s.responses(ctx, ouID, []*gwmodels.Budget{b})
+	resps, _, err := s.responses(ctx, ouID, []*gwmodels.Budget{b})
 	if err != nil {
 		return nil, err
 	}
@@ -569,8 +570,9 @@ func (s *budgetService) committed(ctx context.Context, ouID string, b *gwmodels.
 
 // responses are budgets as the API returns them, each with its spend this period
 // (currentPeriod), read in one query.
-func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*gwmodels.Budget) ([]apiv1.Budget, error) {
+func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*gwmodels.Budget) ([]apiv1.Budget, []*big.Rat, error) {
 	out := make([]apiv1.Budget, len(budgets))
+	spends := make([]*big.Rat, len(budgets))
 	ids := make([]uuid.UUID, len(budgets))
 	orgName := ""
 	for i, b := range budgets {
@@ -578,7 +580,7 @@ func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*g
 			if orgName == "" {
 				var err error
 				if orgName, err = s.orgHandle(ctx, ouID); err != nil {
-					return nil, err
+					return nil, nil, err
 				}
 			}
 			b.OrgName = orgName
@@ -590,7 +592,7 @@ func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*g
 	if s.usageRepo != nil && len(ids) > 0 {
 		var err error
 		if rows, err = s.usageRepo.ForBudgets(ctx, ouID, ids); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	byBudget := map[uuid.UUID][]gwmodels.BudgetUsage{}
@@ -608,8 +610,9 @@ func (s *budgetService) responses(ctx context.Context, ouID string, budgets []*g
 		}
 		current := apiv1.NewBudgetCurrentPeriod(start.Format(time.DateOnly), usdString(spent), unpriced)
 		out[i].Status.CurrentPeriod = current
+		spends[i] = spent
 	}
-	return out, nil
+	return out, spends, nil
 }
 
 // budgetPeriodStart is the start of the budget period that holds now: the UTC day, the
@@ -917,13 +920,13 @@ func budgetLabels(labels []string) ([]string, error) {
 
 // budgetLimitReached reports whether a budget with one shared limit has spent up to the
 // point it acts at this period. A split budget has a limit per value, so it never does.
-func budgetLimitReached(b *apiv1.Budget) bool {
+// spent is the exact amount: the response's is rounded.
+func budgetLimitReached(b *apiv1.Budget, spent *big.Rat) bool {
 	if b.Spec.Limit.SplitBy != nil || b.Status == nil || b.Status.CurrentPeriod == nil {
 		return false
 	}
 	limit, ok := new(big.Rat).SetString(b.Spec.Limit.Amount)
-	spent, ok2 := new(big.Rat).SetString(b.Status.CurrentPeriod.Spent)
-	if !ok || !ok2 || limit.Sign() <= 0 {
+	if !ok || limit.Sign() <= 0 {
 		return false
 	}
 	point := new(big.Rat).Set(limit)
@@ -1046,15 +1049,15 @@ func budgetDisplayName(in *string, name string) (string, error) {
 		return name, nil
 	}
 	displayName := strings.TrimSpace(*in)
-	if len([]rune(displayName)) > maxBudgetDisplayName {
+	if len([]rune(displayName)) > maxBudgetDisplayName || gwutil.HasUnstorableText(displayName) {
 		return "", invalidBudget("spec.displayName", msgName)
 	}
 	return displayName, nil
 }
 
-// checkBudgetDescription refuses a description that is too long.
+// checkBudgetDescription refuses a description that is too long or cannot be stored.
 func checkBudgetDescription(in *string) error {
-	if in != nil && len([]rune(*in)) > maxBudgetDescription {
+	if in != nil && (len([]rune(*in)) > maxBudgetDescription || gwutil.HasUnstorableText(*in)) {
 		return invalidBudget("spec.description", msgDescription)
 	}
 	return nil

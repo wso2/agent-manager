@@ -136,3 +136,19 @@ func TestConfigListsNoModules(t *testing.T) {
 	mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/config", nil))
 	assert.Contains(t, rec.Body.String(), `"modules":[]`)
 }
+
+// The console hides its cost pages while the AI gateway's cost switch is off.
+func TestConfigTellsWhetherCostManagementIsOn(t *testing.T) {
+	for value, want := range map[string]bool{"": true, "true": true, "false": false, "0": false, " false ": false} {
+		t.Setenv("MODULE_AI_GATEWAY_COST_MANAGEMENT_ENABLED", value)
+		mux := http.NewServeMux()
+		registerConfigRoutes(mux, nil)
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/config", nil))
+		var got struct {
+			CostManagementEnabled bool `json:"costManagementEnabled"`
+		}
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &got))
+		assert.Equal(t, want, got.CostManagementEnabled, "COST_MANAGEMENT_ENABLED=%q", value)
+	}
+}

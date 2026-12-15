@@ -2990,7 +2990,7 @@ type BudgetLimit struct {
 	// Period UTC calendar periods; a week starts on Monday
 	Period BudgetLimitPeriod `json:"period"`
 
-	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 	SplitBy *BudgetSplit `json:"splitBy,omitempty"`
 }
 
@@ -3045,7 +3045,7 @@ type BudgetSpec struct {
 	// Exemptions Traffic not counted or blocked by this budget
 	Exemptions *[]BudgetExemption `json:"exemptions,omitempty"`
 
-	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. An llmProvider, project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
+	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. A project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
 	Filters *[]BudgetFilter `json:"filters,omitempty"`
 	Limit   BudgetLimit     `json:"limit"`
 
@@ -3059,7 +3059,7 @@ type BudgetSpec struct {
 // BudgetSpecStatus An inactive budget is stored and listed but not enforced
 type BudgetSpecStatus string
 
-// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 type BudgetSplit struct {
 	// Expression attribute only, required: CEL returning a string or list(string)
 	Expression *string         `json:"expression,omitempty"`
@@ -3276,6 +3276,11 @@ type ConfigResponse struct {
 	// on the service is the single switch for the whole path rather than
 	// one half of it. Absent is treated as false.
 	ConsoleAnalyticsEnabled *bool `json:"consoleAnalyticsEnabled,omitempty"`
+
+	// CostManagementEnabled Whether cost management is on (the AI gateway module's
+	// COST_MANAGEMENT_ENABLED). The console hides the Cost pages when
+	// false. Absent is treated as true.
+	CostManagementEnabled *bool `json:"costManagementEnabled,omitempty"`
 
 	// EventsEnabled Whether this deployment delivers platform events to event
 	// destinations, that is, whether it runs an event bus (EVENTS_MODE is
@@ -6989,7 +6994,7 @@ type UnpublishMCPProxyParams struct {
 
 // ListBudgetsParams defines parameters for ListBudgets.
 type ListBudgetsParams struct {
-	// Filter type:id, with type project, agent, apiKey or llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent. Repeat for AND.
+	// Filter type:id, with type project, agent, apiKey or llmProvider. For project, apiKey and llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent, unless they exempt it. Repeat for AND.
 	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Search Budgets whose name, display name or a label contains this text, ignoring case.
