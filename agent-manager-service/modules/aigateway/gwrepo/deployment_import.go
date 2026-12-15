@@ -112,9 +112,10 @@ type importState struct {
 	// foreign: the row exists but the control plane wrote it (no deployment, or one not made by an import).
 	foreign bool
 	// found: the row points at a gateway-import deployment, described by the fields below.
-	found    bool
-	status   gwmodels.DeploymentStatus
-	revision int64
+	found        bool
+	deploymentID uuid.UUID
+	status       gwmodels.DeploymentStatus
+	revision     int64
 	// removedAt: when the gateway removed the deployment, for an UNDEPLOYED row.
 	removedAt time.Time
 }
@@ -125,14 +126,25 @@ func (s importState) skips(revision int64, status gwmodels.DeploymentStatus) boo
 	if !s.found {
 		return false
 	}
-	if revision < s.revision {
-		return true
-	}
-	// A removal keeps the deployment it removed, so a push made before the removal is stale too.
-	if s.status == gwmodels.DeploymentStatusUndeployed && s.removedAt.After(time.UnixMicro(revision)) {
+	if revision < s.revision || s.removedAfter(revision) {
 		return true
 	}
 	return revision == s.revision && s.status == status
+}
+
+// removedAfter reports whether the gateway removed the deployment after revision. A removal keeps the deployment it
+// removed, so a push made before the removal is stale too.
+func (s importState) removedAfter(revision int64) bool {
+	return s.found && s.status == gwmodels.DeploymentStatusUndeployed && s.removedAt.After(time.UnixMicro(revision))
+}
+
+// ImportRemovedAfter implements DeploymentRepository.
+func (r *DeploymentRepo) ImportRemovedAfter(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, revision int64) (bool, error) {
+	cur, err := r.importState(r.on(ctx, tx), p)
+	if err != nil {
+		return false, err
+	}
+	return cur.removedAfter(revision), nil
 }
 
 // importState reads the placement's status row and its current deployment.
@@ -158,7 +170,10 @@ func (r *DeploymentRepo) importState(db *gorm.DB, p gwmodels.Placement) (importS
 	if err != nil {
 		return importState{}, fmt.Errorf("failed to read the current deployment: %w", err)
 	}
-	state := importState{exists: true, found: true, status: row.Status, revision: metadataRevision(current.Metadata)}
+	state := importState{
+		exists: true, found: true, deploymentID: *row.DeploymentID, status: row.Status,
+		revision: metadataRevision(current.Metadata),
+	}
 	if row.Status == gwmodels.DeploymentStatusUndeployed {
 		state.removedAt = row.PerformedAt.UTC()
 	}
@@ -184,17 +199,19 @@ func (r *DeploymentRepo) RecordImportRemoved(ctx context.Context, tx *gorm.DB, p
 	if cur.status == gwmodels.DeploymentStatusUndeployed && !removed.After(cur.removedAt) {
 		return false, nil
 	}
-	err = db.Model(&gwmodels.DeploymentStatusRecord{}).
+	// Only while the row still holds what was read: a push that committed since is newer than this removal.
+	res := db.Model(&gwmodels.DeploymentStatusRecord{}).
 		Where(statusKey, p.ArtifactUUID, p.OUID, p.GatewayUUID).
+		Where("deployment_id = ? AND status = ?", cur.deploymentID, cur.status).
 		Updates(map[string]any{
 			"status": gwmodels.DeploymentStatusUndeployed, "status_desired": gwmodels.DeploymentStatusUndeployed,
 			"status_reason": "", "performed_at": gwmodels.NewPerformedAt(at), "next_attempt_at": nil,
 			"attempt_count": 0, "render_reason": "", "claimed_by": nil, "claimed_until": nil, "updated_at": dbx.Now(),
-		}).Error
-	if err != nil {
-		return false, fmt.Errorf("failed to record removed import: %w", err)
+		})
+	if res.Error != nil {
+		return false, fmt.Errorf("failed to record removed import: %w", res.Error)
 	}
-	return true, nil
+	return res.RowsAffected > 0, nil
 }
 
 // ImportPlacements implements DeploymentRepository.

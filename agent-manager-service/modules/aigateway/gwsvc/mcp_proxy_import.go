@@ -147,8 +147,15 @@ func (s *MCPProxyService) importedProxyRow(
 			Where("handle = ? AND org_id = ? AND kind = ?", handle, ouID, gwmodels.KindMCPProxy)); err != nil {
 		return nil, fmt.Errorf("failed to lock the MCP proxy %q: %w", handle, err)
 	}
+	return s.readImportedProxyRow(ctx, tx, ouID, handle)
+}
+
+// readImportedProxyRow is importedProxyRow without the lock, for a read that must not write before the core's Apply.
+func (s *MCPProxyService) readImportedProxyRow(
+	ctx context.Context, tx *gorm.DB, ouID, handle string,
+) (*gwmodels.MCPProxy, error) {
 	var proxy gwmodels.MCPProxy
-	err := conn.Session(&gorm.Session{SkipHooks: true}).
+	err := tx.WithContext(ctx).Session(&gorm.Session{SkipHooks: true}).
 		Preload("Artifact").Preload("Endpoints").Preload("Endpoints.Environments").
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_mcp_proxies.id = a.id").
 		Where("a.handle = ? AND a.org_id = ? AND a.kind = ?", handle, ouID, gwmodels.KindMCPProxy).

@@ -75,17 +75,18 @@ func (s *LLMProviderTemplateConfigService) Get(ctx context.Context, ouID, handle
 
 // Put replaces the gateway settings of one of the organization's templates.
 func (s *LLMProviderTemplateConfigService) Put(ctx context.Context, ouID, handle string, cfg gwmodels.TokenExtraction) (gwmodels.TokenExtraction, error) {
-	if s.guard != nil {
-		if err := s.guard.RequireTemplateEditable(ctx, ouID, handle); err != nil {
-			return gwmodels.TokenExtraction{}, err
-		}
-	}
+	// The template is found before the guard runs: one that exists unclaimed is a user's, which no import can take.
 	t, err := s.template(ctx, ouID, handle)
 	if err != nil {
 		return gwmodels.TokenExtraction{}, err
 	}
 	if t.BuiltIn {
 		return gwmodels.TokenExtraction{}, gwerr.ErrSystemTemplateImmutable
+	}
+	if s.guard != nil {
+		if err := s.guard.RequireTemplateEditable(ctx, ouID, handle); err != nil {
+			return gwmodels.TokenExtraction{}, err
+		}
 	}
 	if err := s.repo.Put(ouID, handle, cfg); err != nil {
 		return gwmodels.TokenExtraction{}, fmt.Errorf("failed to store the template's gateway settings: %w", err)

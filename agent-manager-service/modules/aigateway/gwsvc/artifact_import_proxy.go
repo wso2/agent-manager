@@ -339,7 +339,8 @@ func (i *llmProxyImporter) apply(ctx context.Context, in importInput) importOutc
 	return importOutcome{ID: id}
 }
 
-// write creates the proxy, or rewrites an import's runtime when the push is not older than what this gateway runs.
+// write creates the proxy, or rewrites an import's runtime when the push is not older than what this gateway runs or
+// its removal there.
 // refresh reports whether the proxy's settings were written.
 func (i *llmProxyImporter) write(
 	ctx context.Context, tx *gorm.DB, in importInput, cfg importedLLMProxy, projectID, providerID uuid.UUID,
@@ -372,6 +373,13 @@ func (i *llmProxyImporter) write(
 	}
 	placed, ok := in.Snapshot.Placed[stored.UUID]
 	if ok && placed.Revision > in.Revision {
+		return stored, false, nil
+	}
+	removed, err := s.deployments.ImportRemovedAfter(ctx, tx, i.placement(in, stored.UUID), in.Revision)
+	if err != nil {
+		return nil, false, fmt.Errorf("failed to read the placement of LLM proxy %q: %w", in.Handle, err)
+	}
+	if removed {
 		return stored, false, nil
 	}
 	if err := i.checkNameFree(ctx, tx, in, cfg, &stored.UUID); err != nil {

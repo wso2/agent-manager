@@ -63,6 +63,15 @@ func (s *LLMProviderService) RequireEditable(ctx context.Context, providerID, ou
 	return s.guard.RequireEditable(ctx, ouID, provider.UUID)
 }
 
+// RequireEditableLoaded is RequireEditable for a provider the caller already loaded. Call it before reading the
+// provider's placements, as a release the guard learns of drops the import's placement.
+func (s *LLMProviderService) RequireEditableLoaded(ctx context.Context, ouID string, provider *gwmodels.LLMProvider) error {
+	if s.guard == nil || provider == nil {
+		return nil
+	}
+	return s.guard.RequireEditable(ctx, ouID, provider.UUID)
+}
+
 // UpdateAndSyncResponse contains the updated provider and sync results
 type UpdateAndSyncResponse struct {
 	Provider      *gwmodels.LLMProvider `json:"provider"`
@@ -648,8 +657,16 @@ func (s *LLMProviderService) SyncDependentProxyAuthHeaders(
 		if err != nil {
 			return fmt.Errorf("failed to list proxies for provider %s: %w", providerUUID, err)
 		}
+		marks, err := proxyService.ImportMarks(ctx, ouID, proxies...)
+		if err != nil {
+			return fmt.Errorf("failed to read the import marks of the proxies for provider %s: %w", providerUUID, err)
+		}
 
 		for _, proxy := range proxies {
+			// An imported proxy's headers are its gateway's; a key minted for it would have no owner.
+			if _, imported := marks[proxy.UUID]; imported {
+				continue
+			}
 			changed, syncErr := s.syncProxyAuthHeader(
 				ctx, proxy, ouID, provider, upstreamHeader, proxyService, proxyDeploymentService,
 			)

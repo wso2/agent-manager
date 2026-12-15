@@ -460,3 +460,52 @@ func TestImportMCPRenameOntoTakenNameRefused(t *testing.T) {
 	assert.Equal(t, "DeepWiki", a.Name)
 	assert.Equal(t, "v1.0", a.Version)
 }
+
+func TestImportLLMProxyPushOlderThanRemovalChangesNothing(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond)
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", at, nil)).Success)
+	gone := f.item(t, "proj-a", at, nil)
+	gone.Status = ImportStatusUndeployed
+	gone.UpdatedAt = at.Add(2 * time.Hour)
+	require.Equal(t, 1, f.run(gone).Success)
+	before := f.stored(t)
+
+	late := f.item(t, "proj-a", at.Add(time.Hour), func(spec map[string]any) { spec["context"] = "/late" })
+	resp := f.run(late)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, before.UUID.String(), resp.Artifacts[late.DPID].ID)
+	assert.Equal(t, before.Configuration.Context, f.stored(t).Configuration.Context, "the proxy's settings stay")
+	placed, ok := f.placed(t, f.gateway, before.UUID)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, placed.Status)
+
+	again := f.item(t, "proj-a", at.Add(150*time.Minute), func(spec map[string]any) { spec["context"] = "/again" })
+	require.Equal(t, 1, f.run(again).Success)
+	assert.Equal(t, "/again", *f.stored(t).Configuration.Context)
+	placed, ok = f.placed(t, f.gateway, before.UUID)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+}
+
+func TestProviderKeySyncLeavesImportedProxiesAlone(t *testing.T) {
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", time.Now().UTC().Add(-time.Hour), nil)).Success)
+	before := f.stored(t)
+	gdb := db.GetDB()
+	guard := NewImportGuard(gdb, f.imports, gwrepo.NewDeploymentRepo(gdb), f.managed)
+	providers := f.svc.providers
+	proxySvc := NewLLMProxyService(f.llm, providers).WithImportGuard(guard)
+	providerSvc := NewLLMProviderService(gdb, providers, f.llm, nil, nil, nil, nil, nil)
+
+	err := providerSvc.SyncDependentProxyAuthHeaders(context.Background(), &gwmodels.LLMProvider{UUID: f.providerID},
+		f.ouID, proxySvc, &LLMProxyDeploymentService{})
+
+	require.NoError(t, err)
+	after := f.stored(t)
+	assert.Equal(t, before.Configuration.UpstreamAuth, after.Configuration.UpstreamAuth)
+	assert.Equal(t, before.Configuration.Security, after.Configuration.Security)
+}

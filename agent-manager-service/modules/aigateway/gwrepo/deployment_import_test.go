@@ -20,6 +20,8 @@ package gwrepo
 
 import (
 	"context"
+	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -27,6 +29,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -202,6 +205,62 @@ func TestRecordImportRemoved(t *testing.T) {
 	got, err := NewDeploymentRepo(db.GetDB()).GetStatusRecord(context.Background(), none)
 	require.NoError(t, err)
 	assert.Nil(t, got, "no row is created")
+}
+
+// hookLogger runs fn once, after the first statement whose SQL contains match.
+type hookLogger struct {
+	logger.Interface
+	match string
+	once  *sync.Once
+	fn    func()
+}
+
+func (l hookLogger) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
+	if sql, _ := fc(); strings.Contains(sql, l.match) {
+		l.once.Do(l.fn)
+	}
+}
+
+func TestRecordImportRemovedLeavesANewerPushAlone(t *testing.T) {
+	p := seedPlacement(t, gwmodels.KindLLMProvider)
+	recordImported(t, p, at(0), gwmodels.DeploymentStatusDeployed)
+	var newer *gwmodels.Deployment
+	// The push of revision 3 commits after the removal read revision 0 and before it writes.
+	hooked := db.GetDB().Session(&gorm.Session{Logger: hookLogger{
+		Interface: logger.Discard, match: "mod_ai_gateway_artifact_deployments", once: &sync.Once{},
+		fn: func() { newer, _ = recordImported(t, p, at(3), gwmodels.DeploymentStatusDeployed) },
+	}})
+
+	recorded, err := NewDeploymentRepo(hooked).RecordImportRemoved(context.Background(), nil, p, at(2))
+
+	require.NoError(t, err)
+	assert.False(t, recorded)
+	require.NotNil(t, newer)
+	row := statusRow(t, p)
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, row.Status, "the newer deployment keeps its status")
+	require.NotNil(t, row.DeploymentID)
+	assert.Equal(t, newer.DeploymentID, *row.DeploymentID)
+}
+
+func TestImportRemovedAfter(t *testing.T) {
+	p := seedPlacement(t, gwmodels.KindLLMProvider)
+	repo := NewDeploymentRepo(db.GetDB())
+	removed, err := repo.ImportRemovedAfter(context.Background(), nil, p, at(1).UnixMicro())
+	require.NoError(t, err)
+	assert.False(t, removed, "no row")
+
+	recordImported(t, p, at(0), gwmodels.DeploymentStatusDeployed)
+	removed, err = repo.ImportRemovedAfter(context.Background(), nil, p, at(1).UnixMicro())
+	require.NoError(t, err)
+	assert.False(t, removed, "deployed")
+
+	require.True(t, recordImportRemoved(t, p, at(2)))
+	removed, err = repo.ImportRemovedAfter(context.Background(), nil, p, at(1).UnixMicro())
+	require.NoError(t, err)
+	assert.True(t, removed, "a push made before the removal")
+	removed, err = repo.ImportRemovedAfter(context.Background(), nil, p, at(3).UnixMicro())
+	require.NoError(t, err)
+	assert.False(t, removed, "a push made after the removal")
 }
 
 func TestRecordImportedAfterARemoval(t *testing.T) {

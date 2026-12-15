@@ -17,8 +17,10 @@
 package gwrepo
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 
 	"gorm.io/gorm"
 
@@ -36,7 +38,7 @@ type LLMProviderTemplateConfigRepository interface {
 	// Put stores the template's settings, replacing any it had.
 	Put(orgUUID, templateHandle string, cfg gwmodels.TokenExtraction) error
 	// PutTx is Put inside the transaction tx. It opens no savepoint, so a managed unit may run it.
-	PutTx(tx *gorm.DB, orgUUID, templateHandle string, cfg gwmodels.TokenExtraction) error
+	PutTx(ctx context.Context, tx *gorm.DB, orgUUID, templateHandle string, cfg gwmodels.TokenExtraction) error
 }
 
 // LLMProviderTemplateConfigRepo implements LLMProviderTemplateConfigRepository using GORM
@@ -82,24 +84,35 @@ func (r *LLMProviderTemplateConfigRepo) Put(orgUUID, templateHandle string, cfg 
 	return err
 }
 
-func (r *LLMProviderTemplateConfigRepo) PutTx(tx *gorm.DB, orgUUID, templateHandle string, cfg gwmodels.TokenExtraction) error {
+func (r *LLMProviderTemplateConfigRepo) PutTx(
+	ctx context.Context, tx *gorm.DB, orgUUID, templateHandle string, cfg gwmodels.TokenExtraction,
+) error {
 	raw, err := json.Marshal(cfg)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to encode the template's gateway settings: %w", err)
 	}
+	db := tx.WithContext(ctx)
 	now := dbx.Now()
 	where := "org_id = ? AND template_handle = ?"
 	var found int64
-	if err := tx.Model(&gwmodels.LLMProviderTemplateConfig{}).Where(where, orgUUID, templateHandle).Count(&found).Error; err != nil {
-		return err
+	if err := db.Model(&gwmodels.LLMProviderTemplateConfig{}).Where(where, orgUUID, templateHandle).Count(&found).Error; err != nil {
+		return fmt.Errorf("failed to read the template's gateway settings: %w", err)
 	}
 	if found > 0 {
-		return tx.Model(&gwmodels.LLMProviderTemplateConfig{}).Where(where, orgUUID, templateHandle).
+		err = db.Model(&gwmodels.LLMProviderTemplateConfig{}).Where(where, orgUUID, templateHandle).
 			Updates(map[string]any{"configuration": string(raw), "updated_at": now}).Error
+		if err != nil {
+			return fmt.Errorf("failed to update the template's gateway settings: %w", err)
+		}
+		return nil
 	}
-	return tx.Create(&gwmodels.LLMProviderTemplateConfig{
+	err = db.Create(&gwmodels.LLMProviderTemplateConfig{
 		OUID: orgUUID, TemplateHandle: templateHandle, Configuration: string(raw), CreatedAt: now, UpdatedAt: now,
 	}).Error
+	if err != nil {
+		return fmt.Errorf("failed to create the template's gateway settings: %w", err)
+	}
+	return nil
 }
 
 // DeleteLLMProviderTemplateConfig removes the gateway settings of a deleted

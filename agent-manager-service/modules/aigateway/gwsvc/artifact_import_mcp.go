@@ -204,6 +204,12 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 	err = s.managed.Do(ctx, func(ctx context.Context, u modkit.ManagedTx) error {
 		// The core reruns the function on a retry, so nothing carries over from an earlier run.
 		id, itemErr = "", nil
+		// A push made before this gateway removed the server is stale: it changes nothing, the core row included.
+		removedID, err := i.removedSince(ctx, u.Tx(), in)
+		if err != nil || removedID != "" {
+			id = removedID
+			return err
+		}
 		res, err := managedv1.Apply(u, managedv1.MCPServer, item)
 		var clash *modkit.ClashError
 		if errors.As(err, &clash) {
@@ -225,6 +231,34 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 		return importOutcome{Err: err}
 	}
 	return importOutcome{ID: id, Err: itemErr}
+}
+
+// removedSince is the core id of the organization server when this gateway removed it after the push's revision, and
+// "" otherwise.
+func (i *mcpImporter) removedSince(ctx context.Context, tx *gorm.DB, in importInput) (string, error) {
+	claim, err := i.svc.imports.Claim(ctx, tx, in.OUID, gwmodels.CoreKindMCPServer, in.Handle)
+	if err != nil {
+		return "", fmt.Errorf("failed to read the claim on MCP server %q: %w", in.Handle, err)
+	}
+	if claim == nil || claim.Released {
+		return "", nil
+	}
+	proxy, err := i.svc.mcp.readImportedProxyRow(ctx, tx, in.OUID, in.Handle)
+	if err != nil || proxy == nil {
+		return "", err
+	}
+	binding, bound := mcpBindingArtifact(proxy, in.EnvironmentID)
+	if !bound {
+		return "", nil
+	}
+	removed, err := i.svc.deployments.ImportRemovedAfter(ctx, tx, i.placement(in, binding), in.Revision)
+	if err != nil {
+		return "", fmt.Errorf("failed to read the placement of MCP proxy %q: %w", in.Handle, err)
+	}
+	if !removed {
+		return "", nil
+	}
+	return claim.CoreID, nil
 }
 
 // recordOrg writes what the module keeps of an applied server. A stale push leaves the proxy's own settings alone.
@@ -337,8 +371,8 @@ func (i *mcpImporter) applyProject(ctx context.Context, in importInput, cfg impo
 	return importOutcome{ID: id}
 }
 
-// projectRefresh is false when this gateway already runs a newer revision of the proxy, so an older push leaves the
-// proxy's settings alone. A project proxy has no core row to date the push by.
+// projectRefresh is false when this gateway already runs, or removed, a newer revision of the proxy, so an older push
+// leaves the proxy's settings alone. A project proxy has no core row to date the push by.
 func (i *mcpImporter) projectRefresh(ctx context.Context, tx *gorm.DB, in importInput) (bool, error) {
 	proxy, err := i.svc.mcp.importedProxyRow(ctx, tx, in.OUID, in.Handle)
 	if err != nil || proxy == nil {
@@ -348,8 +382,14 @@ func (i *mcpImporter) projectRefresh(ctx context.Context, tx *gorm.DB, in import
 	if !bound {
 		return true, nil
 	}
-	placed, ok := in.Snapshot.Placed[binding]
-	return !ok || placed.Revision <= in.Revision, nil
+	if placed, ok := in.Snapshot.Placed[binding]; ok && placed.Revision > in.Revision {
+		return false, nil
+	}
+	removed, err := i.svc.deployments.ImportRemovedAfter(ctx, tx, i.placement(in, binding), in.Revision)
+	if err != nil {
+		return false, fmt.Errorf("failed to read the placement of MCP proxy %q: %w", in.Handle, err)
+	}
+	return !removed, nil
 }
 
 // withSealedRef is content with the secret reference in place of the credential a project proxy's upstream auth
@@ -364,10 +404,16 @@ func withSealedRef(content []byte, ref string, auth *gwmodels.UpstreamAuth) ([]b
 	if err := dec.Decode(&doc); err != nil {
 		return nil, fmt.Errorf("failed to decode the content of an MCP proxy: %w", err)
 	}
-	spec, _ := doc["spec"].(map[string]any)
-	upstream, _ := spec["upstream"].(map[string]any)
-	if pushed, ok := upstream["auth"].(map[string]any); ok {
-		pushed["secretRef"] = ref
+	for _, spec := range membersNamed(doc, "spec") {
+		specMap, _ := spec.(map[string]any)
+		for _, upstream := range membersNamed(specMap, "upstream") {
+			upstreamMap, _ := upstream.(map[string]any)
+			for _, auth := range membersNamed(upstreamMap, "auth") {
+				if pushed, ok := auth.(map[string]any); ok {
+					pushed["secretRef"] = ref
+				}
+			}
+		}
 	}
 	return json.Marshal(doc)
 }

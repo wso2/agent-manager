@@ -219,6 +219,68 @@ func TestImportProviderUndeployedRemovesPlacementOnly(t *testing.T) {
 	assert.Len(t, rows, 1, "the managed row stays")
 }
 
+func TestImportProviderPushOlderThanRemovalChangesNothing(t *testing.T) {
+	f := newTemplateFixture(t)
+	t1 := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond)
+	it := f.providerItem(t, "/openai", t1)
+	id := f.run(it).Artifacts[it.DPID].ID
+	require.NotEmpty(t, id)
+	gone := f.providerItem(t, "/openai", t1)
+	gone.Status = ImportStatusUndeployed
+	gone.UpdatedAt = t1.Add(2 * time.Hour)
+	require.Equal(t, 1, f.run(gone).Success)
+	applied := len(f.managed.Applied)
+
+	late := f.providerItem(t, "/late", t1.Add(time.Hour))
+	resp := f.run(late)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, id, resp.Artifacts[late.DPID].ID)
+	assert.Len(t, f.managed.Applied, applied, "a push older than the removal leaves the core row alone")
+	placed, ok := f.placement(t, f.gateway, id)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, placed.Status)
+
+	again := f.providerItem(t, "/again", t1.Add(150*time.Minute))
+	require.Equal(t, 1, f.run(again).Success)
+	assert.Len(t, f.managed.Applied, applied+1, "a push after the removal applies")
+	placed, ok = f.placement(t, f.gateway, id)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+}
+
+func TestImportProviderSyncsProxiesOnlyWhenItWins(t *testing.T) {
+	f := newTemplateFixture(t)
+	synced := make(chan string, 8)
+	f.svc.proxySync = func(_ context.Context, providerID uuid.UUID, ouID string) {
+		synced <- ouID + "/" + providerID.String()
+	}
+	next := func() string {
+		t.Helper()
+		select {
+		case got := <-synced:
+			return got
+		case <-time.After(5 * time.Second):
+			t.Fatal("the proxies over the provider were not synced")
+			return ""
+		}
+	}
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+
+	first := f.providerItem(t, "/openai", at)
+	id := f.run(first).Artifacts[first.DPID].ID
+	require.NotEmpty(t, id)
+	assert.Equal(t, f.ouID+"/"+id, next(), "a new provider syncs")
+
+	require.Equal(t, 1, f.run(f.providerItem(t, "/openai", at)).Success, "the same revision again")
+	require.Equal(t, 1, f.runOn(f.otherGateway(t), f.providerItem(t, "/older", at.Add(-time.Minute))).Success,
+		"an older revision from another gateway")
+	newer := f.providerItem(t, "/newer", at.Add(time.Minute))
+	require.Equal(t, 1, f.run(newer).Success)
+	assert.Equal(t, f.ouID+"/"+id, next(), "a newer revision syncs")
+	assert.Empty(t, synced, "pushes that lose sync nothing")
+}
+
 func TestImportProviderRemovalTimeIsClamped(t *testing.T) {
 	f := newTemplateFixture(t)
 	now := time.Now().UTC().Truncate(time.Microsecond)

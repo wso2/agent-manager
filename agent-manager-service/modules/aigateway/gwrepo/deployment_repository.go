@@ -59,6 +59,9 @@ type DeploymentRepository interface {
 	// RecordImportRemoved marks an import's row UNDEPLOYED at the given time, keeping its deployment. It leaves alone
 	// an absent row, a control-plane one, a newer deployment, and a removal that is not newer.
 	RecordImportRemoved(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, at time.Time) (recorded bool, err error)
+	// ImportRemovedAfter reports whether the gateway removed the placement's import after revision, which makes a push
+	// of that revision stale.
+	ImportRemovedAfter(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, revision int64) (bool, error)
 	// ImportPlacements are the gateway's imported placements by artifact, with their status and revision.
 	ImportPlacements(ctx context.Context, ouID string, gatewayID uuid.UUID) (map[uuid.UUID]gwmodels.ImportPlacement, error)
 	// DropImportPlacements deletes the status rows and gateway-import deployments of the artifacts, on every gateway;

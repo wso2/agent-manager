@@ -220,3 +220,16 @@ func TestGuardListFailureLeavesTheImport(t *testing.T) {
 	require.NotNil(t, claim)
 	assert.False(t, claim.Released)
 }
+
+func TestRequireEditableLoaded(t *testing.T) {
+	f := newGuardFixture(t)
+	svc := NewLLMProviderService(nil, nil, nil, nil, nil, nil, nil, nil).WithImportGuard(f.guard)
+	imported, _, _ := f.importedProvider(t, "imported", true)
+	released, _, p := f.importedProvider(t, "released", false)
+	ctx := context.Background()
+
+	require.ErrorIs(t, svc.RequireEditableLoaded(ctx, f.ouID, &gwmodels.LLMProvider{UUID: imported}), gwerr.ErrArtifactReadOnly)
+	require.NoError(t, svc.RequireEditableLoaded(ctx, f.ouID, &gwmodels.LLMProvider{UUID: released}))
+	assert.Zero(t, statusRows(t, p), "the released import's placement is gone before the caller reads placements")
+	require.NoError(t, svc.RequireEditableLoaded(ctx, f.ouID, nil))
+}

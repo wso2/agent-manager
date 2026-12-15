@@ -298,7 +298,7 @@ func (c *llmController) UpdateLLMProviderGatewayConfig(w http.ResponseWriter, r 
 	}
 	modkit.AuditResource(ctx, "llm-provider", existing.UUID.String(), existing.Configuration.Handle)
 	// Before any placement read: a release the guard learns of drops the import's placement.
-	if err := c.providerService.RequireEditable(ctx, existing.UUID.String(), ouID); err != nil {
+	if err := c.providerService.RequireEditableLoaded(ctx, ouID, existing); err != nil {
 		writeGatewayConfigError(w, ctx, op, ouID, providerID, err)
 		return
 	}
