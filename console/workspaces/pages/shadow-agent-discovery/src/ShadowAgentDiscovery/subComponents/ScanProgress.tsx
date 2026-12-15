@@ -406,8 +406,9 @@ function summaryLine(scan: ShadowScanResponse, rows: ConnectorProgress[]): strin
 }
 
 /**
- * A scan's progress, kept after it ends: when it started, how long it ran, and
- * each connector, waiting, being scanned or done, with the steps it took.
+ * A scan's progress, kept after it ends: how long it ran (when it started is
+ * the page heading), and each connector, waiting, being scanned or done, with
+ * the steps it took.
  */
 export function ScanProgressCard({
   scan,
@@ -422,18 +423,19 @@ export function ScanProgressCard({
   const started = scan.startedAt;
   const end = active ? now : scan.finishedAt ? new Date(scan.finishedAt).getTime() : NaN;
   const ran = started ? formatElapsed(end - new Date(started).getTime()) : "";
-  const timing = started
-    ? `Started ${relTime(started)}${ran ? ` · ${ran} ${active ? "elapsed" : "taken"}` : ""}`
-    : `${scan.status === "pending" ? "Created" : "Queued"} ${relTime(scan.createdAt)}`;
+  // Only how long it ran: when it started (or was created) is the page heading.
+  const timing = ran ? `${ran} ${active ? "elapsed" : "taken"}` : "";
   return (
     <Card variant="outlined">
       <CardContent>
         <Stack direction="row" spacing={1.5} alignItems="center" flexWrap="wrap" useFlexGap>
           <Typography variant="subtitle1">Progress</Typography>
           <ScanStatusChip status={scan.status} cancelled={isCancelledScan(scan)} />
-          <Typography variant="body2" color="text.secondary">
-            {timing}
-          </Typography>
+          {timing && (
+            <Typography variant="body2" color="text.secondary">
+              {timing}
+            </Typography>
+          )}
         </Stack>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
           {summaryLine(scan, rows)}
