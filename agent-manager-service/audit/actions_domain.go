@@ -139,6 +139,7 @@ const (
 	ActionProjectDelete              Action = "project:delete"
 
 	// Agent configuration (model and MCP configs attached to an agent).
+	ActionAgentConfigCreate Action = "agent-config:create"
 	ActionAgentConfigUpdate Action = "agent-config:update"
 	ActionAgentConfigDelete Action = "agent-config:delete"
 
@@ -556,12 +557,28 @@ func init() {
 
 	// Agent configuration. These replace two log lines that were labelled as
 	// audit records but were only slog output, with no actor and no durability.
+	//
+	// providerNames lists the LLM providers or MCP proxies the config binds, by
+	// name. Never a key or a secret reference: the config's credentials are
+	// recorded on their own api-key records.
+	//
+	// Creating a config redeploys the agent with new credentials and endpoints,
+	// so it is a notice, like the delete.
+	Register(ActionAgentConfigCreate, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionAgentConfigCreate, map[string]FieldKind{
+		"configName":       KindName,
+		"configType":       KindEnum,
+		"agentName":        KindName,
+		"environmentCount": KindCount,
+		"providerNames":    KindNameList,
+	})
 	Register(ActionAgentConfigUpdate, ClassConfig, SeverityInfo)
 	RegisterDetailSchema(ActionAgentConfigUpdate, map[string]FieldKind{
 		"configName":    KindName,
 		"configType":    KindEnum,
 		"agentName":     KindName,
 		"updatedFields": KindNameList,
+		"providerNames": KindNameList,
 	})
 	Register(ActionAgentSetCardSource, ClassConfig, SeverityInfo)
 	RegisterDetailSchema(ActionAgentSetCardSource, map[string]FieldKind{

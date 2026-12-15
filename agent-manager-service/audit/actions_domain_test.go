@@ -179,6 +179,26 @@ func TestDomainActionsMatchRouteDerivedActions(t *testing.T) {
 			[]rbac.Permission{rbac.AgentDelete},
 			ActionAgentConfigDelete,
 		},
+		{
+			"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs",
+			[]rbac.Permission{rbac.AgentUpdate},
+			ActionAgentConfigCreate,
+		},
+		{
+			"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs",
+			[]rbac.Permission{rbac.AgentUpdate},
+			ActionAgentConfigCreate,
+		},
+		{
+			"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}",
+			[]rbac.Permission{rbac.AgentUpdate},
+			ActionAgentConfigUpdate,
+		},
+		{
+			"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}",
+			[]rbac.Permission{rbac.AgentDelete},
+			ActionAgentConfigDelete,
+		},
 		{"PUT /orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}", nil, ActionGatewaySetIdentityProvider},
 		{
 			"DELETE /orgs/{orgName}/gateways/{gatewayID}/identity-providers/{name}",

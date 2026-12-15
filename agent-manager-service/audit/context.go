@@ -136,6 +136,16 @@ func (s *RequestScope) SemanticEmitted() bool {
 	return len(s.semantic) > 0
 }
 
+// RecordedInRequest reports whether a semantic record with the given action was
+// already written for the request on ctx. It is false outside a request.
+//
+// A surface that writes its own record after the handler — the MCP tool
+// wrapper — asks this so that an operation the service already recorded, with
+// the resource named, is not recorded a second time without it.
+func RecordedInRequest(ctx context.Context, action Action) bool {
+	return scopeFrom(ctx).SemanticEmittedFor(action)
+}
+
 // SemanticEmittedFor reports whether a semantic event with the given action was
 // recorded for this request. The coverage middleware asks this with the route's
 // action: only a record of the operation itself replaces the envelope.

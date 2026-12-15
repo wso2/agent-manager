@@ -1307,12 +1307,18 @@ func (s *agentConfigurationService) Create(ctx context.Context, ouID, projectNam
 		return nil, err
 	}
 
+	var created *models.AgentModelConfigResponse
 	switch req.Type {
 	case models.AgentConfigTypeMCP:
-		return s.createMCPConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
+		created, err = s.createMCPConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
 	default:
-		return s.createLLMConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
+		created, err = s.createLLMConfig(ctx, ouID, projectName, agentID, req, createdBy, policy)
 	}
+	if err != nil {
+		return nil, err
+	}
+	s.recordConfigCreate(ctx, ouID, projectName, agentID, req, created)
+	return created, nil
 }
 
 // rejectIfBuildInProgress blocks agent configuration create/update while a
@@ -3790,7 +3796,12 @@ func (s *agentConfigurationService) UpdateMCP(ctx context.Context, configUUID uu
 		return nil, err
 	}
 
-	return s.updateMCPConfig(ctx, config, ouID, projectName, agentName, req)
+	updated, err := s.updateMCPConfig(ctx, config, ouID, projectName, agentName, req)
+	if err != nil {
+		return nil, err
+	}
+	s.recordConfigUpdate(ctx, config.UUID, ouID, projectName, agentName, config, req)
+	return updated, nil
 }
 
 // Update updates an existing configuration with project and agent scoping validation.
@@ -3827,7 +3838,12 @@ func (s *agentConfigurationService) Update(ctx context.Context, configUUID uuid.
 	policy := placementPolicyFor(agent)
 
 	if existingConfig.TypeID == models.AgentConfigTypeIDMCP {
-		return s.updateMCPConfig(ctx, existingConfig, ouID, projectName, agentName, req)
+		updated, err := s.updateMCPConfig(ctx, existingConfig, ouID, projectName, agentName, req)
+		if err != nil {
+			return nil, err
+		}
+		s.recordConfigUpdate(ctx, configUUID, ouID, projectName, agentName, existingConfig, req)
+		return updated, nil
 	}
 
 	// Load environments once; used to key existingEnvMap by name and to validate request envs.
@@ -4327,24 +4343,96 @@ func (s *agentConfigurationService) recordConfigUpdate(ctx context.Context, conf
 		updatedFields = append(updatedFields, "environmentVariables")
 	}
 
-	// A real audit record. This previously wrote only an slog line labelled as
-	// an audit log: it carried no actor, no outcome and no durability, so it
-	// could not answer who changed the configuration.
-	audit.Record(
-		ctx, audit.ActionAgentConfigUpdate,
+	opts := []audit.Option{
 		audit.Org(ouID),
 		audit.ResourceNamed("agent-config", configUUID.String(), configName),
 		audit.Project(projectName),
 		audit.Detail("agentName", agentName),
 		audit.Detail("configName", configName),
 		audit.Detail("updatedFields", updatedFields),
-	)
+	}
+	if existingConfig != nil {
+		opts = append(opts, audit.Detail("configType", models.AgentConfigTypeFromID(existingConfig.TypeID)))
+	}
+	if req.EnvMappings != nil {
+		opts = append(opts, audit.Detail("providerNames", configProviderNames(req.EnvMappings)))
+	}
+
+	// A real audit record. This previously wrote only an slog line labelled as
+	// an audit log: it carried no actor, no outcome and no durability, so it
+	// could not answer who changed the configuration.
+	audit.Record(ctx, audit.ActionAgentConfigUpdate, opts...)
 	s.logger.Info(
 		"Agent configuration updated successfully",
 		"configUUID", configUUID,
 		"ouID", ouID,
 		"updatedFields", updatedFields,
 	)
+}
+
+// recordConfigCreate records a configuration added to an agent, LLM or MCP
+// alike. Creating one mints an API key per environment, and those keys have
+// their own api-key:create records; this is the record that says a
+// configuration was added, which agent it was added to and what it binds.
+func (s *agentConfigurationService) recordConfigCreate(ctx context.Context, ouID, projectName, agentName string,
+	req models.CreateAgentModelConfigRequest, created *models.AgentModelConfigResponse,
+) {
+	if created == nil {
+		return
+	}
+	configType := created.Type
+	if configType == "" {
+		configType = req.Type
+	}
+	audit.Record(
+		ctx, audit.ActionAgentConfigCreate,
+		audit.Org(ouID),
+		audit.ResourceNamed("agent-config", created.UUID, created.Name),
+		audit.Project(projectName),
+		audit.Detail("agentName", agentName),
+		audit.Detail("configName", created.Name),
+		audit.Detail("configType", configType),
+		audit.Detail("environmentCount", len(req.EnvMappings)),
+		audit.Detail("providerNames", configProviderNames(req.EnvMappings)),
+	)
+}
+
+// recordConfigDelete records a configuration removed from an agent, LLM or MCP
+// alike.
+func recordConfigDelete(ctx context.Context, ouID, projectName, agentName string,
+	config *models.AgentConfiguration, environmentCount int,
+) {
+	audit.Record(
+		ctx, audit.ActionAgentConfigDelete,
+		audit.Org(ouID),
+		audit.ResourceNamed("agent-config", config.UUID.String(), config.Name),
+		audit.Project(projectName),
+		audit.Detail("agentName", agentName),
+		audit.Detail("configName", config.Name),
+		audit.Detail("configType", models.AgentConfigTypeFromID(config.TypeID)),
+		audit.Detail("environmentCount", environmentCount),
+	)
+}
+
+// configProviderNames returns the distinct provider (LLM) or proxy (MCP) names
+// a configuration's environment mappings bind, sorted so that two records of
+// the same binding compare equal.
+func configProviderNames(mappings map[string]models.EnvModelConfigRequest) []string {
+	seen := make(map[string]struct{}, len(mappings))
+	names := make([]string, 0, len(mappings))
+	for _, m := range mappings {
+		name := strings.TrimSpace(m.ProviderName)
+		if name == "" {
+			continue
+		}
+		if _, dup := seen[name]; dup {
+			continue
+		}
+		seen[name] = struct{}{}
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	return names
 }
 
 // DeleteMCP deletes an MCP proxy mapping and all associated resources.
@@ -4583,15 +4671,7 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 		return err
 	}
 
-	audit.Record(
-		ctx, audit.ActionAgentConfigDelete,
-		audit.Org(ouID),
-		audit.ResourceNamed("agent-config", configUUID.String(), existingConfig.Name),
-		audit.Project(projectName),
-		audit.Detail("agentName", agentName),
-		audit.Detail("configName", existingConfig.Name),
-		audit.Detail("environmentCount", len(mappings)),
-	)
+	recordConfigDelete(ctx, ouID, projectName, agentName, existingConfig, len(mappings))
 	s.logger.Info(
 		"Agent configuration deleted successfully",
 		"configUUID", configUUID,
@@ -4821,6 +4901,7 @@ func (s *agentConfigurationService) deleteMCPConfig(ctx context.Context, existin
 	}); err != nil {
 		return fmt.Errorf("failed to delete MCP configuration: %w", err)
 	}
+	recordConfigDelete(ctx, ouID, projectName, agentName, existingConfig, len(mappings))
 
 	// Removing this config drops its scopes from the agent's AgentID scope union
 	// just as much as adding one grows it (see createMCPConfig's identical call)

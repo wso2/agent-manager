@@ -211,9 +211,10 @@ func withToolAudit[T any](
 			log.Info("mcp tool succeeded", "tool", toolName, "duration_ms", duration)
 		}
 
-		if audited {
-			// A handler that already emitted its own semantic record marks the
-			// request scope, so this does not double-record; see audit.Record.
+		// A handler whose service already recorded this action, with the
+		// resource named, needs no second record without it. A failure is
+		// always recorded here: the service records only what succeeded.
+		if audited && (err != nil || !audit.RecordedInRequest(ctx, action)) {
 			audit.Record(
 				ctx, action,
 				audit.SurfaceOpt(audit.SurfaceMCP),

@@ -166,3 +166,119 @@ func TestConfigUpdateRecordSurvivesAMissingExistingConfig(t *testing.T) {
 	_, ok := findEvent(sink.captured(), audit.ActionAgentConfigUpdate)
 	require.True(t, ok, "a record must still be emitted, even unnamed")
 }
+
+// TestConfigCreateRecordNamesWhatWasAdded is the record that was missing:
+// adding a config to an agent left only its api-key:create records, which
+// say a key was minted but not that a config was added, to which agent, or
+// what it binds.
+func TestConfigCreateRecordNamesWhatWasAdded(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	svc := &agentConfigurationService{logger: discardLogger()}
+	req := models.CreateAgentModelConfigRequest{
+		Name: "openai-config",
+		Type: models.AgentConfigTypeLLM,
+		EnvMappings: map[string]models.EnvModelConfigRequest{
+			"production":  {ProviderName: "openai-prod"},
+			"development": {ProviderName: "openai-dev"},
+			"staging":     {ProviderName: "openai-dev"},
+		},
+	}
+	created := &models.AgentModelConfigResponse{UUID: "cfg-1", Name: "openai-config", Type: models.AgentConfigTypeLLM}
+
+	svc.recordConfigCreate(ctx, "ou-1", "proj", "agent", req, created)
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigCreate)
+	require.True(t, ok, "adding a config must be recorded as agent-config:create")
+	require.Equal(t, "agent-config", e.ResourceType)
+	require.Equal(t, "cfg-1", e.ResourceID)
+	require.Equal(t, "openai-config", e.ResourceName)
+	require.Equal(t, "proj", e.ProjectName)
+	require.Equal(t, "agent", e.Details["agentName"])
+	require.Equal(t, "llm", e.Details["configType"])
+	require.EqualValues(t, 3, e.Details["environmentCount"])
+	require.Equal(t, []string{"openai-dev", "openai-prod"}, e.Details["providerNames"],
+		"provider names are listed once each, sorted")
+}
+
+// TestConfigCreateRecordCarriesNoCredential pins what the record may hold. A
+// config's request carries per-environment policies and resilience settings,
+// and creating it mints keys; none of that belongs in this record.
+func TestConfigCreateRecordCarriesNoCredential(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	svc := &agentConfigurationService{logger: discardLogger()}
+	req := models.CreateAgentModelConfigRequest{
+		Name: "mcp-config", Type: models.AgentConfigTypeMCP,
+		EnvMappings: map[string]models.EnvModelConfigRequest{"dev": {ProviderName: "github-mcp"}},
+	}
+	svc.recordConfigCreate(ctx, "ou-1", "proj", "agent", req,
+		&models.AgentModelConfigResponse{UUID: "cfg-2", Name: "mcp-config", Type: models.AgentConfigTypeMCP})
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigCreate)
+	require.True(t, ok)
+	require.ElementsMatch(t,
+		[]string{"agentName", "configName", "configType", "environmentCount", "providerNames"},
+		keysOf(e.Details), "only names and counts; no policies, keys or secret references")
+	_, dropped := e.Details["_droppedKeys"]
+	require.False(t, dropped, "every detail written must be declared in the action's schema")
+}
+
+// TestConfigCreateRecordSkipsANilResponse keeps a defensive path quiet: with
+// nothing created there is nothing to record.
+func TestConfigCreateRecordSkipsANilResponse(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	svc := &agentConfigurationService{logger: discardLogger()}
+	svc.recordConfigCreate(ctx, "ou-1", "proj", "agent", models.CreateAgentModelConfigRequest{}, nil)
+	flush()
+
+	_, ok := findEvent(sink.captured(), audit.ActionAgentConfigCreate)
+	require.False(t, ok)
+}
+
+// TestConfigDeleteRecordSaysWhichKindOfConfig covers MCP configs, whose removal
+// was recorded only as the route's agent:delete, which reads as if the agent
+// itself was deleted.
+func TestConfigDeleteRecordSaysWhichKindOfConfig(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	config := &models.AgentConfiguration{UUID: uuid.New(), Name: "github-tools", TypeID: models.AgentConfigTypeIDMCP}
+	recordConfigDelete(ctx, "ou-1", "proj", "agent", config, 2)
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigDelete)
+	require.True(t, ok)
+	require.Equal(t, "github-tools", e.ResourceName)
+	require.Equal(t, "mcp", e.Details["configType"])
+	require.EqualValues(t, 2, e.Details["environmentCount"])
+}
+
+// TestConfigUpdateRecordNamesTheTypeAndNewProviders covers the provider switch
+// a config update can make: which providers the config binds after the change.
+func TestConfigUpdateRecordNamesTheTypeAndNewProviders(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	svc := &agentConfigurationService{logger: discardLogger()}
+	existing := &models.AgentConfiguration{UUID: uuid.New(), Name: "cfg", TypeID: models.AgentConfigTypeIDLLM}
+	svc.recordConfigUpdate(ctx, existing.UUID, "ou-1", "proj", "agent", existing,
+		models.UpdateAgentModelConfigRequest{
+			EnvMappings: map[string]models.EnvModelConfigRequest{"dev": {ProviderName: "anthropic"}},
+		})
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigUpdate)
+	require.True(t, ok)
+	require.Equal(t, "llm", e.Details["configType"])
+	require.Equal(t, []string{"anthropic"}, e.Details["providerNames"])
+}
+
+func keysOf(m map[string]any) []string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return keys
+}
