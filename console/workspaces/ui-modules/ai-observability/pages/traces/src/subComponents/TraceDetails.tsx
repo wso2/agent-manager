@@ -17,7 +17,7 @@
  */
 
 import { Box, Card, CircularProgress, Stack, Typography } from "@wso2/oxygen-ui";
-import { useTrace, useSpanDetail } from "@agent-management-platform/api-client";
+import { useTrace, useSpanDetail, type TracePlane } from "@agent-management-platform/api-client";
 import { FadeIn, NoDataFound } from "@agent-management-platform/views";
 import { Span, TraceSpanSummary } from "@agent-management-platform/types";
 import { Workflow } from "@wso2/oxygen-ui-icons-react";
@@ -83,6 +83,8 @@ interface TraceDetailsProps {
   environment: string;
   startTime: string;
   endTime: string;
+  /** The plane the trace is read from; unset reads the current one. */
+  plane?: TracePlane;
 }
 export function TraceDetails({
   traceId,
@@ -92,6 +94,7 @@ export function TraceDetails({
   environment,
   startTime,
   endTime,
+  plane = "current",
 }: TraceDetailsProps) {
   const {
     data: traceDetails,
@@ -106,6 +109,7 @@ export function TraceDetails({
     traceId,
     startTime,
     endTime,
+    plane,
   );
 
   const [selectedSpanId, setSelectedSpanId] = useState<string | null>(null);
@@ -141,7 +145,7 @@ export function TraceDetails({
     isPending: isSpanDetailPending,
     isError: isSpanDetailError,
   } = useSpanDetail(
-    { organization, project, agent: component },
+    { organization, project, agent: component, plane },
     traceId,
     selectedSpanId,
     !!traceDetails?.spans?.length && !!selectedSpanId,

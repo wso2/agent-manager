@@ -32,7 +32,7 @@ import {
   normalizeTraceFilters,
   type ObserverTraceListParams,
 } from "../apis/traces";
-import type { TraceScope } from "../apis/traceAccess";
+import type { TracePlane, TraceScope } from "../apis/traceAccess";
 import { useTraceReader, useTraceReaders } from "./traceAccess";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
@@ -52,6 +52,8 @@ export interface TraceListOptions {
   filters?: TraceFilters;
   /** Turns off focus and reconnect refetches, which would drop pages loaded with loadMore. */
   paged?: boolean;
+  /** The plane to read; unset reads the current one. */
+  plane?: TracePlane;
 }
 
 /** Trace list for the window and filters, with cursor paging and newer-trace polling. */
@@ -67,7 +69,8 @@ export function useTraceList(
   customEndTime?: string,
   options?: TraceListOptions,
 ) {
-  const reader = useTraceReader({ organization, project, agent: component });
+  const plane = options?.plane ?? "current";
+  const reader = useTraceReader({ organization, project, agent: component, plane });
   const hasCustomRange = !!customStartTime && !!customEndTime;
   const pageSize = limit ?? 10;
   const [traceList, setTraceList] = useState<TraceListWithRange | null>(null);
@@ -114,6 +117,7 @@ export function useTraceList(
       project,
       component,
       environment,
+      plane,
       timeRange,
       pageSize,
       sortOrder,
@@ -152,7 +156,7 @@ export function useTraceList(
     setIsLoadingMore(false);
     lastFetchedRangeRef.current = null;
     nextCursorRef.current = undefined;
-  }, [scopeParams, timeRange, customStartTime, customEndTime]);
+  }, [scopeParams, plane, timeRange, customStartTime, customEndTime]);
 
   useEffect(() => {
     if (!queryResult.data) return;
@@ -330,8 +334,9 @@ export function useTrace(
   traceId: string,
   startTime: string | undefined,
   endTime: string | undefined,
+  plane: TracePlane = "current",
 ) {
-  const reader = useTraceReader({ organization, project, agent: component });
+  const reader = useTraceReader({ organization, project, agent: component, plane });
   const query = useApiQuery({
     queryKey: [
       "trace",
@@ -339,6 +344,7 @@ export function useTrace(
       project,
       component,
       environment,
+      plane,
       traceId,
       startTime,
       endTime,
@@ -379,7 +385,13 @@ export function useSpanDetail(
   const reader = useTraceReader(scope);
   return useApiQuery({
     queryKey: [
-      "span-detail", scope?.organization, scope?.project, scope?.agent, traceId, spanId,
+      "span-detail",
+      scope?.organization,
+      scope?.project,
+      scope?.agent,
+      scope?.plane ?? "current",
+      traceId,
+      spanId,
     ],
     queryFn: async () => {
       return getSpanDetail({ traceId: traceId!, spanId: spanId! }, reader);
@@ -395,6 +407,8 @@ export type ExportTracesParams = Pick<
   organization: string;
   project: string;
   component: string;
+  /** The plane to read; unset reads the current one. */
+  plane?: TracePlane;
 };
 
 /** Mutation that exports traces for the current window and filters. */
@@ -415,6 +429,7 @@ export function useExportTraces() {
         limit,
         sortOrder,
         filters,
+        plane,
       } = params;
 
       return exportTraces(
@@ -425,7 +440,7 @@ export function useExportTraces() {
           sortOrder,
           filters,
         },
-        readerFor({ organization, project, agent: component }),
+        readerFor({ organization, project, agent: component, plane }),
       );
     },
   });

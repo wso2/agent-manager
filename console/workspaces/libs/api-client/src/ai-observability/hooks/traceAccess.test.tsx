@@ -201,6 +201,22 @@ describe("useTraceReader", () => {
     await expect(reader()).rejects.toThrow("gave no query URL");
   });
 
+  it("reads older traces on the shared plane while the organization has its own", async () => {
+    const own = "https://traces.acme.example.com";
+    mockSetup.mockResolvedValue({ ...SETUP, plane: "own", queryUrl: own, sharedQueryUrl: SETUP.queryUrl });
+    render({ ...SCOPE, plane: "shared" });
+    await expect(reader()).resolves.toEqual({ ...ACCESS, token: "user-token" });
+    render({ ...SCOPE, plane: "current" });
+    await expect(reader()).resolves.toMatchObject({ queryUrl: own });
+    render(SCOPE);
+    await expect(reader()).resolves.toMatchObject({ queryUrl: own });
+  });
+
+  it("reads the one plane for older traces while the organization uses the shared plane", async () => {
+    render({ ...SCOPE, plane: "shared" });
+    await expect(reader()).resolves.toMatchObject({ queryUrl: SETUP.queryUrl });
+  });
+
   it("refuses while the scope is incomplete", async () => {
     render({ organization: "org", project: "proj" });
     await expect(reader()).rejects.toThrow("Missing required parameters");

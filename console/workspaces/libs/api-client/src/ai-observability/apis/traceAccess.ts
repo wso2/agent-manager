@@ -16,11 +16,19 @@
  * under the License.
  */
 
+/**
+ * The plane traces are read from: the organization's current one, or the shared plane, where
+ * traces sent before the organization connected its own plane stay.
+ */
+export type TracePlane = "current" | "shared";
+
 /** The agent whose traces are read, by name. */
 export interface TraceScope {
   organization: string;
   project: string;
   agent: string;
+  /** Unset reads the current plane. */
+  plane?: TracePlane;
 }
 
 /** Where one agent's traces are read, and the IDs that name the agent there. */

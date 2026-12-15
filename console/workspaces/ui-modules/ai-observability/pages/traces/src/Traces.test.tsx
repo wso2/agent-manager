@@ -49,13 +49,20 @@ vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: { TraceOpened: "trace_opened", DownloadArtifact: "download_artifact" },
   useTrace: vi.fn(() => ({ data: undefined, isLoading: true, isTruncated: false })),
   useSpanDetail: vi.fn(() => ({ data: undefined, isLoading: false })),
+  useAgentSetup: vi.fn(() => ({ data: { plane: "shared" } })),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   EnvironmentSelector: () => null,
   copyToClipboard: vi.fn(() => Promise.resolve(true)),
 }));
 
-import { useExportTraces, useTrace, useTraceList } from "@agent-management-platform/api-client";
+import {
+  useAgentSetup,
+  useExportTraces,
+  useSpanDetail,
+  useTrace,
+  useTraceList,
+} from "@agent-management-platform/api-client";
 import { copyToClipboard } from "@agent-management-platform/shared-component";
 import { TracesComponent } from "./Traces.Component";
 import {
@@ -972,7 +979,8 @@ describe("TracesComponent tool and MCP server filters", () => {
     renderPage("?timeRange=1h");
 
     expect(mockUseTraceList.mock.lastCall).toEqual([
-      "ns", "p", "a", "dev", "1h", 10, "desc", undefined, undefined, { filters: {}, paged: true },
+      "ns", "p", "a", "dev", "1h", 10, "desc", undefined, undefined,
+      { filters: {}, paged: true, plane: "current" },
     ]);
     expect(currentParams().toString()).toBe("timeRange=1h");
   });
@@ -1190,6 +1198,7 @@ describe("TracesComponent trace ID search", () => {
       "not-in-the-list",
       "2026-10-01T09:00:00Z",
       "2026-10-01T11:00:00Z",
+      "current",
     ]);
     expect(lastFilters()).toEqual({});
   });
@@ -1613,5 +1622,66 @@ describe("TracesComponent infinite scroll", () => {
     const position = lastRow.compareDocumentPosition(sentinel);
     expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sentinel.closest("tr")).not.toBe(lastRow);
+  });
+});
+
+describe("TracesComponent older traces", () => {
+  const ownPlane = () =>
+    vi.mocked(useAgentSetup).mockReturnValue({
+      data: { plane: "own" },
+    } as unknown as ReturnType<typeof useAgentSetup>);
+  const readPlane = () => mockUseTraceList.mock.lastCall?.[9]?.plane;
+
+  it("shows no Older traces link while the organization uses the shared plane", () => {
+    renderPage();
+    expect(screen.queryByRole("link", { name: "Older traces" })).not.toBeInTheDocument();
+    expect(readPlane()).toBe("current");
+  });
+
+  it("opens the same list on the shared plane, and goes back, while the organization has its own", () => {
+    ownPlane();
+    renderPage("?status=error&selectedTrace=t-err");
+    expect(readPlane()).toBe("current");
+
+    fireEvent.click(screen.getByRole("link", { name: "Older traces", hidden: true }));
+    expect(currentParams().get("plane")).toBe("shared");
+    expect(currentParams().get("status")).toBe("error");
+    expect(currentParams().get("selectedTrace")).toBeNull();
+    expect(readPlane()).toBe("shared");
+    expect(screen.getByText(/These are older traces, read from the shared plane/))
+      .toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Older traces" })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("link", { name: "Current traces" }));
+    expect(currentParams().get("plane")).toBeNull();
+    expect(readPlane()).toBe("current");
+  });
+
+  it("reads the open trace and the export from the plane the list reads", async () => {
+    ownPlane();
+    const exportTraces = vi.fn(() => Promise.resolve({ traces: [], totalCount: 0 }));
+    vi.mocked(useExportTraces).mockReturnValue({
+      mutateAsync: exportTraces,
+      isPending: false,
+    } as unknown as ReturnType<typeof useExportTraces>);
+    Object.assign(URL, { createObjectURL: vi.fn(() => "blob:export"), revokeObjectURL: vi.fn() });
+    const click = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+    vi.mocked(useTrace).mockReturnValue({
+      data: { spans: [{ spanId: "s1", spanName: "agent" }] },
+      isPending: false,
+      isTruncated: false,
+    } as unknown as ReturnType<typeof useTrace>);
+
+    try {
+      renderPage("?plane=shared&selectedTrace=t-ok");
+      expect(vi.mocked(useTrace).mock.lastCall?.[7]).toBe("shared");
+      expect(vi.mocked(useSpanDetail).mock.lastCall?.[0]).toMatchObject({ plane: "shared" });
+
+      fireEvent.click(screen.getByRole("button", { name: "Export", hidden: true }));
+      await waitFor(() => expect(exportTraces).toHaveBeenCalled());
+      expect(exportTraces).toHaveBeenCalledWith(expect.objectContaining({ plane: "shared" }));
+    } finally {
+      click.mockRestore();
+    }
   });
 });

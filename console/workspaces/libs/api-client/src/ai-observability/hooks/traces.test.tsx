@@ -383,6 +383,22 @@ describe("useTraceList cursor paging", () => {
     expect(result.current.traceList?.traces.map((t) => t.traceId)).toEqual(["t9", "t8"]);
   });
 
+  it("starts the list again from the first page when it reads another plane", async () => {
+    mockList
+      .mockResolvedValueOnce(page([trace("t1", "2026-10-02T09:50:00Z")], { nextCursor: "c1" }))
+      .mockResolvedValueOnce(page([trace("old", "2026-10-02T09:10:00Z")]));
+
+    const result = renderTraceList({ plane: "current" });
+    await waitFor(() => result.current.traceList?.traces[0]?.traceId === "t1");
+    act(() => result.setOptions({ plane: "shared" }));
+
+    await waitFor(() => result.current.traceList?.traces[0]?.traceId === "old");
+    expect(result.current.traceList?.traces.map((t) => t.traceId)).toEqual(["old"]);
+    expect(mockList.mock.calls[1][0].cursor).toBeUndefined();
+    expect(mockList.mock.calls[1][1]).not.toBe(mockList.mock.calls[0][1]);
+    expect(result.current.hasMore).toBe(false);
+  });
+
   it("sends the filters on the first page", async () => {
     mockList.mockResolvedValueOnce(page([]));
 

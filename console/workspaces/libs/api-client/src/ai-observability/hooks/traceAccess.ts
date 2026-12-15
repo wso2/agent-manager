@@ -59,7 +59,9 @@ export function useTraceReaders(): (scope: TraceScope) => TraceReader {
       ]);
       const projectId = project.metadata.uid;
       const agentId = agent.uuid;
-      const queryUrl = setup.queryUrl;
+      // The shared plane's address differs only while the organization has its own plane.
+      const queryUrl =
+        scope.plane === "shared" && setup.plane === "own" ? setup.sharedQueryUrl : setup.queryUrl;
       if (!projectId || !agentId || !queryUrl) {
         throw new Error(
           "The project or the agent has no ID, or the observability module gave no query URL",
@@ -74,12 +76,12 @@ export function useTraceReaders(): (scope: TraceScope) => TraceReader {
 /** A reader of scope's traces; it refuses while scope is incomplete. */
 export function useTraceReader(scope: Partial<TraceScope> | undefined): TraceReader {
   const readerFor = useTraceReaders();
-  const { organization, project, agent } = scope ?? {};
+  const { organization, project, agent, plane } = scope ?? {};
   return useMemo(
     () =>
       organization && project && agent
-        ? readerFor({ organization, project, agent })
+        ? readerFor({ organization, project, agent, plane })
         : () => Promise.reject(new Error("Missing required parameters")),
-    [readerFor, organization, project, agent],
+    [readerFor, organization, project, agent, plane],
   );
 }

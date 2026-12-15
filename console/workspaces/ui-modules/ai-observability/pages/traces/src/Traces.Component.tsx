@@ -25,7 +25,7 @@ import {
   PageLayout,
   useTimeRangeParams,
 } from "@agent-management-platform/views";
-import { useParams, useSearchParams } from "react-router-dom";
+import { Link as RouterLink, useParams, useSearchParams } from "react-router-dom";
 import {
   GetTraceListPathParams,
   TraceExportResponse,
@@ -44,7 +44,9 @@ import {
   useGetAgent,
   useGetOrganization,
   useListEnvironments,
+  useAgentSetup,
   type TraceListWithRange,
+  type TracePlane,
   ConsoleAction,
   useTrack,
 } from "@agent-management-platform/api-client";
@@ -61,8 +63,10 @@ import {
   Alert,
   CircularProgress,
   IconButton,
+  Link,
   Snackbar,
   Tooltip,
+  Typography,
 } from "@wso2/oxygen-ui";
 
 // Warning lines for an export file that may be partial, or null when it is complete.
@@ -129,6 +133,18 @@ export const TracesComponent: React.FC = () => {
   const [exportWarning, setExportWarning] = useState<string[] | null>(null);
   const [drawerFullscreen, setDrawerFullscreen] = useState(false);
 
+  // Traces sent before the organization connected its own plane stay on the shared plane.
+  const { data: setup } = useAgentSetup(true);
+  const ownPlane = setup?.plane === "own";
+  const plane: TracePlane = searchParams.get("plane") === "shared" ? "shared" : "current";
+  const planeHref = (next: TracePlane) => {
+    const params = new URLSearchParams(searchParams);
+    if (next === "shared") params.set("plane", "shared");
+    else params.delete("plane");
+    params.delete("selectedTrace");
+    return `?${params.toString()}`;
+  };
+
   const { customStartTime, customEndTime, hasCustomRange } = useTimeRangeParams(
     searchParams,
     setSearchParams,
@@ -189,7 +205,7 @@ export const TracesComponent: React.FC = () => {
     sortOrder,
     customStartTime,
     customEndTime,
-    { filters, paged: true },
+    { filters, paged: true, plane },
   );
 
   // Resolved time range used by the TraceDetails drawer.
@@ -305,6 +321,7 @@ export const TracesComponent: React.FC = () => {
         sortOrder,
         limit,
         filters,
+        plane,
       });
 
       // Create a blob from the JSON data
@@ -342,7 +359,7 @@ export const TracesComponent: React.FC = () => {
     sortOrder,
     limit,
     filters,
-    hasActiveFilters,
+    plane,
     exportTracesAsync,
     hasCustomRange,
     customStartTime,
@@ -396,6 +413,24 @@ export const TracesComponent: React.FC = () => {
         disableIcon
         actions={<EnvironmentSelector />}
       >
+        {ownPlane && plane === "current" && (
+          <Typography variant="body2" color="text.secondary" sx={{ mb: 2 }}>
+            Traces sent before your organization connected its own plane are on the shared
+            plane.{" "}
+            <Link component={RouterLink} to={planeHref("shared")} underline="hover">
+              Older traces
+            </Link>
+          </Typography>
+        )}
+        {ownPlane && plane === "shared" && (
+          <Alert severity="info" sx={{ mb: 2 }}>
+            These are older traces, read from the shared plane: traces sent before your
+            organization connected its own plane.{" "}
+            <Link component={RouterLink} to={planeHref("current")}>
+              Current traces
+            </Link>
+          </Alert>
+        )}
         <TraceFilterBar
           filters={filters}
           time={time}
@@ -483,6 +518,7 @@ export const TracesComponent: React.FC = () => {
                 environment={environmentName!}
                 startTime={resolvedTimeRange.startTime}
                 endTime={resolvedTimeRange.endTime}
+                plane={plane}
               />
             ) : null}
           </DrawerContent>
