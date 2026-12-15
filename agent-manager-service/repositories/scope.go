@@ -77,6 +77,10 @@ func EnsureOrg(ctx context.Context, db *gorm.DB, ouID string) (uuid.UUID, error)
 			slog.ErrorContext(ctx, "recording a new organization's default environment event failed; created without it",
 				"orgId", orgID.String(), "error", emitErr)
 		}
+		// A new organization starts with the default subscription plans (DEFAULT_SUBSCRIPTION_PLANS_ENABLED).
+		if config.GetConfig().DefaultSubscriptionPlansEnabled {
+			createDefaultSubscriptionPlans(ctx, tx, orgID.String())
+		}
 		return nil
 	})
 	if txErr != nil {

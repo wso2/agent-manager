@@ -24,7 +24,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
 
-// The short names the routes use are the manifest's permissions: the plans' and publishing's.
+// The short names the routes use are the manifest's permissions: the webhook secrets' and publishing's. Plans are
+// core resources (subscription_plan:*), not the module's.
 func TestPermissionNamesMatchManifest(t *testing.T) {
 	mf := Module().Manifest()
 	var names []string
@@ -33,7 +34,6 @@ func TestPermissionNamesMatchManifest(t *testing.T) {
 	}
 	assert.Equal(t, Name, mf.Name)
 	want := []string{
-		PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
 		PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
 	}
 	for _, a := range portalperm.Actions {

@@ -31,6 +31,7 @@ export interface MCPPolicyDefinition {
   provider: string;
   categories: string[];
   isLatest: boolean;
+  unavailableReason?: string;
 }
 
 export interface MCPPoliciesCatalogResponse {
@@ -108,65 +109,78 @@ export function useMCPPoliciesCatalog(orgName?: string) {
       }
 
       const token = await getToken();
-      const available = await listAvailableMCPPolicies(
-        { orgName },
-        async () => token,
-      );
-      const availableVersions = new Set(
-        (available.list ?? []).map(
-          (policy) => `${policy.name}:${normalizePolicyVersionToMinor(policy.version)}`,
-        ),
-      );
-      const gatewayVersionByPolicyMinor = new Map(
-        (available.list ?? []).map((policy) => [
-          `${policy.name}:${normalizePolicyVersionToMinor(policy.version)}`,
-          policy.version,
-        ]),
-      );
-      if (availableVersions.size === 0) {
-        return { count: 0, data: [] };
-      }
-
-      const res = await fetch(url, {
-        headers: token
-          ? { Authorization: `Bearer ${token}` }
-          : undefined,
-      });
+      const [available, res] = await Promise.all([
+        listAvailableMCPPolicies({ orgName }, async () => token),
+        fetch(url, {
+          headers: token
+            ? { Authorization: `Bearer ${token}` }
+            : undefined,
+        }),
+      ]);
       if (!res.ok) {
         const text = await res.text().catch(() => "");
         throw new Error(
           text || `Failed to fetch MCP policies catalog: ${res.status}`,
         );
       }
+      const gatewayPolicies = available.list ?? [];
+      // The version the gateways run of each policy at each major version, the highest minor when
+      // they report several.
+      const gatewayVersionByMajor = new Map<string, string>();
+      for (const policy of gatewayPolicies) {
+        const key = `${policy.name}:${normalizePolicyVersionToMajor(policy.version)}`;
+        const known = gatewayVersionByMajor.get(key);
+        if (!known || compareMinor(policy.version, known) > 0) {
+          gatewayVersionByMajor.set(key, policy.version);
+        }
+      }
       const catalog = (await res.json()) as MCPPoliciesCatalogResponse;
-      const data: MCPPolicyDefinition[] = (catalog.data ?? [])
-        .filter((policy) =>
-          availableVersions.has(
-            `${policy.name}:${normalizePolicyVersionToMinor(policy.version)}`,
-          ),
-        )
-        .map((policy) => {
-          const policyHubVersion = policy.version;
-          const gatewayVersion = gatewayVersionByPolicyMinor.get(
-            `${policy.name}:${normalizePolicyVersionToMinor(policy.version)}`,
-          );
-          return {
+      // Every MCP policy the hub lists, saved at its major version. A policy the gateways run at
+      // that major version is described at the minor version they run (the hub keeps the older
+      // versions' definitions), so its settings are the ones the gateways take. Any other is listed
+      // with the reason it can't be added.
+      const seen = new Set<string>();
+      const data: MCPPolicyDefinition[] = [];
+      for (const policy of catalog.data ?? []) {
+        const version = normalizePolicyVersionToMajor(policy.version);
+        const key = `${policy.name}:${version}`;
+        if (seen.has(key)) continue;
+        seen.add(key);
+        const gatewayVersion = gatewayVersionByMajor.get(key);
+        if (gatewayVersion) {
+          data.push({
             ...policy,
-            version: normalizePolicyVersionToMajor(
-              gatewayVersion ?? policy.version,
-            ),
-            policyHubVersion,
-          };
+            version,
+            // A gateway newer than the hub's latest is described by the hub's latest.
+            policyHubVersion: compareMinor(gatewayVersion, policy.version) > 0
+              ? policy.version
+              : normalizePolicyVersionToMinor(gatewayVersion),
+          });
+          continue;
+        }
+        const otherMajors = [
+          ...new Set(
+            gatewayPolicies
+              .filter((gw) => gw.name === policy.name)
+              .map((gw) => normalizePolicyVersionToMajor(gw.version)),
+          ),
+        ];
+        data.push({
+          ...policy,
+          version,
+          policyHubVersion: policy.version,
+          unavailableReason: otherMajors.length > 0
+            ? `The organization's gateways run ${otherMajors.join(", ")} of this policy, not ${version}.`
+            : "Not every gateway of the organization runs this policy.",
         });
+      }
       // Policies the gateways report that the policy hub doesn't list for MCP yet, described here
       // and shown only while the gateways have them (with the gateways' version).
       for (const known of GATEWAY_ONLY_MCP_POLICIES) {
-        if (data.some((policy) => policy.name === known.name)) continue;
-        const gatewayVersion = (available.list ?? []).find(
-          (policy) =>
-            policy.name === known.name &&
-            normalizePolicyVersionToMajor(policy.version) === known.major,
-        )?.version;
+        if (data.some((policy) => policy.name === known.name && policy.version === known.major)) {
+          continue;
+        }
+        const gatewayVersion = gatewayVersionByMajor.get(`${known.name}:${known.major}`);
         if (!gatewayVersion) continue;
         data.push({
           ...known.definition,
@@ -175,6 +189,10 @@ export function useMCPPoliciesCatalog(orgName?: string) {
           policyHubVersion: undefined,
         });
       }
+      // The policies that can be added first, each group in the hub's order.
+      data.sort(
+        (a, b) => Number(Boolean(a.unavailableReason)) - Number(Boolean(b.unavailableReason)),
+      );
       return {
         ...catalog,
         count: data.length,
@@ -248,6 +266,13 @@ function normalizePolicyVersionToMinor(version: string): string {
     return trimmedVersion;
   }
   return `${major}.${minor}`;
+}
+
+/** Orders two versions of one major version by their minor version; 0 when either isn't numeric. */
+function compareMinor(a: string, b: string): number {
+  const minor = (version: string) => Number(normalizePolicyVersionToMinor(version).split(".")[1]);
+  const diff = minor(a) - minor(b);
+  return Number.isNaN(diff) ? 0 : diff;
 }
 
 function normalizePolicyVersionToMajor(version: string): string {

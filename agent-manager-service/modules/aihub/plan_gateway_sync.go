@@ -22,7 +22,9 @@ import (
 	"errors"
 	"strings"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
 
 // Gateway sync, as the gateways expect it from any control plane, through planSource (the
@@ -34,9 +36,9 @@ import (
 // gatewayUnits are the throttle units a gateway takes for its single limit.
 var gatewayUnits = map[string]bool{"MINUTE": true, "HOUR": true, "DAY": true, "MONTH": true}
 
-// planSource lists an organization's plans for its gateways.
+// planSource lists an organization's plans, which the core keeps, and the subscriptions to them for its gateways.
 type planSource struct {
-	plans         *planService
+	plans         corePlans
 	subscriptions *subscriptionService
 }
 
@@ -49,7 +51,7 @@ func (s planSource) GetPlan(ctx context.Context, orgID, planID string) (subplanv
 	if err != nil {
 		return subplanv1.Plan{}, false, err
 	}
-	return gatewayPlan(p.UUID, p.Handle, p.Name, p.Status, p.Conditions, p), true, nil
+	return gatewayPlan(p.ID, p.Handle, p.DisplayName, p.Status, planConditions(p), p), true, nil
 }
 
 // ListSubscriptions lists the subscriptions to an artifact, with their keys, for gateways.
@@ -67,27 +69,22 @@ func (s planSource) GetSubscription(ctx context.Context, orgID, id string) (subp
 	return s.subscriptions.get(ctx, orgID, id)
 }
 
-// pageSize bounds one read of the plans; ListPlans reads them all, page by page.
-const pageSize = 500
-
+// ListPlans lists every plan of the organization, deprecated ones included.
 func (s planSource) ListPlans(ctx context.Context, orgID string) ([]subplanv1.Plan, error) {
-	var out []subplanv1.Plan
-	for offset := 0; ; offset += pageSize {
-		page, _, err := s.plans.list(ctx, orgID, listOptions{Limit: pageSize, Offset: offset})
-		if err != nil {
-			return nil, err
-		}
-		for _, p := range page {
-			out = append(out, gatewayPlan(p.UUID, p.Handle, p.Name, p.Status, p.Conditions, p))
-		}
-		if len(page) < pageSize {
-			return out, nil
-		}
+	plans, err := s.plans.list(ctx, orgID)
+	if err != nil {
+		return nil, err
 	}
+	out := make([]subplanv1.Plan, 0, len(plans))
+	for i := range plans {
+		p := &plans[i]
+		out = append(out, gatewayPlan(p.ID, p.Handle, p.DisplayName, p.Status, planConditions(p), p))
+	}
+	return out, nil
 }
 
 // gatewayPlan is a plan as gateways see it. full carries the dates when the caller has the stored plan.
-func gatewayPlan(id, handle, name, status string, conditions []Condition, full *plan) subplanv1.Plan {
+func gatewayPlan(id, handle, name, status string, conditions []subscriptionplan.Condition, full *modkit.SubscriptionPlan) subplanv1.Plan {
 	out := subplanv1.Plan{ID: id, Handle: handle, Name: name, Status: status, StopOnQuotaReach: true}
 	for _, c := range conditions {
 		out.Conditions = append(out.Conditions, subplanv1.Condition{ID: c.ID, Type: c.Type, Params: c.Params})
@@ -97,26 +94,26 @@ func gatewayPlan(id, handle, name, status string, conditions []Condition, full *
 	}
 	if full != nil {
 		out.ExpiryTime, out.CreatedAt, out.UpdatedAt = full.ExpiryTime, full.CreatedAt, full.UpdatedAt
-		out.Deprecated = full.deprecated()
+		out.Deprecated = full.DeprecatedAt != nil
 	}
 	return out
 }
 
 // throttleLimit is the single limit of a gateway that reads only that: the first window of the request-count
 // condition that lasts one unit the gateway knows. stop is false when the condition lets requests through.
-func throttleLimit(conditions []Condition) (count int, unit string, stop bool, ok bool) {
+func throttleLimit(conditions []subscriptionplan.Condition) (count int, unit string, stop bool, ok bool) {
 	for _, c := range conditions {
-		if c.Type != ConditionTypeRequestCount {
+		if c.Type != subscriptionplan.ConditionTypeRequestCount {
 			continue
 		}
-		var params Limits
+		var params subscriptionplan.Limits
 		if err := json.Unmarshal(c.Params, &params); err != nil {
 			return 0, "", false, false
 		}
 		for _, w := range params.Limits {
 			u := strings.ToUpper(w.TimeUnit)
 			if (w.TimeAmount == 0 || w.TimeAmount == 1) && gatewayUnits[u] && w.Count > 0 {
-				return w.Count, u, params.OnExceed != OnExceedAllow, true
+				return w.Count, u, params.OnExceed != subscriptionplan.OnExceedAllow, true
 			}
 		}
 		return 0, "", false, false
