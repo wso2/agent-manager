@@ -32855,6 +32855,7 @@ type TestShadowConnectionDraftResp struct {
 	JSON200      *ShadowConnectionTest
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON413      *ErrorResponse
 	JSON429      *ErrorResponse
 	JSON500      *ErrorResponse
 }
@@ -50543,6 +50544,13 @@ func ParseTestShadowConnectionDraftResp(rsp *http.Response) (*TestShadowConnecti
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
 		var dest ErrorResponse

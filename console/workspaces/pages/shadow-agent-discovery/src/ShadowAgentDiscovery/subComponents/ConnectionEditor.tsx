@@ -26,12 +26,19 @@ import {
   FormControlLabel,
   Grid,
   IconButton,
+  Link,
   Skeleton,
   Stack,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { ChevronDown, ChevronRight, Plus, Trash2 } from "@wso2/oxygen-ui-icons-react";
+import {
+  ChevronDown,
+  ChevronRight,
+  ExternalLink,
+  Plus,
+  Trash2,
+} from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
   Navigate,
@@ -52,6 +59,7 @@ import {
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
+  globalConfig,
   INPUT_LIMITS,
   type ShadowConnectionResponse,
   type ShadowConnectionTest,
@@ -461,6 +469,39 @@ export function regionURL(
   const official = fillRegion(draft.endpoints[e.key] || e.default, region, e.placeholders[0]);
   const set = draft.endpoints[`${e.key}@${region}`];
   return { value: set ?? official, official };
+}
+
+/**
+ * The docs page section that says where to find a field's value: the docs site
+ * of this version and the field's docs path. Undefined without either.
+ */
+export function fieldDocsUrl(field: ShadowFieldSpec): string | undefined {
+  const site = globalConfig.docsUrl?.trim().replace(/\/+$/, "");
+  if (!site || !field.docsPath) return undefined;
+  return `${site}${field.docsPath}`;
+}
+
+/**
+ * A link under a field to the docs page section about where to find its value
+ * and the permissions it needs, which links the platform's own pages. Nothing
+ * for a field without one, or when no docs site is configured.
+ */
+export function FieldHelpLink({ field }: { field: ShadowFieldSpec }) {
+  const href = fieldDocsUrl(field);
+  if (!href) return null;
+  return (
+    <Link
+      href={href}
+      target="_blank"
+      rel="noopener noreferrer"
+      variant="caption"
+      aria-label={`Where do I find this? ${field.label} (opens in a new tab)`}
+      sx={{ display: "inline-flex", alignItems: "center", gap: 0.5, mt: 0.5 }}
+    >
+      Where do I find this?
+      <ExternalLink size={12} aria-hidden />
+    </Link>
+  );
 }
 
 /** The API URL of github.com, the only GitHub a source scans. */
@@ -1137,6 +1178,7 @@ export function ConnectionEditor({
                             inChoice={spec.credentialChoice?.fields.includes(f.key)}
                             disabled={locked}
                           />
+                          <FieldHelpLink field={f} />
                           {under.length > 0 && (
                             <Stack spacing={2} sx={{ pl: f.kind === "checkbox" ? 4 : 0, mt: 1.5 }}>
                               {under.map((e) => (

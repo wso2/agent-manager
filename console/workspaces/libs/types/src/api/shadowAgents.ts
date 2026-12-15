@@ -85,6 +85,12 @@ export interface ShadowFieldSpec {
   required: boolean;
   placeholder?: string;
   help?: string;
+  /**
+   * Docs site path of the guide section that says where to find the value and
+   * the permissions it needs, such as "/guides/shadow-agent-discovery/#openai";
+   * append it to docsUrl.
+   */
+  docsPath?: string;
   defaultBool?: boolean;
   option?: string;
   /** Optional but recommended. */
