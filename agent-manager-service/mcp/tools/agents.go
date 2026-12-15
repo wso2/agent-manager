@@ -187,7 +187,8 @@ func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 			}, []string{"project_name", "agent_name", "display_name", "language"}),
 			Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false)},
 		}, audit.ActionAgentCreate, func(in createExternalAgentInput) []audit.Option {
-			return agentAuditTarget(in.ProjectName, in.AgentName, "")
+			// The environment the agent's token is issued for, when the caller names one.
+			return agentAuditTarget(in.ProjectName, in.AgentName, in.Environment)
 		}, createExternalAgent(t.AgentToolset, t.EnvironmentToolset), rbac.AgentCreate, rbac.AgentTokenManage)
 	}
 

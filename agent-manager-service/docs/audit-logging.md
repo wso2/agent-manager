@@ -34,7 +34,8 @@ When a semantic event with the route's own action describes a successful request
 
   | Tool | Action | Resource | Project | Environment | Details |
   |---|---|---|---|---|---|
-  | `create_external_agent`, `create_internal_agent_python` | `agent:create` | `agent` by name | yes | — | `agentName` |
+  | `create_external_agent` | `agent:create` | `agent` by name | yes | the token's environment, when given | `agentName` |
+  | `create_internal_agent_python` | `agent:create` | `agent` by name | yes | — | `agentName` |
   | `build_agent` | `agent:build` | `agent` by name | yes | — | `agentName` |
   | `deploy_agent` | `agent:deploy` | `agent` by name | yes | — (the service's record names the lowest environment) | `agentName` |
   | `update_deployment_state` | `agent:change-deployment-state` | `agent` by name | yes | yes | `agentName`, `environment`, `toState` |
@@ -919,7 +920,7 @@ Builds through MCP (`build_agent`) produce this same record with `surface` `mcp`
 <details>
 <summary><code>agent:change-deployment-state</code> — Begin + Complete · `controllers/agent_controller.go:887`</summary>
 
-Changes through MCP (`update_deployment_state`) produce a bare wrapper record carrying only `tool`.
+Changes through MCP (`update_deployment_state`) produce the tool's own record instead, naming the agent, project and environment, with `agentName`, `environment`, `toState` and `tool`.
 
 ```json
 {
@@ -1049,7 +1050,7 @@ MCP only (`create_external_agent`, `create_internal_agent_python`). REST agent c
 <details>
 <summary><code>agent:deploy</code> — Begin + Complete · `services/agent_manager.go:3281`</summary>
 
-Deploys through MCP (`deploy_agent`) produce this same record with `surface` `mcp`. The tool adds its own bare record, carrying only `tool`, only when the call fails.
+Deploys through MCP (`deploy_agent`) produce this same record with `surface` `mcp`. The tool adds its own record, naming the agent and project, with `agentName` and `tool`, only when the call fails.
 
 ```json
 {

@@ -146,7 +146,7 @@ type wantToolTarget struct {
 // record must name. A new write tool fails TestEveryWriteToolNamesItsResource
 // until it is added here.
 var toolAuditTargets = map[string]wantToolTarget{
-	"create_external_agent":         {audit.ResourceAgent, testAgentName, testProjectName, ""},
+	"create_external_agent":         {audit.ResourceAgent, testAgentName, testProjectName, testEnvName},
 	"create_internal_agent_python":  {audit.ResourceAgent, testAgentName, testProjectName, ""},
 	"build_agent":                   {audit.ResourceAgent, testAgentName, testProjectName, ""},
 	"deploy_agent":                  {audit.ResourceAgent, testAgentName, testProjectName, ""},
