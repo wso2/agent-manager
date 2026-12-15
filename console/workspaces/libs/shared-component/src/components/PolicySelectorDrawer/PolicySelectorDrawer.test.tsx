@@ -216,6 +216,36 @@ describe("PolicySelectorDrawer", () => {
       );
     });
 
+    it("add mode: warns once the opened policy turns not_installed, and clears when it is installed again", () => {
+      const props = {
+        open: true,
+        onClose: vi.fn(),
+        onSubmit: vi.fn(),
+        filterPolicies: (items: ReturnType<typeof policy>[]) => items,
+      };
+      const { rerender } = renderWithProviders(
+        <PolicySelectorDrawer {...props} catalogData={catalogOf(policy())} />,
+      );
+      fireEvent.click(screen.getByText("PII Masking"));
+      fireEvent.change(screen.getByRole("textbox"), { target: { value: "typed" } });
+      expect(screen.queryByText(/Not installed on/)).not.toBeInTheDocument();
+
+      rerender(
+        <PolicySelectorDrawer
+          {...props}
+          catalogData={catalogOf(
+            notInstalled({ missingOn: [{ id: "g1", name: "gw-a" }] }),
+          )}
+        />,
+      );
+      expect(screen.getByRole("alert")).toHaveTextContent(/^Not installed on gw-a\. /);
+      expect(screen.getByDisplayValue("typed")).toBeInTheDocument();
+      expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
+
+      rerender(<PolicySelectorDrawer {...props} catalogData={catalogOf(policy())} />);
+      expect(screen.queryByText(/Not installed on/)).not.toBeInTheDocument();
+    });
+
     it("keeps an already-added one marked added and unselectable", () => {
       renderWithProviders(
         <PolicySelectorDrawer

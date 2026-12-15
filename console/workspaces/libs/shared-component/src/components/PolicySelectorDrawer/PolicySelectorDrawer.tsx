@@ -82,8 +82,8 @@ const PolicyDetailView: React.FC<{
   policy: GuardrailDefinition;
   /** The catalog no longer has this policy installed; the form stays but cannot be submitted. */
   unavailable?: boolean;
-  /** False: no gateway has reported, so a not-installed status is not a warning. */
-  availabilityKnown?: boolean;
+  /** Where the policy is not installed, e.g. "Not installed on gw-a"; shown as a warning. */
+  notInstalledWhere?: string;
   existingSettings?: Record<string, unknown>;
   policyNoun?: string;
   onBack: () => void;
@@ -94,7 +94,7 @@ const PolicyDetailView: React.FC<{
 }> = ({
   policy,
   unavailable = false,
-  availabilityKnown = true,
+  notInstalledWhere,
   existingSettings,
   policyNoun = "policy",
   onBack,
@@ -103,9 +103,6 @@ const PolicyDetailView: React.FC<{
   onSubmit,
 }) => {
   const policyDefinition = useMemo(() => resolvePolicyDetail(policy), [policy]);
-  const notInstalledWhere = availabilityKnown
-    ? notInstalledLocation(policy)
-    : undefined;
 
   return (
     <Stack spacing={2}>
@@ -352,6 +349,21 @@ export function PolicySelectorDrawer({
     );
   }, [selectedPolicy, activeCatalogData, editPolicyKey, matchEdit, isEditable]);
 
+  // The installation warning reads the opened policy's current catalog row:
+  // selectedPolicy keeps the object the form opened with (its schema and the
+  // values typed into it), so its status goes stale when a refresh installs
+  // or uninstalls the policy.
+  const selectedNotInstalledWhere = useMemo(() => {
+    if (!selectedPolicy || !availabilityKnown) return undefined;
+    const current =
+      activeCatalogData?.data.find(
+        (p) =>
+          p.name === selectedPolicy.name &&
+          p.version === selectedPolicy.version,
+      ) ?? selectedPolicy;
+    return notInstalledLocation(current);
+  }, [selectedPolicy, activeCatalogData, availabilityKnown]);
+
   const handleSubmit = useCallback(
     (policy: GuardrailDefinition, settings: ParameterValues) => {
       if (selectedUnavailable) return;
@@ -563,7 +575,7 @@ export function PolicySelectorDrawer({
           <PolicyDetailView
             policy={selectedPolicy}
             unavailable={selectedUnavailable}
-            availabilityKnown={availabilityKnown}
+            notInstalledWhere={selectedNotInstalledWhere}
             existingSettings={existingSettings}
             policyNoun={policyNoun}
             onBack={editPolicyKey ? handleGuardedClose : handleGuardedBack}
