@@ -816,7 +816,7 @@ type ApiListBudgetsRequest struct {
 	offset     *int32
 }
 
-// type:id, with type project, agent, apiKey, llmProvider or environment: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project). agent:&lt;project&gt;/&lt;agent&gt; lists the budgets that count that agent: those naming it, and those naming its project and no agent. Repeat for AND.
+// type:id, with type project, agent, apiKey, llmProvider or environment: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:&lt;project&gt;/&lt;agent&gt; lists the budgets that count that agent: those naming it, and those naming its project and no agent, unless they exempt it. Repeat for AND.
 func (r ApiListBudgetsRequest) Filter(filter []string) ApiListBudgetsRequest {
 	r.filter = &filter
 	return r

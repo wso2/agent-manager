@@ -3600,7 +3600,7 @@ type BudgetServerStatus struct {
 
 // BudgetSpec defines model for BudgetSpec.
 type BudgetSpec struct {
-	// BudgetKey What gateways count the budget's spend under. Made when the budget is created (the name, a dash and 8 random characters) and returned on every budget. A create may send its own, 1-64 characters of letters, digits, '.', '_' or '-' that no other budget of the organization has; a budget created again with the key of a deleted one continues its spend. An update may send only the budget's own key: it cannot change.
+	// BudgetKey What gateways count the budget's spend under. Made when the budget is created (its name cut to 55 characters, a dash and 8 hex characters) and returned on every budget. A create may send its own, 1-64 characters of letters, digits, '.', '_' or '-' that no other budget of the organization has; a budget created again with the key of a deleted one continues its spend. An update may send only the budget's own key: it cannot change.
 	BudgetKey *string `json:"budgetKey,omitempty"`
 
 	// Description Control plane only; not sent to gateways
@@ -4138,7 +4138,7 @@ type ConsoleActionBatchResponse struct {
 	Dropped int `json:"dropped"`
 }
 
-// CostByGroup What one value of groupBy cost. Amounts are decimal strings; a month without traffic is "0".
+// CostByGroup What one value of groupBy cost. Amounts are decimal strings in USD: "0" when zero, otherwise at least two decimals and at most six (312.40, 0.025). A month without traffic is "0".
 type CostByGroup struct {
 	// Cost Total over the kept months
 	Cost string `json:"cost"`
@@ -9021,7 +9021,7 @@ type ListOrgAgentsParamsView string
 
 // ListBudgetsParams defines parameters for ListBudgets.
 type ListBudgetsParams struct {
-	// Filter type:id, with type project, agent, apiKey, llmProvider or environment: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent. Repeat for AND.
+	// Filter type:id, with type project, agent, apiKey, llmProvider or environment: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent, unless they exempt it. Repeat for AND.
 	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Search Budgets whose name, display name or a label contains this text, ignoring case.

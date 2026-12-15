@@ -72,7 +72,6 @@ func (r *modelPriceRepository) Upsert(ctx context.Context, ouID string, rows []m
 	if len(rows) == 0 {
 		return PriceChanges{}, nil
 	}
-	now := time.Now().UTC().Truncate(time.Microsecond)
 	var changes PriceChanges
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Most pushes find every price stored as it is: read what is stored, so those cost no write.
@@ -102,6 +101,8 @@ func (r *modelPriceRepository) Upsert(ctx context.Context, ouID string, rows []m
 		for _, h := range held {
 			stored[h.Model] = h
 		}
+		// Read under the lock, so a push that waited is not stamped earlier than the one it waited for.
+		now := time.Now().UTC().Truncate(time.Microsecond)
 		for _, row := range rows {
 			row.OUID, row.UpdatedAt = ouID, now
 			current, exists := stored[row.Model]

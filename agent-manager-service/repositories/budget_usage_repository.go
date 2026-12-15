@@ -294,7 +294,7 @@ func writeUsageBatch(tx *gorm.DB, batch []models.BudgetUsage) ([]BudgetUsageChan
 	}
 	sums := newSpendSums(stored)
 	var inserts []models.BudgetUsage
-	type update struct{ current, merged models.BudgetUsage }
+	type update struct{ current, merged, report models.BudgetUsage }
 	var updates []update
 	for _, u := range batch {
 		if u.PeriodStart.Before(latest[limitKeyOf(u)]) {
@@ -306,7 +306,7 @@ func writeUsageBatch(tx *gorm.DB, batch []models.BudgetUsage) ([]BudgetUsageChan
 			continue
 		}
 		if merged, changed := mergeUsage(current, u); changed {
-			updates = append(updates, update{current, merged})
+			updates = append(updates, update{current, merged, u})
 		}
 	}
 	var changed []BudgetUsageChange
@@ -344,7 +344,8 @@ func writeUsageBatch(tx *gorm.DB, batch []models.BudgetUsage) ([]BudgetUsageChan
 			changed = append(changed, BudgetUsageChange{Before: before, After: after})
 			continue
 		}
-		current, merged, ok, err := mergeUsageRetrying(tx, up.merged)
+		// The report, not the merged row: that row holds labels read before the other write.
+		current, merged, ok, err := mergeUsageRetrying(tx, up.report)
 		if err != nil {
 			return nil, err
 		}
