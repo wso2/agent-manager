@@ -64,7 +64,6 @@ export const AgentListing: React.FC = () => {
         <Button
           variant="contained"
           color="primary"
-          size="small"
           startIcon={<Add size={16} />}
           onClick={openNewAgent}
         >
