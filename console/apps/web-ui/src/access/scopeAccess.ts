@@ -146,6 +146,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   group_write: { anyOf: crud('group') },
   agent_api_key_manage: { anyOf: [gatewayScope('agent_api_key', 'manage')] },
   agent_token_manage: { anyOf: ['amp:agent:token_manage'] },
+  observability_plane_manage: { anyOf: ['amp:observability:plane:manage'] },
 };
 
 export function accessFromScopes(scopes: ReadonlySet<string>): FeatureAccessConfig {

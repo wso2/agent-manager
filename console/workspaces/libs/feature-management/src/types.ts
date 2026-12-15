@@ -148,6 +148,8 @@ export interface FeatureAccessConfig {
   budget_update: boolean;
   /** Delete a budget. */
   budget_delete: boolean;
+  /** Connect, check and disconnect the organization's own observability plane. */
+  observability_plane_manage: boolean;
 }
 
 export type FeatureFlagKey = keyof FeatureFlags;
