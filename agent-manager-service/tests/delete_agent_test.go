@@ -30,9 +30,9 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/tests/apitestutils"
-	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/wiring"
 )
 
@@ -49,6 +49,10 @@ func TestDeleteAgent(t *testing.T) {
 
 	t.Run("Deleting an internal agent should return 204", func(t *testing.T) {
 		platformRepo := apitestutils.CreateMockPlatformRepository()
+		agentID := uuid.New()
+		platformRepo.CheckDeleteAgentFunc = func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+			return repositories.AgentDeleteTarget{ID: agentID}, nil
+		}
 		secretMgmtClient := apitestutils.CreateMockSecretManagementClient()
 		testClients := wiring.TestClients{
 			PlatformRepository: platformRepo,
@@ -68,12 +72,13 @@ func TestDeleteAgent(t *testing.T) {
 		require.Equal(t, http.StatusNoContent, rr.Code)
 
 		// Validate service calls
-		require.Len(t, platformRepo.DeleteAgentCalls(), 1)
+		require.Len(t, platformRepo.DeleteMarkedAgentCalls(), 1)
 
 		// Validate call parameters
-		deleteCall := platformRepo.DeleteAgentCalls()[0]
+		deleteCall := platformRepo.DeleteMarkedAgentCalls()[0]
 		require.Equal(t, testDeleteProjName, deleteCall.ProjectName)
-		require.Equal(t, testDeleteAgentName, deleteCall.AgentName)
+		require.Equal(t, agentID, deleteCall.Target.ID)
+		require.Equal(t, testDeleteAgentName, platformRepo.CheckDeleteAgentCalls()[0].AgentName)
 	})
 
 	t.Run("Deleting an external agent should return 204", func(t *testing.T) {
@@ -96,8 +101,8 @@ func TestDeleteAgent(t *testing.T) {
 		// Assert response
 		require.Equal(t, http.StatusNoContent, rr.Code)
 
-		// Validate that DeleteAgentComponent was NOT called for external agents
-		require.Len(t, platformRepo.DeleteAgentCalls(), 1)
+		// External agents use the same ID-bound delete path.
+		require.Len(t, platformRepo.DeleteMarkedAgentCalls(), 1)
 	})
 
 	validationTests := []struct {
@@ -114,16 +119,7 @@ func TestDeleteAgent(t *testing.T) {
 			wantStatus:     404,
 			wantErrMsg:     "Project not found",
 			url:            fmt.Sprintf("/api/v1/agents/%s?project=nonexistent-project", testDeleteAgentName),
-			setupMock: func() *repomocks.PlatformRepositoryMock {
-				mock := apitestutils.CreateMockPlatformRepository()
-				mock.DeleteAgentFunc = func(ctx context.Context, ouID string, projectName string, agentName string) error {
-					if projectName == "nonexistent-project" {
-						return utils.ErrProjectNotFound
-					}
-					return nil
-				}
-				return mock
-			},
+			setupMock:      apitestutils.CreateMockPlatformRepository,
 		},
 		{
 			name: "return 401 on missing authentication",
@@ -147,7 +143,7 @@ func TestDeleteAgent(t *testing.T) {
 			url:            fmt.Sprintf("/api/v1/agents/%s?project=%s", testFailingAgentName, testDeleteProjName),
 			setupMock: func() *repomocks.PlatformRepositoryMock {
 				mock := apitestutils.CreateMockPlatformRepository()
-				mock.DeleteAgentFunc = func(ctx context.Context, orgName string, projName string, agentName string) error {
+				mock.DeleteMarkedAgentFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
 					return fmt.Errorf("repository error")
 				}
 				return mock
@@ -219,6 +215,6 @@ func TestDeleteAgentIdempotency(t *testing.T) {
 		}
 
 		// Repository delete should be called at least once (but may be called multiple times due to race conditions)
-		require.GreaterOrEqual(t, len(platformRepo.DeleteAgentCalls()), 1)
+		require.GreaterOrEqual(t, len(platformRepo.DeleteMarkedAgentCalls()), 1)
 	})
 }
