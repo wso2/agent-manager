@@ -26,6 +26,7 @@ import {
   Wallet,
 } from "@wso2/oxygen-ui-icons-react";
 import type { ComponentType } from "react";
+import { useCostManagementEnabled } from "@agent-management-platform/api-client";
 import { useFeatureManagement } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
@@ -37,8 +38,11 @@ import {
 const orgNav = absoluteRouteMap.children.org.children;
 const agentNav = orgNav.projects.children.agents.children;
 
-/** Reading cost management (cost:read) opens the dashboard, the cost panels and budgets. */
-const useCostRead = () => useFeatureManagement().hasAccess("cost_read");
+/** While cost management is on, cost:read opens the dashboard, the cost panels and budgets. */
+const useCostRead = () => {
+  const costManagementEnabled = useCostManagementEnabled();
+  return useFeatureManagement().hasAccess("cost_read") && costManagementEnabled;
+};
 
 const loadPage = () =>
   import("./AICostManagement/AICostManagement").then((m) => ({

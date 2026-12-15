@@ -28,6 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
@@ -514,7 +515,11 @@ func parseDeliveryQuery(w http.ResponseWriter, r *http.Request) (services.Delive
 }
 
 func writeEventsError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
+	// A module hook refused the change, with a status and message for the caller.
+	var rejected *modkit.Error
 	switch {
+	case errors.As(err, &rejected):
+		httpx.WriteErrorResponse(w, rejected.Status, rejected.Message)
 	case errors.Is(err, utils.ErrEventDestinationNotFound):
 		httpx.WriteErrorResponse(w, http.StatusNotFound, "Event destination not found")
 	case errors.Is(err, utils.ErrEventSubscriptionNotFound):
