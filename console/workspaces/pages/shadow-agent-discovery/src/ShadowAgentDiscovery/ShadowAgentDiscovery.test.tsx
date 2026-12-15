@@ -425,6 +425,11 @@ import { DocLinks } from "./subComponents/PermissionsPanel";
 import { GenerateCommandDialog } from "./subComponents/GenerateCommandDialog";
 import { ConnectionEditor, isSelfHostedGitHub } from "./subComponents/ConnectionEditor";
 import {
+  checkUnlocksLine,
+  ConnectionTestDialog,
+  testSummary,
+} from "./subComponents/ConnectionTestDialog";
+import {
   csvValue,
   exampleCsv,
   exampleJson,
@@ -3468,6 +3473,121 @@ describe("inventory file helpers", () => {
     expect(exampleCsv(fields).split("\n")[0]).toBe("id,name,owner,labels");
     expect(csvValue("plain")).toBe("plain");
     expect(csvValue('a "b"')).toBe('"a ""b"""');
+  });
+});
+
+describe("ConnectionTestDialog", () => {
+  const names = new Map([
+    ["assistant", "Assistants"],
+    ["vector_store", "Vector stores"],
+  ]);
+
+  it("says what each check means for a scan", () => {
+    expect(checkUnlocksLine({ name: "a", outcome: "ok", unlocks: ["assistant"] }, names)).toBe(
+      "A scan finds: Assistants",
+    );
+    expect(
+      checkUnlocksLine(
+        { name: "a", outcome: "permission_denied", unlocks: ["assistant", "vector_store"] },
+        names,
+      ),
+    ).toBe("A scan misses: Assistants, Vector stores");
+    expect(checkUnlocksLine({ name: "a", outcome: "skipped", unlocks: ["other"] }, names)).toBe(
+      "Not scanned: other",
+    );
+    expect(checkUnlocksLine({ name: "a", outcome: "ok" }, names)).toBeUndefined();
+    expect(checkUnlocksLine({ name: "a", outcome: "ok", unlocks: [] }, names)).toBeUndefined();
+  });
+
+  it("explains a failed test in plain words", () => {
+    const onClose = vi.fn();
+    render(
+      <ConnectionTestDialog
+        name="OpenAI prod"
+        result={{
+          ok: false,
+          checks: [
+            { name: "List assistants", outcome: "ok", unlocks: ["assistant"] },
+            {
+              name: "List vector stores",
+              outcome: "permission_denied",
+              message: "403 forbidden",
+              unlocks: ["vector_store"],
+            },
+          ],
+        }}
+        signalNames={names}
+        onClose={onClose}
+      />,
+    );
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Test results for OpenAI prod")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText(
+        "Some checks did not pass. See what each check says, fix it, then test again.",
+      ),
+    ).toBeInTheDocument();
+    expect(dialog).toHaveTextContent(
+      "Agent Manager made one read-only call to each agent listing this connector reads.",
+    );
+    expect(within(dialog).getByText("A scan finds: Assistants")).toBeInTheDocument();
+    expect(within(dialog).getByText("A scan misses: Vector stores")).toBeInTheDocument();
+    expect(within(dialog).getByText("403 forbidden")).toBeInTheDocument();
+    expect(dialog).not.toHaveTextContent(/Unlocks|calls the API/);
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    expect(onClose).toHaveBeenCalled();
+  });
+
+  it("follows the checks, not only whether the test passed", () => {
+    // It speaks only for the listings tested.
+    expect(testSummary({ ok: true, checks: [{ name: "a", outcome: "ok" }] })).toEqual({
+      severity: "success",
+      text: "The tested agent listings were readable.",
+    });
+    // A service not selected is not a failure, and is not claimed as readable.
+    expect(
+      testSummary({
+        ok: true,
+        checks: [
+          { name: "a", outcome: "ok" },
+          { name: "b", outcome: "skipped" },
+        ],
+      }),
+    ).toEqual({
+      severity: "success",
+      text: "The tested agent listings were readable. Skipped listings were not tested.",
+    });
+    // A pass with every listing skipped (Foundry without an AI Services account) says so.
+    for (const checks of [[], [{ name: "a", outcome: "skipped" as const }]]) {
+      expect(testSummary({ ok: true, checks })).toEqual({
+        severity: "info",
+        text: "The connection works, but no agent listing was tested, so this does not show what a scan can read.",
+      });
+    }
+    // A connector can pass with an optional listing it could not read.
+    expect(
+      testSummary({
+        ok: true,
+        checks: [
+          { name: "a", outcome: "ok" },
+          { name: "b", outcome: "permission_denied" },
+        ],
+      }),
+    ).toEqual({
+      severity: "warning",
+      text: "The connection works, but some agent listings could not be read. A scan misses the agents in them.",
+    });
+    expect(testSummary({ ok: false, checks: [{ name: "a", outcome: "rate_limited" }] })).toEqual({
+      severity: "warning",
+      text: "Some checks did not pass. See what each check says, fix it, then test again.",
+    });
+  });
+
+  it("is closed without a result", () => {
+    render(
+      <ConnectionTestDialog name="x" result={null} signalNames={names} onClose={vi.fn()} />,
+    );
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 });
 
