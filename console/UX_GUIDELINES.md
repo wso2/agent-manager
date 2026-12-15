@@ -19,8 +19,9 @@ Use Oxygen UI (`@wso2/oxygen-ui`, `@wso2/oxygen-ui-icons-react`) components and 
 
 ## 2. Create and edit happen on pages, not drawers
 
-- **Create and edit are full pages** with their own routes (`…/create`, `…/edit/:id`). Don't open a drawer to create or edit a resource.
-- **Drawers are only for** a details view, or a small configuration that belongs to the current page (a few fields, no navigation).
+- **Create and edit are full pages** with their own routes (`…/create`, `…/edit/:id`) for organization- and project-level resources. Don't open a drawer to create or edit one.
+- **Agent-level resources are created in drawers.** Inside an agent (its LLM and tool configurations, for example), create opens a right-side drawer over the agent's page, keyed by a URL parameter (such as `?add=llm`) so it survives a reload. The drawer may pick from a catalog, hold nested drawers (a guardrail picker) and link out to create a missing org-level resource. Once created, the resource is edited on its own page.
+- **Otherwise, drawers are only for** a details view, or a small configuration that belongs to the current page (a few fields, no navigation).
 - Confirmation of destructive actions uses the confirmation dialog (`useConfirmationDialog`), not a drawer.
 
 Create/edit pages must:
