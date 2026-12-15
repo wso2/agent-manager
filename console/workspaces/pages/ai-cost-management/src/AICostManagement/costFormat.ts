@@ -113,6 +113,14 @@ export function monthLabel(month: string, withYear = false): string {
 /** Shown for an entry whose requests carried no value (no user, API key or agent). */
 const UNATTRIBUTED = "Unattributed";
 
+/** What the API calls the API keys the viewer cannot list: their spend, combined. */
+export const OTHER_KEYS = "Other keys";
+
+/** Whether a group is the combined spend of keys the viewer cannot list. */
+export function isOtherKeys(key: string, groupBy: CostGroupBy): boolean {
+  return groupBy === "apiKey" && key === OTHER_KEYS;
+}
+
 /** An entry's value for the picker; an agent is project/agent, as names are unique per project. */
 export function groupKey(entry: CostByGroup, groupBy: CostGroupBy): string {
   if (groupBy === "agent") return `${entry.project ?? ""}/${entry.id ?? ""}`;

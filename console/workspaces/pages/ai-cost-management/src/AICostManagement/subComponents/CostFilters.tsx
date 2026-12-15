@@ -32,6 +32,7 @@ import {
   dimensionsFor,
   groupKey,
   groupLabel,
+  isOtherKeys,
   isUnattributed,
 } from "../costFormat";
 import { inSentence } from "./budgetLabels";
@@ -88,10 +89,12 @@ export function useCostSelection(
     () =>
       allGroups
         .map((g) => groupKey(g, groupBy))
-        .sort((a, b) =>
-          groupLabel(a, groupBy, projectScoped, names).localeCompare(
-            groupLabel(b, groupBy, projectScoped, names),
-          ),
+        .sort(
+          (a, b) =>
+            Number(isOtherKeys(a, groupBy)) - Number(isOtherKeys(b, groupBy)) ||
+            groupLabel(a, groupBy, projectScoped, names).localeCompare(
+              groupLabel(b, groupBy, projectScoped, names),
+            ),
         ),
     [allGroups, groupBy, projectScoped, names],
   );
