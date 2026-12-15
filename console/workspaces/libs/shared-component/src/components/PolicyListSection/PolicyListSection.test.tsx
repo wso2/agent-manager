@@ -76,7 +76,7 @@ const openPicker = () =>
   fireEvent.click(screen.getByRole("button", { name: /add policy/i }));
 
 describe("PolicyListSection catalog picker", () => {
-  it("disables not-installed catalog rows and shows the missing gateways", () => {
+  it("lets not-installed catalog rows be picked and warns once one is opened", () => {
     renderList({
       catalogData: catalog([
         policy(),
@@ -92,14 +92,13 @@ describe("PolicyListSection catalog picker", () => {
     openPicker();
 
     const row = screen.getByRole("button", { name: /Word Filter/ });
-    expect(row).toHaveAttribute("aria-disabled", "true");
-    expect(screen.getByText("Missing on gw-eu")).toBeInTheDocument();
+    expect(row).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.queryByText(/Not installed on/)).not.toBeInTheDocument();
 
     fireEvent.click(row);
-    expect(screen.queryByRole("button", { name: "Back" })).not.toBeInTheDocument();
-    expect(
-      screen.getByRole("button", { name: /PII Masking/ }),
-    ).not.toHaveAttribute("aria-disabled", "true");
+    expect(screen.getByRole("button", { name: "Back" })).toBeInTheDocument();
+    expect(screen.getByRole("alert")).toHaveTextContent(/^Not installed on gw-eu\. /);
+    expect(screen.getByRole("button", { name: "Add" })).toBeEnabled();
   });
 
   it("falls back to a generic note when no gateway is listed", () => {
@@ -109,7 +108,10 @@ describe("PolicyListSection catalog picker", () => {
       ]),
     });
     openPicker();
-    expect(screen.getByText("Not installed on this gateway")).toBeInTheDocument();
+    fireEvent.click(screen.getByText("PII Masking"));
+    expect(screen.getByRole("alert")).toHaveTextContent(
+      /^Not installed on this gateway\. /,
+    );
   });
 
   it("lists installed rows before not-installed ones", () => {
@@ -171,7 +173,7 @@ describe("PolicyListSection while availability is unknown", () => {
   const notInstalled = (extra = {}) =>
     policy({ name: "legacy-guard", version: "v1.0.0", status: "not_installed", parameters: undefined, ...extra });
 
-  it("shows the info note in the picker, not the scope or hub notes, and keeps not-installed rows disabled", () => {
+  it("shows the info note in the picker, not the scope or hub notes, and no not-installed warning", () => {
     renderList({
       catalogData: catalog([policy(), notInstalled({ name: "word-filter", displayName: "Word Filter" })], {
         ...unknown,
@@ -185,8 +187,11 @@ describe("PolicyListSection while availability is unknown", () => {
       screen.queryByText(/Availability checked against managed gateways/),
     ).not.toBeInTheDocument();
     expect(screen.queryByText(/Policy hub unreachable/)).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: /Word Filter/ })).toHaveAttribute("aria-disabled", "true");
-    expect(screen.queryByText("Not installed on this gateway")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Word Filter/ })).not.toHaveAttribute(
+      "aria-disabled",
+      "true",
+    );
+    expect(screen.queryByText(/Not installed on this gateway/)).not.toBeInTheDocument();
   });
 
   it("does not flag an applied policy as not available", () => {

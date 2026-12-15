@@ -51,6 +51,11 @@ export interface EndpointsEditorSectionProps {
   onEndpointFormDirtyChange?: (dirty: boolean) => void;
   // The most endpoints the server takes; the add button goes once it is reached.
   maxEndpoints?: number;
+  // When set, a "Try with sample URL" link sits beside "Add endpoint"; the parent opens
+  // the add form with `addInitialUrl` set to the sample server's URL.
+  onTrySampleUrl?: () => void;
+  // The URL the add form opens with, fetched at once.
+  addInitialUrl?: string;
 }
 
 // Shared by AddMCPProxyForm and EditMCPProxy: renders the endpoint list with
@@ -71,6 +76,8 @@ export function EndpointsEditorSection({
   onEndpointAdded,
   onEndpointFormDirtyChange,
   maxEndpoints,
+  onTrySampleUrl,
+  addInitialUrl,
 }: EndpointsEditorSectionProps) {
   const environmentLabels = useMemo(() => {
     const labels = new Map<string, string>();
@@ -192,6 +199,7 @@ export function EndpointsEditorSection({
               <EndpointFormFields
                 orgId={orgId}
                 availableEnvironments={availableEnvironments}
+                initialUrl={addInitialUrl}
                 onAdd={handleAddEndpoint}
                 onCancel={closeEndpointForm}
                 onDirtyChange={onEndpointFormDirtyChange}
@@ -219,7 +227,7 @@ export function EndpointsEditorSection({
       {!addOpen &&
         editingId === null &&
         (maxEndpoints === undefined || endpoints.length < maxEndpoints) && (
-        <Box>
+        <Stack direction="row" alignItems="center" spacing={2}>
           <Tooltip
             title={
               noEnvironmentsLeft
@@ -239,7 +247,17 @@ export function EndpointsEditorSection({
               </Button>
             </span>
           </Tooltip>
-        </Box>
+          {onTrySampleUrl && (
+            <Button
+              variant="text"
+              onClick={onTrySampleUrl}
+              disabled={noEnvironmentsLeft || environments.length === 0}
+              sx={{ px: 0, minWidth: "auto" }}
+            >
+              Try with sample URL
+            </Button>
+          )}
+        </Stack>
       )}
 
       {environments.length > 1 && maxEndpoints !== 1 ? (

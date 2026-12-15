@@ -41,7 +41,7 @@ import { Edit } from "@wso2/oxygen-ui-icons-react";
 import { TextInput, useFormValidation } from "@agent-management-platform/views";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
 import { z } from "zod";
-import { type EndpointDraft } from "./EndpointFormFields";
+import { type EndpointDraft, SAMPLE_MCP_SERVER_URL } from "./EndpointFormFields";
 import { EndpointsEditorSection } from "./EndpointsEditorSection";
 import { draftToEndpoint } from "./mcpEndpoints";
 
@@ -140,6 +140,21 @@ export function AddMCPProxyForm({
   const [endpoints, setEndpoints] = useState<EndpointDraft[]>([]);
   const [addOpen, setAddOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
+  // True while the add form was opened by "Try with sample URL", so it opens on the
+  // sample server; cleared when that form closes.
+  const [addWithSample, setAddWithSample] = useState(false);
+
+  const handleAddOpenChange = useCallback((open: boolean) => {
+    setAddOpen(open);
+    if (!open) setAddWithSample(false);
+  }, []);
+
+  // Opens the add form on the sample MCP server. The server's own details are left as
+  // the user typed them.
+  const handleTrySampleUrl = useCallback(() => {
+    setAddWithSample(true);
+    setAddOpen(true);
+  }, []);
 
   const { errors, validateField, validateForm, setFieldError } =
     useFormValidation<VersionFormValues>(addMCPProxySchema);
@@ -366,12 +381,14 @@ export function AddMCPProxyForm({
             endpoints={endpoints}
             onEndpointsChange={setEndpoints}
             addOpen={addOpen}
-            onAddOpenChange={setAddOpen}
+            onAddOpenChange={handleAddOpenChange}
             editingId={editingId}
             onEditingIdChange={setEditingId}
             emptyStateText={emptyStateText}
             onEndpointAdded={handleEndpointAdded}
             maxEndpoints={maxEndpoints}
+            onTrySampleUrl={handleTrySampleUrl}
+            addInitialUrl={addWithSample ? SAMPLE_MCP_SERVER_URL : undefined}
           />
         </Stack>
       </Form.Stack>
