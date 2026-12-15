@@ -1209,7 +1209,7 @@ features:
 
   - code: "amp.discovery.manage-shadow-agent"
     name: "Unmanaged Agent Management"
-    description: "Onboard an unmanaged agent, hide or show it in the list, or delete one or every unmanaged agent."
+    description: "Onboard an unmanaged agent, or delete one or every unmanaged agent."
     category: "discovery"
     tier: "core"
     status: "beta"
@@ -1222,7 +1222,7 @@ features:
       dimensions:
         - name: "action"
           type: "enum"
-          values: ["onboarded-shadow-agent", "changed-shadow-agent-visibility", "deleted-shadow-agent", "deleted-all-shadow-agents"]
+          values: ["onboarded-shadow-agent", "deleted-shadow-agent", "deleted-all-shadow-agents"]
           required: true
       aggregations:
         - type: "count"

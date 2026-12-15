@@ -50,15 +50,13 @@ type ShadowFindingSummary struct {
 	OnboardedAt *time.Time `json:"onboardedAt,omitempty"`
 	// For code agents, who confirmed the agent: rules (the scan's rules) or ai_review (the customer's LLM). Absent for other kinds.
 	ReviewedBy *string `json:"reviewedBy,omitempty"`
-	// The onboarded agent was removed from the unmanaged agents list. The list leaves it out; it can still be opened by its ID.
-	Hidden bool `json:"hidden"`
 }
 
 // NewShadowFindingSummary instantiates a new ShadowFindingSummary object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewShadowFindingSummary(id string, connectionId string, connectionName string, provider string, kind string, externalId string, displayName string, scope string, state string, ownerHint ShadowOwnerHint, firstSeenAt time.Time, lastSeenAt time.Time, present bool, foundBy []ShadowFindingSource, onboarded bool, hidden bool) *ShadowFindingSummary {
+func NewShadowFindingSummary(id string, connectionId string, connectionName string, provider string, kind string, externalId string, displayName string, scope string, state string, ownerHint ShadowOwnerHint, firstSeenAt time.Time, lastSeenAt time.Time, present bool, foundBy []ShadowFindingSource, onboarded bool) *ShadowFindingSummary {
 	this := ShadowFindingSummary{}
 	this.Id = id
 	this.ConnectionId = connectionId
@@ -75,7 +73,6 @@ func NewShadowFindingSummary(id string, connectionId string, connectionName stri
 	this.Present = present
 	this.FoundBy = foundBy
 	this.Onboarded = onboarded
-	this.Hidden = hidden
 	return &this
 }
 
@@ -607,30 +604,6 @@ func (o *ShadowFindingSummary) SetReviewedBy(v string) {
 	o.ReviewedBy = &v
 }
 
-// GetHidden returns the Hidden field value
-func (o *ShadowFindingSummary) GetHidden() bool {
-	if o == nil {
-		var ret bool
-		return ret
-	}
-
-	return o.Hidden
-}
-
-// GetHiddenOk returns a tuple with the Hidden field value
-// and a boolean to check if the value has been set.
-func (o *ShadowFindingSummary) GetHiddenOk() (*bool, bool) {
-	if o == nil {
-		return nil, false
-	}
-	return &o.Hidden, true
-}
-
-// SetHidden sets field value
-func (o *ShadowFindingSummary) SetHidden(v bool) {
-	o.Hidden = v
-}
-
 func (o ShadowFindingSummary) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -671,7 +644,6 @@ func (o ShadowFindingSummary) ToMap() (map[string]interface{}, error) {
 	if !IsNil(o.ReviewedBy) {
 		toSerialize["reviewedBy"] = o.ReviewedBy
 	}
-	toSerialize["hidden"] = o.Hidden
 	return toSerialize, nil
 }
 

@@ -62,7 +62,6 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/findings"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("deleted-all-shadow-agents"), controller.DeleteFindings))
 	rr.HandleFuncWithValidationAndAuthz(route("GET", base+"/findings/{findingId}"), rbac.ShadowAgentRead, controller.GetFinding)
 	rr.HandleFuncWithValidationAndAuthz(route("POST", base+"/findings/{findingId}/onboarding"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("onboarded-shadow-agent"), controller.OnboardFinding))
-	rr.HandleFuncWithValidationAndAuthz(route("PUT", base+"/findings/{findingId}/hidden"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("changed-shadow-agent-visibility"), controller.SetFindingHidden))
 	rr.HandleFuncWithValidationAndAuthz(route("DELETE", base+"/findings/{findingId}"), rbac.ShadowAgentManage, growthanalytics.Track("amp.discovery.manage-shadow-agent", actionDims("deleted-shadow-agent"), controller.DeleteFinding))
 
 	// POST /shadow-agent-publisher/scans/{scanId}/results - a source code scan

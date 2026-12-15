@@ -418,8 +418,6 @@ export interface ShadowFindingSummary {
   onboardedAt?: string;
   /** For code agents, who confirmed the agent; absent for other kinds. */
   reviewedBy?: ShadowReviewedBy;
-  /** The onboarded agent was removed from the Unregistered Agents list. */
-  hidden: boolean;
 }
 
 /** Who confirmed a code agent: the scan's rules or AI review. */
@@ -471,11 +469,6 @@ export interface ShadowFindingDetail extends ShadowFindingSummary {
   signals: ShadowFindingSignal[];
   /** Who onboarded the agent. */
   onboardedBy?: string;
-}
-
-/** PUT .../findings/{findingId}/hidden: remove an onboarded agent from the list, or put it back. */
-export interface ShadowFindingHiddenRequest {
-  hidden: boolean;
 }
 
 /** POST .../findings/{findingId}/onboarding: the registered external agent. */

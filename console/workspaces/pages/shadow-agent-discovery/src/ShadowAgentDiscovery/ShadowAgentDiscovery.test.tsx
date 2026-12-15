@@ -47,7 +47,6 @@ const finding = (over: Partial<ShadowFindingSummary> = {}): ShadowFindingSummary
   present: true,
   foundBy: [{ findingId: "f1", connectionId: "c1", connectionName: "OpenAI prod", present: true }],
   onboarded: false,
-  hidden: false,
   ...over,
 });
 
@@ -208,7 +207,6 @@ const hoisted = vi.hoisted(() => ({
   scanError: null as unknown,
   createAgent: vi.fn(),
   onboard: vi.fn(),
-  setHidden: vi.fn(),
   start: vi.fn(),
   clear: vi.fn(),
   cancel: vi.fn(),
@@ -251,7 +249,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   },
   useShadowFinding: () => ({ data: hoisted.detail, isLoading: false, error: null }),
   useOnboardShadowFinding: () => ({ mutate: hoisted.onboard, isPending: false }),
-  useSetShadowFindingHidden: () => ({ mutate: hoisted.setHidden, isPending: false }),
   useCreateAgent: () => ({ mutate: hoisted.createAgent, isPending: false }),
   useListProjects: () => ({
     data: hoisted.projectsError

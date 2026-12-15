@@ -45,7 +45,6 @@ const finding = (over: Partial<ShadowFindingSummary> = {}): ShadowFindingSummary
   present: true,
   foundBy: [{ findingId: "f1", connectionId: "c1", connectionName: "OpenAI prod", present: true }],
   onboarded: false,
-  hidden: false,
   ...over,
 });
 
@@ -99,7 +98,6 @@ const hoisted = vi.hoisted(() => ({
   scanError: null as unknown,
   createAgent: vi.fn(),
   onboard: vi.fn(),
-  setHidden: vi.fn(),
   start: vi.fn(),
   clear: vi.fn(),
   cancel: vi.fn(),
@@ -128,7 +126,6 @@ vi.mock("@agent-management-platform/api-client", () => ({
   },
   useShadowFinding: () => ({ data: hoisted.detail, isLoading: false, error: null }),
   useOnboardShadowFinding: () => ({ mutate: hoisted.onboard, isPending: false }),
-  useSetShadowFindingHidden: () => ({ mutate: hoisted.setHidden, isPending: false }),
   useCreateAgent: () => ({ mutate: hoisted.createAgent, isPending: false }),
   useListProjects: () => ({
     data: hoisted.projectsError
@@ -954,7 +951,6 @@ describe("OnboardFinding", () => {
     // Once linked, it asks nothing more: the registry lists it as managed now.
     act(() => hoisted.onboard.mock.calls[0][1].onSuccess());
     expect(hoisted.addConfirmation).not.toHaveBeenCalled();
-    expect(hoisted.setHidden).not.toHaveBeenCalled();
   });
 
   it("refuses an invalid agent name before calling anything", () => {
@@ -983,11 +979,11 @@ describe("FindingDetail (listing and identifiers)", () => {
       </Routes>,
       "/organizations/acme/agent-registry/unmanaged/f1",
     );
-  const onboarded = (hidden: boolean) =>
-    detail({ onboarded: true, linkedProject: "default", linkedAgent: "support-bot", hidden });
+  const onboarded = () =>
+    detail({ onboarded: true, linkedProject: "default", linkedAgent: "support-bot" });
 
   it("has no list controls for an onboarded agent, which the registry lists as registered", () => {
-    hoisted.detail = onboarded(true);
+    hoisted.detail = onboarded();
     renderDetail();
     expect(screen.queryByRole("button", { name: "Remove from list" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Show in list" })).not.toBeInTheDocument();
