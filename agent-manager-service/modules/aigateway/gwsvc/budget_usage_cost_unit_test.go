@@ -3843,3 +3843,23 @@ func TestBudgetService_RefusesTextThatCannotBeStored(t *testing.T) {
 		assert.Equal(t, apiv1.BudgetImportSummary{Error: 1}, result.Summary, "CSV, %s", name)
 	}
 }
+
+// Spend is shown to six decimals; whether the limit is reached is decided on the exact amount.
+func TestBudgetList_LimitReachedComparesExactSpend(t *testing.T) {
+	for spent, want := range map[string]int32{"99.9999996": 0, "100": 1} {
+		env := newBudgetTestEnv(t)
+		ctx := context.Background()
+		_, err := env.create(ctx, budgetTestOrg, "alice", guardRequest("near-limit"))
+		require.NoError(t, err)
+		b := env.created[0]
+		b.Configuration.Limit.Amount = "100"
+		env.store[b.Name] = b
+		env.usage = []gwmodels.BudgetUsage{{
+			BudgetID: b.ID, Spent: spent,
+			PeriodStart: budgetPeriodStart(b.Configuration.Limit.Period, budgetTestNow),
+		}}
+		list, err := env.svc.List(ctx, budgetTestOrg, nil, nil, "", budgetListStatusLimitReached, 10, 0)
+		require.NoError(t, err)
+		assert.Equal(t, want, list.Total, "spent %s of 100", spent)
+	}
+}
