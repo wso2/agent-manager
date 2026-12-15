@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"log/slog"
+	"maps"
 	"math"
 	"strings"
 	"sync"
@@ -689,6 +690,54 @@ func TestShadowUpdateConnection_RemoveSecrets(t *testing.T) {
 // DisabledServices and read back as unticked; a connection saved before the
 // options existed has every service on; a Bedrock connection needs at least
 // one service; the removed services are not options any more.
+// TestShadowConnection_ExternalIDRemoved: the Amazon Bedrock form no longer
+// has an external ID, so one is refused, and a stored one is not kept.
+func TestShadowConnection_ExternalIDRemoved(t *testing.T) {
+	spec, ok := sa.Provider(models.ShadowProviderBedrock)
+	require.True(t, ok)
+	_, has := spec.Field("externalId")
+	assert.False(t, has, "the Bedrock form has no External ID field")
+
+	settings := map[string]any{
+		"regions": []any{"us-east-1"}, "accessKeyId": "AKIAIOSFODNN7EXAMPLE",
+		"secretAccessKey": "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+		"roleArn":         "arn:aws:iam::123456789012:role/AmpShadowDiscovery",
+	}
+	t.Run("an external ID is refused", func(t *testing.T) {
+		withExternalID := maps.Clone(settings)
+		withExternalID["externalId"] = "ext-123"
+		repo := &repomocks.ShadowAgentRepositoryMock{
+			ListConnectionsFunc: func(context.Context, string) ([]models.ShadowConnection, error) {
+				return []models.ShadowConnection{}, nil
+			},
+		}
+		_, err := newShadowSvc(repo).CreateConnection(auditableCtx(t), shadowTestOU, ShadowConnectionInput{
+			Name: "AWS", Provider: models.ShadowProviderBedrock, Settings: withExternalID,
+		})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), `unknown setting "externalId"`)
+	})
+
+	t.Run("the settings shown have no external ID", func(t *testing.T) {
+		got := shadowSettingsOf(models.ShadowProviderBedrock, models.ShadowConnectionConfig{
+			RoleARN: "arn:aws:iam::123456789012:role/AmpShadowDiscovery",
+		})
+		assert.NotContains(t, got, "externalId")
+		assert.Equal(t, "arn:aws:iam::123456789012:role/AmpShadowDiscovery", got["roleArn"])
+	})
+
+	t.Run("a stored external ID still loads and is not written back", func(t *testing.T) {
+		var cfg models.ShadowConnectionConfig
+		require.NoError(t, json.Unmarshal(
+			[]byte(`{"roleArn":"arn:aws:iam::123456789012:role/AmpShadowDiscovery","externalId":"ext-123"}`), &cfg))
+		assert.Equal(t, "arn:aws:iam::123456789012:role/AmpShadowDiscovery", cfg.RoleARN)
+		saved, err := json.Marshal(cfg)
+		require.NoError(t, err)
+		assert.NotContains(t, string(saved), "externalId")
+		assert.NotContains(t, string(saved), "ext-123")
+	})
+}
+
 func TestShadowServiceOptions(t *testing.T) {
 	var stored *models.ShadowConnection
 	repo := &repomocks.ShadowAgentRepositoryMock{
@@ -714,7 +763,7 @@ func TestShadowServiceOptions(t *testing.T) {
 	assert.Equal(t, false, v.Settings[sa.OptBedrockRegistry])
 	assert.Equal(t, true, v.Settings[sa.OptBedrockAgentCore])
 	assert.Equal(t, true, v.Settings[sa.OptBedrockClassicAgents])
-	assert.Len(t, v.Settings, 7, "regions, access key ID, role, external ID and the three services; secrets are never settings")
+	assert.Len(t, v.Settings, 6, "regions, access key ID, role and the three services; secrets are never settings")
 
 	// Defaults: every service on.
 	_, err = svc.CreateConnection(auditableCtx(t), shadowTestOU, bedrock("b2", nil))
@@ -1744,7 +1793,7 @@ func TestShadowCredentialConfigChanged(t *testing.T) {
 	base := func() models.ShadowConnectionConfig {
 		return models.ShadowConnectionConfig{
 			Endpoints: map[string]string{"api": "https://example.com/v1"},
-			TenantID:  "t", ClientID: "c", AccessKeyID: "AKIA", RoleARN: "arn:r", ExternalID: "x",
+			TenantID:  "t", ClientID: "c", AccessKeyID: "AKIA", RoleARN: "arn:r",
 			Regions: []string{"us-east-1"}, SubscriptionIDs: []string{"s"},
 		}
 	}
@@ -1755,7 +1804,6 @@ func TestShadowCredentialConfigChanged(t *testing.T) {
 		"client":         func(c *models.ShadowConnectionConfig) { c.ClientID = "c2" },
 		"access key ID":  func(c *models.ShadowConnectionConfig) { c.AccessKeyID = "AKIB" },
 		"role":           func(c *models.ShadowConnectionConfig) { c.RoleARN = "arn:r2" },
-		"external ID":    func(c *models.ShadowConnectionConfig) { c.ExternalID = "y" },
 	}
 	for name, edit := range changed {
 		after := base()

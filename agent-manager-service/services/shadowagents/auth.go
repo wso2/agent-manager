@@ -55,7 +55,6 @@ type AWSCredentials struct {
 	SecretAccessKey string
 	SessionToken    string
 	RoleARN         string
-	ExternalID      string
 }
 
 // AWSConfig builds the SDK configuration for one region. Credentials come
@@ -84,9 +83,6 @@ func AWSConfig(httpClient *http.Client, region, stsEndpoint string, c AWSCredent
 	})
 	provider := stscreds.NewAssumeRoleProvider(stsClient, c.RoleARN, func(o *stscreds.AssumeRoleOptions) {
 		o.RoleSessionName = awsRoleSessionName
-		if c.ExternalID != "" {
-			o.ExternalID = aws.String(c.ExternalID)
-		}
 	})
 	cfg.Credentials = aws.NewCredentialsCache(provider)
 	return cfg, nil

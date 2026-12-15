@@ -70,6 +70,20 @@ func TestFieldDocsPaths(t *testing.T) {
 	}
 }
 
+// TestBedrockHasNoExternalID: the Amazon Bedrock form no longer collects an
+// external ID, and says the role's trust policy must not require one.
+func TestBedrockHasNoExternalID(t *testing.T) {
+	bedrock, ok := Provider(models.ShadowProviderBedrock)
+	require.True(t, ok)
+	_, has := bedrock.Field("externalId")
+	assert.False(t, has)
+	for _, perm := range bedrock.Permissions {
+		for _, item := range perm.Items {
+			assert.NotContains(t, item, "the external ID its trust policy requires")
+		}
+	}
+}
+
 // TestGitHubIsGitHubComOnly: GitHub has no self-hosted server URL.
 func TestGitHubIsGitHubComOnly(t *testing.T) {
 	github, ok := Provider(models.ShadowProviderGitHub)

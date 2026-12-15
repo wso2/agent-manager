@@ -406,7 +406,6 @@ var providerSpecs = []ProviderSpec{
 				Help: "A cross-account read-only role. When set, the access key is used only to assume it.", Advanced: true,
 				DocsPath: docsSection("amazon-bedrock"),
 			},
-			{Key: "externalId", Label: "External ID", Kind: FieldText, Advanced: true},
 			serviceField(OptBedrockAgentCore, "Scan AgentCore runtimes",
 				"AgentCore control plane: agent runtimes (a runtime that hosts an MCP server is not an agent and is left out)."),
 			serviceField(OptBedrockRegistry, "Scan the AWS Agent Registry", "Agent records in the registries."),
@@ -418,7 +417,7 @@ var providerSpecs = []ProviderSpec{
 				Summary: "An access key that can only read. Agent Manager signs read-only calls with it in each region you list; with a role to assume, the key is used only to get the role's temporary credentials.",
 				Items: []string{
 					"An access key ID and secret access key; add the session token only for temporary credentials.",
-					"Role to assume (Advanced configuration): a cross-account read-only role, called through STS AssumeRole, with the external ID its trust policy requires.",
+					"Role to assume (Advanced configuration): a cross-account read-only role, called through STS AssumeRole. Agent Manager sends no external ID, so the role's trust policy must not require one.",
 				},
 			},
 			{
