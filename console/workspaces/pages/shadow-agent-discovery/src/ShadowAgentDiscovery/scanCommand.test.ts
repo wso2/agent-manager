@@ -169,16 +169,19 @@ describe("buildScanCommand", () => {
     );
   });
 
-  it("passes the API URL only when it is not the default", () => {
+  it("never passes a GitHub API URL: github.com only", () => {
     const settings = { organization: "acme", allRepositories: true };
     expect(
       lastLine(buildScanCommand(github, { settings, endpoints: { api: "https://api.github.com/" } }, off)),
     ).toBe("--github-org acme --all-repos");
-    expect(
-      lastLine(
-        buildScanCommand(github, { settings, endpoints: { api: "https://ghe.acme.com/api/v3" } }, off),
-      ),
-    ).toBe("--github-org acme --all-repos --github-api-url https://ghe.acme.com/api/v3");
+    // A source saved with a self-hosted server before they were removed.
+    const cmd = buildScanCommand(
+      github,
+      { settings, endpoints: { api: "https://ghe.acme.com/api/v3" } },
+      off,
+    );
+    expect(lastLine(cmd)).toBe("--github-org acme --all-repos");
+    expect(cmd).not.toContain("--github-api-url");
   });
 
   it("has no Azure DevOps options", () => {

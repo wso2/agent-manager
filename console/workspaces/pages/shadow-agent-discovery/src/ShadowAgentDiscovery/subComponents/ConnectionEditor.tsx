@@ -460,6 +460,19 @@ export function regionURL(
   return { value: set ?? official, official };
 }
 
+/** The API URL of github.com, the only GitHub a source scans. */
+const GITHUB_API_URL = "https://api.github.com";
+
+/**
+ * Whether a GitHub source was saved with a self-hosted server's API URL. The
+ * github.com URL, stored as the default by earlier versions, is not one.
+ */
+export function isSelfHostedGitHub(c: ShadowConnectionResponse | undefined): boolean {
+  if (c?.provider !== "github") return false;
+  const api = (c.endpoints?.api ?? "").trim().replace(/\/+$/, "");
+  return api !== "" && api.toLowerCase() !== GITHUB_API_URL;
+}
+
 function FieldInput({
   field,
   draft,
@@ -742,8 +755,7 @@ function EndpointInput({
       error={!!error}
       helperText={
         error ??
-        // A source host holds no credential and may be self-hosted on any host.
-        (custom && !spec?.sourceHost
+        (custom
           ? `Not the official endpoint (${e.default}).`
           : regions
             ? `{${e.placeholders[0]}} is filled in for each ${
@@ -878,6 +890,9 @@ export function ConnectionEditor({
         spec.endpoints.some((e) => e.advanced && !!errors[`endpoint:${e.key}`])));
 
   const isDirty = !!draft && JSON.stringify(draft) !== initial;
+  // A GitHub source saved with a self-hosted server, from before they were removed: saving
+  // it, even unchanged, stores it without the server, so it can be scanned on github.com.
+  const selfHosted = !!spec?.sourceHost && isSelfHostedGitHub(existing.data);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const saving = create.isPending || update.isPending;
   const locked = !!savedId || saving;
@@ -952,7 +967,7 @@ export function ConnectionEditor({
         issueCommand(id);
       };
       if (!connectionId) create.mutate(body, { onSuccess: (c) => onSaved(c.id), onError });
-      else if (!isDirty) onSaved(connectionId);
+      else if (!isDirty && !selfHosted) onSaved(connectionId);
       else update.mutate(body, { onSuccess: () => onSaved(connectionId), onError });
       return;
     }
@@ -1095,7 +1110,7 @@ export function ConnectionEditor({
                           aria-expanded={showAdvanced}
                           sx={{ m: 0.5 }}
                         >
-                          {spec.sourceHost ? "Self-hosted server" : "Advanced configuration"}
+                          Advanced configuration
                         </Button>
                         {showAdvanced && (
                           <Stack spacing={2.5} sx={{ px: 2, pb: 2 }}>
@@ -1182,6 +1197,13 @@ export function ConnectionEditor({
                 </Stack>
               </Box>
 
+              {selfHosted && !savedId && (
+                <Alert severity="info">
+                  This source was saved with a self-hosted GitHub server, which is no longer
+                  supported. Saving it scans the account with this name on github.com, which
+                  may belong to someone else. If that is not what you want, delete the source.
+                </Alert>
+              )}
               {serverError && <Alert severity="error">{serverError}</Alert>}
               <Stack direction="row" spacing={1.5} justifyContent="flex-start">
                 {savedId ? (
