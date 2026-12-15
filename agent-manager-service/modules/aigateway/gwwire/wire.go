@@ -110,7 +110,7 @@ var serviceProviderSet = wire.NewSet(
 	gwsvc.NewAIApplicationService,
 	gwsvc.NewAgentGatewayService,
 	ProvideManagedResources,
-	gwsvc.NewArtifactImportService,
+	ProvideArtifactImportService,
 	gwsvc.NewBudgetService,
 	gwsvc.NewBudgetGateways,
 	wire.Bind(new(gwsvc.BudgetGatewaySender), new(*gwsvc.BudgetGateways)),
@@ -307,6 +307,18 @@ func ProvideLLMProviderService(
 ) *gwsvc.LLMProviderService {
 	return gwsvc.NewLLMProviderService(db, providerRepo, proxyRepo, artifactRepo, gatewayRepo, deploymentRepo,
 		agentMappingRepo, apiKeyService).WithImportGuard(guard)
+}
+
+// ProvideArtifactImportService builds the import service, which syncs the proxies over a provider an import changes.
+func ProvideArtifactImportService(
+	db *gorm.DB, managed modkit.ManagedResources, deployments gwrepo.DeploymentRepository,
+	imports gwrepo.GatewayImportRepository, templateConfigs gwrepo.LLMProviderTemplateConfigRepository,
+	providers gwrepo.LLMProviderRepository, gateways *gwsvc.PlatformGatewayService, logger *slog.Logger,
+	providerService *gwsvc.LLMProviderService, proxyService *gwsvc.LLMProxyService,
+	proxyDeployments *gwsvc.LLMProxyDeploymentService,
+) *gwsvc.ArtifactImportService {
+	return gwsvc.NewArtifactImportService(db, managed, deployments, imports, templateConfigs, providers, gateways, logger).
+		WithProxySync(providerService, proxyService, proxyDeployments)
 }
 
 // ProvideLLMProviderDeploymentService builds the provider deployment service behind the import guard.

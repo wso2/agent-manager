@@ -125,6 +125,8 @@ type ArtifactImportService struct {
 	gateways        *PlatformGatewayService
 	logger          *slog.Logger
 	importers       map[string]kindImporter // by pushed kind
+	// proxySync brings the proxies provisioned over a provider in line with its API-key settings; nil skips it.
+	proxySync func(ctx context.Context, providerID uuid.UUID, ouID string)
 }
 
 // NewArtifactImportService creates the import service. Each kind importer registers itself in importers.
@@ -144,6 +146,21 @@ func NewArtifactImportService(
 	}
 	s.register(&templateImporter{svc: s})
 	s.register(&providerImporter{svc: s})
+	return s
+}
+
+// WithProxySync has a provider import that wins bring the proxies provisioned over the provider in line with its
+// API-key settings, as a console edit of the provider does.
+func (s *ArtifactImportService) WithProxySync(
+	providers *LLMProviderService, proxies *LLMProxyService, deployments *LLMProxyDeploymentService,
+) *ArtifactImportService {
+	s.proxySync = func(ctx context.Context, providerID uuid.UUID, ouID string) {
+		err := providers.SyncDependentProxyAuthHeaders(ctx, &gwmodels.LLMProvider{UUID: providerID}, ouID, proxies, deployments)
+		if err != nil {
+			s.logger.ErrorContext(ctx, "Failed to sync the proxies over an imported provider",
+				"ouID", ouID, "providerID", providerID, "error", err)
+		}
+	}
 	return s
 }
 

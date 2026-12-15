@@ -117,7 +117,7 @@ func (i *templateImporter) apply(ctx context.Context, in importInput) importOutc
 		}
 		tx := u.Tx()
 		if res.Outcome != modkit.OutcomeStale {
-			if err := s.templateConfigs.PutTx(tx, in.OUID, in.Handle, doc.Spec.tokenExtraction()); err != nil {
+			if err := s.templateConfigs.PutTx(ctx, tx, in.OUID, in.Handle, doc.Spec.tokenExtraction()); err != nil {
 				return fmt.Errorf("failed to store the token extraction of template %q: %w", in.Handle, err)
 			}
 		}

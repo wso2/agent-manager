@@ -155,3 +155,42 @@ func TestPushedProviderContentHoldsNoAuthValue(t *testing.T) {
 	require.NoError(t, json.Unmarshal(content, &back))
 	assert.Equal(t, "Authorization", back.Spec.Upstream.Auth["header"], "the rest of the auth stays")
 }
+
+// encoding/json matches keys in any case, so the scrub must too: the decoder reads Auth.Value as the credential.
+func TestPushedProviderContentHoldsNoAuthValueInAnyCase(t *testing.T) {
+	spec := pushedProviderSpec()
+	upstream := spec["upstream"].(map[string]any)
+	delete(upstream, "auth")
+	upstream["Auth"] = map[string]any{"type": "api-key", "header": "Authorization", "Value": "sk-mixed-case"}
+	cfg := pushedProviderConfig(t, map[string]any{"Upstream": upstream})
+	var doc map[string]any
+	require.NoError(t, json.Unmarshal(cfg, &doc))
+	doc["Spec"] = doc["spec"]
+	delete(doc, "spec")
+	cfg, err := json.Marshal(doc)
+	require.NoError(t, err)
+
+	content, err := withoutUpstreamAuthValues(cfg)
+
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "sk-mixed-case")
+	assert.Contains(t, string(content), `"header":"Authorization"`, "the rest of the auth stays")
+}
+
+// The credential the import reads from a mixed-case auth is the one the scrub removes.
+func TestImportEndpointReadsMixedCaseAuth(t *testing.T) {
+	spec := pushedProviderSpec()
+	upstream := spec["upstream"].(map[string]any)
+	delete(upstream, "auth")
+	upstream["Auth"] = map[string]any{"type": "api-key", "header": "Authorization", "Value": "sk-mixed-case"}
+	cfg := pushedProviderConfig(t, spec)
+
+	ep, err := importEndpoint(cfg)
+	require.NoError(t, err)
+	require.NotNil(t, ep.Credential)
+	assert.Equal(t, "sk-mixed-case", *ep.Credential)
+
+	content, err := withoutUpstreamAuthValues(cfg)
+	require.NoError(t, err)
+	assert.NotContains(t, string(content), "sk-mixed-case")
+}

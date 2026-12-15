@@ -19,6 +19,7 @@
 package gwrepo
 
 import (
+	"context"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -67,10 +68,10 @@ func TestTemplateConfigPutTxUsesNoSavepoint(t *testing.T) {
 	first := gwmodels.TokenExtraction{PromptTokens: &gwmodels.ExtractionIdentifier{Location: "payload", Identifier: "$.usage.in"}}
 	second := gwmodels.TokenExtraction{TotalTokens: &gwmodels.ExtractionIdentifier{Location: "header", Identifier: "x-total"}}
 	require.NoError(t, recording.Transaction(func(tx *gorm.DB) error {
-		if err := repo.PutTx(tx, ou, "tx-tpl", first); err != nil {
+		if err := repo.PutTx(context.Background(), tx, ou, "tx-tpl", first); err != nil {
 			return err
 		}
-		return repo.PutTx(tx, ou, "tx-tpl", second)
+		return repo.PutTx(context.Background(), tx, ou, "tx-tpl", second)
 	}))
 
 	require.Zero(t, statements.Savepoints())

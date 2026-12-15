@@ -63,6 +63,15 @@ func (s *LLMProviderService) RequireEditable(ctx context.Context, providerID, ou
 	return s.guard.RequireEditable(ctx, ouID, provider.UUID)
 }
 
+// RequireEditableLoaded is RequireEditable for a provider the caller already loaded. Call it before reading the
+// provider's placements, as a release the guard learns of drops the import's placement.
+func (s *LLMProviderService) RequireEditableLoaded(ctx context.Context, ouID string, provider *gwmodels.LLMProvider) error {
+	if s.guard == nil || provider == nil {
+		return nil
+	}
+	return s.guard.RequireEditable(ctx, ouID, provider.UUID)
+}
+
 // UpdateAndSyncResponse contains the updated provider and sync results
 type UpdateAndSyncResponse struct {
 	Provider      *gwmodels.LLMProvider `json:"provider"`

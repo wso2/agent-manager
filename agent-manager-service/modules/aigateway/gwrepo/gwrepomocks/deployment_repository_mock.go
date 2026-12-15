@@ -74,6 +74,9 @@ import (
 //			ImportPlacementsFunc: func(ctx context.Context, ouID string, gatewayID uuid.UUID) (map[uuid.UUID]gwmodels.ImportPlacement, error) {
 //				panic("mock out the ImportPlacements method")
 //			},
+//			ImportRemovedAfterFunc: func(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, revision int64) (bool, error) {
+//				panic("mock out the ImportRemovedAfter method")
+//			},
 //			InsertPendingFunc: func(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, reason string) (bool, error) {
 //				panic("mock out the InsertPending method")
 //			},
@@ -185,6 +188,9 @@ type DeploymentRepositoryMock struct {
 
 	// ImportPlacementsFunc mocks the ImportPlacements method.
 	ImportPlacementsFunc func(ctx context.Context, ouID string, gatewayID uuid.UUID) (map[uuid.UUID]gwmodels.ImportPlacement, error)
+
+	// ImportRemovedAfterFunc mocks the ImportRemovedAfter method.
+	ImportRemovedAfterFunc func(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, revision int64) (bool, error)
 
 	// InsertPendingFunc mocks the InsertPending method.
 	InsertPendingFunc func(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, reason string) (bool, error)
@@ -417,6 +423,17 @@ type DeploymentRepositoryMock struct {
 			// GatewayID is the gatewayID argument value.
 			GatewayID uuid.UUID
 		}
+		// ImportRemovedAfter holds details about calls to the ImportRemovedAfter method.
+		ImportRemovedAfter []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// Tx is the tx argument value.
+			Tx *gorm.DB
+			// P is the p argument value.
+			P gwmodels.Placement
+			// Revision is the revision argument value.
+			Revision int64
+		}
 		// InsertPending holds details about calls to the InsertPending method.
 		InsertPending []struct {
 			// Ctx is the ctx argument value.
@@ -615,6 +632,7 @@ type DeploymentRepositoryMock struct {
 	lockGetWithState               sync.RWMutex
 	lockGetWithStateCtx            sync.RWMutex
 	lockImportPlacements           sync.RWMutex
+	lockImportRemovedAfter         sync.RWMutex
 	lockInsertPending              sync.RWMutex
 	lockListContentForGateway      sync.RWMutex
 	lockListDeployedForDrift       sync.RWMutex
@@ -1383,6 +1401,50 @@ func (mock *DeploymentRepositoryMock) ImportPlacementsCalls() []struct {
 	mock.lockImportPlacements.RLock()
 	calls = mock.calls.ImportPlacements
 	mock.lockImportPlacements.RUnlock()
+	return calls
+}
+
+// ImportRemovedAfter calls ImportRemovedAfterFunc.
+func (mock *DeploymentRepositoryMock) ImportRemovedAfter(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, revision int64) (bool, error) {
+	if mock.ImportRemovedAfterFunc == nil {
+		panic("DeploymentRepositoryMock.ImportRemovedAfterFunc: method is nil but DeploymentRepository.ImportRemovedAfter was just called")
+	}
+	callInfo := struct {
+		Ctx      context.Context
+		Tx       *gorm.DB
+		P        gwmodels.Placement
+		Revision int64
+	}{
+		Ctx:      ctx,
+		Tx:       tx,
+		P:        p,
+		Revision: revision,
+	}
+	mock.lockImportRemovedAfter.Lock()
+	mock.calls.ImportRemovedAfter = append(mock.calls.ImportRemovedAfter, callInfo)
+	mock.lockImportRemovedAfter.Unlock()
+	return mock.ImportRemovedAfterFunc(ctx, tx, p, revision)
+}
+
+// ImportRemovedAfterCalls gets all the calls that were made to ImportRemovedAfter.
+// Check the length with:
+//
+//	len(mockedDeploymentRepository.ImportRemovedAfterCalls())
+func (mock *DeploymentRepositoryMock) ImportRemovedAfterCalls() []struct {
+	Ctx      context.Context
+	Tx       *gorm.DB
+	P        gwmodels.Placement
+	Revision int64
+} {
+	var calls []struct {
+		Ctx      context.Context
+		Tx       *gorm.DB
+		P        gwmodels.Placement
+		Revision int64
+	}
+	mock.lockImportRemovedAfter.RLock()
+	calls = mock.calls.ImportRemovedAfter
+	mock.lockImportRemovedAfter.RUnlock()
 	return calls
 }
 

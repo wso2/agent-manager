@@ -136,10 +136,6 @@ func dropReleasedImport(
 	ctx context.Context, tx *gorm.DB, imports gwrepo.GatewayImportRepository,
 	deployments gwrepo.DeploymentRepository, ouID, coreKind, coreID string,
 ) error {
-	claim, err := imports.ClaimOfCore(ctx, tx, ouID, coreKind, coreID)
-	if err != nil {
-		return fmt.Errorf("failed to read the claim of %s %s: %w", coreKind, coreID, err)
-	}
 	marks, err := imports.MarksOfCore(ctx, tx, ouID, coreKind, coreID)
 	if err != nil {
 		return fmt.Errorf("failed to list the marks of %s %s: %w", coreKind, coreID, err)
@@ -153,16 +149,8 @@ func dropReleasedImport(
 			return err
 		}
 	}
-	if err := imports.ForgetCore(ctx, tx, ouID, coreKind, coreID); err != nil {
-		return fmt.Errorf("failed to drop the marks of %s %s: %w", coreKind, coreID, err)
-	}
-	if claim == nil {
-		return nil
-	}
-	// ForgetCore removed the claim with the marks; it comes back as the released marker.
-	claim.Released = true
-	if err := imports.PutClaim(ctx, tx, *claim); err != nil {
-		return fmt.Errorf("failed to release the claim on %s %q: %w", coreKind, claim.Handle, err)
+	if err := imports.ReleaseCore(ctx, tx, ouID, coreKind, coreID); err != nil {
+		return fmt.Errorf("failed to release the import of %s %s: %w", coreKind, coreID, err)
 	}
 	return nil
 }

@@ -22,6 +22,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -122,16 +123,38 @@ func withoutUpstreamAuthValues(cfg json.RawMessage) (json.RawMessage, error) {
 	if err := dec.Decode(&doc); err != nil {
 		return nil, err
 	}
-	spec, _ := doc["spec"].(map[string]any)
-	dropAuthValues(spec["upstream"])
+	for _, spec := range membersNamed(doc, "spec") {
+		if specMap, ok := spec.(map[string]any); ok {
+			for _, upstream := range membersNamed(specMap, "upstream") {
+				dropAuthValues(upstream)
+			}
+		}
+	}
 	return json.Marshal(doc)
+}
+
+// membersNamed is every member of obj whose key matches name in any case, as encoding/json matches a struct field.
+func membersNamed(obj map[string]any, name string) []any {
+	var out []any
+	for k, v := range obj {
+		if strings.EqualFold(k, name) {
+			out = append(out, v)
+		}
+	}
+	return out
 }
 
 func dropAuthValues(v any) {
 	switch x := v.(type) {
 	case map[string]any:
-		if auth, ok := x["auth"].(map[string]any); ok {
-			delete(auth, "value")
+		for _, a := range membersNamed(x, "auth") {
+			if auth, ok := a.(map[string]any); ok {
+				for k := range auth {
+					if strings.EqualFold(k, "value") {
+						delete(auth, k)
+					}
+				}
+			}
 		}
 		for _, child := range x {
 			dropAuthValues(child)
@@ -187,9 +210,16 @@ func (i *providerImporter) apply(ctx context.Context, in importInput) importOutc
 	item := managedv1.Item[managedv1.Provider]{Spec: provider, Revision: in.Revision, SourceLabel: in.SourceLabel}
 	var id string
 	var itemErr error
+	var won bool
 	err = s.managed.Do(ctx, func(ctx context.Context, u modkit.ManagedTx) error {
 		// The core reruns the function on a retry, so nothing carries over from an earlier run.
-		id, itemErr = "", nil
+		id, itemErr, won = "", nil, false
+		// A push made before this gateway removed the provider is stale: it changes nothing, the core row included.
+		removedID, err := i.removedSince(ctx, u.Tx(), in)
+		if err != nil || removedID != "" {
+			id = removedID
+			return err
+		}
 		res, err := managedv1.Apply(u, managedv1.LLMProvider, item)
 		var clash *modkit.ClashError
 		if errors.As(err, &clash) {
@@ -201,13 +231,41 @@ func (i *providerImporter) apply(ctx context.Context, in importInput) importOutc
 		if err := i.record(ctx, u.Tx(), in, res, gwConfig, content); err != nil {
 			return err
 		}
-		id = res.ID
+		id, won = res.ID, res.Outcome != modkit.OutcomeStale
 		return nil
 	})
 	if err != nil {
 		return importOutcome{Err: err}
 	}
+	if won && s.proxySync != nil {
+		// Each proxy over the provider keeps its own copy of the API-key header. Detached and best-effort, as a
+		// console edit's sync runs: the provider is already imported.
+		go s.proxySync(context.WithoutCancel(ctx), uuid.MustParse(id), in.OUID)
+	}
 	return importOutcome{ID: id, Err: itemErr}
+}
+
+// removedSince is the provider's id when this gateway removed its import after the pushed revision, and "" otherwise.
+func (i *providerImporter) removedSince(ctx context.Context, tx *gorm.DB, in importInput) (string, error) {
+	claim, err := i.svc.imports.Claim(ctx, tx, in.OUID, gwmodels.CoreKindProvider, in.Handle)
+	if err != nil {
+		return "", fmt.Errorf("failed to read the claim on provider %q: %w", in.Handle, err)
+	}
+	if claim == nil || claim.Released {
+		return "", nil
+	}
+	artifactID, err := uuid.Parse(claim.CoreID)
+	if err != nil {
+		return "", fmt.Errorf("the claim on provider %q names an id that is not a UUID: %w", in.Handle, err)
+	}
+	removed, err := i.svc.deployments.ImportRemovedAfter(ctx, tx, i.placement(in, artifactID), in.Revision)
+	if err != nil {
+		return "", fmt.Errorf("failed to read the placement of provider %q: %w", in.Handle, err)
+	}
+	if !removed {
+		return "", nil
+	}
+	return claim.CoreID, nil
 }
 
 // record writes what the module keeps of an applied provider. The gateway config follows the winning revision, so

@@ -18,6 +18,7 @@ package gwrepo
 import (
 	"context"
 	"errors"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -43,6 +44,9 @@ type GatewayImportRepository interface {
 	PutClaim(ctx context.Context, tx *gorm.DB, c gwmodels.ImportClaim) error
 	// ForgetCore drops the claim and the marks of a core row.
 	ForgetCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error
+	// ReleaseCore marks the claim of a released core row released and drops its marks. It touches only rows that still
+	// name that core row, so a claim the handle has since given to another row stays.
+	ReleaseCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error
 	// ForgetTemplate drops the claim and the refused rows of a template handle.
 	ForgetTemplate(ctx context.Context, tx *gorm.DB, ouID, handle string) error
 	RefuseTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error
@@ -77,13 +81,20 @@ func (r *GatewayImportRepo) MarkImported(ctx context.Context, tx *gorm.DB, m gwm
 	now := time.Now().UTC()
 	if existing == nil {
 		m.CreatedAt, m.UpdatedAt = now, now
-		return conn.Create(&m).Error
+		if err := conn.Create(&m).Error; err != nil {
+			return fmt.Errorf("failed to create the import mark: %w", err)
+		}
+		return nil
 	}
-	return conn.Model(&gwmodels.ImportedArtifact{}).
+	err = conn.Model(&gwmodels.ImportedArtifact{}).
 		Where("org_id = ? AND artifact_id = ?", m.OUID, m.ArtifactUUID).
 		Updates(map[string]any{
 			"core_kind": m.CoreKind, "core_id": m.CoreID, "source_label": m.SourceLabel, "updated_at": now,
 		}).Error
+	if err != nil {
+		return fmt.Errorf("failed to update the import mark: %w", err)
+	}
+	return nil
 }
 
 func (r *GatewayImportRepo) Mark(ctx context.Context, tx *gorm.DB, ouID string, artifactID uuid.UUID) (*gwmodels.ImportedArtifact, error) {
@@ -94,7 +105,7 @@ func (r *GatewayImportRepo) Mark(ctx context.Context, tx *gorm.DB, ouID string, 
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to read the import mark: %w", err)
 	}
 	return &m, nil
 }
@@ -103,7 +114,10 @@ func (r *GatewayImportRepo) MarksOfCore(ctx context.Context, tx *gorm.DB, ouID, 
 	var marks []gwmodels.ImportedArtifact
 	err := r.on(ctx, tx).Where("org_id = ? AND core_kind = ? AND core_id = ?", ouID, coreKind, coreID).
 		Order("artifact_id").Find(&marks).Error
-	return marks, err
+	if err != nil {
+		return nil, fmt.Errorf("failed to list the import marks of the core row: %w", err)
+	}
+	return marks, nil
 }
 
 func (r *GatewayImportRepo) Claim(ctx context.Context, tx *gorm.DB, ouID, kind, handle string) (*gwmodels.ImportClaim, error) {
@@ -122,7 +136,7 @@ func (r *GatewayImportRepo) takeClaim(q *gorm.DB) (*gwmodels.ImportClaim, error)
 		return nil, nil
 	}
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to read the import claim: %w", err)
 	}
 	return &c, nil
 }
@@ -135,30 +149,59 @@ func (r *GatewayImportRepo) PutClaim(ctx context.Context, tx *gorm.DB, c gwmodel
 	}
 	c.UpdatedAt = time.Now().UTC()
 	if existing == nil {
-		return conn.Create(&c).Error
+		if err := conn.Create(&c).Error; err != nil {
+			return fmt.Errorf("failed to create the import claim: %w", err)
+		}
+		return nil
 	}
-	return conn.Model(&gwmodels.ImportClaim{}).
+	err = conn.Model(&gwmodels.ImportClaim{}).
 		Where("org_id = ? AND kind = ? AND handle = ?", c.OUID, c.Kind, c.Handle).
 		Updates(map[string]any{"core_id": c.CoreID, "released": c.Released, "updated_at": c.UpdatedAt}).Error
+	if err != nil {
+		return fmt.Errorf("failed to update the import claim: %w", err)
+	}
+	return nil
 }
 
 func (r *GatewayImportRepo) ForgetCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error {
 	conn := r.on(ctx, tx)
 	if err := conn.Where("org_id = ? AND kind = ? AND core_id = ?", ouID, kind, coreID).
 		Delete(&gwmodels.ImportClaim{}).Error; err != nil {
-		return err
+		return fmt.Errorf("failed to delete the import claim: %w", err)
 	}
-	return conn.Where("org_id = ? AND core_kind = ? AND core_id = ?", ouID, kind, coreID).
+	return r.dropMarksOfCore(conn, ouID, kind, coreID)
+}
+
+func (r *GatewayImportRepo) ReleaseCore(ctx context.Context, tx *gorm.DB, ouID, kind, coreID string) error {
+	conn := r.on(ctx, tx)
+	err := conn.Model(&gwmodels.ImportClaim{}).Where("org_id = ? AND kind = ? AND core_id = ?", ouID, kind, coreID).
+		Updates(map[string]any{"released": true, "updated_at": time.Now().UTC()}).Error
+	if err != nil {
+		return fmt.Errorf("failed to release the import claim: %w", err)
+	}
+	return r.dropMarksOfCore(conn, ouID, kind, coreID)
+}
+
+func (r *GatewayImportRepo) dropMarksOfCore(conn *gorm.DB, ouID, kind, coreID string) error {
+	err := conn.Where("org_id = ? AND core_kind = ? AND core_id = ?", ouID, kind, coreID).
 		Delete(&gwmodels.ImportedArtifact{}).Error
+	if err != nil {
+		return fmt.Errorf("failed to delete the import marks: %w", err)
+	}
+	return nil
 }
 
 func (r *GatewayImportRepo) ForgetTemplate(ctx context.Context, tx *gorm.DB, ouID, handle string) error {
 	conn := r.on(ctx, tx)
 	if err := conn.Where("org_id = ? AND kind = ? AND handle = ?", ouID, gwmodels.CoreKindTemplate, handle).
 		Delete(&gwmodels.ImportClaim{}).Error; err != nil {
-		return err
+		return fmt.Errorf("failed to delete the template's import claim: %w", err)
 	}
-	return conn.Where("org_id = ? AND template_handle = ?", ouID, handle).Delete(&gwmodels.RefusedTemplate{}).Error
+	err := conn.Where("org_id = ? AND template_handle = ?", ouID, handle).Delete(&gwmodels.RefusedTemplate{}).Error
+	if err != nil {
+		return fmt.Errorf("failed to delete the template's refusals: %w", err)
+	}
+	return nil
 }
 
 func (r *GatewayImportRepo) RefuseTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error {
@@ -166,19 +209,30 @@ func (r *GatewayImportRepo) RefuseTemplate(ctx context.Context, tx *gorm.DB, ouI
 	if err != nil || refused {
 		return err
 	}
-	return r.on(ctx, tx).Create(&gwmodels.RefusedTemplate{
+	err = r.on(ctx, tx).Create(&gwmodels.RefusedTemplate{
 		OUID: ouID, GatewayUUID: gatewayID, TemplateHandle: handle, CreatedAt: time.Now().UTC(),
 	}).Error
+	if err != nil {
+		return fmt.Errorf("failed to record the template refusal: %w", err)
+	}
+	return nil
 }
 
 func (r *GatewayImportRepo) ClearRefusedTemplate(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) error {
-	return r.on(ctx, tx).Where("org_id = ? AND gateway_id = ? AND template_handle = ?", ouID, gatewayID, handle).
+	err := r.on(ctx, tx).Where("org_id = ? AND gateway_id = ? AND template_handle = ?", ouID, gatewayID, handle).
 		Delete(&gwmodels.RefusedTemplate{}).Error
+	if err != nil {
+		return fmt.Errorf("failed to clear the template refusal: %w", err)
+	}
+	return nil
 }
 
 func (r *GatewayImportRepo) TemplateRefused(ctx context.Context, tx *gorm.DB, ouID string, gatewayID uuid.UUID, handle string) (bool, error) {
 	var n int64
 	err := r.on(ctx, tx).Model(&gwmodels.RefusedTemplate{}).
 		Where("org_id = ? AND gateway_id = ? AND template_handle = ?", ouID, gatewayID, handle).Count(&n).Error
-	return n > 0, err
+	if err != nil {
+		return false, fmt.Errorf("failed to read the template refusals: %w", err)
+	}
+	return n > 0, nil
 }

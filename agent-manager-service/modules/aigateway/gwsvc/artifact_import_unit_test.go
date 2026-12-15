@@ -271,7 +271,7 @@ func TestImportGatewayWithoutEnvironment(t *testing.T) {
 	f.svc.gateways = NewPlatformGatewayService(&gwrepomocks.GatewayRepositoryMock{
 		GetByUUIDFunc: func(string) (*gwmodels.Gateway, error) { return f.gateway, nil },
 		GetEnvironmentMappingsByGatewayIDFunc: func(string) ([]gwmodels.GatewayEnvironmentMapping, error) {
-			return nil, nil
+			return []gwmodels.GatewayEnvironmentMapping{}, nil
 		},
 	})
 

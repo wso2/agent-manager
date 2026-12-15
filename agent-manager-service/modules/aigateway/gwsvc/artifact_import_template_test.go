@@ -64,7 +64,7 @@ func newTemplateFixture(t *testing.T) *templateFixture {
 	gateways := NewPlatformGatewayService(&gwrepomocks.GatewayRepositoryMock{
 		GetByUUIDFunc: func(id string) (*gwmodels.Gateway, error) { return f.byID[id], nil },
 		GetEnvironmentMappingsByGatewayIDFunc: func(string) ([]gwmodels.GatewayEnvironmentMapping, error) {
-			return nil, nil
+			return []gwmodels.GatewayEnvironmentMapping{}, nil
 		},
 	})
 	f.svc = NewArtifactImportService(gdb, f.managed, gwrepo.NewDeploymentRepo(gdb), f.imports, f.configs,
