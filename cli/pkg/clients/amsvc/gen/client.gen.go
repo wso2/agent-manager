@@ -32957,6 +32957,7 @@ type UploadShadowInventoryResp struct {
 	JSON200      *ShadowInventoryUploadResponse
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON429      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON503      *ErrorResponse
 }
@@ -33352,6 +33353,7 @@ type UploadShadowScanResultsResp struct {
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON413      *ErrorResponse
+	JSON429      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON503      *ErrorResponse
 }
@@ -50747,6 +50749,13 @@ func ParseUploadShadowInventoryResp(rsp *http.Response) (*UploadShadowInventoryR
 		}
 		response.JSON404 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -51466,6 +51475,13 @@ func ParseUploadShadowScanResultsResp(rsp *http.Response) (*UploadShadowScanResu
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON429 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest ErrorResponse

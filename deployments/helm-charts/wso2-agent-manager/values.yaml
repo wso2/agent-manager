@@ -311,6 +311,18 @@ agentManagerService:
       # Retry-After, and the scan command tries again. Raise it only with
       # the pod's memory limit.
       maxConcurrentUploads: 2
+      # How many inventory file uploads an organization can make in an hour
+      # (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR). One more is answered 429
+      # and its file is discarded unread. An upload answered 503 as busy does
+      # not count. Each pod keeps its own count.
+      inventoryUploadsPerHour: 10
+      # How many source code scan results an organization can upload from
+      # the console or publish with a scan token in an hour, counted together
+      # (SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR). Each part of results split
+      # into parts counts. One more is answered 429 and its body is
+      # discarded unread. An upload answered 503 as busy does not count.
+      # Each pod keeps its own count.
+      resultUploadsPerHour: 30
 
     # Shadow Agent Discovery source code scans: the scan command a customer
     # runs for a GitHub platform publishes its results to

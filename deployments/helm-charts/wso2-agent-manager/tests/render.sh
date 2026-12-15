@@ -704,6 +704,35 @@ assert_cm "an install can change how many shadow uploads are saved at once" \
   SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS "4" \
   --set agentManagerService.config.shadowAgents.maxConcurrentUploads=4
 
+# --- shadow uploads an hour ---------------------------------------------------
+# Inventory uploads, and scan results uploads and publishes, an organization
+# can make in an hour.
+assert_cm "an organization can upload 10 inventory files an hour by default" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "10"
+assert_cm "an install can change the inventory uploads an hour" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "20" \
+  --set agentManagerService.config.shadowAgents.inventoryUploadsPerHour=20
+assert_cm "an organization can upload 30 scan results an hour by default" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "30"
+assert_cm "an install can change the scan results uploads an hour" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "60" \
+  --set agentManagerService.config.shadowAgents.resultUploadsPerHour=60
+# A values file gives numbers as floats: a large one must still render as an
+# integer, which the service parses, not as 1e+06.
+SHADOW_LIMITS_VALUES="$(mktemp)"
+cat >"$SHADOW_LIMITS_VALUES" <<'EOF'
+agentManagerService:
+  config:
+    shadowAgents:
+      inventoryUploadsPerHour: 1000000
+      resultUploadsPerHour: 2000000
+EOF
+assert_cm "a large inventory uploads an hour from a values file renders as an integer" \
+  SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR "1000000" -f "$SHADOW_LIMITS_VALUES"
+assert_cm "a large scan results uploads an hour from a values file renders as an integer" \
+  SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "2000000" -f "$SHADOW_LIMITS_VALUES"
+rm -f "$SHADOW_LIMITS_VALUES"
+
 # --- Go memory limit -----------------------------------------------------------
 # The API gets its container's memory limit, in bytes, to set the Go memory
 # limit from; without a limit the downward API would give the node's memory,

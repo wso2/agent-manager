@@ -879,6 +879,22 @@
                   "required": [],
                   "title": "maxConcurrentUploads",
                   "type": "integer"
+                },
+                "inventoryUploadsPerHour": {
+                  "default": 10,
+                  "description": "How many inventory file uploads an organization can make in an hour (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR). One more is answered 429 and its file is discarded unread. An upload answered 503 as busy does not count. Each pod keeps its own count.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "inventoryUploadsPerHour",
+                  "type": "integer"
+                },
+                "resultUploadsPerHour": {
+                  "default": 30,
+                  "description": "How many source code scan results an organization can upload from the console or publish with a scan token in an hour, counted together (SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR). Each part of results split into parts counts. One more is answered 429 and its body is discarded unread. An upload answered 503 as busy does not count. Each pod keeps its own count.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "resultUploadsPerHour",
+                  "type": "integer"
                 }
               },
               "required": [],

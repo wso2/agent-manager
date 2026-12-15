@@ -124,16 +124,22 @@ export function inventoryUploadErrorMessage(e: unknown): string {
   }
   const status = (e as { status?: number } | null)?.status;
   const message = (e as { message?: string } | null)?.message ?? "";
+  // Agent Manager's own message, when the answer carried one.
+  const said = message && !message.startsWith("HTTP error") ? message : "";
   switch (status) {
     case 400:
-      return message && !message.startsWith("HTTP error")
-        ? message
-        : "Agent Manager could not read the file. Check it against the template.";
+      return said || "Agent Manager could not read the file. Check it against the template.";
     case 413:
       return "The file is larger than 5 MB, the most Agent Manager accepts.";
+    case 429:
+      return said || "This organization uploaded the most inventory files it can in an hour. " +
+        "Try again later.";
     case 503:
-      return "Agent Manager couldn't record the upload in the audit log, so nothing was " +
-        "saved. Try again later.";
+      // Busy saving other uploads, or the audit log could not record the upload.
+      return /busy/i.test(said)
+        ? said
+        : "Agent Manager couldn't record the upload in the audit log, so nothing was " +
+          "saved. Try again later.";
     case 403:
       return "You don't have permission to upload agents.";
     case 404:

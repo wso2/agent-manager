@@ -50,6 +50,8 @@ type inventoryService struct {
 	called bool
 }
 
+func (s *inventoryService) CountInventoryUpload(string) error { return nil }
+
 func (s *inventoryService) UploadInventory(
 	_ context.Context, ouID string, id uuid.UUID, fileName string, data []byte,
 ) (*services.ShadowInventoryUpload, error) {

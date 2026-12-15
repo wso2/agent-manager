@@ -19,6 +19,7 @@ package utils
 import (
 	"errors"
 	"fmt"
+	"time"
 )
 
 // ValidationError represents a validation error with both user-friendly message and technical details.
@@ -119,6 +120,23 @@ func (e *ShadowScanPartError) Error() string { return e.Message }
 // Unwrap exposes the sentinel to errors.Is.
 func (e *ShadowScanPartError) Unwrap() error { return e.Sentinel }
 
+// ShadowLimitError is a Shadow Agent Discovery request refused by a limit of
+// its organization, with a plain message for the user that names the limit.
+// It matches its sentinel under errors.Is.
+type ShadowLimitError struct {
+	Sentinel error
+	Message  string
+	// RetryAfter is how long until the limit lets the request through, for a
+	// limit that waiting lifts; zero otherwise.
+	RetryAfter time.Duration
+}
+
+// Error returns the message for the user.
+func (e *ShadowLimitError) Error() string { return e.Message }
+
+// Unwrap exposes the sentinel to errors.Is.
+func (e *ShadowLimitError) Unwrap() error { return e.Sentinel }
+
 var (
 	// Resource not found errors
 	ErrProjectNotFound               = errors.New("project not found")
@@ -200,6 +218,13 @@ var (
 	// source, or its organization, ran as many as it may this minute.
 	ErrShadowSourceTestLimit  = errors.New("too many source tests")
 	ErrShadowAlreadyOnboarded = errors.New("the agent is already onboarded")
+	// ErrShadowInventoryUploadLimit is an inventory upload refused because its
+	// organization uploaded as many as it may this hour. Maps to 429.
+	ErrShadowInventoryUploadLimit = errors.New("too many inventory uploads")
+	// ErrShadowResultUploadLimit is a scan results upload, or a publish,
+	// refused because its organization made as many as it may this hour.
+	// Maps to 429.
+	ErrShadowResultUploadLimit = errors.New("too many scan result uploads")
 	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
 	// scan that is no longer waiting for results: it was published already,
 	// cancelled, or it expired (before pending scans stopped expiring).

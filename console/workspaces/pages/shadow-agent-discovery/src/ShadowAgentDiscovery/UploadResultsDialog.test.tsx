@@ -262,6 +262,18 @@ describe("uploadErrorMessage", () => {
     expect(uploadErrorMessage(err(500))).toBe("The results could not be uploaded. Try again.");
   });
 
+  it("shows Agent Manager's own message for the hourly limit and a busy server", () => {
+    const limit = "This organization uploaded 30 scan results in the last hour, the most it " +
+      "can. Try again after 14:05 UTC.";
+    expect(uploadErrorMessage(err(429, limit))).toBe(limit);
+    expect(uploadErrorMessage(err(429, "HTTP error! status: 429"))).toMatch(
+      /the most scan results it can in an hour/,
+    );
+    const busy = "Agent Manager is busy saving other uploads. Try again in a few seconds.";
+    expect(uploadErrorMessage(err(503, busy))).toBe(busy);
+    expect(uploadErrorMessage(err(503))).toBe("The results could not be uploaded. Try again.");
+  });
+
   it("names the console's own size refusal", () => {
     const e = Object.assign(new Error("Request is too large (9 MB of 5 MB)."), {
       status: 413,
