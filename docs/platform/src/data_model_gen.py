@@ -16,14 +16,14 @@ W, H = 2880, 1720
 AREAS = {
     "tenancy": dict(name="Tenancy", color="#2563eb", fill="#eff6ff"),
     "agents": dict(name="Agents and identity", color="#059669", fill="#ecfdf5"),
-    "providers": dict(name="LLM providers and MCP servers", color="#be185d", fill="#fdf2f8"),
+    "providers": dict(name="LLM providers, MCP servers, plans", color="#be185d", fill="#fdf2f8"),
     "gateway": dict(name="Gateway module: gateways, artifacts, LLM, MCP, budgets and cost", color="#7c3aed", fill="#f5f3ff",
                     module="ai_gateway"),
     "secrets": dict(name="Secrets and identity providers", color="#dc2626", fill="#fef2f2"),
     "events": dict(name="Events and webhooks", color="#0891b2", fill="#ecfeff"),
     "audit": dict(name="Audit log and console usage", color="#b45309", fill="#fffbeb"),
     "internal": dict(name="Internals (workers)", color="#475569", fill="#f8fafc"),
-    "hub": dict(name="AI Hub module: subscription plans, API portals and portal webhooks", color="#c2410c", fill="#fff7ed",
+    "hub": dict(name="AI Hub module: subscriptions, API portals and portal webhooks", color="#c2410c", fill="#fff7ed",
                 module="ai_hub"),
     "obs": dict(name="Observability module: control part", color="#4d7c0f", fill="#f7fee7",
                 module="observability"),
@@ -323,6 +323,12 @@ card("cmanaged", "providers", 420, 0, 220, "Managed resource", "managed_resource
      [("kind", "+ resource_id, the row"), ("manager", "the module"), ("revision", "last applied")],
      rel="Locks the row for users until it is released.")
 cards["cmanaged"].y = cards["cmcp"].y + cards["cmcp"].h + 70
+card("cplan", "providers", 420, 0, 220, "Subscription plan", "subscription_plans, subscription_plan_conditions",
+     "An org's plans for MCP proxies, with their conditions in order. A developer portal's are copied in by the AI Hub.",
+     [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
+      ("condition_type", "request, tool-call or token count | custom")],
+     rel="Deprecated, never deleted.")
+cards["cplan"].y = cards["cmanaged"].y + cards["cmanaged"].h + 70
 
 # ---------------------------------------------------------------- Gateway area
 GY = TOP
@@ -509,23 +515,19 @@ for key, t, tb, p in outside:
 # ---------------------------------------------------------------- AI Hub and observability modules
 # Placed in their own row, below the areas above, in the Areas section.
 HW = 300
-card("hplan", "hub", 60, 0, HW, "Subscription plan", "subscription_plans, subscription_plan_conditions",
-     "An org's plans for MCP proxies, with their conditions in order. Deprecated, never deleted.",
-     [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
-      ("condition_type", "request, tool-call or token count | custom")])
-card("hsub", "hub", 400, 0, HW, "Subscription", "subscriptions",
+card("hsub", "hub", 60, 0, HW, "Subscription", "subscriptions",
      "A subscriber's subscription to an MCP proxy on a plan, copied in from a developer portal.",
      [("source_id", "its id at the portal"), ("artifact_handle", "the MCP proxy"), ("plan_id", "the plan"),
       ("subscriber_id", "")], chips=["secret"])
-card("hwhs", "hub", 740, 0, HW, "Webhook secret", "webhook_secrets, webhook_secret_versions",
+card("hwhs", "hub", 400, 0, HW, "Webhook secret", "webhook_secrets, webhook_secret_versions",
      "What developer portals sign their webhook deliveries with, and the versions still accepted.",
      [("handle", "unique per org"), ("type", "PORTAL"), ("secret_hash", "names the secret in a delivery"),
       ("version", "a few kept per secret")], chips=["secret"])
-card("hportal", "hub", 1080, 0, HW, "API portal", "portals",
+card("hportal", "hub", 740, 0, HW, "API portal", "portals",
      "An API Portal & AI Hub instance the org publishes to: its address and its connection status.",
      [("handle", "unique per org"), ("url", "unique per org"), ("public_url", "shown to developers"),
       ("status", "pending | active | failed")])
-card("hpub", "hub", 1080, 0, HW, "Listing", "publications, publication_contents",
+card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
      "An MCP proxy's draft or live listing on a portal, with its thumbnail and landing page.",
      [("item_id", "the MCP proxy"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
@@ -582,7 +584,7 @@ area_boxes["tenancy"] = [LEFT_X0, t_b[1], LEFT_X1, t_b[3] + 104]
 ag_b = bbox(["agent", "labels", "identity", "gwset", "aiapp", "exposure", "acard", "a2a", "mconf", "mlinks"])
 gw_b = bbox(["gwenv", "gateway", "gwkids", "apikeys", "artifact", "deploy", "status", "prov", "lproxy",
              "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices"])
-p_b = bbox(["cmcp", "cprov", "ctmpl"])
+p_b = bbox(["cmcp", "cprov", "ctmpl", "cplan"])
 MID_BOTTOM = max(p_b[3] + 70, gw_b[3]) + 70
 area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, ag_b[3] + 30]
 area_boxes["providers"] = [LEFT_X0, area_boxes["agents"][3] + 22, LEFT_X1, MID_BOTTOM]
@@ -608,7 +610,7 @@ area_boxes["modules"] = [R_X0, m_b[1], R_X1, bottom]
 area_boxes["providers"][3] = area_boxes["gateway"][3] = bottom
 MID_BOTTOM = bottom
 HY = bottom + 22 + 58
-for k in ("hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"):
+for k in ("hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
 cards["hpub"].y = HY + cards["hportal"].h + 44
 OY = HY + max(cards[k].h for k in ("obsdel", "obsrep")) + 44
@@ -616,7 +618,7 @@ for k in ("obseval", "obsmon", "obsrun"):
     cards[k].y = OY
 for k in ("obsjudge", "obsscdel", "obsrunrep"):
     cards[k].y = OY + max(cards[k].h for k in ("obseval", "obsmon", "obsrun")) + 44
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsrun", "obsjudge", "obsscdel", "obsrunrep"])
+h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obseval", "obsmon", "obsrun", "obsjudge", "obsscdel", "obsrunrep"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -771,10 +773,11 @@ ky = c["okey"].y + 60
 arrow([(c["okey"].x, ky), (c["idp"].x + c["idp"].w, ky)], "on",
       ((c["okey"].x + c["idp"].x + c["idp"].w) / 2, ky - 8, "middle"), "ref")
 
-# AI Hub: a subscription is on a plan (plan_id, no FK)
-hy = c["hsub"].y + 50
-arrow([(c["hsub"].x, hy), (c["hplan"].x + c["hplan"].w, hy)], "on",
-      ((c["hsub"].x + c["hplan"].x + c["hplan"].w) / 2, hy - 8, "middle"), "ref")
+# AI Hub: a subscription is on the core's plan (plan_id, no FK)
+sx_, px_ = c["hsub"].x + c["hsub"].w - 50, c["cplan"].x + 50
+my_ = c["cplan"].y + c["cplan"].h + 24
+arrow([(sx_, c["hsub"].y), (sx_, my_), (px_, my_), (px_, c["cplan"].y + c["cplan"].h)], "on",
+      (px_ + 8, my_ - 6, "start"), "ref")
 
 # ---------------------------------------------------------------- Render
 STYLE = {

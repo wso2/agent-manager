@@ -117,10 +117,11 @@ reg("console", 318, 404, 190, 150)
 sub("core", 520, 404, 290, 234,
     "<b>Core</b><br/>one REST API under /api/v1, from one OpenAPI spec, and an MCP server<br/><br/>"
     "projects, external agents and their tokens, per org (from the token)<br/>"
-    "LLM providers, LLM provider templates and MCP servers<br/>"
+    "LLM providers, LLM provider templates, MCP servers and subscription plans<br/>"
     "RBAC, audit log, events, secrets<br/>"
     "a module's operations answer <b>501 module_disabled</b> while the module is off<br/>"
-    "provides identity.directory/v1 (the platform ThunderID)<br/>"
+    "<i>provides identity.directory/v1 (the platform ThunderID) · uses subscription.plan-offers/v1, "
+    "subscription.plan-subscriptions/v1</i><br/>"
     "at start on SQLite: migrates the database (one runner); with file sign-in, sets up the trial org",
     GREEN, "#F2FBF7")
 reg("core", 520, 404, 290, 234)
@@ -137,8 +138,8 @@ MODS = (
      "gateway configuration; its MCP proxies front the core's MCP servers<br/>"
      "<i>provides subscription.plan-offers/v1 · uses subscription.plans/v1, identity.directory/v1</i>"),
     ("mod_hub", 588, "<b>ai-hub</b> · on when COMPOSE_PROFILES names it<br/>"
-     "subscription plans for MCP servers and agents; developer portal webhook secrets<br/>"
-     "<i>provides subscription.plans/v1 · uses subscription.plan-offers/v1</i>"),
+     "developer portal subscriptions and webhook secrets; copies portal plans into the core<br/>"
+     "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
      "tells agents where to send spans and where to read traces, and queues a deleted agent's "
      "span deletes; never opens the trace store"),

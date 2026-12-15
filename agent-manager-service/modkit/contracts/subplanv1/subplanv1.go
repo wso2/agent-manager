@@ -14,15 +14,19 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package subplanv1 holds the subscription plan capabilities between the module that owns plans (ai-hub) and the
-// gateway, which call each other through them and import neither the other:
-//   - "subscription.plans/v1" (ID), provided by the plans module: an organization's plans and the subscriptions to
-//     them. The provider publishes SubscriptionChanged, with a SubscriptionChange, when a subscription
-//     changes; the gateway module pushes each change, after its plan, to the organization's gateways, and
-//     gateways pull the subscriptions and the plans they are on when they connect. A plan change alone isn't
-//     pushed.
+// Package subplanv1 holds the subscription plan capabilities between the core, which owns plans, the module that
+// keeps the subscriptions to them (ai-hub) and the gateway, which call each other through them and import neither
+// the other:
+//   - "subscription.plans/v1" (ID), provided by the subscriptions module: an organization's plans (read from the
+//     core) and the subscriptions to them. The provider publishes SubscriptionChanged, with a SubscriptionChange,
+//     when a subscription changes; the gateway module pushes each change, after its plan, to the organization's
+//     gateways, and gateways pull the subscriptions and the plans they are on when they connect. A plan change
+//     alone isn't pushed.
 //   - "subscription.plan-offers/v1" (Offers), provided by the gateway: how many MCP proxies offer a plan, which the
-//     plans module reports as the plan's usage.
+//     core reports as the plan's usage.
+//   - "subscription.plan-subscriptions/v1" (Subscriptions), provided by the subscriptions module: how many
+//     subscriptions are on a plan, which the core reports as the plan's usage and which keep a plan's name,
+//     conditions and expiry from changing.
 //
 // Each side looks the other up when it needs it, and carries on without it when that module is off.
 package subplanv1
@@ -31,6 +35,8 @@ import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
@@ -41,7 +47,10 @@ var ID = modkit.Cap[Source]("subscription.plans/v1")
 // Offers is the gateway's capability that counts what offers a plan.
 var Offers = modkit.Cap[OfferCounter]("subscription.plan-offers/v1")
 
-// SubscriptionChanged is the event the plans module declares and publishes, with a SubscriptionChange,
+// Subscriptions is the subscriptions module's capability that counts the subscriptions on a plan.
+var Subscriptions = modkit.Cap[SubscriptionCounter]("subscription.plan-subscriptions/v1")
+
+// SubscriptionChanged is the event the subscriptions module (ai-hub) declares and publishes, with a SubscriptionChange,
 // whenever a subscription is created, changed or deleted.
 var SubscriptionChanged = modkit.ContractTopic[SubscriptionChange]("ai-hub.subscription_changed")
 
@@ -135,3 +144,8 @@ type SubscriptionChange struct {
 
 // OfferCounter counts what in an organization offers the plan with this handle.
 type OfferCounter func(ctx context.Context, orgID, handle string) (int, error)
+
+// SubscriptionCounter counts the subscriptions, of every status, on the plan with this id. tx is the caller's
+// transaction to read in, so a count made while the plan is locked sees what the lock holds still; nil reads on
+// its own.
+type SubscriptionCounter func(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error)

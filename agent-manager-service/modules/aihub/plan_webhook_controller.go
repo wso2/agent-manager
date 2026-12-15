@@ -36,6 +36,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
 
 // The webhook receiver for subscription plans made, changed or deleted elsewhere (including an MCP
@@ -313,12 +314,12 @@ func (e *envelope) occurredAt() time.Time {
 
 // planEventData is the data of subscription_plan.* events. handle is the only field on .deleted.
 type planEventData struct {
-	Handle      string           `json:"handle"`
-	DisplayName string           `json:"display_name"`
-	Description string           `json:"description"`
-	Limits      []webhookLimit   `json:"limits"`
-	Conditions  *[]Condition     `json:"conditions"` // absent from senders that predate conditions
-	Pricing     *json.RawMessage `json:"pricing"`    // null for a free plan
+	Handle      string                        `json:"handle"`
+	DisplayName string                        `json:"display_name"`
+	Description string                        `json:"description"`
+	Limits      []webhookLimit                `json:"limits"`
+	Conditions  *[]subscriptionplan.Condition `json:"conditions"` // absent from senders that predate conditions
+	Pricing     *json.RawMessage              `json:"pricing"`    // null for a free plan
 }
 
 // webhookLimit is one plan limit, as older senders describe it. limit_count -1 means unlimited.
@@ -331,24 +332,24 @@ type webhookLimit struct {
 
 // requestWindowsFrom maps REQUEST_COUNT limits to request-count windows. Unlimited,
 // unsupported and repeated-length limits are skipped; a plan holds at most ten windows.
-func requestWindowsFrom(limits []webhookLimit) []Window {
-	var windows []Window
+func requestWindowsFrom(limits []webhookLimit) []subscriptionplan.Window {
+	var windows []subscriptionplan.Window
 	seen := map[string]bool{}
 	for _, l := range limits {
 		if !strings.EqualFold(l.LimitType, "REQUEST_COUNT") || l.LimitCount < 1 {
 			continue
 		}
 		unit := strings.ToUpper(strings.TrimSpace(l.TimeUnit))
-		if !timeUnits[unit] {
+		if !subscriptionplan.IsTimeUnit(unit) {
 			continue
 		}
 		amount := max(l.TimeAmount, 1)
-		key := windowKey(amount, unit)
-		if seen[key] || len(windows) == maxConditionWindows {
+		key := subscriptionplan.WindowKey(amount, unit)
+		if seen[key] || len(windows) == subscriptionplan.MaxConditionWindows {
 			continue
 		}
 		seen[key] = true
-		windows = append(windows, Window{Count: l.LimitCount, TimeAmount: amount, TimeUnit: unit})
+		windows = append(windows, subscriptionplan.Window{Count: l.LimitCount, TimeAmount: amount, TimeUnit: unit})
 	}
 	return windows
 }
@@ -367,7 +368,7 @@ func (d *planEventData) requireHandle() error {
 // webhookReceiver receives the deliveries for subscription plans.
 type webhookReceiver struct {
 	cfg   webhookConfig
-	plans *planService
+	plans corePlans
 	// subscriptions copies in the subscriptions made at the portal.
 	subscriptions *subscriptionService
 	// secrets are the organizations' webhook secrets: the only secrets a delivery may be signed with.
@@ -554,14 +555,14 @@ func (r *webhookReceiver) dispatch(ctx context.Context, orgID, secret string, en
 			return fmt.Errorf("%w: data.display_name is required", errInvalidEnvelope)
 		}
 		paid := d.Pricing != nil && string(*d.Pricing) != "null"
-		return r.plans.upsertFromWebhook(ctx, orgID, r.cfg.SourceName, d.Handle, name, d.Description, d.Conditions,
-			requestWindowsFrom(d.Limits), paid, env.EventType == EventSubscriptionPlanCreated, env.occurredAt())
+		return r.plans.applyFromSource(ctx, orgID, r.cfg.SourceName, d, name, paid,
+			env.EventType == EventSubscriptionPlanCreated, env.occurredAt())
 	case EventSubscriptionPlanDeleted:
 		d, err := planData(env)
 		if err != nil {
 			return err
 		}
-		return r.plans.deleteFromWebhook(ctx, orgID, d.Handle, env.occurredAt())
+		return r.plans.core().DeprecateSubscriptionPlanFromSource(ctx, orgID, d.Handle, env.occurredAt())
 	default:
 		return fmt.Errorf("%w: %s", errUnsupportedEvent, env.EventType)
 	}
@@ -640,7 +641,8 @@ func planData(env *envelope) (*planEventData, error) {
 // (503, logged at ERROR).
 func isClientFault(err error) bool {
 	var v *validationError
-	return errors.Is(err, errSignatureMissing) || errors.Is(err, errSignatureInvalid) ||
+	var conditions *subscriptionplan.ValidationError
+	return errors.As(err, &conditions) || errors.Is(err, errSignatureMissing) || errors.Is(err, errSignatureInvalid) ||
 		errors.Is(err, errTimestampOutOfTolerance) || errors.Is(err, errInvalidEnvelope) ||
 		errors.Is(err, errUnsupportedEvent) || errors.Is(err, errOrganizationNotFound) ||
 		errors.Is(err, errWebhookDisabled) || errors.Is(err, errSubscriptionPlanUnknown) || errors.As(err, &v) ||

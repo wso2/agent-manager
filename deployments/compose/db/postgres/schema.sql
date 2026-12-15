@@ -158,6 +158,35 @@ CREATE TABLE mcp_servers (
     CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
     CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle)
 );
+CREATE TABLE subscription_plans (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(40) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1023),
+    status VARCHAR(20) NOT NULL,
+    expiry_time TIMESTAMPTZ,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    source_changed_at TIMESTAMPTZ,
+    origin VARCHAR(255) NOT NULL,
+    deprecated_at TIMESTAMPTZ,
+    CONSTRAINT pk_subscription_plans PRIMARY KEY (id),
+    CONSTRAINT uq_subscription_plans_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_subscription_plans_org_id_id UNIQUE (org_id, id)
+);
+CREATE TABLE subscription_plan_conditions (
+    org_id UUID NOT NULL,
+    plan_id UUID NOT NULL,
+    condition_id VARCHAR(63) NOT NULL,
+    condition_type VARCHAR(40) NOT NULL,
+    params BYTEA NOT NULL,
+    sort_order INTEGER NOT NULL,
+    CONSTRAINT pk_subscription_plan_conditions PRIMARY KEY (plan_id, condition_id),
+    CONSTRAINT fk_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES subscription_plans (org_id, id) ON DELETE CASCADE
+);
 CREATE TABLE managed_resources (
     kind VARCHAR(64) NOT NULL,
     resource_id UUID NOT NULL,
@@ -1003,35 +1032,6 @@ CREATE TABLE mod_ai_gateway_gateway_span_keys (
 CREATE INDEX idx_mod_ai_gateway_gateway_span_keys_gateway_id ON mod_ai_gateway_gateway_span_keys (gateway_id);
 
 -- module ai-hub 001_init
-CREATE TABLE mod_ai_hub_subscription_plans (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    handle VARCHAR(40) NOT NULL,
-    display_name VARCHAR(255) NOT NULL,
-    description VARCHAR(1023),
-    status VARCHAR(20) NOT NULL,
-    expiry_time TIMESTAMPTZ,
-    created_by VARCHAR(200),
-    updated_by VARCHAR(200),
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    source_changed_at TIMESTAMPTZ,
-    origin VARCHAR(255) NOT NULL,
-    deprecated_at TIMESTAMPTZ,
-    CONSTRAINT pk_mod_ai_hub_subscription_plans PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_hub_subscription_plans_org_id_handle UNIQUE (org_id, handle),
-    CONSTRAINT uq_mod_ai_hub_subscription_plans_org_id_id UNIQUE (org_id, id)
-);
-CREATE TABLE mod_ai_hub_subscription_plan_conditions (
-    org_id UUID NOT NULL,
-    plan_id UUID NOT NULL,
-    condition_id VARCHAR(63) NOT NULL,
-    condition_type VARCHAR(40) NOT NULL,
-    params BYTEA NOT NULL,
-    sort_order INTEGER NOT NULL,
-    CONSTRAINT pk_mod_ai_hub_subscription_plan_conditions PRIMARY KEY (plan_id, condition_id),
-    CONSTRAINT fk_mod_ai_hub_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES mod_ai_hub_subscription_plans (org_id, id) ON DELETE CASCADE
-);
 CREATE TABLE mod_ai_hub_subscriptions (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -1316,10 +1316,10 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '64b2fe61020fbd6d11e556bcc5573c300be1dbb61acbd5f725d6ba136743ca29', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '3cacebf434feab3c5f0e9cd2db704a99aa5ee7acc733c25869d6d5c417f4898e', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd10e3efcbdab1a1794dd600271bbb7a61d64874752d378bfdfc5226bd031660a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_span_keys', '4eca0b4aacfda61540766e1e0edaeaa06a306e3e1a8c1863491d5fdc0eb0a92a', CURRENT_TIMESTAMP);
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '39c76a4ba258d6669412e00248b408d9ca56592a7065e3f2e8ab5b409726c719', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '6d41a5fe128dbf265776f9eea087ee9e8e533b14d3bc1f245792f9f21642ef14', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', 'fb8e6b30574a217b56f01a675c2eb57408f8614ddefe4c2517a2492fa1deb649', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', '881002a1464b4d3c81246a58d2382bc36900f3c8e1b7e8c8a04a36a5da8b2143', CURRENT_TIMESTAMP);
 
