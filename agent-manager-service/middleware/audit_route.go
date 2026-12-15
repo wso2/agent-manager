@@ -62,6 +62,8 @@ func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerF
 				RequiredPermission: audit.ScopesOf(meta.Perms),
 			})
 			ctx, scope := audit.NewRequestScope(ctx)
+			// The mux has matched the route by now, so its path values are set.
+			pathValue := r.PathValue
 
 			defer func() {
 				// RecovererOnPanic is the outermost middleware in the chain, so a
@@ -73,7 +75,7 @@ func WithAudit(recorder audit.Recorder, meta audit.RouteMeta) func(http.HandlerF
 					rec.setStatus(http.StatusInternalServerError)
 				}
 
-				emitEnvelope(ctx, recorder, meta, rec, scope, start)
+				emitEnvelope(ctx, recorder, meta, rec, scope, start, pathValue)
 
 				if panicked != nil {
 					panic(panicked)
@@ -119,6 +121,7 @@ func emitEnvelope(
 	rec *responseRecorder,
 	scope *audit.RequestScope,
 	start time.Time,
+	pathValue func(string) string,
 ) {
 	if scope.Suppressed() {
 		return
@@ -142,6 +145,8 @@ func emitEnvelope(
 		audit.RequiredPermissions(meta.Perms...),
 		audit.Detail("envelope", true),
 	)
+	// The route pattern alone says "an LLM provider was updated"; the path says which.
+	meta.ApplyPath(&e, pathValue)
 	e.DurationMs = time.Since(start).Milliseconds()
 	recorder.Record(ctx, e)
 }

@@ -53,6 +53,8 @@ type RouteMeta struct {
 	// Zero means record every call. Non-zero only for routes a machine polls on
 	// a timer, where one record per request would bury everything else.
 	Coalesce time.Duration
+	// resource is what the path names as the route's resource, for ApplyPath.
+	resource routeResource
 }
 
 var pathParamPattern = regexp.MustCompile(`\{([^}]+)\}`)
@@ -86,6 +88,7 @@ func NewRouteMetaForSurface(pattern string, params []string, perms []rbac.Permis
 	if !meta.Audited {
 		return meta
 	}
+	meta.resource = resolveRouteResource(path)
 	meta.Action = deriveAction(method, path, perms)
 	if meta.Action == "" {
 		panic(fmt.Sprintf("audit: cannot derive an action for audited route %q; "+
