@@ -119,6 +119,18 @@ type ShadowAgentService interface {
 	// file adds to the inventory: agents with a stored id are updated, new ids
 	// are added, and the connection's agents not in it are kept.
 	UploadInventory(ctx context.Context, ouID string, id uuid.UUID, fileName string, data []byte) (*ShadowInventoryUpload, error)
+	// CountInventoryUpload counts one inventory upload of the organization,
+	// once it has an upload slot and before its file is read. It fails with utils.ErrShadowInventoryUploadLimit
+	// when the organization has made SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR
+	// this hour.
+	CountInventoryUpload(ouID string) error
+	// CountResultUpload counts one scan results upload or publish of the
+	// organization, once it has an upload slot and before its body is read: a
+	// console upload, a publish and
+	// a part share the count. It fails with utils.ErrShadowResultUploadLimit
+	// when the organization has made SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR
+	// this hour.
+	CountResultUpload(ouID string) error
 	// CancelRunnerScan cancels a pending source code scan that will get no
 	// results, or a queued or running cloud scan.
 	CancelRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID) (*models.ShadowScan, error)
@@ -166,6 +178,10 @@ type shadowAgentService struct {
 	runner        ShadowScanRunner
 	commands      scanCommandCount
 	tests         sourceTestCount
+	// inventoryUploads and resultUploads limit the uploads of each
+	// organization in an hour.
+	inventoryUploads *shadowUploadCount
+	resultUploads    *shadowUploadCount
 }
 
 // NewShadowAgentService creates a ShadowAgentService. It refuses source code

@@ -15327,6 +15327,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            The organization made as many inventory uploads in the last hour as it may
+            (SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR, 10 by default); the file was discarded unread. An
+            upload answered 503 as busy does not count. The message says when to try again
+          headers:
+            Retry-After:
+              description: Whole seconds until the hour's count starts again
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -15689,6 +15703,20 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "413":
           description: The request body is larger than 8 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            The organization made as many scan results uploads and publishes in the last hour as it may
+            (SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR, 30 by default); the body was discarded unread. An
+            upload answered 503 as busy does not count. The message says when to try again
+          headers:
+            Retry-After:
+              description: Whole seconds until the hour's count starts again
+              schema:
+                type: integer
           content:
             application/json:
               schema:

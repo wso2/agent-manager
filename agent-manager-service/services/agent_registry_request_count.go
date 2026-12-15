@@ -29,7 +29,7 @@ const registryRequestsPerOrg = 60
 
 // registryRequestCount counts the Agent Registry requests made in the current
 // minute, per organization, in this process. The zero value is ready to use.
-type registryRequestCount struct{ perMinuteCount }
+type registryRequestCount struct{ windowCount }
 
 // take counts one registry request of ouID at now. It fails with
 // utils.ErrAgentRegistryRequestLimit, counting nothing, when the organization

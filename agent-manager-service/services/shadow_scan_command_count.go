@@ -40,25 +40,27 @@ const (
 	sourceTestsPerOrg        = 20
 )
 
-// perMinuteCount counts what was done in the current minute, per connection
+// windowCount counts what was done in the current window, per connection
 // and per organization (takeWithin) or per organization only (takeOrgWithin),
-// in this process. Each limit has its own perMinuteCount. The counts start
-// again at zero once a minute has passed. The zero value is ready to use.
-type perMinuteCount struct {
+// in this process. Each limit has its own windowCount. The counts start
+// again at zero once the window has passed. The window is a minute unless
+// window is set. The zero value is ready to use.
+type windowCount struct {
 	mu      sync.Mutex
+	window  time.Duration
 	started time.Time
 	counts  map[string]int
 }
 
 // takeWithin counts one use by connectionID in ouID at now. It fails with
 // limitErr, counting nothing, when the connection has had perConnection uses
-// this minute or the organization perOrg.
-func (c *perMinuteCount) takeWithin(
+// this window or the organization perOrg.
+func (c *windowCount) takeWithin(
 	perConnection, perOrg int, limitErr error, ouID string, connectionID uuid.UUID, now time.Time,
 ) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	c.startMinute(now)
+	c.startWindow(now)
 	conn, org := "connection:"+connectionID.String(), "org:"+ouID
 	// Each source has its own share, so one source cannot use up another's.
 	if c.counts[conn] >= perConnection {
@@ -75,30 +77,48 @@ func (c *perMinuteCount) takeWithin(
 }
 
 // takeOrgWithin counts one use by ouID at now. It fails with limitErr,
-// counting nothing, when the organization has had perOrg uses this minute.
-func (c *perMinuteCount) takeOrgWithin(perOrg int, limitErr error, ouID string, now time.Time) error {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.startMinute(now)
-	org := "org:" + ouID
-	if c.counts[org] >= perOrg {
+// counting nothing, when the organization has had perOrg uses this window.
+func (c *windowCount) takeOrgWithin(perOrg int, limitErr error, ouID string, now time.Time) error {
+	if _, ok := c.takeOrg(perOrg, ouID, now); !ok {
 		return limitErr
 	}
-	c.counts[org]++
 	return nil
 }
 
-// startMinute starts the counts again once a minute has passed. c.mu must be
-// held.
-func (c *perMinuteCount) startMinute(now time.Time) {
-	if c.counts == nil || !now.Before(c.started.Add(time.Minute)) {
+// takeOrg counts one use by ouID at now and returns true. When the
+// organization has had perOrg uses this window it counts nothing, and
+// returns false and when the window ends.
+func (c *windowCount) takeOrg(perOrg int, ouID string, now time.Time) (time.Time, bool) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.startWindow(now)
+	org := "org:" + ouID
+	if c.counts[org] >= perOrg {
+		return c.started.Add(c.length()), false
+	}
+	c.counts[org]++
+	return time.Time{}, true
+}
+
+// startWindow starts the counts again once the window has passed. c.mu must
+// be held.
+func (c *windowCount) startWindow(now time.Time) {
+	if c.counts == nil || !now.Before(c.started.Add(c.length())) {
 		c.started, c.counts = now, map[string]int{}
 	}
 }
 
+// length is the window: a minute unless window is set.
+func (c *windowCount) length() time.Duration {
+	if c.window > 0 {
+		return c.window
+	}
+	return time.Minute
+}
+
 // scanCommandCount counts the scan commands generated in the current minute.
 // The zero value is ready to use.
-type scanCommandCount struct{ perMinuteCount }
+type scanCommandCount struct{ windowCount }
 
 // take counts one scan command of connectionID in ouID at now. It fails with
 // utils.ErrShadowScanCommandLimit, counting nothing, when the connection or
@@ -110,7 +130,7 @@ func (c *scanCommandCount) take(ouID string, connectionID uuid.UUID, now time.Ti
 
 // sourceTestCount counts the connection tests run in the current minute,
 // apart from the scan commands. The zero value is ready to use.
-type sourceTestCount struct{ perMinuteCount }
+type sourceTestCount struct{ windowCount }
 
 // take counts one test of connectionID in ouID at now. It fails with
 // utils.ErrShadowSourceTestLimit, counting nothing, when the connection or

@@ -3463,6 +3463,20 @@ describe("inventory file helpers", () => {
     );
   });
 
+  it("shows Agent Manager's own message for the hourly limit and a busy server", () => {
+    const err = (status: number, message: string) =>
+      Object.assign(new Error(message), { status });
+    const limit = "This organization uploaded 10 inventory files in the last hour, the most it " +
+      "can. Try again after 14:05 UTC.";
+    expect(inventoryUploadErrorMessage(err(429, limit))).toBe(limit);
+    expect(inventoryUploadErrorMessage(err(429, "HTTP error! status: 429"))).toMatch(
+      /the most inventory files it can in an hour/,
+    );
+    const busy = "Agent Manager is busy saving other uploads. Try again in a few seconds.";
+    expect(inventoryUploadErrorMessage(err(503, busy))).toBe(busy);
+    expect(inventoryUploadErrorMessage(err(503, "audit unavailable"))).toMatch(/audit log/);
+  });
+
   it("never takes an upload for the latest cloud scan", () => {
     expect(latestCloudScan({ latestScan: scan({ inventoryUpload: true }) })).toBeUndefined();
     expect(latestCloudScan({ latestScan: scan() })?.id).toBe("s1");

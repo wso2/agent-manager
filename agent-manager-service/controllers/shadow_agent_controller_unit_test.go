@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/http"
 	"net/http/httptest"
@@ -37,9 +38,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -189,6 +193,8 @@ type publishScanService struct {
 	called bool
 }
 
+func (s *publishScanService) CountResultUpload(string) error { return nil }
+
 func (s *publishScanService) PublishRunnerScan(
 	_ context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest, bodySHA256 []byte,
 ) (*models.PublishShadowScanResponse, error) {
@@ -329,6 +335,8 @@ type uploadScanService struct {
 	req    *models.PublishShadowScanRequest
 	called bool
 }
+
+func (s *uploadScanService) CountResultUpload(string) error { return nil }
 
 func (s *uploadScanService) UploadRunnerScanResults(
 	_ context.Context, ouID string, scanID uuid.UUID, req *models.PublishShadowScanRequest,
@@ -900,7 +908,7 @@ func TestShadowRequests_BodyLimit(t *testing.T) {
 // before reading the answer, as the scan command does, would never see the
 // 503 or its Retry-After.
 func TestShadowUploads_BusyAnswerReachesAClientSendingALargeBody(t *testing.T) {
-	c := &shadowAgentController{uploads: make(chan struct{}, 1)}
+	c := &shadowAgentController{svc: &uploadCountService{}, uploads: make(chan struct{}, 1)}
 	c.uploads <- struct{}{}
 	results := `{"complete":true,"scannedRepositories":["` + strings.Repeat("a", 6<<20) + `"]}`
 	file, ct := multipartBody(t, map[string][]byte{"file": bytes.Repeat([]byte("a,A\n"), 1<<20)}, "agents.csv")
@@ -950,8 +958,8 @@ func TestShadowScanResults_LimitRefusalReachesAClientSendingALargeBody(t *testin
 		`],"note":"` + strings.Repeat("a", 6<<20) + `"}`
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		r.SetPathValue(PathParamShadowScanID, uuid.NewString())
-		// The service is never reached: calling it would panic.
-		NewShadowAgentController(nil).PublishScanResults(w, r)
+		// Only the upload is counted: any other call would panic.
+		NewShadowAgentController(&uploadCountService{}).PublishScanResults(w, r)
 	}))
 	defer srv.Close()
 	conn, err := net.Dial("tcp", srv.Listener.Addr().String())
@@ -993,8 +1001,8 @@ func TestShadowScanResults_RefusalOfABodyOverTheSizeLimitIs413(t *testing.T) {
 			r := httptest.NewRequest(http.MethodPost, "/", strings.NewReader(tc.body))
 			r.SetPathValue(PathParamShadowScanID, uuid.NewString())
 			w := httptest.NewRecorder()
-			// The service is never reached: calling it would panic.
-			NewShadowAgentController(nil).PublishScanResults(w, r)
+			// Only the upload is counted: any other call would panic.
+			NewShadowAgentController(&uploadCountService{}).PublishScanResults(w, r)
 			assert.Equal(t, tc.want, w.Code)
 		})
 	}
@@ -1143,4 +1151,150 @@ func TestShadowPublishScanResultParts_Refusals(t *testing.T) {
 			assert.Contains(t, w.Body.String(), part.Message, "the plain message reaches the user")
 		}
 	}
+}
+
+func TestShadowRetryAfterSeconds(t *testing.T) {
+	for d, want := range map[time.Duration]int{
+		0: 1, time.Nanosecond: 1, time.Second: 1, time.Second + time.Nanosecond: 2, time.Hour: 3600,
+	} {
+		assert.Equal(t, want, shadowRetryAfterSeconds(d), d.String())
+	}
+}
+
+// scanClientInTest sets the scan client for one test, so a request with
+// publishWithScanToken has a scan token.
+func scanClientInTest(t *testing.T) {
+	t.Helper()
+	cfg := config.GetConfig()
+	prevScanClient, prevIDPClient := cfg.ShadowRunner.ClientID, cfg.IDP.ClientID
+	t.Cleanup(func() { cfg.ShadowRunner.ClientID, cfg.IDP.ClientID = prevScanClient, prevIDPClient })
+	cfg.ShadowRunner.ClientID, cfg.IDP.ClientID = "amp-shadow-scan-client", "amp-api-client"
+}
+
+// publishWithScanToken is a publish to path ("/results" or "/result-parts")
+// of a new scan, with a scan token of ouID.
+func publishWithScanToken(path, ouID, body string) *http.Request {
+	scanID := uuid.NewString()
+	r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+path, strings.NewReader(body))
+	r.SetPathValue(PathParamShadowScanID, scanID)
+	return r.WithContext(jwtassertion.ContextWithTokenClaims(r.Context(), &jwtassertion.TokenClaims{
+		ClientID: "amp-shadow-scan-client", Scope: "amp:shadow-agent:publish", OuId: ouID,
+	}))
+}
+
+// uploadCountService answers the upload counts only, with err, and records
+// the organization counted. Any other call panics.
+type uploadCountService struct {
+	services.ShadowAgentService
+	err     error
+	counted []string
+}
+
+func (s *uploadCountService) CountInventoryUpload(ouID string) error {
+	s.counted = append(s.counted, "inventory:"+ouID)
+	return s.err
+}
+
+func (s *uploadCountService) CountResultUpload(ouID string) error {
+	s.counted = append(s.counted, "results:"+ouID)
+	return s.err
+}
+
+// An upload over its organization's hourly limit is refused with 429 and the
+// limit's message before the body is read, and gives its upload slot back;
+// the publisher routes count against the scan token's organization.
+func TestShadowUploads_OverTheHourlyLimitIs429(t *testing.T) {
+	scanClientInTest(t)
+	publish := func(path string) *http.Request {
+		return publishWithScanToken(path, "ou-scan", `{"complete":`)
+	}
+	resultsMsg := "This organization uploaded 30 scan results in the last hour, the most it can. " +
+		"Try again after 14:05 UTC."
+	inventoryMsg := "This organization uploaded 10 inventory files in the last hour, the most it can. " +
+		"Try again after 14:05 UTC."
+	results := &utils.ShadowLimitError{
+		Sentinel: utils.ErrShadowResultUploadLimit, Message: resultsMsg,
+		RetryAfter: 90*time.Second + time.Millisecond,
+	}
+	inventory := &utils.ShadowLimitError{
+		Sentinel: utils.ErrShadowInventoryUploadLimit, Message: inventoryMsg,
+		RetryAfter: 90*time.Second + time.Millisecond,
+	}
+	cases := map[string]struct {
+		err     error
+		serve   func(c *shadowAgentController, w http.ResponseWriter)
+		counted string
+		msg     string
+	}{
+		"publish": {results, func(c *shadowAgentController, w http.ResponseWriter) {
+			c.PublishScanResults(w, publish("/results"))
+		}, "results:ou-scan", resultsMsg},
+		"publish part": {results, func(c *shadowAgentController, w http.ResponseWriter) {
+			c.PublishScanResultParts(w, publish("/result-parts"))
+		}, "results:ou-scan", resultsMsg},
+		"console upload": {results, func(c *shadowAgentController, w http.ResponseWriter) {
+			c.UploadScanResults(w, orgScanRequest("/results", uuid.NewString(), `{"complete":`))
+		}, "results:ou-acme", resultsMsg},
+		"inventory": {inventory, func(c *shadowAgentController, w http.ResponseWriter) {
+			id := uuid.NewString()
+			r := httptest.NewRequest(http.MethodPost, "/orgs/acme/shadow-agents/connections/"+id+"/inventory",
+				strings.NewReader("not multipart"))
+			r.SetPathValue(PathParamShadowConnectionID, id)
+			c.UploadInventory(w, r.WithContext(middleware.WithResolvedOrg(r.Context(),
+				middleware.ResolvedOrg{OUID: "ou-acme"})))
+		}, "inventory:ou-acme", inventoryMsg},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			svc := &uploadCountService{err: tc.err}
+			c := &shadowAgentController{svc: svc, uploads: make(chan struct{}, 1)}
+			w := httptest.NewRecorder()
+			tc.serve(c, w)
+			assert.Equal(t, http.StatusTooManyRequests, w.Code, w.Body.String())
+			assert.Equal(t, tc.msg, errorMessage(t, w))
+			assert.Equal(t, "91", w.Header().Get("Retry-After"), "whole seconds until the hour is over, rounded up")
+			assert.Equal(t, []string{tc.counted}, svc.counted)
+			assert.Empty(t, c.uploads, "the slot was given back")
+
+			// A busy server answers 503 and counts nothing.
+			svc.counted = nil
+			c.uploads <- struct{}{}
+			w = httptest.NewRecorder()
+			tc.serve(c, w)
+			assert.Equal(t, http.StatusServiceUnavailable, w.Code, w.Body.String())
+			assert.Empty(t, svc.counted, "an upload answered as busy does not count")
+		})
+	}
+}
+
+// A console upload, a publish and a part with a scan token share their
+// organization's results count, and every attempt counts, even one refused
+// as invalid.
+func TestShadowUploads_ConsoleAndPublishShareTheResultsCount(t *testing.T) {
+	scanClientInTest(t)
+	cfg := config.GetConfig()
+	prev := cfg.ShadowAgentsResultUploadsPerHour
+	t.Cleanup(func() { cfg.ShadowAgentsResultUploadsPerHour = prev })
+	cfg.ShadowAgentsResultUploadsPerHour = 3
+	// The bodies are invalid, so the repository is never reached.
+	svc := services.NewShadowAgentService(&repomocks.ShadowAgentRepositoryMock{}, services.ShadowConnectors{},
+		nil, nil, slog.New(slog.DiscardHandler))
+	c := NewShadowAgentController(svc)
+	serve := func(serve http.HandlerFunc, r *http.Request) int {
+		w := httptest.NewRecorder()
+		serve(w, r)
+		return w.Code
+	}
+	assert.Equal(t, http.StatusBadRequest, serve(c.UploadScanResults,
+		orgScanRequest("/results", uuid.NewString(), `{"complete":`)))
+	assert.Equal(t, http.StatusBadRequest, serve(c.PublishScanResults,
+		publishWithScanToken("/results", "ou-acme", `{"complete":`)))
+	assert.Equal(t, http.StatusBadRequest, serve(c.PublishScanResultParts,
+		publishWithScanToken("/result-parts", "ou-acme", `{"complete":`)))
+	assert.Equal(t, http.StatusTooManyRequests, serve(c.UploadScanResults,
+		orgScanRequest("/results", uuid.NewString(), `{"complete":`)))
+	assert.Equal(t, http.StatusTooManyRequests, serve(c.PublishScanResults,
+		publishWithScanToken("/results", "ou-acme", `{"complete":`)))
+	assert.Equal(t, http.StatusBadRequest, serve(c.PublishScanResults,
+		publishWithScanToken("/results", "ou-other", `{"complete":`)), "another organization has its own count")
 }

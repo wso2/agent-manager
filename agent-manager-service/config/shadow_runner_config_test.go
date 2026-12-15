@@ -387,3 +387,59 @@ func TestValidateShadowAgentsMaxConcurrentUploads(t *testing.T) {
 		}
 	}
 }
+
+func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "")
+	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "")
+	loadEnvs()
+	if config.ShadowAgentsInventoryUploadsPerHour != 10 {
+		t.Errorf("ShadowAgentsInventoryUploadsPerHour = %d, want 10 by default", config.ShadowAgentsInventoryUploadsPerHour)
+	}
+	if config.ShadowAgentsResultUploadsPerHour != 30 {
+		t.Errorf("ShadowAgentsResultUploadsPerHour = %d, want 30 by default", config.ShadowAgentsResultUploadsPerHour)
+	}
+
+	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "4")
+	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "50")
+	loadEnvs()
+	if config.ShadowAgentsInventoryUploadsPerHour != 4 {
+		t.Errorf("ShadowAgentsInventoryUploadsPerHour = %d, want 4", config.ShadowAgentsInventoryUploadsPerHour)
+	}
+	if config.ShadowAgentsResultUploadsPerHour != 50 {
+		t.Errorf("ShadowAgentsResultUploadsPerHour = %d, want 50", config.ShadowAgentsResultUploadsPerHour)
+	}
+}
+
+func TestValidateShadowAgentsUploadLimits(t *testing.T) {
+	for _, tc := range []struct {
+		inventory, results int
+		wantErrs           int
+	}{
+		{10, 30, 0},
+		{1, 1, 0},
+		{0, 30, 1},
+		{10, 0, 1},
+		{-1, -1, 2},
+	} {
+		r := &configReader{}
+		validateShadowAgentsUploadLimits(&Config{
+			ShadowAgentsInventoryUploadsPerHour: tc.inventory, ShadowAgentsResultUploadsPerHour: tc.results,
+		}, r)
+		if len(r.errors) != tc.wantErrs {
+			t.Errorf("inventory %d, results %d: errors = %v, want %d", tc.inventory, tc.results, r.errors, tc.wantErrs)
+		}
+	}
+}

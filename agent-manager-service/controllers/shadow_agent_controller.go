@@ -134,6 +134,28 @@ func (c *shadowAgentController) takeUploadSlot(w http.ResponseWriter, r *http.Re
 	}
 }
 
+// startUpload takes an upload slot (answering 503 when every slot is taken,
+// which counts nothing), then counts the upload against its organization's
+// hourly limit, before the body is read. Over the limit it gives the slot back
+// at once and answers 429, after reading past the body, up to limit bytes and
+// without keeping it, as a busy answer does. Every attempt that gets a slot
+// counts, even one refused later. The caller defers the release it returns.
+func (c *shadowAgentController) startUpload(
+	w http.ResponseWriter, r *http.Request, limit int64, count func() error,
+) (func(), bool) {
+	release, ok := c.takeUploadSlot(w, r, limit)
+	if !ok {
+		return nil, false
+	}
+	if err := count(); err != nil {
+		release()
+		_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, limit))
+		writeShadowError(w, r, err, "Failed to count the upload")
+		return nil, false
+	}
+	return release, true
+}
+
 // maxShadowRequestBodyBytes bounds the body of every other Shadow Agent
 // Discovery request. The largest is a GitHub platform naming its
 // repositories: 5000 names, as many as one scan can publish, take under
@@ -503,7 +525,8 @@ func (c *shadowAgentController) GetInventoryTemplate(w http.ResponseWriter, r *h
 // a Bring your own inventory file in the multipart part named file.
 func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.Request) {
 	extendShadowUploadDeadlines(w, r)
-	release, ok := c.takeUploadSlot(w, r, maxShadowInventoryRequestBytes)
+	ouID := middleware.OUIDFromRequest(r)
+	release, ok := c.startUpload(w, r, maxShadowInventoryRequestBytes, func() error { return c.svc.CountInventoryUpload(ouID) })
 	if !ok {
 		return
 	}
@@ -516,7 +539,7 @@ func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.R
 	if !ok {
 		return
 	}
-	res, err := c.svc.UploadInventory(r.Context(), middleware.OUIDFromRequest(r), id, name, data)
+	res, err := c.svc.UploadInventory(r.Context(), ouID, id, name, data)
 	var bad *sa.InventoryFileError
 	if errors.As(err, &bad) {
 		// A plain message the console shows as it is.
@@ -654,7 +677,11 @@ func (c *shadowAgentController) PublishScanResultParts(w http.ResponseWriter, r 
 
 func (c *shadowAgentController) publishScanResults(w http.ResponseWriter, r *http.Request, partRequired bool) {
 	extendShadowUploadDeadlines(w, r)
-	release, ok := c.takeUploadSlot(w, r, maxShadowPublishBodyBytes)
+	// The organization comes only from the scan token, never from the
+	// request: jwtassertion.ShadowPublisherAuthMiddleware admitted the caller
+	// because its token is a scan token, issued for that organization.
+	ouID := jwtassertion.ShadowPublisherOrg(r.Context())
+	release, ok := c.startUpload(w, r, maxShadowPublishBodyBytes, func() error { return c.svc.CountResultUpload(ouID) })
 	if !ok {
 		return
 	}
@@ -668,10 +695,7 @@ func (c *shadowAgentController) publishScanResults(w http.ResponseWriter, r *htt
 			"This route takes one part of a scan's results: part, parts and resultsId are required")
 		return
 	}
-	// The organization comes only from the scan token, never from the
-	// request: jwtassertion.ShadowPublisherAuthMiddleware admitted the caller
-	// because its token is a scan token, issued for that organization.
-	res, err := c.svc.PublishRunnerScan(r.Context(), jwtassertion.ShadowPublisherOrg(r.Context()), id, req, sum[:])
+	res, err := c.svc.PublishRunnerScan(r.Context(), ouID, id, req, sum[:])
 	if err != nil {
 		writeShadowError(w, r, err, "Failed to save the scan results")
 		return
@@ -684,7 +708,9 @@ func (c *shadowAgentController) publishScanResults(w http.ResponseWriter, r *htt
 // console. The body and its checks are those of PublishScanResults.
 func (c *shadowAgentController) UploadScanResults(w http.ResponseWriter, r *http.Request) {
 	extendShadowUploadDeadlines(w, r)
-	release, ok := c.takeUploadSlot(w, r, maxShadowPublishBodyBytes)
+	ouID := middleware.OUIDFromRequest(r)
+	// The same count as a publish with a scan token.
+	release, ok := c.startUpload(w, r, maxShadowPublishBodyBytes, func() error { return c.svc.CountResultUpload(ouID) })
 	if !ok {
 		return
 	}
@@ -693,7 +719,7 @@ func (c *shadowAgentController) UploadScanResults(w http.ResponseWriter, r *http
 	if !ok {
 		return
 	}
-	res, err := c.svc.UploadRunnerScanResults(r.Context(), middleware.OUIDFromRequest(r), id, req)
+	res, err := c.svc.UploadRunnerScanResults(r.Context(), ouID, id, req)
 	if err != nil {
 		writeShadowError(w, r, err, "Failed to save the scan results")
 		return
@@ -1034,6 +1060,15 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 	case errors.Is(err, utils.ErrShadowSourceTestLimit):
 		utils.WriteErrorResponse(w, http.StatusTooManyRequests,
 			"Too many source tests in the last minute, at most 5 per source and 20 per organization. Try again in a minute")
+	case errors.Is(err, utils.ErrShadowInventoryUploadLimit), errors.Is(err, utils.ErrShadowResultUploadLimit):
+		// The message names the limit and when to try again, and Retry-After
+		// says it in whole seconds. The scan command waits at most 60
+		// seconds, so with a longer Retry-After it stops at once.
+		var limit *utils.ShadowLimitError
+		if errors.As(err, &limit) {
+			w.Header().Set("Retry-After", strconv.Itoa(shadowRetryAfterSeconds(limit.RetryAfter)))
+		}
+		utils.WriteErrorResponse(w, http.StatusTooManyRequests, err.Error())
 	case errors.Is(err, utils.ErrShadowScanCommandUnavailable):
 		utils.WriteErrorResponse(w, http.StatusServiceUnavailable, err.Error())
 	case errors.Is(err, utils.ErrServiceUnavailable):
@@ -1043,6 +1078,11 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 		logger.GetLogger(r.Context()).Error(fallback, "error", err)
 		utils.WriteErrorResponse(w, http.StatusInternalServerError, fallback)
 	}
+}
+
+// shadowRetryAfterSeconds is d in whole seconds, rounded up, and at least 1.
+func shadowRetryAfterSeconds(d time.Duration) int {
+	return max(int((d+time.Second-1)/time.Second), 1)
 }
 
 // ---- mapping ----

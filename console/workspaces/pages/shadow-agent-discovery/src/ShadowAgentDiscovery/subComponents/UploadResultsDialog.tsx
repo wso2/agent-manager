@@ -132,7 +132,14 @@ export function uploadErrorMessage(e: unknown): string {
   }
   const status = (e as { status?: number } | null)?.status;
   const message = (e as { message?: string } | null)?.message ?? "";
+  // Agent Manager's own message, when the answer carried one.
+  const said = message && !message.startsWith("HTTP error") ? message : "";
   switch (status) {
+    case 429:
+      return said || "This organization uploaded the most scan results it can in an hour. " +
+        "Try again later.";
+    case 503:
+      return /busy/i.test(said) ? said : "The results could not be uploaded. Try again.";
     case 409:
       return /newer/i.test(message)
         ? "A newer scan of this connector has already uploaded its results, so these are out " +
