@@ -1914,7 +1914,9 @@ describe("ScanProgressCard", () => {
     });
     render(<ScanProgressCard scan={finished} connections={[]} />);
     expect(screen.getByText("Progress")).toBeInTheDocument();
-    expect(screen.getByText(/3 min 12 s taken$/)).toBeInTheDocument();
+    // Only how long it took: when it started is the page heading.
+    expect(screen.getByText("3 min 12 s taken")).toBeInTheDocument();
+    expect(screen.queryByText(/Started|Queued|Created/)).not.toBeInTheDocument();
     expect(screen.getByText("1 connector scanned · 3 agents found.")).toBeInTheDocument();
     expect(screen.getByText("OpenAI · Done · 3 agents found")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Show 1 step" }));
