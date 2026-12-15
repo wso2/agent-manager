@@ -160,9 +160,9 @@ func deletePlatform(deleteErr error) *repomocks.PlatformRepositoryMock {
 		GetProjectFunc: func(context.Context, string, string) (*models.ProjectResponse, error) {
 			return &models.ProjectResponse{Name: "p"}, nil
 		},
-		CheckDeleteAgentFunc: func(context.Context, string, string, string) error { return nil },
+		CheckDeleteAgentFunc:  func(context.Context, string, string, string) error { return nil },
 		MarkAgentDeletingFunc: func(context.Context, string, string, string) error { return nil },
-		DeleteAgentFunc:      func(context.Context, string, string, string) error { return deleteErr },
+		DeleteAgentFunc:       func(context.Context, string, string, string) error { return deleteErr },
 	}
 }
 

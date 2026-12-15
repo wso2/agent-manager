@@ -430,7 +430,7 @@ func (r *platformRepo) GetAgent(ctx context.Context, ouID, projectName, agentNam
 }
 
 func (r *platformRepo) identityReadOptions() *sql.TxOptions {
-	if r.db.Dialector.Name() == "postgres" {
+	if r.db.Name() == "postgres" {
 		return &sql.TxOptions{Isolation: sql.LevelRepeatableRead}
 	}
 	return nil // SQLite holds one read snapshot for the whole transaction.
