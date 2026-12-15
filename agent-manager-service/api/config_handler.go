@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
@@ -39,7 +40,7 @@ func registerConfigRoutes(mux *http.ServeMux, modules func() []string) {
 	corsWrap := middleware.CORS(config.GetConfig().CORSAllowedOrigin)
 	// The AI gateway module's cost switch, on unless set to false, as the module reads it.
 	costOn := true
-	if v, err := strconv.ParseBool(config.Value(config.ModuleConfigKey("ai-gateway", "COST_MANAGEMENT_ENABLED"))); err == nil {
+	if v, err := strconv.ParseBool(strings.TrimSpace(config.Value(config.ModuleConfigKey("ai-gateway", "COST_MANAGEMENT_ENABLED")))); err == nil {
 		costOn = v
 	}
 	mux.Handle("/api/v1/config", corsWrap(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

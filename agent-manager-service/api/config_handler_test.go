@@ -139,7 +139,7 @@ func TestConfigListsNoModules(t *testing.T) {
 
 // The console hides its cost pages while the AI gateway's cost switch is off.
 func TestConfigTellsWhetherCostManagementIsOn(t *testing.T) {
-	for value, want := range map[string]bool{"": true, "true": true, "false": false, "0": false} {
+	for value, want := range map[string]bool{"": true, "true": true, "false": false, "0": false, " false ": false} {
 		t.Setenv("MODULE_AI_GATEWAY_COST_MANAGEMENT_ENABLED", value)
 		mux := http.NewServeMux()
 		registerConfigRoutes(mux, nil)
