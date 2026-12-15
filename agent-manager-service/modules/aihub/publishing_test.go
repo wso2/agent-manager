@@ -82,6 +82,7 @@ func newFixture(t *testing.T) *fixture {
 			},
 		},
 		client: &PortalClientMock{
+			ServesFunc:     func(context.Context, portalclient.Target, portalclient.ListingKind) (bool, error) { return true, nil },
 			PutContentFunc: func(context.Context, portalclient.Target, portalclient.ListingKind, string, []byte) error { return nil },
 		},
 	}

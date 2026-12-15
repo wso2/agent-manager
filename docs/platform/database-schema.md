@@ -20,22 +20,24 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
 - Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes and store health reports. Runtime logs, build logs and metrics are not stored.
-- Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, SQL Server 2025 or Oracle 19c.
+- Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, or SQL Server 2025 with SQL Server 2022 as the oldest supported version. Oracle is planned (wso2/agent-manager#2906).
 
 ## Database rules
 
 ### Column types
 
-| Logical type | SQLite | PostgreSQL 18 | SQL Server 2025 | Oracle 19c |
-|---|---|---|---|---|
-| ID (UUID v7 from the app) | TEXT | UUID | CHAR(36) | CHAR(36) |
-| Short text | TEXT | VARCHAR(n) | NVARCHAR(n) | VARCHAR2(n CHAR) |
-| Long text | TEXT | TEXT | NVARCHAR(MAX) | CLOB |
-| JSON | TEXT + json_valid check | JSONB | JSON | CLOB + IS JSON check |
-| Yes/no | INTEGER 0/1 | BOOLEAN | BIT | NUMBER(1) 0/1 |
-| Whole number | INTEGER | INTEGER / BIGINT | INT / BIGINT | NUMBER(10) / NUMBER(19) |
-| Time (UTC) | TIMESTAMP (stored as ISO 8601 text) | TIMESTAMPTZ | DATETIME2(6) | TIMESTAMP(6) |
-| Binary | BLOB | BYTEA | VARBINARY(MAX) | BLOB |
+| Logical type | SQLite | PostgreSQL 18 | SQL Server 2022 and later |
+|---|---|---|---|
+| ID (UUID v7 from the app) | TEXT | UUID | NCHAR(36) |
+| Short text (n characters) | TEXT | VARCHAR(n) | NVARCHAR(2n) (MAX over 4000) with a check of n characters; NVARCHAR(n) in a key that would not fit SQL Server's key limit widened |
+| Long text | TEXT | TEXT | NVARCHAR(MAX) |
+| JSON | TEXT + json_valid check | JSONB | NVARCHAR(MAX) + `ISJSON(col, VALUE)` check |
+| Yes/no | INTEGER 0/1 | BOOLEAN | BIT |
+| Whole number | INTEGER | INTEGER / BIGINT | INT / BIGINT |
+| Time (UTC) | TIMESTAMP (stored as ISO 8601 text) | TIMESTAMPTZ | DATETIMEOFFSET(6) |
+| Binary | BLOB | BYTEA | VARBINARY(MAX) |
+
+On SQL Server, IDs and text are `NCHAR`/`NVARCHAR` and times `DATETIMEOFFSET`, because the driver sends Go strings as `NVARCHAR` and times as `DATETIMEOFFSET`: a column of another type is converted to compare, which loses its index seek. Every text column there is `COLLATE Latin1_General_100_BIN2` (rule 9). `NVARCHAR(n)` holds n UTF-16 units, and a character outside the Basic Multilingual Plane (an emoji) takes two, so a text column has room for two a character and a check, `LEN(CONCAT(CAST(col AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= n`, keeps the limit in characters as on PostgreSQL (the `_SC` collation counts such a character as one, the appended character makes trailing spaces count, and the `MAX` cast keeps `CONCAT` from cutting that character off a full `NVARCHAR(4000)`). A key or index column is widened too when every key it is in still fits the 1,700-byte limit that way; otherwise it keeps `NVARCHAR(n)`, and a value at its full length there must stay within the Basic Multilingual Plane. A primary key over 900 bytes is nonclustered. A nullable column is declared `NULL`, so a session's `ANSI_NULL_DFLT_OFF` can't make it `NOT NULL`. The validator refuses a Transact-SQL reserved word as a table or column name, and a text foreign key whose SQL Server width would differ from the column it references (one of them in a key too wide to widen). JSON is checked with `ISJSON(col, VALUE)`, which accepts any JSON value, scalars included, as JSONB does; the native `json` type is SQL Server 2025 only, so the schema doesn't use it. JSON is sent to the database as text, never as bytes: SQL Server would take bytes as binary (model fields holding `json.RawMessage` use GORM's `serializer:json`).
 
 ### Rules
 
@@ -43,13 +45,13 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 2. The app generates IDs (time-ordered UUID v7) and sets `created_at` / `updated_at`. No database UUID functions, auto-increment columns or triggers.
 3. "Not set" is always NULL. No empty-string defaults (Oracle stores `''` as NULL).
 4. Hard deletes. No soft-delete columns. The audit log keeps history.
-5. Names of tables, columns, indexes and constraints: lowercase snake_case, at most 63 characters. Text that is unique or indexed stays within 4,000 bytes; long text and JSON are never unique or indexed.
+5. Names of tables, columns, indexes and constraints: lowercase snake_case, at most 63 characters. Text that is unique or indexed stays within 4,000 bytes; long text and JSON are never unique or indexed. A key or index is at most 1,700 bytes on SQL Server, counting `NVARCHAR(n)` as 2n bytes; a primary key over 900 bytes is rendered nonclustered there. `make schema` refuses a wider key.
 6. Every tenant-owned table has `org_id`: the organization's id, which is the `ouId` of its callers' tokens. No table references an organization, as none stores one, so core and module tables alike hold the id with no foreign key. A child points at its parent through a composite key that includes `org_id` (for example (`org_id`, `project_id`) → `projects(org_id, id)`, or (`org_id`, `gateway_id`) → `mod_ai_gateway_gateways` in a module), so a row can never point at another org's data. A few module keys use the parent's key alone (for example (`gateway_id`, `environment_id`) → `gateway_environments` from `environment_default_gateways`), so the service keeps those in one organization.
-7. One cascade path per table (SQL Server rejects more). Cascades follow project › agent; anything else is deleted by the service.
+7. One cascade path per table (SQL Server rejects more), and no cascade from a table to itself (SQL Server rejects it). Cascades follow project › agent; anything else is deleted by the service.
 8. No unique keys on nullable columns (SQL Server allows only one NULL in a unique key).
-9. Comparisons are case-sensitive on all four databases. On SQL Server, key text columns use a case-sensitive collation.
-10. No database-specific SQL in queries: every query is written once and runs unchanged on all four databases, with no per-database repositories. Upserts are an insert in a savepoint, then an update (or nothing) on a duplicate-key error. Job claims are lease updates: select candidate ids, then `UPDATE … SET claimed_by, claimed_until WHERE id IN (…)` and the lease is free or expired, then read back the claimed rows. A row is locked for a transaction by updating it first. Singleton workers take a lease row in `locks`. Only connection setup, DDL (rule 11) and the mapping of Oracle errors differ per database. SQLite needs foreign keys switched on per connection and every transaction started as `BEGIN IMMEDIATE`. GORM's own upsert and row-lock clauses are not used: its SQL Server dialect renders `FOR UPDATE` (rejected) and `MERGE`, SQLite silently drops row locks, and the Oracle dialect has no `FOR SHARE` and doesn't translate duplicate-key errors.
-11. One migration folder per database, same version numbers across all four. SQLite column changes rebuild the table. Agent Manager applies migrations itself only on SQLite. On other databases the operator applies them: `make schema` renders PostgreSQL's into `deployments/compose/db/postgres/schema.sql` (core, then modules in name order, with their history rows), and the server only checks that every migration it carries is recorded. Once released, a migration is never edited; a change is a new one.
+9. Comparisons are case-sensitive on every database. On SQL Server every text column uses the binary collation `Latin1_General_100_BIN2`, whatever the database's default; case-insensitive searches lower both sides (`LOWER(col) LIKE LOWER(?)`).
+10. No database-specific SQL in queries: every query is written once and runs unchanged on every database, with no per-database repositories. Upserts are an insert in a savepoint, then an update (or nothing) on a duplicate-key error. Job claims are lease updates: select candidate ids, then `UPDATE … SET claimed_by, claimed_until WHERE id IN (…)` and the lease is free or expired, then read back the claimed rows. A row is locked for a transaction by updating it first. Singleton workers take a lease row in `locks`. Paging is GORM's `Limit` and `Offset`, never raw `LIMIT` (SQL Server has `OFFSET … FETCH`), and search patterns come from `dbx.LikePattern` with `dbx.LikeEscape`, which also escape `[` (a character class in SQL Server's `LIKE`). Only connection setup, DDL (rule 11), error mapping (`pkg/dberr`) and the steps in `pkg/dbx` differ per database: `ReadSnapshot` (one snapshot for several reads; on SQL Server on a connection of its own, as SQL Server keeps a session's isolation level after its transaction), `BoundStatements` (PostgreSQL's `statement_timeout`; SQL Server's `LOCK_TIMEOUT`, which bounds only a lock wait, so a module statement stuck any other way fails the whole operation there), and the savepoint steps (`ReleaseSavepoint`, and `RollbackToSavepoint`, which reports `ErrTxEnded` when SQL Server ended the transaction, as it does for a deadlock victim). `db/portability_test.go` refuses new database-specific SQL. SQLite needs foreign keys switched on per connection and every transaction started as `BEGIN IMMEDIATE`. GORM's own upsert and row-lock clauses are not used: its SQL Server dialect renders `FOR UPDATE` (rejected) and `MERGE`, and SQLite silently drops row locks.
+11. One migration folder per database, same version numbers across all four. SQLite column changes rebuild the table. Agent Manager applies migrations itself only on SQLite. On other databases the operator applies them: `make schema` renders PostgreSQL's into `deployments/compose/db/postgres/schema.sql` and SQL Server's into `deployments/compose/db/sqlserver/schema.sql` (core, then modules in name order, with their history rows, in one transaction), and the server only checks that every migration it carries is recorded. Once released, a migration is never edited; a change is a new one.
 12. Time on SQLite: columns are declared `TIMESTAMP` because the pure-Go driver only parses stored text back into a time for columns declared DATE, DATETIME or TIMESTAMP (a TEXT column fails to scan). Values stay ISO 8601 text, always UTC, in the driver's layout `2006-01-02 15:04:05.999999999-07:00` (pinned with `_time_format=sqlite` in the connection string). UTC values end in `+00:00`, and because `+` sorts before `.`, text order is time order even with mixed fractional seconds; a `Z` suffix would break that. Times computed in SQL (`MAX(created_at)`, `COALESCE(...)`) lose the declared type on SQLite and come back as strings: compute them in the app or scan them as text. Reading a TIMESTAMP column into a Go string does not return the stored text (the driver parses it and database/sql formats it as RFC 3339), so never compare times as strings in Go; use `CAST(col AS TEXT)` when the raw stored text is needed.
 
 ### locks
@@ -613,7 +615,7 @@ Today usage events go to Moesif (`middleware/growthanalytics`): server-side feat
 
 ## Modules
 
-Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none); which are on comes from `amp.yaml` (or `AMP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
+Modules are compiled into the binary (`cmd/amp` links them, `cmd/amp-core` links none); which are on comes from `amp.yaml` (or `AMP_MODULES`) at boot, and nothing about it is kept in the database. Each module keeps its schema in `modules/<name>/schema/*.yaml`, rendered per database into `modules/<name>/migrations/{sqlite,postgres,sqlserver}` like the core's; every table it creates must be named `mod_<module>_<table>`, and core tables may not start with `mod_`. Every compiled-in module's tables exist whether it is on or off.
 
 ### schema_migrations
 
@@ -737,7 +739,7 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
 
-**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
+**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies and A2A agents to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -769,10 +771,10 @@ Unique (org_id, handle), (org_id, id) and (org_id, url).
 | display_name | short text (255) | no | |
 | version | short text (30) | no | |
 | description | short text (1023) | yes | |
-| endpoint_url | short text (2048) | no | The gateway URL |
+| endpoint_url | short text (2048) | no | The gateway URL; for an agent, the URL it was reached on when the listing was saved (the gateway's, or its own when the gateway doesn't serve it), empty when neither was known |
 | production_url | short text (255) | yes | The production URL the listing shows, null for none |
 | sandbox_url | short text (255) | yes | The sandbox URL the listing shows |
-| card_url | short text (2048) | yes | Agents: where the card is read; null means below the gateway URL |
+| card_url | short text (2048) | yes | Agents: where A2A clients read the card, as the console saved it (it offers the gateway's); null for none |
 | definition | long text | yes | MCP tools, resources and prompts, or the agent's card, as JSON |
 | synced_definition | long text | yes | MCP proxies: the definition when the listing was last synced with the proxy |
 | agent_visibility | short text (10) | no | `VISIBLE` or `HIDDEN` |

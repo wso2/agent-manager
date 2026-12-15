@@ -225,4 +225,17 @@ func TestSchemaHintsByDriver(t *testing.T) {
 	assert.Contains(t, SchemaHint(config.DBDriverSQLite), "amp serve")
 	assert.Contains(t, SchemaHint(config.DBDriverPostgres), "deployments/compose/db/postgres/README.md")
 	assert.NotContains(t, SchemaHint(config.DBDriverPostgres), "amp migrate")
+	assert.Contains(t, SchemaHint(config.DBDriverSQLServer), "deployments/compose/db/sqlserver/README.md")
+	assert.Contains(t, MissingSchemaHint(config.DBDriverSQLServer), "deployments/compose/db/sqlserver/schema.sql")
+	assert.Contains(t, MissingSchemaHint(config.DBDriverSQLServer), "default schema")
+}
+
+// Only SQL Server has settings the server checks; elsewhere the check passes.
+func TestCheckDatabaseSettingsIgnoresOtherDrivers(t *testing.T) {
+	g, err := gorm.Open(sqlitedialect.Open("file:"+filepath.Join(t.TempDir(), "amp.db")), &gorm.Config{})
+	require.NoError(t, err)
+	sqlDB, err := g.DB()
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = sqlDB.Close() })
+	assert.NoError(t, CheckDatabaseSettings(context.Background(), g))
 }

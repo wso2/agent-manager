@@ -60,7 +60,7 @@ func TestPortalRoleGrants(t *testing.T) {
 func TestPublicationRoleGrants(t *testing.T) {
 	grants := Module().Manifest().RoleGrants
 	read := []string{"publication:read", "publication:draft_read"}
-	change := []string{"publication:draft_update", "publication:mcp_proxy_publish"}
+	change := []string{"publication:draft_update", "publication:mcp_proxy_publish", "publication:agent_publish"}
 	for _, role := range []string{portalperm.RoleAdmin, portalperm.RoleAILead} {
 		assert.Subset(t, grants[role], append(read, change...), role)
 	}
@@ -70,6 +70,26 @@ func TestPublicationRoleGrants(t *testing.T) {
 			assert.NotContains(t, grants[role], p, role)
 		}
 	}
+}
+
+// Publishing agents is its own permission, declared and granted as publishing MCP servers is.
+func TestAgentPublishPermission(t *testing.T) {
+	assert.Equal(t, "ai_hub:publication:agent_publish", portalperm.PublicationAgentPublish)
+	assert.Equal(t, "publication:agent_publish", portalperm.Short(portalperm.PublicationAgentPublish))
+	mf := Module().Manifest()
+	declared := false
+	for _, p := range mf.Permissions {
+		if p.Name == "publication:agent_publish" {
+			declared = true
+			assert.NotEmpty(t, p.DisplayName)
+		}
+	}
+	assert.True(t, declared)
+	grants := mf.RoleGrants
+	assert.Contains(t, grants[portalperm.RoleAdmin], "publication:agent_publish")
+	assert.Contains(t, grants[portalperm.RoleAILead], "publication:agent_publish")
+	assert.NotContains(t, grants[portalperm.RolePlatformEngineer], "publication:agent_publish")
+	assert.NotContains(t, grants[portalperm.RoleDeveloper], "publication:agent_publish")
 }
 
 // The module ships its migrations, rendered from schema/.

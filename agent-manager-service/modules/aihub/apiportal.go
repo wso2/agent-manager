@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/agentcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
@@ -97,11 +98,11 @@ func publishingManifest() (perms []modkit.Permission, audits []modkit.AuditActio
 		{Name: portalperm.Short(portalperm.APIPortalUpdate), Class: "credential", Description: "Update an AI Hub or replace its key", Details: portalDetails},
 		{Name: portalperm.Short(portalperm.APIPortalDelete), Class: "credential", Description: "Remove an AI Hub", Details: deleteDetails},
 		{Name: ActionCheckPortal, Description: "Check that an AI Hub accepts this control plane's key"},
-		{Name: ActionPublish, Class: "deployment", Severity: "notice", Description: "Publish an MCP proxy to an AI Hub", Details: listingDetails},
-		{Name: ActionSaveDraft, Description: "Save the draft listing of an MCP proxy for an AI Hub", Details: listingDetails},
-		{Name: ActionReplaceDefinition, Description: "Replace the tools of an MCP proxy's draft listing, or record what its MCP server offered", Details: listingDetails},
-		{Name: ActionUnpublish, Class: "deployment", Severity: "notice", Description: "Take an MCP proxy's listing off an AI Hub", Details: listingDetails},
-		{Name: ActionDeprecate, Class: "deployment", Severity: "notice", Description: "Mark an MCP proxy's listing on an AI Hub as deprecated", Details: listingDetails},
+		{Name: ActionPublish, Class: "deployment", Severity: "notice", Description: "Publish an MCP proxy or agent to an AI Hub", Details: listingDetails},
+		{Name: ActionSaveDraft, Description: "Save the draft listing of an MCP proxy or agent for an AI Hub", Details: listingDetails},
+		{Name: ActionReplaceDefinition, Description: "Replace the tools of an MCP proxy's draft listing or record what its MCP server offered, or replace the Agent Card of an agent's draft listing", Details: listingDetails},
+		{Name: ActionUnpublish, Class: "deployment", Severity: "notice", Description: "Take an MCP proxy's or agent's listing off an AI Hub", Details: listingDetails},
+		{Name: ActionDeprecate, Class: "deployment", Severity: "notice", Description: "Mark an MCP proxy's or agent's listing on an AI Hub as deprecated", Details: listingDetails},
 		{Name: ActionSaveThumbnail, Description: "Set the thumbnail of a draft listing", Details: listingDetails},
 		{Name: ActionDeleteThumbnail, Description: "Remove the thumbnail of a draft listing", Details: listingDetails},
 		{Name: ActionSaveLandingPage, Description: "Set the landing page of a draft listing", Details: listingDetails},
@@ -142,6 +143,12 @@ func activatePublishing(rt modkit.Runtime, webhooks *webhookSecretService) error
 	router := NewModuleRouter(rt)
 	RegisterRoutes(router, NewController(registry, NewConnectionService(portals, registry, client, rt.Logger())))
 	RegisterMCPRoutes(router, NewMCPController(publishing))
+	// A2A agents, read from the AI Gateway while it is on (agent.catalog/v1). A deleted agent's drafts and listing
+	// records go in the delete's transaction (DeleteHooks); the portal is not called, as Platform API.
+	agents := NewAgentPublishingService(portals, NewPublicationRepository(rt.DB()),
+		func() (agentcatalogv1.Catalog, bool) { return modkit.Lookup(rt, agentcatalogv1.ID) },
+		registry, client, rt.Logger())
+	RegisterAgentRoutes(router, NewAgentController(agents))
 	return nil
 }
 

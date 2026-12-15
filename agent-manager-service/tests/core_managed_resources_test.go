@@ -137,7 +137,7 @@ func TestManagedRowsTakeADescriptionEditOfTheirOwnDocument(t *testing.T) {
 	manage(t, org, models.ManagedKindMCPServer, *srv.Metadata.Uid)
 	require.NoError(t, db.GetDB().Table("mcp_servers").Where("id = ?", *srv.Metadata.Uid).
 		Updates(map[string]any{
-			"tools": []byte("[]"), "prompts": []byte("[]"), "resources": []byte("[]"), "server_info": []byte("{}"),
+			"tools": "[]", "prompts": "[]", "resources": "[]", "server_info": "{}",
 		}).Error)
 	doc := decodeAs[apiv1.McpServerDocument](t, mustCall(t, app, http.StatusOK, http.MethodGet, mcpServersPath("/synced"), nil))
 	note := "a user's note"
@@ -148,7 +148,7 @@ func TestManagedRowsTakeADescriptionEditOfTheirOwnDocument(t *testing.T) {
 	papp, porg := providersApp(t)
 	p := managedProvider(t, papp, porg, "synced")
 	require.NoError(t, db.GetDB().Table("llm_providers").Where("id = ?", *p.Metadata.Uid).
-		Update("model_providers", []byte(`[{"id":"openai","name":"OpenAI","models":[]}]`)).Error)
+		Update("model_providers", `[{"id":"openai","name":"OpenAI","models":[]}]`).Error)
 	pdoc := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, papp, http.StatusOK, http.MethodGet, providersPath("/synced"), nil))
 	pdoc.Spec.Description = &note
 	gotP := decodeAs[apiv1.LlmProviderDocument](t, mustCall(t, papp, http.StatusOK, http.MethodPut, providersPath("/synced"), pdoc))

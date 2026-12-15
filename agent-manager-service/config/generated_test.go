@@ -129,5 +129,5 @@ func TestDBPasswordIsNotGenerated(t *testing.T) {
 	require.NoError(t, LoadUnchecked(p))
 	_, ok = Lookup("DB_PASSWORD")
 	assert.False(t, ok)
-	assert.Empty(t, Unchecked().POSTGRESQL.Password)
+	assert.Empty(t, Unchecked().DBServer.Password)
 }
