@@ -141,7 +141,7 @@ func TestAgentConfigProxyWithAnInvalidSecurityConfigCommitsNothing(t *testing.T)
 	f := newProxyFixture(t)
 	proxy := f.newProxy(t)
 	proxy.Configuration.Security.APIKey.Key = ""
-	require.NoError(t, gwrepo.NewLLMProxyRepo(db.GetDB(), gwtest.NewSecrets()).Update(proxy, proxy.Handle, f.sync.ouID))
+	require.NoError(t, gwrepo.NewLLMProxyRepo(db.GetDB(), gwtest.NewSecrets()).Update(t.Context(), proxy, proxy.Handle, f.sync.ouID))
 
 	t.Run("with a gateway", func(t *testing.T) {
 		env := uuid.New()
@@ -339,7 +339,7 @@ func TestLLMProxyEventReadsTheVhostInTheDeployingTransaction(t *testing.T) {
 
 	err := NewTxRunner(db.GetDB())(context.Background(), func(tx *gorm.DB) error {
 		proxy.Configuration.Vhost = &vhost
-		if err := gwrepo.NewLLMProxyRepo(tx, gwtest.NewSecrets()).Update(proxy, proxy.Handle, f.sync.ouID); err != nil {
+		if err := gwrepo.NewLLMProxyRepo(tx, gwtest.NewSecrets()).Update(t.Context(), proxy, proxy.Handle, f.sync.ouID); err != nil {
 			return err
 		}
 		_, err := f.proxies.core.Deploy(context.Background(), tx, proxyPlacement(proxy, proxy.Handle, f.sync.ouID, gateway))
