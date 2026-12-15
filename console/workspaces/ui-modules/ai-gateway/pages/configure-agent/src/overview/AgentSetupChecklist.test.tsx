@@ -102,7 +102,7 @@ describe("AgentSetupChecklist", () => {
     expect(screen.getByText("Set up your agent")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add LLM" })).toHaveAttribute(
       "href",
-      `${BASE}/configure/llm-providers/add`,
+      `${BASE}/configure?tab=llm&add=llm`,
     );
     expect(screen.getByText("Optional")).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Add MCP server" })).toHaveAttribute(

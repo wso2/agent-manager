@@ -74,7 +74,7 @@ export const configureAgentPlugin: PluginManifest = {
       path: llmProviders.children.add.path,
       load: () =>
         import("./index").then((m) => ({
-          default: m.AddLLMProviderComponent as ComponentType,
+          default: m.AddLLMConfigRedirect as ComponentType,
         })),
     },
     {
@@ -84,7 +84,7 @@ export const configureAgentPlugin: PluginManifest = {
       path: llmProviders.children.edit.path,
       load: () =>
         import("./index").then((m) => ({
-          default: m.AddLLMProviderComponent as ComponentType,
+          default: m.EditLLMConfigRedirect as ComponentType,
         })),
     },
     {

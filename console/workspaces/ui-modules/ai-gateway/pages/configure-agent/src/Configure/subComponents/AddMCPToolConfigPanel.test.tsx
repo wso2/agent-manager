@@ -90,6 +90,8 @@ const renderPanel = (onClose = vi.fn()) => {
 };
 
 beforeEach(() => {
+  // Pins the generated name's random suffix to "aaaa".
+  vi.spyOn(Math, "random").mockReturnValue(0);
   state.agent = { provisioning: { type: "internal" } };
   state.proxies = {
     data: {
@@ -151,8 +153,10 @@ describe("AddMCPToolConfigPanel", () => {
     );
     const onClose = renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "Weather MCP. Click to select" }));
-    // "weather-mcp" already exists on the agent.
-    expect(screen.getByLabelText("Name")).toHaveValue("weather-mcp-2");
+    // The server's name plus a random four-letter suffix, read-only until unlocked.
+    const name = screen.getByLabelText("Configuration name");
+    expect(name).toHaveValue("weather-mcp-aaaa");
+    expect(name).toHaveAttribute("readonly");
     expect(screen.getByDisplayValue("WEATHER_URL")).toBeInTheDocument();
     fireEvent.change(screen.getByDisplayValue("WEATHER_API_KEY"), { target: { value: "WX_KEY" } });
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
@@ -161,7 +165,7 @@ describe("AddMCPToolConfigPanel", () => {
       {
         params: { orgName: "org", projName: "p1", agentName: "a1" },
         body: {
-          name: "weather-mcp-2",
+          name: "weather-mcp-aaaa",
           type: "mcp",
           envMappings: {
             dev: { proxyId: "weather", configuration: {} },
@@ -178,6 +182,17 @@ describe("AddMCPToolConfigPanel", () => {
     expect(onClose).toHaveBeenCalled();
     expect(screen.getByTestId("location")).toHaveTextContent("cfg%2F1");
     expect(screen.getByTestId("state")).toHaveTextContent('"openEnvPanel":true');
+  });
+
+  it("lets the user unlock and rename the generated name", () => {
+    renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Weather MCP. Click to select" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    const name = screen.getByLabelText("Configuration name");
+    expect(name).not.toHaveAttribute("readonly");
+    fireEvent.change(name, { target: { value: "forecasts" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect(state.create.mutate.mock.calls[0][0].body.name).toBe("forecasts");
   });
 
   it("lets the user go back and pick another server", () => {

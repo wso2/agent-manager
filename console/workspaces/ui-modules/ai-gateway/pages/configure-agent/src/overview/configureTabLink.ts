@@ -18,6 +18,7 @@
 
 import { generatePath } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
+import { CONFIGURE_ADD_PARAM, CONFIGURE_TAB_PARAM } from "../configureTabs";
 
 const configureRoutes =
     absoluteRouteMap.children.org.children.projects.children.agents.children.configure.children;
@@ -54,16 +55,17 @@ export function buildMCPProxyViewHref(
 }
 
 /**
- * Deep-links to the "add LLM provider" flow on the Configure Agent page. (MCP
- * has no equivalent dedicated add route — its "add" entry point is just the
- * tools tab, so use buildConfigureTabHref(..., "tools") for that.)
+ * Deep-links to the Configure Agent page's LLM tab with its "Add LLM
+ * configuration" drawer open.
  */
 export function buildAddLLMProviderHref(
     orgId: string,
     projectId: string,
     agentId: string,
 ): string {
-    return generatePath(configureRoutes.llmProviders.children.add.path, {
-        orgId, projectId, agentId,
-    });
+    const configurePath = generatePath(
+        absoluteRouteMap.children.org.children.projects.children.agents.children.configure.path,
+        { orgId, projectId, agentId },
+    );
+    return `${configurePath}?${CONFIGURE_TAB_PARAM}=llm&${CONFIGURE_ADD_PARAM}=llm`;
 }

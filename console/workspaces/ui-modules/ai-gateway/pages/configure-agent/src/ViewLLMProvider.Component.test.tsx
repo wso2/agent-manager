@@ -64,7 +64,7 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   ...(await orig<Record<string, unknown>>()),
   useOrgEnvironmentsState: () => state.envs,
   useUnsavedChangesGuard: () => ({ allowNavigation: (fn: () => void) => fn() }),
-  CodeBlock: ({ code }: { code: string }) => <pre data-testid="code">{code}</pre>,
+  CommandBlock: ({ display }: { display: string }) => <pre data-testid="code">{display}</pre>,
   // The guardrail picker has its own catalog fetching; a stub exposes the
   // callbacks the page wires to it.
   PolicyListSection: ({
@@ -287,7 +287,8 @@ describe("ViewLLMProviderComponent", () => {
       isError: false,
     };
     renderPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Production" }));
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "Production" }));
     expect(screen.getByText("No provider is configured for this environment yet.")).toBeInTheDocument();
     expect(screen.getByText("No org-level guardrails configured.")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Select provider" }));
@@ -304,7 +305,8 @@ describe("ViewLLMProviderComponent", () => {
       isError: false,
     };
     renderPage();
-    fireEvent.click(screen.getByRole("tab", { name: "Production" }));
+    fireEvent.mouseDown(screen.getByRole("combobox"));
+    fireEvent.click(screen.getByRole("option", { name: "Production" }));
     fireEvent.click(screen.getByRole("button", { name: "Select provider" }));
     fireEvent.click(await screen.findByRole("button", { name: "Anthropic Prov. Click to select" }));
     fireEvent.click(screen.getByRole("button", { name: "Save" }));

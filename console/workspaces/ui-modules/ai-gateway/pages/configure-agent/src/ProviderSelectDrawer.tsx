@@ -26,7 +26,7 @@ import {
 } from "@agent-management-platform/views";
 import { Box, Divider, Form, ListingTable, SearchBar, Stack, Typography } from "@wso2/oxygen-ui";
 import { ExternalLink, Link, Plus, Search } from "@wso2/oxygen-ui-icons-react";
-import { ProviderDisplay } from "./AddLLMProvider.Component";
+import { ProviderDisplay } from "./Configure/subComponents/ProviderDisplay";
 
 export type ProviderOption = {
   uuid: string;

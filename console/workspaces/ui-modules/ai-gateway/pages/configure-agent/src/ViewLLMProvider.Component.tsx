@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import React, { useCallback, useEffect, useMemo, useState } from "react";
+import React, { useCallback, useEffect, useId, useMemo, useState } from "react";
 import {
   DrawerContent,
   DrawerHeader,
@@ -25,7 +25,7 @@ import {
   TextInput,
 } from "@agent-management-platform/views";
 import {
-  CodeBlock,
+  CommandBlock,
   PolicyListSection,
   ResilienceTimeoutFields,
   useOrgEnvironmentsState,
@@ -40,18 +40,19 @@ import {
   CardContent,
   Chip,
   Divider,
+  FormControl,
   FormLabel,
   IconButton,
+  MenuItem,
+  Select,
   Skeleton,
   Stack,
-  Tab,
-  Tabs,
   ToggleButton,
   ToggleButtonGroup,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { AlertTriangle, BookOpen, Edit, Plus } from "@wso2/oxygen-ui-icons-react";
+import { AlertTriangle, BookOpen, Edit, ExternalLink, Plus } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import { absoluteRouteMap, type CatalogLLMProviderEntry } from "@agent-management-platform/types";
 import {
@@ -62,7 +63,7 @@ import {
   useListLLMProviderTemplates,
   useUpdateAgentModelConfig,
 } from "@agent-management-platform/api-client";
-import { ProviderDisplay } from "./AddLLMProvider.Component";
+import { ProviderDisplay } from "./Configure/subComponents/ProviderDisplay";
 import { ProviderSelectDrawer } from "./ProviderSelectDrawer";
 import { EmptyConfigCard } from "./Configure/subComponents/EmptyConfigCard";
 import { EnvironmentVariablesGuideDrawer } from "./Configure/subComponents/EnvironmentVariablesGuideDrawer";
@@ -270,11 +271,13 @@ export const ViewLLMProviderComponent: React.FC = () => {
     name: string;
     value?: string;
   };
-  const authInfoByEnv = (
-    location.state as {
-      authInfoByEnv?: Record<string, AuthInfoEntry>;
-    }
-  )?.authInfoByEnv;
+  const routeState = location.state as {
+    authInfoByEnv?: Record<string, AuthInfoEntry>;
+    openEnvPanel?: boolean;
+  } | null;
+  const authInfoByEnv = routeState?.authInfoByEnv;
+  const environmentSelectId = useId();
+  const environmentSelectLabelId = useId();
 
   const [selectedEnvIndex, setSelectedEnvIndex] = useState(0);
   const [guardrailsByEnv, setGuardrailsByEnv] = useState<
@@ -289,7 +292,9 @@ export const ViewLLMProviderComponent: React.FC = () => {
   const [envVarNames, setEnvVarNames] = useState<Record<string, string>>({});
   const [snippetTab, setSnippetTab] = useState(0);
   // Open panel automatically on first visit after creation
-  const [panelOpen, setPanelOpen] = useState(!!authInfoByEnv);
+  const [panelOpen, setPanelOpen] = useState(
+    () => Boolean(routeState?.openEnvPanel || authInfoByEnv),
+  );
   const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
   // pending provider uuid per env — set when user picks in the drawer, applied on save
   const [pendingProviderByEnv, setPendingProviderByEnv] = useState<Record<string, string>>({});
@@ -919,9 +924,11 @@ export const ViewLLMProviderComponent: React.FC = () => {
         </ToggleButtonGroup>
 
         {snippetTab === 0 && (
-          <CodeBlock
+          <CommandBlock
             language="python"
-            code={(() => {
+            copyLabel="Python snippet"
+            analyticsId="code"
+            display={(() => {
               const clientSetup = getClientSetupSnippet(
                 catalogProvider?.template,
                 config.environmentVariables.map((ev) => ev.key),
@@ -942,9 +949,11 @@ export const ViewLLMProviderComponent: React.FC = () => {
         )}
 
         {snippetTab === 1 && (
-          <CodeBlock
+          <CommandBlock
             language="markdown"
-            code={(() => {
+            copyLabel="Copilot prompt"
+            analyticsId="code"
+            display={(() => {
               const providerName = templateDisplayName
                 ?? catalogProvider?.name
                 ?? providerConfig?.providerName
@@ -1111,7 +1120,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
                 )}
                 <Box>
                   <FormLabel sx={{ display: "block", mb: 0.5 }}>Example cURL</FormLabel>
-                  <CodeBlock code={curlCode} language="bash" fieldId="curl" />
+                  <CommandBlock display={curlCode} language="bash" copyLabel="cURL command" analyticsId="curl" />
                 </Box>
               </Stack>
             );
@@ -1151,7 +1160,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
       title={pageTitle}
       backHref={backHref}
       disableIcon
-      backLabel="Back to configure"
+      backLabel="Back to configuration listing"
       actions={
         showPanel ? (
           <Button
@@ -1181,26 +1190,29 @@ export const ViewLLMProviderComponent: React.FC = () => {
         <Stack spacing={3}>
 
           {environments.length > 1 && (
-            <>
-              <Typography variant="body2" color="text.secondary">
-                Each environment uses a separate catalog provider. 
-                The same variable names are injected in all environments with 
-                environment-specific values.
-              </Typography>
-              <Tabs
-                value={selectedEnvIndex}
-                onChange={(_, v: number) => setSelectedEnvIndex(v)}
-                sx={{ borderBottom: 1, borderColor: "divider", mb: 2 }}
+            <Stack direction="row" spacing={2} alignItems="center" justifyContent="flex-end">
+              <Typography
+                id={environmentSelectLabelId}
+                variant="body2"
+                color="text.secondary"
               >
-                {environments.map((enTab, idx) => (
-                  <Tab
-                    key={enTab.name}
-                    label={enTab.displayName ?? enTab.name}
-                    value={idx}
-                  />
-                ))}
-              </Tabs>
-            </>
+                Environment
+              </Typography>
+              <FormControl size="small" sx={{ minWidth: 260 }}>
+                <Select
+                  id={environmentSelectId}
+                  labelId={environmentSelectLabelId}
+                  value={selectedEnvIndex}
+                  onChange={(event) => setSelectedEnvIndex(Number(event.target.value))}
+                >
+                  {environments.map((env, idx) => (
+                    <MenuItem key={env.name} value={idx}>
+                      {env.displayName ?? env.name}
+                    </MenuItem>
+                  ))}
+                </Select>
+              </FormControl>
+            </Stack>
           )}
 
 
@@ -1234,6 +1246,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
           />
           )}
 
+          <Box>
+          <Typography variant="subtitle1" sx={{ mb: 1 }}>LLM Service Provider</Typography>
           {(() => {
             const pendingUuid = pendingProviderByEnv[selectedEnvName];
 
@@ -1272,22 +1286,47 @@ export const ViewLLMProviderComponent: React.FC = () => {
                 }
                 : null);
 
+            const providerHref =
+              orgId && displayCatalog?.handle
+                ? generatePath(
+                  absoluteRouteMap.children.org.children.llmProviders.children.view.path,
+                  { orgId, providerId: displayCatalog.handle },
+                )
+                : undefined;
+
             return (
               <Card variant="outlined">
                 <CardContent sx={{ position: "relative" }}>
-                  {canWrite && (
-                    <Tooltip title="Change provider" placement="top" arrow>
-                      <IconButton
-                        size="small"
-                        color="primary"
-                        sx={{ position: "absolute", top: 8, right: 8 }}
-                        onClick={() => setProviderDrawerOpen(true)}
-                        aria-label="Change provider"
-                      >
-                        <Edit size={16} />
-                      </IconButton>
-                    </Tooltip>
-                  )}
+                  <Stack
+                    direction="row"
+                    spacing={0.5}
+                    sx={{ position: "absolute", top: 8, right: 8 }}
+                  >
+                    {canWrite && (
+                      <Tooltip title="Change provider" placement="top" arrow>
+                        <IconButton
+                          size="small"
+                          color="primary"
+                          onClick={() => setProviderDrawerOpen(true)}
+                          aria-label="Change provider"
+                        >
+                          <Edit size={16} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                    {providerHref && (
+                      <Tooltip title="View LLM provider" placement="top" arrow>
+                        <IconButton
+                          size="small"
+                          color="primary"
+                          onClick={() => navigate(providerHref)}
+                          aria-label={`View LLM provider ${displayCatalog?.name ?? ""} in the organization`}
+                        >
+                          <ExternalLink size={16} />
+                        </IconButton>
+                      </Tooltip>
+                    )}
+                  </Stack>
                   <ProviderDisplay
                     provider={
                       displayCatalog
@@ -1312,6 +1351,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
               </Card>
             );
           })()}
+          </Box>
 
           <PolicyListSection
             providerId={selectedProviderUuid}

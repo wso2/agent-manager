@@ -61,7 +61,8 @@ import { ConfigNameSection } from "./ConfigNameSection";
 import { MCPServerDisplay } from "./MCPServerDisplay";
 import {
   generateEnvVarNames,
-  generateUniqueConfigName,
+  generateConfigName,
+  randomNameSuffix,
   type EnvVarKey,
 } from "../../utils/envConfig";
 
@@ -119,7 +120,10 @@ export function AddMCPToolConfigPanel({
   const [selectedProxyId, setSelectedProxyId] = useState<string | null>(null);
   const [search, setSearch] = useState("");
   const [configName, setConfigName] = useState("");
-  const configNameEditedRef = useRef(false);
+  // The generated name stays read-only until the user unlocks it to rename it.
+  const [configNameEditable, setConfigNameEditable] = useState(false);
+  // Drawn once per opening, so the suggested name does not change under the user.
+  const [nameSuffix, setNameSuffix] = useState(() => randomNameSuffix());
   const [envVarNames, setEnvVarNames] = useState<Record<EnvVarKey, string>>(() =>
     generateEnvVarNames(""),
   );
@@ -135,7 +139,8 @@ export function AddMCPToolConfigPanel({
     if (!open) return;
     setSelectedProxyId(null);
     setSearch("");
-    configNameEditedRef.current = false;
+    setConfigNameEditable(false);
+    setNameSuffix(randomNameSuffix());
     envVarNamesEditedRef.current = false;
     setConfigName("");
     setEnvVarNames(generateEnvVarNames(""));
@@ -188,14 +193,14 @@ export function AddMCPToolConfigPanel({
     if (!selectedProxyId) return "";
     const basis = selectedProxy?.name ?? selectedProxyId;
     const existingNames = (existingConfigsList?.configs ?? []).map((c) => c.name);
-    return generateUniqueConfigName(basis, "mcp", existingNames);
-  }, [selectedProxyId, selectedProxy, existingConfigsList]);
+    return generateConfigName(basis, "mcp", nameSuffix, existingNames);
+  }, [selectedProxyId, selectedProxy, existingConfigsList, nameSuffix]);
 
   // Auto-populate the config name until the user renames it.
   useEffect(() => {
-    if (configNameEditedRef.current) return;
+    if (configNameEditable) return;
     setConfigName(suggestedConfigName);
-  }, [suggestedConfigName]);
+  }, [suggestedConfigName, configNameEditable]);
 
   const handleSave = useCallback(() => {
     if (!orgId || !projectId || !agentId || !selectedProxyId) return;
@@ -233,8 +238,12 @@ export function AddMCPToolConfigPanel({
       },
       {
         onSuccess: (data) => {
-          onClose();
-          if (!orgId || !projectId || !agentId || !data?.uuid) return;
+          // Closing the drawer drops ?add from the URL while the form still
+          // counts as dirty, so it runs unguarded like the redirect below.
+          if (!orgId || !projectId || !agentId || !data?.uuid) {
+            allowNavigation(onClose);
+            return;
+          }
           // Collect the one-time API key returned per env mapping so ViewMCPServer
           // can surface it for copying — it is only present in the create response.
           const authInfoByEnv: Record<
@@ -251,7 +260,8 @@ export function AddMCPToolConfigPanel({
           // Land on the newly created configuration and open the "Connect to MCP
           // Server" panel straight away (ViewMCPServer reads state.openEnvPanel /
           // state.authInfoByEnv).
-          allowNavigation(() =>
+          allowNavigation(() => {
+            onClose();
             navigate(
               generatePath(
                 absoluteRouteMap.children.org.children.projects.children.agents
@@ -264,8 +274,8 @@ export function AddMCPToolConfigPanel({
                 },
               ),
               { state: { openEnvPanel: true, authInfoByEnv } },
-            ),
-          );
+            );
+          });
         },
       },
     );
@@ -426,11 +436,9 @@ export function AddMCPToolConfigPanel({
 
               <ConfigNameSection
                 value={configName}
-                onChange={(value) => {
-                  configNameEditedRef.current = true;
-                  setConfigName(value);
-                }}
-                description="A name for this MCP configuration."
+                onChange={setConfigName}
+                editable={configNameEditable}
+                onEdit={() => setConfigNameEditable(true)}
                 placeholder="my-mcp-configuration"
               />
 

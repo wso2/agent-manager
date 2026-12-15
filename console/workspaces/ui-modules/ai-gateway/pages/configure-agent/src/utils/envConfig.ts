@@ -37,16 +37,36 @@ export function generateEnvVarNames(prefix: string): Record<EnvVarKey, string> {
   };
 }
 
-export function generateUniqueConfigName(
+const SUFFIX_LETTERS = "abcdefghijklmnopqrstuvwxyz";
+
+/** Four random lowercase letters, the tail of a generated configuration name. */
+export function randomNameSuffix(random: () => number = Math.random): string {
+  let suffix = "";
+  for (let i = 0; i < 4; i++) {
+    suffix += SUFFIX_LETTERS[Math.floor(random() * SUFFIX_LETTERS.length)];
+  }
+  return suffix;
+}
+
+/**
+ * A configuration name for a provider or MCP server: its name as a handle, then
+ * a random four-letter suffix, e.g. "openai-kxqe". A suffix the agent already
+ * uses is drawn again.
+ */
+export function generateConfigName(
   identifier: string,
   fallback: string,
+  suffix: string,
   existingNames: string[],
 ): string {
-  const base = (identifier || fallback)
-    .replace(/[^A-Za-z0-9-]/g, "-")
-    .toLowerCase();
-  if (!existingNames.includes(base)) return base;
-  let i = 2;
-  while (existingNames.includes(`${base}-${i}`)) i++;
-  return `${base}-${i}`;
+  const base =
+    (identifier || fallback)
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, "-")
+      .replace(/^-+|-+$/g, "") || fallback;
+  let name = `${base}-${suffix}`;
+  while (existingNames.includes(name)) {
+    name = `${base}-${randomNameSuffix()}`;
+  }
+  return name;
 }
