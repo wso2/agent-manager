@@ -31,7 +31,9 @@
    that stops the Git host for every repository (a refused token, a used-up rate limit) marks it and every
    repository after it failed, so the agents found so far are still saved.
 5. The report (``report.json``) and then the results file (``results-<scanId>.json``, see ``results``) are
-   written, whatever the scan found. The results file holds exactly the body a direct upload sends.
+   written, whatever the scan found. The results file holds exactly the body a direct upload sends. Results
+   over one body's limits are written as part files (``results-<scanId>-part-<n>-of-<N>.json``), one per
+   part, and uploaded part by part (see ``publish``).
 6. Without a scan token the command ends there, naming both files and the next step: upload the results
    file in Agent Manager. With one it asks to upload the results now (default yes; ``--yes`` uploads
    without asking, and with no terminal and no ``--yes`` nothing is uploaded). A declined, expired or
@@ -55,7 +57,7 @@ import math
 import os
 import sys
 import time
-from collections.abc import Callable, Iterable, Mapping
+from collections.abc import Callable, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -77,15 +79,18 @@ from amp_shadow_runner.prompts import git_token, llm_settings, scan_token
 from amp_shadow_runner.publish import (
     MAX_AGENTS,
     MAX_BODY_LABEL,
+    MAX_PARTS,
     LeftOut,
     Publisher,
     PublishError,
     PublishResult,
     body_exit_code,
-    build_body,
+    build_parts,
     encode_body,
     left_out,
+    published_line,
     report_exit_code,
+    scan_limits,
 )
 from amp_shadow_runner.report import (
     DEFAULT_REPORT_PATH,
@@ -96,7 +101,7 @@ from amp_shadow_runner.report import (
     check_writable,
     write_report,
 )
-from amp_shadow_runner.results import CONSOLE_PLACE, results_path, write_results
+from amp_shadow_runner.results import CONSOLE_PLACE, files_label, results_paths, write_all_results
 from amp_shadow_runner.review import Completer, Reviewer, ReviewOutcome, review_counts
 from amp_shadow_runner.terminal import INDENT, LABEL_WIDTH, Mark, Ui, clean, duration, number, pad, plural, width
 
@@ -122,7 +127,8 @@ _EMPTY = ScanResult((), 0, 0, 0)
 class PublishInterrupted(KeyboardInterrupt):
     """Ctrl-C after uploading started: the results may already be in Agent Manager.
 
-    ``results_file`` is the saved results file's name as the user sees it, or None when it was not saved.
+    ``results_file`` is the saved results file's name (or part files' names) as the user sees it, or None when
+    it was not saved.
     """
 
     def __init__(self, results_file: str | None = None) -> None:
@@ -155,7 +161,7 @@ class GitSource(Protocol):
 class ResultPublisher(Protocol):
     """What the pipeline needs from ``publish.Publisher``."""
 
-    def publish_body(self, scan_id: str, body: Mapping[str, Any]) -> PublishResult: ...
+    def publish_parts(self, scan_id: str, bodies: Sequence[Mapping[str, Any]]) -> PublishResult: ...
 
 
 TokenPrompt = Callable[[ScanConfig, Ui], str | None]
@@ -289,16 +295,16 @@ def run_scan(
         )
 
         report_error: ReportError | None = None
-        results_file = results_path(report_path, config.scan_id)
+        results_files: list[Path] = []  # This run's results files, once known.
         saved: _Saved | None = None
         try:
             try:
                 write_report(report, report_path)
             except ReportError as exc:
                 report_error = exc
-            saved = _save_results(report, results_file, report.finished_at)
+            saved = _save_results(report, report_path, report.finished_at, results_files)
             _print_results(ui, config, report, progress.elapsed())
-            if saved.body is not None and (names := left_out(report, saved.body)):
+            if saved.bodies is not None and (names := left_out(report, saved.bodies[0])):
                 _print_left_out(ui, names, listed=not config.all_repositories)
             if reviewer is not None and reviewer.over_limit:
                 scanned = {r.name for r in report.repositories if r.status == RepositoryStatus.SCANNED}
@@ -307,13 +313,13 @@ def run_scan(
                     _print_over_limit(ui, config, over)
             _print_saved(ui, report_path, report_error, saved, direct=config.token is not None)
             code = report_exit_code(report)
-            if saved.body is not None and body_exit_code(saved.body) != ExitCode.OK:
+            if saved.bodies is not None and body_exit_code(saved.bodies[0]) != ExitCode.OK:
                 code = ExitCode.PARTIAL_FAILURE  # Repositories left out of the results did not finish.
             for error in (report_error, saved.error):
                 if error is not None:
                     code = error.exit_code
             upload_code = None
-            if saved.body is not None and config.token is not None:
+            if saved.bodies is not None and config.token is not None:
                 upload_code = _upload(
                     ui,
                     progress,
@@ -331,8 +337,8 @@ def run_scan(
         except KeyboardInterrupt:  # Once the results file is saved, nothing was uploaded.
             if saved is not None:
                 shown = saved.shown
-            elif results_file.is_file():  # Saved, and Ctrl-C came before _save_results returned.
-                shown = shown_path(results_file)
+            elif results_files and all(path.is_file() for path in results_files):
+                shown = _label(results_files)  # Saved, and Ctrl-C came before _save_results returned.
             else:
                 raise
             raise UploadCancelled(shown) from None
@@ -344,30 +350,39 @@ def run_scan(
 
 @dataclass(frozen=True)
 class _Saved:
-    """The results file as saved: the body (None when it is over Agent Manager's limits), where the file
-    is (None when it was not written), and the error that stopped either."""
+    """The results as saved: the bodies, one or the parts (None when over Agent Manager's limits), their
+    files (None when not written), and the error that stopped either."""
 
-    body: dict[str, Any] | None
-    path: Path | None
+    bodies: list[dict[str, Any]] | None
+    paths: tuple[Path, ...] | None
     error: PublishError | ReportError | None
 
     @property
     def shown(self) -> str | None:
-        return None if self.path is None else shown_path(self.path)
+        return None if self.paths is None else _label(self.paths)
 
 
-def _save_results(report: Report, path: Path, created_at: datetime) -> _Saved:
-    """Build the upload body and write the results file to ``path``."""
+def _label(paths: Sequence[Path], ellipsis: str = "...") -> str:
+    """The files as the user sees them, in short: ``results-<id>-part-1-of-3.json ... part-3-of-3.json``."""
+    return files_label([shown_path(path) for path in paths], ellipsis)
+
+
+def _save_results(report: Report, report_path: Path, created_at: datetime, files: list[Path] | None = None) -> _Saved:
+    """Build the upload bodies and write their results files next to ``report_path``. ``files`` gets the files'
+    paths before they are written, for a Ctrl-C to name them."""
     try:
-        body = build_body(report)
-        encode_body(body)
+        bodies = build_parts(report)
+        for body in bodies:
+            encode_body(body)
     except PublishError as exc:
         return _Saved(None, None, exc)
+    if files is not None:
+        files[:] = results_paths(report_path, report.scan_id, bodies)
     try:
-        write_results(report, body, path, created_at=created_at)
+        paths = write_all_results(report, bodies, report_path, created_at=created_at)
     except ReportError as exc:
-        return _Saved(body, None, exc)
-    return _Saved(body, path, None)
+        return _Saved(bodies, None, exc)
+    return _Saved(bodies, paths, None)
 
 
 def _expired(config: ScanConfig, clock: Callable[[], float]) -> bool:
@@ -388,7 +403,7 @@ def _upload(
 ) -> int | None:
     """Ask to upload, and upload. Returns the error's exit code, or None when the results were uploaded, the
     user chose not to, or the scan outlived its token (the console can still take the results file)."""
-    assert saved.body is not None
+    assert saved.bodies is not None
     if _expired(config, clock):
         _not_uploaded(ui, Mark.WARN, "Not uploaded: the scan token has expired.", saved, console=True)
         return None
@@ -408,9 +423,10 @@ def _upload(
     ui.say()
     progress.publishing()
     try:
-        result = publisher.publish_body(config.scan_id, saved.body)
+        result = publisher.publish_parts(config.scan_id, saved.bodies)
     except PublishError as exc:
-        _not_uploaded(ui, Mark.FAIL, f"Not uploaded: {exc}", saved, console=exc.console_can_upload, blank=False)
+        console = exc.console_can_upload
+        _not_uploaded(ui, Mark.FAIL, f"Not uploaded: {exc}", saved, console=console, blank=False, sent=exc.sent)
         return exc.exit_code
     except KeyboardInterrupt:
         raise PublishInterrupted(saved.shown) from None
@@ -522,7 +538,10 @@ def _finish(ui: Ui, kind: Mark, text: str, *, blank: bool = True) -> None:
 
 
 def _published(result: PublishResult) -> tuple[Mark, str]:
-    text = f"Uploaded to Agent Manager: {plural(result.findings_count, 'agent')} saved"
+    if result.parts_missing:  # Agent Manager waits for parts this upload did not hold.
+        return Mark.WARN, published_line(result)
+    parts = f" in {result.parts} parts" if result.parts > 1 else ""
+    text = f"Uploaded to Agent Manager{parts}: {plural(result.findings_count, 'agent')} saved"
     if result.status == "succeeded":
         return Mark.OK, text + "."
     return Mark.WARN, f"{text} (scan {clean(result.status)})."
@@ -654,8 +673,8 @@ def _print_left_out(ui: Ui, left: tuple[LeftOut, ...], *, listed: bool) -> None:
     hint = ["They are sent as failed, so Agent Manager keeps the agents it already has of them."]
     hint += [
         f"{r.name} has {number(r.agents)} agents: too many to upload in any scan."
-        if r.agents > MAX_AGENTS
-        else f"{r.name} has agents over {MAX_BODY_LABEL} in all: too large to upload in any scan."
+        if r.agents > MAX_PARTS * MAX_AGENTS
+        else f"{r.name} has agents over {MAX_PARTS} parts of {MAX_BODY_LABEL} in all: too large to upload in any scan."
         for r in left
         if not r.fits_alone
     ]
@@ -667,7 +686,7 @@ def _print_left_out(ui: Ui, left: tuple[LeftOut, ...], *, listed: bool) -> None:
         hint.append("A scan of every repository cannot upload them all: list fewer repositories in each platform.")
     ui.warn(
         f"{plural(len(left), 'repository', 'repositories')} not in the results: Agent Manager takes at most "
-        f"{number(MAX_AGENTS)} agents and {MAX_BODY_LABEL} in one scan.",
+        f"{scan_limits()} in one scan.",
         hint="\n".join(hint),
     )
 
@@ -702,33 +721,43 @@ def _print_saved(ui: Ui, report_path: Path, report_error: ReportError | None, sa
     """The Done section: the two files and, without a scan token, the next step."""
     ui.section("Done")
     _saved_row(ui, "Report", None if report_error is not None else report_path)
-    _saved_row(ui, "Results", saved.path)
+    if saved.paths is not None and saved.bodies is not None and len(saved.paths) > 1:
+        agents = plural(sum(len(body["agents"]) for body in saved.bodies), "agent")
+        files = _label(saved.paths, ui.glyphs.ellipsis)
+        here = " in this folder" if saved.paths[0].parent == DEFAULT_REPORT_PATH.parent else ""
+        ui.row("Results", f"{agents} in {len(saved.paths)} files: {files}{here}")
+    else:
+        _saved_row(ui, "Results", None if saved.paths is None else saved.paths[0])
     if report_error is not None:
         ui.warn(str(report_error))
     if saved.error is not None:
         ui.warn(str(saved.error))
-    if saved.path is not None and not direct:
-        _next_step(ui, saved.path, row=True)
+    if saved.paths is not None and not direct:
+        _next_step(ui, saved.paths, row=True)
 
 
-def _next_step(ui: Ui, path: Path, *, row: bool = False) -> None:
+def _next_step(ui: Ui, paths: Sequence[Path], *, row: bool = False) -> None:
     """``Upload results-<id>.json`` / ``in Agent Manager: Shadow Agent Discovery, Scans, Upload results.``,
-    as a ``Next`` row or as two lines under a closing status line."""
+    as a ``Next`` row or as two lines under a closing status line. Part files are named in short, and can be
+    selected all at once."""
     lead = INDENT + " " * LABEL_WIDTH if row else INDENT
-    first = f"Upload {shown_path(path)}"
+    first = f"Upload {_label(paths, ui.glyphs.ellipsis)}"
     if row:
         ui.row("Next", first)
     else:
         ui.say(lead + first)
-    ui.say(f"{lead}in Agent Manager: {CONSOLE_PLACE}.")
+    at_once = f" (select the {len(paths)} files at once)" if len(paths) > 1 else ""
+    ui.say(f"{lead}in Agent Manager: {CONSOLE_PLACE}{at_once}.")
 
 
-def _not_uploaded(ui: Ui, kind: Mark, text: str, saved: _Saved, *, console: bool, blank: bool = True) -> None:
+def _not_uploaded(
+    ui: Ui, kind: Mark, text: str, saved: _Saved, *, console: bool, blank: bool = True, sent: int = 0
+) -> None:
     """The closing lines when the results were not uploaded: why, and, when the console can still take the
-    results file, how to upload it there."""
+    results files, how to upload them there: the files of the parts not uploaded (``sent`` were)."""
     _finish(ui, kind, text, blank=blank)
-    if console and saved.path is not None:
-        _next_step(ui, saved.path)
+    if console and saved.paths is not None and saved.paths[sent:]:
+        _next_step(ui, saved.paths[sent:])
 
 
 def _agents(proven: int, not_sure: int, report: Report, *, ai_review: bool) -> str:
