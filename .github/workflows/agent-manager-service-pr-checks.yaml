@@ -112,8 +112,8 @@ jobs:
 
   integration:
     name: Integration Tests (${{ matrix.name }})
-    runs-on:
-      - codebuild-wso2_agent-manager-${{ github.run_id }}-${{ github.run_attempt }}
+    # A leg may name its own runner; the rest run on CodeBuild.
+    runs-on: ${{ matrix.runner || format('codebuild-wso2_agent-manager-{0}-{1}', github.run_id, github.run_attempt) }}
     env:
       # The runner host's Docker daemon can outlive a run, so a fixed name
       # collides with another run's container.
@@ -142,6 +142,9 @@ jobs:
             db: sqlserver
             key: sqlserver-2025
             image: mcr.microsoft.com/mssql/server:2025-latest
+            # SQL Server 2025 supports hosts from kernel 5.14 (RHEL 9, Ubuntu 22.04) and crashes on start on the
+            # CodeBuild hosts' 4.14 kernel; SQL Server 2022 runs there.
+            runner: ubuntu-24.04
 
     steps:
       - name: Checkout code
