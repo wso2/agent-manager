@@ -30,11 +30,19 @@ const state = vi.hoisted(() => ({
   agentNow: {} as Record<string, unknown>,
   agentNowFails: false,
   agentNowFetching: false,
+  // The agent's publications through a real query, read again on invalidation.
+  agentNowQuery: false,
   refetch: vi.fn(),
   draft: null as Record<string, unknown> | null,
   live: null as Record<string, unknown> | null,
   draftCard: null as Record<string, unknown> | null,
   liveCard: null as Record<string, unknown> | null,
+  liveCardFails: false,
+  livePageFails: false,
+  draftFails: false,
+  portalStatus: "active",
+  image: null as Blob | null,
+  page: null as string | null,
   save: vi.fn(),
   card: vi.fn(),
   content: vi.fn(),
@@ -54,6 +62,7 @@ vi.mock("@agent-management-platform/views", async (importOriginal) => ({
 
 vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
   const real = await importOriginal<Record<string, unknown>>();
+  const rq = await import("@tanstack/react-query");
   const loaded = (data: unknown) => ({
     data,
     isSuccess: true,
@@ -66,11 +75,14 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
   return {
     useTrack: () => ({ track: vi.fn() }),
     isListingChangedError: real.isListingChangedError,
+    isListingHandleTakenError: real.isListingHandleTakenError,
     apiPortalErrorMessage: real.apiPortalErrorMessage,
-    useGetAPIPortal: () => loaded({ handle: "partners", name: "Partners", status: "active" }),
+    useGetAPIPortal: () => loaded({ handle: "partners", name: "Partners", status: state.portalStatus }),
     useGetAgent: () => loaded(state.agent),
     useListAgentPublications: () =>
-      state.agentNowFails
+      state.agentNowQuery
+        ? rq.useQuery({ queryKey: ["agent-publications", "now"], queryFn: async () => state.agentNow })
+        : state.agentNowFails
         ? {
             ...loaded(undefined),
             isSuccess: false,
@@ -80,12 +92,27 @@ vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
           }
         : { ...loaded(state.agentNow), isFetching: state.agentNowFetching },
     useGetAgentPublicationDraft: (p: { orgName?: string }) =>
-      p.orgName ? loaded(state.draft) : { ...loaded(undefined), isSuccess: false },
+      state.draftFails
+        ? {
+            ...loaded(undefined),
+            isSuccess: false,
+            isError: true,
+            error: new Error("the drafts are away"),
+            refetch: state.refetch,
+          }
+        : p.orgName
+          ? loaded(state.draft)
+          : { ...loaded(undefined), isSuccess: false },
     useGetAgentPublication: () => loaded(state.live),
     useGetAgentListingCard: (_p: unknown, tier: string) =>
-      loaded(tier === "draft" ? state.draftCard : state.liveCard),
-    useGetAgentListingThumbnail: () => loaded(null),
-    useGetAgentListingLandingPage: () => loaded(null),
+      tier === "publication" && state.liveCardFails
+        ? { ...loaded(undefined), isSuccess: false, isError: true, error: new Error("card away") }
+        : loaded(tier === "draft" ? state.draftCard : state.liveCard),
+    useGetAgentListingThumbnail: () => loaded(state.image),
+    useGetAgentListingLandingPage: (_p: unknown, tier: string) =>
+      tier === "publication" && state.livePageFails
+        ? { ...loaded(undefined), isSuccess: false, isError: true, error: new Error("page away") }
+        : loaded(state.page),
     useSaveAgentPublicationDraft: () => mutation(state.save),
     useReplaceAgentPublicationDraftCard: () => mutation(state.card),
     useSaveAgentDraftContent: () => mutation(state.content),
@@ -127,9 +154,9 @@ const listing = {
 };
 const PATH = "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/:portalHandle";
 
-const renderPage = () =>
+const renderPage = (client = new QueryClient()) =>
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <MemoryRouter initialEntries={["/org/acme/project/finance/agents/triage/environment/default/publish/partners"]}>
         <SnackBarProvider>
           <ConfirmationDialogProvider>
@@ -161,11 +188,22 @@ beforeEach(() => {
   };
   state.agentNowFails = false;
   state.agentNowFetching = false;
+  state.agentNowQuery = false;
   state.draft = null;
   state.live = null;
   state.draftCard = null;
   state.liveCard = null;
-  for (const fn of [state.card, state.content, state.publish]) fn.mockResolvedValue(undefined);
+  state.liveCardFails = false;
+  state.livePageFails = false;
+  state.draftFails = false;
+  state.portalStatus = "active";
+  state.image = null;
+  state.page = null;
+  // Not in jsdom.
+  Object.assign(URL, { createObjectURL: () => "blob:x", revokeObjectURL: vi.fn() });
+  for (const fn of [state.card, state.content, state.publish, state.unpublish, state.deprecate]) {
+    fn.mockResolvedValue(undefined);
+  }
   state.save.mockResolvedValue({ updatedAt: "r1" });
   state.card.mockResolvedValue("r2");
 });
@@ -217,8 +255,11 @@ describe("AgentListingPage", () => {
     state.draft = listing;
     state.draftCard = { name: "Invoice triage", version: "2.0.0" };
     renderPage();
-    openTab("Agent Card");
+    // Above the tabs, so it is seen on Details before Publish sends the old card.
     expect(screen.getByText(/has changed since this listing was saved/)).toBeInTheDocument();
+    openTab("Agent Card");
+    // Offered once, not again inside the tab.
+    expect(screen.getAllByRole("button", { name: "Load the current Agent Card" })).toHaveLength(1);
     fireEvent.click(button("Load the current Agent Card"));
     expect(screen.queryByText(/has changed since this listing was saved/)).not.toBeInTheDocument();
     expect(screen.getByText("Sort invoices")).toBeInTheDocument();
@@ -349,5 +390,306 @@ describe("AgentListingPage", () => {
     state.agent = { name: "triage", provisioning: { type: "internal" } };
     renderPage();
     expect(screen.getByText("Only external A2A agents can be published")).toBeInTheDocument();
+  });
+
+  const published = { ...listing, portalName: "Partners", status: "PUBLISHED", viewUrl: "https://hub/agents/triage" };
+  const changed = Object.assign(new Error("changed"), { body: { code: "PUBLICATION_CHANGED" } });
+  const pickImage = () =>
+    fireEvent.change(screen.getByTestId("listing-thumbnail-input"), {
+      target: { files: [new File(["x"], "icon.png", { type: "image/png" })] },
+    });
+  const typeToConfirm = (text: string) =>
+    fireEvent.change(screen.getByRole("dialog").querySelector("input")!, { target: { value: text } });
+
+  it("unpublishes the listing the user confirmed, then goes back", async () => {
+    state.live = published;
+    state.liveCard = card;
+    renderPage();
+    expect(screen.getByRole("link", { name: /View in portal/ })).toHaveAttribute(
+      "href",
+      "https://hub/agents/triage",
+    );
+    fireEvent.click(button("Unpublish"));
+    typeToConfirm("Triage");
+    fireEvent.click(screen.getAllByRole("button", { name: "Unpublish" }).at(-1)!);
+    expect(await screen.findByText("elsewhere")).toBeInTheDocument();
+    expect(state.unpublish).toHaveBeenCalledWith(
+      expect.objectContaining({ from: published.updatedAt }),
+    );
+  });
+
+  it("deprecates the listing the user confirmed, then goes back", async () => {
+    state.live = published;
+    state.liveCard = card;
+    renderPage();
+    fireEvent.click(button("More publish actions"));
+    fireEvent.click(screen.getByRole("menuitem", { name: /Deprecate/ }));
+    fireEvent.click(button("Deprecate"));
+    typeToConfirm("Triage");
+    fireEvent.click(screen.getAllByRole("button", { name: "Deprecate" }).at(-1)!);
+    expect(await screen.findByText("elsewhere")).toBeInTheDocument();
+    expect(state.deprecate).toHaveBeenCalledWith(
+      expect.objectContaining({ from: published.updatedAt }),
+    );
+  });
+
+  it("keeps the page and says why when unpublishing fails", async () => {
+    state.live = published;
+    state.liveCard = card;
+    state.unpublish.mockRejectedValue(new Error("the AI Hub is away"));
+    renderPage();
+    fireEvent.click(button("Unpublish"));
+    typeToConfirm("Triage");
+    fireEvent.click(screen.getAllByRole("button", { name: "Unpublish" }).at(-1)!);
+    expect(await screen.findByText("the AI Hub is away")).toBeInTheDocument();
+    expect(screen.queryByText("elsewhere")).not.toBeInTheDocument();
+  });
+
+  it("shows the published version read only, and its card and landing page", () => {
+    state.live = { ...published, hasLandingPage: true, description: "Live one" };
+    state.liveCard = card;
+    state.page = "# Live page";
+    renderPage();
+    expect(screen.getByTestId("listing-version-published")).toBeInTheDocument();
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(screen.getByLabelText("Name")).toHaveValue("Triage");
+    openTab("Agent Card");
+    expect(screen.getByText(/The Agent Card Partners has now\./)).toBeInTheDocument();
+    expect(screen.getByText("Sort invoices")).toBeInTheDocument();
+    openTab("Landing page");
+    expect(screen.getByText("Live page")).toBeInTheDocument();
+  });
+
+  it("says when the published card or landing page can't be loaded", () => {
+    // With a draft, the published parts are read only when that version is shown.
+    state.draft = listing;
+    state.draftCard = card;
+    state.live = { ...published, hasLandingPage: true };
+    state.liveCardFails = true;
+    state.livePageFails = true;
+    renderPage();
+    openTab("Agent Card");
+    expect(screen.getByText("The published Agent Card couldn't be loaded.")).toBeInTheDocument();
+    openTab("Landing page");
+    expect(screen.getByText("The published landing page couldn't be loaded.")).toBeInTheDocument();
+  });
+
+  it("saves a picked thumbnail and a landing page made from the details", async () => {
+    state.draft = listing;
+    state.draftCard = card;
+    state.content.mockResolvedValue("r3");
+    renderPage();
+    pickImage();
+    expect(button("Change thumbnail")).toBeInTheDocument();
+    openTab("Landing page");
+    fireEvent.click(button("Create from agent details"));
+    fireEvent.click(button("Save draft"));
+    await waitFor(() => expect(state.content).toHaveBeenCalledTimes(2));
+    const [image, page] = state.content.mock.calls.map((c) => c[0]);
+    expect(image.thumbnail.name).toBe("icon.png");
+    expect(image.from).toBe("r1");
+    expect(page.landingPage).toContain("# Triage");
+    expect(page.landingPage).toContain("- **Sort invoices**: Sorts them");
+    expect(page.from).toBe("r3");
+  });
+
+  it("removes the saved thumbnail", async () => {
+    state.draft = { ...listing, hasThumbnail: true };
+    state.draftCard = card;
+    state.image = new Blob(["png"], { type: "image/png" });
+    renderPage();
+    fireEvent.click(button("Remove thumbnail"));
+    expect(button("Add thumbnail")).toBeInTheDocument();
+    fireEvent.click(button("Save draft"));
+    await waitFor(() => expect(state.content).toHaveBeenCalled());
+    expect(state.content.mock.calls[0][0].thumbnail).toBeNull();
+  });
+
+  it("saves the landing page even when the image is refused, and goes back to the saved image", async () => {
+    state.draft = listing;
+    state.draftCard = card;
+    state.content.mockImplementation(async ({ thumbnail }: { thumbnail?: unknown }) => {
+      if (thumbnail) throw Object.assign(new Error("not a real image"), { status: 400 });
+      return "r3";
+    });
+    renderPage();
+    pickImage();
+    openTab("Landing page");
+    fireEvent.click(button("Create from agent details"));
+    fireEvent.click(button("Save draft"));
+    expect(await screen.findByText("not a real image")).toBeInTheDocument();
+    expect(state.content).toHaveBeenCalledWith(
+      expect.objectContaining({ landingPage: expect.stringContaining("# Triage") }),
+    );
+    // Back on the Details tab, without the refused image.
+    expect(await screen.findByRole("button", { name: "Add thumbnail" })).toBeInTheDocument();
+  });
+
+  it("gives a new draft the live image when the picked one is refused", async () => {
+    state.live = { ...published, hasThumbnail: true };
+    state.liveCard = card;
+    state.image = new Blob(["live"], { type: "image/png" });
+    state.content.mockImplementation(({ thumbnail }: { thumbnail: { file: Blob } }) =>
+      thumbnail.file === state.image
+        ? Promise.resolve("r4")
+        : Promise.reject(Object.assign(new Error("not an image"), { status: 400 })),
+    );
+    renderPage();
+    fireEvent.click(button("Draft"));
+    pickImage();
+    fireEvent.click(button("Save draft"));
+    expect(await screen.findByText("not an image")).toBeInTheDocument();
+    expect(state.content).toHaveBeenCalledTimes(2);
+    expect(state.content.mock.calls[1][0].thumbnail.file).toBe(state.image);
+  });
+
+  it("keeps the saved image after a save whose landing page failed, and sends only the page again", async () => {
+    state.draft = listing;
+    state.draftCard = card;
+    state.content.mockImplementation(async ({ thumbnail }: { thumbnail?: unknown }) => {
+      if (thumbnail) {
+        state.draft = { ...listing, hasThumbnail: true, updatedAt: "r3" };
+        return "r3";
+      }
+      throw new Error("the page is too long");
+    });
+    renderPage();
+    pickImage();
+    openTab("Landing page");
+    fireEvent.click(button("Create from agent details"));
+    fireEvent.click(button("Save draft"));
+    expect(await screen.findByText("the page is too long")).toBeInTheDocument();
+    openTab("Details");
+    // The picked image is the one the draft now holds: still shown, not sent again.
+    expect(button("Change thumbnail")).toBeInTheDocument();
+    state.content.mockClear();
+    state.content.mockResolvedValue("r4");
+    fireEvent.click(button("Save draft"));
+    await waitFor(() => expect(state.content).toHaveBeenCalledTimes(1));
+    expect(state.content.mock.calls[0][0]).toMatchObject({ landingPage: expect.any(String) });
+    expect(state.content.mock.calls[0][0]).not.toHaveProperty("thumbnail");
+  });
+
+  it("keeps the edits when someone else saved first, and can discard them", async () => {
+    state.draft = listing;
+    state.draftCard = card;
+    state.save.mockImplementation(() => {
+      state.draft = { ...listing, version: "v2-theirs", updatedAt: "2026-12-15T09:00:00Z" };
+      return Promise.reject(changed);
+    });
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2-mine" } });
+    fireEvent.click(button("Save draft"));
+    expect(await screen.findByText("This listing was changed elsewhere")).toBeInTheDocument();
+    expect(screen.getByText(/Someone else changed this listing/)).toBeInTheDocument();
+    expect(screen.getByLabelText("Version")).toHaveValue("v2-mine");
+    fireEvent.click(button("Discard my edits"));
+    expect(screen.getByLabelText("Version")).toHaveValue("v2-theirs");
+  });
+
+  it("says a listing isn't published yet to someone who can't see drafts", () => {
+    state.denied = new Set(["api_portal_draft_read"]);
+    renderPage();
+    expect(screen.getByText("Not published here yet")).toBeInTheDocument();
+  });
+
+  it("says when the AI Hub isn't active, and keeps Publish off", () => {
+    state.portalStatus = "inactive";
+    renderPage();
+    expect(screen.getByText("This AI Hub is inactive")).toBeInTheDocument();
+    expect(button("Publish")).toBeDisabled();
+  });
+
+  it("says the listing couldn't be loaded, with a retry, before anything is shown", () => {
+    state.draftFails = true;
+    renderPage();
+    expect(screen.getByText("Couldn't load this listing")).toBeInTheDocument();
+    fireEvent.click(button("Try again"));
+    expect(state.refetch).toHaveBeenCalled();
+  });
+
+  it("says the AI Gateway is off instead of loading forever", () => {
+    state.gateway = false;
+    renderPage();
+    expect(screen.getAllByText(/AI Gateway/).length).toBeGreaterThan(0);
+    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
+  });
+
+  it("keeps what is typed when a poll finds the agent's card, and updates the card notes", async () => {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    state.agentNowQuery = true;
+    state.agentNow = {
+      count: 0,
+      list: [],
+      cardStatus: "NOT_READY",
+      agentUrl: "https://gw.example.com/a2a/triage",
+    };
+    renderPage(client);
+    expect(await screen.findByText("The Agent Card hasn't been fetched yet")).toBeInTheDocument();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "My triage" } });
+
+    // The next poll: the card has been fetched.
+    state.agentNow = { ...state.agentNow, cardStatus: "READY", agentCard: card };
+    await client.invalidateQueries({ queryKey: ["agent-publications", "now"] });
+
+    await waitFor(() =>
+      expect(screen.queryByText("The Agent Card hasn't been fetched yet")).not.toBeInTheDocument(),
+    );
+    expect(screen.getByLabelText("Name")).toHaveValue("My triage");
+    // The form doesn't take the card on its own while edited: it is offered.
+    expect(screen.getByText("This listing has no Agent Card yet")).toBeInTheDocument();
+    fireEvent.click(button("Load the current Agent Card"));
+    expect(button("Publish")).toBeEnabled();
+    expect(screen.getByLabelText("Name")).toHaveValue("My triage");
+  });
+
+  const handleTaken = Object.assign(new Error("HTTP error! status: 409"), {
+    status: 409,
+    body: { code: "API_PORTAL_LISTING_HANDLE_TAKEN" },
+  });
+
+  it("saves the draft again for a new handle when another agent's listing holds it, then publishes", async () => {
+    state.draft = listing;
+    state.draftCard = card;
+    state.save.mockResolvedValue({ updatedAt: "r5" });
+    state.publish.mockRejectedValueOnce(handleTaken).mockResolvedValueOnce(undefined);
+    renderPage();
+    fireEvent.click(button("Publish"));
+    expect(await screen.findByText("elsewhere")).toBeInTheDocument();
+    // Untouched draft: published as shown, then saved once as it is, then published from there.
+    expect(state.publish.mock.calls[0][0].from).toBe(listing.updatedAt);
+    expect(state.save).toHaveBeenCalledTimes(1);
+    expect(state.save.mock.calls[0][0]).toMatchObject({
+      from: listing.updatedAt,
+      body: { displayName: "Triage", version: "v1", tags: ["finance"] },
+    });
+    expect(state.publish.mock.calls[1][0].from).toBe("r5");
+  });
+
+  it("says why when publishing still fails after saving for a new handle", async () => {
+    state.draft = listing;
+    state.draftCard = card;
+    state.save.mockResolvedValue({ updatedAt: "r5" });
+    state.publish.mockRejectedValue(handleTaken);
+    renderPage();
+    fireEvent.click(button("Publish"));
+    expect(
+      await screen.findByText(
+        "Another agent's listing on this AI Hub uses this name. Publish again to get a new one.",
+      ),
+    ).toBeInTheDocument();
+    // Once only.
+    expect(state.save).toHaveBeenCalledTimes(1);
+    expect(state.publish).toHaveBeenCalledTimes(2);
+    expect(screen.queryByText("elsewhere")).not.toBeInTheDocument();
+  });
+
+  it("says the card changed above the tabs to someone who can't load it, without the button", () => {
+    state.denied = new Set(["api_portal_draft_update"]);
+    state.draft = listing;
+    state.draftCard = { name: "Invoice triage", version: "2.0.0" };
+    renderPage();
+    expect(screen.getByText(/has changed since this listing was saved/)).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Load the current Agent Card" })).not.toBeInTheDocument();
   });
 });

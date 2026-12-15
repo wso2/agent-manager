@@ -38,6 +38,7 @@ import {
 import {
   apiPortalErrorMessage,
   isListingChangedError,
+  isListingHandleTakenError,
   useDeprecateAgent,
   useGetAgent,
   useGetAgentListingCard,
@@ -54,7 +55,11 @@ import {
   useUnpublishAgent,
 } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
-import { absoluteRouteMap, type AgentCard } from "@agent-management-platform/types";
+import {
+  absoluteRouteMap,
+  type AgentCard,
+  type AgentPublicationDraftRequest,
+} from "@agent-management-platform/types";
 import {
   charCount,
   landingPageTooLarge,
@@ -536,25 +541,28 @@ function ListingEditor() {
     allowNavigation(() => navigate(backHref));
   };
 
+  /** The draft's details as the form holds them, for a save. */
+  const draftBody = (): AgentPublicationDraftRequest => ({
+    displayName: details.displayName.trim(),
+    version: details.version.trim(),
+    description: details.description.trim() || undefined,
+    agentVisibility: details.agentVisible ? "VISIBLE" : "HIDDEN",
+    // An empty URL means none.
+    productionUrl: details.productionUrl.trim() || undefined,
+    sandboxUrl: details.sandboxUrl.trim() || undefined,
+    cardUrl: cardUrl.trim() || undefined,
+    // Not edited here (as for MCP proxies): kept as they are.
+    tags: source?.tags ?? [],
+    labels: source?.labels ?? [],
+    owners: source?.owners ?? {},
+  });
+
   /** Saves the form step by step, each from the revision the last one left; returns the last. */
   const save = async (): Promise<string | undefined> => {
     const saved = await saveDraft.mutateAsync({
       params,
       from: source ? source.updatedAt : null,
-      body: {
-        displayName: details.displayName.trim(),
-        version: details.version.trim(),
-        description: details.description.trim() || undefined,
-        agentVisibility: details.agentVisible ? "VISIBLE" : "HIDDEN",
-        // An empty URL means none.
-        productionUrl: details.productionUrl.trim() || undefined,
-        sandboxUrl: details.sandboxUrl.trim() || undefined,
-        cardUrl: cardUrl.trim() || undefined,
-        // Not edited here (as for MCP proxies): kept as they are.
-        tags: source?.tags ?? [],
-        labels: source?.labels ?? [],
-        owners: source?.owners ?? {},
-      },
+      body: draftBody(),
     });
     keepForm.current = true;
     let from: string | undefined = saved.updatedAt;
@@ -665,7 +673,16 @@ function ListingEditor() {
       "publishing",
       async () => {
         const from = isDirty || !draft ? await save() : draft.updatedAt;
-        await publish.mutateAsync({ params, from });
+        try {
+          await publish.mutateAsync({ params, from });
+        } catch (err) {
+          if (!isListingHandleTakenError(err)) throw err;
+          // Another agent's listing holds the draft's handle: saving the draft again, as it is,
+          // gives it a free one. Once; if publishing still fails, the page says why.
+          const saved = await saveDraft.mutateAsync({ params, from, body: draftBody() });
+          ownRevision.current = saved.updatedAt ?? true;
+          await publish.mutateAsync({ params, from: saved.updatedAt });
+        }
       },
       () => done(`Published to ${portal?.name}.`),
     );
@@ -810,6 +827,9 @@ function ListingEditor() {
   const cardBlocked = !hasCard(card) && !showingPublished && agentNow?.cardStatus !== "READY";
   // The listing holds no card but the agent's can be read: one click takes it in.
   const cardMissing = !hasCard(card) && !showingPublished && hasCard(agentCard);
+  // The listing holds a card, but the agent serves another now: said above the tabs, so it is
+  // seen before Publish sends the old one.
+  const cardOutdated = cardChanged && hasCard(card) && !showingPublished;
 
   return (
     <PageLayout
@@ -849,6 +869,20 @@ function ListingEditor() {
             }
           >
             Publishing needs it: the AI Hub shows the agent from its card.
+          </PublishNote>
+        )}
+        {cardOutdated && (
+          <PublishNote
+            severity="info"
+            title="The agent's Agent Card has changed since this listing was saved"
+            action={
+              canEdit
+                ? { label: "Load the current Agent Card", onClick: loadCurrentCard, disabled: !editable }
+                : undefined
+            }
+          >
+            Publishing sends the card this listing holds. Load the current one to publish what the
+            agent serves now.
           </PublishNote>
         )}
         {cardBlocked && (
@@ -965,9 +999,6 @@ function ListingEditor() {
                       source="draft"
                       portalName={portal.name}
                       direct={agentNow?.direct}
-                      cardChanged={cardChanged}
-                      onLoadCurrent={canEdit ? loadCurrentCard : undefined}
-                      disabled={!editable}
                     />
                   ))}
                 {tab === "landing" &&

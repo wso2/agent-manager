@@ -94,6 +94,12 @@ export function cardSkills(card: AgentCard | null | undefined): CardSkill[] {
 /** The version a listing gets when the agent's card names none. */
 export const DEFAULT_AGENT_VERSION = "v1";
 
+/** At most `max` characters, counted by code point as the server counts them: never half a pair. */
+function truncate(text: string, max: number): string {
+  const chars = Array.from(text);
+  return chars.length > max ? chars.slice(0, max).join("") : text;
+}
+
 /**
  * A new listing's name, version and description from the agent's card, cut to the listing's
  * limits: the agent's display name when the card has no name, and v1 when it has no version.
@@ -103,9 +109,9 @@ export function detailsFromCard(
   fallbackName: string,
 ): { displayName: string; version: string; description: string } {
   return {
-    displayName: (cardString(card?.name) ?? fallbackName).slice(0, MAX_DISPLAY_NAME),
-    version: (cardString(card?.version) ?? DEFAULT_AGENT_VERSION).slice(0, MAX_VERSION),
-    description: (cardString(card?.description) ?? "").slice(0, MAX_DESCRIPTION),
+    displayName: truncate(cardString(card?.name) ?? fallbackName, MAX_DISPLAY_NAME),
+    version: truncate(cardString(card?.version) ?? DEFAULT_AGENT_VERSION, MAX_VERSION),
+    description: truncate(cardString(card?.description) ?? "", MAX_DESCRIPTION),
   };
 }
 
@@ -119,14 +125,25 @@ function noTags(text: string): string {
   return text.replace(/</g, "&lt;").replace(/>/g, "&gt;");
 }
 
+/**
+ * Text from the card shown as text: no tags, and no Markdown links or images. Every link and
+ * image needs a "[", so escaping the brackets is enough; parentheses and "!" stay readable.
+ */
+function plainText(text: string): string {
+  return noTags(text).replace(/[\\[\]]/g, (c) => `\\${c}`);
+}
+
 /** A name shown as it is: Markdown's emphasis, code and link characters escaped. */
 function literal(text: string): string {
   return noTags(oneLine(text).replace(/[\\`*_[\]#|]/g, (c) => `\\${c}`));
 }
 
-/** A URL in a code span and fence: backticks can't end them early. */
+/**
+ * A URL in a code span and fence: a backtick is percent-encoded, so it can't end them early and
+ * the URL still means the same.
+ */
 function codeSafe(url: string): string {
-  return url.replace(/`/g, "");
+  return url.replace(/`/g, "%60");
 }
 
 /**
@@ -140,7 +157,7 @@ export function agentLandingPageFromDetails(
   cardUrl?: string,
 ): string {
   const sections: string[] = [`# ${literal(details.displayName) || "Agent"}`];
-  const description = noTags(details.description.trim());
+  const description = plainText(details.description.trim());
   if (description) sections.push(description);
   if (endpoint) {
     const card = cardUrl ? ` Its Agent Card is at \`${codeSafe(cardUrl)}\`.` : "";
@@ -151,7 +168,7 @@ export function agentLandingPageFromDetails(
   if (skills.length > 0) {
     const items = skills.map((skill) => {
       const name = literal(skill.name);
-      const text = noTags(oneLine(skill.description ?? ""));
+      const text = plainText(oneLine(skill.description ?? ""));
       return text ? `- **${name}**: ${text}` : `- **${name}**`;
     });
     sections.push(`## Skills\n\n${items.join("\n")}`);

@@ -564,11 +564,21 @@ export function useSaveMCPProxyDraftContent() {
 /** How often the agent's publications are read again while its card is being fetched. */
 export const AGENT_CARD_POLL_MS = 10_000;
 
-/** Polls while the agent's card is being fetched; stops once it is read or can't be. */
-export function agentCardPollInterval(
-  data: AgentPublicationListResponse | undefined,
-): number | false {
-  return data?.cardStatus === "NOT_READY" ? AGENT_CARD_POLL_MS : false;
+/** How many reads polling makes at most (about five minutes); then the page is left as it is. */
+export const AGENT_CARD_MAX_POLLS = 30;
+
+/**
+ * Polls while the agent's card is being fetched; stops once it is read or can't be, when a read
+ * fails (the page shows the error and its Try again), and after AGENT_CARD_MAX_POLLS reads.
+ */
+export function agentCardPollInterval(state: {
+  data?: AgentPublicationListResponse;
+  status?: string;
+  dataUpdateCount?: number;
+}): number | false {
+  if (state.status === "error") return false;
+  if ((state.dataUpdateCount ?? 0) > AGENT_CARD_MAX_POLLS) return false;
+  return state.data?.cardStatus === "NOT_READY" ? AGENT_CARD_POLL_MS : false;
 }
 
 export function useListAgentPublications(params: AgentPublicationsPathParams) {
@@ -579,7 +589,7 @@ export function useListAgentPublications(params: AgentPublicationsPathParams) {
     queryFn: () => listAgentPublications(params, getToken),
     enabled: portalPresent && !!params.orgName && !!params.projectName && !!params.agentName,
     // The card is being fetched: read again until it is, so Publish turns on by itself.
-    refetchInterval: (query) => agentCardPollInterval(query.state.data),
+    refetchInterval: (query) => agentCardPollInterval(query.state),
   });
 }
 

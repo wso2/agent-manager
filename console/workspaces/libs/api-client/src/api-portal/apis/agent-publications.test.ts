@@ -33,6 +33,8 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
 
 import { SERVICE_BASE } from "../../shared/utils";
 import {
+  apiPortalErrorMessage,
+  isListingHandleTakenError,
   deleteAgentDraftContent,
   deprecateAgent,
   getAgentListingCard,
@@ -60,7 +62,8 @@ const params = {
 };
 // The organization comes from the token; the project is a query parameter, after the path.
 const base = `${SERVICE_BASE}/api-portals/partners/agents/invoice-triage`;
-const project = "?project=finance%20team";
+const project = "?project=finance+team";
+const searchParams = { project: "finance team" };
 
 afterEach(() => vi.resetAllMocks());
 
@@ -71,8 +74,8 @@ describe("listAgentPublications", () => {
       listAgentPublications({ orgName: "acme", projectName: "finance team", agentName: "a/b" }),
     ).resolves.toEqual({ count: 0, list: [], cardStatus: "READY" });
     expect(http.httpGET).toHaveBeenCalledWith(
-      `${SERVICE_BASE}/agents/a%2Fb/publications${project}`,
-      { token: undefined },
+      `${SERVICE_BASE}/agents/a%2Fb/publications`,
+      { searchParams, token: undefined },
     );
   });
 
@@ -90,10 +93,11 @@ describe("agent listings", () => {
     await expect(getAgentPublicationDraft(params)).resolves.toEqual({
       displayName: "Invoice triage",
     });
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/draft${project}`, { token: undefined });
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/draft`, { searchParams, token: undefined });
     http.httpGET.mockRejectedValueOnce(httpError(404));
     await expect(getAgentPublication(params)).resolves.toBeNull();
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/publication${project}`, {
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/publication`, {
+      searchParams,
       token: undefined,
     });
   });
@@ -106,12 +110,14 @@ describe("agent listings", () => {
   it("reads a listing's Agent Card, null when it has none", async () => {
     http.httpGET.mockResolvedValueOnce(json({ name: "Triage" }));
     await expect(getAgentListingCard(params, "draft")).resolves.toEqual({ name: "Triage" });
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/draft/definition${project}`, {
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/draft/definition`, {
+      searchParams,
       token: undefined,
     });
     http.httpGET.mockRejectedValueOnce(httpError(404));
     await expect(getAgentListingCard(params, "publication")).resolves.toBeNull();
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/publication/definition${project}`, {
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/publication/definition`, {
+      searchParams,
       token: undefined,
     });
   });
@@ -120,7 +126,8 @@ describe("agent listings", () => {
     http.httpPUT.mockResolvedValue(new Response(null, { status: 204 }));
     const card = { name: "Triage", skills: [{ id: "s" }] };
     await replaceAgentPublicationDraftCard(params, card);
-    expect(http.httpPUT).toHaveBeenCalledWith(`${base}/draft/definition${project}`, card, {
+    expect(http.httpPUT).toHaveBeenCalledWith(`${base}/draft/definition`, card, {
+      searchParams,
       token: undefined,
     });
   });
@@ -128,15 +135,18 @@ describe("agent listings", () => {
   it("posts the lifecycle actions", async () => {
     http.httpPOST.mockImplementation(async () => json({ status: "DEPRECATED" }));
     await expect(deprecateAgent(params)).resolves.toEqual({ status: "DEPRECATED" });
-    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/deprecate${project}`, {}, {
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/deprecate`, {}, {
+      searchParams,
       token: undefined,
     });
     await publishAgent(params);
-    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/publish${project}`, {}, {
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/publish`, {}, {
+      searchParams,
       token: undefined,
     });
     await unpublishAgent(params);
-    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/unpublish${project}`, {}, {
+    expect(http.httpPOST).toHaveBeenLastCalledWith(`${base}/unpublish`, {}, {
+      searchParams,
       token: undefined,
     });
   });
@@ -148,12 +158,14 @@ describe("agent listing content", () => {
       new Response("png", { headers: { "Content-Type": "image/png" } }),
     );
     expect((await getAgentListingThumbnail(params, "publication"))?.type).toBe("image/png");
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/publication/thumbnail${project}`, {
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/publication/thumbnail`, {
+      searchParams,
       token: undefined,
     });
     http.httpGET.mockResolvedValueOnce(new Response("# Hi"));
     await expect(getAgentListingLandingPage(params, "draft")).resolves.toBe("# Hi");
-    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/draft/landing-page${project}`, {
+    expect(http.httpGET).toHaveBeenLastCalledWith(`${base}/draft/landing-page`, {
+      searchParams,
       token: undefined,
     });
   });
@@ -172,7 +184,8 @@ describe("agent listing content", () => {
       { token: undefined, contentType: "text/markdown; charset=utf-8" },
     );
     await deleteAgentDraftContent(params, "landing-page");
-    expect(http.httpDELETE).toHaveBeenCalledWith(`${base}/draft/landing-page${project}`, {
+    expect(http.httpDELETE).toHaveBeenCalledWith(`${base}/draft/landing-page`, {
+      searchParams,
       token: undefined,
     });
   });
@@ -220,5 +233,22 @@ describe("agent changes based on a revision", () => {
       new Response(null, { status: 204, headers: { ETag: '"2026-12-14T09:31:00Z"' } }),
     );
     expect(await changes["the card"]()).toBe("2026-12-14T09:31:00Z");
+  });
+});
+
+describe("a listing handle another agent holds", () => {
+  const taken = { status: 409, body: { code: "API_PORTAL_LISTING_HANDLE_TAKEN" } };
+
+  it("is told from other refusals", () => {
+    expect(isListingHandleTakenError(taken)).toBe(true);
+    expect(isListingHandleTakenError({ body: { code: "PUBLICATION_CHANGED" } })).toBe(false);
+    expect(isListingHandleTakenError(new Error("offline"))).toBe(false);
+    expect(isListingHandleTakenError(null)).toBe(false);
+  });
+
+  it("is said in the console's words", () => {
+    expect(apiPortalErrorMessage(taken)).toBe(
+      "Another agent's listing on this AI Hub uses this name. Publish again to get a new one.",
+    );
   });
 });

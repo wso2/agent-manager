@@ -33,6 +33,12 @@ const api = vi.hoisted(() => ({
   saveAgentDraftLandingPage: vi.fn(),
   deleteAgentDraftContent: vi.fn(),
   publishAgent: vi.fn(),
+  unpublishAgent: vi.fn(),
+  deprecateAgent: vi.fn(),
+  getAgentPublicationDraft: vi.fn(),
+  getAgentPublication: vi.fn(),
+  getAgentListingThumbnail: vi.fn(),
+  getAgentListingLandingPage: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/views", () => ({
@@ -113,6 +119,8 @@ describe("agent publication hooks", () => {
     ["useReplaceAgentPublicationDraftCard", () => hooks.useReplaceAgentPublicationDraftCard(),
       "replaceAgentPublicationDraftCard", { params, body: { name: "T" }, from: "r1" }],
     ["usePublishAgent", () => hooks.usePublishAgent(), "publishAgent", { params, from: "r1" }],
+    ["useUnpublishAgent", () => hooks.useUnpublishAgent(), "unpublishAgent", { params, from: "r1" }],
+    ["useDeprecateAgent", () => hooks.useDeprecateAgent(), "deprecateAgent", { params, from: "r1" }],
   ] as [string, () => { mutateAsync: (v: unknown) => Promise<unknown> }, keyof typeof api,
     Record<string, unknown>][])(
     "%s sends the revision and refreshes only the agent's publications",
@@ -132,12 +140,108 @@ describe("agent publication hooks", () => {
 
   it("polls the publications only while the agent's card is being fetched", () => {
     const at = (cardStatus: AgentPublicationCardStatus) =>
-      hooks.agentCardPollInterval({ count: 0, list: [], cardStatus });
+      hooks.agentCardPollInterval({ data: { count: 0, list: [], cardStatus }, status: "success" });
     expect(at("NOT_READY")).toBe(hooks.AGENT_CARD_POLL_MS);
     expect(at("READY")).toBe(false);
     expect(at("NOT_EXPOSED")).toBe(false);
     // Failed for good: nothing changes until someone fixes it, so no polling.
     expect(at("FAILED")).toBe(false);
-    expect(hooks.agentCardPollInterval(undefined)).toBe(false);
+    expect(hooks.agentCardPollInterval({})).toBe(false);
+  });
+
+  it("stops polling when a read fails, and after a few minutes of reads", () => {
+    const data = { count: 0, list: [], cardStatus: "NOT_READY" as const };
+    // The last good answer said NOT_READY, but the read after it failed.
+    expect(hooks.agentCardPollInterval({ data, status: "error" })).toBe(false);
+    expect(
+      hooks.agentCardPollInterval({ data, status: "success", dataUpdateCount: hooks.AGENT_CARD_MAX_POLLS }),
+    ).toBe(hooks.AGENT_CARD_POLL_MS);
+    expect(
+      hooks.agentCardPollInterval({
+        data, status: "success", dataUpdateCount: hooks.AGENT_CARD_MAX_POLLS + 1,
+      }),
+    ).toBe(false);
+  });
+
+  it("polls the hook's query while the card is being fetched, and stops once it is read", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      api.listAgentPublications
+        .mockResolvedValueOnce({ count: 0, list: [], cardStatus: "NOT_READY" })
+        .mockResolvedValue({ count: 0, list: [], cardStatus: "READY" });
+      const hook = await render(() => hooks.useListAgentPublications(agent));
+      await waitFor(() => hook.result.current.data !== undefined);
+      expect(hook.result.current.data?.cardStatus).toBe("NOT_READY");
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(hooks.AGENT_CARD_POLL_MS);
+      });
+      await waitFor(() => hook.result.current.data?.cardStatus === "READY");
+      const calls = api.listAgentPublications.mock.calls.length;
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(hooks.AGENT_CARD_POLL_MS * 3);
+      });
+      expect(api.listAgentPublications.mock.calls.length).toBe(calls);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it.each([
+    ["the draft", () => hooks.useGetAgentPublicationDraft(params), "getAgentPublicationDraft", []],
+    ["the live listing", () => hooks.useGetAgentPublication(params), "getAgentPublication", []],
+    ["a thumbnail", () => hooks.useGetAgentListingThumbnail(params, "draft"),
+      "getAgentListingThumbnail", ["draft"]],
+    ["a landing page", () => hooks.useGetAgentListingLandingPage(params, "publication"),
+      "getAgentListingLandingPage", ["publication"]],
+  ] as [string, () => { data: unknown }, keyof typeof api, string[]][])(
+    "reads %s of the agent's listing on a portal",
+    async (_what, useHook, fn, tier) => {
+      api[fn].mockResolvedValue("x");
+      const hook = await render(useHook);
+      await waitFor(() => hook.result.current.data !== undefined);
+      expect(api[fn]).toHaveBeenCalledWith(params, ...tier, ui.getToken);
+    },
+  );
+
+  it("doesn't read a listing part without the portal, or when told not to", async () => {
+    const noPortal = await render(() => hooks.useGetAgentPublicationDraft({ ...params, portalHandle: "" }));
+    expect(noPortal.result.current.fetchStatus).toBe("idle");
+    rendered?.unmount();
+    const off = await render(() =>
+      hooks.useGetAgentListingThumbnail(params, "publication", { enabled: false }));
+    expect(off.result.current.fetchStatus).toBe("idle");
+    rendered?.unmount();
+    const offPage = await render(() =>
+      hooks.useGetAgentListingLandingPage(params, "draft", { enabled: false }));
+    expect(offPage.result.current.fetchStatus).toBe("idle");
+    expect(api.getAgentPublicationDraft).not.toHaveBeenCalled();
+    expect(api.getAgentListingThumbnail).not.toHaveBeenCalled();
+    expect(api.getAgentListingLandingPage).not.toHaveBeenCalled();
+  });
+
+  it("removes the thumbnail and leaves the landing page when only the image is cleared", async () => {
+    api.deleteAgentDraftContent.mockResolvedValue("r2");
+    const hook = await render(() => hooks.useSaveAgentDraftContent());
+    seed(hook.client, keys);
+    let out: unknown;
+    await act(async () => {
+      out = await hook.result.current.mutateAsync({ params, thumbnail: null, from: "r1" });
+    });
+    expect(api.deleteAgentDraftContent).toHaveBeenCalledWith(params, "thumbnail", ui.getToken, "r1");
+    expect(api.saveAgentDraftThumbnail).not.toHaveBeenCalled();
+    expect(api.saveAgentDraftLandingPage).not.toHaveBeenCalled();
+    expect(out).toBe("r2");
+  });
+
+  it("refreshes the publications even when saving content fails", async () => {
+    api.saveAgentDraftLandingPage.mockRejectedValue(new Error("too large"));
+    const hook = await render(() => hooks.useSaveAgentDraftContent());
+    seed(hook.client, keys);
+    await act(async () => {
+      await expect(
+        hook.result.current.mutateAsync({ params, landingPage: "# Hi", from: "r1" }),
+      ).rejects.toThrow("too large");
+    });
+    expect(invalidatedKeys(hook.client, keys)).toEqual([["agent-publications", agent]]);
   });
 });

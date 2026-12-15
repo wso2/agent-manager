@@ -112,6 +112,8 @@ test.describe('A2A agent listing', () => {
 
   test('publish through the gateway from the listing page, then unpublish', async ({ page, api }) => {
     test.skip(!cardUrl, 'set A2A_AGENT_CARD_URL to a public A2A agent card');
+    // Longer than the 90 s wait for the card below, plus the steps after it.
+    test.setTimeout(240_000);
     // Route the agent through the gateway and wait for its card.
     const src = await api.ctx.put(`${hub}/agents/${agentName}/agent-card/source${q()}`, {
       data: { url: cardUrl },
@@ -131,8 +133,11 @@ test.describe('A2A agent listing', () => {
     await page.getByRole('tab', { name: 'Publish' }).click();
     await page.getByRole('button', { name: `Configure & publish on ${portalName}` }).click();
     await expect(page).toHaveURL(new RegExp(`/publish/${portalHandle}$`));
-    await page.getByRole('tab', { name: 'Agent Card' }).click();
+    // The note above the tabs offers it; the Agent Card tab would offer it a second time.
     await page.getByRole('button', { name: 'Load the current Agent Card' }).click();
+    await expect(page.getByText('This listing has no Agent Card yet')).toHaveCount(0);
+    await page.getByRole('tab', { name: 'Agent Card' }).click();
+    await expect(page.getByRole('button', { name: 'Load the current Agent Card' })).toHaveCount(0);
     await page.getByRole('tab', { name: 'Details' }).click();
     const production = page.getByLabel('Production URL', { exact: true });
     await production.fill(now.agentUrl);

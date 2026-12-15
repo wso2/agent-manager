@@ -18,7 +18,6 @@
 
 import { useState } from "react";
 import {
-  Alert,
   Box,
   Card,
   Chip,
@@ -30,7 +29,6 @@ import {
 import { CommandBlock } from "@agent-management-platform/shared-component";
 import { TextInput } from "@agent-management-platform/views";
 import type { AgentCard } from "@agent-management-platform/types";
-import { isNestedTooDeeply, MAX_AGENT_CARD_DEPTH } from "@agent-management-platform/api-client";
 import { cardInterfaces, cardSkills, cardString } from "./agentListing";
 
 /** Which card the tab shows, and so what it says about it. */
@@ -43,8 +41,6 @@ export type AgentCardSource =
 interface AgentCardTabProps {
   /** The whole card, as it is (or will be) sent to the AI Hub. */
   card: AgentCard | null | undefined;
-  /** Where A2A clients read the card, as the listing names it: shown read-only, to copy. */
-  cardUrl?: string;
   source: AgentCardSource;
   portalName: string;
   /** The gateway doesn't serve the agent: its card and URLs are its own. */
@@ -58,7 +54,6 @@ interface AgentCardTabProps {
  */
 export function AgentCardTab({
   card,
-  cardUrl,
   source,
   portalName,
   direct = false,
@@ -82,8 +77,6 @@ export function AgentCardTab({
     capabilities.pushNotifications === true && "Push notifications",
   ].filter((c): c is string => !!c);
   const empty = !card || Object.keys(card).length === 0;
-  // Stringifying it would overflow the call stack: the JSON view says so instead.
-  const tooDeep = isNestedTooDeeply(card);
 
   return (
     <Stack spacing={2}>
@@ -96,16 +89,6 @@ export function AgentCardTab({
           : "A2A clients reach the agent through the AI Gateway's URLs."}{" "}
         Change the card on the agent itself.
       </Typography>
-      {cardUrl && (
-        <TextInput
-          label="Agent Card URL"
-          value={cardUrl}
-          copyable
-          copyTooltipText="Copy URL"
-          size="small"
-          slotProps={{ input: { readOnly: true, sx: { fontFamily: "monospace" } } }}
-        />
-      )}
       {!empty && (
         <Box sx={{ display: "flex", justifyContent: "flex-end" }}>
           <ToggleButtonGroup
@@ -132,11 +115,6 @@ export function AgentCardTab({
           No Agent Card yet. A listing needs one: it is taken from the agent once its card can be
           read.
         </Typography>
-      ) : view === "json" && tooDeep ? (
-        <Alert severity="warning">
-          This Agent Card is nested too deeply to show as JSON (more than {MAX_AGENT_CARD_DEPTH}{" "}
-          levels), and too deeply to publish. Change the card on the agent.
-        </Alert>
       ) : view === "json" ? (
         <CommandBlock
           display={JSON.stringify(card, null, 2)}

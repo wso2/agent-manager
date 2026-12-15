@@ -35,6 +35,7 @@ import {
   serverChanges,
   isNewEntrySet,
   syncDefinition,
+  stableJSON,
   type ListingDetails,
 } from "./listing";
 
@@ -315,5 +316,38 @@ describe("resources, told apart by URI", () => {
     expect(definitionFromProxy(proxy as never).resources).toEqual([
       { uri: "docs://a", name: "docs://a" },
     ]);
+  });
+});
+
+describe("stableJSON", () => {
+  // The recursive form it replaced: the output must stay the same, character for character.
+  function recursive(value: unknown): string {
+    if (Array.isArray(value)) return `[${value.map(recursive).join(",")}]`;
+    if (value && typeof value === "object") {
+      const entries = Object.entries(value as Record<string, unknown>)
+        .filter(([, v]) => v !== undefined)
+        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
+      return `{${entries.map(([k, v]) => `${JSON.stringify(k)}:${recursive(v)}`).join(",")}}`;
+    }
+    return JSON.stringify(value);
+  }
+
+  it.each([
+    ["a primitive", "a\"b"],
+    ["null", null],
+    ["an empty object and array", { a: {}, b: [] }],
+    ["unsorted keys at every level", { z: 1, a: { y: [3, { d: true, c: null }], b: "x" } }],
+    ["undefined members", { a: undefined, b: [undefined, 1] }],
+    ["nested arrays", [[1, [2, [3]]], "s"]],
+  ])("writes %s as before", (_what, value) => {
+    expect(stableJSON(value)).toBe(recursive(value));
+  });
+
+  it("handles content nested deeper than the call stack allows", () => {
+    let deep: unknown = "leaf";
+    for (let i = 0; i < 100_000; i++) deep = i % 2 ? { n: deep } : [deep];
+    const text = stableJSON(deep);
+    expect(text.startsWith("{\"n\":[{\"n\":[")).toBe(true);
+    expect(text).toContain('"leaf"');
   });
 });

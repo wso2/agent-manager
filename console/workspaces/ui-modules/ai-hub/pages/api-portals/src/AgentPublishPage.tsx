@@ -17,7 +17,7 @@
  */
 
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
-import { Skeleton, Stack } from "@wso2/oxygen-ui";
+import { Stack } from "@wso2/oxygen-ui";
 import { ServerCrash, Store } from "@wso2/oxygen-ui-icons-react";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { getErrorMessage } from "@agent-management-platform/shared-component";
@@ -32,6 +32,7 @@ import { useGetAgent, useListAgentPublications } from "@agent-management-platfor
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { PortalsPublishCard } from "./PortalsPublishCard";
 import { a2aSettingsHref, AgentCardStatusNote, NoAgentCardNotice } from "./AgentCardNotes";
+import { LoadingBox } from "./subComponents/LoadingBox";
 
 /**
  * An external A2A agent's Publish tab: the same portals card as an MCP proxy's (status per
@@ -89,7 +90,7 @@ function AgentPublishContent() {
           icon: ServerCrash,
           tone: "error",
           title: "Couldn't load the agent",
-          description: `${getErrorMessage(agentQuery.error)} Wait a few minutes and try again.`,
+          description: agentLoadFailure(agentQuery.error),
         }
       : agent && !external
         ? {
@@ -98,13 +99,15 @@ function AgentPublishContent() {
             description: "Publishing lists an external A2A agent on your AI Hubs.",
           }
         : null;
-  // No card anyone can read, and no listing to open: the notice instead of the portals.
-  const blocked = listings?.cardStatus === "NOT_EXPOSED" && listings.list.length === 0;
+  // No card anyone can read, and no listing to open: the notice instead of the portals. Not
+  // after a failed refetch, though: then the portals card shows the error and Try again.
+  const blocked =
+    !listingsQuery.error && listings?.cardStatus === "NOT_EXPOSED" && listings.list.length === 0;
 
   return (
     <PageLayout title="Publish" disableIcon>
       {isLoading ? (
-        <Skeleton variant="rectangular" width="100%" height={200} />
+        <LoadingBox label="Loading the agent's listings" height={200} />
       ) : pageNotice ? (
         <StateNotice {...pageNotice} />
       ) : blocked ? (
@@ -128,6 +131,14 @@ function AgentPublishContent() {
       )}
     </PageLayout>
   );
+}
+
+/** Why the agent couldn't be read: waiting only helps when the failure isn't access or absence. */
+function agentLoadFailure(error: unknown): string {
+  const status = (error as { status?: unknown } | null)?.status;
+  if (status === 403) return "You don't have access to this agent.";
+  if (status === 404) return "This agent no longer exists.";
+  return `${getErrorMessage(error)} Wait a few minutes and try again.`;
 }
 
 export default AgentPublishPage;

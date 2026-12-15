@@ -27,6 +27,10 @@ const state = vi.hoisted(() => ({
   agentNow: {} as Record<string, unknown>,
   portals: [] as Record<string, unknown>[],
   gateway: true as boolean | undefined,
+  // Overrides for the agent and listings queries: loading, failed, and the refetch spy.
+  agentQuery: {} as Record<string, unknown>,
+  listingsQuery: {} as Record<string, unknown>,
+  refetchListings: vi.fn(),
 }));
 
 vi.mock("@agent-management-platform/views", async (importOriginal) => ({
@@ -49,8 +53,12 @@ vi.mock("@agent-management-platform/api-client", () => {
   });
   return {
     useTrack: () => ({ track: vi.fn() }),
-    useGetAgent: () => loaded(state.agent),
-    useListAgentPublications: () => loaded(state.agentNow),
+    useGetAgent: () => ({ ...loaded(state.agent), ...state.agentQuery }),
+    useListAgentPublications: () => ({
+      ...loaded(state.agentNow),
+      refetch: state.refetchListings,
+      ...state.listingsQuery,
+    }),
     useListAPIPortals: () =>
       loaded({ portals: state.portals, count: state.portals.length }),
   };
@@ -90,6 +98,9 @@ beforeEach(() => {
   state.agentNow = { count: 0, list: [], cardStatus: "READY", agentCard: { name: "Triage" } };
   state.portals = [partners];
   state.gateway = true;
+  state.agentQuery = {};
+  state.listingsQuery = {};
+  state.refetchListings = vi.fn();
 });
 
 describe("AgentPublishPage", () => {
@@ -160,5 +171,51 @@ describe("AgentPublishPage", () => {
     renderPage();
     expect(screen.queryByRole("button", { name: /Configure & publish/ })).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "View listing on Partners" })).toBeEnabled();
+  });
+
+  it("shows a labelled spinner while the agent loads", () => {
+    state.agentQuery = { data: undefined, isLoading: true, isSuccess: false };
+    renderPage();
+    expect(screen.getByRole("progressbar", { name: "Loading the agent's listings" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Configure & publish/ })).not.toBeInTheDocument();
+  });
+
+  it("says why when the agent can't be read", () => {
+    state.agentQuery = {
+      data: undefined,
+      isError: true,
+      isSuccess: false,
+      error: new Error("Agent service is down."),
+    };
+    renderPage();
+    expect(screen.getByText("Couldn't load the agent")).toBeInTheDocument();
+    expect(screen.getByText(/Agent service is down\. Wait a few minutes/)).toBeInTheDocument();
+  });
+
+  it("shows a failed refetch's error and Try again, not the stale no-card notice", () => {
+    // The last good answer had no card and no listings; the refetch after it failed.
+    state.agentNow = { count: 0, list: [], cardStatus: "NOT_EXPOSED" };
+    state.listingsQuery = { isError: true, error: new Error("The listings couldn't be read.") };
+    renderPage();
+    expect(screen.queryByText("Register the agent's card URL first")).not.toBeInTheDocument();
+    expect(screen.getByText(/The listings couldn't be read\./)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /Try again/ }));
+    expect(state.refetchListings).toHaveBeenCalled();
+  });
+
+  it.each([
+    [403, "You don't have access to this agent."],
+    [404, "This agent no longer exists."],
+  ])("says plainly why the agent can't be read on a %s, without asking to wait", (status, text) => {
+    state.agentQuery = {
+      data: undefined,
+      isError: true,
+      isSuccess: false,
+      error: Object.assign(new Error(`HTTP error! status: ${status}`), { status }),
+    };
+    renderPage();
+    expect(screen.getByText("Couldn't load the agent")).toBeInTheDocument();
+    expect(screen.getByText(text)).toBeInTheDocument();
+    expect(screen.queryByText(/Wait a few minutes/)).not.toBeInTheDocument();
   });
 });

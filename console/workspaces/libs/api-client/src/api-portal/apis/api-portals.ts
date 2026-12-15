@@ -230,6 +230,15 @@ export function isListingChangedError(error: unknown): boolean {
   return code === "PUBLICATION_CHANGED" || code === "PUBLICATION_DRAFT_CHANGED";
 }
 
+/**
+ * Whether a publish failed because another agent's listing on the portal holds the draft's
+ * handle (409). Saving the draft again gives it a free one.
+ */
+export function isListingHandleTakenError(error: unknown): boolean {
+  const code = (error as { body?: { code?: unknown } } | null)?.body?.code;
+  return code === "API_PORTAL_LISTING_HANDLE_TAKEN";
+}
+
 export async function saveMCPProxyPublicationDraft(
   params: MCPProxyPublicationPathParams,
   body: MCPProxyPublicationDraftRequest,
@@ -440,8 +449,13 @@ export async function deleteMCPProxyDraftContent(
 // A2A agents. An agent is named by its project and name: the project goes in the query, as on
 // the core's agent routes.
 
-function projectQuery(projectName: string | undefined): string {
-  return `?project=${encodeRequired(projectName, "projectName")}`;
+/**
+ * The project query, passed as the HTTP helpers' searchParams. The helpers add the "?" themselves,
+ * so a query baked into the path would gain a stray "?" (project "a b" would arrive as "a b?").
+ */
+function projectParams(projectName: string | undefined): Record<string, string> {
+  encodeRequired(projectName, "projectName");
+  return { project: projectName as string };
 }
 
 /** Where an agent is listed or drafted, per portal, and what a new listing starts from. */
@@ -450,20 +464,30 @@ export async function listAgentPublications(
   getToken?: () => Promise<string>,
 ): Promise<AgentPublicationListResponse> {
   const agent = encodeRequired(params.agentName, "agentName");
+  const searchParams = projectParams(params.projectName);
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(
-    `${SERVICE_BASE}/agents/${agent}/publications${projectQuery(params.projectName)}`,
-    { token },
-  );
+  const res = await httpGET(`${SERVICE_BASE}/agents/${agent}/publications`, {
+    searchParams,
+    token,
+  });
   if (!res.ok) throw await res.json();
   return res.json();
 }
 
-/** The URL of one part of an agent's listing on a portal (path, then the project query). */
-function agentListingUrl(params: AgentPublicationPathParams, part: string): string {
+/** The path of one part of an agent's listing on a portal; the project goes in searchParams. */
+function agentListingPath(params: AgentPublicationPathParams, part: string): string {
   const portal = encodeRequired(params.portalHandle, "portalHandle");
   const agent = encodeRequired(params.agentName, "agentName");
-  return `${SERVICE_BASE}/api-portals/${portal}/agents/${agent}/${part}${projectQuery(params.projectName)}`;
+  return `${SERVICE_BASE}/api-portals/${portal}/agents/${agent}/${part}`;
+}
+
+/**
+ * The full URL for httpPUTRaw, which, unlike the other helpers, sends the path as it is and
+ * takes no searchParams.
+ */
+function agentListingRawUrl(params: AgentPublicationPathParams, part: string): string {
+  const query = new URLSearchParams(projectParams(params.projectName)).toString();
+  return `${agentListingPath(params, part)}?${query}`;
 }
 
 export async function saveAgentPublicationDraft(
@@ -473,7 +497,11 @@ export async function saveAgentPublicationDraft(
   from?: ListingRevision,
 ): Promise<AgentPublicationDraft> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPUT(agentListingUrl(params, "draft"), body, { token, headers: revisionHeaders(from) });
+  const res = await httpPUT(agentListingPath(params, "draft"), body, {
+    searchParams: projectParams(params.projectName),
+    token,
+    headers: revisionHeaders(from),
+  });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -485,7 +513,11 @@ export async function publishAgent(
   from?: ListingRevision,
 ): Promise<AgentPublication> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(agentListingUrl(params, "publish"), {}, { token, headers: revisionHeaders(from) });
+  const res = await httpPOST(agentListingPath(params, "publish"), {}, {
+    searchParams: projectParams(params.projectName),
+    token,
+    headers: revisionHeaders(from),
+  });
   if (!res.ok) throw await res.json();
   return res.json();
 }
@@ -497,7 +529,11 @@ export async function unpublishAgent(
   from?: ListingRevision,
 ): Promise<void> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(agentListingUrl(params, "unpublish"), {}, { token, headers: revisionHeaders(from) });
+  const res = await httpPOST(agentListingPath(params, "unpublish"), {}, {
+    searchParams: projectParams(params.projectName),
+    token,
+    headers: revisionHeaders(from),
+  });
   if (!res.ok) throw await res.json();
 }
 
@@ -508,7 +544,11 @@ export async function deprecateAgent(
   from?: ListingRevision,
 ): Promise<AgentPublication> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPOST(agentListingUrl(params, "deprecate"), {}, { token, headers: revisionHeaders(from) });
+  const res = await httpPOST(agentListingPath(params, "deprecate"), {}, {
+    searchParams: projectParams(params.projectName),
+    token,
+    headers: revisionHeaders(from),
+  });
   return res.json();
 }
 
@@ -519,7 +559,10 @@ export async function getAgentPublicationDraft(
 ): Promise<AgentPublicationDraft | null> {
   const token = getToken ? await getToken() : undefined;
   return noneOn404(async () => {
-    const res = await httpGET(agentListingUrl(params, "draft"), { token });
+    const res = await httpGET(agentListingPath(params, "draft"), {
+      searchParams: projectParams(params.projectName),
+      token,
+    });
     return res.json();
   });
 }
@@ -531,7 +574,10 @@ export async function getAgentPublication(
 ): Promise<AgentPublication | null> {
   const token = getToken ? await getToken() : undefined;
   return noneOn404(async () => {
-    const res = await httpGET(agentListingUrl(params, "publication"), { token });
+    const res = await httpGET(agentListingPath(params, "publication"), {
+      searchParams: projectParams(params.projectName),
+      token,
+    });
     return res.json();
   });
 }
@@ -544,7 +590,10 @@ export async function getAgentListingCard(
 ): Promise<AgentCard | null> {
   const token = getToken ? await getToken() : undefined;
   return noneOn404(async () => {
-    const res = await httpGET(agentListingUrl(params, `${tier}/definition`), { token });
+    const res = await httpGET(agentListingPath(params, `${tier}/definition`), {
+      searchParams: projectParams(params.projectName),
+      token,
+    });
     return res.json();
   });
 }
@@ -557,7 +606,11 @@ export async function replaceAgentPublicationDraftCard(
   from?: ListingRevision,
 ): Promise<string | undefined> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPUT(agentListingUrl(params, "draft/definition"), card, { token, headers: revisionHeaders(from) });
+  const res = await httpPUT(agentListingPath(params, "draft/definition"), card, {
+    searchParams: projectParams(params.projectName),
+    token,
+    headers: revisionHeaders(from),
+  });
   return revisionOf(res);
 }
 
@@ -569,7 +622,10 @@ export async function getAgentListingThumbnail(
 ): Promise<Blob | null> {
   const token = getToken ? await getToken() : undefined;
   return noneOn404(async () => {
-    const res = await httpGET(agentListingUrl(params, `${tier}/thumbnail`), { token });
+    const res = await httpGET(agentListingPath(params, `${tier}/thumbnail`), {
+      searchParams: projectParams(params.projectName),
+      token,
+    });
     return res.blob();
   });
 }
@@ -582,7 +638,10 @@ export async function getAgentListingLandingPage(
 ): Promise<string | null> {
   const token = getToken ? await getToken() : undefined;
   return noneOn404(async () => {
-    const res = await httpGET(agentListingUrl(params, `${tier}/landing-page`), { token });
+    const res = await httpGET(agentListingPath(params, `${tier}/landing-page`), {
+      searchParams: projectParams(params.projectName),
+      token,
+    });
     return res.text();
   });
 }
@@ -598,7 +657,7 @@ export async function saveAgentDraftThumbnail(
   const token = getToken ? await getToken() : undefined;
   const form = new FormData();
   form.append("file", file, fileName);
-  const res = await httpPUTRaw(agentListingUrl(params, "draft/thumbnail"), form, { token, headers: revisionHeaders(from) });
+  const res = await httpPUTRaw(agentListingRawUrl(params, "draft/thumbnail"), form, { token, headers: revisionHeaders(from) });
   return revisionOf(res);
 }
 
@@ -610,7 +669,7 @@ export async function saveAgentDraftLandingPage(
   from?: ListingRevision,
 ): Promise<string | undefined> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpPUTRaw(agentListingUrl(params, "draft/landing-page"), markdown, {
+  const res = await httpPUTRaw(agentListingRawUrl(params, "draft/landing-page"), markdown, {
     token,
     headers: revisionHeaders(from),
     contentType: "text/markdown; charset=utf-8",
@@ -626,7 +685,11 @@ export async function deleteAgentDraftContent(
   from?: ListingRevision,
 ): Promise<string | undefined> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpDELETE(agentListingUrl(params, `draft/${kind}`), { token, headers: revisionHeaders(from) });
+  const res = await httpDELETE(agentListingPath(params, `draft/${kind}`), {
+    searchParams: projectParams(params.projectName),
+    token,
+    headers: revisionHeaders(from),
+  });
   return revisionOf(res);
 }
 
@@ -730,6 +793,8 @@ const PORTAL_ERROR_MESSAGES: Record<string, string> = {
   CONFLICT: "This AI Hub was changed at the same time. Reload the page and try again.",
   API_PORTAL_AGENTS_NOT_ENABLED:
     "This AI Hub doesn't take agents. Turn on agents in the portal first, then try again.",
+  API_PORTAL_LISTING_HANDLE_TAKEN:
+    "Another agent's listing on this AI Hub uses this name. Publish again to get a new one.",
 };
 
 export function apiPortalErrorMessage(error: unknown): string | undefined {

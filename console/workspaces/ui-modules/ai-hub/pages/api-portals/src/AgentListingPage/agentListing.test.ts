@@ -33,6 +33,15 @@ describe("sameCard", () => {
     expect(sameCard({ a: 1 }, { a: 2 })).toBe(false);
     expect(sameCard({ s: [1, 2] }, { s: [2, 1] })).toBe(false);
   });
+  it("compares a deeply nested card without overflowing the stack", () => {
+    const nest = (leaf: string) => {
+      let v: unknown = leaf;
+      for (let i = 0; i < 100_000; i++) v = { x: v };
+      return { name: "Deep", nested: v };
+    };
+    expect(sameCard(nest("a"), nest("a"))).toBe(true);
+    expect(sameCard(nest("a"), nest("b"))).toBe(false);
+  });
   it("treats two missing cards as the same, and one missing as different", () => {
     expect(sameCard(null, undefined)).toBe(true);
     expect(sameCard(null, { a: 1 })).toBe(false);
@@ -86,6 +95,13 @@ describe("detailsFromCard", () => {
       description: "d",
     });
   });
+  it("cuts by character, never through an emoji", () => {
+    const { displayName, version } = detailsFromCard({ name: "x".repeat(254) + "😀😀", version: "v😀".repeat(20) }, "f");
+    expect(displayName).toBe("x".repeat(254) + "😀");
+    // A cut by UTF-16 unit would leave half an emoji in the name, and only 20 characters in
+    // the version.
+    expect(version).toBe("v😀".repeat(15));
+  });
   it("falls back to the agent's name and v1", () => {
     expect(detailsFromCard(null, "Triage")).toEqual({ displayName: "Triage", version: "v1", description: "" });
   });
@@ -96,13 +112,24 @@ describe("agentLandingPageFromDetails", () => {
     const page = agentLandingPageFromDetails(
       { displayName: "Tri*age", description: "<b>Sorts</b>" },
       [{ name: "Sort", description: "Sorts\ninvoices" }],
-      "https://gw/a2a",
+      "https://gw/a2a?q=`x`",
       "https://gw/a2a/card`.json",
     );
     expect(page).toContain("# Tri\\*age");
     expect(page).toContain("&lt;b&gt;Sorts&lt;/b&gt;");
-    expect(page).toContain("Its Agent Card is at `https://gw/a2a/card.json`.");
+    expect(page).toContain("Its Agent Card is at `https://gw/a2a/card%60.json`.");
+    expect(page).toContain("```\nhttps://gw/a2a?q=%60x%60\n```");
     expect(page).toContain("- **Sort**: Sorts invoices");
+  });
+  it("copies no links or images from the card's text", () => {
+    const page = agentLandingPageFromDetails(
+      { displayName: "Triage", description: "See ![](https://x/p) and [a](https://y)." },
+      [{ name: "Sort", description: "Uses [docs](https://y/d) \\[x](https://z)" }],
+    );
+    expect(page).toContain("See !\\[\\](https://x/p) and \\[a\\](https://y).");
+    expect(page).toContain("- **Sort**: Uses \\[docs\\](https://y/d) \\\\\\[x\\](https://z)");
+    // No "[" is left unescaped, so Markdown reads no link or image.
+    expect(page).not.toMatch(/(^|[^\\])\[/m);
   });
   it("leaves out what it doesn't know", () => {
     expect(agentLandingPageFromDetails({ displayName: "", description: "" }, [])).toBe("# Agent\n");
