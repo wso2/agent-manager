@@ -326,3 +326,17 @@ describe("AgentRegistry managed agents' time", () => {
     expect(tileOf("billing")).not.toHaveTextContent("Last deployed");
   });
 });
+
+describe("AgentRegistry unmanaged agents' time", () => {
+  it("labels when a discovered agent was last scanned, on rows and tiles", () => {
+    hoisted.unmanaged = [unmanaged("f1", "Support Bot")];
+    renderRegistry();
+    expect(screen.getByRole("columnheader", { name: "Last scanned" })).toBeInTheDocument();
+    expect(screen.queryByText("Last seen")).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Tile view" }));
+    const tile = screen.getByText("Support Bot").closest(".MuiCard-root") as HTMLElement;
+    expect(tile).toHaveTextContent(/Last scanned\s*rel\(2026-11-10T00:00:00Z\)/);
+    expect(tile).not.toHaveTextContent("Last seen");
+  });
+});
