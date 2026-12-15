@@ -209,6 +209,9 @@ name = "ThunderKeyManager"
 skipTlsVerify = false
 uri = {{q GATEWAY_THUNDER_JWKS_URL}}
 {{end}}
+{{if GATEWAY_TRUSTED_KEYMANAGERS}}
+{{GATEWAY_TRUSTED_KEYMANAGERS}}
+{{end}}
 [policy_configurations.llm_cost_ratelimit_v1]
 cost_scale_factor = 1000000000
 [policy_configurations.mcpauth_v1]

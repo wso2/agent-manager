@@ -69,6 +69,21 @@ jobs:
             sh deployments/compose/gateway/render.sh
           test "$(diff "$out/config.toml" "$out/gateway-runtime.toml" | grep '^[<>] [^#]' || true)" = \
             "$(printf '%s\n' '< enabled = false' '> enabled = true')"
+          # trusted-issuers.conf: empty by default (the output above), extra key managers when filled, refused when unsafe.
+          src="$(mktemp -d)"; cp deployments/compose/gateway/{render.sh,config.toml.tmpl} "$src"
+          cp deployments/compose/gateway/trusted-issuers.conf "$src/"
+          OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_URL=https://amp-api:9243 GATEWAY_ADMIN_PASSWORD=x \
+            GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost sh "$src/render.sh" >/dev/null
+          echo 'corp https://login.example.com/t/ https://login.example.com/t/keys' >> "$src/trusted-issuers.conf"
+          OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_URL=https://amp-api:9243 GATEWAY_ADMIN_PASSWORD=x \
+            GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost sh "$src/render.sh" >/dev/null
+          grep -q '^name = "corp"$' "$out/config.toml"
+          for bad in 'a http://x.example.com/ https://x.example.com/k' 'a https://127.0.0.1/ https://x.example.com/k' \
+            'agent-manager-service https://x.example.com/ https://x.example.com/k' 'a https://x.example.com/"x https://x.example.com/k'; do
+            echo "$bad" > "$src/trusted-issuers.conf"
+            ! OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_URL=https://amp-api:9243 GATEWAY_ADMIN_PASSWORD=x \
+              GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost sh "$src/render.sh" 2>/dev/null
+          done
         shell: bash
 
       - name: Test carrying amp archives over in a promotion

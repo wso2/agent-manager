@@ -17,7 +17,9 @@
 # verifying Agent Manager's certificates, never ThunderID's; false by default);
 # GATEWAY_LISTENER_PORT (19080); GATEWAY_THUNDER_ISSUER and
 # GATEWAY_THUNDER_JWKS_URL (optional, together: they seed the
-# ThunderKeyManager key manager); GATEWAY_ADMIN_PASSWORD (generated and kept
+# ThunderKeyManager key manager); trusted-issuers.conf beside this script (more
+# trusted issuers, one "name issuer jwks-uri" per line; empty by default);
+# GATEWAY_ADMIN_PASSWORD (generated and kept
 # when unset); GATEWAY_FILE_OWNER (uid:gid, 10001:10001).
 set -eu
 umask 077
@@ -62,6 +64,39 @@ if [ -n "$GATEWAY_THUNDER_ISSUER" ]; then has_issuer=1; else has_issuer=0; fi
 if [ -n "$GATEWAY_THUNDER_JWKS_URL" ]; then has_jwks=1; else has_jwks=0; fi
 if [ "$has_issuer" != "$has_jwks" ]; then
   fail "GATEWAY_THUNDER_ISSUER and GATEWAY_THUNDER_JWKS_URL must be set together"
+fi
+
+# trusted-issuers.conf: the operator's extra jwtauth_v1 key managers, "name
+# issuer jwks-uri" per line, # comments. No line, no change to config.toml.
+# Everything is checked here, never fetched; errors name the line, not its text.
+GATEWAY_TRUSTED_KEYMANAGERS=
+if [ -f "$SRC_DIR/trusted-issuers.conf" ]; then
+  [ "$(wc -c <"$SRC_DIR/trusted-issuers.conf")" -le 65536 ] || fail "trusted-issuers.conf is over 64 KiB"
+  GATEWAY_TRUSTED_KEYMANAGERS=$(LC_ALL=C TRUSTED_THUNDER_ISSUER=$GATEWAY_THUNDER_ISSUER awk '
+    function bad(why) { print "gateway-config: trusted-issuers.conf line " NR ": " why > "/dev/stderr"; failed = 1; exit 1 }
+    # An https URL with a DNS host: no credentials, port-less IP, query or fragment.
+    function url(u,    host) {
+      if (length(u) > 1024 || u !~ /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~%:@+=,\/-]*)?$/) return 0
+      host = substr(u, 9); sub(/[:\/].*/, "", host)
+      return host ~ /\./ && host !~ /^[0-9.]+$/ && host !~ /^[.-]|[.-]$|\.\.|\.(local|internal)$|^localhost$/
+    }
+    /^[ \t]*(#|$)/ { next }
+    /[^ -~\t]/ { bad("only printable ASCII is allowed") }
+    NF != 3 { bad("expected: name issuer jwks-uri") }
+    {
+      if (++n > 32) bad("more than 32 issuers")
+      if (length($1) > 63 || $1 !~ /^[a-z][a-z0-9_-]*$/) bad("name must be lowercase letters, digits, - or _ (up to 63)")
+      if ($1 == "agent-manager-service" || $1 == "thunderkeymanager") bad("name is reserved")
+      if (!url($2) || !url($3)) bad("issuer and jwks-uri must be https URLs with a DNS host, no query or fragment")
+      # Trailing slashes are ignored when comparing issuers; the issuer is rendered as given.
+      t = ENVIRON["TRUSTED_THUNDER_ISSUER"]; sub(/\/+$/, "", t); i = $2; sub(/\/+$/, "", i)
+      if (i == t) bad("issuer is already trusted as ThunderKeyManager")
+      if ($1 in names || i in issuers) bad("duplicate name or issuer")
+      names[$1] = issuers[i] = 1
+      out = out (out == "" ? "" : "\n") "[[policy_configurations.jwtauth_v1.keymanagers]]\nissuer = \"" $2 "\"\nname = \"" $1 "\"\n[policy_configurations.jwtauth_v1.keymanagers.jwks.remote]\nskipTlsVerify = false\nuri = \"" $3 "\""
+    }
+    END { if (!failed) print out }
+  ' "$SRC_DIR/trusted-issuers.conf") || exit 1
 fi
 [ -n "${GATEWAY_TOKEN:-}" ] || [ -s "$OUT_DIR/registration-token" ] ||
   fail "GATEWAY_TOKEN is not set and $OUT_DIR/registration-token is missing (amp init ai-gateway writes it)"
@@ -115,7 +150,7 @@ else
 fi
 GATEWAY_ADMIN_PASSWORD=$(cat "$password_file")
 export GATEWAY_CONTROLPLANE_HOST GATEWAY_CONTROLPLANE_INSECURE GATEWAY_AMP_JWKS_URL GATEWAY_HOST GATEWAY_LISTENER_PORT \
-  GATEWAY_THUNDER_ISSUER GATEWAY_THUNDER_JWKS_URL GATEWAY_REGISTRATION_TOKEN GATEWAY_ADMIN_PASSWORD
+  GATEWAY_THUNDER_ISSUER GATEWAY_THUNDER_JWKS_URL GATEWAY_TRUSTED_KEYMANAGERS GATEWAY_REGISTRATION_TOKEN GATEWAY_ADMIN_PASSWORD
 
 # {{q NAME}} becomes NAME's value as a TOML basic string, {{NAME}} the bare
 # value; lines from {{if NAME}} to {{end}} stay only when NAME is set. The
