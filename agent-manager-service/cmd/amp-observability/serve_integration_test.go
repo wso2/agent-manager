@@ -168,18 +168,28 @@ func TestServeAgainstClickHouse(t *testing.T) {
 		time.Sleep(50 * time.Millisecond)
 	}
 	token := core.Sign(t, querytest.User("serve-acme", time.Now()))
-	req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/traces?projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
-	if err != nil {
-		t.Fatal(err)
+	// Reads answer 503 until the first heartbeat names the plane's organization.
+	status := 0
+	deadline = time.Now().Add(10 * time.Second)
+	for {
+		req, err := http.NewRequest(http.MethodGet, "http://"+addr+"/traces?projectId=shop-id&agentId=bot-id&startTime=2026-11-01T00:00:00Z&endTime=2026-11-02T00:00:00Z", nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		req.Header.Set("Authorization", "Bearer "+token)
+		resp, err := client.Do(req)
+		if err != nil {
+			t.Fatal(err)
+		}
+		_ = resp.Body.Close()
+		status = resp.StatusCode
+		if status != http.StatusServiceUnavailable || time.Now().After(deadline) {
+			break
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
-	req.Header.Set("Authorization", "Bearer "+token)
-	resp, err := client.Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	_ = resp.Body.Close()
-	if resp.StatusCode != http.StatusOK {
-		t.Errorf("a user token: %d, want 200", resp.StatusCode)
+	if status != http.StatusOK {
+		t.Errorf("a user token: %d, want 200", status)
 	}
 	// It heartbeats with its credential and reports the store as reachable.
 	deadline = time.Now().Add(10 * time.Second)
