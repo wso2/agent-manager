@@ -742,7 +742,12 @@ func newCostTestService(rows []gwmodels.CostUsage) (*costService, *gwrepomocks.C
 		RecordFunc:              func(context.Context, string, []gwmodels.CostUsage) error { return nil },
 		DeleteBeforeAllOrgsFunc: func(context.Context, time.Time) (int64, error) { return 0, nil },
 	}
-	s := NewCostService(repo, &gwrepomocks.APIKeyRepositoryMock{}, providerKeyPerms()).(*costService)
+	noKeys := &gwrepomocks.APIKeyRepositoryMock{
+		ListPermanentByArtifactKindsFunc: func(string, []string) ([]gwmodels.StoredAPIKey, error) {
+			return []gwmodels.StoredAPIKey{}, nil
+		},
+	}
+	s := NewCostService(repo, noKeys, providerKeyPerms()).(*costService)
 	s.now = func() time.Time { return costTestNow }
 	return s, repo
 }
@@ -1465,7 +1470,7 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 	}
 	apiKeys := &gwrepomocks.APIKeyRepositoryMock{
 		ListPermanentByArtifactKindsFunc: func(_ string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
-			if !slices.Equal(kinds, budgetAPIKeyKinds()) {
+			if !slices.Equal(kinds, budgetAPIKeyKinds()) && !slices.Equal(kinds, []string{gwmodels.KindLLMProvider}) {
 				return nil, errors.New("unexpected kinds")
 			}
 			return []gwmodels.StoredAPIKey{{Name: "ci-pipeline"}, {Name: "team-alpha-key"}}, nil
@@ -1496,7 +1501,7 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 	env.apiKeys = apiKeys
 	perms := NewPermissions()
 	perms.Use(func(_ context.Context, perm string) bool {
-		// Manages provider keys, so is shown every API key name.
+		// Lists provider keys, which are the two names the key repository returns.
 		return perm == "llm_provider_gateway:api_key_manage" || (perm == "events:read" && env.channelAccess)
 	})
 	env.svc = NewBudgetService(env.budgets, artifacts, apiKeys, core, env.sender, usageRepo, env.channels, perms)

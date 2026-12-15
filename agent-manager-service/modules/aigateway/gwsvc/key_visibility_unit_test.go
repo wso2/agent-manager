@@ -27,8 +27,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
 // permsHolding holds the named permissions, as the module's manifest names them.
@@ -38,17 +40,46 @@ func permsHolding(held ...string) *Permissions {
 	return p
 }
 
-func developerPerms() *Permissions {
-	return permsHolding("llm_proxy:api_key_manage", "agent_api_key:manage")
-}
+// The permissions that open a key list, as held by the predefined roles the callers below
+// stand for: a Developer, an AI Lead or Platform Engineer, and an Admin.
+var (
+	developerKeyLists = []string{"llm_proxy:api_key_manage", "agent_api_key:manage", "agent:read"}
+	leadKeyLists      = []string{"llm_provider_gateway:api_key_manage", "agent_api_key:manage", "agent:read"}
+	adminKeyLists     = []string{"llm_provider_gateway:api_key_manage", "llm_proxy:api_key_manage", "agent_api_key:manage", "agent:read"}
+)
+
+func developerPerms() *Permissions { return permsHolding(developerKeyLists...) }
+func leadPerms() *Permissions      { return permsHolding(leadKeyLists...) }
+func adminPerms() *Permissions     { return permsHolding(adminKeyLists...) }
 
 func providerKeyPerms() *Permissions { return permsHolding("llm_provider_gateway:api_key_manage") }
 
+func TestKeyListPermissionsOfRoles(t *testing.T) {
+	keyLists := adminKeyLists
+	for role, want := range map[string][]string{
+		gwperm.RoleAdmin:            adminKeyLists,
+		gwperm.RoleAILead:           leadKeyLists,
+		gwperm.RolePlatformEngineer: leadKeyLists,
+		gwperm.RoleDeveloper:        developerKeyLists,
+	} {
+		var got []string
+		for _, perm := range gwperm.RoleGrants[role] {
+			if slices.Contains(keyLists, perm) {
+				got = append(got, perm)
+			}
+		}
+		if slices.Contains(rbac.PredefinedRolePermissions[role], rbac.AgentRead) {
+			got = append(got, "agent:read")
+		}
+		assert.ElementsMatch(t, want, got, "%s: the key lists the callers in these tests stand for", role)
+	}
+}
+
 // orgKeys answers ListPermanentByArtifactKinds: "default" names both an LLM proxy's key and
-// a provider's.
+// a provider's, and "standalone-key" is on a proxy no agent uses.
 func orgKeys(_ string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
 	byKind := map[string][]string{
-		gwmodels.KindLLMProxy:    {"team-a", "default"},
+		gwmodels.KindLLMProxy:    {"team-a", "standalone-key", "default"},
 		gwmodels.KindAgent:       {"ops-bot"},
 		gwmodels.KindLLMProvider: {"org-openai", "default"},
 	}
@@ -61,22 +92,36 @@ func orgKeys(_ string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
 	return out, nil
 }
 
-// keyCostRows are one month's costs: two proxy keys (team-a is listed, shop-agent-key is
-// the platform's), two direct provider calls and a request with no key.
+// agentProxyKeys answers ListPermanentByAgentProxies: team-a is on the proxy of an agent.
+func agentProxyKeys(string) ([]gwmodels.StoredAPIKey, error) {
+	return []gwmodels.StoredAPIKey{{Name: "team-a"}}, nil
+}
+
+// orgKeyRepo is the organization's keys: orgKeys and agentProxyKeys.
+func orgKeyRepo() *gwrepomocks.APIKeyRepositoryMock {
+	return &gwrepomocks.APIKeyRepositoryMock{
+		ListPermanentByArtifactKindsFunc: orgKeys,
+		ListPermanentByAgentProxiesFunc:  agentProxyKeys,
+	}
+}
+
+// keyCostRows are one month's costs: three proxy keys (team-a is on an agent's proxy and
+// standalone-key on another; shop-agent-key is the platform's and in no list), two direct
+// provider calls and a request with no key.
 var keyCostRows = []gwmodels.CostUsage{
 	costRowFor(time.November, "shop", "", "team-a", "", "openai", "gpt-4o", "10", 0),
 	costRowFor(time.November, "shop", "cart", "shop-agent-key", "", "openai", "gpt-4o", "5", 0),
 	costRowFor(time.November, "", "", "org-openai", "", "openai", "gpt-4o", "3", 0),
 	costRowFor(time.November, "", "", "team-a", "", "openai", "gpt-4o", "2", 0),
 	costRowFor(time.November, "shop", "", "", "", "openai", "gpt-4o", "1", 0),
+	costRowFor(time.November, "shop", "", "standalone-key", "", "openai", "gpt-4o", "4", 0),
 }
 
 // costByKey is the cost report grouped by API key, as name to total.
 func costByKey(t *testing.T, perms *Permissions, filters ...string) map[string]string {
 	t.Helper()
 	_, repo := newCostTestService(keyCostRows)
-	keys := &gwrepomocks.APIKeyRepositoryMock{ListPermanentByArtifactKindsFunc: orgKeys}
-	s := NewCostService(repo, keys, perms).(*costService)
+	s := NewCostService(repo, orgKeyRepo(), perms).(*costService)
 	s.now = func() time.Time { return costTestNow }
 	report, err := s.Costs(context.Background(), budgetTestOrg, "acme", "apiKey", filters)
 	require.NoError(t, err)
@@ -92,19 +137,32 @@ func costByKey(t *testing.T, perms *Permissions, filters ...string) map[string]s
 }
 
 func TestCostService_NamesOnlyListedKeys(t *testing.T) {
-	assert.Equal(t, map[string]string{"team-a": "10.00", "Other keys": "10.00", "(no key)": "1.00"},
+	// Rows: team-a 10 (agent proxy), shop-agent-key 5 (in no list), org-openai 3 (direct),
+	// team-a 2 (direct), no key 1, standalone-key 4 (proxy no agent uses).
+	assert.Equal(t, map[string]string{"team-a": "10.00", "standalone-key": "4.00", "Other keys": "10.00", "(no key)": "1.00"},
 		costByKey(t, developerPerms()),
-		"the platform's proxy key and every direct provider call are other keys")
-	assert.Equal(t, map[string]string{"team-a": "12.00", "shop-agent-key": "5.00", "org-openai": "3.00", "(no key)": "1.00"},
-		costByKey(t, providerKeyPerms()))
-	assert.Equal(t, map[string]string{"Other keys": "20.00", "(no key)": "1.00"}, costByKey(t, permsHolding()),
+		"the platform's key and every direct provider call are other keys (5 + 3 + 2)")
+	assert.Equal(t, map[string]string{"team-a": "10.00", "standalone-key": "4.00", "org-openai": "3.00", "Other keys": "7.00", "(no key)": "1.00"},
+		costByKey(t, adminPerms()),
+		"even with every list, the platform's key and a provider call named like a proxy key are other keys (5 + 2)")
+	assert.Equal(t, map[string]string{"team-a": "10.00", "org-openai": "3.00", "Other keys": "11.00", "(no key)": "1.00"},
+		costByKey(t, leadPerms()),
+		"one who lists provider keys and reads agents is shown the agent proxies' keys, not a standalone proxy's (5 + 2 + 4)")
+	assert.Equal(t, map[string]string{"team-a": "10.00", "Other keys": "14.00", "(no key)": "1.00"},
+		costByKey(t, permsHolding("agent:read")),
+		"one who only reads agents is shown the keys of their proxies (5 + 3 + 2 + 4)")
+	assert.Equal(t, map[string]string{"Other keys": "24.00", "(no key)": "1.00"}, costByKey(t, permsHolding()),
 		"a caller who can list no key is shown no name")
-	assert.Equal(t, map[string]string{"Other keys": "20.00", "(no key)": "1.00"}, costByKey(t, nil),
+	assert.Equal(t, map[string]string{"Other keys": "24.00", "(no key)": "1.00"}, costByKey(t, nil),
 		"without a permission check, names are hidden")
 
 	assert.Empty(t, costByKey(t, developerPerms(), "apiKey:org-openai"), "a hidden name matches nothing")
 	assert.Empty(t, costByKey(t, developerPerms(), "apiKey:shop-agent-key"))
-	assert.Equal(t, map[string]string{"org-openai": "3.00"}, costByKey(t, providerKeyPerms(), "apiKey:org-openai"))
+	assert.Empty(t, costByKey(t, adminPerms(), "apiKey:shop-agent-key"))
+	assert.Empty(t, costByKey(t, leadPerms(), "apiKey:standalone-key"), "a standalone proxy's key is hidden from one who cannot list proxy keys")
+	assert.Equal(t, map[string]string{"team-a": "10.00"}, costByKey(t, leadPerms(), "apiKey:team-a"),
+		"the direct call named team-a is not the agent proxy's key")
+	assert.Equal(t, map[string]string{"org-openai": "3.00"}, costByKey(t, leadPerms(), "apiKey:org-openai"))
 	assert.Equal(t, map[string]string{"Other keys": "10.00"}, costByKey(t, developerPerms(), "apiKey:Other keys"))
 
 	assert.Equal(t, "org-openai", keyCostRows[2].Dimensions[gwmodels.CostDimAPIKey], "the rows read are not changed")
@@ -118,11 +176,14 @@ func keyBudget(t *testing.T, perms *Permissions) *budgetTestEnv {
 	createTestBudget(t, env, "by-key")
 	b := env.store["by-key"]
 	key := func(name string) gwmodels.BudgetFilter { return gwmodels.BudgetFilter{Type: "apiKey", ID: &name} }
-	b.Configuration.Filters = []gwmodels.BudgetFilter{key("team-a"), key("org-openai"), key("shop-agent-key"), key("ops-bot")}
+	b.Configuration.Filters = []gwmodels.BudgetFilter{
+		key("team-a"), key("org-openai"), key("shop-agent-key"), key("ops-bot"), key("standalone-key"),
+	}
 	hidden := "default"
 	b.Configuration.Exemptions = []gwmodels.BudgetExemption{{Type: "apiKey", ID: &hidden}}
 	env.store["by-key"] = b
 	env.apiKeys.ListPermanentByArtifactKindsFunc = orgKeys
+	env.apiKeys.ListPermanentByAgentProxiesFunc = agentProxyKeys
 	env.svc.(*budgetService).perms = perms
 	return env
 }
@@ -141,64 +202,92 @@ func namedKeys(b apiv1.Budget) (filters, exemptions []string) {
 func TestBudgetService_DefinitionsNameOnlyListedKeys(t *testing.T) {
 	ctx := context.Background()
 	env := keyBudget(t, developerPerms())
+	budgets := env.svc.(*budgetService)
 
 	got, err := env.svc.Get(ctx, budgetTestOrg, "by-key")
 	require.NoError(t, err)
 	filters, exemptions := namedKeys(*got)
-	assert.Equal(t, []string{"team-a", "Other keys", "ops-bot"}, filters, "hidden names are listed once")
+	assert.Equal(t, []string{"team-a", "Other keys", "ops-bot", "standalone-key"}, filters, "hidden names are listed once")
 	assert.Equal(t, []string{"Other keys"}, exemptions, "a name a provider key also has is hidden")
 
 	list, err := env.svc.List(ctx, budgetTestOrg, nil, nil, "", "", 20, 0)
 	require.NoError(t, err)
 	require.Len(t, list.Budgets, 1)
 	filters, _ = namedKeys(list.Budgets[0])
-	assert.Equal(t, []string{"team-a", "Other keys", "ops-bot"}, filters)
+	assert.Equal(t, []string{"team-a", "Other keys", "ops-bot", "standalone-key"}, filters)
 
-	for _, filter := range []string{"apiKey:org-openai", "apiKey:default"} {
-		list, err = env.svc.List(ctx, budgetTestOrg, []string{filter}, nil, "", "", 20, 0)
+	total := func(filter string) int32 {
+		list, err := env.svc.List(ctx, budgetTestOrg, []string{filter}, nil, "", "", 20, 0)
 		require.NoError(t, err)
-		assert.Zero(t, list.Total, "%s: a hidden name matches nothing", filter)
+		return list.Total
 	}
+	assert.Zero(t, total("apiKey:org-openai"), "a hidden name matches nothing")
+	assert.Zero(t, total("apiKey:default"))
 
-	env.svc.(*budgetService).perms = providerKeyPerms()
+	budgets.perms = adminPerms()
 	got, err = env.svc.Get(ctx, budgetTestOrg, "by-key")
 	require.NoError(t, err)
 	filters, exemptions = namedKeys(*got)
-	assert.Equal(t, []string{"team-a", "org-openai", "shop-agent-key", "ops-bot"}, filters, "the stored budget is not changed")
+	assert.Equal(t, []string{"team-a", "org-openai", "Other keys", "ops-bot", "standalone-key"}, filters,
+		"the platform's key is in no list, even an Admin's")
 	assert.Equal(t, []string{"default"}, exemptions)
-	list, err = env.svc.List(ctx, budgetTestOrg, []string{"apiKey:org-openai"}, nil, "", "", 20, 0)
+	assert.Equal(t, int32(1), total("apiKey:org-openai"))
+
+	budgets.perms = leadPerms()
+	got, err = env.svc.Get(ctx, budgetTestOrg, "by-key")
 	require.NoError(t, err)
-	assert.Equal(t, int32(1), list.Total)
+	filters, exemptions = namedKeys(*got)
+	assert.Equal(t, []string{"team-a", "org-openai", "Other keys", "ops-bot"}, filters,
+		"a key on an agent's proxy is shown to one who reads agents; a standalone proxy's is not")
+	assert.Equal(t, []string{"default"}, exemptions, "a provider key's name is shown to one who lists provider keys")
+	assert.Equal(t, int32(1), total("apiKey:team-a"))
+	assert.Equal(t, int32(1), total("apiKey:org-openai"))
+	assert.Zero(t, total("apiKey:standalone-key"))
+	assert.Equal(t, "team-a", *env.store["by-key"].Configuration.Filters[0].ID, "the stored budget is not changed")
 }
 
 func TestBudgetService_UsageNamesOnlyListedKeys(t *testing.T) {
 	ctx := context.Background()
 	env := keyBudget(t, developerPerms())
+	budgets := env.svc.(*budgetService)
 	id := env.store["by-key"].ID
 	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
 	env.usage = []gwmodels.BudgetUsage{
 		spendRow(id, map[string]string{"apiKey": "team-a"}, november, "4", 0),
 		spendRow(id, map[string]string{"apiKey": "org-openai"}, november, "6", 1),
 		spendRow(id, map[string]string{"apiKey": "shop-agent-key"}, november, "1", 2),
+		spendRow(id, map[string]string{"apiKey": "standalone-key"}, november, "2", 0),
+	}
+	entry := func(name, spent string, unpriced int64) apiv1.BudgetUsageEntry {
+		return apiv1.BudgetUsageEntry{Usage: map[string]string{"apiKey": name}, Spent: spent, UnpricedRequests: unpriced}
 	}
 
-	page, err := env.svc.Usage(ctx, budgetTestOrg, "by-key", 20, 0)
+	page, err := budgets.Usage(ctx, budgetTestOrg, "by-key", 20, 0)
 	require.NoError(t, err)
-	assert.Equal(t, int32(2), page.Total)
+	assert.Equal(t, int32(3), page.Total)
 	assert.Equal(t, []apiv1.BudgetUsageEntry{
-		{Usage: map[string]string{"apiKey": "Other keys"}, Spent: "7.00", UnpricedRequests: 3},
-		{Usage: map[string]string{"apiKey": "team-a"}, Spent: "4.00", UnpricedRequests: 0},
-	}, page.Usages, "hidden keys are one entry, ordered by its total")
+		entry("Other keys", "7.00", 3), entry("team-a", "4.00", 0), entry("standalone-key", "2.00", 0),
+	}, page.Usages, "hidden keys are one entry, ordered by its total (6 + 1)")
 
-	second, err := env.svc.Usage(ctx, budgetTestOrg, "by-key", 1, 1)
+	second, err := budgets.Usage(ctx, budgetTestOrg, "by-key", 1, 1)
 	require.NoError(t, err)
 	require.Len(t, second.Usages, 1)
 	assert.Equal(t, "team-a", second.Usages[0].Usage["apiKey"])
 	assert.Equal(t, "org-openai", env.usage[1].Usage["apiKey"], "the rows read are not changed")
 
-	env.svc.(*budgetService).perms = providerKeyPerms()
-	page, err = env.svc.Usage(ctx, budgetTestOrg, "by-key", 20, 0)
+	budgets.perms = adminPerms()
+	page, err = budgets.Usage(ctx, budgetTestOrg, "by-key", 20, 0)
+	require.NoError(t, err)
+	assert.Equal(t, int32(4), page.Total)
+	assert.Equal(t, []apiv1.BudgetUsageEntry{
+		entry("org-openai", "6.00", 1), entry("team-a", "4.00", 0), entry("standalone-key", "2.00", 0), entry("Other keys", "1.00", 2),
+	}, page.Usages, "the platform's key is in no list, even an Admin's")
+
+	budgets.perms = leadPerms()
+	page, err = budgets.Usage(ctx, budgetTestOrg, "by-key", 20, 0)
 	require.NoError(t, err)
 	assert.Equal(t, int32(3), page.Total)
-	assert.Equal(t, "org-openai", page.Usages[0].Usage["apiKey"])
+	assert.Equal(t, []apiv1.BudgetUsageEntry{
+		entry("org-openai", "6.00", 1), entry("team-a", "4.00", 0), entry("Other keys", "3.00", 2),
+	}, page.Usages, "a standalone proxy's key is combined with the platform's for one who cannot list proxy keys (1 + 2)")
 }

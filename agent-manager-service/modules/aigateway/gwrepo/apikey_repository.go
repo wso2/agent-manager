@@ -42,6 +42,9 @@ type APIKeyRepository interface {
 	// ListPermanentByArtifactKinds returns only user-managed (permanent) keys.
 	// Used by the Credentials list so console-managed test keys stay hidden.
 	ListPermanentByArtifactKinds(ouID string, kinds []string) ([]gwmodels.StoredAPIKey, error)
+	// ListPermanentByAgentProxies returns the user-managed keys of the LLM proxies agent model
+	// configurations use: the keys an agent's model configuration lists.
+	ListPermanentByAgentProxies(ouID string) ([]gwmodels.StoredAPIKey, error)
 	// GetByArtifactAndName returns gorm.ErrRecordNotFound when no row matches.
 	GetByArtifactAndName(artifactUUID, name string) (*gwmodels.StoredAPIKey, error)
 	// ListByApplicationUUID returns all API keys whose artifact_uuid matches the given AI application UUID.
@@ -133,6 +136,19 @@ func (r *APIKeyRepo) ListPermanentByArtifactKinds(ouID string, kinds []string) (
 		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_api_keys.artifact_id = a.id").
 		Where("a.org_id = ? AND a.kind IN ? AND mod_ai_gateway_api_keys.purpose = ?",
 			ouID, kinds, gwmodels.APIKeyPurposeUserManaged).
+		Find(&keys).Error
+	return keys, err
+}
+
+// ListPermanentByAgentProxies returns the user-managed keys of the LLM proxies that an agent model
+// configuration maps to an environment.
+func (r *APIKeyRepo) ListPermanentByAgentProxies(ouID string) ([]gwmodels.StoredAPIKey, error) {
+	var keys []gwmodels.StoredAPIKey
+	err := r.db.
+		Joins("JOIN mod_ai_gateway_artifacts a ON mod_ai_gateway_api_keys.artifact_id = a.id").
+		Where("a.org_id = ? AND a.kind = ? AND mod_ai_gateway_api_keys.purpose = ?"+
+			" AND a.id IN (SELECT llm_proxy_id FROM mod_ai_gateway_agent_model_config_llm)",
+			ouID, gwmodels.KindLLMProxy, gwmodels.APIKeyPurposeUserManaged).
 		Find(&keys).Error
 	return keys, err
 }
