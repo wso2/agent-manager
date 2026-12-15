@@ -131,6 +131,29 @@ func TestShadowCreateRunnerScan_ErrorStatuses(t *testing.T) {
 	}
 }
 
+// connectionTestService answers TestConnection only.
+type connectionTestService struct {
+	services.ShadowAgentService
+	err error
+}
+
+func (s *connectionTestService) TestConnection(
+	context.Context, string, uuid.UUID,
+) (*models.ShadowConnectionTestInfo, error) {
+	return nil, s.err
+}
+
+func TestShadowTestConnection_TooManyTestsIs429(t *testing.T) {
+	id := uuid.New().String()
+	r := httptest.NewRequest(http.MethodPost, "/orgs/acme/shadow-agents/connections/"+id+"/test", nil)
+	r.SetPathValue(PathParamShadowConnectionID, id)
+	w := httptest.NewRecorder()
+	svc := &connectionTestService{err: fmt.Errorf("%w: wait", utils.ErrShadowSourceTestLimit)}
+	NewShadowAgentController(svc).TestConnection(w, r)
+	assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	assert.Contains(t, w.Body.String(), "Too many source tests in the last minute")
+}
+
 func TestShadowCreateRunnerScan_MalformedBody(t *testing.T) {
 	svc := &runnerScanService{}
 	w := postRunnerScan(t, svc, `{"aiReview":`)
