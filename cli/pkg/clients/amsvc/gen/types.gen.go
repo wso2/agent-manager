@@ -1741,6 +1741,39 @@ func (e ShadowConnectionRequestProvider) Valid() bool {
 	}
 }
 
+// Defines values for ShadowConnectionTestRequestProvider.
+const (
+	ShadowConnectionTestRequestProviderAnthropic ShadowConnectionTestRequestProvider = "anthropic"
+	ShadowConnectionTestRequestProviderBedrock   ShadowConnectionTestRequestProvider = "bedrock"
+	ShadowConnectionTestRequestProviderCustom    ShadowConnectionTestRequestProvider = "custom"
+	ShadowConnectionTestRequestProviderFoundry   ShadowConnectionTestRequestProvider = "foundry"
+	ShadowConnectionTestRequestProviderGithub    ShadowConnectionTestRequestProvider = "github"
+	ShadowConnectionTestRequestProviderGoogle    ShadowConnectionTestRequestProvider = "google"
+	ShadowConnectionTestRequestProviderOpenai    ShadowConnectionTestRequestProvider = "openai"
+)
+
+// Valid indicates whether the value is a known member of the ShadowConnectionTestRequestProvider enum.
+func (e ShadowConnectionTestRequestProvider) Valid() bool {
+	switch e {
+	case ShadowConnectionTestRequestProviderAnthropic:
+		return true
+	case ShadowConnectionTestRequestProviderBedrock:
+		return true
+	case ShadowConnectionTestRequestProviderCustom:
+		return true
+	case ShadowConnectionTestRequestProviderFoundry:
+		return true
+	case ShadowConnectionTestRequestProviderGithub:
+		return true
+	case ShadowConnectionTestRequestProviderGoogle:
+		return true
+	case ShadowConnectionTestRequestProviderOpenai:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for ShadowFieldSpecKind.
 const (
 	Checkbox ShadowFieldSpecKind = "checkbox"
@@ -7207,6 +7240,28 @@ type ShadowConnectionTest struct {
 	Ok     bool                    `json:"ok"`
 }
 
+// ShadowConnectionTestRequest defines model for ShadowConnectionTestRequest.
+type ShadowConnectionTestRequest struct {
+	// ConnectionId Set when testing changes to a saved connection: an empty or missing secret uses the connection's stored one, as an update would, unless an endpoint moves to another host. Omit it to test a connection that is not saved yet.
+	ConnectionId *openapi_types.UUID `json:"connectionId,omitempty"`
+
+	// Endpoints Base URL per endpoint key; missing keys use the official default, or the saved connection's.
+	Endpoints *map[string]string `json:"endpoints,omitempty"`
+
+	// Name The connection's name, if any. It is not stored.
+	Name     *string                             `json:"name,omitempty"`
+	Provider ShadowConnectionTestRequestProvider `json:"provider"`
+
+	// RemoveSecrets With connectionId, optional secret fields whose stored value is not used (for example the AWS session token), as an update that removes them would.
+	RemoveSecrets *[]string `json:"removeSecrets,omitempty"`
+
+	// Settings Field values by the platform's field keys (see ShadowFieldSpec), as in ShadowConnectionRequest.
+	Settings map[string]interface{} `json:"settings"`
+}
+
+// ShadowConnectionTestRequestProvider defines model for ShadowConnectionTestRequest.Provider.
+type ShadowConnectionTestRequestProvider string
+
 // ShadowCredentialChoice At least one of these fields must hold a credential (a value, or a stored secret).
 type ShadowCredentialChoice struct {
 	Fields  []string `json:"fields"`
@@ -9431,6 +9486,9 @@ type UpdateSelfHostedGatewayJSONRequestBody = SelfHostedGatewayUpdateRequest
 
 // CreateShadowConnectionJSONRequestBody defines body for CreateShadowConnection for application/json ContentType.
 type CreateShadowConnectionJSONRequestBody = ShadowConnectionRequest
+
+// TestShadowConnectionDraftJSONRequestBody defines body for TestShadowConnectionDraft for application/json ContentType.
+type TestShadowConnectionDraftJSONRequestBody = ShadowConnectionTestRequest
 
 // UpdateShadowConnectionJSONRequestBody defines body for UpdateShadowConnection for application/json ContentType.
 type UpdateShadowConnectionJSONRequestBody = ShadowConnectionRequest

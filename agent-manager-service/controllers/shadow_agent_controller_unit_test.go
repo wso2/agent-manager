@@ -154,6 +154,23 @@ func TestShadowTestConnection_TooManyTestsIs429(t *testing.T) {
 	assert.Contains(t, w.Body.String(), "Too many source tests in the last minute")
 }
 
+func (s *connectionTestService) TestConnectionDraft(
+	context.Context, string, *uuid.UUID, services.ShadowConnectionInput,
+) (*models.ShadowConnectionTestInfo, error) {
+	return nil, s.err
+}
+
+// Testing a form shares the source test limit, and says so the same way.
+func TestShadowTestConnectionDraft_TooManyTestsIs429(t *testing.T) {
+	r := httptest.NewRequest(http.MethodPost, "/orgs/acme/shadow-agents/connections/test",
+		strings.NewReader(`{"provider":"openai","settings":{}}`))
+	w := httptest.NewRecorder()
+	svc := &connectionTestService{err: fmt.Errorf("%w: wait", utils.ErrShadowSourceTestLimit)}
+	NewShadowAgentController(svc).TestConnectionDraft(w, r)
+	assert.Equal(t, http.StatusTooManyRequests, w.Code)
+	assert.Contains(t, w.Body.String(), "Too many source tests in the last minute")
+}
+
 func TestShadowCreateRunnerScan_MalformedBody(t *testing.T) {
 	svc := &runnerScanService{}
 	w := postRunnerScan(t, svc, `{"aiReview":`)
@@ -851,6 +868,9 @@ func TestShadowRequests_BodyLimit(t *testing.T) {
 			c.CreateRunnerScan(w, r)
 		},
 		"start scan": func(c ShadowAgentController, w http.ResponseWriter, r *http.Request) { c.CreateScan(w, r) },
+		"test unsaved connection": func(c ShadowAgentController, w http.ResponseWriter, r *http.Request) {
+			c.TestConnectionDraft(w, r)
+		},
 		"onboarding": func(c ShadowAgentController, w http.ResponseWriter, r *http.Request) {
 			r.SetPathValue(PathParamShadowFindingID, id)
 			c.OnboardFinding(w, r)

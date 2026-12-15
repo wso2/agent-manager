@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -46,6 +46,7 @@ import {
   useCreateShadowRunnerScan,
   useShadowConnection,
   useShadowProviders,
+  useTestShadowConnectionDraft,
   useUpdateShadowConnection,
 } from "@agent-management-platform/api-client";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
@@ -53,6 +54,7 @@ import {
   absoluteRouteMap,
   INPUT_LIMITS,
   type ShadowConnectionResponse,
+  type ShadowConnectionTest,
   type ShadowEndpointSpec,
   type ShadowFieldSpec,
   type ShadowProvider,
@@ -71,6 +73,7 @@ import {
   optionActive,
 } from "../capabilities";
 import { AnalyzeSection } from "./AnalyzeSection";
+import { ConnectionTestDialog } from "./ConnectionTestDialog";
 import { SourceScanGuide } from "./SourceScanGuide";
 import { ScanCommandPanel } from "./ScanCommandPanel";
 import type { ScanCommandInput } from "../scanCommand";
@@ -785,6 +788,7 @@ export function ConnectionEditor({
   const create = useCreateShadowConnection(orgName);
   const update = useUpdateShadowConnection(orgName, connectionId);
   const runner = useCreateShadowRunnerScan(orgName);
+  const draftTest = useTestShadowConnectionDraft(orgName);
   const isEdit = !!connectionId;
   const [draft, setDraft] = useState<ConnectionDraft | null>(null);
   const [initial, setInitial] = useState<string>("");
@@ -802,6 +806,18 @@ export function ConnectionEditor({
   // What was saved: the issued command is built from it, not from the form.
   const [savedInput, setSavedInput] = useState<ScanCommandInput | null>(null);
   const [scanError, setScanError] = useState<string | null>(null);
+  // An AI platform: the result of testing the form's values before saving them, with the
+  // name it was tested under.
+  const [testResult, setTestResult] = useState<{
+    name: string;
+    result: ShadowConnectionTest;
+  } | null>(null);
+  const [testError, setTestError] = useState<string | null>(null);
+  // An edit makes an earlier test's error stale: it was about other values.
+  const editDraft = (d: ConnectionDraft) => {
+    setDraft(d);
+    setTestError(null);
+  };
   // Creating: the chosen source is in the URL (?source=), so browser Back, the back link and
   // Cancel return to the picker. No or an unknown source shows the picker. Bring your own
   // inventory has no form here: its files are uploaded on the Sources page's Inventory tab.
@@ -834,6 +850,8 @@ export function ConnectionEditor({
     setIssued(null);
     setSavedInput(null);
     setScanError(null);
+    setTestResult(null);
+    setTestError(null);
   }
 
   // The form shown now. A save or scan command that finishes after the user went back
@@ -843,6 +861,11 @@ export function ConnectionEditor({
     shownGen.current = formGen;
   }, [formGen]);
   const stillShown = (gen: number) => shownGen.current === gen;
+  // A test of an earlier form must not keep this one busy ("Testing…").
+  const resetDraftTest = draftTest.reset;
+  useEffect(() => {
+    resetDraftTest();
+  }, [formGen, resetDraftTest]);
 
   const spec = useMemo(
     () =>
@@ -895,7 +918,19 @@ export function ConnectionEditor({
   const selfHosted = !!spec?.sourceHost && isSelfHostedGitHub(existing.data);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
   const saving = create.isPending || update.isPending;
-  const locked = !!savedId || saving;
+  const testing = draftTest.isPending;
+  // Only an AI platform holds a credential to test.
+  const canTest = !!spec && !spec.sourceHost && !spec.fileUpload;
+  const signalNames = useMemo(
+    () => new Map((providers.data?.signals ?? []).map((d) => [d.code, d.name])),
+    [providers.data],
+  );
+  const testHintId = useId();
+  const testHint = isEdit
+    ? "Check the values on this form, including unsaved changes, before you save them."
+    : "Check the credential and endpoints before you add the source. Nothing is saved.";
+  // Also while a test runs, so its result is for the values on the form.
+  const locked = !!savedId || saving || testing;
 
   // Keeps location.state so useReturnTo still knows where the user came from, and marks the
   // form as opened from the picker.
@@ -931,6 +966,38 @@ export function ConnectionEditor({
           setScanError(
             (e as { message?: string })?.message ??
               "The connector is saved, but the scan command could not be generated.",
+          ),
+      },
+    );
+  };
+
+  // Tests the form's values without saving them. Editing, an empty secret uses the
+  // stored one, unless an endpoint host changed.
+  const testConnection = () => {
+    if (!draft || !spec) return;
+    // Cleared before validating, so an invalid retry does not keep the last attempt's error.
+    setTestError(null);
+    const found = validateDraft(spec, draft, existing.data);
+    setErrors(found);
+    if (Object.keys(found).length > 0) return;
+    const gen = formGen;
+    const testedName = draft.name.trim();
+    draftTest.mutate(
+      {
+        ...(isEdit && connectionId ? { connectionId } : {}),
+        name: testedName,
+        provider: spec.provider,
+        endpoints: endpointsToSave(spec, draft),
+        settings: toSettings(spec, draft),
+        ...(isEdit && draft.removed.length > 0 ? { removeSecrets: draft.removed } : {}),
+      },
+      {
+        onSuccess: (r) => stillShown(gen) && setTestResult({ name: testedName, result: r }),
+        onError: (e) =>
+          stillShown(gen) &&
+          setTestError(
+            (e as { message?: string })?.message ??
+              "The connection could not be tested. Check the values and try again.",
           ),
       },
     );
@@ -1044,7 +1111,7 @@ export function ConnectionEditor({
                     value={draft.name}
                     maxLength={INPUT_LIMITS.NAME}
                     hideCharacterCount
-                    onChange={(e) => setDraft({ ...draft, name: e.target.value })}
+                    onChange={(e) => editDraft({ ...draft, name: e.target.value })}
                     error={!!errors.name}
                     helperText={errors.name}
                   />
@@ -1063,7 +1130,7 @@ export function ConnectionEditor({
                           <FieldInput
                             field={f}
                             draft={draft}
-                            setDraft={setDraft}
+                            setDraft={editDraft}
                             error={errors[f.key]}
                             storedHint={existing.data?.secretHints?.[f.key]}
                             hostChanged={hostChanged}
@@ -1077,7 +1144,7 @@ export function ConnectionEditor({
                                   key={e.key}
                                   endpoint={e}
                                   draft={draft}
-                                  setDraft={setDraft}
+                                  setDraft={editDraft}
                                   error={errors[`endpoint:${e.key}`]}
                                   regions={endpointRegions(spec, e, draft)}
                                   errors={errors}
@@ -1120,7 +1187,7 @@ export function ConnectionEditor({
                                 key={e.key}
                                 endpoint={e}
                                 draft={draft}
-                                setDraft={setDraft}
+                                setDraft={editDraft}
                                 error={errors[`endpoint:${e.key}`]}
                                 regions={endpointRegions(spec, e, draft)}
                                 errors={errors}
@@ -1184,7 +1251,7 @@ export function ConnectionEditor({
                               key={e.key}
                               endpoint={e}
                               draft={draft}
-                              setDraft={setDraft}
+                              setDraft={editDraft}
                               error={errors[`endpoint:${e.key}`]}
                               regions={endpointRegions(spec, e, draft)}
                               errors={errors}
@@ -1205,6 +1272,11 @@ export function ConnectionEditor({
                 </Alert>
               )}
               {serverError && <Alert severity="error">{serverError}</Alert>}
+              {canTest && testError && (
+                <Alert severity="error" onClose={() => setTestError(null)}>
+                  {testError}
+                </Alert>
+              )}
               <Stack direction="row" spacing={1.5} justifyContent="flex-start">
                 {savedId ? (
                   <Button
@@ -1216,7 +1288,7 @@ export function ConnectionEditor({
                   </Button>
                 ) : (
                   <>
-                    <Button variant="contained" onClick={save} disabled={saving}>
+                    <Button variant="contained" onClick={save} disabled={saving || testing}>
                       {spec.sourceHost
                         ? isEdit
                           ? "Save and get command"
@@ -1225,6 +1297,24 @@ export function ConnectionEditor({
                           ? "Save"
                           : "Add source"}
                     </Button>
+                    {canTest && (
+                      <Tooltip title={testHint}>
+                        <span>
+                          <Button
+                            variant="outlined"
+                            onClick={testConnection}
+                            disabled={saving || testing}
+                            aria-describedby={testHintId}
+                          >
+                            {testing ? "Testing…" : "Test connection"}
+                          </Button>
+                          {/* The tooltip's text, for screen readers. */}
+                          <Box component="span" id={testHintId} sx={{ display: "none" }}>
+                            {testHint}
+                          </Box>
+                        </span>
+                      </Tooltip>
+                    )}
                     {/* Not while saving: the save would still finish after leaving. */}
                     <Button variant="outlined" disabled={saving} onClick={cancel}>
                       Cancel
@@ -1234,6 +1324,14 @@ export function ConnectionEditor({
               </Stack>
             </Stack>
           </Grid>
+          {canTest && (
+            <ConnectionTestDialog
+              name={testResult?.name || undefined}
+              result={testResult?.result}
+              signalNames={signalNames}
+              onClose={() => setTestResult(null)}
+            />
+          )}
           {spec.sourceHost && (
             <Grid size={{ xs: 12, lg: 5 }}>
               <ScanCommandPanel

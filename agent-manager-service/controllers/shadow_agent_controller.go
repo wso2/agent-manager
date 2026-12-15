@@ -62,6 +62,7 @@ type ShadowAgentController interface {
 	UpdateConnection(w http.ResponseWriter, r *http.Request)
 	DeleteConnection(w http.ResponseWriter, r *http.Request)
 	TestConnection(w http.ResponseWriter, r *http.Request)
+	TestConnectionDraft(w http.ResponseWriter, r *http.Request)
 	CreateRunnerScan(w http.ResponseWriter, r *http.Request)
 	// GetInventoryTemplate downloads a Bring your own inventory file
 	// template; UploadInventory saves an inventory file's agents.
@@ -380,6 +381,43 @@ func (c *shadowAgentController) TestConnection(w http.ResponseWriter, r *http.Re
 		return
 	}
 	res, err := c.svc.TestConnection(r.Context(), middleware.OUIDFromRequest(r), id)
+	if err != nil {
+		writeShadowError(w, r, err, "Failed to test the connection")
+		return
+	}
+	utils.WriteSuccessResponse(w, http.StatusOK, toShadowConnectionTest(*res))
+}
+
+// TestConnectionDraft tests a connection form before it is saved: a new
+// connection, or the unsaved changes to a saved one (connectionId). Nothing
+// is stored, so the response says only how the checks went.
+func (c *shadowAgentController) TestConnectionDraft(w http.ResponseWriter, r *http.Request) {
+	var req spec.ShadowConnectionTestRequest
+	if !decodeShadowJSON(w, r, &req) {
+		return
+	}
+	in := services.ShadowConnectionInput{
+		Provider: req.Provider, Settings: req.Settings, RemoveSecrets: req.RemoveSecrets,
+	}
+	if req.Name != nil {
+		in.Name = *req.Name
+	}
+	if req.Endpoints != nil {
+		in.Endpoints = *req.Endpoints
+	}
+	if in.Settings == nil {
+		in.Settings = map[string]interface{}{}
+	}
+	var id *uuid.UUID
+	if req.ConnectionId != nil {
+		parsed, err := uuid.Parse(*req.ConnectionId)
+		if err != nil {
+			utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid connectionId")
+			return
+		}
+		id = &parsed
+	}
+	res, err := c.svc.TestConnectionDraft(r.Context(), middleware.OUIDFromRequest(r), id, in)
 	if err != nil {
 		writeShadowError(w, r, err, "Failed to test the connection")
 		return

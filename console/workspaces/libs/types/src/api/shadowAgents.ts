@@ -213,6 +213,21 @@ export interface ShadowConnectionRequest {
   removeSecrets?: string[];
 }
 
+/**
+ * A connection form to test before it is saved: a new connection, or the
+ * unsaved changes to a saved one (connectionId), whose stored secrets fill the
+ * empty secret fields. Nothing is stored.
+ */
+export interface ShadowConnectionTestRequest {
+  connectionId?: string;
+  name?: string;
+  provider: ShadowProvider;
+  endpoints?: Record<string, string>;
+  settings: Record<string, ShadowSettingValue>;
+  /** With connectionId: optional secret fields whose stored value is not used. */
+  removeSecrets?: string[];
+}
+
 export interface ShadowConnectionCheck {
   name: string;
   outcome: ShadowCallOutcome | string;

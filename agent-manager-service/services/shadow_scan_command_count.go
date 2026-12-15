@@ -119,3 +119,11 @@ func (c *sourceTestCount) take(ouID string, connectionID uuid.UUID, now time.Tim
 	return c.takeWithin(sourceTestsPerConnection, sourceTestsPerOrg, utils.ErrShadowSourceTestLimit,
 		ouID, connectionID, now)
 }
+
+// takeOrg counts one test of a connection that is not saved yet, in ouID at
+// now: it has no source to count for, so only the organization's limit holds.
+// It fails with utils.ErrShadowSourceTestLimit, counting nothing, when the
+// organization has run its tests for this minute.
+func (c *sourceTestCount) takeOrg(ouID string, now time.Time) error {
+	return c.takeOrgWithin(sourceTestsPerOrg, utils.ErrShadowSourceTestLimit, ouID, now)
+}
