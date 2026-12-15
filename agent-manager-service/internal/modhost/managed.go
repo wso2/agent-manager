@@ -17,7 +17,6 @@
 package modhost
 
 import (
-	"cmp"
 	"context"
 	"database/sql"
 	"errors"
@@ -34,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 )
 
 // ManagedWriter applies the managed-resource rules (internal/managed.Service). Apply and Release run in the
@@ -108,7 +108,7 @@ func (m managedResources) Do(ctx context.Context, fn func(ctx context.Context, u
 		return err
 	}
 	var done []managedRecord
-	err = dbx.RetryTx(ctx, m.db, func(tx *gorm.DB) error {
+	err = repositories.WithCredentialStaging(ctx, m.db, func(ctx context.Context, tx *gorm.DB) error {
 		u := &managedTx{m: m, orgID: orgID}
 		if err := u.run(ctx, tx, fn); err != nil {
 			return err
@@ -150,7 +150,7 @@ type managedTx struct {
 	ended    bool
 	records  []managedRecord
 	// broken is a call whose savepoint could not be rolled back: its writes may remain, so the unit must not
-	// commit. retry is a lock conflict a call hit, which re-runs the unit even if fn swallowed it.
+	// commit. retry is a lock conflict or pending credential stage, which re-runs the unit even if fn swallowed it.
 	broken, retry error
 	// nested is set when the module tried to open a nested transaction: the unit fails, whatever the database
 	// driver did with the refused savepoint (PostgreSQL's dialect drops the error).
@@ -214,10 +214,11 @@ func (u *managedTx) run(ctx context.Context, tx *gorm.DB, fn func(context.Contex
 	switch {
 	case u.nested:
 		err = errNestedInUnit
+	case u.broken != nil:
+		err = u.broken
 	case err == nil:
-		// A rollback that failed leaves writes the module may think undone; a swallowed lock conflict still
-		// needs the unit run again.
-		err = cmp.Or(u.broken, u.retry)
+		// A swallowed retryable error still requires rolling back the unit.
+		err = u.retry
 	}
 	u.mu.Unlock()
 	if err == nil && u.m.driver == "postgres" {
@@ -256,7 +257,7 @@ func (u *managedTx) inSavepoint(kind string, write func(sp *gorm.DB) error) erro
 	if err := write(u.core); err != nil {
 		if rbErr := u.ctl.RollbackTo(sp).Error; rbErr != nil {
 			u.mu.Lock()
-			u.broken = fmt.Errorf("modkit: undoing a failed managed write: %w (after %w)", rbErr, err)
+			u.broken = fmt.Errorf("modkit: undoing a failed managed write: %w (after %s)", rbErr, err.Error())
 			u.mu.Unlock()
 		}
 		return u.fail(err)
@@ -264,9 +265,9 @@ func (u *managedTx) inSavepoint(kind string, write func(sp *gorm.DB) error) erro
 	return nil
 }
 
-// fail notes a lock conflict, so the unit runs again whatever fn does with the error, and returns err.
+// fail records retryable failures so a callback cannot accidentally commit after swallowing one.
 func (u *managedTx) fail(err error) error {
-	if dbx.Retryable(err) {
+	if dbx.Retryable(err) || repositories.NeedsCredentialStaging(err) {
 		u.mu.Lock()
 		u.retry = err
 		u.mu.Unlock()

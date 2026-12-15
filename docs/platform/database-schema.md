@@ -254,6 +254,7 @@ AMP 2.x has external agents only. Runtime tables (build settings, builds, deploy
 | display_name | short text (255) | no | |
 | description | short text (1000) | yes | |
 | provisioning_type | short text (16) | no | CHECK `external` or `internal`. `external` in AMP 2.x; `internal` reserved for the full product. The API's `agentType.type` is derived from it (`external` → `external-agent-api`, `internal` → `agent-api`) rather than stored. |
+| deleting_at | time | yes | Set before external identity cleanup so updates cannot assign a new identity during deletion; a retry may resume cleanup. |
 | created_by | short text (255) | yes | |
 | created_at, updated_at | time | no | |
 
@@ -343,7 +344,95 @@ Values go through a vault (`agent-manager-service/vault`), selected by `SECRET_V
 
 During an upgrade or rollback involving a pre-vault binary, keep the local vault, use the same `ENCRYPTION_KEY` on all replicas, and leave `SECRET_VAULT_BIND_LOCAL_ROWS=false` (the default). The local vault writes the legacy AES-GCM format in this mode. After all replicas support the vault and the rollback window has closed, set `SECRET_VAULT_BIND_LOCAL_ROWS=true` to bind newly written local ciphertext to its organization and secret ID. Existing values remain readable and are resealed on update. Enabling row binding, switching to an external vault, or rotating the encryption key can make newly written credentials unreadable by pre-vault replicas. Turning row binding off changes future writes only.
 
-An external vault is never written inside a request's transaction. A write seals the value into the row with `local`, so it is readable at once, and queues a `promote` job; a delete, or a write that replaces an external value, queues a `destroy` job for it. Both commit or roll back with the change. After the commit a worker writes the value to the external vault as a new entry or version, points the row at it, and removes the value it replaced. A rolled-back change has therefore written nothing to the external vault, and the value a committed row points to stays readable until a later commit replaces it.
+### Standalone OpenBao
+
+Run OpenBao independently of AMP and enable a dedicated KV v2 mount. Follow the [Compose setup](../../deployments/compose/README.md#store-secrets-in-openbao) to install the policy, create an AppRole and provision its secret ID file. For a custom mount, replace the `secret/` prefix on all three KV policy paths with the mount name followed by `/`. Leave the auth and system paths unchanged.
+
+Use AppRole for production. Set `SECRET_VAULT_PROVIDER=openbao`, `OPENBAO_ADDR`, `OPENBAO_AUTH_METHOD=approle`, `OPENBAO_APPROLE_ROLE_ID` and `OPENBAO_APPROLE_SECRET_ID_FILE`. Leave `OPENBAO_TOKEN` unset. The [configuration reference](configuration.md#secrets-and-state) distinguishes the auth mount (`OPENBAO_APPROLE_MOUNT`) from the KV mount (`OPENBAO_KV_MOUNT`). In Compose, set these in `amp.yaml`.
+
+```yaml
+secret:
+  vault_provider: openbao
+openbao:
+  addr: https://openbao.example.com:8200
+  auth_method: approle
+  approle_mount: approle
+  approle_role_id: YOUR_ROLE_ID
+  approle_secret_id_file: /run/secrets/openbao-secret-id
+  kv_mount: secret
+```
+
+For development with a fixed token, omit `auth_method` and all `approle_*` keys and use `token: "${file:/run/secrets/openbao-token}"` instead.
+
+For a server on the host, `OPENBAO_ADDR` must be reachable from inside the API container. The API accepts an `https://` origin, or plain `http://` only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); certificates are verified and redirects are refused. A dev server on the host reached from the container (for example `http://host.docker.internal:8200`) or on a Docker bridge IP is not loopback: set `OPENBAO_ALLOW_INSECURE_HTTP=true` only for such a disposable development or test server, since it sends the token unencrypted. Use HTTPS and a trusted CA outside local development. The separate `GET /healthz/vault` check creates one nonsecret probe value at `amp/healthz` in the mount and reads it back, and reports unhealthy unless the mount answers as KV v2 and the token may create, read, destroy and delete values under `amp/`. Give the token as a `${file:...}` or `${env:...}` reference rather than writing it into `amp.yaml`, and use a separate mount per AMP deployment.
+
+For a mount named `secret`, the API token needs this OpenBao policy. It is kept in `agent-manager-service/vault/openbao/policy.hcl`, and the standalone bundle ships a copy as `openbao-policy.hcl`; CI runs the OpenBao tests with tokens limited to it. The last three paths let an AppRole token renew itself, let AMP tell an expired token from a denied operation, and let `/healthz/vault` confirm the token may write and clean up values; tokens otherwise get them from OpenBao's `default` policy:
+
+```hcl
+path "secret/data/amp/*" {
+  capabilities = ["create", "read"]
+}
+path "secret/destroy/amp/*" {
+  capabilities = ["update"]
+}
+path "secret/metadata/amp/*" {
+  capabilities = ["delete"]
+}
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
+path "sys/capabilities-self" {
+  capabilities = ["update"]
+}
+```
+
+The API writes each credential to its own immutable OpenBao path and commits only its reference in SQL. The `ciphertext` and `key_id` columns are null for OpenBao rows, and no promotion job stages the value in SQL. Old locally encrypted credentials stay readable and move to OpenBao when rewritten. Keep `OPENBAO_ADDR` and `OPENBAO_KV_MOUNT` pointed at the original mount while it holds referenced values. If you switch back to local writes, set `SECRET_VAULT_READERS=openbao` to keep existing references readable and allow cleanup.
+
+The API reserves a cleanup job before staging a credential in OpenBao, outside the owning SQL transaction. Committing the reference cancels the cleanup job atomically. If the write fails, SQL rolls back, or the API exits before commit, the previous committed credential remains readable and the worker permanently destroys the abandoned value after the staging window. OpenBao retains a metadata tombstone to prevent delayed writes from recreating the value. Replaced and deleted committed credentials are reclaimed by the normal job worker. A failed vault check returns 503 from `/healthz/vault`. The database readiness endpoint `/healthz` remains independent of vault availability.
+
+Module code writes through `rt.Secrets()`. Under OpenBao, a `Put` inside a transaction (`In(tx)`) needs the context returned by `Prepare` for the same path and value, called before the transaction opens. Hooks run inside the core's transaction, so they can read and delete module secrets but cannot write them under OpenBao.
+
+To test against a disposable standalone server, start `bao server -dev -dev-listen-address=127.0.0.1:8200` in a separate process. Export `OPENBAO_ADDR=http://127.0.0.1:8200` and the dev token as `OPENBAO_TOKEN`, then run `make test-integration` from `agent-manager-service`. The suite runs `TestStandaloneOpenBaoReferenceOnly` and `TestStandaloneOpenBaoAppRole` when the address is set.
+
+
+### HashiCorp Vault
+
+HashiCorp Vault serves the same KV v2, token and AppRole API as OpenBao, so the `hcvault` provider is the same vault (`agent-manager-service/vault/kvv2`) under its own name: everything above applies, with `SECRET_VAULT_PROVIDER=hcvault`, `HCVAULT_*` settings in place of `OPENBAO_*`, and an `hcvault:` block in `amp.yaml`. Rows it writes record `hcvault` in `provider`, so values written to OpenBao stay readable only while `openbao` is loaded as a reader. On Vault Enterprise or HCP Vault Dedicated, set `HCVAULT_NAMESPACE` (for example `admin`); AMP sends it as `X-Vault-Namespace` on every request, logins included, and the paths below stay relative to it.
+
+For a mount named `secret`, the API token needs this Vault policy, the same as OpenBao's. It is kept in `agent-manager-service/vault/hashicorp/policy.hcl`, and the standalone bundle ships a copy as `hcvault-policy.hcl`; CI runs the Vault tests with tokens limited to it:
+
+```hcl
+path "secret/data/amp/*" {
+  capabilities = ["create", "read"]
+}
+path "secret/destroy/amp/*" {
+  capabilities = ["update"]
+}
+path "secret/metadata/amp/*" {
+  capabilities = ["delete"]
+}
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
+path "sys/capabilities-self" {
+  capabilities = ["update"]
+}
+```
+
+To test against a disposable server, start `vault server -dev -dev-listen-address=127.0.0.1:8200` and export `HCVAULT_ADDR=http://127.0.0.1:8200` and the dev token as `HCVAULT_TOKEN` before `make test-integration`. The suite then runs `TestStandaloneHashiCorpVaultReferenceOnly` and `TestStandaloneHashiCorpVaultAppRole`. Both servers can be tested in one run on different ports.
+
+An external vault is never written inside a request's transaction. External vaults use one of two workflows:
+
+- **Reference-only staging (OpenBao, HashiCorp Vault).** Before the owning SQL transaction opens, the API queues an `abandon` job for a reserved reference and writes the value to that reference in the external vault. The transaction then commits only the reference in the row, with `ciphertext` and `key_id` null, and deletes the `abandon` job in the same commit. If the write fails, SQL rolls back, or the API exits before commit, the `abandon` job outlives the staging window and the worker destroys the staged value. The value a committed row points to stays readable until a later commit replaces it.
+- **SQL-first promotion (legacy external vaults).** A write seals the value into the row with `local`, so it is readable at once, and queues a `promote` job in the same transaction. After the commit a worker writes the value to the external vault as a new entry or version, points the row at it, and removes the value it replaced. A rolled-back change has written nothing to the external vault.
+
+In both workflows a delete, or a write that replaces an external value, queues a `destroy` job for the old value, which commits or rolls back with the change.
 
 ### secret_jobs
 
@@ -352,8 +441,8 @@ An external vault is never written inside a request's transaction. A write seals
 |---|---|---|---|
 | id | ID | no | PK |
 | org_id, secret_id, owner_kind | ID, ID, short text (32) | no | The secret the job is for, kept so the job outlives it. No foreign keys. |
-| action | short text (16) | no | `promote` or `destroy` |
-| provider, external_ref | short text (16), short text (512) | yes | `destroy`: the value to remove. `promote`: the external value the promoted version replaces, removed once the row points at the new one. Cleared on a promotion a later write or delete took over. |
+| action | short text (16) | no | `promote`, `destroy` or `abandon` |
+| provider, external_ref | short text (16), short text (512) | yes | `destroy`: the value to remove. `abandon`: the reference staged before the owning transaction, destroyed if that transaction never commits it. `promote`: the external value the promoted version replaces, removed once the row points at the new one. Cleared on a promotion a later write or delete took over. |
 | staged_provider, staged_ref | short text (16), short text (512) | yes | `promote`: reserved provider and reference persisted before the external write. Retries reuse the reference. A superseded promotion queues it for cleanup. |
 | version | whole number | yes | `promote`: the secrets.version it promotes. NULL once superseded. |
 | attempts, last_error | whole number, long text | no, yes | Failures so far; the job is retried with backoff (15 s doubling to an hour) until it succeeds. |
@@ -361,7 +450,7 @@ An external vault is never written inside a request's transaction. A write seals
 | claimed_by, claimed_until | short text (255), time | yes | Renewed during vault calls. Publication and cleanup handoff verify the current claim in the same transaction. |
 | created_at | time | no | |
 
-Indexes (available_at, id), (secret_id), (provider, external_ref). A `destroy` job removes nothing a committed row, or a pending promotion, still refers to; it is dropped instead. Every step is safe to repeat.
+Indexes (available_at, id), (secret_id), (provider, external_ref). A `destroy` job removes nothing a committed row, or a pending promotion, still refers to; it is dropped instead. An `abandon` job is deleted by the commit that adopts its reference, so one that runs destroys a value no row refers to. Every step is safe to repeat.
 
 ## Gateways, LLM, MCP and A2A
 
@@ -541,7 +630,7 @@ The core's migrations run first, then each module's in name order, one transacti
 
 ### module_events and module_event_deliveries
 
-Events for modules: core events (`agent.created`, `agent.deleted`, `environment.created`, `llm_provider.created|updated|deleted`, `mcp_server.created|updated|deleted`) that a module subscribes to, and events modules publish. They are kept apart from `event_outbox`, which feeds external destinations.
+Events for modules: core events (`agent.created`, `agent.updated`, `agent.deleted`, `environment.created`, `llm_provider.created|updated|deleted`, `mcp_server.created|updated|deleted`) that a module subscribes to, and events modules publish. They are kept apart from `event_outbox`, which feeds external destinations.
 
 - `module_events`: id, org_id (the organization's id, no foreign key), type (short text (128)), source (core or a module name), subject (nullable), data JSON, created_at. Written in the same transaction as the change it describes.
 - `module_event_deliveries`: PK (event_id, module), event_id FK → module_events cascade. One row per subscribing module, until that module has handled it. attempts, available_at, claimed_by, last_error, failed_at. A failed delivery is retried with backoff; after the last attempt `failed_at` is set and the row is kept. Index (available_at).

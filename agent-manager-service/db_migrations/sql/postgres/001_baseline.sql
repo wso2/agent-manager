@@ -35,6 +35,7 @@ CREATE TABLE agents (
     display_name VARCHAR(255) NOT NULL,
     description VARCHAR(1000),
     provisioning_type VARCHAR(16) NOT NULL,
+    deleting_at TIMESTAMPTZ,
     created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,

@@ -42,6 +42,7 @@ CREATE TABLE agents (
     display_name VARCHAR(255) NOT NULL,
     description VARCHAR(1000),
     provisioning_type VARCHAR(16) NOT NULL,
+    deleting_at TIMESTAMPTZ,
     created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
@@ -1217,7 +1218,7 @@ CREATE TABLE IF NOT EXISTS schema_migrations (
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 );
-INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '3cacebf434feab3c5f0e9cd2db704a99aa5ee7acc733c25869d6d5c417f4898e', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('core', '001_baseline', '9ee022d1fa36f82462c1ce9d63609fc6cf6e6c211b699b3254bc6c36b42e6362', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '001_init', 'd10e3efcbdab1a1794dd600271bbb7a61d64874752d378bfdfc5226bd031660a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '002_gateway_span_keys', '4eca0b4aacfda61540766e1e0edaeaa06a306e3e1a8c1863491d5fdc0eb0a92a', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-gateway', '003_gateway_imports', 'd16f3781554c228a57fe8cd6b24e37825dad777fbc98aeca00f05ca4b232daf0', CURRENT_TIMESTAMP);

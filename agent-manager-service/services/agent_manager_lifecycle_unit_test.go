@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -160,8 +162,11 @@ func deletePlatform(deleteErr error) *repomocks.PlatformRepositoryMock {
 		GetProjectFunc: func(context.Context, string, string) (*models.ProjectResponse, error) {
 			return &models.ProjectResponse{Name: "p"}, nil
 		},
-		CheckDeleteAgentFunc: func(context.Context, string, string, string) error { return nil },
-		DeleteAgentFunc:      func(context.Context, string, string, string) error { return deleteErr },
+		CheckDeleteAgentFunc: func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+			return repositories.AgentDeleteTarget{}, nil
+		},
+		MarkAgentDeletingFunc: func(context.Context, string, string, repositories.AgentDeleteTarget) error { return nil },
+		DeleteMarkedAgentFunc: func(context.Context, string, string, repositories.AgentDeleteTarget) error { return deleteErr },
 	}
 }
 
@@ -170,7 +175,11 @@ func TestDeleteAgent_RevokesIdentitiesAndAudits(t *testing.T) {
 	ctx := audit.WithRecorder(context.Background(), rec)
 	var order []string
 	platform := deletePlatform(nil)
-	platform.DeleteAgentFunc = func(context.Context, string, string, string) error {
+	platform.MarkAgentDeletingFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
+		order = append(order, "mark")
+		return nil
+	}
+	platform.DeleteMarkedAgentFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
 		order = append(order, "delete")
 		return nil
 	}
@@ -184,7 +193,7 @@ func TestDeleteAgent_RevokesIdentitiesAndAudits(t *testing.T) {
 	svc := &agentManagerService{platform: platform, agentThunderProvisioning: prov, logger: discardLogger()}
 
 	require.NoError(t, svc.DeleteAgent(ctx, "ou-1", "p", "bot"))
-	assert.Equal(t, []string{"revoke", "delete"}, order, "identities are revoked while their rows still exist")
+	assert.Equal(t, []string{"mark", "revoke", "delete"}, order, "deletion is marked before identity cleanup")
 	assert.Contains(t, outcomes(rec), string(audit.ActionAgentDelete)+":"+string(audit.OutcomeSuccess))
 }
 
@@ -209,7 +218,9 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 		"module refuses": {
 			platform: func() *repomocks.PlatformRepositoryMock {
 				p := deletePlatform(nil)
-				p.CheckDeleteAgentFunc = func(context.Context, string, string, string) error { return errRefused }
+				p.CheckDeleteAgentFunc = func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+					return repositories.AgentDeleteTarget{}, errRefused
+				}
 				return p
 			},
 			ctx:  func() context.Context { return audit.WithRecorder(context.Background(), &recordingAuditor{}) },
@@ -220,12 +231,23 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 			ctx:      context.Background,
 			want:     audit.ErrRecorderUnavailable,
 		},
+		"deletion marker unavailable": {
+			platform: func() *repomocks.PlatformRepositoryMock {
+				p := deletePlatform(nil)
+				p.MarkAgentDeletingFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
+					return utils.ErrResourceBeingDeleted
+				}
+				return p
+			},
+			ctx:  func() context.Context { return audit.WithRecorder(context.Background(), &recordingAuditor{}) },
+			want: utils.ErrResourceBeingDeleted,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// deleteAll is nil, DeleteAgent of the platform must not run either: both would show in a panic or error.
 			prov := &lifecycleProvisioning{stubAgentThunderProvisioning: &stubAgentThunderProvisioning{}}
 			p := tc.platform()
-			p.DeleteAgentFunc = nil
+			p.DeleteMarkedAgentFunc = nil
 			svc := &agentManagerService{platform: p, agentThunderProvisioning: prov, logger: discardLogger()}
 			require.ErrorIs(t, svc.DeleteAgent(tc.ctx(), "ou-1", "p", "bot"), tc.want)
 		})
@@ -234,7 +256,12 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 
 func TestDeleteAgent_MissingAgentIsNotAnError(t *testing.T) {
 	platform := deletePlatform(utils.ErrAgentNotFound)
-	platform.CheckDeleteAgentFunc = func(context.Context, string, string, string) error { return utils.ErrAgentNotFound }
+	platform.CheckDeleteAgentFunc = func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+		return repositories.AgentDeleteTarget{}, utils.ErrAgentNotFound
+	}
+	platform.MarkAgentDeletingFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
+		return utils.ErrAgentNotFound
+	}
 	svc := &agentManagerService{platform: platform, logger: discardLogger()}
 	require.NoError(t, svc.DeleteAgent(auditableCtx(t), "ou-1", "p", "gone"))
 
@@ -243,6 +270,27 @@ func TestDeleteAgent_MissingAgentIsNotAnError(t *testing.T) {
 	svc.platform = deletePlatform(errDB)
 	require.ErrorIs(t, svc.DeleteAgent(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot"), errDB)
 	assert.Contains(t, outcomes(rec), string(audit.ActionAgentDelete)+":"+string(audit.OutcomeFailure), "a failed delete is recorded as failed")
+}
+
+func TestDeleteAgent_FinishesAfterRequestCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(auditableCtx(t))
+	platform := deletePlatform(nil)
+	originalID := uuid.New()
+	platform.CheckDeleteAgentFunc = func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+		return repositories.AgentDeleteTarget{ID: originalID}, nil
+	}
+	platform.MarkAgentDeletingFunc = func(_ context.Context, _, _ string, target repositories.AgentDeleteTarget) error {
+		assert.Equal(t, originalID, target.ID)
+		cancel()
+		return nil
+	}
+	platform.DeleteMarkedAgentFunc = func(ctx context.Context, _, _ string, target repositories.AgentDeleteTarget) error {
+		assert.NoError(t, ctx.Err(), "final deletion must outlive the cancelled request")
+		assert.Equal(t, originalID, target.ID)
+		return nil
+	}
+	svc := &agentManagerService{platform: platform, logger: discardLogger()}
+	require.NoError(t, svc.DeleteAgent(ctx, "ou-1", "p", "bot"))
 }
 
 func TestGenerateName(t *testing.T) {
@@ -360,7 +408,7 @@ func TestGetAgentIdentity_ShowsOnlyThePipelinesEnvironments(t *testing.T) {
 			}, nil
 		},
 	}
-	svc := &agentManagerService{agentThunderProvisioning: prov, logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: prov, logger: discardLogger()}
 	views, err := svc.GetAgentIdentity(context.Background(), "ou", "p", "a")
 	require.NoError(t, err)
 	require.Len(t, views, 1)
@@ -382,7 +430,7 @@ func TestGetAgentIdentity_ShowsOnlyThePipelinesEnvironments(t *testing.T) {
 // Without a provisioning implementation every identity operation reports the identity as not provisioned.
 func TestIdentityOperationsWithoutProvisioning(t *testing.T) {
 	ctx := context.Background()
-	svc := &agentManagerService{logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), logger: discardLogger()}
 	_, err := svc.RegenerateAgentIdentitySecret(ctx, "ou", "p", "a", "default")
 	require.ErrorIs(t, err, utils.ErrAgentIdentityNotProvisioned)
 	_, err = svc.RevokeAgentIdentitySecret(ctx, "ou", "p", "a", "default")
@@ -478,7 +526,7 @@ func TestRetryAgentIdentityProvisioning_Delegates(t *testing.T) {
 			return models.AgentIdentityEnvironmentView{EnvironmentName: env, Status: models.AgentThunderStatusPending}, nil
 		},
 	}
-	svc := &agentManagerService{agentThunderProvisioning: prov, logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: prov, logger: discardLogger()}
 	view, err := svc.RetryAgentIdentityProvisioning(context.Background(), "ou", "p", "a", "default")
 	require.NoError(t, err)
 	assert.Equal(t, models.AgentThunderStatusPending, view.Status)

@@ -195,9 +195,22 @@ describe("LLMProvidersOrganization", () => {
   it("shows the empty state with the add action as its call to action", () => {
     hoisted.list.data = { providers: [] };
     renderPage();
-    expect(screen.getByText("No LLM service providers yet")).toBeInTheDocument();
+    expect(screen.getByText("Add your first LLM service provider")).toBeInTheDocument();
+    expect(screen.getByTestId("llm-provider-animation")).toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Search providers")).not.toBeInTheDocument();
     // Only the empty state carries the CTA; the header action needs items.
     expect(screen.getAllByRole("link", { name: "Add service provider" })).toHaveLength(1);
+    expect(screen.getByRole("link", { name: "Add service provider" })).toHaveAttribute(
+      "href",
+      "/org/acme/llm-providers/add",
+    );
+  });
+
+  it("hides the empty state's add action from read-only users", () => {
+    hoisted.list.data = { providers: [] };
+    renderPage("/org/acme/llm-providers", { llm_provider_write: false });
+    expect(screen.getByText("Add your first LLM service provider")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Add service provider" })).not.toBeInTheDocument();
   });
 
   it("shows a load error", () => {

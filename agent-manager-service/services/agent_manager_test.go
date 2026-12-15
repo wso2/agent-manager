@@ -30,6 +30,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -125,7 +126,7 @@ func TestRegenerateAgentIdentitySecret_ExternalAgent_ReturnsSecret(t *testing.T)
 			return models.AgentProvisioningTypeExternal, "client-abc", "fresh-secret-xyz", nil
 		},
 	}
-	s := &agentManagerService{agentThunderProvisioning: stub}
+	s := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: stub}
 
 	resp, err := s.RegenerateAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", "dev")
 
@@ -145,7 +146,7 @@ func TestRegenerateAgentIdentitySecret_InternalAgent_AlsoReturnsSecret(t *testin
 			return models.AgentProvisioningTypeInternal, "client-def", "fresh-secret-internal", nil
 		},
 	}
-	s := &agentManagerService{agentThunderProvisioning: stub, logger: discardLogger()}
+	s := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: stub, logger: discardLogger()}
 
 	resp, err := s.RegenerateAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", "dev")
 
@@ -164,7 +165,7 @@ func TestRevokeAgentIdentitySecret_ReturnsClientID(t *testing.T) {
 			return "client-abc", nil
 		},
 	}
-	s := &agentManagerService{agentThunderProvisioning: stub, logger: discardLogger()}
+	s := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: stub, logger: discardLogger()}
 
 	resp, err := s.RevokeAgentIdentitySecret(context.Background(), "acme", "proj1", "my-agent", "dev")
 
@@ -181,7 +182,7 @@ func TestGetAgentRoles_DefaultEnvironment_DelegatesToProvisioning(t *testing.T) 
 			return wantRoles, nil
 		},
 	}
-	s := &agentManagerService{agentThunderProvisioning: stub, logger: slog.Default()}
+	s := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: stub, logger: slog.Default()}
 
 	roles, err := s.GetAgentRoles(context.Background(), "acme", "proj1", "my-agent", models.DefaultEnvironmentName)
 
@@ -214,7 +215,7 @@ func TestGetAgentGroups_DefaultEnvironment_DelegatesToProvisioning(t *testing.T)
 			return wantGroups, nil
 		},
 	}
-	s := &agentManagerService{agentThunderProvisioning: stub, logger: slog.Default()}
+	s := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: stub, logger: slog.Default()}
 
 	groups, err := s.GetAgentGroups(context.Background(), "acme", "proj1", "my-agent", models.DefaultEnvironmentName)
 
@@ -269,9 +270,9 @@ func TestUpdateAgentBasicInfo_PassesLabelsThroughToClient(t *testing.T) {
 				GetAgentFunc: func(_ context.Context, _, _, _ string) (*models.AgentResponse, error) {
 					return &models.AgentResponse{Name: "agent-1"}, nil
 				},
-				UpdateAgentBasicInfoFunc: func(_ context.Context, _, _, _, _, _ string, labels *map[string]string) error {
-					captured = labels
-					return nil
+				UpdateAgentBasicInfoFunc: func(_ context.Context, _, _, _ string, in repositories.UpdateAgentInput) (bool, error) {
+					captured = in.Labels
+					return false, nil
 				},
 			}
 			s := &agentManagerService{platform: platform, logger: discardLogger()}
@@ -280,7 +281,7 @@ func TestUpdateAgentBasicInfo_PassesLabelsThroughToClient(t *testing.T) {
 				DisplayName: "Agent 1",
 				Description: "desc",
 				Labels:      tc.reqLabels,
-			})
+			}, AgentIdentityUpdate{})
 
 			require.NoError(t, err)
 			assert.Equal(t, tc.wantLabels, captured)

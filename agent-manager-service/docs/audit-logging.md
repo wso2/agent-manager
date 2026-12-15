@@ -338,6 +338,7 @@ The operations below emit a record describing what actually changed, not just th
 | Module workloads | `workload-credential:revoke` | Fail-open |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
 | Agent OAuth identity | `system:agent-identity-provisioned` / `system:agent-identity-exhausted` (reconciler, system actor) | Fail-open |
+| Agent external identity | `agent-external-identity:update` (an identity from a trusted IdP set or changed on agent create or update; claim names only, never values; the control plane issues no credential for it) | Fail-open |
 | Privilege | `role:grant-permission` / `:revoke-permission` / `role:assign` / `:unassign` | Fail-closed |
 | Membership | `group:add-member` / `:remove-member` | Fail-closed |
 | Users | `user:invite` / `:create` / `:delete` | Fail-closed |
@@ -373,6 +374,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
+| `agent-external-identity:update` | identity | 4 critical | `agentName`, `change`, `claimKeys`, `identityChanged`, `source` |
 | `agent-identity:provision` | credential | 4 critical | `agentName`, `alreadyExisted`, `clientId`, `environment` |
 | `agent-identity:regenerate-secret` | credential | 4 critical | `agentName`, `clientId`, `environment` |
 | `agent-identity:retry-provisioning` | credential | 4 critical | `agentName`, `environment` |

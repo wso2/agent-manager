@@ -26,7 +26,8 @@ type AgentSpec struct {
 	Provisioning AgentProvisioning `json:"provisioning"`
 	AgentType    AgentType         `json:"agentType"`
 	// User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
-	Labels *map[string]string `json:"labels,omitempty"`
+	Labels   *map[string]string    `json:"labels,omitempty"`
+	Identity NullableAgentIdentity `json:"identity,omitempty"`
 }
 
 // NewAgentSpec instantiates a new AgentSpec object
@@ -185,6 +186,49 @@ func (o *AgentSpec) SetLabels(v map[string]string) {
 	o.Labels = &v
 }
 
+// GetIdentity returns the Identity field value if set, zero value otherwise (both if not set or set to explicit null).
+func (o *AgentSpec) GetIdentity() AgentIdentity {
+	if o == nil || IsNil(o.Identity.Get()) {
+		var ret AgentIdentity
+		return ret
+	}
+	return *o.Identity.Get()
+}
+
+// GetIdentityOk returns a tuple with the Identity field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+// NOTE: If the value is an explicit nil, `nil, true` will be returned
+func (o *AgentSpec) GetIdentityOk() (*AgentIdentity, bool) {
+	if o == nil {
+		return nil, false
+	}
+	return o.Identity.Get(), o.Identity.IsSet()
+}
+
+// HasIdentity returns a boolean if a field has been set.
+func (o *AgentSpec) HasIdentity() bool {
+	if o != nil && o.Identity.IsSet() {
+		return true
+	}
+
+	return false
+}
+
+// SetIdentity gets a reference to the given NullableAgentIdentity and assigns it to the Identity field.
+func (o *AgentSpec) SetIdentity(v AgentIdentity) {
+	o.Identity.Set(&v)
+}
+
+// SetIdentityNil sets the value for Identity to be an explicit nil
+func (o *AgentSpec) SetIdentityNil() {
+	o.Identity.Set(nil)
+}
+
+// UnsetIdentity ensures that no value is present for Identity, not even an explicit nil
+func (o *AgentSpec) UnsetIdentity() {
+	o.Identity.Unset()
+}
+
 func (o AgentSpec) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -203,6 +247,9 @@ func (o AgentSpec) ToMap() (map[string]interface{}, error) {
 	toSerialize["agentType"] = o.AgentType
 	if !IsNil(o.Labels) {
 		toSerialize["labels"] = o.Labels
+	}
+	if o.Identity.IsSet() {
+		toSerialize["identity"] = o.Identity.Get()
 	}
 	return toSerialize, nil
 }

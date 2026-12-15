@@ -59,6 +59,21 @@ var (
 	// by updating the existing object must not do so against one that is going away.
 	ErrResourceBeingDeleted = errors.New("a resource with this name is still being deleted")
 
+	// ErrAgentIdentityConflict is returned when another agent of the organization
+	// has an identity from the same issuer that one token could also match: two
+	// agents' identities from the same issuer conflict when their values agree on
+	// every claim both name; identities with no claim in common always conflict.
+	// Maps to 409.
+	ErrAgentIdentityConflict = errors.New("another agent already uses this identity")
+	// ErrAgentAccessDecidedByIdP is returned when the control plane is asked to issue or
+	// retry credentials for an agent whose identity source is trusted_idp: its
+	// identity provider decides its access. Maps to 409.
+	ErrAgentAccessDecidedByIdP = errors.New("the agent's access is decided by its identity provider; the control plane issues no credentials for it")
+	// ErrAgentHasAMPCredentials is returned when an identity from a trusted
+	// identity provider is set on an agent with control-plane-issued
+	// identities whose clients and secrets would otherwise stay live. Maps to 409.
+	ErrAgentHasAMPCredentials = errors.New("this agent has a control-plane identity; create a new agent with a trusted identity provider instead")
+
 	ErrInvalidAdapterType   = errors.New("invalid adapter type")
 	ErrGatewayUnreachable   = errors.New("gateway unreachable")
 	ErrInvalidGatewayConfig = errors.New("invalid gateway configuration")
