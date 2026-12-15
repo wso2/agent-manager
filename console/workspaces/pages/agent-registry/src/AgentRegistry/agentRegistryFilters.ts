@@ -451,8 +451,20 @@ export function countByManagement(
   return counts;
 }
 
-/** The latest deployment across the agent's environments; null when never deployed. */
+/** What Last deployed shows for an external agent, which Agent Manager never deploys. */
+export const NOT_APPLICABLE = "N/A";
+
+/** Whether Agent Manager deploys the agent: an external agent runs elsewhere. */
+export function isDeployedByAgentManager(agent: Pick<AgentRegistryEntry, "hosting">): boolean {
+  return agent.hosting !== "external";
+}
+
+/**
+ * The latest deployment across the agent's environments; null when never deployed, and
+ * always for an external agent, which Agent Manager does not deploy.
+ */
 export function lastDeployedAt(agent: AgentRegistryEntry): string | null {
+  if (!isDeployedByAgentManager(agent)) return null;
   const times = agent.environments
     .map((env) => env.lastDeployedAt)
     .filter((t): t is string => t !== null);
