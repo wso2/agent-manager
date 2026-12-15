@@ -32,19 +32,29 @@ const (
 	scanCommandsPerOrg        = 20
 )
 
-// scanCommandCount counts the scan commands generated in the current minute,
-// per connection and per organization, in this process. The counts start
-// again at zero once a minute has passed. The zero value is ready to use.
-type scanCommandCount struct {
+// The connection tests a connection, and an organization, may run in one
+// minute. Each test can take up to shadowConnectionTestTimeout and calls the
+// platform.
+const (
+	sourceTestsPerConnection = 5
+	sourceTestsPerOrg        = 20
+)
+
+// perMinuteCount counts what was done in the current minute, per connection
+// and per organization, in this process. The counts start again at zero once
+// a minute has passed. The zero value is ready to use.
+type perMinuteCount struct {
 	mu      sync.Mutex
 	started time.Time
 	counts  map[string]int
 }
 
-// take counts one scan command of connectionID in ouID at now. It fails with
-// utils.ErrShadowScanCommandLimit, counting nothing, when the connection or
-// the organization has generated its scan commands for this minute.
-func (c *scanCommandCount) take(ouID string, connectionID uuid.UUID, now time.Time) error {
+// takeWithin counts one use by connectionID in ouID at now. It fails with
+// limitErr, counting nothing, when the connection has had perConnection uses
+// this minute or the organization perOrg.
+func (c *perMinuteCount) takeWithin(
+	perConnection, perOrg int, limitErr error, ouID string, connectionID uuid.UUID, now time.Time,
+) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	// A new minute starts the counts again.
@@ -53,15 +63,39 @@ func (c *scanCommandCount) take(ouID string, connectionID uuid.UUID, now time.Ti
 	}
 	conn, org := "connection:"+connectionID.String(), "org:"+ouID
 	// Each source has its own share, so one source cannot use up another's.
-	if c.counts[conn] >= scanCommandsPerConnection {
-		return utils.ErrShadowScanCommandLimit
+	if c.counts[conn] >= perConnection {
+		return limitErr
 	}
 	// The organization's limit still holds when its sources are deleted and
 	// added again, which gives them new IDs.
-	if c.counts[org] >= scanCommandsPerOrg {
-		return utils.ErrShadowScanCommandLimit
+	if c.counts[org] >= perOrg {
+		return limitErr
 	}
 	c.counts[conn]++
 	c.counts[org]++
 	return nil
+}
+
+// scanCommandCount counts the scan commands generated in the current minute.
+// The zero value is ready to use.
+type scanCommandCount struct{ perMinuteCount }
+
+// take counts one scan command of connectionID in ouID at now. It fails with
+// utils.ErrShadowScanCommandLimit, counting nothing, when the connection or
+// the organization has generated its scan commands for this minute.
+func (c *scanCommandCount) take(ouID string, connectionID uuid.UUID, now time.Time) error {
+	return c.takeWithin(scanCommandsPerConnection, scanCommandsPerOrg, utils.ErrShadowScanCommandLimit,
+		ouID, connectionID, now)
+}
+
+// sourceTestCount counts the connection tests run in the current minute,
+// apart from the scan commands. The zero value is ready to use.
+type sourceTestCount struct{ perMinuteCount }
+
+// take counts one test of connectionID in ouID at now. It fails with
+// utils.ErrShadowSourceTestLimit, counting nothing, when the connection or
+// the organization has run its tests for this minute.
+func (c *sourceTestCount) take(ouID string, connectionID uuid.UUID, now time.Time) error {
+	return c.takeWithin(sourceTestsPerConnection, sourceTestsPerOrg, utils.ErrShadowSourceTestLimit,
+		ouID, connectionID, now)
 }

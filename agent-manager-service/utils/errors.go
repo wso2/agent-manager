@@ -182,6 +182,9 @@ var (
 	// ErrShadowScanCommandLimit is a scan command refused because its source,
 	// or its organization, generated as many as it may this minute.
 	ErrShadowScanCommandLimit = errors.New("too many scan commands")
+	// ErrShadowSourceTestLimit is a connection test refused because its
+	// source, or its organization, ran as many as it may this minute.
+	ErrShadowSourceTestLimit  = errors.New("too many source tests")
 	ErrShadowAlreadyOnboarded = errors.New("the agent is already onboarded")
 	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
 	// scan that is no longer waiting for results: it was published already,

@@ -158,6 +158,7 @@ type shadowAgentService struct {
 	now           func() time.Time
 	runner        ShadowScanRunner
 	commands      scanCommandCount
+	tests         sourceTestCount
 }
 
 // NewShadowAgentService creates a ShadowAgentService. It refuses source code
@@ -482,6 +483,10 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, ouID string, id
 	connector, ok := s.connectors[c.Provider]
 	if !ok {
 		return nil, fmt.Errorf("no connector for provider %q", c.Provider)
+	}
+	// Limit how often tests are run, before the platform is called.
+	if err := s.tests.take(ouID, c.ID, s.now()); err != nil {
+		return nil, err
 	}
 	tctx, cancel := context.WithTimeout(ctx, shadowConnectionTestTimeout)
 	defer cancel()
