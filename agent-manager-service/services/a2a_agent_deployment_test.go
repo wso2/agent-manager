@@ -211,14 +211,17 @@ func TestGenerateProxiedA2AAgentYAMLCarriesTheSecretOnlyAsARef(t *testing.T) {
 // path. A path that is more than that is a legacy agent's routing and stays.
 func TestA2AUpstreamURL(t *testing.T) {
 	for serviceURL, want := range map[string]string{
-		"http://h:9099":     "http://h:9099",
-		"http://h:9099/":    "http://h:9099",
-		"http://h:9099/v1":  "http://h:9099/v1",
-		"http://h:9099/v1/": "http://h:9099/v1",
+		"http://h:9099":       "http://h:9099",
+		"http://h:9099/":      "http://h:9099",
+		"http://h:9099/v1":    "http://h:9099/v1",
+		"http://h:9099/v1/":   "http://h:9099/v1",
+		"http://h:9099/api//": "http://h:9099/api",
 	} {
 		upstream, err := a2aUpstreamURL(serviceURL)
 		require.NoError(t, err, serviceURL)
 		assert.Equal(t, want, upstream, serviceURL)
+		// Drifted normalises the published upstream again; a second pass must not change it, or every check re-renders.
+		assert.True(t, sameA2AUpstream(upstream, upstream), serviceURL)
 	}
 	for _, serviceURL := range []string{"", "://bad", "/v1"} {
 		_, err := a2aUpstreamURL(serviceURL)

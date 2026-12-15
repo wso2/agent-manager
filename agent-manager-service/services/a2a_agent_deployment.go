@@ -58,13 +58,14 @@ func a2aDefaultTransports() []A2ATransport {
 // a2aUpstreamURL is the gateway upstream for a hosted agent: its service URL. OpenChoreo copies the endpoint's base path
 // into it, and "/" is what every new A2A agent has, so that is dropped; the gateway fetches the card from the upstream
 // root and the bindings live at the agent's A2A base path. A longer path belongs to an agent created before the base
-// path existed, which is forwarded to that path and keeps being.
+// path existed, which is forwarded to that path and keeps being. Every trailing slash goes, so normalising a
+// published upstream again leaves it as it is.
 func a2aUpstreamURL(serviceURL string) (string, error) {
 	parsed, err := url.Parse(serviceURL)
 	if err != nil || parsed.Scheme == "" || parsed.Host == "" {
 		return "", fmt.Errorf("the agent's service URL %q is not an absolute URL", serviceURL)
 	}
-	return parsed.Scheme + "://" + parsed.Host + strings.TrimSuffix(parsed.Path, "/"), nil
+	return parsed.Scheme + "://" + parsed.Host + strings.TrimRight(parsed.Path, "/"), nil
 }
 
 // a2aTransportsFor publishes both bindings at a hosted agent's A2A base path; none keeps /rpc and /rest.
