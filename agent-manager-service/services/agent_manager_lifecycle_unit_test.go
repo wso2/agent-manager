@@ -20,6 +20,7 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -160,8 +161,8 @@ func deletePlatform(deleteErr error) *repomocks.PlatformRepositoryMock {
 		GetProjectFunc: func(context.Context, string, string) (*models.ProjectResponse, error) {
 			return &models.ProjectResponse{Name: "p"}, nil
 		},
-		CheckDeleteAgentFunc:  func(context.Context, string, string, string) error { return nil },
-		MarkAgentDeletingFunc: func(context.Context, string, string, string) error { return nil },
+		CheckDeleteAgentFunc:  func(context.Context, string, string, string) (time.Time, error) { return time.Time{}, nil },
+		MarkAgentDeletingFunc: func(context.Context, string, string, string, time.Time) error { return nil },
 		DeleteAgentFunc:       func(context.Context, string, string, string) error { return deleteErr },
 	}
 }
@@ -171,7 +172,7 @@ func TestDeleteAgent_RevokesIdentitiesAndAudits(t *testing.T) {
 	ctx := audit.WithRecorder(context.Background(), rec)
 	var order []string
 	platform := deletePlatform(nil)
-	platform.MarkAgentDeletingFunc = func(context.Context, string, string, string) error {
+	platform.MarkAgentDeletingFunc = func(context.Context, string, string, string, time.Time) error {
 		order = append(order, "mark")
 		return nil
 	}
@@ -214,7 +215,7 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 		"module refuses": {
 			platform: func() *repomocks.PlatformRepositoryMock {
 				p := deletePlatform(nil)
-				p.CheckDeleteAgentFunc = func(context.Context, string, string, string) error { return errRefused }
+				p.CheckDeleteAgentFunc = func(context.Context, string, string, string) (time.Time, error) { return time.Time{}, errRefused }
 				return p
 			},
 			ctx:  func() context.Context { return audit.WithRecorder(context.Background(), &recordingAuditor{}) },
@@ -228,7 +229,7 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 		"deletion marker unavailable": {
 			platform: func() *repomocks.PlatformRepositoryMock {
 				p := deletePlatform(nil)
-				p.MarkAgentDeletingFunc = func(context.Context, string, string, string) error {
+				p.MarkAgentDeletingFunc = func(context.Context, string, string, string, time.Time) error {
 					return utils.ErrResourceBeingDeleted
 				}
 				return p
@@ -250,7 +251,10 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 
 func TestDeleteAgent_MissingAgentIsNotAnError(t *testing.T) {
 	platform := deletePlatform(utils.ErrAgentNotFound)
-	platform.CheckDeleteAgentFunc = func(context.Context, string, string, string) error { return utils.ErrAgentNotFound }
+	platform.CheckDeleteAgentFunc = func(context.Context, string, string, string) (time.Time, error) {
+		return time.Time{}, utils.ErrAgentNotFound
+	}
+	platform.MarkAgentDeletingFunc = func(context.Context, string, string, string, time.Time) error { return utils.ErrAgentNotFound }
 	svc := &agentManagerService{platform: platform, logger: discardLogger()}
 	require.NoError(t, svc.DeleteAgent(auditableCtx(t), "ou-1", "p", "gone"))
 
@@ -259,6 +263,21 @@ func TestDeleteAgent_MissingAgentIsNotAnError(t *testing.T) {
 	svc.platform = deletePlatform(errDB)
 	require.ErrorIs(t, svc.DeleteAgent(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot"), errDB)
 	assert.Contains(t, outcomes(rec), string(audit.ActionAgentDelete)+":"+string(audit.OutcomeFailure), "a failed delete is recorded as failed")
+}
+
+func TestDeleteAgent_FinishesAfterRequestCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(auditableCtx(t))
+	platform := deletePlatform(nil)
+	platform.MarkAgentDeletingFunc = func(context.Context, string, string, string, time.Time) error {
+		cancel()
+		return nil
+	}
+	platform.DeleteAgentFunc = func(ctx context.Context, _, _, _ string) error {
+		assert.NoError(t, ctx.Err(), "final deletion must outlive the cancelled request")
+		return nil
+	}
+	svc := &agentManagerService{platform: platform, logger: discardLogger()}
+	require.NoError(t, svc.DeleteAgent(ctx, "ou-1", "p", "bot"))
 }
 
 func TestGenerateName(t *testing.T) {

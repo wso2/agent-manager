@@ -36,6 +36,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -344,7 +345,9 @@ func TestDeletingAgentRefusesIdentityAndBasicUpdates(t *testing.T) {
 	require.NoError(t, err)
 	_, err = repo.CreateAgent(ctx, ou, "p", CreateAgentInput{Name: "deleting", ProvisioningType: "external"})
 	require.NoError(t, err)
-	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "p", "deleting"))
+	validatedAt, err := repo.CheckDeleteAgent(ctx, ou, "p", "deleting")
+	require.NoError(t, err)
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "p", "deleting", validatedAt))
 	_, err = repo.UpdateAgentBasicInfo(ctx, ou, "p", "deleting", UpdateAgentInput{
 		DisplayName: "changed", SetIdentity: true, Identity: extID(testIssuer, "sub", "deleting"),
 	})
@@ -356,6 +359,30 @@ func TestDeletingAgentRefusesIdentityAndBasicUpdates(t *testing.T) {
 	assert.Nil(t, got.Identity)
 	assert.NotEqual(t, "changed", got.DisplayName)
 	require.NoError(t, repo.DeleteAgent(ctx, ou, "p", "deleting"))
+}
+
+func TestDeleteValidationCannotMarkChangedIdentity(t *testing.T) {
+	ctx := context.Background()
+	repo := NewPlatformRepo(db.GetDB())
+	ou := newOrg(t)
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "validate"})
+	require.NoError(t, err)
+	_, err = repo.CreateAgent(ctx, ou, "validate", CreateAgentInput{Name: "bot", ProvisioningType: "external"})
+	require.NoError(t, err)
+	validatedAt, err := repo.CheckDeleteAgent(ctx, ou, "validate", "bot")
+	require.NoError(t, err)
+	_, err = repo.UpdateAgentBasicInfo(ctx, ou, "validate", "bot", UpdateAgentInput{
+		DisplayName: "Changed", SetIdentity: true, Identity: extID(testIssuer, "sub", "bot"),
+	})
+	require.NoError(t, err)
+	require.ErrorIs(t, repo.MarkAgentDeleting(ctx, ou, "validate", "bot", validatedAt), httpx.ErrConflict)
+	got, err := repo.GetAgent(ctx, ou, "validate", "bot")
+	require.NoError(t, err)
+	require.NotNil(t, got.Identity)
+	assert.Equal(t, "Changed", got.DisplayName)
+	currentAt, err := repo.CheckDeleteAgent(ctx, ou, "validate", "bot")
+	require.NoError(t, err)
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "validate", "bot", currentAt))
 }
 
 // With every statement logged, no claim value reaches the logs: identity rows and

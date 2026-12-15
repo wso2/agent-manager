@@ -181,6 +181,22 @@ func TestAMPCredentialRoutesWithThunderBackedSource(t *testing.T) {
 	assert.Equal(t, "client", revoked.ClientID)
 }
 
+func TestTrustedIdPRolesAndGroupsWithoutThunderModule(t *testing.T) {
+	svc := &agentManagerService{platform: agentWithIdentity(storedIdentity()), logger: discardLogger()}
+	roles, err := svc.GetAgentRoles(context.Background(), "ou", "p", "a", models.DefaultEnvironmentName)
+	require.NoError(t, err)
+	assert.Empty(t, roles)
+	groups, err := svc.GetAgentGroups(context.Background(), "ou", "p", "a", models.DefaultEnvironmentName)
+	require.NoError(t, err)
+	assert.Empty(t, groups)
+
+	svc.platform = agentWithoutExternalIdentity()
+	_, err = svc.GetAgentRoles(context.Background(), "ou", "p", "a", models.DefaultEnvironmentName)
+	require.ErrorIs(t, err, utils.ErrAgentIdentityNotProvisioned)
+	_, err = svc.GetAgentGroups(context.Background(), "ou", "p", "a", models.DefaultEnvironmentName)
+	require.ErrorIs(t, err, utils.ErrAgentIdentityNotProvisioned)
+}
+
 // captureLogger is a logger whose output the test reads.
 func captureLogger() (*slog.Logger, *bytes.Buffer) {
 	var buf bytes.Buffer

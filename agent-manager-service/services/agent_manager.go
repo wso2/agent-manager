@@ -527,7 +527,8 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 	// refusal leaves the agent and everything it owns in place. The check and
 	// the delete share one operation, so they see the same modules.
 	ctx = coreext.Start(ctx, modkit.ResourceAgent)
-	if err := s.platform.CheckDeleteAgent(ctx, ouID, projectName, agentName); err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
+	validatedAt, err := s.platform.CheckDeleteAgent(ctx, ouID, projectName, agentName)
+	if err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
 		return err
 	}
 
@@ -546,7 +547,7 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		return auditErr
 	}
 
-	if err := s.platform.MarkAgentDeleting(ctx, ouID, projectName, agentName); err != nil {
+	if err := s.platform.MarkAgentDeleting(ctx, ouID, projectName, agentName, validatedAt); err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
 		deleteAttempt.Complete(ctx, err)
 		return err
 	}
@@ -559,8 +560,10 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		s.agentThunderProvisioning.DeleteAllBindings(cleanupCtx, ouID, projectName, agentName)
 	}
 
-	err := s.platform.DeleteAgent(ctx, ouID, projectName, agentName)
-	deleteAttempt.Complete(ctx, err)
+	deleteCtx, cancelDelete := detachedCleanupContext(ctx)
+	defer cancelDelete()
+	err = s.platform.DeleteAgent(deleteCtx, ouID, projectName, agentName)
+	deleteAttempt.Complete(deleteCtx, err)
 	if err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
 		s.logger.Error("Failed to delete agent", "agentName", agentName, "error", err)
 		return err
@@ -643,14 +646,14 @@ func (s *agentManagerService) requireVisibleEnvironment(ctx context.Context, ouI
 // one environment, if that environment is part of this project's deployment
 // pipeline.
 func (s *agentManagerService) GetAgentRoles(ctx context.Context, ouID, projectName, agentName, environmentName string) ([]thundersvc.ThunderRole, error) {
-	if s.agentThunderProvisioning == nil {
-		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, environmentName)
-	}
 	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
 		return nil, err
 	}
 	if excluded, err := s.excludesThunder(ctx, ouID, projectName, agentName); err != nil || excluded {
 		return []thundersvc.ThunderRole{}, err
+	}
+	if s.agentThunderProvisioning == nil {
+		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, environmentName)
 	}
 	return s.agentThunderProvisioning.GetAgentRoles(ctx, ouID, projectName, agentName, environmentName)
 }
@@ -659,14 +662,14 @@ func (s *agentManagerService) GetAgentRoles(ctx context.Context, ouID, projectNa
 // one environment, if that environment is part of this project's deployment
 // pipeline.
 func (s *agentManagerService) GetAgentGroups(ctx context.Context, ouID, projectName, agentName, environmentName string) ([]thundersvc.ThunderGroup, error) {
-	if s.agentThunderProvisioning == nil {
-		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, environmentName)
-	}
 	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
 		return nil, err
 	}
 	if excluded, err := s.excludesThunder(ctx, ouID, projectName, agentName); err != nil || excluded {
 		return []thundersvc.ThunderGroup{}, err
+	}
+	if s.agentThunderProvisioning == nil {
+		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, environmentName)
 	}
 	return s.agentThunderProvisioning.GetAgentGroups(ctx, ouID, projectName, agentName, environmentName)
 }

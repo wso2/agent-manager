@@ -22,6 +22,7 @@ import (
 	"errors"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -254,8 +255,10 @@ func TestPlatformRepoAgents(t *testing.T) {
 	assert.Empty(t, got.Labels)
 
 	require.ErrorIs(t, updateInfo(ctx, repo, ou, "p1", "ghost", "", "", nil), utils.ErrAgentNotFound)
-	require.ErrorIs(t, repo.CheckDeleteAgent(ctx, ou, "p1", "ghost"), utils.ErrAgentNotFound)
-	require.NoError(t, repo.CheckDeleteAgent(ctx, ou, "p1", "bot"))
+	_, err = repo.CheckDeleteAgent(ctx, ou, "p1", "ghost")
+	require.ErrorIs(t, err, utils.ErrAgentNotFound)
+	_, err = repo.CheckDeleteAgent(ctx, ou, "p1", "bot")
+	require.NoError(t, err)
 
 	// Deleting an agent removes its labels with it (ON DELETE CASCADE).
 	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "", &map[string]string{"k": "v"}))
@@ -266,6 +269,35 @@ func TestPlatformRepoAgents(t *testing.T) {
 	require.NoError(t, gdb.Model(&models.AgentLabel{}).Where("org_id = ?", ou).Count(&labels).Error)
 	assert.Zero(t, labels)
 	require.ErrorIs(t, repo.DeleteAgent(ctx, ou, "p1", "bot"), utils.ErrAgentNotFound)
+}
+
+func TestAgentReadsDoNotQueueBehindSQLiteWriter(t *testing.T) {
+	gdb := db.GetDB()
+	if gdb.Name() != "sqlite" {
+		t.Skip("SQLite writer gate test")
+	}
+	repo := NewPlatformRepo(gdb)
+	ou := newOrg(t)
+	ctx := context.Background()
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "reads"})
+	require.NoError(t, err)
+	_, err = repo.CreateAgent(ctx, ou, "reads", CreateAgentInput{Name: "bot", ProvisioningType: "external", Labels: map[string]string{"team": "core"}})
+	require.NoError(t, err)
+
+	writer := gdb.Begin()
+	require.NoError(t, writer.Error)
+	defer writer.Rollback()
+	// A long-running writer must not keep a read-only snapshot waiting for its turn.
+	ctx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	got, err := repo.GetAgent(ctx, ou, "reads", "bot")
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"team": "core"}, got.Labels)
+	list, err := repo.ListAgents(ctx, ou, "reads")
+	require.NoError(t, err)
+	require.Len(t, list, 1)
+	_, err = repo.CheckDeleteAgent(ctx, ou, "reads", "bot")
+	require.NoError(t, err)
 }
 
 // recordingHost is a module host whose hooks record what they see and can refuse one phase.
@@ -325,7 +357,8 @@ func TestPlatformRepoAgentHooksAndEvents(t *testing.T) {
 	assert.Equal(t, ou, h.events[0].OrgID)
 
 	// CheckDeleteAgent runs validate outside any transaction; DeleteAgent finalizes and emits.
-	require.NoError(t, repo.CheckDeleteAgent(ctx, ou, "hooks", "a"))
+	_, err = repo.CheckDeleteAgent(ctx, ou, "hooks", "a")
+	require.NoError(t, err)
 	assert.Equal(t, []string{"delete:validate"}, h.phases)
 	assert.Equal(t, []bool{false}, h.withTx)
 	assert.Equal(t, map[string]string{"x": "1"}, h.objects[0]["labels"], "hooks see the stored agent")
