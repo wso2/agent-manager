@@ -19,6 +19,7 @@ package kvv2
 import (
 	"bytes"
 	"context"
+	"crypto/tls"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -76,11 +77,18 @@ func TestAbandonDestroysAValueTheWriterStoredFirst(t *testing.T) {
 
 func TestAbandonFailsWhenTheTokenCannotDestroy(t *testing.T) {
 	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
-		v, _ := newTestVault(t, flavor, func(w http.ResponseWriter, _ *http.Request) { w.WriteHeader(http.StatusForbidden) })
+		v, calls := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
+			if r.Method == http.MethodPut {
+				w.WriteHeader(http.StatusForbidden)
+				return
+			}
+			_, _ = io.WriteString(w, `{"data":{"version":1}}`)
+		})
 		ref := testRef()
 		path, err := v.Reserve(ref)
 		require.NoError(t, err)
 		require.ErrorContains(t, v.Abandon(t.Context(), ref, path), "HTTP 403")
+		assert.Contains(t, *calls, "PUT /v1/secret/destroy/"+path)
 	})
 }
 
@@ -141,6 +149,7 @@ func TestCheckFailures(t *testing.T) {
 			want   string
 		}{
 			"missing mount": {http.StatusNotFound, `{"errors":["no handler for route \"nope/data/amp/healthz\". route entry not found."]}`, "mount does not exist"},
+			"deleted probe": {http.StatusNotFound, `{"data":{"metadata":{"version":1,"destroyed":false}}}`, "health probe amp/healthz is deleted"},
 			"404 no body":   {http.StatusNotFound, ``, "mount does not exist"},
 			"forbidden":     {http.StatusForbidden, `{"errors":["permission denied"]}`, "HTTP 403"},
 			"unavailable":   {http.StatusServiceUnavailable, ``, "HTTP 503"},
@@ -169,6 +178,7 @@ func TestSealRefusesValuesItCouldNotReadBack(t *testing.T) {
 				var req writeRequest
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
 				stored[r.URL.Path] = req.Data.Value
+				_, _ = io.WriteString(w, `{"data":{"version":1}}`)
 			case http.MethodGet:
 				var res readResponse
 				res.Data.Data.Value = stored[r.URL.Path]
@@ -232,7 +242,8 @@ func TestHTTPSKeepsVerificationAndRefusesRedirects(t *testing.T) {
 		v, err := New(flavor, server.URL, staticToken("token"), "")
 		require.NoError(t, err)
 		err = v.Check(context.Background())
-		require.Error(t, err, "the test server's certificate is not trusted")
+		var certificateErr *tls.CertificateVerificationError
+		require.ErrorAs(t, err, &certificateErr)
 
 		v.client.Transport = server.Client().Transport
 		err = v.Check(context.Background())
@@ -297,6 +308,7 @@ func TestSealOpenDestroyRoundTrip(t *testing.T) {
 				var body writeRequest
 				require.NoError(t, json.NewDecoder(r.Body).Decode(&body))
 				stored[r.URL.Path] = body.Data.Value
+				_, _ = io.WriteString(w, `{"data":{"version":1}}`)
 			case http.MethodGet:
 				require.NoError(t, json.NewEncoder(w).Encode(map[string]any{"data": map[string]any{"data": secretData{Value: stored[r.URL.Path]}}}))
 			}
@@ -510,6 +522,48 @@ func TestAbandonRequiresEvidenceAfterDeniedMarker(t *testing.T) {
 				require.Error(t, err)
 			}
 			assert.Len(t, *calls, 2)
+		}
+	})
+}
+
+func TestAbandonDestroysSoftDeletedVersion(t *testing.T) {
+	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
+		v, calls := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
+			switch r.Method {
+			case http.MethodPost:
+				w.WriteHeader(http.StatusForbidden)
+			case http.MethodGet:
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = io.WriteString(w, `{"data":{"metadata":{"version":1,"destroyed":false}}}`)
+			}
+		})
+		ref := testRef()
+		path, err := v.Reserve(ref)
+		require.NoError(t, err)
+		require.NoError(t, v.Abandon(t.Context(), ref, path))
+		assert.Contains(t, *calls, "PUT /v1/secret/destroy/"+path)
+	})
+}
+
+func TestUnconfirmedVersionCannotBePublishedOrAbandoned(t *testing.T) {
+	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
+		for _, body := range []string{"", `{}`, `{"data":{"version":2}}`} {
+			probe := kvServer(t, true)
+			v, calls := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
+				if strings.HasSuffix(r.URL.Path, "/amp/healthz") {
+					probe(w, r)
+					return
+				}
+				_, _ = io.WriteString(w, body)
+			})
+			ref := testRef()
+			path, err := v.Reserve(ref)
+			require.NoError(t, err)
+			sealed, err := v.Seal(t.Context(), ref, []byte("test"), nil)
+			require.Error(t, err)
+			assert.Empty(t, sealed.ExternalRef)
+			require.Error(t, v.Abandon(t.Context(), ref, path))
+			assert.NotContains(t, *calls, "PUT /v1/secret/destroy/"+path)
 		}
 	})
 }

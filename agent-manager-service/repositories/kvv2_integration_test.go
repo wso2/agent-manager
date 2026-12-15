@@ -110,6 +110,14 @@ func testKVReferenceOnly(t *testing.T, k kvServer) {
 	k.skipUnlessConfigured(t)
 	adminToken := k.env("TOKEN")
 	k.newVault(t, k.staticToken(t, adminToken), k.env("KV_MOUNT")) // Validate transport before privileged setup.
+	fresh := "amp-kv2-" + NewID().String()
+	k.adminCall(t, t.Context(), adminToken, http.MethodPost, "sys/mounts/"+fresh, map[string]any{"type": "kv", "options": map[string]string{"version": "2"}})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
+		defer cancel()
+		k.adminCall(t, ctx, adminToken, http.MethodDelete, "sys/mounts/"+fresh, nil)
+	})
+	t.Setenv(k.key("KV_MOUNT"), fresh)
 	t.Setenv(k.key("TOKEN"), k.tokenWithDocumentedPolicy(t))
 	ctx := t.Context()
 	gdb := db.GetDB()
@@ -150,6 +158,12 @@ func testKVReferenceOnly(t *testing.T, k kvServer) {
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, "legacy", string(legacy))
+
+	// A scoped reader can check the mount before any writer has created the probe.
+	readOnly := k.newVault(t, k.staticToken(t, k.tokenWithPolicy(t, adminToken, "amp-api-read-only-"+NewID().String(),
+		`path "`+fresh+`/data/amp/*" { capabilities = ["read"] }
+path "sys/capabilities-self" { capabilities = ["update"] }`)), fresh)
+	require.NoError(t, readOnly.CheckRead(ctx))
 
 	require.NoError(t, write(gdb, "first"))
 	first := checkValue("first")
@@ -195,16 +209,6 @@ func testKVReferenceOnly(t *testing.T, k kvServer) {
 	}), "different value")
 	checkValue("first")
 
-	// A scoped reader can check the mount before any writer has created the probe.
-	kvMount := k.env("KV_MOUNT")
-	if kvMount == "" {
-		kvMount = "secret"
-	}
-	readOnly := k.newVault(t, k.staticToken(t, k.tokenWithPolicy(t, adminToken, "amp-api-read-only",
-		`path "`+kvMount+`/data/amp/*" { capabilities = ["read"] }
-path "sys/capabilities-self" { capabilities = ["update"] }`)), k.env("KV_MOUNT"))
-	require.NoError(t, readOnly.CheckRead(ctx))
-
 	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
 	// may read anywhere: the server answers 404 for both a missing key and a missing mount.
 	require.NoError(t, writer.(vault.Checker).Check(ctx))
@@ -248,7 +252,7 @@ path "sys/capabilities-self" { capabilities = ["update"] }`)), k.env("KV_MOUNT")
 		defer cancel()
 		k.adminCall(t, cleanupCtx, adminToken, http.MethodDelete, "sys/mounts/"+kv1, nil)
 	})
-	// Last: the policy installed here replaces the one the token above runs under.
+	// Scope a separate policy to the temporary KV v1 mount.
 	t.Setenv(k.key("KV_MOUNT"), kv1)
 	t.Setenv(k.key("TOKEN"), adminToken)
 	kv1Vault := k.newVault(t, k.staticToken(t, k.tokenWithDocumentedPolicy(t)), kv1)
@@ -323,6 +327,11 @@ func (k kvServer) tokenWithPolicyName(t *testing.T, policyName string) string {
 func (k kvServer) tokenWithPolicy(t *testing.T, adminToken, name, policy string) string {
 	t.Helper()
 	k.adminCall(t, t.Context(), adminToken, http.MethodPut, "sys/policies/acl/"+name, map[string]string{"policy": policy})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
+		defer cancel()
+		k.adminCall(t, ctx, adminToken, http.MethodDelete, "sys/policies/acl/"+name, nil)
+	})
 	req, err := k.adminRequest(t.Context(), adminToken, http.MethodPost, "auth/token/create",
 		strings.NewReader(`{"policies":["`+name+`"],"no_default_policy":true,"ttl":"5m"}`))
 	require.NoError(t, err)

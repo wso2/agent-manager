@@ -293,7 +293,7 @@ jobs:
 
       - name: Remove HashiCorp Vault
         if: always()
-        run: docker rm -f "$HCVAULT_CONTAINER" || true
+        run: docker rm -fv "$HCVAULT_CONTAINER" || true
 
   coverage:
     name: Coverage

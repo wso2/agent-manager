@@ -302,6 +302,22 @@ func (v *Vault) Reserve(ref vault.Ref) (string, error) {
 	return prefix + ref.OperationID.String(), nil
 }
 
+// createVersion verifies the server committed the first version at this reserved path.
+func (v *Vault) createVersion(ctx context.Context, path string, body writeRequest) error {
+	var result struct {
+		Data struct {
+			Version int `json:"version"`
+		} `json:"data"`
+	}
+	if err := v.request(ctx, http.MethodPost, "/data/"+path, body, &result); err != nil {
+		return err
+	}
+	if result.Data.Version != 1 {
+		return errors.New("KV v2 did not confirm creation of version 1")
+	}
+	return nil
+}
+
 // Abandon leaves a KV metadata tombstone. CAS=0 on Seal can no longer
 // recreate a value even if its original HTTP request reached the server late.
 func (v *Vault) Abandon(ctx context.Context, ref vault.Ref, path string) error {
@@ -314,7 +330,7 @@ func (v *Vault) Abandon(ctx context.Context, ref vault.Ref, path string) error {
 	// not grant, so the server answers 403 rather than a CAS 400 there. A denial alone does
 	// not prove that a version exists. Destroy on an absent key may succeed.
 	marker := writeRequest{Options: casOptions{Version: 0}, Data: secretData{Value: nil}}
-	err := v.request(ctx, http.MethodPost, "/data/"+path, marker, nil)
+	err := v.createVersion(ctx, path, marker)
 	var status requestError
 	if err != nil && (!errors.As(err, &status) || (status.code != http.StatusBadRequest && status.code != http.StatusForbidden)) {
 		return err
@@ -323,12 +339,14 @@ func (v *Vault) Abandon(ctx context.Context, ref vault.Ref, path string) error {
 		var existing readResponse
 		readErr := v.request(ctx, http.MethodGet, "/data/"+path, nil, &existing)
 		if readErr != nil {
-			if errors.As(readErr, &status) && status.destroyed {
+			if !errors.As(readErr, &status) || status.version != 1 {
+				return fmt.Errorf("verify reserved version after marker conflict: %w", readErr)
+			}
+			if status.destroyed {
 				return nil
 			}
-			return fmt.Errorf("verify reserved version after marker conflict: %w", readErr)
-		}
-		if existing.Data.Metadata == nil || existing.Data.Metadata.Version != 1 {
+			// Soft deletion leaves version metadata and still requires permanent destruction.
+		} else if existing.Data.Metadata == nil || existing.Data.Metadata.Version != 1 {
 			return errors.New("cannot verify reserved version before destroy")
 		}
 	}
@@ -362,6 +380,9 @@ func (v *Vault) check(ctx context.Context, bootstrap bool) error {
 	err := v.request(ctx, http.MethodGet, "/data/"+healthPath, nil, &out)
 	var status requestError
 	if errors.As(err, &status) && status.code == http.StatusNotFound {
+		if status.version > 0 {
+			return fmt.Errorf("%w: KV v2 health probe %s is deleted or destroyed", err, healthPath)
+		}
 		if !status.missingKey {
 			return fmt.Errorf("%w: the KV v2 mount does not exist", err)
 		}
@@ -475,7 +496,7 @@ func (v *Vault) Seal(ctx context.Context, ref vault.Ref, value []byte, _ *vault.
 		return vault.Sealed{}, fmt.Errorf("verify mount before writing credential: %w", err)
 	}
 	body := writeRequest{Options: casOptions{Version: 0}, Data: secretData{Value: value}}
-	if err := v.request(ctx, http.MethodPost, "/data/"+path, body, nil); err != nil {
+	if err := v.createVersion(ctx, path, body); err != nil {
 		return vault.Sealed{}, err
 	}
 	return vault.Sealed{Ciphertext: nil, KeyID: "", ExternalRef: path}, nil
@@ -508,6 +529,7 @@ type requestError struct {
 	code    int
 	// missingKey is a 404 whose body is KV's empty error list, as opposed to one naming a path no mount serves.
 	missingKey bool
+	version    int
 	destroyed  bool
 }
 
@@ -589,7 +611,7 @@ func (v *Vault) call(ctx context.Context, method, path, tok string, body, out an
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		// A provider error body can contain sensitive request data, so only its shape is kept.
-		reqErr := requestError{product: product, method: method, code: res.StatusCode, missingKey: false, destroyed: false}
+		reqErr := requestError{product: product, method: method, code: res.StatusCode, missingKey: false, version: 0, destroyed: false}
 		if res.StatusCode == http.StatusNotFound {
 			var body struct {
 				Data struct {
@@ -602,7 +624,8 @@ func (v *Vault) call(ctx context.Context, method, path, tok string, body, out an
 			}
 			if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&body) == nil {
 				reqErr.missingKey = body.Errors != nil && len(*body.Errors) == 0
-				reqErr.destroyed = body.Data.Metadata.Version == 1 && body.Data.Metadata.Destroyed
+				reqErr.version = body.Data.Metadata.Version
+				reqErr.destroyed = body.Data.Metadata.Destroyed
 			}
 		}
 		return reqErr
