@@ -327,6 +327,7 @@ func TestShadowPublishRunnerScan_RejectsInvalidAgents(t *testing.T) {
 	otherProvider := codeAgent("x", "a", "openai.agent_object")
 	tooMuchEvidence := good
 	tooMuchEvidence.Evidence = make([]models.PublishShadowScanSignal, maxShadowPublishEvidence+1)
+	notScanned := codeAgent("acme/b:agent.py", "b", "github.d1_agent_dependency")
 
 	cases := []struct {
 		name string
@@ -336,6 +337,7 @@ func TestShadowPublishRunnerScan_RejectsInvalidAgents(t *testing.T) {
 		{"empty externalId", models.ShadowScanOptions{}, models.PublishShadowScanRequest{Agents: []models.PublishShadowScanAgent{noID}}},
 		{"no evidence", models.ShadowScanOptions{}, models.PublishShadowScanRequest{Agents: []models.PublishShadowScanAgent{noEvidence}}},
 		{"empty repository", models.ShadowScanOptions{}, models.PublishShadowScanRequest{Agents: []models.PublishShadowScanAgent{noRepo}}},
+		{"repository not scanned", models.ShadowScanOptions{}, models.PublishShadowScanRequest{Agents: []models.PublishShadowScanAgent{notScanned}}},
 		{"unknown evidence code", models.ShadowScanOptions{}, models.PublishShadowScanRequest{Agents: []models.PublishShadowScanAgent{unknownCode}}},
 		{"another provider's code", models.ShadowScanOptions{}, models.PublishShadowScanRequest{Agents: []models.PublishShadowScanAgent{otherProvider}}},
 		{"reviewedBy missing", models.ShadowScanOptions{}, models.PublishShadowScanRequest{
@@ -371,10 +373,16 @@ func TestShadowPublishRunnerScan_RejectsInvalidAgents(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newPublishFixture(models.ShadowProviderGitHub, models.ShadowConnectionConfig{AllRepositories: true}, tc.opts)
 			f.repo.PublishScanResultsFunc = nil // reaching the repository panics
+			if tc.req.ScannedRepositories == nil {
+				tc.req.ScannedRepositories = []string{"a"} // so each case fails for its own reason
+			}
 			_, err := f.publish(auditableCtx(t), &tc.req)
 			require.ErrorIs(t, err, utils.ErrInvalidInput)
-			if tc.name == "repeated externalId" {
+			switch tc.name {
+			case "repeated externalId":
 				assert.Contains(t, err.Error(), `agent 1 ("acme/a:agent.py") repeats an externalId`)
+			case "repository not scanned":
+				assert.Contains(t, err.Error(), `agent 0 ("acme/b:agent.py") is in repository "b", which these results do not list as scanned`)
 			}
 		})
 	}

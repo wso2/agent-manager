@@ -193,7 +193,7 @@ func (s *shadowAgentService) publishRunnerScan(
 		}
 		return shadowPublishedResponse(scan), nil
 	}
-	out, err := shadowPublishFindings(c.Provider, scan.Options, req.Agents)
+	out, err := shadowPublishFindings(c.Provider, org, scan.Options, req.Agents, scanned)
 	if err != nil {
 		return nil, err
 	}
@@ -415,12 +415,20 @@ func checkShadowPublishLimits(req *models.PublishShadowScanRequest) error {
 
 // shadowPublishFindings checks every published agent and turns them into
 // findings for toShadowApply, which applies the same retention rules as a
-// cloud scan. An invalid agent fails the whole publish.
+// cloud scan. An invalid agent fails the whole publish. Each agent's
+// repository must be one of scanned, the results' normalised scanned
+// repositories: the scan command publishes agents only from the repositories
+// it scanned, and an agent filed under any other name would stay listed under
+// a repository the connection does not have.
 func shadowPublishFindings(
-	provider string, opts models.ShadowScanOptions, agents []models.PublishShadowScanAgent,
+	provider, org string, opts models.ShadowScanOptions, agents []models.PublishShadowScanAgent, scanned []string,
 ) (*sa.Result, error) {
 	out := &sa.Result{Findings: make([]*sa.Finding, 0, len(agents))}
 	seen := make(map[string]bool, len(agents))
+	isScanned := make(map[string]bool, len(scanned))
+	for _, r := range scanned {
+		isScanned[r] = true
+	}
 	for i := range agents {
 		a := &agents[i]
 		label := shadowAgentLabel(i, a.ExternalID)
@@ -435,6 +443,10 @@ func shadowPublishFindings(
 		seen[key] = true
 		if strings.TrimSpace(a.Repository) == "" {
 			return nil, fmt.Errorf("%w: %s has no repository", utils.ErrInvalidInput, label)
+		}
+		if !isScanned[sa.NormaliseScope(provider, org, a.Repository)] {
+			return nil, fmt.Errorf("%w: %s is in repository %q, which these results do not list as scanned",
+				utils.ErrInvalidInput, label, sa.Truncate(a.Repository, 100))
 		}
 		if len(a.Evidence) == 0 {
 			return nil, fmt.Errorf("%w: %s has no evidence", utils.ErrInvalidInput, label)
