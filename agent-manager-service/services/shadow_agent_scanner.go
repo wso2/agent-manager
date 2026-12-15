@@ -660,7 +660,7 @@ func toShadowApply(
 				Provider:          c.Provider,
 				Kind:              f.Kind,
 				ExternalID:        sa.Truncate(f.ExternalID, 1024),
-				DisplayName:       sa.SanitizeName(firstNonBlank(f.DisplayName, f.ExternalID)),
+				DisplayName:       firstNonBlank(sa.SanitizeName(f.DisplayName), sa.SanitizeName(f.ExternalID)),
 				Scope:             sa.NormaliseScope(c.Provider, c.Config.Organization, f.Scope),
 				State:             sa.Truncate(f.State, 64),
 				OwnerHint:         sa.MinimiseOwnerHint(f.OwnerHint),
