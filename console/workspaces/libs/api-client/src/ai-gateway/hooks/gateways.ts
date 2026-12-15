@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -25,45 +25,32 @@ import { POLL_INTERVAL } from "../../shared/utils";
 import type {
   CreateSelfHostedGatewayPathParams,
   DeleteGatewayPathParams,
-  DeleteIdentityProviderPathParams,
-  DiscoverOidcPathParams,
-  DiscoverOidcQuery,
   GatewayEnvironmentResponse,
   GatewayListResponse,
   GatewayResponse,
   GatewayTokenListResponse,
   GatewayTokenResponse,
   GetGatewayPathParams,
-  IdentityProvider,
-  IdentityProviderListResponse,
   ListGatewaysPathParams,
   ListGatewaysQuery,
-  ListIdentityProvidersPathParams,
-  OidcDiscoveryResponse,
   RevokeSelfHostedGatewayTokenPathParams,
   SelfHostedGatewayRequest,
   SelfHostedGatewayTokensPathParams,
   SelfHostedGatewayUpdateRequest,
   UpdateSelfHostedGatewayPathParams,
-  UpsertIdentityProviderPathParams,
-  UpsertIdentityProviderRequest,
 } from "@agent-management-platform/types";
 import {
   createSelfHostedGateway,
   deleteGateway,
-  deleteIdentityProvider,
-  discoverOidc,
   gatewayEnvironment,
   gatewayFromDocument,
   gatewayListFromDocuments,
   getGateway,
   listGatewayTokens,
   listGateways,
-  listIdentityProviders,
   revokeGatewayToken,
   rotateGatewayToken,
   updateSelfHostedGateway,
-  upsertIdentityProvider,
 } from "../apis/gateways";
 import { listEnvironments } from "../../agent-runtime/apis/deployments";
 
@@ -148,65 +135,6 @@ export function useGetGateway(
   }, [pollUntilActive, active, queryClient]);
 
   return query;
-}
-
-export function useListIdentityProviders(
-  params: ListIdentityProvidersPathParams,
-) {
-  const gatewayPresent = useUIModulePresent("ai-gateway");
-  const { getToken } = useAuthHooks();
-  return useApiQuery<IdentityProviderListResponse>({
-    queryKey: ["identity-providers", params],
-    queryFn: () => listIdentityProviders(params, getToken),
-    enabled: gatewayPresent && !!params.orgName,
-  });
-}
-
-/**
- * Resolves issuer + JWKS URI from an OIDC discovery URL to auto-fill the Add
- * Identity Provider dialog. Triggered on demand (button click); notifications
- * are suppressed so the dialog can surface success/failure inline.
- */
-export function useDiscoverOidc(params: DiscoverOidcPathParams) {
-  const { getToken } = useAuthHooks();
-  return useApiMutation<OidcDiscoveryResponse, unknown, DiscoverOidcQuery>({
-    mutationFn: (query) => discoverOidc(params, query, getToken),
-    showSuccess: false,
-    showError: false,
-  });
-}
-
-/**
- * Upserts a gateway identity provider via the REST API. Used by the managed
- * (cloud) path of the Add Identity Provider dialog, where the server also patches
- * the gateway runtime config; the self-hosted path renders the script instead.
- */
-export function useUpsertIdentityProvider() {
-  const { getToken } = useAuthHooks();
-  const queryClient = useQueryClient();
-  return useApiMutation<
-    IdentityProvider,
-    unknown,
-    { params: UpsertIdentityProviderPathParams; body: UpsertIdentityProviderRequest }
-  >({
-    action: { verb: 'create', target: 'identity provider' },
-    mutationFn: ({ params, body }) => upsertIdentityProvider(params, body, getToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["identity-providers"] });
-    },
-  });
-}
-
-export function useDeleteIdentityProvider() {
-  const { getToken } = useAuthHooks();
-  const queryClient = useQueryClient();
-  return useApiMutation<void, unknown, DeleteIdentityProviderPathParams>({
-    action: { verb: 'remove', target: 'identity provider' },
-    mutationFn: (params) => deleteIdentityProvider(params, getToken),
-    onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["identity-providers"] });
-    },
-  });
 }
 
 function invalidateGatewayQueries(queryClient: ReturnType<typeof useQueryClient>) {

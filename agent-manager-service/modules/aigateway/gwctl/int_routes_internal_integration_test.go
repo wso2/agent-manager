@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -187,6 +187,7 @@ func intAllRoutes(gateway uuid.UUID) []intRoute {
 		{http.MethodPost, "/artifacts/exists", map[string]any{"artifactIds": []string{id}}},
 		{http.MethodGet, "/applications", nil},
 		{http.MethodPost, "/gateways/" + gateway.String() + "/manifest", map[string]any{}},
+		{http.MethodPost, "/gateways/" + gateway.String() + "/pricing", map[string]any{"gpt-4o": map[string]any{}}},
 		{http.MethodGet, "/llm-providers/" + id, nil},
 		{http.MethodGet, "/llm-proxies/" + id, nil},
 		{http.MethodGet, "/mcp-proxies/" + id, nil},

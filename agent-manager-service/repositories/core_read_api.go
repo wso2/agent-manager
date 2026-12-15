@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -19,22 +19,33 @@ package repositories
 import (
 	"context"
 	"errors"
+	"fmt"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // coreReadAPI is the read API modules get through Runtime.Core. Every query is
 // scoped to the organization the caller names, which must be the one of the
 // request, hook or event the call is made for; only EnsureOrg creates one.
-type coreReadAPI struct{ db *gorm.DB }
+type coreReadAPI struct {
+	db       *gorm.DB
+	secrets  *SecretStore
+	recorder audit.Recorder
+}
 
-// NewCoreReadAPI returns the core read API for modules.
-func NewCoreReadAPI(db *gorm.DB) modkit.CoreAPI { return &coreReadAPI{db: db} }
+// NewCoreReadAPI returns the core read API for modules. Credentials are read from secrets, and each read is recorded
+// through the recorder of the caller's ctx, or else through recorder.
+func NewCoreReadAPI(db *gorm.DB, secrets *SecretStore, recorder audit.Recorder) modkit.CoreAPI {
+	return &coreReadAPI{db: db, secrets: secrets, recorder: recorder}
+}
 
 // parseIDs parses ids that address core rows. A malformed id addresses nothing.
 func parseIDs(ids ...string) ([]uuid.UUID, error) {
@@ -130,13 +141,22 @@ func (c *coreReadAPI) GetProject(ctx context.Context, orgID, projectID string) (
 
 type agentWithProject struct {
 	models.Agent
-	ProjectName string `gorm:"column:project_name"`
+	ProjectName    string     `gorm:"column:project_name"`
+	IdentityID     *uuid.UUID `gorm:"column:identity_id"`
+	IdentitySource string     `gorm:"column:identity_source"`
+	IdentityIssuer string     `gorm:"column:identity_issuer"`
+	IdentityClaims string     `gorm:"column:identity_claims"`
 }
 
 func (c *coreReadAPI) agents(ctx context.Context) *gorm.DB {
-	return c.db.WithContext(ctx).Table("agents").
-		Select("agents.*, projects.name AS project_name").
-		Joins("JOIN projects ON projects.org_id = agents.org_id AND projects.id = agents.project_id")
+	return agentQuery(c.db.WithContext(ctx))
+}
+
+func agentQuery(db *gorm.DB) *gorm.DB {
+	return db.Table("agents").
+		Select("agents.*, projects.name AS project_name, ai.id AS identity_id, ai.source AS identity_source, ai.issuer AS identity_issuer, ai.claims AS identity_claims").
+		Joins("JOIN projects ON projects.org_id = agents.org_id AND projects.id = agents.project_id").
+		Joins("LEFT JOIN agent_external_identities ai ON ai.org_id = agents.org_id AND ai.agent_id = agents.id")
 }
 
 func toAgent(a *agentWithProject) modkit.Agent {
@@ -144,6 +164,36 @@ func toAgent(a *agentWithProject) modkit.Agent {
 		ID: a.ID.String(), OrgID: a.OrgID.String(), ProjectID: a.ProjectID.String(), ProjectName: a.ProjectName,
 		Name: a.Name, DisplayName: a.DisplayName, Provisioning: a.ProvisioningType, CreatedAt: a.CreatedAt,
 	}
+}
+
+// firstAgent is the first of rows, which are not empty, with its identity.
+func firstAgent(rows []agentWithProject) (modkit.Agent, error) {
+	agents, err := toAgents(rows[:1])
+	if err != nil {
+		return modkit.Agent{}, err
+	}
+	return agents[0], nil
+}
+
+// toAgents maps rows of one organization to agents, with their identities
+// from trusted identity providers read in one query.
+func toAgents(rows []agentWithProject) ([]modkit.Agent, error) {
+	out := make([]modkit.Agent, 0, len(rows))
+	for i := range rows {
+		a := toAgent(&rows[i])
+		if rows[i].IdentityID != nil {
+			identity, err := (&models.AgentIdentityRow{
+				Source: models.AgentIdentitySource(rows[i].IdentitySource),
+				Issuer: rows[i].IdentityIssuer, Claims: rows[i].IdentityClaims,
+			}).Identity()
+			if err != nil {
+				return nil, err
+			}
+			a.Identity = toModkitIdentity(&identity)
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
 
 func (c *coreReadAPI) ListAgents(ctx context.Context, orgID, projectID string) ([]modkit.Agent, error) {
@@ -167,11 +217,7 @@ func (c *coreReadAPI) ListAgents(ctx context.Context, orgID, projectID string) (
 	if err := q.Order("agents.name").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	out := make([]modkit.Agent, 0, len(rows))
-	for i := range rows {
-		out = append(out, toAgent(&rows[i]))
-	}
-	return out, nil
+	return toAgents(rows)
 }
 
 func (c *coreReadAPI) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agent, error) {
@@ -190,7 +236,7 @@ func (c *coreReadAPI) GetAgent(ctx context.Context, orgID, agentID string) (modk
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return toAgent(&rows[0]), nil
+	return firstAgent(rows)
 }
 
 func (c *coreReadAPI) ListEnvironments(ctx context.Context, orgID string) ([]modkit.Environment, error) {
@@ -244,7 +290,7 @@ func (c *coreReadAPI) GetAgentByName(ctx context.Context, orgID, projectName, na
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return toAgent(&rows[0]), nil
+	return firstAgent(rows)
 }
 
 func toEnvironment(e *models.Environment) modkit.Environment {
@@ -286,15 +332,14 @@ func (c *coreReadAPI) LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID
 		return modkit.Agent{}, notFound(err)
 	}
 	var rows []agentWithProject
-	if err := tx.WithContext(ctx).Table("agents").Select("agents.*, projects.name AS project_name").
-		Joins("JOIN projects ON projects.org_id = agents.org_id AND projects.id = agents.project_id").
+	if err := agentQuery(tx.WithContext(ctx)).
 		Where("agents.id = ?", ids[1]).Scan(&rows).Error; err != nil {
 		return modkit.Agent{}, err
 	}
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return toAgent(&rows[0]), nil
+	return firstAgent(rows)
 }
 
 // EnsureOrg makes the organization ready, creating its default environment, as the core does on its first request.
@@ -311,3 +356,267 @@ func (c *coreReadAPI) EnsureOrg(ctx context.Context, orgID string) (modkit.Org, 
 	}
 	return modkit.Org{ID: id.String(), Handle: orgHandle(ctx, id.String())}, nil
 }
+
+func toLLMProviderTemplate(t *models.LLMProviderTemplateResponse) modkit.LLMProviderTemplate {
+	out := modkit.LLMProviderTemplate{
+		Handle: t.Handle, DisplayName: t.DisplayName, Description: t.Description, BuiltIn: t.BuiltIn,
+	}
+	if m := t.Metadata; m != nil {
+		out.EndpointURL, out.LogoURL, out.OpenAPISpecURL = m.EndpointURL, m.LogoURL, m.OpenapiSpecURL
+		if a := m.Auth; a != nil {
+			out.AuthType, out.AuthHeader, out.AuthValuePrefix = a.Type, a.Header, a.ValuePrefix
+		}
+	}
+	return out
+}
+
+// orgLLMProviderTemplates are the organization's own templates, oldest first. A read: it never creates the
+// organization.
+func (c *coreReadAPI) orgLLMProviderTemplates(ctx context.Context, orgID, handle string) ([]modkit.LLMProviderTemplate, error) {
+	org, ok := orgRows(orgID)
+	if !ok || foreign(ctx, orgID) {
+		return nil, nil
+	}
+	q := c.db.WithContext(ctx).Where("org_id = ?", org)
+	if handle != "" {
+		q = q.Where("handle = ?", handle)
+	}
+	var rows []models.LLMProviderTemplate
+	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]modkit.LLMProviderTemplate, 0, len(rows))
+	for i := range rows {
+		t, err := templateResponse(&rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, toLLMProviderTemplate(t))
+	}
+	return out, nil
+}
+
+// GetLLMProviderTemplate is the built-in template with the handle, or else the organization's.
+func (c *coreReadAPI) GetLLMProviderTemplate(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error) {
+	if handle == "" {
+		return modkit.LLMProviderTemplate{}, modkit.ErrNotFound
+	}
+	if t, ok := models.BuiltInLLMProviderTemplate(handle); ok {
+		return toLLMProviderTemplate(&t), nil
+	}
+	rows, err := c.orgLLMProviderTemplates(ctx, orgID, handle)
+	if err != nil {
+		return modkit.LLMProviderTemplate{}, err
+	}
+	if len(rows) == 0 {
+		return modkit.LLMProviderTemplate{}, modkit.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// ListLLMProviderTemplates lists the built-in templates, then the organization's.
+func (c *coreReadAPI) ListLLMProviderTemplates(ctx context.Context, orgID string) ([]modkit.LLMProviderTemplate, error) {
+	builtIn := models.BuiltInLLMProviderTemplates()
+	out := make([]modkit.LLMProviderTemplate, 0, len(builtIn))
+	for i := range builtIn {
+		out = append(out, toLLMProviderTemplate(&builtIn[i]))
+	}
+	own, err := c.orgLLMProviderTemplates(ctx, orgID, "")
+	if err != nil {
+		return nil, err
+	}
+	return append(out, own...), nil
+}
+
+// llmProviders are the organization's providers, oldest first, narrowed by where. A read: it never creates the
+// organization.
+func (c *coreReadAPI) llmProviders(ctx context.Context, orgID, where string, args ...any) ([]modkit.LLMProvider, error) {
+	org, ok := orgRows(orgID)
+	if !ok || foreign(ctx, orgID) {
+		return nil, nil
+	}
+	q := c.db.WithContext(ctx).Where("org_id = ?", org)
+	if where != "" {
+		q = q.Where(where, args...)
+	}
+	var rows []models.LLMProvider
+	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]modkit.LLMProvider, 0, len(rows))
+	for i := range rows {
+		p, err := llmProviderResponse(&rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, LLMProviderForModules(p))
+	}
+	return out, nil
+}
+
+func oneLLMProvider(rows []modkit.LLMProvider, err error) (modkit.LLMProvider, error) {
+	if err != nil {
+		return modkit.LLMProvider{}, err
+	}
+	if len(rows) == 0 {
+		return modkit.LLMProvider{}, modkit.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// GetLLMProvider is the organization's provider with the handle.
+func (c *coreReadAPI) GetLLMProvider(ctx context.Context, orgID, handle string) (modkit.LLMProvider, error) {
+	return oneLLMProvider(c.llmProviders(ctx, orgID, "handle = ?", handle))
+}
+
+// GetLLMProviderByID is the organization's provider with the id.
+func (c *coreReadAPI) GetLLMProviderByID(ctx context.Context, orgID, id string) (modkit.LLMProvider, error) {
+	ids, err := parseIDs(id)
+	if err != nil {
+		return modkit.LLMProvider{}, err
+	}
+	return oneLLMProvider(c.llmProviders(ctx, orgID, "id = ?", ids[0]))
+}
+
+// ListLLMProviders lists the organization's providers, oldest first.
+func (c *coreReadAPI) ListLLMProviders(ctx context.Context, orgID string) ([]modkit.LLMProvider, error) {
+	return c.llmProviders(ctx, orgID, "")
+}
+
+// mcpServers are the organization's MCP servers, oldest first, narrowed by where. A read: it never creates the
+// organization.
+func (c *coreReadAPI) mcpServers(ctx context.Context, orgID, where string, args ...any) ([]modkit.MCPServer, error) {
+	org, ok := orgRows(orgID)
+	if !ok || foreign(ctx, orgID) {
+		return nil, nil
+	}
+	q := c.db.WithContext(ctx).Where("org_id = ?", org)
+	if where != "" {
+		q = q.Where(where, args...)
+	}
+	var rows []models.MCPServer
+	if err := q.Order("created_at, id").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	out := make([]modkit.MCPServer, 0, len(rows))
+	for i := range rows {
+		s, err := mcpServerResponse(&rows[i])
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, MCPServerForModules(s))
+	}
+	return out, nil
+}
+
+func oneMCPServer(rows []modkit.MCPServer, err error) (modkit.MCPServer, error) {
+	if err != nil {
+		return modkit.MCPServer{}, err
+	}
+	if len(rows) == 0 {
+		return modkit.MCPServer{}, modkit.ErrNotFound
+	}
+	return rows[0], nil
+}
+
+// GetMCPServer is the organization's MCP server with the handle.
+func (c *coreReadAPI) GetMCPServer(ctx context.Context, orgID, handle string) (modkit.MCPServer, error) {
+	return oneMCPServer(c.mcpServers(ctx, orgID, "handle = ?", handle))
+}
+
+// GetMCPServerByID is the organization's MCP server with the id.
+func (c *coreReadAPI) GetMCPServerByID(ctx context.Context, orgID, id string) (modkit.MCPServer, error) {
+	ids, err := parseIDs(id)
+	if err != nil {
+		return modkit.MCPServer{}, err
+	}
+	return oneMCPServer(c.mcpServers(ctx, orgID, "id = ?", ids[0]))
+}
+
+// ListMCPServers lists the organization's MCP servers, oldest first.
+func (c *coreReadAPI) ListMCPServers(ctx context.Context, orgID string) ([]modkit.MCPServer, error) {
+	return c.mcpServers(ctx, orgID, "")
+}
+
+// ReadCredential reads a credential for no module in particular; modules read through ReadCredentialFor.
+func (c *coreReadAPI) ReadCredential(ctx context.Context, ref modkit.CredentialRef) (string, error) {
+	return c.ReadCredentialFor(ctx, "", ref)
+}
+
+// credentialAudit is how a read of the credential ref names is recorded: its action, its resource and the
+// details beside the module. A ref of no kind that keeps credentials is not ok.
+func credentialAudit(ref modkit.CredentialRef) (audit.Action, string, []audit.Option, bool) {
+	switch {
+	case ref.Kind == modkit.ResourceLLMProvider:
+		return audit.ActionLLMProviderCredentialRead, audit.ResourceLLMProvider,
+			[]audit.Option{audit.Detail("upstream", ref.Endpoint)}, true
+	case ref.Kind == modkit.ResourceMCPServer && ref.Endpoint == "":
+		// An MCP server has one upstream, named by no endpoint.
+		return audit.ActionMCPServerCredentialRead, audit.ResourceMCPServer, nil, true
+	}
+	return "", "", nil, false
+}
+
+// readCredential reads the credential ref names, and the handle of its resource when it exists. A resource the
+// organization does not have, or one without the credential, is modkit.ErrNotFound.
+func (c *coreReadAPI) readCredential(ctx context.Context, ref modkit.CredentialRef, orgID, id uuid.UUID) (string, string, error) {
+	if ref.Kind == modkit.ResourceMCPServer {
+		s, value, err := mcpServerCredential(ctx, c.db, c.secrets, orgID, id)
+		if errors.Is(err, utils.ErrMCPServerNotFound) {
+			return "", "", modkit.ErrNotFound
+		}
+		if s == nil {
+			return "", value, err
+		}
+		return s.Handle, value, err
+	}
+	p, value, err := llmProviderCredential(ctx, c.db, c.secrets, orgID, id, ref.Endpoint)
+	if errors.Is(err, utils.ErrLLMProviderNotFound) {
+		return "", "", modkit.ErrNotFound
+	}
+	if p == nil {
+		return "", value, err
+	}
+	return p.Handle, value, err
+}
+
+// ReadCredentialFor reads the credential ref names for module and records the read. The record is written before
+// the value is returned, and a value whose read cannot be recorded is not returned.
+func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref modkit.CredentialRef) (string, error) {
+	action, resource, details, ok := credentialAudit(ref)
+	if !ok || foreign(ctx, ref.OrgID) {
+		return "", modkit.ErrNotFound
+	}
+	if !audit.HasRecorder(ctx) && c.recorder != nil {
+		// A route the core does not audit, or a worker: the read is recorded all the same.
+		ctx = audit.WithRecorder(ctx, c.recorder)
+	}
+	ids, err := parseIDs(ref.OrgID, ref.ID)
+	if err != nil {
+		return "", err
+	}
+	name, value, err := c.readCredential(ctx, ref, ids[0], ids[1])
+	if errors.Is(err, modkit.ErrNotFound) {
+		return "", modkit.ErrNotFound
+	}
+	if name == "" {
+		name = ref.ID
+	}
+	opts := append([]audit.Option{
+		audit.ResourceNamed(resource, ref.ID, name), audit.Org(ref.OrgID), audit.Detail("module", module),
+	}, details...)
+	if err != nil {
+		audit.Record(ctx, action, append(opts, audit.Result(err))...)
+		return "", err
+	}
+	if err := audit.RecordSync(ctx, action, opts...); err != nil {
+		return "", fmt.Errorf("refusing to read the credential: %w", err)
+	}
+	return value, nil
+}
+
+// DefaultOrgID is the configured default organization (default.org_ou_id).
+func (c *coreReadAPI) DefaultOrgID(context.Context) string { return config.GetConfig().DefaultOrg.OUID }
+
+// Managed is not bound to a module here: the host binds it, so a module never writes as nobody.
+func (c *coreReadAPI) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }

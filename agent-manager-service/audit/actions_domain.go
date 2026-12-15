@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -41,10 +41,34 @@ const (
 	ActionWorkloadCredentialRevoke Action = "workload-credential:revoke"
 	ActionWorkloadTokenExchange    Action = "workload-token:exchange"
 
+	// A module read the credential of an LLM provider's endpoint through the
+	// core, to call the provider with it.
+	ActionLLMProviderCredentialRead Action = "llm_provider:credential_read"
+	// A module read the credential of an MCP server through the core, to call
+	// the server with it.
+	ActionMCPServerCredentialRead Action = "mcp_server:credential_read"
+
+	// A module wrote a core resource it manages (CoreAPI.Managed). The actions are the ones the REST routes
+	// derive, so a query finds a user's writes and a module's alike; the details say which module and source.
+	ActionLLMProviderTemplateCreate Action = "llm_provider_template:create"
+	ActionLLMProviderTemplateUpdate Action = "llm_provider_template:update"
+	ActionLLMProviderCreate         Action = "llm_provider:create"
+	ActionLLMProviderUpdate         Action = "llm_provider:update"
+	ActionMCPServerCreate           Action = "mcp_server:create"
+	ActionMCPServerUpdate           Action = "mcp_server:update"
+	// A module, or an administrator, ended a module's management of a core resource; the row stays.
+	ActionManagedResourceRelease Action = "managed_resource:release"
+
 	ActionAgentIdentityProvision         Action = "agent-identity:provision"
 	ActionAgentIdentityRegenerateSecret  Action = "agent-identity:regenerate-secret"
 	ActionAgentIdentityRevokeSecret      Action = "agent-identity:revoke-secret"
 	ActionAgentIdentityRetryProvisioning Action = "agent-identity:retry-provisioning"
+
+	// An agent's identity from a trusted identity provider was set, changed or
+	// removed. It decides which tokens the gateway takes as the agent, so it is
+	// an identity event, recorded alongside the agent:create or agent:update
+	// record of the request.
+	ActionAgentExternalIdentityUpdate Action = "agent-external-identity:update"
 
 	// An event destination decides where event data leaves the platform and
 	// may hold a secret (a webhook's signing secret, a service URL's token).
@@ -80,6 +104,8 @@ const (
 	ActionAgentRead       Action = "agent:read"
 	ActionProjectRead     Action = "project:read"
 	ActionEnvironmentRead Action = "environment:read"
+	ActionLLMProviderRead Action = "llm_provider:read"
+	ActionMCPServerRead   Action = "mcp_server:read"
 
 	// Binding a model or MCP config to an agent; the REST routes are gated by
 	// agent:update alone, so that is the action they derive.
@@ -90,6 +116,25 @@ const (
 	ActionProjectCreate Action = "project:create"
 	ActionAgentDelete   Action = "agent:delete"
 	ActionProjectDelete Action = "project:delete"
+
+	// Identity providers: the OAuth2 authorization servers where the platform registers clients, and the
+	// credential it presents to do so.
+	ActionIdentityProviderCreate Action = "identity_provider:create"
+	ActionIdentityProviderUpdate Action = "identity_provider:update"
+	ActionIdentityProviderDelete Action = "identity_provider:delete"
+
+	// OAuth2 keys: OAuth2 clients on an identity provider, and the access tokens issued with them.
+	ActionOAuth2KeyCreate        Action = "oauth2_key:create"
+	ActionOAuth2KeyUpdate        Action = "oauth2_key:update"
+	ActionOAuth2KeyDelete        Action = "oauth2_key:delete"
+	ActionOAuth2KeyGenerateToken Action = "oauth2_key:generate_token"
+	// ActionOAuth2KeyRotateRegistrationToken records that reading a key rotated or dropped its stored
+	// RFC 7592 registration token. The writes that can do the same record it in their own events.
+	ActionOAuth2KeyRotateRegistrationToken Action = "oauth2_key:rotate_registration_token"
+
+	// ActionSubscriptionPlanDelete records that a plan was deprecated: the plan API's DELETE, or a deletion at the
+	// developer portal a plan was copied from. A plan is never removed, but nothing new can use it afterwards.
+	ActionSubscriptionPlanDelete Action = "subscription_plan:delete"
 
 	// System-initiated work. Recorded when it changes state, not on every tick.
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
@@ -110,17 +155,23 @@ const (
 // Resource type names used in records. Kept as constants so a query written
 // against one emit site matches every other.
 const (
-	ResourceAPIKey            = "api-key"
-	ResourceGateway           = "gateway"
-	ResourceGatewayToken      = "gateway-token"
-	ResourceAgent             = "agent"
-	ResourceRole              = "role"
-	ResourceGroup             = "group"
-	ResourceUser              = "user"
-	ResourceAgentIdentity     = "agent-identity"
-	ResourceEnvironment       = "environment"
-	ResourceEventDestination  = "event-destination"
-	ResourceEventSubscription = "event-subscription"
+	ResourceAPIKey              = "api-key"
+	ResourceGateway             = "gateway"
+	ResourceGatewayToken        = "gateway-token"
+	ResourceIdentityProvider    = "identity-provider"
+	ResourceOAuth2Key           = "oauth2-key"
+	ResourceAgent               = "agent"
+	ResourceRole                = "role"
+	ResourceGroup               = "group"
+	ResourceUser                = "user"
+	ResourceAgentIdentity       = "agent-identity"
+	ResourceEnvironment         = "environment"
+	ResourceEventDestination    = "event-destination"
+	ResourceEventSubscription   = "event-subscription"
+	ResourceLLMProvider         = "llm-provider"
+	ResourceMCPServer           = "mcp-server"
+	ResourceLLMProviderTemplate = "llm-provider-template"
+	ResourceSubscriptionPlan    = "subscription-plan"
 )
 
 // class, severity and permitted detail keys next to the action itself keeps the
@@ -128,7 +179,79 @@ const (
 //
 //nolint:gochecknoinits // The registry is package state; declaring each action's
 func init() {
+	// Managed writes keep the class their action's name derives, as the routes' records do; only their details
+	// are declared here.
+	managed := map[string]FieldKind{"module": KindName, "managed": KindFlag, "sourceLabel": KindName}
+	for _, a := range []Action{
+		ActionLLMProviderTemplateCreate, ActionLLMProviderTemplateUpdate, ActionLLMProviderCreate,
+		ActionLLMProviderUpdate, ActionMCPServerCreate, ActionMCPServerUpdate,
+	} {
+		RegisterDetailSchema(a, managed)
+	}
+	Register(ActionManagedResourceRelease, ClassConfig, SeverityNotice)
+	RegisterDetailSchema(ActionManagedResourceRelease, map[string]FieldKind{"module": KindName, "kind": KindEnum})
+
 	// Credential lifecycle. All critical: these grant or withdraw access.
+	// An identity provider decides where the platform registers OAuth2 clients and with which credential.
+	// secretChanged says whether a new provisioning credential was stored, never its value.
+	identityProviderFields := map[string]FieldKind{
+		"identityProviderHandle": KindIdentifier,
+		"displayName":            KindName,
+		"type":                   KindEnum,
+		"authMethod":             KindEnum,
+		"tokenEndpoint":          KindURL,
+		"registrationEndpoint":   KindURL,
+		"secretChanged":          KindFlag,
+		// The trust inputs: jwksUri says where the signing keys are fetched from, jwksSkipTlsVerify
+		// whether that fetch validates the certificate.
+		"issuer":            KindName,
+		"jwksUri":           KindURL,
+		"jwksSkipTlsVerify": KindFlag,
+	}
+	registerCredential(ActionIdentityProviderCreate, identityProviderFields)
+	registerCredential(ActionIdentityProviderUpdate, identityProviderFields)
+	registerCredential(ActionIdentityProviderDelete, identityProviderFields)
+
+	// An OAuth2 key is a client registered at an identity provider; its secret and tokens are never recorded.
+	oauth2KeyFields := map[string]FieldKind{
+		"keyHandle":              KindIdentifier,
+		"displayName":            KindName,
+		"identityProviderHandle": KindIdentifier,
+		"consumerKey":            KindIdentifier,
+	}
+	registerCredential(ActionOAuth2KeyCreate, oauth2KeyFields)
+	registerCredential(ActionOAuth2KeyUpdate, map[string]FieldKind{
+		"keyHandle":              KindIdentifier,
+		"displayName":            KindName,
+		"identityProviderHandle": KindIdentifier,
+		"consumerKey":            KindIdentifier,
+		// The name the update saved, on its successful outcome only; displayName is the name before.
+		"appliedDisplayName": KindName,
+	})
+	registerCredential(ActionOAuth2KeyDelete, map[string]FieldKind{
+		"keyHandle":              KindIdentifier,
+		"displayName":            KindName,
+		"identityProviderHandle": KindIdentifier,
+		"consumerKey":            KindIdentifier,
+		// Only the platform's record was deleted; the client stays at the identity provider.
+		"clientKept": KindFlag,
+	})
+	registerCredential(ActionOAuth2KeyGenerateToken, map[string]FieldKind{
+		"keyHandle":              KindIdentifier,
+		"displayName":            KindName,
+		"identityProviderHandle": KindIdentifier,
+		"consumerKey":            KindIdentifier,
+		"scopes":                 KindNameList,
+		"resources":              KindURIList,
+	})
+	registerCredential(ActionOAuth2KeyRotateRegistrationToken, map[string]FieldKind{
+		"keyHandle":              KindIdentifier,
+		"displayName":            KindName,
+		"identityProviderHandle": KindIdentifier,
+		"consumerKey":            KindIdentifier,
+		"change":                 KindEnum,
+	})
+
 	// Credential class: a successful login hands back a bearer token carrying
 	// the full scope set of the user's roles.
 	registerCredential(ActionAuthLogin, map[string]FieldKind{
@@ -165,6 +288,15 @@ func init() {
 		"credentialId": KindIdentifier,
 		"expiresIn":    KindCount,
 		"reason":       KindEnum,
+	})
+
+	registerCredential(ActionLLMProviderCredentialRead, map[string]FieldKind{
+		"module":   KindName,
+		"upstream": KindEnum,
+	})
+
+	registerCredential(ActionMCPServerCredentialRead, map[string]FieldKind{
+		"module": KindName,
 	})
 
 	registerCredential(ActionAgentIdentityProvision, map[string]FieldKind{
@@ -287,6 +419,16 @@ func init() {
 		"username": KindIdentifier,
 	})
 
+	// Claim names only: the values name the agent in its IdP (often a user or
+	// tenant id), so they stay out of the trail.
+	registerIdentity(ActionAgentExternalIdentityUpdate, map[string]FieldKind{
+		"agentName":       KindName,
+		"identityChanged": KindFlag,
+		"change":          KindEnum,
+		"source":          KindEnum,
+		"claimKeys":       KindNameList,
+	})
+
 	// Agent lifecycle.
 	Register(ActionAgentRead, ClassRead, SeverityInfo)
 	RegisterDetailSchema(ActionAgentRead, nil)
@@ -294,6 +436,10 @@ func init() {
 	RegisterDetailSchema(ActionProjectRead, nil)
 	Register(ActionEnvironmentRead, ClassRead, SeverityInfo)
 	RegisterDetailSchema(ActionEnvironmentRead, nil)
+	Register(ActionLLMProviderRead, ClassRead, SeverityInfo)
+	RegisterDetailSchema(ActionLLMProviderRead, nil)
+	Register(ActionMCPServerRead, ClassRead, SeverityInfo)
+	RegisterDetailSchema(ActionMCPServerRead, nil)
 
 	Register(ActionAgentCreate, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionAgentCreate, map[string]FieldKind{
@@ -315,6 +461,11 @@ func init() {
 	Register(ActionProjectDelete, ClassConfig, SeverityWarning)
 	RegisterDetailSchema(ActionProjectDelete, map[string]FieldKind{
 		"projectName": KindName,
+	})
+	Register(ActionSubscriptionPlanDelete, ClassConfig, SeverityWarning)
+	RegisterDetailSchema(ActionSubscriptionPlanDelete, map[string]FieldKind{
+		"planHandle": KindIdentifier,
+		"origin":     KindEnum,
 	})
 
 	// The provisioning reconciler issues real credentials with no request

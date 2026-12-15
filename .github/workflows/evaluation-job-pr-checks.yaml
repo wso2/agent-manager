@@ -1,6 +1,6 @@
 name: Evaluation Job
 
-# Evaluation is out of AMP Lite until it returns as a module; run by hand only.
+# Evaluation is out of AMP 2.x until it returns as a module; run by hand only.
 on:
   workflow_dispatch:
 

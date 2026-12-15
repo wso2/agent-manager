@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -23,17 +23,8 @@
 export interface FeatureFlags {
   /** Hides the environment ThunderID console link; other Agent ID features are unchanged. */
   disableThunderConsole: boolean;
-  /**
-   * Enables Profile Settings editing and the organization Settings navigation. Off for
-   * deployments where an external identity platform owns users and the organization.
-   */
-  enableProfileManagement: boolean;
-  /** Enables the Add User, Invite User, Create Role and Create Group buttons. */
-  enableUserManagement: boolean;
   /** Shows the Agent ID pages, identity groups/roles, and the agent overview section. */
   enableAgentIdentity: boolean;
-  /** Offers self-hosted gateways: registering one and issuing its tokens. */
-  enableSelfHostedGateways: boolean;
   /** Gateways are managed outside the console; hides the Gateways pages. */
   externallyManagedGateway: boolean;
 }
@@ -58,8 +49,29 @@ export interface FeatureAccessConfig {
   gateway_write: boolean;
   /** Create and revoke self-hosted gateway registration tokens. */
   gateway_token_write: boolean;
+  /** Identity providers have separate create, update and delete permissions, so no `_write`. */
+  identity_provider_read: boolean;
+  identity_provider_create: boolean;
+  identity_provider_update: boolean;
+  identity_provider_delete: boolean;
+  /** OAuth2 keys: separate create, update and delete permissions, and one to get tokens. */
+  oauth2_key_read: boolean;
+  oauth2_key_create: boolean;
+  oauth2_key_update: boolean;
+  oauth2_key_delete: boolean;
+  oauth2_key_token_manage: boolean;
   llm_provider_read: boolean;
   llm_provider_write: boolean;
+  /** Delete an LLM provider; also needed to release one a module manages. */
+  llm_provider_delete: boolean;
+  /** Read an LLM provider's AI Gateway settings, deployments and consumers. */
+  llm_provider_gateway_read: boolean;
+  /** Change an LLM provider's AI Gateway settings (security, access control, rate limits). */
+  llm_provider_gateway_write: boolean;
+  /** Choose the gateways an LLM provider is deployed to. */
+  llm_provider_gateway_deploy: boolean;
+  /** Set an LLM provider's guardrails. */
+  llm_provider_gateway_guardrail_write: boolean;
   /** Create, rotate and revoke an LLM provider's API keys. */
   llm_provider_api_key_manage: boolean;
   llm_provider_template_read: boolean;
@@ -68,7 +80,16 @@ export interface FeatureAccessConfig {
   llm_proxy_write: boolean;
   mcp_server_read: boolean;
   mcp_server_write: boolean;
-  /** View subscription plans (the AI Hub module). */
+  /** Register MCP servers; also needed to fetch a server's tools (fetch-server-info). */
+  mcp_server_create: boolean;
+  /** Change a registered MCP server (its URL, credential and tools). */
+  mcp_server_update: boolean;
+  /** Delete a registered MCP server; also needed to release one a module manages. */
+  mcp_server_delete: boolean;
+  /** MCP proxies: MCP servers served through the AI Gateway. */
+  mcp_proxy_read: boolean;
+  mcp_proxy_write: boolean;
+  /** View subscription plans (core resources). */
   subscription_plan_read: boolean;
   /** Create subscription plans. */
   subscription_plan_create: boolean;
@@ -76,6 +97,30 @@ export interface FeatureAccessConfig {
   subscription_plan_update: boolean;
   /** Deprecate subscription plans (a soft delete; the plan-delete scope). */
   subscription_plan_delete: boolean;
+  /** See the organization's API portals (the AI Hub module). */
+  api_portal_read: boolean;
+  /** Register an API portal. */
+  api_portal_create: boolean;
+  /** Change an API portal, including replacing its portal access key. */
+  api_portal_update: boolean;
+  /** Remove an API portal. */
+  api_portal_delete: boolean;
+  /** See where MCP servers and agents are listed on API portals. */
+  api_portal_publications_read: boolean;
+  /** See the draft listings of MCP servers and agents for API portals. */
+  api_portal_draft_read: boolean;
+  /** Save the draft listings of MCP servers and agents for API portals. */
+  api_portal_draft_update: boolean;
+  /** Publish MCP servers to API portals, deprecate and unpublish them. */
+  api_portal_mcp_proxy_publish: boolean;
+  /** See an API portal's webhook secret (masked). */
+  webhook_secret_read: boolean;
+  /** Issue an API portal's webhook secret. */
+  webhook_secret_create: boolean;
+  /** Rotate an API portal's webhook secret. */
+  webhook_secret_rotate: boolean;
+  /** Delete an old version of an API portal's webhook secret. */
+  webhook_secret_delete: boolean;
   evaluator_read: boolean;
   evaluator_write: boolean;
   monitor_read: boolean;
@@ -95,6 +140,14 @@ export interface FeatureAccessConfig {
   agent_api_key_manage: boolean;
   /** Generate agent access tokens. */
   agent_token_manage: boolean;
+  /** View cost management: the cost dashboard and panels, budgets and the price list. */
+  cost_read: boolean;
+  /** Create a budget, and import budgets (with budget_update). */
+  budget_create: boolean;
+  /** Edit, disable and enable a budget, and import budgets (with budget_create). */
+  budget_update: boolean;
+  /** Delete a budget. */
+  budget_delete: boolean;
 }
 
 export type FeatureFlagKey = keyof FeatureFlags;

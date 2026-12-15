@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -77,13 +77,12 @@ window.__RUNTIME_CONFIG__ = {
   apiBaseUrl: '$API_BASE_URL',
   configDiscoveryBaseUrl: '$CONFIG_DISCOVERY_BASE_URL',
   gatewayControlPlaneUrl: '$GATEWAY_CONTROL_PLANE_URL',
-  gatewayVersion: '$GATEWAY_VERSION',
+  portalControlPlaneUrl: '$PORTAL_CONTROL_PLANE_URL',
   ampVersion: '$AMP_VERSION',
   promptsBaseUrl: '$PROMPTS_BASE_URL',
   agentManagerInternalBaseUrl: '$AGENT_MANAGER_INTERNAL_BASE_URL',
   agentManagerInternalCpHost: '$AGENT_MANAGER_INTERNAL_CP_HOST',
   idpHostBaseDomain: '$IDP_HOST_BASE_DOMAIN',
-  tlsEnabled: '$TLS_ENABLED' === 'true',
   guardrailsCatalogUrl: '$GUARDRAILS_CATALOG_URL',
   guardrailsDefinitionBaseUrl: '$GUARDRAILS_DEFINITION_BASE_URL',
   guardrailCapabilities: {
@@ -94,26 +93,20 @@ window.__RUNTIME_CONFIG__ = {
     semanticGuardrails: '$GUARDRAIL_CAP_SEMANTIC_GUARDRAILS' === 'true',
   },
   featureFlags: {
-    enableProfileManagement: '$FEATURE_FLAG_ENABLE_PROFILE_MANAGEMENT' === 'true',
-    enableUserManagement: '$FEATURE_FLAG_ENABLE_USER_MANAGEMENT' === 'true',
     enableAgentIdentity: true,
-    enableSelfHostedGateways: '$FEATURE_FLAG_ENABLE_SELF_HOSTED_GATEWAYS' === 'true',
     // Resources managed outside the console; their pages are hidden.
     externallyManagedGateway: '$FEATURE_FLAG_EXTERNALLY_MANAGED_GATEWAY' === 'true',
   },
-  // Which UI modules are on comes from the server (GET /api/v1/ui-manifest).
+  // Which UI modules run comes from the server (GET /api/v1/config's modules).
   uiModules: {
     // Shows the AI module manager page (a front-end preview for now). Off by default.
     marketplace: '$ENABLE_UI_MARKETPLACE' === 'true',
-    // UI modules or "<module>/<page>" to turn on besides what the server's
-    // UI manifest lists (e.g. "ai-observability").
-    enable: '$UI_MODULES_ENABLE'.split(/[\s,]+/).filter(Boolean),
   },
   maxRequestBodyBytes: '$MAX_REQUEST_BODY_BYTES',
   docsUrl: '$DOCS_URL',
   footerLinks: {
-    privacyPolicyUrl: 'https://wso2.com/agent-platform/agent-manager/',
-    termsOfUseUrl: 'https://wso2.com/agent-platform/agent-manager/',
+    privacyPolicyUrl: 'https://choreolabs.com/agent-platform/agent-manager/',
+    termsOfUseUrl: 'https://choreolabs.com/agent-platform/agent-manager/',
     supportUrl: 'https://discord.com/invite/wso2',
   },
   instrumentationDocLinks: {

@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -36,7 +36,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1/identitymocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
 // agIdentityOU is the organization unit the environment's directory reports.
@@ -307,7 +309,7 @@ func (d *agDirectory) server(handle string) (agResourceServer, bool) {
 	return rs, ok
 }
 
-const agIdentityBase = "/orgs/{org}/environments/default/agent-identities"
+const agIdentityBase = "/agent-identities"
 
 // TestAGRoutesAgentIdentityGroups creates a group, reads it back, renames it,
 // adds and removes agents and deletes it.
@@ -487,7 +489,9 @@ func TestAGRoutesAgentIdentityRoleRejections(t *testing.T) {
 	// A proxy bound only to another environment is not deployed to this one.
 	other := uuid.New()
 	dbtest.EnvironmentWithID(t, a.db, a.org, other)
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("undeployed", other.String())), http.StatusCreated)
+	otherGateway := gwtest.GatewayIn(t, a.db, a.org, gwmodels.GatewayRoleBoth, other)
+	agCreateServer(t, a, "undeployed")
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody("undeployed", otherGateway.Name)), http.StatusCreated)
 	expect(t, a.do(http.MethodPost, "/mcp-proxies/undeployed/scopes", agScopeDoc("read", nil)), http.StatusCreated)
 	d := agUseDirectory(t)
 	roles := agIdentityBase + "/roles"

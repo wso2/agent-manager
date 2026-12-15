@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -29,6 +29,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
 
 // ListGatewayDeployments is the gateway's startup sync list: what it should hold, as it stored it. It only reads.
@@ -99,7 +100,7 @@ func (s *GatewayInternalAPIService) FetchDeploymentBatch(
 		if !ok {
 			continue
 		}
-		resolved, err := replaceSecretsFor(kind, string(c.Content), replace)
+		resolved, err := s.resolveSecretsFor(ctx, ouID, kind, c.ArtifactUUID, string(c.Content), replace)
 		if err != nil {
 			slog.Error("GatewayInternalAPIService: leaving a deployment out of the gateway's batch: its secrets can't be resolved",
 				"deploymentID", c.DeploymentID, "artifactUUID", c.ArtifactUUID, "gatewayID", gatewayID, "error", err)
@@ -112,24 +113,62 @@ func (s *GatewayInternalAPIService) FetchDeploymentBatch(
 	return batch, nil
 }
 
-// resolveSecretsFor rewrites the secretRefs of a deployment's YAML for the gateway that fetches it, by the kind the
-// gateway knows the artifact as: to the plaintext, or to {{ secret }} placeholders when the gateway takes secrets by
-// reference.
-func (s *GatewayInternalAPIService) resolveSecretsFor(ctx context.Context, ouID, gatewayID, gatewayKind, content string) (string, error) {
-	return replaceSecretsFor(gatewayKind, content, s.secretReplacerFor(ctx, ouID, gatewayID))
-}
-
-// replaceSecretsFor rewrites the secretRefs of a deployment of gatewayKind with replace: the auth block of an LLM
-// provider or proxy, and every secretRef of any other kind.
-func replaceSecretsFor(gatewayKind, content string, replace secretReplacer) (string, error) {
+// resolveSecretsFor reads the organization's secrets a deployment's YAML refers to, by the kind the gateway knows
+// the artifact as. An LLM provider's deployment holds its gateway config only: it gets the provider's current
+// upstream, with its credential, from the core.
+func (s *GatewayInternalAPIService) resolveSecretsFor(
+	ctx context.Context, ouID, gatewayKind string, artifactUUID uuid.UUID, content string, replace secretReplacer,
+) (string, error) {
 	switch gatewayKind {
 	case gwmodels.KindLLMProvider:
-		return resolveSecretsInYAML(content, "upstream.auth", replace)
+		return s.completeLLMProvider(ctx, ouID, artifactUUID, content, replace)
 	case gwmodels.KindLLMProxy:
 		return resolveSecretsInYAML(content, "provider.auth", replace)
+	case kindMCPProxy:
+		return s.completeMCPProxy(ctx, ouID, artifactUUID, content, replace)
 	default:
 		return resolveAllSecretsInYAML(content, replace)
 	}
+}
+
+// completeMCPProxy fills the deployment of an MCP proxy that fronts an MCP server with the server's current
+// upstream and credential, read from the core; the core records the credential read. A project proxy's binding
+// fronts no server: its deployment carries its own upstream.
+func (s *GatewayInternalAPIService) completeMCPProxy(ctx context.Context, ouID string, artifactUUID uuid.UUID, content string, replace secretReplacer) (string, error) {
+	serverID, err := gwrepo.MCPServerOfArtifact(ctx, s.db, ouID, artifactUUID)
+	if err != nil {
+		return "", fmt.Errorf("failed to find the MCP server of MCP proxy artifact %s: %w", artifactUUID, err)
+	}
+	if serverID == "" {
+		return resolveAllSecretsInYAML(content, replace)
+	}
+	server, err := s.infraResourceMgr.GetMCPServerByID(ctx, ouID, serverID)
+	if err != nil {
+		return "", fmt.Errorf("failed to read MCP server %s: %w", serverID, err)
+	}
+	credential := ""
+	if !server.Upstream.Credential.IsZero() {
+		if credential, err = replace(coreSecret(server.Upstream.Credential)); err != nil {
+			return "", fmt.Errorf("failed to read the credential of MCP server %s: %w", serverID, err)
+		}
+	}
+	return completeMCPProxyDeployment(content, server, credential)
+}
+
+// completeLLMProvider fills an LLM provider's deployment with the provider's current upstream and credential, read
+// from the core; the core records the credential read.
+func (s *GatewayInternalAPIService) completeLLMProvider(ctx context.Context, ouID string, providerID uuid.UUID, content string, replace secretReplacer) (string, error) {
+	cp, err := s.infraResourceMgr.GetLLMProviderByID(ctx, ouID, providerID.String())
+	if err != nil {
+		return "", fmt.Errorf("failed to read LLM provider %s: %w", providerID, err)
+	}
+	credential := ""
+	if cp.Main != nil && !cp.Main.Credential.IsZero() {
+		if credential, err = replace(coreSecret(cp.Main.Credential)); err != nil {
+			return "", fmt.Errorf("failed to read the credential of LLM provider %s: %w", providerID, err)
+		}
+	}
+	return completeLLMProviderDeployment(content, cp, credential)
 }
 
 // CheckArtifactsExist answers, for each id the gateway asks about, whether the artifact still exists in the org,

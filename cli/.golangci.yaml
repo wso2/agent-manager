@@ -1,0 +1,13 @@
+version: "2"
+linters:
+  # Keep golangci-lint's standard set and add the license header check.
+  default: standard
+  enable:
+    - goheader
+  settings:
+    goheader:
+      # One template for every Go module in the repository.
+      template-path: ../agent-manager-service/.github/copyright_header.tmpl
+      values:
+        regexp:
+          YEAR: "(\\d{4}|\\(\\d{4}-\\d{4}\\))"

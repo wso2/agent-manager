@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -36,7 +36,6 @@ const hoisted = vi.hoisted(() => ({
   listArgs: [] as unknown[][],
   deleteRole: vi.fn(),
   addConfirmation: vi.fn(),
-  flagOn: true,
   canWrite: true,
 }));
 
@@ -52,7 +51,6 @@ vi.mock("@agent-management-platform/shared-component", async (orig) => ({
   useConfirmationDialog: () => ({ addConfirmation: hoisted.addConfirmation }),
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
-  useFeatureFlag: () => hoisted.flagOn,
   useResourceAccess: () => ({ canRead: true, canWrite: hoisted.canWrite }),
 }));
 
@@ -74,7 +72,6 @@ beforeEach(() => {
   vi.clearAllMocks();
   hoisted.list = { data: undefined, isLoading: false, error: null };
   hoisted.listArgs = [];
-  hoisted.flagOn = true;
   hoisted.canWrite = true;
 });
 
@@ -138,14 +135,6 @@ describe("RolesPage", () => {
     expect(screen.getByText("No roles yet")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Create role" }));
     expect(screen.getByText("at /org/acme/settings/identities/roles/create")).toBeInTheDocument();
-  });
-
-  it("disables create while user management is off", () => {
-    hoisted.flagOn = false;
-    hoisted.list.data = { roles, total: 2 };
-    renderPage();
-
-    expect(screen.getByRole("button", { name: "Create role" })).toBeDisabled();
   });
 
   it("hides create and delete without role write access", () => {

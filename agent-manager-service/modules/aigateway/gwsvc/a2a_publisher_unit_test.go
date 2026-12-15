@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -137,7 +137,7 @@ func testA2AKey() agentExposureKey {
 // externalAgent carries no subtype: an external agent serves A2A wherever it registers a card URL.
 func externalAgent() *modkit.Agent {
 	return &modkit.Agent{
-		ID: "agent-uuid", Name: "weather", ProjectName: "checkout",
+		ID: "0198c0de-0000-7000-8000-000000000001", Name: "weather", ProjectName: "checkout",
 		Provisioning: "external",
 	}
 }
@@ -232,16 +232,6 @@ func TestA2APublisherSaveAndRepublishExposesNoExternalAgent(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, saved)
 	assert.Empty(t, m.txExposures.UpsertCalls())
-}
-
-func TestA2APublisherDeleteForAgentDropsPublicationsAndProxies(t *testing.T) {
-	m := newPublisherMocks(t)
-	m.exposures.DeleteForAgentFunc = func(context.Context, string, string, string) error { return nil }
-	m.proxies.DeleteForAgentFunc = func(context.Context, string, string, string) error { return nil }
-
-	require.NoError(t, m.publisher().DeleteForAgent(context.Background(), "org-1", "checkout", "weather"))
-	assert.Len(t, m.exposures.DeleteForAgentCalls(), 1)
-	assert.Len(t, m.proxies.DeleteForAgentCalls(), 1)
 }
 
 func TestA2APublisherEnvironmentUUIDsListsProxiesWhenPublicationsFail(t *testing.T) {

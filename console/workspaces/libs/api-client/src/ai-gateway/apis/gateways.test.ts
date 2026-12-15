@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -23,20 +23,16 @@ import { describeHttpCases, type HttpMocks } from "../../test-utils/http-cases";
 import {
   createSelfHostedGateway,
   deleteGateway,
-  deleteIdentityProvider,
-  discoverOidc,
   gatewayEnvironment,
   gatewayFromDocument,
   gatewayListFromDocuments,
   getGateway,
   listGateways,
   listGatewayTokens,
-  listIdentityProviders,
   revokeGatewayToken,
   rotateGatewayToken,
   selfHostedGatewayDocument,
   updateSelfHostedGateway,
-  upsertIdentityProvider,
 } from "./gateways";
 
 vi.mock("../../shared/utils", async (importOriginal) => ({
@@ -47,7 +43,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   httpDELETE: vi.fn(),
 }));
 
-const GW = "/m/ai-gateway/gateways";
+const GW = "/api/v1/gateways";
 const ID = "3f2c1a9e-0000-4000-8000-000000000001";
 const params = { orgName: "acme", gatewayId: ID };
 const getToken = async () => "jwt";
@@ -58,12 +54,12 @@ const noContent = () => new Response(null, { status: 204 });
 const stored: GatewayDocument = {
   apiVersion: "ai-control-plane.choreolabs.com/v1",
   kind: "Gateway",
-  metadata: { name: "edge", uid: ID, creationTimestamp: "2026-01-01T00:00:00Z", updateTimestamp: "2026-01-02T00:00:00Z" },
+  metadata: { name: "edge", uid: ID, creationTimestamp: "2026-01-01T00:00:00Z" },
   spec: {
     displayName: "Edge", description: "rack 4", hosting: "SELF_HOSTED", type: "EGRESS",
     endpoint: "https://gw.example.com", isCritical: false, properties: { site: "berlin" },
   },
-  status: { state: "ACTIVE" },
+  status: { state: "ACTIVE", updateTimestamp: "2026-01-02T00:00:00Z" },
 };
 
 beforeEach(() => {
@@ -186,26 +182,6 @@ describeHttpCases("gateway API", httpMocks, [
   {
     name: "revokeGatewayToken", call: () => revokeGatewayToken({ ...gw, tokenId: "t 1" }, getToken),
     method: "DELETE", url: `${GW}/gw%2F1/tokens/t%201`, returnsBody: false,
-  },
-  {
-    name: "listIdentityProviders", call: () => listIdentityProviders({ orgName: "acme corp" }, getToken),
-    method: "GET", url: "/m/ai-gateway/identity-providers",
-  },
-  {
-    name: "discoverOidc passes the discovery URL as a query param",
-    call: () => discoverOidc({ orgName: "acme corp" }, { url: "https://idp.example/.well-known" }, getToken),
-    method: "GET", url: "/m/ai-gateway/identity-providers/discover",
-    searchParams: { url: "https://idp.example/.well-known" },
-  },
-  {
-    name: "upsertIdentityProvider",
-    call: () => upsertIdentityProvider({ ...gw, name: "my idp" }, { issuer: "https://idp" } as never, getToken),
-    method: "PUT", url: `${GW}/gw%2F1/identity-providers/my%20idp`, body: { issuer: "https://idp" },
-  },
-  {
-    name: "deleteIdentityProvider",
-    call: () => deleteIdentityProvider({ ...gw, name: "my idp" }, getToken),
-    method: "DELETE", url: `${GW}/gw%2F1/identity-providers/my%20idp`, returnsBody: false,
   },
 ]);
 

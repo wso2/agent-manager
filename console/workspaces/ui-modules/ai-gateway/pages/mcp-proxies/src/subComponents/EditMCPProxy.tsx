@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -35,6 +36,7 @@ import {
 import {
   useGetMCPProxy,
   useListEnvironments,
+  useListGateways,
   useUpdateMCPProxy,
 } from "@agent-management-platform/api-client";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
@@ -68,6 +70,10 @@ interface EditMCPProxyFormProps {
   proxy: MCPProxy;
   orgId: string;
   environments: Environment[];
+  // The environment each of the organization's gateways belongs to, by gateway handle. The
+  // proxy names gateways and the editor works per environment, so the drafts are seeded
+  // through it.
+  envOfGateway: (gatewayHandle: string) => string | undefined;
   viewHref: string;
 }
 
@@ -75,6 +81,7 @@ function EditMCPProxyForm({
   proxy,
   orgId,
   environments,
+  envOfGateway,
   viewHref,
 }: EditMCPProxyFormProps) {
   const navigate = useNavigate();
@@ -98,7 +105,7 @@ function EditMCPProxyForm({
   // Seeded once from the proxy's native endpoints; a draft seeded from a backend
   // endpoint keeps its handle as its id.
   const [endpoints, setEndpoints] = useState<EndpointDraft[]>(() =>
-    (proxy.endpoints ?? []).map(endpointToDraft),
+    (proxy.endpoints ?? []).map((endpoint) => endpointToDraft(endpoint, envOfGateway)),
   );
   const [addOpen, setAddOpen] = useState(false);
   const [editingId, setEditingId] = useState<string | null>(null);
@@ -170,7 +177,7 @@ function EditMCPProxyForm({
 
   const errorMessage = useMemo(() => {
     if (!updateError) return null;
-    return (updateError as Error)?.message ?? "Failed to update MCP Server";
+    return (updateError as Error)?.message ?? "Failed to update the MCP proxy";
   }, [updateError]);
 
   const isValid =
@@ -207,7 +214,7 @@ function EditMCPProxyForm({
                 label="Handle"
                 value={proxy.id}
                 disabled
-                helperText="Unique, immutable identifier for the MCP Server. Cannot be changed after the server is registered."
+                helperText="Unique, immutable identifier for the MCP proxy. Cannot be changed after the proxy is created."
               />
             </Grid>
             <Grid
@@ -271,8 +278,8 @@ function EditMCPProxyForm({
             <Typography variant="subtitle1">Endpoints</Typography>
             <Typography variant="body2" color="text.secondary">
               {environments.length > 1
-                ? "Endpoints map backend MCP servers to environments. Editing an endpoint updates the upstream URL, authentication, and capabilities for the environments it serves. Environments left without an endpoint become unconfigured."
-                : "Editing an endpoint updates the upstream URL, authentication, and capabilities for this MCP Server."}
+                ? "Endpoints map the MCP server to environments. Editing an endpoint updates where and how the gateway serves it. Environments left without an endpoint become unconfigured."
+                : "Editing an endpoint updates where and how the gateway serves the MCP server."}
             </Typography>
 
             <EndpointsEditorSection
@@ -320,6 +327,18 @@ export function EditMCPProxy() {
   const { data: proxy, isLoading, error, refetch } = useGetMCPProxy({ orgName: orgId, proxyId });
   const { data: environments = [], isLoading: isEnvironmentsLoading } =
     useListEnvironments({ orgName: orgId });
+  // A caller who cannot list gateways still edits: its endpoints' gateways are kept as they
+  // are (see endpointToDraft).
+  const { data: gatewaysData, isLoading: isGatewaysLoading } = useListGateways({
+    orgName: orgId,
+  });
+  const envOfGateway = useMemo(() => {
+    const envById = new Map(
+      // Endpoints name gateways by handle (metadata.name).
+      (gatewaysData?.gateways ?? []).map((gw) => [gw.name, gw.environments?.[0]?.id]),
+    );
+    return (gatewayHandle: string) => envById.get(gatewayHandle) || undefined;
+  }, [gatewaysData]);
   const viewHref = generatePath(
     absoluteRouteMap.children.org.children.mcpProxies.children.view.path,
     { orgId, proxyId },
@@ -327,26 +346,27 @@ export function EditMCPProxy() {
 
   return (
     <PageLayout
-      title="Edit MCP Server"
+      title="Edit MCP Proxy"
       disableIcon
       backHref={viewHref}
-      backLabel="Back to MCP server"
+      backLabel="Back to MCP proxy"
     >
-      {isLoading || isEnvironmentsLoading ? (
+      {isLoading || isEnvironmentsLoading || isGatewaysLoading ? (
         <Skeleton variant="rounded" width="100%" height={400} />
       ) : !proxy ? (
         <LoadErrorNotice
-          entityLabel="MCP server"
+          entityLabel="MCP proxy"
           error={error}
           onRetry={() => refetch()}
           backHref={generatePath(absoluteRouteMap.children.org.children.mcpProxies.path, { orgId })}
-          backLabel="Back to MCP servers"
+          backLabel="Back to MCP proxies"
         />
       ) : (
         <EditMCPProxyForm
           proxy={proxy}
           orgId={orgId}
           environments={environments}
+          envOfGateway={envOfGateway}
           viewHref={viewHref}
         />
       )}

@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -16,19 +16,11 @@
  * under the License.
  */
 
-import type { DocumentMetadata, ListQuery, OrgPathParams, PaginationMeta } from "./common";
+import type { DocumentAudit, DocumentMetadata, ListQuery, OrgPathParams, PaginationMeta } from "./common";
 
 export type GatewayType = "INGRESS" | "EGRESS" | "BOTH";
 
 export type GatewayHosting = "MANAGED" | "SELF_HOSTED";
-
-/**
- * How a change to a gateway's custom identity providers reaches the gateway, as the
- * service reports it: it patches the gateway's config (APPLIED; reserved, no current
- * service sends it), the gateway's owner edits it (MANUAL), or nothing applies it, so
- * the service refuses to add a custom provider (UNSUPPORTED; removing one still works).
- */
-export type GatewayIdentityProviderMode = "APPLIED" | "MANUAL" | "UNSUPPORTED";
 
 /** A gateway without a hosting value predates self-hosted gateways: managed. */
 export const isSelfHostedGateway = (gateway: {
@@ -51,16 +43,6 @@ export const inferredEgressGateway = <G extends { hosting?: GatewayHosting }>(
 
 export const gatewayHostingLabel = (gateway: { hosting?: GatewayHosting }): string =>
   isSelfHostedGateway(gateway) ? "Self-hosted" : "Managed";
-
-/**
- * Whether to show which gateways are managed and which self-hosted. The flag
- * only gates adding self-hosted gateways: one that already exists is always
- * shown for what it is.
- */
-export const showGatewayHosting = (
-  flagEnabled: boolean,
-  gateways: ReadonlyArray<{ hosting?: GatewayHosting }>,
-): boolean => flagEnabled || gateways.some(isSelfHostedGateway);
 
 export type GatewayStatus = "ACTIVE" | "INACTIVE";
 
@@ -116,8 +98,6 @@ export interface GatewayResponse {
   properties?: Record<string, unknown>;
   status: GatewayStatus;
   hosting: GatewayHosting;
-  /** Absent from a service that predates the field. */
-  identityProviderMode?: GatewayIdentityProviderMode;
   createdAt: string;
   updatedAt: string;
   environments?: GatewayEnvironmentResponse[];
@@ -144,7 +124,9 @@ export interface GatewayDocument {
   kind: "Gateway";
   metadata: DocumentMetadata;
   spec: GatewayDocumentSpec;
-  status?: { state?: GatewayStatus; identityProviderMode?: GatewayIdentityProviderMode };
+  status?: DocumentAudit & {
+    state?: GatewayStatus;
+  };
 }
 
 export interface GatewayDocumentList {
@@ -201,62 +183,6 @@ export interface GatewayPathParams extends OrgPathParams {
 
 export type GetGatewayPathParams = GatewayPathParams;
 export type DeleteGatewayPathParams = GatewayPathParams;
-
-export type IdentityProviderType = "system" | "custom";
-
-export interface IdentityProvider {
-  name: string;
-  issuer?: string;
-  jwksUri?: string;
-  skipTlsVerify?: boolean;
-  description?: string;
-  /** "system" providers (e.g. ThunderKeyManager) cannot be deleted. */
-  type?: IdentityProviderType;
-  /** Set on org-wide listing: the environment this provider's gateway is mapped to. */
-  environmentName?: string;
-  /** Set on org-wide listing: the gateway this provider is registered to. */
-  gatewayId?: string;
-  gatewayName?: string;
-}
-
-export interface IdentityProviderListResponse {
-  count: number;
-  list: IdentityProvider[];
-}
-
-export type ListIdentityProvidersPathParams = OrgPathParams;
-
-export interface UpsertIdentityProviderPathParams extends OrgPathParams {
-  gatewayId: string;
-  /** Identity provider name (taken from the path; not part of the request body). */
-  name: string;
-}
-
-/** Request body for creating or updating a gateway identity provider. */
-export interface UpsertIdentityProviderRequest {
-  issuer: string;
-  jwksUri: string;
-  skipTlsVerify?: boolean;
-  description?: string;
-}
-
-export interface DeleteIdentityProviderPathParams extends OrgPathParams {
-  gatewayId: string;
-  name: string;
-}
-
-/** Issuer metadata resolved from an OpenID Connect discovery document. */
-export interface OidcDiscoveryResponse {
-  issuer: string;
-  jwksUri: string;
-}
-
-export type DiscoverOidcPathParams = OrgPathParams;
-
-export interface DiscoverOidcQuery {
-  /** Issuer base URL or full .well-known/openid-configuration URL. */
-  url: string;
-}
 
 export interface GatewayTokenInfo {
   id: string;

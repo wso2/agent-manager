@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,9 +18,9 @@ package aihub
 
 import (
 	"context"
-	"log/slog"
 	"path/filepath"
 	"sort"
+	"strings"
 	"testing"
 	"time"
 
@@ -30,8 +30,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/logger"
 
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
-	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
@@ -41,6 +40,7 @@ import (
 func TestEverySettingIsDocumented(t *testing.T) {
 	read := map[string]bool{}
 	_, _ = webhookConfigFrom(func(key string) string { read[key] = true; return "" })
+	_, _ = loadSettings(func(key string) string { read[key] = true; return "" })
 
 	documented := map[string]bool{}
 	for _, s := range Module().Manifest().Settings {
@@ -74,6 +74,11 @@ func TestEverySettingIsDocumented(t *testing.T) {
 	unset, err := webhookConfigFrom(func(string) string { return "" })
 	require.NoError(t, err)
 	assert.Equal(t, unset, fromDefaults)
+	pubDefaults, err := loadSettings(func(key string) string { return defaults[key] })
+	require.NoError(t, err)
+	pubUnset, err := loadSettings(func(string) string { return "" })
+	require.NoError(t, err)
+	assert.Equal(t, pubUnset, pubDefaults)
 }
 
 // webhookSecretsDB is a SQLite database with the core's baseline and the module's tables.
@@ -87,10 +92,17 @@ func webhookSecretsDB(t *testing.T) *gorm.DB {
 			_ = sqlDB.Close()
 		}
 	})
-	require.NoError(t, dbmigrations.MigrateBaseline(db, "sqlite"))
-	_, err = modhost.NewWith(db, "sqlite", slog.New(slog.DiscardHandler), []modkit.Module{Module()}).Migrate(context.Background())
-	require.NoError(t, err)
+	require.NoError(t, migrate.ApplyAll(context.Background(), db, "sqlite", []modkit.Module{Module()}))
 	return db
+}
+
+// A secret's name counts characters, as the portal names it is made from do.
+func TestWebhookSecretNameCountsCharacters(t *testing.T) {
+	in := webhookSecretInput{Handle: "partners", DisplayName: strings.Repeat("ශ", maxWebhookSecretNameChars)}
+	require.NoError(t, in.normalize(), "255 Sinhala characters are 765 bytes, and allowed")
+	in = webhookSecretInput{Handle: "partners", DisplayName: strings.Repeat("ශ", maxWebhookSecretNameChars+1)}
+	var verr *validationError
+	assert.ErrorAs(t, in.normalize(), &verr)
 }
 
 // A secret deleted between being read and being changed is not found, as if it had been gone already: a rotation
@@ -106,8 +118,8 @@ func TestWebhookSecretDeletedMeanwhileIsNotFound(t *testing.T) {
 
 	id := uuid.NewString()
 	now := time.Now().UTC()
-	require.NoError(t, db.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
-		id, org, "acme-portal", "Acme portal", nil, 1, nil, now, now).Error)
+	require.NoError(t, db.Exec(`INSERT INTO mod_ai_hub_webhook_secrets (`+webhookSecretColumns+`) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`,
+		id, org, "acme-portal", "Acme portal", webhookSecretTypePortal, nil, 1, nil, now, now).Error)
 	next, err := s.nextVersion(db, org, id, "acme-portal")
 	require.NoError(t, err)
 	assert.Equal(t, 2, next)

@@ -1,4 +1,4 @@
--- Code generated from db_migrations/schema/lite.yaml by `make schema`. DO NOT EDIT.
+-- Code generated from db_migrations/schema/001_baseline.yaml by `make schema`. DO NOT EDIT.
 
 CREATE TABLE projects (
     id UUID NOT NULL,
@@ -35,6 +35,7 @@ CREATE TABLE agents (
     display_name VARCHAR(255) NOT NULL,
     description VARCHAR(1000),
     provisioning_type VARCHAR(16) NOT NULL,
+    deleting_at TIMESTAMPTZ,
     created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
@@ -80,6 +81,128 @@ CREATE TABLE agent_identities (
 );
 CREATE INDEX idx_agent_identities_status_next_retry_at ON agent_identities (status, next_retry_at);
 
+CREATE TABLE agent_external_identities (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    agent_id UUID NOT NULL,
+    source VARCHAR(32) NOT NULL,
+    issuer VARCHAR(512) NOT NULL,
+    claims JSONB NOT NULL,
+    claims_hash VARCHAR(64) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_agent_external_identities PRIMARY KEY (id),
+    CONSTRAINT uq_agent_external_identities_agent_id UNIQUE (agent_id),
+    CONSTRAINT uq_agent_external_identities_org_id_claims_hash UNIQUE (org_id, claims_hash),
+    CONSTRAINT fk_agent_external_identities_org_id_agent_id FOREIGN KEY (org_id, agent_id) REFERENCES agents (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_agent_external_identities_1 CHECK (source IN ('trusted_idp'))
+);
+CREATE INDEX idx_agent_external_identities_org_id_issuer ON agent_external_identities (org_id, issuer);
+
+CREATE TABLE agent_external_identity_issuers (
+    org_id UUID NOT NULL,
+    issuer VARCHAR(512) NOT NULL,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_agent_external_identity_issuers PRIMARY KEY (org_id, issuer)
+);
+
+CREATE TABLE llm_provider_templates (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    metadata JSONB,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_llm_provider_templates PRIMARY KEY (id),
+    CONSTRAINT uq_llm_provider_templates_org_id_handle UNIQUE (org_id, handle)
+);
+
+CREATE TABLE llm_providers (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    template_handle VARCHAR(255) NOT NULL,
+    upstream JSONB NOT NULL,
+    model_providers JSONB,
+    openapi TEXT,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_llm_providers PRIMARY KEY (id),
+    CONSTRAINT uq_llm_providers_org_id_handle UNIQUE (org_id, handle)
+);
+CREATE INDEX idx_llm_providers_org_id_template_handle ON llm_providers (org_id, template_handle);
+
+CREATE TABLE mcp_servers (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    url VARCHAR(2048) NOT NULL,
+    auth_type VARCHAR(32),
+    auth_header VARCHAR(255),
+    secret_id UUID,
+    spec_versions JSONB,
+    tools JSONB,
+    prompts JSONB,
+    resources JSONB,
+    server_info JSONB,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mcp_servers PRIMARY KEY (id),
+    CONSTRAINT uq_mcp_servers_org_id_handle UNIQUE (org_id, handle)
+);
+
+CREATE TABLE subscription_plans (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(40) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1023),
+    status VARCHAR(20) NOT NULL,
+    expiry_time TIMESTAMPTZ,
+    created_by VARCHAR(200),
+    updated_by VARCHAR(200),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    source_changed_at TIMESTAMPTZ,
+    origin VARCHAR(255) NOT NULL,
+    deprecated_at TIMESTAMPTZ,
+    CONSTRAINT pk_subscription_plans PRIMARY KEY (id),
+    CONSTRAINT uq_subscription_plans_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_subscription_plans_org_id_id UNIQUE (org_id, id)
+);
+
+CREATE TABLE subscription_plan_conditions (
+    org_id UUID NOT NULL,
+    plan_id UUID NOT NULL,
+    condition_id VARCHAR(63) NOT NULL,
+    condition_type VARCHAR(40) NOT NULL,
+    params BYTEA NOT NULL,
+    sort_order INTEGER NOT NULL,
+    CONSTRAINT pk_subscription_plan_conditions PRIMARY KEY (plan_id, condition_id),
+    CONSTRAINT fk_subscription_plan_conditions_org_id_plan_id FOREIGN KEY (org_id, plan_id) REFERENCES subscription_plans (org_id, id) ON DELETE CASCADE
+);
+
+CREATE TABLE managed_resources (
+    kind VARCHAR(64) NOT NULL,
+    resource_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    manager VARCHAR(24) NOT NULL,
+    source_label VARCHAR(255) NOT NULL,
+    revision BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_managed_resources PRIMARY KEY (kind, resource_id)
+);
+CREATE INDEX idx_managed_resources_org_id_kind_manager ON managed_resources (org_id, kind, manager);
+
 CREATE TABLE secrets (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -119,6 +242,47 @@ CREATE TABLE secret_jobs (
 CREATE INDEX idx_secret_jobs_available_at_id ON secret_jobs (available_at, id);
 CREATE INDEX idx_secret_jobs_secret_id ON secret_jobs (secret_id);
 CREATE INDEX idx_secret_jobs_provider_external_ref ON secret_jobs (provider, external_ref);
+
+CREATE TABLE identity_providers (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1024),
+    type VARCHAR(40) NOT NULL,
+    config JSONB NOT NULL,
+    credential_ref UUID,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_identity_providers PRIMARY KEY (id),
+    CONSTRAINT uq_identity_providers_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_identity_providers_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT fk_identity_providers_org_id_credential_ref FOREIGN KEY (org_id, credential_ref) REFERENCES secrets (org_id, id)
+);
+CREATE INDEX idx_identity_providers_credential_ref ON identity_providers (credential_ref);
+
+CREATE TABLE oauth2_keys (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    handle VARCHAR(255) NOT NULL,
+    identity_provider_id UUID NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    consumer_key VARCHAR(255) NOT NULL,
+    config JSONB NOT NULL,
+    registration_token_ref UUID,
+    created_by VARCHAR(255),
+    updated_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_oauth2_keys PRIMARY KEY (id),
+    CONSTRAINT uq_oauth2_keys_org_id_handle UNIQUE (org_id, handle),
+    CONSTRAINT uq_oauth2_keys_org_id_identity_provider_id_consumer_key UNIQUE (org_id, identity_provider_id, consumer_key),
+    CONSTRAINT fk_oauth2_keys_org_id_identity_provider_id FOREIGN KEY (org_id, identity_provider_id) REFERENCES identity_providers (org_id, id),
+    CONSTRAINT fk_oauth2_keys_org_id_registration_token_ref FOREIGN KEY (org_id, registration_token_ref) REFERENCES secrets (org_id, id)
+);
+CREATE INDEX idx_oauth2_keys_registration_token_ref ON oauth2_keys (registration_token_ref);
 
 CREATE TABLE event_destinations (
     id UUID NOT NULL,
@@ -301,33 +465,6 @@ CREATE TABLE locks (
     CONSTRAINT pk_locks PRIMARY KEY (name)
 );
 INSERT INTO locks (name) VALUES ('agent_identity.reconciler');
-INSERT INTO locks (name) VALUES ('modhost.external_schema');
-
-CREATE TABLE modules (
-    name VARCHAR(63) NOT NULL,
-    version VARCHAR(64) NOT NULL,
-    state VARCHAR(16) NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_modules PRIMARY KEY (name),
-    CONSTRAINT ck_modules_1 CHECK (state IN ('active', 'disabled', 'uninstalled'))
-);
-
-CREATE TABLE module_generation (
-    id INTEGER NOT NULL,
-    value BIGINT NOT NULL,
-    CONSTRAINT pk_module_generation PRIMARY KEY (id),
-    CONSTRAINT ck_module_generation_1 CHECK (id = 1)
-);
-INSERT INTO module_generation (id, value) VALUES (1, 0);
-
-CREATE TABLE module_migrations (
-    module VARCHAR(63) NOT NULL,
-    version VARCHAR(255) NOT NULL,
-    checksum VARCHAR(64) NOT NULL,
-    applied_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_module_migrations PRIMARY KEY (module, version)
-);
 
 CREATE TABLE module_events (
     id UUID NOT NULL,

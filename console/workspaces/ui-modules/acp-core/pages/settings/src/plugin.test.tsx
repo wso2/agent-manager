@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -20,7 +20,7 @@ import { renderHook } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const hoisted = vi.hoisted(() => ({
-  profileManagement: true,
+  idp: true,
   access: new Set<string>(),
   eventsEnabled: true,
   tokenScopes: { enforced: true, scopes: new Set<string>() },
@@ -30,8 +30,12 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useEventsEnabled: () => hoisted.eventsEnabled,
   useTokenScopes: () => hoisted.tokenScopes,
 }));
+vi.mock("@agent-management-platform/auth", () => ({
+  get hasIdentityProvider() {
+    return hoisted.idp;
+  },
+}));
 vi.mock("@agent-management-platform/feature-management", () => ({
-  useFeatureFlag: () => hoisted.profileManagement,
   useFeatureManagement: () => ({ hasAccess: (k: string) => hoisted.access.has(k) }),
 }));
 vi.mock("./index", () => ({
@@ -56,7 +60,7 @@ const activated = (id: string) =>
   renderHook(() => contribution(id).useActivation!()).result.current;
 
 beforeEach(() => {
-  hoisted.profileManagement = true;
+  hoisted.idp = true;
   hoisted.access = new Set(["member_read"]);
   hoisted.eventsEnabled = true;
   hoisted.tokenScopes = { enforced: true, scopes: new Set() };
@@ -72,16 +76,21 @@ describe("settingsPlugin", () => {
     expect((await contribution("agent-events-page").load!()).default).toBe("AgentEvents");
   });
 
-  it("shows Settings with profile management and some identity access", () => {
-    expect(activated("settings-nav")).toBe(true);
+  it.each(["settings-nav", "settings-page"])(
+    "offers %s with an identity provider and some identity access",
+    (id) => {
+      expect(activated(id)).toBe(true);
 
-    hoisted.access = new Set();
-    expect(activated("settings-nav")).toBe(false);
+      hoisted.access = new Set();
+      expect(activated(id)).toBe(false);
 
-    hoisted.access = new Set(["group_read"]);
-    hoisted.profileManagement = false;
-    expect(activated("settings-nav")).toBe(false);
-  });
+      // With file sign-in its pages are gone by URL too, so no form is offered
+      // that the API would refuse.
+      hoisted.access = new Set(["group_read"]);
+      hoisted.idp = false;
+      expect(activated(id)).toBe(false);
+    },
+  );
 
   it("shows org Events only with the events scopes", () => {
     expect(activated("org-events-nav")).toBe(false);

@@ -1,5 +1,5 @@
 import { APIRequestContext, expect, request } from '@playwright/test';
-import { adminPassword, adminUser, authMode, baseURL } from './env';
+import { adminPassword, adminUser, authMode, baseURL, orgName } from './env';
 import { idpToken } from './idp';
 
 // A thin API client the specs use to set up their own resources and to read
@@ -34,7 +34,7 @@ export class AmpApi {
 
   /** Path of one AI Gateway gateway, by name or UUID. */
   gatewayPath(ref: string): string {
-    return `/m/ai-gateway/gateways/${encodeURIComponent(ref)}`;
+    return `/api/v1/gateways/${encodeURIComponent(ref)}`;
   }
 
   async createProject(name: string, displayName = name): Promise<void> {
@@ -89,7 +89,10 @@ export class AmpApi {
       data: {
         apiVersion: 'ai-control-plane.choreolabs.com/v1',
         kind: 'Agent',
-        metadata: { name, project },
+        metadata: {
+          name,
+          annotations: { 'ai-control-plane.choreolabs.com/project-id': project },
+        },
         spec: {
           displayName,
           provisioning: { type: 'external' },
@@ -103,6 +106,33 @@ export class AmpApi {
   async getAgent(project: string, name: string): Promise<{ status: number; body: any }> {
     const res = await this.ctx.get(this.agentPath(project, name));
     return { status: res.status(), body: res.ok() ? await res.json() : undefined };
+  }
+
+  /** Path of the AI Gateway's budgets API. */
+  get gw(): string {
+    return '/api/v1';
+  }
+
+  /** A budget by name, as the Budget kind (404 when there is none). */
+  async getBudget(name: string): Promise<{ status: number; body: any }> {
+    return this.get(`${this.gw}/budgets/${name}`);
+  }
+
+  /** Creates an active budget that only counts (never blocks), for a spec to read or manage. */
+  async createBudget(name: string, displayName: string): Promise<void> {
+    const res = await this.ctx.post(`${this.gw}/budgets`, {
+      data: {
+        apiVersion: 'ai-control-plane.choreolabs.com/v1',
+        kind: 'Budget',
+        metadata: { name },
+        spec: { displayName, limit: { amount: '100.00', period: 'month', action: 'allow' } },
+      },
+    });
+    expect(res.status(), `create budget ${name}`).toBe(201);
+  }
+
+  async deleteBudget(name: string): Promise<number> {
+    return this.delete(`${this.gw}/budgets/${name}`);
   }
 
   async get(path: string): Promise<{ status: number; body: any }> {
@@ -125,8 +155,8 @@ export class AmpApi {
     return { status: res.status(), body: await res.json().catch(() => undefined) };
   }
 
-  /** Subscription plans (the AI Hub module): served while the module is installed. */
-  readonly plans = '/m/ai-hub/subscription-plans';
+  /** Subscription plans: core resources, served whichever modules are on. */
+  readonly plans = '/api/v1/subscription-plans';
 
   /** Creates a plan through the API, as a document; metadata.name is its handle. */
   async createPlan(handle: string, spec: Record<string, unknown>): Promise<void> {
@@ -144,23 +174,37 @@ export class AmpApi {
    * or no active gateway. Every gateway serves the organization's one environment; a proxy names the
    * gateway. Any other API failure fails the caller.
    */
-  async activeGateway(envName = 'default'): Promise<{ envUuid: string; gatewayId: string } | undefined> {
+  async activeGateway(envName = 'default'): Promise<{ envUuid: string; gatewayId: string; gatewayHandle: string } | undefined> {
     const env = await this.get(`/api/v1/environments/${encodeURIComponent(envName)}`);
     if (env.status === 404) return undefined;
     expect(env.status, JSON.stringify(env.body)).toBe(200);
-    const gateways = await this.get('/m/ai-gateway/gateways');
+    const gateways = await this.get('/api/v1/gateways');
     expect(gateways.status, JSON.stringify(gateways.body)).toBe(200);
     const gw = (gateways.body?.list ?? []).find((g: any) => g.status?.state === 'ACTIVE');
-    return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid } : undefined;
+    return gw ? { envUuid: env.body.id, gatewayId: gw.metadata.uid, gatewayHandle: gw.metadata.name } : undefined;
   }
 
-  /** Creates an org MCP proxy with one endpoint on the gateway, offering the plans. */
+  /**
+   * Registers a core MCP server under the handle and creates an org MCP proxy of the same handle in front of it,
+   * with one endpoint on the gateway, offering the plans. Delete the proxy before the server.
+   */
   async createMcpProxy(
     handle: string,
-    target: { envUuid: string; gatewayId: string },
+    target: { envUuid: string; gatewayHandle: string },
     plans: string[],
   ): Promise<void> {
-    const res = await this.post('/m/ai-gateway/mcp-proxies', {
+    const server = await this.post('/api/v1/mcp-servers', {
+      apiVersion: 'ai-control-plane.choreolabs.com/v1',
+      kind: 'McpServer',
+      metadata: { name: handle },
+      spec: {
+        displayName: `UI e2e ${handle}`,
+        // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
+        upstream: { url: 'https://1.1.1.1/mcp' },
+      },
+    });
+    expect(server.status, JSON.stringify(server.body)).toBe(201);
+    const res = await this.post('/api/v1/mcp-proxies', {
       apiVersion: 'ai-control-plane.choreolabs.com/v1',
       kind: 'McpProxy',
       metadata: { name: handle },
@@ -168,11 +212,11 @@ export class AmpApi {
         displayName: `UI e2e ${handle}`,
         version: 'v1.0',
         context: `/${handle}`,
+        mcpServer: handle,
         endpoints: [{
           id: 'primary',
-          // An address, not a name: the server checks that the upstream host resolves. Nothing calls it.
-          upstream: { main: { url: 'https://1.1.1.1/mcp' } },
-          environments: [{ environmentUuid: target.envUuid, gatewayId: target.gatewayId }],
+          // spec.endpoints[].gateways names gateways by handle (metadata.name).
+          gateways: [target.gatewayHandle],
         }],
         subscriptionPlans: plans,
       },

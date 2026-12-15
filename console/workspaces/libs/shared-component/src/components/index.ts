@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -17,6 +17,7 @@
  */
 
 export * from "./AgentTypeChips";
+export * from "./AgentMap";
 export * from "./CodeBlock";
 export * from "./CollapsibleSection";
 export * from "./EnvironmentVariable";
@@ -26,6 +27,7 @@ export * from "./LabelsEditor";
 export * from "./MarkdownEditor";
 export * from "./LabelChips";
 export * from "./GatewayTypeChip";
+export * from "./ManagedBadge";
 export * from "./GatewayHostingChip";
 export * from "./EnvironmentCard";
 export * from "./OverviewSectionCard";
@@ -83,7 +85,9 @@ export {
   APIKeysManager,
   isApiKeyAuthEnabled,
   type APIKeysManagerProps,
+  type APIKeyOwner,
   type CreateAPIKeyInput,
+  type ManagedAPIKey,
 } from "./APIKeysManager/APIKeysManager";
 export {
   SingleAPIKeyManager,

@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -45,6 +45,7 @@ import {
   extractServerErrorMessage,
   MAX_SNACKBAR_REASON_LENGTH,
   useApiMutation,
+  useApiQueries,
   useApiQuery,
 } from "./react-query-notifications";
 import { REQUEST_TOO_LARGE_CODE } from "./utils";
@@ -81,6 +82,90 @@ async function failingQuery(
   return hook;
 }
 
+describe("useApiQueries", () => {
+  // Reads each query's fields while rendering, so the queries re-render when they change.
+  const states = (queries: Parameters<typeof useApiQueries>[0], opts?: { silent?: boolean }) =>
+    renderHook(() =>
+      useApiQueries(queries, opts).map((q) => ({
+        isSuccess: q.isSuccess,
+        isError: q.isError,
+        data: q.data,
+      })),
+    );
+  const keysOf = (providerId: string, queryFn: () => Promise<unknown>) => ({
+    queryKey: ["llm-provider-api-keys", providerId],
+    queryFn,
+  });
+
+  it("returns each query's data without any notification", async () => {
+    const hook = await states([
+      keysOf("p1", async () => ["k1"]),
+      keysOf("p2", async () => ["k2"]),
+    ]);
+    rendered = hook;
+    await waitFor(() => hook.result.current.every((q) => q.isSuccess));
+    expect(hook.result.current.map((q) => q.data)).toEqual([["k1"], ["k2"]]);
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("reports a failed query once, as useApiQuery does", async () => {
+    const hook = await states([
+      keysOf("p1", async () => ["k1"]),
+      keysOf("p2", () => Promise.reject(httpError(500))),
+    ]);
+    rendered = hook;
+    await waitFor(() => hook.result.current[1].isError);
+    await hook.rerender();
+    expect(ui.pushSnackBar).toHaveBeenCalledTimes(1);
+    expect(ui.pushSnackBar).toHaveBeenCalledWith({
+      message: "Failed to fetch Llm Provider Api Keys",
+      type: "error",
+    });
+  });
+
+  it("parks a 401 as a session expiry instead of showing an error", async () => {
+    window.history.pushState({}, "", "/org/acme/credentials");
+    const hook = await states([keysOf("p1", () => Promise.reject(httpError(401)))]);
+    rendered = hook;
+    await waitFor(() => hook.result.current[0].isError);
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+    expect(ui.markSessionExpired).toHaveBeenCalledWith("/org/acme/credentials");
+  });
+
+  it("handles a session error even when an earlier query failed differently", async () => {
+    const hook = await states([
+      keysOf("p1", () => Promise.reject(httpError(403))),
+      keysOf("p2", () => Promise.reject({ code: "SPA-AUTH_CLIENT-VM-IV02" })),
+    ]);
+    rendered = hook;
+    await waitFor(() => hook.result.current.every((q) => q.isError));
+    await hook.rerender();
+    expect(ui.logout).toHaveBeenCalledTimes(1);
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("logs out on an invalid token even when an earlier query got a 401", async () => {
+    const hook = await states([
+      keysOf("p1", () => Promise.reject(httpError(401))),
+      keysOf("p2", () => Promise.reject({ code: "SPA-AUTH_CLIENT-VM-IV02" })),
+    ]);
+    rendered = hook;
+    await waitFor(() => hook.result.current.every((q) => q.isError));
+    await hook.rerender();
+    expect(ui.logout).toHaveBeenCalledTimes(1);
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("keeps silent queries quiet", async () => {
+    const hook = await states([keysOf("p1", () => Promise.reject(httpError(500)))], {
+      silent: true,
+    });
+    rendered = hook;
+    await waitFor(() => hook.result.current[0].isError);
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+});
+
 describe("useApiQuery", () => {
   it("returns the data without any notification", async () => {
     const hook = await renderHook(() =>
@@ -116,6 +201,26 @@ describe("useApiQuery", () => {
   it("does not show a snackbar for a 404, which callers treat as absent", async () => {
     await failingQuery(httpError(404));
     expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("treats an operation of a module that is off as no data, so pages show their empty state", async () => {
+    const hook = await renderHook(() =>
+      useApiQuery({
+        queryKey: ["gateways"],
+        queryFn: () => Promise.reject(httpError(501, { body: { code: "module_disabled", module: "ai-gateway" } })),
+      }),
+    );
+    rendered = hook;
+    await waitFor(() => !hook.result.current.isPending);
+    expect(hook.result.current.isError).toBe(false);
+    expect(hook.result.current.error).toBeNull();
+    expect(hook.result.current.data).toBeUndefined();
+    expect(ui.pushSnackBar).not.toHaveBeenCalled();
+  });
+
+  it("still shows one for any other 501", async () => {
+    await failingQuery(httpError(501));
+    expect(ui.pushSnackBar).toHaveBeenCalledTimes(1);
   });
 
   it("keeps a silent query quiet", async () => {
@@ -322,6 +427,11 @@ describe("useApiMutation errors", () => {
     ui.isAuthenticated = false;
     expect(await failWith(httpError(500))).toEqual([]);
     expect(ui.track).not.toHaveBeenCalled();
+  });
+
+  it("still handles an expired session when the caller shows errors itself", async () => {
+    expect(await failWith(httpError(401), { showError: false })).toEqual([]);
+    expect(ui.markSessionExpired).toHaveBeenCalledTimes(1);
   });
 });
 

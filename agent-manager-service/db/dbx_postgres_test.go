@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,39 +20,21 @@ package db_test
 
 import (
 	"context"
-	"strings"
 	"testing"
 
-	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/config"
-	"github.com/wso2/agent-manager/agent-manager-service/db"
-	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 )
 
 // postgresBaseline is a fresh database next to the test database, holding the PostgreSQL baseline.
 func postgresBaseline(t *testing.T) *gorm.DB {
 	t.Helper()
-	if config.GetConfig().Database.Driver != config.DBDriverPostgres {
-		t.Skip("needs DB_DRIVER=postgres")
-	}
-	admin := db.DB(context.Background())
-	name := "dbx_" + strings.ReplaceAll(uuid.NewString(), "-", "")
-	require.NoError(t, admin.Exec(`CREATE DATABASE `+name).Error)
-	cfg := config.GetConfig()
-	pg := cfg.POSTGRESQL
-	pg.DBName = name
-	scratch, err := db.Open(config.DatabaseConfig{Driver: config.DBDriverPostgres}, pg)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		if sqlDB, err := scratch.DB(); err == nil {
-			_ = sqlDB.Close()
-		}
-		require.NoError(t, admin.Exec(`DROP DATABASE IF EXISTS `+name+` WITH (FORCE)`).Error)
-	})
-	require.NoError(t, dbmigrations.MigrateBaseline(scratch, config.DBDriverPostgres))
+	scratch := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "dbx"))
+	require.NoError(t, migrate.ApplyAll(context.Background(), scratch, config.DBDriverPostgres, nil))
 	return scratch
 }
 

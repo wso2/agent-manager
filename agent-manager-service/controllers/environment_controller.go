@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,10 +23,10 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -109,7 +109,7 @@ func (c *environmentController) ListEnvironments(w http.ResponseWriter, r *http.
 	}
 
 	// Convert to spec responses
-	specEnvs := make([]spec.GatewayEnvironmentResponse, len(envList.Environments))
+	specEnvs := make([]apiv1.GatewayEnvironmentResponse, len(envList.Environments))
 	for i, env := range envList.Environments {
 		specEnvs[i] = convertToSpecEnvironmentResponse(&env)
 	}
@@ -128,8 +128,8 @@ func getIntQueryParam(r *http.Request, key string, defaultValue int) int {
 }
 
 // convertToSpecEnvironmentResponse converts internal environment response to spec response
-func convertToSpecEnvironmentResponse(env *models.GatewayEnvironmentResponse) spec.GatewayEnvironmentResponse {
-	response := spec.GatewayEnvironmentResponse{
+func convertToSpecEnvironmentResponse(env *models.GatewayEnvironmentResponse) apiv1.GatewayEnvironmentResponse {
+	response := apiv1.GatewayEnvironmentResponse{
 		Id:           env.UUID,
 		Name:         env.Name,
 		DisplayName:  env.DisplayName,

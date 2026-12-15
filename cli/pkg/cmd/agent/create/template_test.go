@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -66,14 +66,12 @@ func TestAgentTemplate_StructurallyValid(t *testing.T) {
 // section so manifest authors discover them without reading the API spec.
 func TestAgentTemplate_DocumentsVariants(t *testing.T) {
 	for _, want := range []string{
-		"apiVersion: agent-manager.wso2.com/v1alpha1",
+		"apiVersion: agent-manager.choreolabs.com/v1alpha1",
 		"kind: Agent",
 		"agentKind:",
 		"dockerfilePath:",
 		"external",
 		"secretRef:",
-		"ai-gateway:",
-		"modelConfig:",
 		"basePath:",
 	} {
 		if !strings.Contains(agentTemplate, want) {

@@ -1,0 +1,99 @@
+# Lints and renders the Helm chart, then installs it on k3d with an amp image
+# built from the checkout and runs .github/scripts/helm-smoke.sh: the Compose
+# stack's smoke checks against the chart, after install and again after an
+# upgrade that must keep the Secrets the init Job wrote. Nightly too, for
+# drift in the gateway chart and images the chart pulls. Runs on API changes
+# too: the chart runs the image built from them.
+name: Helm smoke
+
+on:
+  pull_request:
+    branches:
+      - amp-2.x
+    paths:
+      - 'deployments/helm/**'
+      - 'agent-manager-service/**'
+      - 'deployments/compose/scripts/smoke.sh'
+      - '.github/scripts/helm-smoke.sh'
+      - '.github/scripts/test-gateway-chart.sh'
+      - '.github/scripts/test-amp-chart.sh'
+      - '.github/actions/setup-helm-k3d/**'
+      - '.github/workflows/helm-smoke.yaml'
+  schedule:
+    - cron: '30 2 * * *' # 02:30 UTC
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: helm-smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  chart:
+    name: Lint and render
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-helm-k3d
+
+      - name: Lint
+        run: |
+          helm lint --strict deployments/helm/gateway -f deployments/helm/gateway/ci/remote-values.yaml
+          helm dependency build deployments/helm/amp
+          helm lint --strict deployments/helm/amp
+          helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/observability-values.yaml
+          helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/gateway-values.yaml
+        shell: bash
+
+      # What the gateway chart renders and refuses.
+      - name: Gateway chart
+        run: bash .github/scripts/test-gateway-chart.sh
+        shell: bash
+
+      # For kubeconform.
+      - uses: ./.github/actions/setup-go
+
+      # The modules each set of values turns on, the bundled gateway's names
+      # and settings, and the settings that are refused.
+      - name: Render
+        run: |
+          set -euo pipefail
+          bash .github/scripts/test-amp-chart.sh
+          chart=deployments/helm/amp
+          # Every resource is valid Kubernetes.
+          helm template amp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
+          helm template gw "$chart" -n gw -f "$chart/ci/gateway-values.yaml" >> "$RUNNER_TEMP/chart.yaml"
+          go run github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7 -strict -summary "$RUNNER_TEMP/chart.yaml"
+        shell: bash
+
+  smoke:
+    name: Install and upgrade on k3d
+    runs-on: ubuntu-24.04
+    timeout-minutes: 50
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-helm-k3d
+
+      # The image the chart runs, built from the checkout without the console
+      # (the console files are covered by the Compose smoke).
+      - name: Build the amp image
+        run: |
+          docker build -t amp-api:dev --build-arg CONSOLE=none \
+            --build-context console-src=console agent-manager-service
+        shell: bash
+
+      - name: Install, smoke, upgrade, smoke
+        env:
+          IMPORT_IMAGES: amp-api:dev
+          SMOKE_ARGS: --no-console
+        run: bash .github/scripts/helm-smoke.sh deployments/helm/amp
+        shell: bash

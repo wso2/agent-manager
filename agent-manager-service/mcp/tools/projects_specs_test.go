@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -19,8 +19,8 @@ package tools
 import (
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 )
 
 // returns the test specs for tools registered by registerProjectTools.
@@ -60,9 +60,9 @@ func projectToolSpecs() []toolTestSpec {
 				if got, want := args[0], testOrgName; got != want {
 					t.Errorf("ouID: got %v, want %q", got, want)
 				}
-				req, ok := args[1].(spec.CreateProjectRequest)
+				req, ok := args[1].(apiv1.CreateProjectRequest)
 				if !ok {
-					t.Fatalf("args[1] is not spec.CreateProjectRequest: %T", args[1])
+					t.Fatalf("args[1] is not apiv1.CreateProjectRequest: %T", args[1])
 				}
 				if got, want := req.DisplayName, testDisplayName; got != want {
 					t.Errorf("CreateProjectRequest.DisplayName: got %q, want %q", got, want)

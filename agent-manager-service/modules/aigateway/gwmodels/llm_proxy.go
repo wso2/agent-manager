@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -60,6 +60,9 @@ type LLMProxyConfig struct {
 	Resilience   *Resilience     `json:"resilience,omitempty"`
 	Policies     []LLMPolicy     `json:"policies,omitempty"`
 	Security     *SecurityConfig `json:"security,omitempty"`
+	// Annotations are set on the proxy's gateway deployment. An agent's hidden proxy carries
+	// its project and agent, which the gateway's budget policy matches budgets by.
+	Annotations map[string]string `json:"annotations,omitempty"`
 
 	// AuthRolloutPendingGateways names gateways for which no deployment of the config
 	// above was recorded. A gateway that is merely unreachable is not one of them:

@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -17,7 +17,7 @@
  */
 
 import { useMemo, type ReactNode } from "react";
-import { authMode } from "@agent-management-platform/auth";
+import { hasIdentityProvider } from "@agent-management-platform/auth";
 import { globalConfig } from "@agent-management-platform/types";
 import {
   FeatureManagementProvider,
@@ -29,14 +29,12 @@ import type { UseFeatureAccess } from "../../types/featureAccess";
 const allowAll: UseFeatureAccess = () => ({ isLoading: false });
 
 /**
- * Users, groups, roles, profiles and agent identities live in the identity
- * provider. With file sign-in there is none, so these stay off whatever the
- * config says: the API refuses them, and their pages would only show errors.
+ * Agent identities live in the identity provider. With file sign-in there is
+ * none, so they stay off whatever the config says: the API refuses them, and
+ * their pages would only show errors.
  */
 const NEEDS_IDENTITY_PROVIDER: Partial<FeatureFlags> = {
   enableAgentIdentity: false,
-  enableProfileManagement: false,
-  enableUserManagement: false,
 };
 
 interface FeatureAccessBridgeProps {
@@ -58,7 +56,7 @@ export function FeatureAccessBridge({
     () => ({
       ...globalConfig.featureFlags,
       ...featureFlags,
-      ...(authMode === "thunder" ? {} : NEEDS_IDENTITY_PROVIDER),
+      ...(hasIdentityProvider ? {} : NEEDS_IDENTITY_PROVIDER),
     }),
     [featureFlags],
   );

@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -64,14 +65,6 @@ vi.mock("@agent-management-platform/shared-component", () => ({
   GatewayTypeChip: ({ type }: { type: string }) => <span>type {type}</span>,
   getErrorMessage: (e: unknown) => (e instanceof Error ? e.message : ""),
   formatRelativeTime: () => "3 days ago",
-}));
-
-vi.mock("./GatewayIdentityProvidersCard", () => ({
-  GatewayIdentityProvidersCard: ({ configMode }: { configMode: string }) => (
-    <div>
-      {configMode === "manual" ? "self-hosted identity providers card" : "identity providers card"}
-    </div>
-  ),
 }));
 
 vi.mock("./SelfHostedGatewayTokensCard", () => ({
@@ -142,15 +135,12 @@ afterEach(() => {
   canWrite = true;
 });
 
-describe("ViewGateway with enableSelfHostedGateways off", () => {
+describe("ViewGateway hosting", () => {
   it("shows a self-hosted gateway's setup steps and tokens until it connects", () => {
-    featureFlags = { enableSelfHostedGateways: false };
     renderGateway("SELF_HOSTED", "INACTIVE");
 
     expect(screen.getByText("setup steps")).toBeInTheDocument();
     expect(screen.getByText("tokens card")).toBeInTheDocument();
-    // A self-hosted gateway registers identity providers too, by hand in its config.toml.
-    expect(screen.getByText("self-hosted identity providers card")).toBeInTheDocument();
   });
 
   it("shows the steps a token the add page left behind, and forgets it on leaving", async () => {
@@ -172,7 +162,6 @@ describe("ViewGateway with enableSelfHostedGateways off", () => {
   });
 
   it("hides the setup steps of a connected self-hosted gateway, keeping its tokens", () => {
-    featureFlags = { enableSelfHostedGateways: false };
     renderGateway("SELF_HOSTED", "ACTIVE");
 
     expect(screen.queryByText("setup steps")).not.toBeInTheDocument();
@@ -186,11 +175,9 @@ describe("ViewGateway with enableSelfHostedGateways off", () => {
     expect(screen.queryByText("Environments")).not.toBeInTheDocument();
   });
 
-  it("shows a managed gateway's identity providers", () => {
-    featureFlags = { enableSelfHostedGateways: false };
+  it("shows a managed gateway's details only", () => {
     renderGateway("MANAGED");
 
-    expect(screen.getByText("identity providers card")).toBeInTheDocument();
     expect(screen.queryByText("setup steps")).not.toBeInTheDocument();
     expect(screen.queryByText("tokens card")).not.toBeInTheDocument();
   });
@@ -248,7 +235,6 @@ describe("ViewGateway details", () => {
     expect(screen.getByText(/Failed to load gateway\. gateway not found/)).toBeInTheDocument();
     expect(screen.getByRole("heading", { name: "gw-1" })).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit gateway" })).not.toBeInTheDocument();
-    expect(screen.queryByText("identity providers card")).not.toBeInTheDocument();
   });
 
   it("shows no details while loading", () => {

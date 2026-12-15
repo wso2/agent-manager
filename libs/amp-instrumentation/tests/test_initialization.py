@@ -1,6 +1,6 @@
-# Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+# Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 #
-# WSO2 LLC. licenses this file to you under the Apache License,
+# Choreo Labs LLC licenses this file to you under the Apache License,
 # Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License.
 # You may obtain a copy of the License at
@@ -68,7 +68,10 @@ class TestInitializeInstrumentation:
         # Verify Traceloop was initialized
         assert mock_traceloop.initialized is True
         assert mock_traceloop.init_kwargs["api_endpoint"] == "https://otel.example.com"
-        assert mock_traceloop.init_kwargs["headers"]["x-amp-api-key"] == "test-key"
+        assert mock_traceloop.init_kwargs["headers"] == {
+            "authorization": "Bearer test-key",
+            "x-amp-api-key": "test-key",
+        }
 
     def test_initialization_with_version(self, clean_environment, mock_traceloop):
         """Test initialization with agent version resource attribute."""

@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -32,7 +33,10 @@ const hoisted = vi.hoisted(() => ({
   createToken: vi.fn(),
   revokeToken: vi.fn(),
   copy: vi.fn(),
-  gateway: { status: "INACTIVE" } as Record<string, unknown>,
+  gateway: { status: "INACTIVE", name: "edge", vhost: "https://gw.example.com" } as Record<
+    string,
+    unknown
+  >,
 }));
 
 // MUI renders are slow on a busy machine; leave headroom over the 5s default.
@@ -53,6 +57,10 @@ vi.mock("@agent-management-platform/api-client", () => ({
 
 vi.mock("@agent-management-platform/shared-component", () => ({
   copyToClipboard: hoisted.copy,
+  getAgentManagerUrl: () => "https://amp.example.com",
+  getInstalledChartVersion: () => "2.0.0-m1",
+  getAmpChartRegistry: () => "",
+  shellQuote: (value: string) => `'${value.replace(/'/g, `'"'"'`)}'`,
 }));
 
 // The page around the steps holds the gateway's token, as the setup and view pages do.
@@ -76,38 +84,74 @@ const renderSteps = (initialToken: string | null = null, canManageTokens = true)
 beforeEach(() => {
   vi.clearAllMocks();
   forgetNewGatewayToken("gw-1");
-  hoisted.gateway = { status: "INACTIVE" };
+  hoisted.gateway = { status: "INACTIVE", name: "edge", vhost: "https://gw.example.com" };
   hoisted.copy.mockResolvedValue(true);
   hoisted.revokeToken.mockResolvedValue({});
 });
 
 describe("SelfHostedSetupSteps", () => {
-  it("shows the setup commands for the default version and control plane", () => {
+  it("shows the Helm steps first: the token Secret and the chart in gateway mode", () => {
     renderSteps("tok-secret");
-    expect(screen.getByText("1. Download the gateway")).toBeInTheDocument();
-    expect(screen.getByText("4. Start the gateway")).toBeInTheDocument();
-    expect(screen.getByText(/wso2apip-ai-gateway-2026\.09\.24\.zip/, { selector: "pre" }))
-      .toBeInTheDocument();
-    expect(screen.getByText("docker compose up")).toBeInTheDocument();
-    expect(screen.getByText(/CONTROLPLANE_HOST=localhost:9243/)).toBeInTheDocument();
+    expect(
+      screen.getByRole("tab", { name: "Kubernetes (Helm)", selected: true }),
+    ).toBeInTheDocument();
+    expect(screen.getByText("1. Store the registration token")).toBeInTheDocument();
+    expect(screen.getByText("2. Install the chart in gateway mode")).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /helm install edge oci:\/\/ghcr\.io\/wso2\/agent-manager\/helm-charts\/choreo-ai-gateway /,
+        { selector: "pre" },
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/controlPlane\.url='https:\/\/localhost:9243'/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/amp\.jwksUrl='https:\/\/amp\.example\.com\/auth\/external\/jwks\.json'/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/listener\.host='gw\.example\.com'/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/kubectl rollout restart deployment .*component=controller/, {
+        selector: "pre",
+      }),
+    ).toBeInTheDocument();
   });
 
-  it("keeps the token off screen but copies it in the configure command", async () => {
+  it("keeps the token off screen but copies it in the Secret command", async () => {
     renderSteps("tok-secret");
     expect(screen.getByText(/Copy the command now/)).toBeInTheDocument();
-    expect(screen.getByText(/CONTROLPLANE_TOKEN=<your-gateway-token>/)).toBeInTheDocument();
+    expect(screen.getByText(/--from-literal=token='<your-gateway-token>'/)).toBeInTheDocument();
     expect(screen.queryByText(/tok-secret/)).not.toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy configure command" }));
-    expect(hoisted.copy).toHaveBeenCalledWith(expect.stringContaining("CONTROLPLANE_TOKEN=tok-secret"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy token Secret command" }));
+    expect(hoisted.copy).toHaveBeenCalledWith(expect.stringContaining("--from-literal=token='tok-secret'"));
     expect(await screen.findByText("Copied")).toBeInTheDocument();
+  });
+
+  it("shows the Docker steps from the release's Compose bundle", async () => {
+    renderSteps("tok-secret");
+    fireEvent.click(screen.getByRole("tab", { name: "Docker" }));
+    expect(screen.getByText("1. Download the gateway")).toBeInTheDocument();
+    expect(screen.getByText(/gateway-standalone/, { selector: "pre" })).toBeInTheDocument();
+    expect(screen.getByText(/GATEWAY_TOKEN=<your-gateway-token>/)).toBeInTheDocument();
+    // After the command that writes .env, which would otherwise erase it.
+    const caNote = screen.getByText(/GATEWAY_CONTROLPLANE_CA_DIR=\.\/ca/);
+    expect(caNote).toHaveTextContent(/the host in GATEWAY_CONTROLPLANE_URL/);
+    const configure = screen.getByText(/cat > \.env/, { selector: "pre" });
+    const order = configure.compareDocumentPosition(caNote);
+    expect(order & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(screen.getByText("docker compose up -d --force-recreate --wait")).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole("button", { name: "Copy configure command" }));
+    expect(hoisted.copy).toHaveBeenCalledWith(expect.stringContaining("GATEWAY_TOKEN=tok-secret"));
   });
 
   it("does not claim a copy that failed", async () => {
     hoisted.copy.mockResolvedValue(false);
     renderSteps("tok-secret");
+    fireEvent.click(screen.getByRole("tab", { name: "Docker" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy start command" }));
-    await waitFor(() => expect(hoisted.copy).toHaveBeenCalledWith("docker compose up"));
+    await waitFor(() =>
+      expect(hoisted.copy).toHaveBeenCalledWith("docker compose up -d --force-recreate --wait"),
+    );
     expect(screen.queryByText("Copied")).not.toBeInTheDocument();
   });
 
@@ -123,7 +167,7 @@ describe("SelfHostedSetupSteps", () => {
     hoisted.createToken.mockResolvedValue({ token: "fresh", tokenId: "new-1" });
     renderSteps();
 
-    expect(screen.queryByRole("button", { name: "Copy configure command" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Copy token Secret command" })).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Reconfigure" }));
 
     expect(await screen.findByText(/New configuration generated/)).toBeInTheDocument();
@@ -136,8 +180,8 @@ describe("SelfHostedSetupSteps", () => {
     });
     expect(hoisted.createToken).toHaveBeenCalledWith({ orgName: "acme", gatewayId: "gw-1" });
 
-    fireEvent.click(screen.getByRole("button", { name: "Copy configure command" }));
-    expect(hoisted.copy).toHaveBeenCalledWith(expect.stringContaining("CONTROLPLANE_TOKEN=fresh"));
+    fireEvent.click(screen.getByRole("button", { name: "Copy token Secret command" }));
+    expect(hoisted.copy).toHaveBeenCalledWith(expect.stringContaining("--from-literal=token='fresh'"));
   });
 
   it("revokes and mints nothing when the token list fails to load", async () => {

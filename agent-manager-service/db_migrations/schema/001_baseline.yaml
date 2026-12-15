@@ -1,0 +1,619 @@
+# AMP 2.x database schema, in logical types. Source of truth for the per-database baselines:
+# edit this file, then run `make schema`. Rules and decisions: the AMP 2.x schema design.
+#
+# Types: id (UUID v7 from the app), text (needs size), longtext, json, bool, int, bigint, time (UTC), binary.
+# Every column is NOT NULL unless `nullable: true`. on_delete is `cascade` or omitted (no action).
+#
+# Every table is in the baseline (001): while AMP 2.x is in development the baseline is edited in place, so a schema
+# change needs a fresh database. From 2.0.0 on, a change goes into a new migration (`migrations:` plus
+# `migration: "NNN"` on the table) instead.
+
+tables:
+  # --- Projects, environments -----------------------------------------------------------------
+
+  - name: projects
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: name, type: text, size: 63}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1000, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, name], [org_id, id]]
+
+  - name: environments
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: name, type: text, size: 63}
+      - {name: display_name, type: text, size: 255}
+      - {name: is_production, type: bool}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, name], [org_id, id]]
+
+  # --- Agents -------------------------------------------------------------------------------
+
+  - name: agents
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: project_id, type: id}
+      - {name: name, type: text, size: 63}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1000, nullable: true}
+      - {name: provisioning_type, type: text, size: 16}
+      - {name: deleting_at, type: time, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, name], [org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, project_id], references: projects, ref_columns: [org_id, id]}
+    checks:
+      - "provisioning_type IN ('external', 'internal')"
+    indexes: [[org_id, project_id]]
+
+  - name: agent_labels
+    columns:
+      - {name: agent_id, type: id}
+      - {name: org_id, type: id}
+      - {name: label_key, type: text, size: 63}
+      - {name: label_value, type: text, size: 63, nullable: true}
+    primary_key: [agent_id, label_key]
+    foreign_keys:
+      - {columns: [org_id, agent_id], references: agents, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[org_id, label_key, label_value]]
+
+  - name: agent_identities
+    columns:
+      - {name: id, type: id}
+      - {name: agent_id, type: id}
+      - {name: org_id, type: id}
+      - {name: environment_id, type: id}
+      - {name: thunder_agent_id, type: text, size: 64, nullable: true}
+      - {name: thunder_client_id, type: text, size: 255, nullable: true}
+      - {name: status, type: text, size: 16}
+      - {name: attempt_count, type: int}
+      - {name: last_error, type: longtext, nullable: true}
+      - {name: next_retry_at, type: time, nullable: true}
+      - {name: claimed_by, type: text, size: 255, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+      - {name: requested_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[agent_id, environment_id]]
+    foreign_keys:
+      - {columns: [org_id, agent_id], references: agents, ref_columns: [org_id, id], on_delete: cascade}
+      - {columns: [org_id, environment_id], references: environments, ref_columns: [org_id, id]}
+    checks:
+      - "status IN ('pending', 'in_progress', 'completed', 'failed')"
+    indexes: [[status, next_retry_at]]
+
+  # The identity an agent already has in a trusted identity provider: the issuer and the claims that name it in that
+  # issuer's tokens. claims is the canonical set (sorted by claim, then value); claims_hash is the hex SHA-256 of the
+  # issuer and that set, so an exact duplicate in an organization is refused by the key. Overlapping claim sets of one
+  # issuer are refused by the follow-up API service, which first locks the (org_id, issuer) row of agent_external_identity_issuers.
+  - name: agent_external_identities
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: agent_id, type: id}
+      - {name: source, type: text, size: 32}
+      - {name: issuer, type: text, size: 512}
+      - {name: claims, type: json}
+      - {name: claims_hash, type: text, size: 64}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[agent_id], [org_id, claims_hash]]
+    foreign_keys:
+      - {columns: [org_id, agent_id], references: agents, ref_columns: [org_id, id], on_delete: cascade}
+    checks:
+      - "source IN ('trusted_idp')"
+    indexes: [[org_id, issuer]]
+
+  # One row per issuer an organization's agent identities have used: the row a write locks (rule 10) before it checks
+  # and changes that issuer's identities, so two writes cannot both pass the overlap check. Never deleted by the app.
+  - name: agent_external_identity_issuers
+    columns:
+      - {name: org_id, type: id}
+      - {name: issuer, type: text, size: 512}
+      - {name: created_at, type: time}
+    primary_key: [org_id, issuer]
+
+  # --- LLM provider templates -----------------------------------------------------------------
+
+  # An organization's own templates. The built-in ones ship with the server and are not stored.
+  - name: llm_provider_templates
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: metadata, type: json, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+
+  # An LLM provider: its upstream endpoints (main and sandbox), whose credentials are secrets owned by the provider
+  # (owner_kind llm_provider) and named in upstream by id, and the models it serves.
+  - name: llm_providers
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: template_handle, type: text, size: 255}
+      - {name: upstream, type: json}
+      - {name: model_providers, type: json, nullable: true}
+      - {name: openapi, type: longtext, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+    indexes: [[org_id, template_handle]]
+
+  # --- MCP servers -------------------------------------------------------------------------
+
+  # An MCP server: its upstream URL and auth, whose credential is a secret owned by the server (owner_kind
+  # mcp_server), and what it offers, as fetch-server-info discovered it.
+  - name: mcp_servers
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: url, type: text, size: 2048}
+      - {name: auth_type, type: text, size: 32, nullable: true}
+      - {name: auth_header, type: text, size: 255, nullable: true}
+      - {name: secret_id, type: id, nullable: true}
+      - {name: spec_versions, type: json, nullable: true}
+      - {name: tools, type: json, nullable: true}
+      - {name: prompts, type: json, nullable: true}
+      - {name: resources, type: json, nullable: true}
+      - {name: server_info, type: json, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle]]
+
+  # --- Subscription plans ------------------------------------------------------------------
+
+  # Subscription plans, one row per plan of an organization: the conditions MCP proxies offer and subscriptions are
+  # on. The handle is the plan's id in the API, unique in its organization. A plan is never deleted, only deprecated,
+  # so the subscriptions on it (the AI Hub's) always find it.
+  - name: subscription_plans
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 40}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1023, nullable: true}
+      - {name: status, type: text, size: 20}
+      - {name: expiry_time, type: time, nullable: true}
+      - {name: created_by, type: text, size: 200, nullable: true}
+      - {name: updated_by, type: text, size: 200, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+      # When the plan last changed at the developer portal it was copied from, by the portal's clock: a webhook
+      # delivery that happened earlier is out of date and changes nothing. Null for a plan made here.
+      - {name: source_changed_at, type: time, nullable: true}
+      # Where the plan was made: ai-control-plane for a plan made here, or the name of the developer portal that
+      # copied it in by webhook.
+      - {name: origin, type: text, size: 255}
+      # When the plan was deprecated. A deprecated plan is kept for the subscriptions on it, and gateways still
+      # get it, but it can't be changed, offered or subscribed to again. Null while the plan is current.
+      - {name: deprecated_at, type: time, nullable: true}
+    primary_key: [id]
+    unique: [[org_id, handle], [org_id, id]]
+
+  # The conditions of a plan, in order. A built-in condition (request-count, tool-call-count, token-count) has a
+  # fixed id; a custom condition has its own.
+  - name: subscription_plan_conditions
+    columns:
+      - {name: org_id, type: id}
+      - {name: plan_id, type: id}
+      - {name: condition_id, type: text, size: 63}
+      - {name: condition_type, type: text, size: 40}
+      - {name: params, type: binary}
+      - {name: sort_order, type: int}
+    primary_key: [plan_id, condition_id]
+    foreign_keys:
+      - {columns: [org_id, plan_id], references: subscription_plans, ref_columns: [org_id, id], on_delete: cascade}
+
+  # --- Managed resources -------------------------------------------------------------------
+
+  # Which module manages a core row it keeps in sync with an outside system: users may not change or delete the
+  # row's locked fields while it is managed. A row absent here was created in Agent Manager.
+  - name: managed_resources
+    columns:
+      - {name: kind, type: text, size: 64}
+      - {name: resource_id, type: id}
+      - {name: org_id, type: id}
+      - {name: manager, type: text, size: 24}
+      - {name: source_label, type: text, size: 255}
+      - {name: revision, type: bigint}
+      - {name: updated_at, type: time}
+    primary_key: [kind, resource_id]
+    indexes: [[org_id, kind, manager]]
+
+  # --- Secrets ------------------------------------------------------------------------------
+
+  - name: secrets
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: owner_kind, type: text, size: 32}
+      - {name: owner_id, type: id}
+      - {name: provider, type: text, size: 16}
+      - {name: ciphertext, type: binary, nullable: true}
+      - {name: key_id, type: text, size: 64, nullable: true}
+      - {name: external_ref, type: text, size: 512, nullable: true}
+      - {name: version, type: int}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, id]]
+    indexes: [[org_id, owner_kind, owner_id]]
+
+  # Work on an external vault that waits for the database change needing it to commit: promote copies a value
+  # sealed into the row to the configured external vault, destroy removes a value no row refers to any more.
+  # No foreign keys: a job outlives the secret and the organization it cleans up after.
+  - name: secret_jobs
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: secret_id, type: id}
+      - {name: owner_kind, type: text, size: 32}
+      - {name: action, type: text, size: 16}
+      - {name: provider, type: text, size: 16, nullable: true}
+      - {name: external_ref, type: text, size: 512, nullable: true}
+      - {name: staged_provider, type: text, size: 16, nullable: true}
+      - {name: staged_ref, type: text, size: 512, nullable: true}
+      - {name: version, type: int, nullable: true}
+      - {name: attempts, type: int}
+      - {name: last_error, type: longtext, nullable: true}
+      - {name: available_at, type: time}
+      - {name: claimed_by, type: text, size: 255, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+      - {name: created_at, type: time}
+    primary_key: [id]
+    indexes: [[available_at, id], [secret_id], [provider, external_ref]]
+
+  # --- Identity providers ---------------------------------------------------------------------------
+
+  # OAuth2 authorization servers that issue tokens for an org's applications (the API Portal's key
+  # managers). type is the identity server product (thunderid, wso2is, asgardeo, custom: the driver the
+  # platform registers clients with), or provision, whose clients are created in the identity server
+  # and only recorded here, with no registration endpoint or credential. type is fixed at creation and
+  # checked by the service, so a new driver needs no migration. config holds everything else apart
+  # from the credential: the token, authorization and registration endpoints, how gateways trust its
+  # tokens (issuer, JWKS URI, whether fetching it skips TLS verification), the grants keys may use,
+  # and how the platform authenticates to register clients (method, client id, scopes, resource,
+  # username, header name, scheme).
+  # credential_ref is the secrets row holding the credential (the client secret, password or API key).
+  - name: identity_providers
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: description, type: text, size: 1024, nullable: true}
+      - {name: type, type: text, size: 40}
+      - {name: config, type: json}
+      - {name: credential_ref, type: id, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: updated_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle], [org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, credential_ref], references: secrets, ref_columns: [org_id, id]}
+    indexes: [[credential_ref]]
+
+  # An OAuth2 client registered on, or recorded for, an identity provider; handle is its document's
+  # metadata.name. Its consumer secret is never stored.
+  # registration_token_ref is the secrets row holding the RFC 7592 registration access token, when the
+  # identity provider issued one.
+  - name: oauth2_keys
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: handle, type: text, size: 255}
+      - {name: identity_provider_id, type: id}
+      - {name: display_name, type: text, size: 255}
+      - {name: consumer_key, type: text, size: 255}
+      - {name: config, type: json}
+      - {name: registration_token_ref, type: id, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: updated_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, handle], [org_id, identity_provider_id, consumer_key]]
+    foreign_keys:
+      - {columns: [org_id, identity_provider_id], references: identity_providers, ref_columns: [org_id, id]}
+      - {columns: [org_id, registration_token_ref], references: secrets, ref_columns: [org_id, id]}
+    indexes: [[registration_token_ref]]
+
+  # --- Events -------------------------------------------------------------------------------
+
+  - name: event_destinations
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: name, type: text, size: 255}
+      - {name: description, type: text, size: 1000, nullable: true}
+      - {name: kind, type: text, size: 32}
+      - {name: config, type: json}
+      - {name: secret_id, type: id, nullable: true}
+      - {name: availability, type: text, size: 16}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, name], [org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, secret_id], references: secrets, ref_columns: [org_id, id]}
+    checks:
+      - "availability IN ('all', 'org', 'projects')"
+    indexes: [[secret_id]]
+
+  - name: event_destination_projects
+    columns:
+      - {name: destination_id, type: id}
+      - {name: project_id, type: id}
+      - {name: org_id, type: id}
+    primary_key: [destination_id, project_id]
+    foreign_keys:
+      - {columns: [org_id, destination_id], references: event_destinations, ref_columns: [org_id, id], on_delete: cascade}
+      - {columns: [org_id, project_id], references: projects, ref_columns: [org_id, id]}
+    indexes: [[org_id, project_id]]
+
+  - name: event_subscriptions
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: scope, type: text, size: 16}
+      - {name: project_id, type: id, nullable: true}
+      - {name: agent_id, type: id, nullable: true}
+      - {name: name, type: text, size: 255}
+      - {name: description, type: text, size: 1000, nullable: true}
+      - {name: destination_id, type: id}
+      - {name: enabled, type: bool}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, agent_id], references: agents, ref_columns: [org_id, id], on_delete: cascade}
+      - {columns: [org_id, project_id], references: projects, ref_columns: [org_id, id]}
+      - {columns: [org_id, destination_id], references: event_destinations, ref_columns: [org_id, id]}
+    checks:
+      - "scope IN ('org', 'project', 'agent')"
+      - "(scope = 'org' AND project_id IS NULL AND agent_id IS NULL) OR (scope = 'project' AND project_id IS NOT NULL AND agent_id IS NULL) OR (scope = 'agent' AND project_id IS NOT NULL AND agent_id IS NOT NULL)"
+    indexes: [[org_id, scope, project_id, agent_id], [destination_id]]
+
+  - name: event_subscription_types
+    columns:
+      - {name: subscription_id, type: id}
+      - {name: event_type, type: text, size: 128}
+      - {name: org_id, type: id}
+    primary_key: [subscription_id, event_type]
+    foreign_keys:
+      - {columns: [org_id, subscription_id], references: event_subscriptions, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[event_type]]
+
+  - name: event_subscription_environments
+    columns:
+      - {name: subscription_id, type: id}
+      - {name: environment_id, type: id}
+      - {name: org_id, type: id}
+    primary_key: [subscription_id, environment_id]
+    foreign_keys:
+      - {columns: [org_id, subscription_id], references: event_subscriptions, ref_columns: [org_id, id], on_delete: cascade}
+      - {columns: [org_id, environment_id], references: environments, ref_columns: [org_id, id]}
+
+  - name: event_outbox
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: body, type: json}
+      - {name: available_at, type: time}
+      - {name: claimed_by, type: text, size: 255, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+    primary_key: [id]
+    indexes: [[available_at, id]]
+
+  - name: event_deliveries
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: destination_id, type: id}
+      - {name: event_id, type: text, size: 128}
+      - {name: event_type, type: text, size: 128}
+      - {name: event_scope, type: text, size: 16, nullable: true}
+      - {name: project_id, type: id, nullable: true}
+      - {name: agent_id, type: id, nullable: true}
+      - {name: environment_id, type: id, nullable: true}
+      - {name: status, type: text, size: 16}
+      - {name: attempts, type: int}
+      - {name: response_code, type: int, nullable: true}
+      - {name: last_error, type: longtext, nullable: true}
+      - {name: delivered_at, type: time, nullable: true}
+      - {name: claimed_by, type: text, size: 255, nullable: true}
+      - {name: claimed_until, type: time, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[destination_id, event_id]]
+    foreign_keys:
+      - {columns: [org_id, destination_id], references: event_destinations, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[org_id, created_at], [destination_id, created_at], [status, claimed_until]]
+
+  - name: event_delivery_subscriptions
+    columns:
+      - {name: delivery_id, type: id}
+      - {name: subscription_id, type: id}
+    primary_key: [delivery_id, subscription_id]
+    foreign_keys:
+      - {columns: [delivery_id], references: event_deliveries, ref_columns: [id], on_delete: cascade}
+    indexes: [[subscription_id]]
+
+  # --- Audit log and console usage (insert only, no foreign keys) -------------------------------
+
+  - name: audit_events
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id, nullable: true}
+      - {name: occurred_at, type: time}
+      - {name: schema_version, type: int}
+      - {name: action, type: text, size: 128}
+      - {name: action_class, type: text, size: 32}
+      - {name: severity, type: int}
+      - {name: outcome, type: text, size: 16}
+      - {name: actor_type, type: text, size: 16}
+      - {name: actor_id, type: text, size: 255, nullable: true}
+      - {name: actor_display, type: text, size: 255, nullable: true}
+      - {name: actor_token_id, type: text, size: 255, nullable: true}
+      - {name: on_behalf_of, type: text, size: 255, nullable: true}
+      - {name: auth_method, type: text, size: 32, nullable: true}
+      - {name: surface, type: text, size: 16}
+      - {name: source_ip, type: text, size: 45, nullable: true}
+      - {name: user_agent, type: text, size: 512, nullable: true}
+      - {name: correlation_id, type: text, size: 64, nullable: true}
+      - {name: request_method, type: text, size: 8, nullable: true}
+      - {name: request_path, type: longtext, nullable: true}
+      - {name: resource_type, type: text, size: 64, nullable: true}
+      - {name: resource_id, type: text, size: 255, nullable: true}
+      - {name: resource_name, type: text, size: 255, nullable: true}
+      - {name: project_name, type: text, size: 63, nullable: true}
+      - {name: environment_name, type: text, size: 63, nullable: true}
+      - {name: status_code, type: int, nullable: true}
+      - {name: error_code, type: text, size: 64, nullable: true}
+      - {name: error_message, type: longtext, nullable: true}
+      - {name: required_permission, type: text, size: 128, nullable: true}
+      - {name: duration_ms, type: int, nullable: true}
+      - {name: details, type: json, nullable: true}
+    primary_key: [id]
+    checks:
+      - "outcome IN ('success', 'failure', 'deny', 'unknown')"
+    indexes:
+      - [org_id, occurred_at, id]
+      - [org_id, actor_id, occurred_at]
+      - [org_id, resource_type, resource_id, occurred_at]
+      - [org_id, action, occurred_at]
+
+  - name: usage_events
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id, nullable: true}
+      - {name: occurred_at, type: time}
+      - {name: source, type: text, size: 16}
+      - {name: feature_code, type: text, size: 128}
+      - {name: username, type: text, size: 255, nullable: true}
+      - {name: session_id, type: text, size: 64, nullable: true}
+      - {name: status_code, type: int, nullable: true}
+      - {name: product_version, type: text, size: 32}
+      - {name: dimensions, type: json, nullable: true}
+    primary_key: [id]
+    indexes: [[org_id, occurred_at, id], [feature_code, occurred_at]]
+
+  # --- Worker leases ------------------------------------------------------------------------
+
+  - name: locks
+    columns:
+      - {name: name, type: text, size: 128}
+      - {name: owner, type: text, size: 255, nullable: true}
+      - {name: expires_at, type: time, nullable: true}
+    primary_key: [name]
+    seed:
+      - {name: agent_identity.reconciler}
+
+  # --- Modules ------------------------------------------------------------------------------
+  # Which modules are on comes from amp.yaml, not the database. Module tables are named
+  # mod_<module>_<table> and come from each module's own schema; the migrations applied to the core
+  # and each module are recorded in schema_migrations, which the migration runner
+  # (internal/migrate) creates itself.
+
+  # Events for modules: core events modules subscribe to, and the events
+  # modules publish. Kept apart from event_outbox, which feeds external
+  # destinations, so neither drainer can ever take the other's rows.
+  - name: module_events
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: type, type: text, size: 128}
+      - {name: source, type: text, size: 63}
+      - {name: subject, type: text, size: 255, nullable: true}
+      - {name: data, type: json}
+      - {name: created_at, type: time}
+    primary_key: [id]
+
+  # One row per event and subscribing module, until that module has handled
+  # it. A failed delivery is retried with backoff; after the last attempt
+  # failed_at is set and the row is kept for inspection.
+  - name: module_event_deliveries
+    columns:
+      - {name: event_id, type: id}
+      - {name: module, type: text, size: 63}
+      - {name: attempts, type: int}
+      - {name: available_at, type: time}
+      - {name: claimed_by, type: text, size: 64, nullable: true}
+      - {name: last_error, type: text, size: 1024, nullable: true}
+      - {name: failed_at, type: time, nullable: true}
+    primary_key: [event_id, module]
+    foreign_keys:
+      - {columns: [event_id], references: module_events, ref_columns: [id], on_delete: cascade}
+    indexes: [[available_at]]
+
+  # Credentials a module's service workloads present in their heartbeats,
+  # which return short-lived workload tokens. Only a hash of the secret is
+  # kept. Tokens carry the scopes the workload declares in the manifest.
+  - name: workload_credentials
+    columns:
+      - {name: id, type: id}
+      - {name: module, type: text, size: 63}
+      - {name: workload, type: text, size: 63}
+      - {name: org_id, type: id, nullable: true}
+      - {name: subject, type: text, size: 255}
+      - {name: secret_hash, type: text, size: 64}
+      - {name: created_at, type: time}
+      - {name: revoked_at, type: time, nullable: true}
+    primary_key: [id]
+    indexes: [[module, workload]]
+
+  # Workload instances that heartbeated, one row per credential and instance
+  # name. last_seen is refreshed on every heartbeat; an instance seen in the
+  # last 30 seconds counts as connected for module health. Revoking the
+  # credential removes its rows.
+  - name: workload_instances
+    columns:
+      - {name: credential_id, type: id}
+      - {name: instance, type: text, size: 255}
+      - {name: module, type: text, size: 63}
+      - {name: workload, type: text, size: 63}
+      - {name: protocol, type: text, size: 63}
+      - {name: version, type: text, size: 63}
+      - {name: first_seen, type: time}
+      - {name: last_seen, type: time}
+    primary_key: [credential_id, instance]
+    foreign_keys:
+      - {columns: [credential_id], references: workload_credentials, ref_columns: [id], on_delete: cascade}
+    indexes: [[module, workload, last_seen]]

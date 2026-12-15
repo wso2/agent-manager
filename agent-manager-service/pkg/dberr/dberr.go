@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,6 +20,7 @@ package dberr
 
 import (
 	"errors"
+	"strings"
 
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
@@ -51,6 +52,35 @@ func IsForeignKeyViolation(err error) bool {
 	}
 	if code, ok := sqliteCode(err); ok {
 		return code == sqlite3.SQLITE_CONSTRAINT_FOREIGNKEY
+	}
+	return false
+}
+
+// IsInvalidData reports a write the database refuses for its data, which a retry never fixes: a value it
+// cannot store (too long, out of range, text it cannot hold) or a broken constraint. Any other error, a
+// connection or a busy database, is transient. It recognizes PostgreSQL errors only.
+func IsInvalidData(err error) bool {
+	code, ok := postgresCode(err)
+	// Classes 22, data exception, and 23, integrity constraint violation.
+	return ok && (strings.HasPrefix(code, "22") || strings.HasPrefix(code, "23"))
+}
+
+// Code is PostgreSQL's SQLSTATE of err, for a log that must not repeat the data; empty for any other error.
+func Code(err error) string {
+	code, _ := postgresCode(err)
+	return code
+}
+
+// IsLockConflict reports a failure caused by another transaction holding a lock: a deadlock, a serialization
+// failure or a lock wait that gave up on PostgreSQL, and a busy or locked database on SQLite. Re-running the whole
+// transaction may succeed; re-running one statement inside it does not.
+func IsLockConflict(err error) bool {
+	if code, ok := postgresCode(err); ok {
+		return code == "40P01" || code == "40001" || code == "55P03"
+	}
+	if code, ok := sqliteCode(err); ok {
+		primary := code & 0xff
+		return primary == sqlite3.SQLITE_BUSY || primary == sqlite3.SQLITE_LOCKED
 	}
 	return false
 }

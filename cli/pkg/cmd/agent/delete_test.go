@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -21,13 +21,13 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
-	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 	"github.com/wso2/agent-manager/cli/pkg/render"
@@ -50,10 +50,10 @@ func newTestClient(t *testing.T, status int, body any) (func(context.Context) (*
 			w.Header().Set("Content-Type", "application/json")
 			w.WriteHeader(http.StatusOK)
 			_ = json.NewEncoder(w).Encode(amsvc.AgentDocument{
-				Metadata: amsvc.ProjectScopedDocumentMetadata{Name: name, Project: "triage"},
+				Metadata: amsvc.DocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage")},
 				Spec: amsvc.AgentSpec{
 					DisplayName:  "Stub Agent",
-					Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.ProvisioningTypeInternal)},
+					Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind(amsvc.Internal)},
 				},
 			})
 			return
@@ -90,66 +90,8 @@ func agentNameIfBasePath(method, path string) (string, bool) {
 	return parts[1], true
 }
 
-// newExternalAgentClient returns a client that reports the agent as externally
-// provisioned and 500s on any other path — so a missing client-side gate
-// surfaces as a test failure rather than a silent pass.
-func newExternalAgentClient(t *testing.T) (func(context.Context) (*amsvc.ClientWithResponses, error), *capturedRequest, func()) {
-	t.Helper()
-	primary := &capturedRequest{}
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if name, ok := agentNameIfBasePath(r.Method, r.URL.Path); ok {
-			w.Header().Set("Content-Type", "application/json")
-			w.WriteHeader(http.StatusOK)
-			_ = json.NewEncoder(w).Encode(amsvc.AgentDocument{
-				Metadata: amsvc.ProjectScopedDocumentMetadata{Name: name, Project: "triage"},
-				Spec: amsvc.AgentSpec{
-					DisplayName:  "Ext Agent",
-					Provisioning: amsvc.AgentProvisioning{Type: amsvc.AgentProvisioningKind("external")},
-				},
-			})
-			return
-		}
-		primary.called = true
-		primary.method = r.Method
-		primary.path = r.URL.Path
-		w.WriteHeader(http.StatusInternalServerError)
-		_ = json.NewEncoder(w).Encode(map[string]string{"message": "should not be called"})
-	}))
-	client, err := amsvc.NewClientWithResponses(server.URL)
-	if err != nil {
-		server.Close()
-		t.Fatalf("new client: %v", err)
-	}
-	return func(context.Context) (*amsvc.ClientWithResponses, error) { return client, nil }, primary, server.Close
-}
-
 func unreachableClient(context.Context) (*amsvc.ClientWithResponses, error) {
 	return nil, errors.New("client should not be constructed")
-}
-
-// newObserverTestClient returns an observersvc client that serves status/body
-// for every request, plus the closer for the underlying httptest server.
-func newObserverTestClient(t *testing.T, status int, body any) (func(context.Context) (*observersvc.Client, error), func()) {
-	t.Helper()
-	server := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		w.Header().Set("Content-Type", "application/json")
-		w.WriteHeader(status)
-		if body != nil {
-			if err := json.NewEncoder(w).Encode(body); err != nil {
-				t.Errorf("encode response: %v", err)
-			}
-		}
-	}))
-	client, err := observersvc.NewClient(server.URL)
-	if err != nil {
-		server.Close()
-		t.Fatalf("new observer client: %v", err)
-	}
-	return func(context.Context) (*observersvc.Client, error) { return client, nil }, server.Close
-}
-
-func unreachableObserverClient(context.Context) (*observersvc.Client, error) {
-	return nil, errors.New("observer client should not be constructed")
 }
 
 type fakePrompter struct {

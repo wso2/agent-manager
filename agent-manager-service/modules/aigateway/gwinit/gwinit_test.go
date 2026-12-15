@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -17,6 +17,7 @@
 package gwinit
 
 import (
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,116 +26,107 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gatewaytoken"
 )
 
-func gatewayConfig() *GatewayConfig {
-	return &GatewayConfig{
-		ControlPlaneHost: "amp-api:9243", AdminPassword: "pw", AMPJWKSURL: "http://amp-api:8080/jwks",
-		ThunderIssuer: "http://thunder.amp.localhost:8080", ThunderJWKSURL: "http://thunder:8080/oauth2/jwks",
-		Host: "default-default.gateway.localhost", ListenerPort: 19080,
-	}
-}
-
-func TestWriteGatewayKeepsGeneratedMaterial(t *testing.T) {
+func TestWriteGatewayKeepsGeneratedToken(t *testing.T) {
 	dir := t.TempDir()
-	if err := WriteGateway(gatewayConfig(), dir); err != nil {
+	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
 		t.Fatal(err)
 	}
 	token := readFile(t, filepath.Join(dir, RegistrationTokenFile))
 	if _, err := gatewaytoken.Prefix(token); err != nil {
 		t.Fatalf("generated token %q: %v", token, err)
 	}
-	key := readFile(t, filepath.Join(dir, gatewayAESKeyFile))
-	cert := readFile(t, filepath.Join(dir, gatewayCertFile))
-	if len(key) != 32 || !strings.Contains(cert, "BEGIN CERTIFICATE") {
-		t.Fatalf("key length %d, cert %q", len(key), cert)
+
+	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
+		t.Fatal(err)
 	}
-	conf := readFile(t, filepath.Join(dir, GatewayConfigFile))
-	for _, want := range []string{`token = "` + token + `"`, `host = "amp-api:9243"`, "listener_port = 19080", `gatewayhost = "default-default.gateway.localhost"`} {
-		if !strings.Contains(conf, want) {
-			t.Errorf("config.toml lacks %q", want)
+	if readFile(t, filepath.Join(dir, RegistrationTokenFile)) != token {
+		t.Error("a rerun replaced the generated token")
+	}
+
+	for _, sub := range []string{KeysDir, SpanKeyDir} {
+		if fi, err := os.Stat(filepath.Join(dir, sub)); err != nil || !fi.IsDir() {
+			t.Errorf("key folder %s: %v", sub, err)
 		}
 	}
 
-	if err := WriteGateway(gatewayConfig(), dir); err != nil {
-		t.Fatal(err)
-	}
-	if readFile(t, filepath.Join(dir, RegistrationTokenFile)) != token ||
-		readFile(t, filepath.Join(dir, gatewayAESKeyFile)) != key ||
-		readFile(t, filepath.Join(dir, gatewayCertFile)) != cert {
-		t.Error("a rerun replaced generated material")
-	}
-
 	configured, _ := gatewaytoken.New()
-	cfg := gatewayConfig()
-	cfg.RegistrationToken = configured
-	if err := WriteGateway(cfg, dir); err != nil {
+	if err := WriteGateway(&GatewayConfig{RegistrationToken: configured}, dir); err != nil {
 		t.Fatal(err)
 	}
-	if readFile(t, filepath.Join(dir, RegistrationTokenFile)) != configured ||
-		!strings.Contains(readFile(t, filepath.Join(dir, GatewayConfigFile)), configured) {
+	if readFile(t, filepath.Join(dir, RegistrationTokenFile)) != configured {
 		t.Error("a configured token did not replace the kept one")
 	}
 }
 
-func TestLoadGatewayConfigRejectsMalformedToken(t *testing.T) {
-	settings := map[string]string{
-		"CONTROLPLANE_HOST": "amp-api:9243", "ADMIN_PASSWORD": "pw",
-		"AMP_JWKS_URL": "http://a/jwks", "THUNDER_ISSUER": "http://t:8080",
-		"THUNDER_JWKS_URL": "http://t/jwks", "HOST": "gw.localhost",
-		"DEFAULT_GATEWAY_TOKEN": "too-short",
+// TestWriteGatewayLeavesAKeysFileNoGatewayKeyMatches: the collector can read
+// the gateways' keys file before amp-api writes it, and a rerun keeps
+// amp-api's file.
+func TestWriteGatewayLeavesAKeysFileNoGatewayKeyMatches(t *testing.T) {
+	dir := t.TempDir()
+	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
+		t.Fatal(err)
 	}
-	_, err := LoadGatewayConfig(func(k string) string { return settings[k] })
+	path := filepath.Join(dir, KeysDir, KeysFile)
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if fi.Mode().Perm() != 0o644 {
+		t.Errorf("mode = %v, want 0644 so the collector reads it", fi.Mode().Perm())
+	}
+	var set struct {
+		Keys []struct{ Kty, Kid, Alg, N, E string } `json:"keys"`
+	}
+	if err := json.Unmarshal([]byte(readFile(t, path)), &set); err != nil {
+		t.Fatal(err)
+	}
+	if len(set.Keys) != 1 || set.Keys[0].Kty != "RSA" || set.Keys[0].Alg != "RS256" || set.Keys[0].N == "" ||
+		!strings.HasPrefix(set.Keys[0].Kid, "none-") {
+		t.Errorf("keys = %+v, want one RSA key nothing signs for", set.Keys)
+	}
+
+	const written = `{"keys":[]}` + "\n"
+	if err := os.WriteFile(path, []byte(written), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
+		t.Fatal(err)
+	}
+	if readFile(t, path) != written {
+		t.Error("a rerun replaced amp-api's keys file")
+	}
+}
+
+// TestWriteGatewayKeepsTheKeyFolderFromOthers: only amp-api and its group
+// reach the bundled gateway's key; the public keys folder stays open.
+func TestWriteGatewayKeepsTheKeyFolderFromOthers(t *testing.T) {
+	dir := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(dir, SpanKeyDir), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := WriteGateway(&GatewayConfig{}, dir); err != nil {
+		t.Fatal(err)
+	}
+	for sub, want := range map[string]os.FileMode{SpanKeyDir: 0o750, KeysDir: 0o755} {
+		fi, err := os.Stat(filepath.Join(dir, sub))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if fi.Mode().Perm() != want {
+			t.Errorf("%s mode = %v, want %v", sub, fi.Mode().Perm(), want)
+		}
+	}
+}
+
+func TestLoadGatewayConfigRejectsMalformedToken(t *testing.T) {
+	_, err := LoadGatewayConfig(func(k string) string {
+		if k == "DEFAULT_GATEWAY_TOKEN" {
+			return "too-short"
+		}
+		return ""
+	})
 	if err == nil || !strings.Contains(err.Error(), "MODULE_AI_GATEWAY_DEFAULT_GATEWAY_TOKEN") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-func TestWriteGatewayWithoutPlatformIdentityProvider(t *testing.T) {
-	dir := t.TempDir()
-	cfg := gatewayConfig()
-	cfg.ThunderIssuer, cfg.ThunderJWKSURL = "", ""
-	if err := WriteGateway(cfg, dir); err != nil {
-		t.Fatal(err)
-	}
-	conf := readFile(t, filepath.Join(dir, GatewayConfigFile))
-	if strings.Contains(conf, "ThunderKeyManager") {
-		t.Error("config.toml seeds ThunderKeyManager with no issuer configured")
-	}
-	if !strings.Contains(conf, `name = "agent-manager-service"`) {
-		t.Error("config.toml lacks the agent-manager-service key manager")
-	}
-
-	if err := WriteGateway(gatewayConfig(), dir); err != nil {
-		t.Fatal(err)
-	}
-	conf = readFile(t, filepath.Join(dir, GatewayConfigFile))
-	for _, want := range []string{`name = "ThunderKeyManager"`, `issuer = "http://thunder.amp.localhost:8080"`, `uri = "http://thunder:8080/oauth2/jwks"`} {
-		if !strings.Contains(conf, want) {
-			t.Errorf("config.toml lacks %q", want)
-		}
-	}
-}
-
-func TestLoadGatewayConfigPlatformIdentityProvider(t *testing.T) {
-	base := map[string]string{
-		"CONTROLPLANE_HOST": "amp-api:9243", "ADMIN_PASSWORD": "pw",
-		"AMP_JWKS_URL": "http://a/jwks", "HOST": "gw.localhost",
-	}
-	load := func(extra map[string]string) (*GatewayConfig, error) {
-		return LoadGatewayConfig(func(k string) string {
-			if v, ok := extra[k]; ok {
-				return v
-			}
-			return base[k]
-		})
-	}
-	if cfg, err := load(nil); err != nil || cfg.ThunderIssuer != "" {
-		t.Fatalf("without an identity provider: cfg = %+v, err = %v", cfg, err)
-	}
-	for _, only := range []string{"THUNDER_ISSUER", "THUNDER_JWKS_URL"} {
-		_, err := load(map[string]string{only: "http://t"})
-		if err == nil || !strings.Contains(err.Error(), "must be set together") {
-			t.Errorf("only %s set: err = %v", only, err)
-		}
 	}
 }
 

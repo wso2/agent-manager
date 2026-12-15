@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -17,11 +17,12 @@
  */
 
 import type {
+  CatalogLLMProviderListWire,
   ListCatalogLLMProvidersParams,
   ListCatalogLLMProvidersQuery,
   ListCatalogLLMProvidersResponse,
 } from "@agent-management-platform/types";
-import { encodeRequired, httpGET, GATEWAY_BASE } from "../../shared/utils";
+import { httpGET, SERVICE_BASE } from "../../shared/utils";
 
 export type {
   CatalogLLMProviderEntry,
@@ -31,11 +32,10 @@ export type {
 } from "@agent-management-platform/types";
 
 export async function listCatalogLLMProviders(
-  params: ListCatalogLLMProvidersParams,
+  _params: ListCatalogLLMProvidersParams,
   query?: ListCatalogLLMProvidersQuery,
   getToken?: () => Promise<string>,
 ): Promise<ListCatalogLLMProvidersResponse> {
-  const org = encodeRequired(params.orgName, "orgName");
   const token = getToken ? await getToken() : undefined;
 
   const searchParams: Record<string, string> = {
@@ -54,10 +54,21 @@ export async function listCatalogLLMProviders(
     searchParams.gatewayHosting = query.gatewayHosting;
   }
 
-  const res = await httpGET(`${GATEWAY_BASE}/orgs/${org}/catalog`, {
+  const res = await httpGET(`${SERVICE_BASE}/catalog`, {
     token,
     searchParams,
   });
   if (!res.ok) throw await res.json();
-  return res.json();
+  return fromCatalogList(await res.json());
+}
+
+// The UI reads the flat page shape, so the list envelope is unwrapped here.
+function fromCatalogList(wire: CatalogLLMProviderListWire): ListCatalogLLMProvidersResponse {
+  const list = wire.list ?? [];
+  return {
+    entries: list,
+    total: wire.pagination?.total ?? list.length,
+    limit: wire.pagination?.limit ?? list.length,
+    offset: wire.pagination?.offset ?? 0,
+  };
 }

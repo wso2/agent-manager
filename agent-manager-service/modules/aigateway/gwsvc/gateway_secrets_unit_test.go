@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -40,7 +40,7 @@ import (
 func gatewayWithDelivery(delivery string) *gwrepomocks.GatewayRepositoryMock {
 	return &gwrepomocks.GatewayRepositoryMock{
 		GetByUUIDFunc: func(string) (*gwmodels.Gateway, error) {
-			return &gwmodels.Gateway{Properties: map[string]interface{}{gwmodels.SecretDeliveryProperty: delivery}}, nil
+			return &gwmodels.Gateway{OUID: "ou-1", Properties: map[string]interface{}{gwmodels.SecretDeliveryProperty: delivery}}, nil
 		},
 	}
 }
@@ -85,7 +85,7 @@ func newSecretFixture(t *testing.T, delivery string) secretFixture {
 			}, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, repo, nil, gatewayWithDelivery(delivery), nil, secrets, gatewayKinds())
+	svc := NewGatewayInternalAPIService(nil, nil, nil, repo, nil, gatewayWithDelivery(delivery), nil, secrets, gatewayKinds())
 	return secretFixture{svc: svc, secrets: secrets, ref: ref}
 }
 
@@ -279,7 +279,7 @@ func newMultiSecretFixture(t *testing.T, refs []string, stored map[string]string
 			return contents, nil
 		},
 	}
-	svc := NewGatewayInternalAPIService(nil, nil, repo, nil, gatewayWithDelivery(gwmodels.SecretDeliveryReference), nil, secrets, gatewayKinds())
+	svc := NewGatewayInternalAPIService(nil, nil, nil, repo, nil, gatewayWithDelivery(gwmodels.SecretDeliveryReference), nil, secrets, gatewayKinds())
 	return svc, secrets
 }
 
@@ -361,7 +361,7 @@ func TestGatewaySecretHandleKeyCreatedConcurrentlyIsNotReplaced(t *testing.T) {
 	ctx := context.Background()
 	winner := strings.Repeat("ab", gatewaySecretHandleKeyBytes)
 	require.NoError(t, secrets.Put(ctx, "ou-1", gatewaySecretHandleKeyPath, winner))
-	svc := NewGatewayInternalAPIService(nil, nil, nil, nil, nil, nil, secrets, gatewayKinds())
+	svc := NewGatewayInternalAPIService(nil, nil, nil, nil, nil, nil, nil, secrets, gatewayKinds())
 
 	key, err := svc.gatewaySecretHandleKey(ctx, "ou-1")
 	require.NoError(t, err)
@@ -374,7 +374,7 @@ func TestGatewaySecretHandleKeyCreatedConcurrentlyIsNotReplaced(t *testing.T) {
 
 // A store that cannot create a key atomically is refused rather than risking two keys.
 func TestGatewaySecretHandleKeyNeedsAtomicCreate(t *testing.T) {
-	svc := NewGatewayInternalAPIService(nil, nil, nil, nil, nil, nil, putOnlySecrets{gwtest.NewSecrets()}, gatewayKinds())
+	svc := NewGatewayInternalAPIService(nil, nil, nil, nil, nil, nil, nil, putOnlySecrets{gwtest.NewSecrets()}, gatewayKinds())
 	_, err := svc.gatewaySecretHandleKey(context.Background(), "ou-1")
 	assert.ErrorContains(t, err, "atomically")
 }
@@ -518,7 +518,7 @@ func TestGatewaySecretRefsFromDeployments(t *testing.T) {
 		}
 	}
 	newSvc := func(repo gwrepo.DeploymentRepository) *GatewayInternalAPIService {
-		return NewGatewayInternalAPIService(nil, nil, repo, nil, gatewayWithDelivery(gwmodels.SecretDeliveryReference),
+		return NewGatewayInternalAPIService(nil, nil, nil, repo, nil, gatewayWithDelivery(gwmodels.SecretDeliveryReference),
 			nil, gwtest.NewSecrets(), gatewayKinds())
 	}
 
@@ -543,4 +543,65 @@ func TestGatewaySecretRefsFromDeployments(t *testing.T) {
 	}
 	_, err = newSvc(contentFails).GetGatewaySecretValue(ctx, "ou-1", "gw-1", "amp-unknown")
 	assert.ErrorContains(t, err, "db down")
+}
+
+func TestCoreProviderReferenceLifecycle(t *testing.T) {
+	ctx := context.Background()
+	id, deploymentID := uuid.New(), uuid.New()
+	core := &gwtest.Core{}
+	setCredential := func(value string) {
+		core.AddLLMProvider("ou-1", modkit.LLMProvider{ID: id.String(), Handle: "provider", Template: "openai", Main: &modkit.Upstream{URL: "https://example.com", AuthType: "api-key"}}, value)
+	}
+	setCredential("first-credential")
+	artifact := gwmodels.ArtifactRef{ArtifactUUID: id, Kind: gwmodels.KindLLMProvider, OUID: "ou-1"}
+	repo := &gwrepomocks.DeploymentRepositoryMock{
+		ListForGatewaySyncFunc: func(context.Context, string, string) ([]gwmodels.GatewaySyncRow, error) {
+			return []gwmodels.GatewaySyncRow{{ArtifactRef: artifact, DeploymentID: deploymentID.String(), State: gwmodels.GatewaySyncStateDeployed}}, nil
+		},
+		ListContentForGatewayFunc: func(context.Context, string, string, []uuid.UUID) ([]gwmodels.GatewayDeploymentContent, error) {
+			return []gwmodels.GatewayDeploymentContent{{ArtifactRef: artifact, DeploymentID: deploymentID, Content: []byte("spec: {context: /p}")}}, nil
+		},
+	}
+	svc := NewGatewayInternalAPIService(nil, nil, nil, repo, nil, gatewayWithDelivery(gwmodels.SecretDeliveryReference), core, gwtest.NewSecrets(), gatewayKinds())
+	check := func(want string) string {
+		list, err := svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", false)
+		require.NoError(t, err)
+		require.Len(t, list, 1)
+		handle := list[0].Handle
+		got, err := svc.FetchDeploymentBatch(ctx, "ou-1", "gw-1", []string{deploymentID.String()})
+		require.NoError(t, err)
+		require.Len(t, got, 1)
+		assert.Contains(t, string(got[0].Content), secretPlaceholder(handle))
+		assert.NotContains(t, string(got[0].Content), want)
+		value, err := svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", handle)
+		require.NoError(t, err)
+		assert.Equal(t, want, value)
+		return handle
+	}
+	first := check("first-credential")
+	setCredential("second-credential")
+	second := check("second-credential")
+	assert.NotEqual(t, first, second)
+	_, err := svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", first)
+	assert.ErrorIs(t, err, gwerr.ErrGatewaySecretNotFound)
+	setCredential("")
+	_, err = svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", second)
+	assert.ErrorIs(t, err, gwerr.ErrGatewaySecretNotFound)
+}
+
+func TestDeploymentSecretsExcludeInternalKeysAndForeignCredentials(t *testing.T) {
+	f := newSecretFixture(t, gwmodels.SecretDeliveryReference)
+	ctx := context.Background()
+	_, err := f.svc.gatewaySecretHandleKey(ctx, "ou-1")
+	require.NoError(t, err)
+	for _, delivery := range []string{gwmodels.SecretDeliveryInline, gwmodels.SecretDeliveryReference} {
+		f.svc.gatewayRepo = gatewayWithDelivery(delivery)
+		replace := f.svc.secretReplacerFor(ctx, "ou-1", "gw-1")
+		got, err := replace(deploymentSecret{path: gatewaySecretHandleKeyPath})
+		assert.ErrorIs(t, err, modkit.ErrNotFound)
+		assert.Empty(t, got)
+		got, err = replace(coreSecret(modkit.CredentialRef{OrgID: "ou-2", Kind: modkit.ResourceMCPServer, ID: uuid.NewString()}))
+		assert.ErrorContains(t, err, "organization mismatch")
+		assert.Empty(t, got)
+	}
 }

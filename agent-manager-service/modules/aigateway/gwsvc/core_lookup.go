@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -24,6 +24,18 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 )
+
+// LookupOrg returns the organization, or gwerr.ErrOrganizationNotFound.
+func LookupOrg(ctx context.Context, core modkit.CoreAPI, orgID string) (*modkit.Org, error) {
+	org, err := core.GetOrg(ctx, orgID)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return nil, gwerr.ErrOrganizationNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return &org, nil
+}
 
 // LookupProject returns the organization's project by name, or
 // gwerr.ErrProjectNotFound.

@@ -1,12 +1,12 @@
 # .NET External Agent Sample
 
-A small .NET agent that sends OpenTelemetry GenAI traces to WSO2 Agent Manager
+A small .NET agent that sends OpenTelemetry GenAI traces to Choreo Agent Manager
 (AMP) as an external agent. It's the .NET version of the Python
 [`manual-instrumentation-agent`](../manual-instrumentation-agent) and uses the
 same trace contract, so its traces have the same shape.
 
 > [!NOTE]
-> AMP Lite does not store traces and has no traces page. To see the traces
+> AMP 2.x does not store traces and has no traces page. To see the traces
 > this sample emits, run your own OpenTelemetry backend and point
 > `AMP_OTEL_ENDPOINT` at its OTLP/HTTP endpoint. See the
 > [user guide](../../docs/user-guide.md).
@@ -35,8 +35,9 @@ agent split:
 - [`AmpTelemetry.cs`](./AmpTelemetry.cs) is the equivalent of `init_otel()`. It
   reads `AMP_OTEL_ENDPOINT` and `AMP_AGENT_API_KEY`, then sets up the
   OpenTelemetry tracer provider to export spans over OTLP/HTTP to
-  `<AMP_OTEL_ENDPOINT>/v1/traces` with the `x-amp-api-key` header. It doesn't do
-  any instrumentation on its own.
+  `<AMP_OTEL_ENDPOINT>/v1/traces` with the agent key as `Authorization: Bearer`
+  (which AMP 2.x's collector checks) and as the `x-amp-api-key` header (which
+  the cloud gateway reads). It doesn't do any instrumentation on its own.
 - [`Agent.cs`](./Agent.cs) is the agent. One `UseOpenTelemetry(sourceName)` call
   on the agent is all you need. Agent Framework wires up the chat and tool spans
   underneath it automatically.
@@ -57,14 +58,14 @@ The spans carry the OpenTelemetry GenAI attributes AMP's observer reads:
 `gen_ai.agent.name`, `gen_ai.request.model`, `gen_ai.tool.name`,
 `gen_ai.usage.input_tokens` / `output_tokens`, and the input and output messages
 when content capture is on. The full list is in
-[the contract](https://wso2.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract).
+[the contract](https://choreolabs.com/agent-platform/docs/latest/guides/amp-instrumentation/#the-contract).
 
 ## Prerequisites
 
 - .NET 10 SDK (see below to install)
 - An OpenAI API key (or any OpenAI-compatible endpoint, set via `OPENAI_BASE_URL`)
 - Agent Manager running. From the repository root, `make up` starts it (see
-  [`deployments/standalone`](../../deployments/standalone/README.md)).
+  [`deployments/compose`](../../deployments/compose/README.md)).
 
 ### Installing the .NET SDK
 
@@ -94,8 +95,8 @@ see a `10.x` version).
 Register the agent first:
 
 1. Sign in to the console at <http://localhost:9000> (the port is
-   `AMP_API_PORT` in `deployments/standalone/.env`) as `admin`; the password
-   is `AMP_ADMIN_PASSWORD` in the same file.
+   `AMP_API_PORT` in `deployments/compose/.env`) as `admin` with the password
+   `admin`.
 2. A new install has no projects, so create one first: click **Add project**
    (**Create project** on the organization overview), enter a **Name** and
    click **Create**.
@@ -140,7 +141,7 @@ before running. They print to the console as well as getting exported.
 
 ## See the traces
 
-Open them in the backend behind your collector; AMP Lite does not store them.
+Open them in the backend behind your collector; AMP 2.x does not store them.
 Each `/chat` call shows up as one trace, with the model, the token counts, and
 the input and output.
 

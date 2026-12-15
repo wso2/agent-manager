@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -37,6 +37,9 @@ type AgentResponse struct {
 	// Nil when unknown — pre-existing agents, deployments without AgentID
 	// provisioning wired up, or when the id couldn't be resolved to a user.
 	CreatedBy *AgentCreatedBy `json:"createdBy,omitempty"`
+	// Identity is the identity the agent carries from a trusted identity
+	// provider, or nil when it has none.
+	Identity *AgentIdentity `json:"identity,omitempty"`
 }
 
 // AgentCreatedBy identifies the user who created an agent, resolved

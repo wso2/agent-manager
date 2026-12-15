@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -145,9 +145,6 @@ type CreateAgentRequest struct {
 	Build          *BuildConfig    `json:"build,omitempty"`
 	RuntimeConfigs *RuntimeConfigs `json:"runtimeConfigs,omitempty"`
 	InputInterface *InputInterface `json:"inputInterface,omitempty"`
-	// Extensions holds module blocks keyed by module name, such as
-	// "ai-gateway": {"modelConfig": [...], "mcpConfig": [...]}.
-	Extensions map[string]map[string]any `json:"extensions,omitempty"`
 }
 
 type UpdateAgentRequest struct {
@@ -167,20 +164,39 @@ type AgentDocument struct {
 	Status     *AgentStatus  `json:"status,omitempty"`
 }
 
+// AnnotationProjectID is the annotation that names the project a project-scoped document lives in.
+const AnnotationProjectID = "ai-control-plane.choreolabs.com/project-id"
+
+// AnnotationAgent is the annotation that names the agent an agent-scoped document (AgentModelConfig,
+// AgentMcpConfig) belongs to. Its value is the agent's handle, and it must match the agent in the request path.
+const AnnotationAgent = "ai-control-plane.choreolabs.com/agent"
+
+// projectAnnotations returns the annotations that place a document in project.
+func projectAnnotations(project string) map[string]string {
+	return map[string]string{AnnotationProjectID: project}
+}
+
+// agentAnnotations returns the annotations that place a document in project under agent.
+func agentAnnotations(project, agent string) map[string]string {
+	return map[string]string{AnnotationProjectID: project, AnnotationAgent: agent}
+}
+
+// Project is the project the agent document lives in.
+func (m AgentMetadata) Project() string { return m.Annotations[AnnotationProjectID] }
+
 type AgentMetadata struct {
-	Name              string     `json:"name"`
-	Project           string     `json:"project"`
-	UID               string     `json:"uid,omitempty"`
-	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
+	Name              string            `json:"name"`
+	Annotations       map[string]string `json:"annotations,omitempty"`
+	UID               string            `json:"uid,omitempty"`
+	CreationTimestamp *time.Time        `json:"creationTimestamp,omitempty"`
 }
 
 type AgentSpec struct {
-	DisplayName  string                    `json:"displayName"`
-	Description  string                    `json:"description,omitempty"`
-	Provisioning Provisioning              `json:"provisioning"`
-	AgentType    AgentType                 `json:"agentType"`
-	Labels       map[string]string         `json:"labels,omitempty"`
-	Extensions   map[string]map[string]any `json:"extensions,omitempty"`
+	DisplayName  string            `json:"displayName"`
+	Description  string            `json:"description,omitempty"`
+	Provisioning Provisioning      `json:"provisioning"`
+	AgentType    AgentType         `json:"agentType"`
+	Labels       map[string]string `json:"labels,omitempty"`
 }
 
 type AgentStatus struct {
@@ -202,13 +218,12 @@ func (r CreateAgentRequest) Document(project string) AgentDocument {
 	return AgentDocument{
 		APIVersion: AgentDocumentAPIVersion,
 		Kind:       "Agent",
-		Metadata:   AgentMetadata{Name: r.Name, Project: project},
+		Metadata:   AgentMetadata{Name: r.Name, Annotations: projectAnnotations(project)},
 		Spec: AgentSpec{
 			DisplayName:  r.DisplayName,
 			Description:  r.Description,
 			Provisioning: r.Provisioning,
 			AgentType:    r.AgentType,
-			Extensions:   r.Extensions,
 		},
 	}
 }
@@ -506,17 +521,29 @@ type DocumentMetadata struct {
 	CreationTimestamp *time.Time `json:"creationTimestamp,omitempty"`
 }
 
+// LLMProviderSpec is a core LLM provider: what it is and where its upstream is. How gateways serve it is its
+// gateway config (LLMProviderGatewayConfig).
 type LLMProviderSpec struct {
-	DisplayName   string            `json:"displayName"`
-	Description   *string           `json:"description,omitempty"`
-	Version       string            `json:"version"`
-	Context       string            `json:"context"`
-	Template      string            `json:"template"`
-	Upstream      UpstreamConfig    `json:"upstream"`
-	Security      *SecurityConfig   `json:"security,omitempty"`
+	DisplayName string         `json:"displayName"`
+	Description *string        `json:"description,omitempty"`
+	Template    string         `json:"template"`
+	Upstream    UpstreamConfig `json:"upstream"`
+}
+
+// LLMProviderGatewayConfig is the AI Gateway's settings of a provider. A PUT replaces the whole config, so a change
+// starts from the config a GET returns.
+type LLMProviderGatewayConfig struct {
+	Context       string            `json:"context,omitempty"`
+	Vhost         *string           `json:"vhost,omitempty"`
+	Resilience    map[string]any    `json:"resilience,omitempty"`
 	AccessControl *LLMAccessControl `json:"accessControl,omitempty"`
+	RateLimiting  map[string]any    `json:"rateLimiting,omitempty"`
 	Policies      []LLMPolicy       `json:"policies,omitempty"`
-	Gateways      []string          `json:"gateways,omitempty"`
+	Security      *SecurityConfig   `json:"security,omitempty"`
+	InCatalog     *bool             `json:"inCatalog,omitempty"`
+	// Gateways is the placement: nil keeps it on a PUT, an empty list undeploys everywhere.
+	Gateways []string `json:"gateways,omitzero"`
+	Warnings []string `json:"warnings,omitempty"`
 }
 
 type LLMProviderDocument struct {
@@ -526,50 +553,55 @@ type LLMProviderDocument struct {
 	Spec       LLMProviderSpec  `json:"spec"`
 }
 
-type LLMProviderListResponse struct {
-	List  []LLMProviderDocument `json:"list"`
-	Count int                   `json:"count"`
-}
-
 // ---------------------------------------------------------------------------
 // LLM Proxy
 // ---------------------------------------------------------------------------
 
-type LLMProxyConfig struct {
-	Name     *string     `json:"name,omitempty"`
-	Version  *string     `json:"version,omitempty"`
-	Context  *string     `json:"context,omitempty"`
-	Vhost    *string     `json:"vhost,omitempty"`
-	Provider *string     `json:"provider,omitempty"`
-	Policies []LLMPolicy `json:"policies,omitempty"`
+// LLMProxyKind identifies an LLM proxy document.
+const LLMProxyKind = "LlmProxy"
+
+type LLMProxyMetadata struct {
+	Name        string            `json:"name"`
+	Annotations map[string]string `json:"annotations,omitempty"`
+	UID         string            `json:"uid,omitempty"`
 }
 
-type CreateLLMProxyRequest struct {
-	Description   *string        `json:"description,omitempty"`
-	ProviderUuid  string         `json:"providerUuid"`
-	Configuration LLMProxyConfig `json:"configuration"`
+// Project is the project the proxy document lives in.
+func (m LLMProxyMetadata) Project() string { return m.Annotations[AnnotationProjectID] }
+
+type LLMProxySpec struct {
+	Provider    string      `json:"provider"`
+	Version     string      `json:"version"`
+	Context     string      `json:"context,omitempty"`
+	Description *string     `json:"description,omitempty"`
+	Policies    []LLMPolicy `json:"policies,omitempty"`
+	// Gateways is the placement: nil keeps it on a PUT, an empty list undeploys everywhere.
+	Gateways []string `json:"gateways,omitzero"` // omitzero keeps an empty, non-nil list: it undeploys everywhere
 }
 
-type UpdateLLMProxyRequest struct {
-	Description   *string         `json:"description,omitempty"`
-	ProviderUuid  *string         `json:"providerUuid,omitempty"`
-	Configuration *LLMProxyConfig `json:"configuration,omitempty"`
+// LLMProxyDocument is an LLM proxy as the API reads and writes it.
+type LLMProxyDocument struct {
+	APIVersion string           `json:"apiVersion"`
+	Kind       string           `json:"kind"`
+	Metadata   LLMProxyMetadata `json:"metadata"`
+	Spec       LLMProxySpec     `json:"spec"`
+	Status     *struct {
+		Gateways []Obj `json:"gateways,omitempty"`
+	} `json:"status,omitempty"`
 }
 
-type LLMProxyResponse struct {
-	UUID          string         `json:"uuid"`
-	ProjectID     string         `json:"projectId"`
-	Description   *string        `json:"description,omitempty"`
-	ProviderUuid  string         `json:"providerUuid"`
-	Status        string         `json:"status"`
-	Configuration LLMProxyConfig `json:"configuration"`
+// NewLLMProxyDocument returns a proxy document in project over the provider handle.
+func NewLLMProxyDocument(project, name, provider string, gateways ...string) LLMProxyDocument {
+	return LLMProxyDocument{
+		APIVersion: LLMProviderAPIVersion, Kind: LLMProxyKind,
+		Metadata: LLMProxyMetadata{Name: name, Annotations: projectAnnotations(project)},
+		Spec:     LLMProxySpec{Provider: provider, Version: "v1.0", Context: "/" + name, Gateways: gateways},
+	}
 }
 
 type LLMProxyListResponse struct {
-	Proxies []LLMProxyResponse `json:"proxies"`
-	Total   int                `json:"total"`
-	Limit   int                `json:"limit"`
-	Offset  int                `json:"offset"`
+	List  []LLMProxyDocument `json:"list"`
+	Count int                `json:"count"`
 }
 
 // ---------------------------------------------------------------------------
@@ -586,35 +618,31 @@ type MCPPolicy struct {
 	Params             map[string]any `json:"params,omitempty"`
 }
 
-// MCPProxyCapabilities holds the capabilities discovered from the upstream MCP server.
-type MCPProxyCapabilities struct {
-	Tools     []map[string]any `json:"tools,omitempty"`
-	Prompts   []map[string]any `json:"prompts,omitempty"`
-	Resources []map[string]any `json:"resources,omitempty"`
+// MCPGatewayPlacement is one gateway an MCP proxy endpoint is placed on, as the document's
+// status reports it.
+type MCPGatewayPlacement struct {
+	GatewayID   string `json:"gatewayId"`
+	GatewayName string `json:"gatewayName,omitempty"`
+	Status      string `json:"status"`
+	Endpoint    string `json:"endpoint,omitempty"`
+	Vhost       string `json:"vhost,omitempty"`
 }
 
-// MCPEndpointEnvironment is one endpoint→environment binding on an MCP proxy. On write only
-// EnvironmentUUID is honoured (the endpoint is deployed to that env); on read DeploymentStatus
-// reports the per-environment status ("Deployed"/"Undeployed"). Within one proxy an environment
-// maps to at most one endpoint.
-type MCPEndpointEnvironment struct {
-	EnvironmentUUID  string `json:"environmentUuid"`
-	DeploymentStatus string `json:"deploymentStatus,omitempty"`
-	// GatewayID picks the gateway when the environment has more than one egress gateway.
-	GatewayID string `json:"gatewayId,omitempty"`
+// MCPProxyStatus is the server-reported state of an MCP proxy: where each endpoint is placed.
+type MCPProxyStatus struct {
+	CreatedBy string                `json:"createdBy,omitempty"`
+	Gateways  []MCPGatewayPlacement `json:"gateways,omitempty"`
 }
 
-// MCPProxyEndpoint is one deployable endpoint of an MCP proxy. It carries the upstream
-// (URL + auth under Upstream.Main), policies, capabilities, security, and tool-scope bindings,
-// and is deployed to one or more environments. ID is unique within the parent proxy.
+// MCPProxyEndpoint is one deployable endpoint of an MCP proxy: the gateway settings (policies, security) its MCP
+// server is served with on the gateways it lists; the server derives each gateway's environment. ID is unique within
+// the parent proxy, and a gateway carries one endpoint of a proxy.
 type MCPProxyEndpoint struct {
-	ID           string                   `json:"id"`
-	Name         string                   `json:"name,omitempty"`
-	Upstream     UpstreamConfig           `json:"upstream"`
-	Policies     []MCPPolicy              `json:"policies,omitempty"`
-	Capabilities *MCPProxyCapabilities    `json:"capabilities,omitempty"`
-	Security     *SecurityConfig          `json:"security,omitempty"`
-	Environments []MCPEndpointEnvironment `json:"environments,omitempty"`
+	ID       string          `json:"id"`
+	Name     string          `json:"name,omitempty"`
+	Policies []MCPPolicy     `json:"policies,omitempty"`
+	Security *SecurityConfig `json:"security,omitempty"`
+	Gateways []string        `json:"gateways,omitempty"`
 }
 
 // MCPProxyAPIVersion, MCPProxyKind and MCPProxyScopeKind identify MCP proxy documents.
@@ -624,18 +652,19 @@ const (
 	MCPProxyScopeKind  = "McpProxyScope"
 )
 
-// MCPProxySpec is the desired state of an MCP proxy. The deployable configuration lives on
-// each endpoint; the proxy itself deploys nothing, so there is no status block.
+// MCPProxySpec is the desired state of an MCP proxy. It fronts a core MCP server (McpServer), which gives it its
+// upstream and tools; the gateway settings live on each endpoint, and where each endpoint is placed is reported in
+// the document's status.
 type MCPProxySpec struct {
-	DisplayName    string  `json:"displayName"`
-	Description    *string `json:"description,omitempty"`
-	Version        string  `json:"version"`
-	Context        *string `json:"context,omitempty"`
-	Vhost          *string `json:"vhost,omitempty"`
-	McpSpecVersion *string `json:"mcpSpecVersion,omitempty"`
-	InCatalog      bool    `json:"inCatalog,omitempty"`
+	DisplayName string  `json:"displayName"`
+	Description *string `json:"description,omitempty"`
+	Version     string  `json:"version"`
+	Context     *string `json:"context,omitempty"`
+	Vhost       *string `json:"vhost,omitempty"`
+	McpServer   string  `json:"mcpServer,omitempty"`
+	InCatalog   bool    `json:"inCatalog,omitempty"`
 	// Endpoints are the deployable endpoint definitions. Each endpoint is deployed to the
-	// environments listed in its Environments block on create/update.
+	// gateways listed in its Gateways block on create/update.
 	Endpoints   []MCPProxyEndpoint `json:"endpoints,omitempty"`
 	ProjectName *string            `json:"projectName,omitempty"`
 	// SubscriptionPlans are the handles of the plans the proxy offers (needs the ai-hub module).
@@ -647,6 +676,7 @@ type MCPProxyDocument struct {
 	Kind       string           `json:"kind"`
 	Metadata   DocumentMetadata `json:"metadata"`
 	Spec       MCPProxySpec     `json:"spec"`
+	Status     *MCPProxyStatus  `json:"status,omitempty"`
 }
 
 // MCPProxyListResponse is the collection payload. List rows are sparsely populated: they
@@ -755,18 +785,51 @@ type SecurityMCPProbeResponse struct {
 	Error          string `json:"error"`
 }
 
-// MCPServerInfoFetchRequest is the body for the discover/fetch-server-info endpoint.
+// ---------------------------------------------------------------------------
+// MCP Server
+// ---------------------------------------------------------------------------
+
+// MCPServerKind identifies a core MCP server document.
+const MCPServerKind = "McpServer"
+
+// MCPServerUpstream is where an MCP server is reached, and the credential the gateway sends it.
+type MCPServerUpstream struct {
+	URL  string        `json:"url"`
+	Auth *UpstreamAuth `json:"auth,omitempty"`
+}
+
+// MCPServerSpec is a core MCP server: its upstream and what it offers, as fetch-server-info reports it.
+type MCPServerSpec struct {
+	DisplayName     string            `json:"displayName"`
+	Description     *string           `json:"description,omitempty"`
+	Upstream        MCPServerUpstream `json:"upstream"`
+	MCPSpecVersions []string          `json:"mcpSpecVersions,omitempty"`
+	Tools           []map[string]any  `json:"tools,omitempty"`
+	Prompts         []map[string]any  `json:"prompts,omitempty"`
+	Resources       []map[string]any  `json:"resources,omitempty"`
+	ServerInfo      map[string]any    `json:"serverInfo,omitempty"`
+}
+
+type MCPServerDocument struct {
+	APIVersion string           `json:"apiVersion"`
+	Kind       string           `json:"kind"`
+	Metadata   DocumentMetadata `json:"metadata"`
+	Spec       MCPServerSpec    `json:"spec"`
+}
+
+// MCPServerInfoFetchRequest is the body for /mcp-servers/fetch-server-info.
 type MCPServerInfoFetchRequest struct {
 	URL  string        `json:"url"`
 	Auth *UpstreamAuth `json:"auth,omitempty"`
 }
 
-// MCPServerInfoFetchResponse is the capabilities payload returned by discovery.
+// MCPServerInfoFetchResponse is what an MCP server reports about itself.
 type MCPServerInfoFetchResponse struct {
-	ServerInfo map[string]any   `json:"serverInfo,omitempty"`
-	Tools      []map[string]any `json:"tools,omitempty"`
-	Prompts    []map[string]any `json:"prompts,omitempty"`
-	Resources  []map[string]any `json:"resources,omitempty"`
+	ServerInfo        map[string]any   `json:"serverInfo,omitempty"`
+	Tools             []map[string]any `json:"tools,omitempty"`
+	Prompts           []map[string]any `json:"prompts,omitempty"`
+	Resources         []map[string]any `json:"resources,omitempty"`
+	SupportedVersions []string         `json:"supportedVersions,omitempty"`
 }
 
 // ---------------------------------------------------------------------------
@@ -806,24 +869,12 @@ type CreateAgentAPIKeyResponse struct {
 // Agent Configuration (env vars, resource configs)
 // ---------------------------------------------------------------------------
 
-// AgentBinding is one LLM or MCP binding the AI Gateway provisions for an
-// agent, with its provisioning state.
-type AgentBinding struct {
-	Kind      string `json:"kind"`
-	Position  int    `json:"position"`
-	Target    string `json:"target"`
-	State     string `json:"state"`
-	LastError string `json:"lastError,omitempty"`
-	ConfigID  string `json:"configId,omitempty"`
-}
-
 // AgentGatewayConfiguration mirrors the AI Gateway's agent configuration read.
 type AgentGatewayConfiguration struct {
-	ProjectName          string         `json:"projectName"`
-	AgentName            string         `json:"agentName"`
-	Environment          string         `json:"environment"`
-	EnableApiKeySecurity bool           `json:"enableApiKeySecurity"`
-	Bindings             []AgentBinding `json:"bindings"`
+	ProjectName          string `json:"projectName"`
+	AgentName            string `json:"agentName"`
+	Environment          string `json:"environment"`
+	EnableApiKeySecurity bool   `json:"enableApiKeySecurity"`
 }
 
 type ResourceRequests struct {
@@ -894,50 +945,22 @@ type AgentConfigListResponse struct {
 	List  []AgentConfigDocument `json:"list"`
 }
 
-// NewModelConfigDocument returns a model configuration binding the agent to an LLM provider.
-func NewModelConfigDocument(project, name, provider string) AgentConfigDocument {
+// NewModelConfigDocument returns a model configuration binding agent to an LLM provider.
+func NewModelConfigDocument(project, agent, name, provider string) AgentConfigDocument {
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentModelConfig",
-		Metadata: AgentMetadata{Name: name, Project: project},
+		Metadata: AgentMetadata{Name: name, Annotations: agentAnnotations(project, agent)},
 		Spec:     AgentConfigSpec{ProviderName: provider},
 	}
 }
 
-// NewMCPConfigDocument returns an MCP configuration binding the agent to an MCP proxy.
-func NewMCPConfigDocument(project, name, proxy string) AgentConfigDocument {
+// NewMCPConfigDocument returns an MCP configuration binding agent to an MCP proxy.
+func NewMCPConfigDocument(project, agent, name, proxy string) AgentConfigDocument {
 	return AgentConfigDocument{
 		APIVersion: AgentDocumentAPIVersion, Kind: "AgentMcpConfig",
-		Metadata: AgentMetadata{Name: name, Project: project},
+		Metadata: AgentMetadata{Name: name, Annotations: agentAnnotations(project, agent)},
 		Spec:     AgentConfigSpec{ProxyName: proxy},
 	}
-}
-
-// ---------------------------------------------------------------------------
-// Traces (agent-manager-observer)
-// ---------------------------------------------------------------------------
-
-type TraceOverview struct {
-	TraceID   string    `json:"traceId"`
-	RootSpan  string    `json:"rootSpanName,omitempty"`
-	StartTime time.Time `json:"startTime"`
-	Duration  int64     `json:"duration,omitempty"`
-	SpanCount int       `json:"spanCount,omitempty"`
-}
-
-type TraceOverviewListResponse struct {
-	Traces []TraceOverview `json:"traces"`
-	Total  int             `json:"total,omitempty"`
-}
-
-type SpanSummary struct {
-	SpanID    string    `json:"spanId"`
-	SpanName  string    `json:"spanName"`
-	StartTime time.Time `json:"startTime"`
-	Duration  int64     `json:"duration,omitempty"`
-}
-
-type SpanSummaryListResponse struct {
-	Spans []SpanSummary `json:"spans"`
 }
 
 // ---------------------------------------------------------------------------
@@ -957,18 +980,6 @@ type BuildsListResponse struct {
 	Total  int32           `json:"total"`
 	Limit  int32           `json:"limit"`
 	Offset int32           `json:"offset"`
-}
-
-type LogEntry struct {
-	Timestamp time.Time `json:"timestamp"`
-	Log       string    `json:"log"`
-	LogLevel  string    `json:"logLevel"`
-}
-
-type LogsResponse struct {
-	Logs       []LogEntry `json:"logs"`
-	TotalCount int32      `json:"totalCount"`
-	TookMs     float32    `json:"tookMs"`
 }
 
 type BuildStep struct {
@@ -1047,24 +1058,6 @@ type AgentChatRequest struct {
 	Messages []ChatMessage `json:"messages"`
 }
 
-// ---------------------------------------------------------------------------
-// Metrics
-// ---------------------------------------------------------------------------
-
-type MetricDataPoint struct {
-	Time  string  `json:"time"`
-	Value float64 `json:"value"`
-}
-
-type MetricsResponse struct {
-	CPUUsage       []MetricDataPoint `json:"cpuUsage"`
-	CPURequests    []MetricDataPoint `json:"cpuRequests"`
-	CPULimits      []MetricDataPoint `json:"cpuLimits"`
-	Memory         []MetricDataPoint `json:"memory"`
-	MemoryRequests []MetricDataPoint `json:"memoryRequests"`
-	MemoryLimits   []MetricDataPoint `json:"memoryLimits"`
-}
-
 // --- Deployment pipeline & promotion ---
 
 // TargetEnvironmentRef references a target environment within a promotion path.
@@ -1103,7 +1096,7 @@ type PromoteAgentResponse struct {
 	TargetEnvironment string `json:"targetEnvironment"`
 }
 
-// --- Subscription plans (AI Hub module, /m/ai-hub/subscription-plans) ---
+// --- Subscription plans (AI Hub module, /api/v1/subscription-plans) ---
 
 // PlanLimit is one window of a built-in condition: count per timeAmount timeUnit.
 type PlanLimit struct {
@@ -1176,7 +1169,7 @@ type SubscriptionPlanResponse struct {
 	Usage     *SubscriptionPlanUsage
 	CreatedAt string
 	UpdatedAt string
-	// Origin is where the plan was made (metadata.origin).
+	// Origin is where the plan was made (status.origin).
 	Origin string
 	// Deprecated is status.deprecated: the plan is read only, kept for its subscriptions.
 	Deprecated bool
@@ -1191,8 +1184,6 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 			Name              string `json:"name"`
 			UID               string `json:"uid"`
 			CreationTimestamp string `json:"creationTimestamp"`
-			UpdateTimestamp   string `json:"updateTimestamp"`
-			Origin            string `json:"origin"`
 		} `json:"metadata"`
 		Spec struct {
 			DisplayName string          `json:"displayName"`
@@ -1201,8 +1192,10 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 			Conditions  []PlanCondition `json:"conditions"`
 		} `json:"spec"`
 		Status *struct {
-			Usage      *SubscriptionPlanUsage `json:"usage"`
-			Deprecated bool                   `json:"deprecated"`
+			UpdateTimestamp string                 `json:"updateTimestamp"`
+			Origin          string                 `json:"origin"`
+			Usage           *SubscriptionPlanUsage `json:"usage"`
+			Deprecated      bool                   `json:"deprecated"`
 		} `json:"status"`
 	}
 	if err := json.Unmarshal(b, &doc); err != nil {
@@ -1211,10 +1204,10 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 	*p = SubscriptionPlanResponse{
 		APIVersion: doc.APIVersion, Kind: doc.Kind, ID: doc.Metadata.Name, UID: doc.Metadata.UID,
 		DisplayName: doc.Spec.DisplayName, Description: doc.Spec.Description, Status: doc.Spec.Status,
-		Conditions: doc.Spec.Conditions, CreatedAt: doc.Metadata.CreationTimestamp, UpdatedAt: doc.Metadata.UpdateTimestamp,
-		Origin: doc.Metadata.Origin,
+		Conditions: doc.Spec.Conditions, CreatedAt: doc.Metadata.CreationTimestamp,
 	}
 	if doc.Status != nil {
+		p.UpdatedAt, p.Origin = doc.Status.UpdateTimestamp, doc.Status.Origin
 		p.Usage, p.Deprecated = doc.Status.Usage, doc.Status.Deprecated
 	}
 	return nil

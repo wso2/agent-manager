@@ -19,11 +19,11 @@ import (
 //
 //		// make and configure a mocked gwrepo.PlatformAgentExposureRepository
 //		mockedPlatformAgentExposureRepository := &PlatformAgentExposureRepositoryMock{
-//			DeleteForAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) error {
-//				panic("mock out the DeleteForAgent method")
-//			},
 //			DeleteForAgentEnvFunc: func(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error {
 //				panic("mock out the DeleteForAgentEnv method")
+//			},
+//			DeleteForDeletedAgentFunc: func(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error {
+//				panic("mock out the DeleteForDeletedAgent method")
 //			},
 //			DeleteForEnvironmentFunc: func(ctx context.Context, ouID string, environmentUUID uuid.UUID) error {
 //				panic("mock out the DeleteForEnvironment method")
@@ -53,11 +53,11 @@ import (
 //
 //	}
 type PlatformAgentExposureRepositoryMock struct {
-	// DeleteForAgentFunc mocks the DeleteForAgent method.
-	DeleteForAgentFunc func(ctx context.Context, ouID string, projectName string, agentName string) error
-
 	// DeleteForAgentEnvFunc mocks the DeleteForAgentEnv method.
 	DeleteForAgentEnvFunc func(ctx context.Context, ouID string, projectName string, agentName string, environmentUUID uuid.UUID) error
+
+	// DeleteForDeletedAgentFunc mocks the DeleteForDeletedAgent method.
+	DeleteForDeletedAgentFunc func(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error
 
 	// DeleteForEnvironmentFunc mocks the DeleteForEnvironment method.
 	DeleteForEnvironmentFunc func(ctx context.Context, ouID string, environmentUUID uuid.UUID) error
@@ -82,17 +82,6 @@ type PlatformAgentExposureRepositoryMock struct {
 
 	// calls tracks calls to the methods.
 	calls struct {
-		// DeleteForAgent holds details about calls to the DeleteForAgent method.
-		DeleteForAgent []struct {
-			// Ctx is the ctx argument value.
-			Ctx context.Context
-			// OuID is the ouID argument value.
-			OuID string
-			// ProjectName is the projectName argument value.
-			ProjectName string
-			// AgentName is the agentName argument value.
-			AgentName string
-		}
 		// DeleteForAgentEnv holds details about calls to the DeleteForAgentEnv method.
 		DeleteForAgentEnv []struct {
 			// Ctx is the ctx argument value.
@@ -103,6 +92,17 @@ type PlatformAgentExposureRepositoryMock struct {
 			ProjectName string
 			// AgentName is the agentName argument value.
 			AgentName string
+			// EnvironmentUUID is the environmentUUID argument value.
+			EnvironmentUUID uuid.UUID
+		}
+		// DeleteForDeletedAgent holds details about calls to the DeleteForDeletedAgent method.
+		DeleteForDeletedAgent []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// AgentID is the agentID argument value.
+			AgentID uuid.UUID
 			// EnvironmentUUID is the environmentUUID argument value.
 			EnvironmentUUID uuid.UUID
 		}
@@ -168,59 +168,15 @@ type PlatformAgentExposureRepositoryMock struct {
 			Tx *gorm.DB
 		}
 	}
-	lockDeleteForAgent       sync.RWMutex
-	lockDeleteForAgentEnv    sync.RWMutex
-	lockDeleteForEnvironment sync.RWMutex
-	lockGet                  sync.RWMutex
-	lockGetByArtifact        sync.RWMutex
-	lockListEnvironmentUUIDs sync.RWMutex
-	lockListForEnvironment   sync.RWMutex
-	lockUpsert               sync.RWMutex
-	lockWithTx               sync.RWMutex
-}
-
-// DeleteForAgent calls DeleteForAgentFunc.
-func (mock *PlatformAgentExposureRepositoryMock) DeleteForAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
-	if mock.DeleteForAgentFunc == nil {
-		panic("PlatformAgentExposureRepositoryMock.DeleteForAgentFunc: method is nil but PlatformAgentExposureRepository.DeleteForAgent was just called")
-	}
-	callInfo := struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentName   string
-	}{
-		Ctx:         ctx,
-		OuID:        ouID,
-		ProjectName: projectName,
-		AgentName:   agentName,
-	}
-	mock.lockDeleteForAgent.Lock()
-	mock.calls.DeleteForAgent = append(mock.calls.DeleteForAgent, callInfo)
-	mock.lockDeleteForAgent.Unlock()
-	return mock.DeleteForAgentFunc(ctx, ouID, projectName, agentName)
-}
-
-// DeleteForAgentCalls gets all the calls that were made to DeleteForAgent.
-// Check the length with:
-//
-//	len(mockedPlatformAgentExposureRepository.DeleteForAgentCalls())
-func (mock *PlatformAgentExposureRepositoryMock) DeleteForAgentCalls() []struct {
-	Ctx         context.Context
-	OuID        string
-	ProjectName string
-	AgentName   string
-} {
-	var calls []struct {
-		Ctx         context.Context
-		OuID        string
-		ProjectName string
-		AgentName   string
-	}
-	mock.lockDeleteForAgent.RLock()
-	calls = mock.calls.DeleteForAgent
-	mock.lockDeleteForAgent.RUnlock()
-	return calls
+	lockDeleteForAgentEnv     sync.RWMutex
+	lockDeleteForDeletedAgent sync.RWMutex
+	lockDeleteForEnvironment  sync.RWMutex
+	lockGet                   sync.RWMutex
+	lockGetByArtifact         sync.RWMutex
+	lockListEnvironmentUUIDs  sync.RWMutex
+	lockListForEnvironment    sync.RWMutex
+	lockUpsert                sync.RWMutex
+	lockWithTx                sync.RWMutex
 }
 
 // DeleteForAgentEnv calls DeleteForAgentEnvFunc.
@@ -268,6 +224,50 @@ func (mock *PlatformAgentExposureRepositoryMock) DeleteForAgentEnvCalls() []stru
 	mock.lockDeleteForAgentEnv.RLock()
 	calls = mock.calls.DeleteForAgentEnv
 	mock.lockDeleteForAgentEnv.RUnlock()
+	return calls
+}
+
+// DeleteForDeletedAgent calls DeleteForDeletedAgentFunc.
+func (mock *PlatformAgentExposureRepositoryMock) DeleteForDeletedAgent(ctx context.Context, ouID string, agentID uuid.UUID, environmentUUID uuid.UUID) error {
+	if mock.DeleteForDeletedAgentFunc == nil {
+		panic("PlatformAgentExposureRepositoryMock.DeleteForDeletedAgentFunc: method is nil but PlatformAgentExposureRepository.DeleteForDeletedAgent was just called")
+	}
+	callInfo := struct {
+		Ctx             context.Context
+		OuID            string
+		AgentID         uuid.UUID
+		EnvironmentUUID uuid.UUID
+	}{
+		Ctx:             ctx,
+		OuID:            ouID,
+		AgentID:         agentID,
+		EnvironmentUUID: environmentUUID,
+	}
+	mock.lockDeleteForDeletedAgent.Lock()
+	mock.calls.DeleteForDeletedAgent = append(mock.calls.DeleteForDeletedAgent, callInfo)
+	mock.lockDeleteForDeletedAgent.Unlock()
+	return mock.DeleteForDeletedAgentFunc(ctx, ouID, agentID, environmentUUID)
+}
+
+// DeleteForDeletedAgentCalls gets all the calls that were made to DeleteForDeletedAgent.
+// Check the length with:
+//
+//	len(mockedPlatformAgentExposureRepository.DeleteForDeletedAgentCalls())
+func (mock *PlatformAgentExposureRepositoryMock) DeleteForDeletedAgentCalls() []struct {
+	Ctx             context.Context
+	OuID            string
+	AgentID         uuid.UUID
+	EnvironmentUUID uuid.UUID
+} {
+	var calls []struct {
+		Ctx             context.Context
+		OuID            string
+		AgentID         uuid.UUID
+		EnvironmentUUID uuid.UUID
+	}
+	mock.lockDeleteForDeletedAgent.RLock()
+	calls = mock.calls.DeleteForDeletedAgent
+	mock.lockDeleteForDeletedAgent.RUnlock()
 	return calls
 }
 

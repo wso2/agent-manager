@@ -18,7 +18,7 @@ def run_scenario() -> str:
     Settings.embed_model = OpenAIEmbedding(model="text-embedding-3-small")
 
     docs = [
-        Document(text="WSO2 Agent Manager is an open platform to run AI agents."),
+        Document(text="Choreo Agent Manager is an open platform to run AI agents."),
         Document(text="The capital of France is Paris."),
     ]
     index = VectorStoreIndex.from_documents(docs)

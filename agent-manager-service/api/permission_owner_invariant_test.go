@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,6 +23,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // declares ai-gateway:*
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"         // declares ai-hub:*
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // declares observability:*
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
@@ -33,7 +34,7 @@ import (
 // mounted routes.
 var manifestOnlyModules = map[string]bool{"ai-hub": true}
 
-// manifestOnlyScopes are the scopes of the manifest-only modules' permissions ("amp:ai-hub:plan-read").
+// manifestOnlyScopes are the scopes of the manifest-only modules' permissions ("amp:ai_hub:webhook_secret:read").
 func manifestOnlyScopes() map[string]bool {
 	scopes := map[string]bool{}
 	for _, m := range modkit.Registered() {

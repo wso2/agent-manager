@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -123,10 +123,9 @@ func guardedRoutes(org string) []guardedRoute {
 	inProject := "?project=" + absentName
 	identityBase := "/api/v1/identities"
 	eventsBase := "/api/v1/events"
-	// The AI Gateway module's API. Migrated resources take the org from the token, so
-	// their routes hang off the module base with no org segment.
-	gwBase := "/m/ai-gateway"
-	gwOrgBase := fmt.Sprintf("/m/ai-gateway/orgs/%s", org)
+	// The AI Gateway module's operations, under /api/v1 like the core's; they take
+	// the org from the token.
+	gwBase := "/api/v1"
 
 	return []guardedRoute{
 		// --- Agent lifecycle -------------------------------------------------
@@ -137,7 +136,7 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, agentBase + "/" + absentName + inProject, []string{"amp:agent:delete"}},
 		{
 			http.MethodPost, gwBase + "/agents/" + absentName + "/api-keys" + inProject,
-			[]string{"amp:ai-gateway:agent-api-keys.manage"},
+			[]string{"amp:ai_gateway:agent_api_key:manage"},
 		},
 
 		// --- Projects --------------------------------------------------------
@@ -146,8 +145,8 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, "/api/v1/projects/" + absentName, []string{"amp:project:delete"}},
 
 		// --- Identity — privilege granting -----------------------------------
-		{http.MethodPost, identityBase + "/users/invite", []string{"amp:org:invite-member"}},
-		{http.MethodDelete, identityBase + "/users/" + absentName, []string{"amp:org:remove-member"}},
+		{http.MethodPost, identityBase + "/users/invite", []string{"amp:org:invite_member"}},
+		{http.MethodDelete, identityBase + "/users/" + absentName, []string{"amp:org:remove_member"}},
 		{http.MethodPost, identityBase + "/roles", []string{"amp:role:create"}},
 		{http.MethodPut, identityBase + "/roles/" + absentName, []string{"amp:role:update"}},
 		{http.MethodDelete, identityBase + "/roles/" + absentName, []string{"amp:role:delete"}},
@@ -157,10 +156,10 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, identityBase + "/groups/" + absentName, []string{"amp:group:delete"}},
 
 		// --- Gateways --------------------------------------------------------
-		{http.MethodPost, gwBase + "/gateways", []string{"amp:ai-gateway:gateways.create"}},
-		{http.MethodPut, gwBase + "/gateways/" + absentName, []string{"amp:ai-gateway:gateways.update"}},
-		{http.MethodDelete, gwBase + "/gateways/" + absentName, []string{"amp:ai-gateway:gateways.delete"}},
-		{http.MethodPost, gwBase + "/gateways/" + absentName + "/tokens", []string{"amp:ai-gateway:gateways.token-manage"}},
+		{http.MethodPost, gwBase + "/gateways", []string{"amp:ai_gateway:gateway:create"}},
+		{http.MethodPut, gwBase + "/gateways/" + absentName, []string{"amp:ai_gateway:gateway:update"}},
+		{http.MethodDelete, gwBase + "/gateways/" + absentName, []string{"amp:ai_gateway:gateway:delete"}},
+		{http.MethodPost, gwBase + "/gateways/" + absentName + "/tokens", []string{"amp:ai_gateway:gateway:token_manage"}},
 
 		// --- Events: delivery to external endpoints and their secrets ---------
 		{http.MethodDelete, eventsBase + "/destinations/" + absentName, []string{"amp:events:manage"}},
@@ -168,16 +167,42 @@ func guardedRoutes(org string) []guardedRoute {
 		{http.MethodDelete, eventsBase + "/subscriptions/" + absentName, []string{"amp:events:manage"}},
 
 		// --- LLM and MCP catalog: removal and key revocation ------------------
-		{http.MethodDelete, gwBase + "/llm-provider-templates/" + absentName, []string{"amp:ai-gateway:llm-provider-templates.delete"}},
-		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai-gateway:llm-providers.api-key-manage"}},
-		{http.MethodDelete, gwOrgBase + "/projects/" + absentName + "/llm-proxies/" + absentName, []string{"amp:ai-gateway:llm-proxies.delete"}},
-		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai-gateway:mcp-servers.delete"}},
+		{http.MethodDelete, "/api/v1/llm-provider-templates/" + absentName, []string{"amp:llm_provider_template:delete"}},
+		{http.MethodDelete, "/api/v1/llm-providers/" + absentName, []string{"amp:llm_provider:delete"}},
+		{http.MethodDelete, "/api/v1/mcp-servers/" + absentName, []string{"amp:mcp_server:delete"}},
+		{http.MethodDelete, gwBase + "/llm-providers/" + absentName + "/api-keys/" + absentName, []string{"amp:ai_gateway:llm_provider_gateway:api_key_manage"}},
+		{http.MethodDelete, gwBase + "/llm-proxies/" + absentName + inProject, []string{"amp:ai_gateway:llm_proxy:delete"}},
+		{http.MethodDelete, gwBase + "/mcp-proxies/" + absentName, []string{"amp:ai_gateway:mcp_proxy:delete"}},
+
+		// --- Cost management: reading costs and budgets, a budget's creation and import, its removal, and its change (it can be switched off) ---
+		{http.MethodGet, gwBase + "/budgets", []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/budgets/" + absentName + "/usage", []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/costs", []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodGet, gwBase + "/pricing", []string{"amp:ai_gateway:cost:read"}},
+		{http.MethodPost, gwBase + "/budgets", []string{"amp:ai_gateway:budget:create"}},
+		// An import can update a budget that exists, so it needs create and update together.
+		{http.MethodPost, gwBase + "/budgets/import", []string{"amp:ai_gateway:budget:create", "amp:ai_gateway:budget:update"}},
+		{http.MethodPut, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:budget:update"}},
+		{http.MethodDelete, gwBase + "/budgets/" + absentName, []string{"amp:ai_gateway:budget:delete"}},
 
 		// --- Agent identity roles ---------------------------------------------
-		{http.MethodDelete, gwOrgBase + "/environments/" + absentName + "/agent-identities/roles/" + absentName, []string{"amp:ai-gateway:agent-identities.delete"}},
+		{http.MethodDelete, gwBase + "/agent-identities/roles/" + absentName, []string{"amp:ai_gateway:agent_identity:delete"}},
+
+		// --- Identity providers — where client registration credentials are kept --------
+		{http.MethodGet, "/api/v1/identity-providers", []string{"amp:identity_provider:read"}},
+		{http.MethodPost, "/api/v1/identity-providers", []string{"amp:identity_provider:create"}},
+		{http.MethodPut, "/api/v1/identity-providers/" + absentName, []string{"amp:identity_provider:update"}},
+		{http.MethodDelete, "/api/v1/identity-providers/" + absentName, []string{"amp:identity_provider:delete"}},
+		{http.MethodGet, "/api/v1/oauth2-keys", []string{"amp:oauth2_key:read"}},
+		{http.MethodPost, "/api/v1/oauth2-keys", []string{"amp:oauth2_key:create"}},
+		{http.MethodPut, "/api/v1/oauth2-keys/" + absentName, []string{"amp:oauth2_key:update"}},
+		{http.MethodDelete, "/api/v1/oauth2-keys/" + absentName, []string{"amp:oauth2_key:delete"}},
+		// Issues an access token with the client's consumer secret: its own permission since the review.
+		{http.MethodPost, "/api/v1/oauth2-keys/" + absentName + "/token", []string{"amp:oauth2_key:token_manage"}},
 
 		// --- Catalog ----------------------------------------------------------
-		{http.MethodGet, gwOrgBase + "/catalog", []string{"amp:ai-gateway:catalog.read"}},
+		{http.MethodGet, gwBase + "/catalog", []string{"amp:ai_gateway:catalog:read"}},
 	}
 }
 

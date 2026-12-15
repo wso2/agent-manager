@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -95,31 +95,31 @@ func roleProbes() []roleProbe {
 	fixedPath := func(path string) func(*framework.Config) string {
 		return func(*framework.Config) string { return path }
 	}
-	// The AI Gateway module's API. Migrated resources take the org from the token, so
-	// their routes hang off the module base with no org segment.
+	// The AI Gateway module's operations, under /api/v1 like the core's; they take
+	// the org from the token.
 	gwPath := func(suffix string) func(*framework.Config) string {
 		return func(*framework.Config) string {
-			return "/m/ai-gateway" + suffix
+			return "/api/v1" + suffix
 		}
 	}
 	return []roleProbe{
 		// Developer: owns project and agent development, not platform or IAM.
 		{"developer", "amp:project:create", true, http.MethodPost, fixedPath("/api/v1/projects")},
-		{"developer", "amp:ai-gateway:gateways.create", false, http.MethodPost, gwPath("/gateways")},
+		{"developer", "amp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
 		{"developer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v1/identities/roles/" + absentResourceName)},
 
 		// AI Lead: owns AI providers, not project/platform administration.
-		{"ai-lead", "amp:ai-gateway:llm-providers.create", true, http.MethodPost, gwPath("/llm-providers")},
+		{"ai-lead", "amp:llm_provider:create", true, http.MethodPost, fixedPath("/api/v1/llm-providers")},
 		{"ai-lead", "amp:project:create", false, http.MethodPost, fixedPath("/api/v1/projects")},
-		{"ai-lead", "amp:ai-gateway:gateways.create", false, http.MethodPost, gwPath("/gateways")},
+		{"ai-lead", "amp:ai_gateway:gateway:create", false, http.MethodPost, gwPath("/gateways")},
 
 		// Platform Engineer: owns infrastructure and production delivery, not agent authoring or IAM.
-		{"platform-engineer", "amp:ai-gateway:gateways.create", true, http.MethodPost, gwPath("/gateways")},
+		{"platform-engineer", "amp:ai_gateway:gateway:create", true, http.MethodPost, gwPath("/gateways")},
 		{"platform-engineer", "amp:agent:create", false, http.MethodPost, fixedPath("/api/v1/agents")},
 		{"platform-engineer", "amp:role:update", false, http.MethodPut, fixedPath("/api/v1/identities/roles/" + absentResourceName)},
 
 		// Admin positive controls cover the privilege-granting IAM boundary.
 		{"admin", "amp:role:update", true, http.MethodPut, fixedPath("/api/v1/identities/roles/" + absentResourceName)},
-		{"admin", "amp:org:invite-member", true, http.MethodPost, fixedPath("/api/v1/identities/users/invite")},
+		{"admin", "amp:org:invite_member", true, http.MethodPost, fixedPath("/api/v1/identities/users/invite")},
 	}
 }

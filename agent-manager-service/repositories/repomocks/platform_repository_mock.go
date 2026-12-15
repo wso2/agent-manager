@@ -5,7 +5,6 @@ package repomocks
 
 import (
 	"context"
-	"encoding/json"
 	"sync"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -21,7 +20,7 @@ import (
 //			AgentExistsFunc: func(ctx context.Context, ouID string, projectName string, agentName string) (bool, error) {
 //				panic("mock out the AgentExists method")
 //			},
-//			CheckDeleteAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) error {
+//			CheckDeleteAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) (repositories.AgentDeleteTarget, error) {
 //				panic("mock out the CheckDeleteAgent method")
 //			},
 //			CountProjectAgentsFunc: func(ctx context.Context, ouID string, projectName string) (int, error) {
@@ -33,8 +32,8 @@ import (
 //			CreateProjectFunc: func(ctx context.Context, ouID string, in repositories.CreateProjectInput) (*models.ProjectResponse, error) {
 //				panic("mock out the CreateProject method")
 //			},
-//			DeleteAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) error {
-//				panic("mock out the DeleteAgent method")
+//			DeleteMarkedAgentFunc: func(ctx context.Context, ouID string, projectName string, target repositories.AgentDeleteTarget) error {
+//				panic("mock out the DeleteMarkedAgent method")
 //			},
 //			DeleteProjectFunc: func(ctx context.Context, ouID string, projectName string) error {
 //				panic("mock out the DeleteProject method")
@@ -63,10 +62,13 @@ import (
 //			ListProjectsFunc: func(ctx context.Context, ouID string) ([]*models.ProjectResponse, error) {
 //				panic("mock out the ListProjects method")
 //			},
+//			MarkAgentDeletingFunc: func(ctx context.Context, ouID string, projectName string, target repositories.AgentDeleteTarget) error {
+//				panic("mock out the MarkAgentDeleting method")
+//			},
 //			PatchProjectFunc: func(ctx context.Context, ouID string, projectName string, displayName *string, description *string) error {
 //				panic("mock out the PatchProject method")
 //			},
-//			UpdateAgentBasicInfoFunc: func(ctx context.Context, ouID string, projectName string, agentName string, displayName string, description string, labels *map[string]string, ext map[string]json.RawMessage) error {
+//			UpdateAgentBasicInfoFunc: func(ctx context.Context, ouID string, projectName string, agentName string, in repositories.UpdateAgentInput) (bool, error) {
 //				panic("mock out the UpdateAgentBasicInfo method")
 //			},
 //		}
@@ -80,7 +82,7 @@ type PlatformRepositoryMock struct {
 	AgentExistsFunc func(ctx context.Context, ouID string, projectName string, agentName string) (bool, error)
 
 	// CheckDeleteAgentFunc mocks the CheckDeleteAgent method.
-	CheckDeleteAgentFunc func(ctx context.Context, ouID string, projectName string, agentName string) error
+	CheckDeleteAgentFunc func(ctx context.Context, ouID string, projectName string, agentName string) (repositories.AgentDeleteTarget, error)
 
 	// CountProjectAgentsFunc mocks the CountProjectAgents method.
 	CountProjectAgentsFunc func(ctx context.Context, ouID string, projectName string) (int, error)
@@ -91,8 +93,8 @@ type PlatformRepositoryMock struct {
 	// CreateProjectFunc mocks the CreateProject method.
 	CreateProjectFunc func(ctx context.Context, ouID string, in repositories.CreateProjectInput) (*models.ProjectResponse, error)
 
-	// DeleteAgentFunc mocks the DeleteAgent method.
-	DeleteAgentFunc func(ctx context.Context, ouID string, projectName string, agentName string) error
+	// DeleteMarkedAgentFunc mocks the DeleteMarkedAgent method.
+	DeleteMarkedAgentFunc func(ctx context.Context, ouID string, projectName string, target repositories.AgentDeleteTarget) error
 
 	// DeleteProjectFunc mocks the DeleteProject method.
 	DeleteProjectFunc func(ctx context.Context, ouID string, projectName string) error
@@ -121,11 +123,14 @@ type PlatformRepositoryMock struct {
 	// ListProjectsFunc mocks the ListProjects method.
 	ListProjectsFunc func(ctx context.Context, ouID string) ([]*models.ProjectResponse, error)
 
+	// MarkAgentDeletingFunc mocks the MarkAgentDeleting method.
+	MarkAgentDeletingFunc func(ctx context.Context, ouID string, projectName string, target repositories.AgentDeleteTarget) error
+
 	// PatchProjectFunc mocks the PatchProject method.
 	PatchProjectFunc func(ctx context.Context, ouID string, projectName string, displayName *string, description *string) error
 
 	// UpdateAgentBasicInfoFunc mocks the UpdateAgentBasicInfo method.
-	UpdateAgentBasicInfoFunc func(ctx context.Context, ouID string, projectName string, agentName string, displayName string, description string, labels *map[string]string, ext map[string]json.RawMessage) error
+	UpdateAgentBasicInfoFunc func(ctx context.Context, ouID string, projectName string, agentName string, in repositories.UpdateAgentInput) (bool, error)
 
 	// calls tracks calls to the methods.
 	calls struct {
@@ -180,16 +185,16 @@ type PlatformRepositoryMock struct {
 			// In is the in argument value.
 			In repositories.CreateProjectInput
 		}
-		// DeleteAgent holds details about calls to the DeleteAgent method.
-		DeleteAgent []struct {
+		// DeleteMarkedAgent holds details about calls to the DeleteMarkedAgent method.
+		DeleteMarkedAgent []struct {
 			// Ctx is the ctx argument value.
 			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
 			// ProjectName is the projectName argument value.
 			ProjectName string
-			// AgentName is the agentName argument value.
-			AgentName string
+			// Target is the target argument value.
+			Target repositories.AgentDeleteTarget
 		}
 		// DeleteProject holds details about calls to the DeleteProject method.
 		DeleteProject []struct {
@@ -264,6 +269,17 @@ type PlatformRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// MarkAgentDeleting holds details about calls to the MarkAgentDeleting method.
+		MarkAgentDeleting []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProjectName is the projectName argument value.
+			ProjectName string
+			// Target is the target argument value.
+			Target repositories.AgentDeleteTarget
+		}
 		// PatchProject holds details about calls to the PatchProject method.
 		PatchProject []struct {
 			// Ctx is the ctx argument value.
@@ -287,14 +303,8 @@ type PlatformRepositoryMock struct {
 			ProjectName string
 			// AgentName is the agentName argument value.
 			AgentName string
-			// DisplayName is the displayName argument value.
-			DisplayName string
-			// Description is the description argument value.
-			Description string
-			// Labels is the labels argument value.
-			Labels *map[string]string
-			// Ext is the ext argument value.
-			Ext map[string]json.RawMessage
+			// In is the in argument value.
+			In repositories.UpdateAgentInput
 		}
 	}
 	lockAgentExists          sync.RWMutex
@@ -302,7 +312,7 @@ type PlatformRepositoryMock struct {
 	lockCountProjectAgents   sync.RWMutex
 	lockCreateAgent          sync.RWMutex
 	lockCreateProject        sync.RWMutex
-	lockDeleteAgent          sync.RWMutex
+	lockDeleteMarkedAgent    sync.RWMutex
 	lockDeleteProject        sync.RWMutex
 	lockGetAgent             sync.RWMutex
 	lockGetEnvironment       sync.RWMutex
@@ -312,6 +322,7 @@ type PlatformRepositoryMock struct {
 	lockListEnvironments     sync.RWMutex
 	lockListOrganizations    sync.RWMutex
 	lockListProjects         sync.RWMutex
+	lockMarkAgentDeleting    sync.RWMutex
 	lockPatchProject         sync.RWMutex
 	lockUpdateAgentBasicInfo sync.RWMutex
 }
@@ -361,7 +372,7 @@ func (mock *PlatformRepositoryMock) AgentExistsCalls() []struct {
 }
 
 // CheckDeleteAgent calls CheckDeleteAgentFunc.
-func (mock *PlatformRepositoryMock) CheckDeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
+func (mock *PlatformRepositoryMock) CheckDeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) (repositories.AgentDeleteTarget, error) {
 	if mock.CheckDeleteAgentFunc == nil {
 		panic("PlatformRepositoryMock.CheckDeleteAgentFunc: method is nil but PlatformRepository.CheckDeleteAgent was just called")
 	}
@@ -528,47 +539,47 @@ func (mock *PlatformRepositoryMock) CreateProjectCalls() []struct {
 	return calls
 }
 
-// DeleteAgent calls DeleteAgentFunc.
-func (mock *PlatformRepositoryMock) DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error {
-	if mock.DeleteAgentFunc == nil {
-		panic("PlatformRepositoryMock.DeleteAgentFunc: method is nil but PlatformRepository.DeleteAgent was just called")
+// DeleteMarkedAgent calls DeleteMarkedAgentFunc.
+func (mock *PlatformRepositoryMock) DeleteMarkedAgent(ctx context.Context, ouID string, projectName string, target repositories.AgentDeleteTarget) error {
+	if mock.DeleteMarkedAgentFunc == nil {
+		panic("PlatformRepositoryMock.DeleteMarkedAgentFunc: method is nil but PlatformRepository.DeleteMarkedAgent was just called")
 	}
 	callInfo := struct {
 		Ctx         context.Context
 		OuID        string
 		ProjectName string
-		AgentName   string
+		Target      repositories.AgentDeleteTarget
 	}{
 		Ctx:         ctx,
 		OuID:        ouID,
 		ProjectName: projectName,
-		AgentName:   agentName,
+		Target:      target,
 	}
-	mock.lockDeleteAgent.Lock()
-	mock.calls.DeleteAgent = append(mock.calls.DeleteAgent, callInfo)
-	mock.lockDeleteAgent.Unlock()
-	return mock.DeleteAgentFunc(ctx, ouID, projectName, agentName)
+	mock.lockDeleteMarkedAgent.Lock()
+	mock.calls.DeleteMarkedAgent = append(mock.calls.DeleteMarkedAgent, callInfo)
+	mock.lockDeleteMarkedAgent.Unlock()
+	return mock.DeleteMarkedAgentFunc(ctx, ouID, projectName, target)
 }
 
-// DeleteAgentCalls gets all the calls that were made to DeleteAgent.
+// DeleteMarkedAgentCalls gets all the calls that were made to DeleteMarkedAgent.
 // Check the length with:
 //
-//	len(mockedPlatformRepository.DeleteAgentCalls())
-func (mock *PlatformRepositoryMock) DeleteAgentCalls() []struct {
+//	len(mockedPlatformRepository.DeleteMarkedAgentCalls())
+func (mock *PlatformRepositoryMock) DeleteMarkedAgentCalls() []struct {
 	Ctx         context.Context
 	OuID        string
 	ProjectName string
-	AgentName   string
+	Target      repositories.AgentDeleteTarget
 } {
 	var calls []struct {
 		Ctx         context.Context
 		OuID        string
 		ProjectName string
-		AgentName   string
+		Target      repositories.AgentDeleteTarget
 	}
-	mock.lockDeleteAgent.RLock()
-	calls = mock.calls.DeleteAgent
-	mock.lockDeleteAgent.RUnlock()
+	mock.lockDeleteMarkedAgent.RLock()
+	calls = mock.calls.DeleteMarkedAgent
+	mock.lockDeleteMarkedAgent.RUnlock()
 	return calls
 }
 
@@ -916,6 +927,50 @@ func (mock *PlatformRepositoryMock) ListProjectsCalls() []struct {
 	return calls
 }
 
+// MarkAgentDeleting calls MarkAgentDeletingFunc.
+func (mock *PlatformRepositoryMock) MarkAgentDeleting(ctx context.Context, ouID string, projectName string, target repositories.AgentDeleteTarget) error {
+	if mock.MarkAgentDeletingFunc == nil {
+		panic("PlatformRepositoryMock.MarkAgentDeletingFunc: method is nil but PlatformRepository.MarkAgentDeleting was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		Target      repositories.AgentDeleteTarget
+	}{
+		Ctx:         ctx,
+		OuID:        ouID,
+		ProjectName: projectName,
+		Target:      target,
+	}
+	mock.lockMarkAgentDeleting.Lock()
+	mock.calls.MarkAgentDeleting = append(mock.calls.MarkAgentDeleting, callInfo)
+	mock.lockMarkAgentDeleting.Unlock()
+	return mock.MarkAgentDeletingFunc(ctx, ouID, projectName, target)
+}
+
+// MarkAgentDeletingCalls gets all the calls that were made to MarkAgentDeleting.
+// Check the length with:
+//
+//	len(mockedPlatformRepository.MarkAgentDeletingCalls())
+func (mock *PlatformRepositoryMock) MarkAgentDeletingCalls() []struct {
+	Ctx         context.Context
+	OuID        string
+	ProjectName string
+	Target      repositories.AgentDeleteTarget
+} {
+	var calls []struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		Target      repositories.AgentDeleteTarget
+	}
+	mock.lockMarkAgentDeleting.RLock()
+	calls = mock.calls.MarkAgentDeleting
+	mock.lockMarkAgentDeleting.RUnlock()
+	return calls
+}
+
 // PatchProject calls PatchProjectFunc.
 func (mock *PlatformRepositoryMock) PatchProject(ctx context.Context, ouID string, projectName string, displayName *string, description *string) error {
 	if mock.PatchProjectFunc == nil {
@@ -965,7 +1020,7 @@ func (mock *PlatformRepositoryMock) PatchProjectCalls() []struct {
 }
 
 // UpdateAgentBasicInfo calls UpdateAgentBasicInfoFunc.
-func (mock *PlatformRepositoryMock) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, displayName string, description string, labels *map[string]string, ext map[string]json.RawMessage) error {
+func (mock *PlatformRepositoryMock) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, in repositories.UpdateAgentInput) (bool, error) {
 	if mock.UpdateAgentBasicInfoFunc == nil {
 		panic("PlatformRepositoryMock.UpdateAgentBasicInfoFunc: method is nil but PlatformRepository.UpdateAgentBasicInfo was just called")
 	}
@@ -974,24 +1029,18 @@ func (mock *PlatformRepositoryMock) UpdateAgentBasicInfo(ctx context.Context, ou
 		OuID        string
 		ProjectName string
 		AgentName   string
-		DisplayName string
-		Description string
-		Labels      *map[string]string
-		Ext         map[string]json.RawMessage
+		In          repositories.UpdateAgentInput
 	}{
 		Ctx:         ctx,
 		OuID:        ouID,
 		ProjectName: projectName,
 		AgentName:   agentName,
-		DisplayName: displayName,
-		Description: description,
-		Labels:      labels,
-		Ext:         ext,
+		In:          in,
 	}
 	mock.lockUpdateAgentBasicInfo.Lock()
 	mock.calls.UpdateAgentBasicInfo = append(mock.calls.UpdateAgentBasicInfo, callInfo)
 	mock.lockUpdateAgentBasicInfo.Unlock()
-	return mock.UpdateAgentBasicInfoFunc(ctx, ouID, projectName, agentName, displayName, description, labels, ext)
+	return mock.UpdateAgentBasicInfoFunc(ctx, ouID, projectName, agentName, in)
 }
 
 // UpdateAgentBasicInfoCalls gets all the calls that were made to UpdateAgentBasicInfo.
@@ -1003,20 +1052,14 @@ func (mock *PlatformRepositoryMock) UpdateAgentBasicInfoCalls() []struct {
 	OuID        string
 	ProjectName string
 	AgentName   string
-	DisplayName string
-	Description string
-	Labels      *map[string]string
-	Ext         map[string]json.RawMessage
+	In          repositories.UpdateAgentInput
 } {
 	var calls []struct {
 		Ctx         context.Context
 		OuID        string
 		ProjectName string
 		AgentName   string
-		DisplayName string
-		Description string
-		Labels      *map[string]string
-		Ext         map[string]json.RawMessage
+		In          repositories.UpdateAgentInput
 	}
 	mock.lockUpdateAgentBasicInfo.RLock()
 	calls = mock.calls.UpdateAgentBasicInfo

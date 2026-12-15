@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -22,33 +22,34 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
 
-func requestCondition(params string) Condition {
-	return Condition{ID: ConditionIDRequests, Type: ConditionTypeRequestCount, Params: json.RawMessage(params)}
+func requestCondition(params string) subscriptionplan.Condition {
+	return subscriptionplan.Condition{ID: subscriptionplan.ConditionIDRequests, Type: subscriptionplan.ConditionTypeRequestCount, Params: json.RawMessage(params)}
 }
 
 func TestThrottleLimit(t *testing.T) {
 	for name, tc := range map[string]struct {
-		conditions []Condition
+		conditions []subscriptionplan.Condition
 		count      int
 		unit       string
 		stop, ok   bool
 	}{
 		"the first window of one unit": {
-			conditions: []Condition{requestCondition(
+			conditions: []subscriptionplan.Condition{requestCondition(
 				`{"limits":[{"count":5,"timeAmount":10,"timeUnit":"MINUTE"},{"count":1000,"timeAmount":1,"timeUnit":"HOUR"},{"count":9000,"timeAmount":1,"timeUnit":"DAY"}],"onExceed":"reject"}`)},
 			count: 1000, unit: "HOUR", stop: true, ok: true,
 		},
 		"allow on exceed does not stop": {
-			conditions: []Condition{requestCondition(
+			conditions: []subscriptionplan.Condition{requestCondition(
 				`{"limits":[{"count":60,"timeAmount":1,"timeUnit":"minute"}],"onExceed":"allow"}`)},
 			count: 60, unit: "MINUTE", stop: false, ok: true,
 		},
-		"no window of one unit": {conditions: []Condition{requestCondition(
+		"no window of one unit": {conditions: []subscriptionplan.Condition{requestCondition(
 			`{"limits":[{"count":5,"timeAmount":10,"timeUnit":"MINUTE"}],"onExceed":"reject"}`)}},
-		"only other kinds": {conditions: []Condition{{
-			ID: ConditionIDToolCalls, Type: ConditionTypeToolCallCount,
+		"only other kinds": {conditions: []subscriptionplan.Condition{{
+			ID: subscriptionplan.ConditionIDToolCalls, Type: subscriptionplan.ConditionTypeToolCallCount,
 			Params: json.RawMessage(`{"limits":[{"count":3,"timeAmount":1,"timeUnit":"MINUTE"}]}`),
 		}}},
 		"no conditions": {},
@@ -64,7 +65,7 @@ func TestThrottleLimit(t *testing.T) {
 }
 
 func TestGatewayPlan(t *testing.T) {
-	limited := gatewayPlan("id-1", "gold", "Gold", "ACTIVE", []Condition{requestCondition(
+	limited := gatewayPlan("id-1", "gold", "Gold", "ACTIVE", []subscriptionplan.Condition{requestCondition(
 		`{"limits":[{"count":1000,"timeAmount":1,"timeUnit":"HOUR"}],"onExceed":"allow"}`)}, nil)
 	require.NotNil(t, limited.ThrottleLimitCount)
 	assert.Equal(t, 1000, *limited.ThrottleLimitCount)

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -40,7 +40,7 @@ func goldenMCPProxy() (*gwmodels.MCPProxy, []gwmodels.MCPProxyScope) {
 		Handle:  "weather",
 		Version: "v1.0",
 		Configuration: gwmodels.MCPProxyConfig{
-			Name: "Weather", Version: "v1.0", Context: &ctxPath, Vhost: &vhost, SpecVersion: "2025-06-18",
+			Name: "Weather", Version: "v1.0", Context: &ctxPath, Vhost: &vhost,
 		},
 		Endpoints: []gwmodels.MCPProxyEndpoint{{
 			UUID:   uuid.MustParse("9c4f5d85-3a01-4f4d-8d61-3b8e9cadbecf"),

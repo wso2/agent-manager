@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -14,20 +14,21 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package gwapi registers the AI Gateway's routes: its public API at
-// /m/ai-gateway and the controller-facing routes below /api/internal/v1.
+// Package gwapi registers the AI Gateway's routes: its operations under
+// /api/v1 and the controller-facing routes below /api/internal/v1.
 package gwapi
 
 import (
 	"net/http"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwwire"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 // RegisterRoutes registers the gateway's public routes.
 func RegisterRoutes(rr Router, gw *gwwire.Gateway) {
-	RegisterGatewayRoutes(rr, gw.GatewayController)
+	RegisterGatewayRoutes(rr, gw.GatewayController, gw.GatewaySpanKeyController)
 	RegisterPlatformGatewayHealthRoutes(rr, gw.GatewayController)
 	registerAgentGatewayRoutes(rr, gw.AgentGatewayController)
 	registerCatalogRoutes(rr, gw.CatalogController)
@@ -41,8 +42,21 @@ func RegisterRoutes(rr Router, gw *gwwire.Gateway) {
 	RegisterLLMProxyDeploymentRoutes(rr, gw.LLMProxyDeploymentController)
 	RegisterMCPProxyRoutes(rr, gw.MCPProxyController)
 	RegisterAgentConfigRoutes(rr, gw.AgentConfigurationController)
+	budgets, costs, pricing := costControllers(gw)
+	RegisterBudgetRoutes(rr, budgets)
+	RegisterCostRoutes(rr, costs)
+	RegisterPricingRoutes(rr, pricing)
 	registerMCPProxyScopeRoutes(rr, gw.MCPProxyScopeController)
 	registerAgentIdentityRoutes(rr, gw.AgentIdentityController)
+}
+
+// costControllers are the controllers of the cost routes: the real ones, or while cost management
+// is off (COST_MANAGEMENT_ENABLED false) ones that answer every route 404.
+func costControllers(gw *gwwire.Gateway) (gwctl.BudgetController, gwctl.CostController, gwctl.PricingController) {
+	if gw.CostManagementDisabled {
+		return gwctl.DisabledCost{}, gwctl.DisabledCost{}, gwctl.DisabledCost{}
+	}
+	return gw.BudgetController, gw.CostController, gw.PricingController
 }
 
 // RegisterInternalRoutes registers the gateway-facing internal routes: the

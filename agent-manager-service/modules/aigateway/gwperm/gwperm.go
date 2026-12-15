@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -15,13 +15,17 @@
 // under the License.
 
 // Package gwperm holds the AI Gateway module's permissions. The module
-// declares them in its manifest as <resource>.<action>; the host names them
-// ai-gateway:<resource>.<action>, which ThunderID issues as the
-// amp:ai-gateway:<resource>.<action> scopes.
+// declares them in its manifest as <resource>:<action>; the host names them
+// ai_gateway:<resource>:<action>, which ThunderID issues as the
+// amp:ai_gateway:<resource>:<action> scopes. Every segment is snake_case.
 package gwperm
 
 // Module is the name of the module that owns these permissions.
 const Module = "ai-gateway"
+
+// Namespace is the scope segment the host derives from Module: the module
+// name with hyphens turned into underscores.
+const Namespace = "ai_gateway"
 
 // Scope is the ThunderID scope that grants permission p.
 func Scope(p string) string { return "amp:" + p }
@@ -32,6 +36,7 @@ const (
 	AgentUpdate     = "agent:update"
 	AgentDelete     = "agent:delete"
 	EnvironmentRead = "environment:read"
+	EventsRead      = "events:read"
 )
 
 // The core's predefined roles, which RoleGrants gives the module's permissions to.
@@ -44,61 +49,64 @@ const (
 
 // The module's permissions, by their full names.
 const (
-	Create      = "ai-gateway:gateways.create"
-	Read        = "ai-gateway:gateways.read"
-	Update      = "ai-gateway:gateways.update"
-	Delete      = "ai-gateway:gateways.delete"
-	TokenManage = "ai-gateway:gateways.token-manage"
+	Create      = "ai_gateway:gateway:create"
+	Read        = "ai_gateway:gateway:read"
+	Update      = "ai_gateway:gateway:update"
+	Delete      = "ai_gateway:gateway:delete"
+	TokenManage = "ai_gateway:gateway:token_manage"
 
-	LLMProviderCreate             = "ai-gateway:llm-providers.create"
-	LLMProviderRead               = "ai-gateway:llm-providers.read"
-	LLMProviderUpdate             = "ai-gateway:llm-providers.update"
-	LLMProviderDelete             = "ai-gateway:llm-providers.delete"
-	LLMProviderConfigureGuardrail = "ai-gateway:llm-providers.configure-guardrail"
-	LLMProviderConnect            = "ai-gateway:llm-providers.connect"
-	LLMProviderDeploy             = "ai-gateway:llm-providers.deploy"
-	LLMProviderAPIKeyManage       = "ai-gateway:llm-providers.api-key-manage"
+	// The gateway's parts of the core's LLM providers and their templates: their gateway settings,
+	// deployments, API keys and consumers. The core owns the llm_provider resource itself.
+	LLMProviderGatewayRead               = "ai_gateway:llm_provider_gateway:read"
+	LLMProviderGatewayUpdate             = "ai_gateway:llm_provider_gateway:update"
+	LLMProviderGatewayDeploy             = "ai_gateway:llm_provider_gateway:deploy"
+	LLMProviderGatewayAPIKeyManage       = "ai_gateway:llm_provider_gateway:api_key_manage"
+	LLMProviderGatewayConfigureGuardrail = "ai_gateway:llm_provider_gateway:configure_guardrail"
+	LLMProviderGatewayConnect            = "ai_gateway:llm_provider_gateway:connect"
 
-	LLMProviderTemplateCreate = "ai-gateway:llm-provider-templates.create"
-	LLMProviderTemplateRead   = "ai-gateway:llm-provider-templates.read"
-	LLMProviderTemplateUpdate = "ai-gateway:llm-provider-templates.update"
-	LLMProviderTemplateDelete = "ai-gateway:llm-provider-templates.delete"
+	LLMProxyCreate       = "ai_gateway:llm_proxy:create"
+	LLMProxyRead         = "ai_gateway:llm_proxy:read"
+	LLMProxyUpdate       = "ai_gateway:llm_proxy:update"
+	LLMProxyDelete       = "ai_gateway:llm_proxy:delete"
+	LLMProxyDeploy       = "ai_gateway:llm_proxy:deploy"
+	LLMProxyAPIKeyManage = "ai_gateway:llm_proxy:api_key_manage"
 
-	LLMProxyCreate       = "ai-gateway:llm-proxies.create"
-	LLMProxyRead         = "ai-gateway:llm-proxies.read"
-	LLMProxyUpdate       = "ai-gateway:llm-proxies.update"
-	LLMProxyDelete       = "ai-gateway:llm-proxies.delete"
-	LLMProxyDeploy       = "ai-gateway:llm-proxies.deploy"
-	LLMProxyAPIKeyManage = "ai-gateway:llm-proxies.api-key-manage"
+	MCPProxyCreate             = "ai_gateway:mcp_proxy:create"
+	MCPProxyRead               = "ai_gateway:mcp_proxy:read"
+	MCPProxyUpdate             = "ai_gateway:mcp_proxy:update"
+	MCPProxyDelete             = "ai_gateway:mcp_proxy:delete"
+	MCPProxyConfigureGuardrail = "ai_gateway:mcp_proxy:configure_guardrail"
+	MCPProxyConnect            = "ai_gateway:mcp_proxy:connect"
+	MCPProxyAPIKeyManage       = "ai_gateway:mcp_proxy:api_key_manage"
 
-	MCPServerCreate             = "ai-gateway:mcp-servers.create"
-	MCPServerRead               = "ai-gateway:mcp-servers.read"
-	MCPServerUpdate             = "ai-gateway:mcp-servers.update"
-	MCPServerDelete             = "ai-gateway:mcp-servers.delete"
-	MCPServerConfigureGuardrail = "ai-gateway:mcp-servers.configure-guardrail"
-	MCPServerConnect            = "ai-gateway:mcp-servers.connect"
-	MCPServerAPIKeyManage       = "ai-gateway:mcp-servers.api-key-manage"
+	ScopeCreate = "ai_gateway:scope:create"
+	ScopeRead   = "ai_gateway:scope:read"
+	ScopeUpdate = "ai_gateway:scope:update"
+	ScopeDelete = "ai_gateway:scope:delete"
 
-	ScopeCreate = "ai-gateway:scopes.create"
-	ScopeRead   = "ai-gateway:scopes.read"
-	ScopeUpdate = "ai-gateway:scopes.update"
-	ScopeDelete = "ai-gateway:scopes.delete"
+	CatalogRead = "ai_gateway:catalog:read"
 
-	CatalogRead = "ai-gateway:catalog.read"
+	AgentIdentityCreate = "ai_gateway:agent_identity:create"
+	AgentIdentityRead   = "ai_gateway:agent_identity:read"
+	AgentIdentityUpdate = "ai_gateway:agent_identity:update"
+	AgentIdentityDelete = "ai_gateway:agent_identity:delete"
 
-	AgentIdentityCreate = "ai-gateway:agent-identities.create"
-	AgentIdentityRead   = "ai-gateway:agent-identities.read"
-	AgentIdentityUpdate = "ai-gateway:agent-identities.update"
-	AgentIdentityDelete = "ai-gateway:agent-identities.delete"
+	AgentAPIKeyManage = "ai_gateway:agent_api_key:manage"
 
-	AgentAPIKeyManage = "ai-gateway:agent-api-keys.manage"
+	// Cost management: cost:read views costs, budgets with their spend and the price
+	// list; budget:create, budget:update and budget:delete change budgets. Importing
+	// budgets needs create and update, since an import can update a budget.
+	CostRead     = "ai_gateway:cost:read"
+	BudgetCreate = "ai_gateway:budget:create"
+	BudgetUpdate = "ai_gateway:budget:update"
+	BudgetDelete = "ai_gateway:budget:delete"
 
 	// The environment tier is an authorization axis of its own, about where
 	// an action lands rather than what it is. DeployNonProduction is the
 	// floor ("may act on environments at all") and DeployProduction is held
 	// in addition to it to reach environments flagged isProduction.
-	DeployNonProduction = "ai-gateway:deploy.non-production"
-	DeployProduction    = "ai-gateway:deploy.production"
+	DeployNonProduction = "ai_gateway:deploy:non_production"
+	DeployProduction    = "ai_gateway:deploy:production"
 )
 
 // Action is a permission's name within the module, with its ThunderID
@@ -107,64 +115,62 @@ type Action struct{ Name, DisplayName, Description string }
 
 // Actions are the module's permissions, in the order ThunderID lists them.
 var Actions = []Action{
-	{"gateways.create", "Create Gateways", "Register a gateway"},
-	{"gateways.read", "Read Gateways", "View gateway details and status"},
-	{"gateways.update", "Update Gateways", "Update gateway configuration and environments"},
-	{"gateways.delete", "Delete Gateways", "Delete a gateway"},
-	{"gateways.token-manage", "Manage Gateway Tokens", "Create, list, and delete gateway tokens"},
-	{"llm-providers.create", "Create LLM Providers", "Create an LLM provider"},
-	{"llm-providers.read", "Read LLM Providers", "View LLM providers and deployments"},
-	{"llm-providers.update", "Update LLM Providers", "Update an LLM provider"},
-	{"llm-providers.delete", "Delete LLM Providers", "Delete an LLM provider"},
-	{"llm-providers.configure-guardrail", "Configure LLM Provider Guardrails", "Configure guardrails, rate limits, and budgets"},
-	{"llm-providers.connect", "Connect LLM Providers", "Connect an agent to an LLM provider"},
-	{"llm-providers.deploy", "Deploy LLM Providers", "Restore an LLM provider to an earlier deployment"},
-	{"llm-providers.api-key-manage", "Manage LLM Provider API Keys", "Create, update, and delete LLM provider API keys"},
-	{"llm-provider-templates.create", "Create LLM Provider Templates", "Create a provider template"},
-	{"llm-provider-templates.read", "Read LLM Provider Templates", "View provider templates"},
-	{"llm-provider-templates.update", "Update LLM Provider Templates", "Update a provider template"},
-	{"llm-provider-templates.delete", "Delete LLM Provider Templates", "Delete a provider template"},
-	{"llm-proxies.create", "Create LLM Proxies", "Create an LLM proxy"},
-	{"llm-proxies.read", "Read LLM Proxies", "View LLM proxies and deployments"},
-	{"llm-proxies.update", "Update LLM Proxies", "Update an LLM proxy"},
-	{"llm-proxies.delete", "Delete LLM Proxies", "Delete an LLM proxy"},
-	{"llm-proxies.deploy", "Deploy LLM Proxies", "Deploy, undeploy, and restore an LLM proxy"},
-	{"llm-proxies.api-key-manage", "Manage LLM Proxy API Keys", "Create, update, and delete LLM proxy API keys"},
-	{"mcp-servers.create", "Create MCP Servers", "Create an MCP server"},
-	{"mcp-servers.read", "Read MCP Servers", "View MCP servers"},
-	{"mcp-servers.update", "Update MCP Servers", "Update an MCP server"},
-	{"mcp-servers.delete", "Delete MCP Servers", "Delete an MCP server"},
-	{"mcp-servers.configure-guardrail", "Configure MCP Server Guardrails", "Configure guardrails on an MCP server"},
-	{"mcp-servers.connect", "Connect MCP Servers", "Connect an agent to an MCP server"},
-	{"mcp-servers.api-key-manage", "Manage MCP Server API Keys", "Create, update, and delete MCP server API keys"},
-	{"scopes.create", "Create Scopes", "Create a scope"},
-	{"scopes.read", "Read Scopes", "View scopes"},
-	{"scopes.update", "Update Scopes", "Update a scope"},
-	{"scopes.delete", "Delete Scopes", "Delete a scope"},
-	{"catalog.read", "Read Catalog", "View the resource catalog"},
-	{"agent-identities.create", "Create Agent Identities", "Create an agent identity"},
-	{"agent-identities.read", "Read Agent Identities", "View agent identities"},
-	{"agent-identities.update", "Update Agent Identities", "Update an agent identity"},
-	{"agent-identities.delete", "Delete Agent Identities", "Delete an agent identity"},
-	{"agent-api-keys.manage", "Manage Agent API Keys", "Create, update, and delete agent API keys"},
-	{"deploy.non-production", "Deploy to Non-Production Environments", "Deploy, promote, or suspend an agent in a non-production environment"},
-	{"deploy.production", "Deploy to Production Environments", "Deploy, promote, or suspend an agent in an environment flagged isProduction (with deploy.non-production)"},
+	{"gateway:create", "Create Gateways", "Register a gateway"},
+	{"gateway:read", "Read Gateways", "View gateway details and status"},
+	{"gateway:update", "Update Gateways", "Update gateway configuration and environments"},
+	{"gateway:delete", "Delete Gateways", "Delete a gateway"},
+	{"gateway:token_manage", "Manage Gateway Tokens", "Create, list, and delete gateway tokens"},
+	{"llm_provider_gateway:read", "Read LLM Provider Gateway Settings", "View the gateway settings, deployments, consumers and policies of LLM providers and their templates"},
+	{"llm_provider_gateway:update", "Update LLM Provider Gateway Settings", "Change the gateway settings of LLM providers and their templates"},
+	{"llm_provider_gateway:deploy", "Deploy LLM Providers", "Deploy an LLM provider to gateways, or restore an earlier deployment"},
+	{"llm_provider_gateway:api_key_manage", "Manage LLM Provider API Keys", "Create, update, and delete the gateway API keys of LLM providers"},
+	{"llm_provider_gateway:configure_guardrail", "Configure LLM Provider Guardrails", "Configure the guardrails, rate limits, and budgets LLM providers have on gateways"},
+	{"llm_provider_gateway:connect", "Connect LLM Providers", "Connect an agent to an LLM provider through a gateway"},
+	{"llm_proxy:create", "Create LLM Proxies", "Create an LLM proxy"},
+	{"llm_proxy:read", "Read LLM Proxies", "View LLM proxies and deployments"},
+	{"llm_proxy:update", "Update LLM Proxies", "Update an LLM proxy"},
+	{"llm_proxy:delete", "Delete LLM Proxies", "Delete an LLM proxy"},
+	{"llm_proxy:deploy", "Deploy LLM Proxies", "Deploy, undeploy, and restore an LLM proxy"},
+	{"llm_proxy:api_key_manage", "Manage LLM Proxy API Keys", "Create, update, and delete LLM proxy API keys"},
+	{"mcp_proxy:create", "Create MCP Proxies", "Create an MCP proxy"},
+	{"mcp_proxy:read", "Read MCP Proxies", "View MCP proxies"},
+	{"mcp_proxy:update", "Update MCP Proxies", "Update an MCP proxy"},
+	{"mcp_proxy:delete", "Delete MCP Proxies", "Delete an MCP proxy"},
+	{"mcp_proxy:configure_guardrail", "Configure MCP Proxy Guardrails", "Configure guardrails on an MCP proxy"},
+	{"mcp_proxy:connect", "Connect MCP Proxies", "Connect an agent to an MCP proxy"},
+	{"mcp_proxy:api_key_manage", "Manage MCP Proxy API Keys", "Create, update, and delete MCP proxy API keys"},
+	{"scope:create", "Create Scopes", "Create a scope"},
+	{"scope:read", "Read Scopes", "View scopes"},
+	{"scope:update", "Update Scopes", "Update a scope"},
+	{"scope:delete", "Delete Scopes", "Delete a scope"},
+	{"catalog:read", "Read Catalog", "View the resource catalog"},
+	{"agent_identity:create", "Create Agent Identities", "Create an agent identity"},
+	{"agent_identity:read", "Read Agent Identities", "View agent identities"},
+	{"agent_identity:update", "Update Agent Identities", "Update an agent identity"},
+	{"agent_identity:delete", "Delete Agent Identities", "Delete an agent identity"},
+	{"agent_api_key:manage", "Manage Agent API Keys", "Create, update, and delete agent API keys"},
+	{"cost:read", "Read AI Costs and Budgets", "View costs, and budgets with their spend"},
+	{"budget:create", "Create Budgets", "Create a budget; with budget:update, import budgets"},
+	{"budget:update", "Update Budgets", "Update, enable and disable a budget"},
+	{"budget:delete", "Delete Budgets", "Delete a budget"},
+	{"deploy:non_production", "Deploy to Non-Production Environments", "Deploy, promote, or suspend an agent in a non-production environment"},
+	{"deploy:production", "Deploy to Production Environments", "Deploy, promote, or suspend an agent in an environment flagged isProduction (with deploy:non_production)"},
 }
 
 var (
-	templateAll = []string{"llm-provider-templates.create", "llm-provider-templates.read", "llm-provider-templates.update", "llm-provider-templates.delete"}
-	providerAll = []string{
-		"llm-providers.create", "llm-providers.read", "llm-providers.update", "llm-providers.delete",
-		"llm-providers.configure-guardrail", "llm-providers.connect", "llm-providers.deploy", "llm-providers.api-key-manage",
+	providerGatewayAll = []string{
+		"llm_provider_gateway:read", "llm_provider_gateway:update", "llm_provider_gateway:deploy",
+		"llm_provider_gateway:api_key_manage", "llm_provider_gateway:configure_guardrail", "llm_provider_gateway:connect",
 	}
 	mcpAll = []string{
-		"mcp-servers.create", "mcp-servers.read", "mcp-servers.update", "mcp-servers.delete",
-		"mcp-servers.configure-guardrail", "mcp-servers.connect", "mcp-servers.api-key-manage",
+		"mcp_proxy:create", "mcp_proxy:read", "mcp_proxy:update", "mcp_proxy:delete",
+		"mcp_proxy:configure_guardrail", "mcp_proxy:connect", "mcp_proxy:api_key_manage",
 	}
-	scopeAll    = []string{"scopes.create", "scopes.read", "scopes.update", "scopes.delete"}
-	proxyAll    = []string{"llm-proxies.create", "llm-proxies.read", "llm-proxies.update", "llm-proxies.delete", "llm-proxies.deploy", "llm-proxies.api-key-manage"}
-	identityAll = []string{"agent-identities.create", "agent-identities.read", "agent-identities.update", "agent-identities.delete"}
-	gatewayAll  = []string{"gateways.create", "gateways.read", "gateways.update", "gateways.delete", "gateways.token-manage"}
+	scopeAll    = []string{"scope:create", "scope:read", "scope:update", "scope:delete"}
+	proxyAll    = []string{"llm_proxy:create", "llm_proxy:read", "llm_proxy:update", "llm_proxy:delete", "llm_proxy:deploy", "llm_proxy:api_key_manage"}
+	identityAll = []string{"agent_identity:create", "agent_identity:read", "agent_identity:update", "agent_identity:delete"}
+	gatewayAll  = []string{"gateway:create", "gateway:read", "gateway:update", "gateway:delete", "gateway:token_manage"}
+	costAll     = []string{"cost:read", "budget:create", "budget:update", "budget:delete"}
 )
 
 func join(lists ...[]string) []string {
@@ -178,16 +184,17 @@ func join(lists ...[]string) []string {
 // RoleGrants is what each predefined role holds, by action name: what the
 // roles held of these permissions under their former names.
 var RoleGrants = map[string][]string{
-	RoleAdmin: join(gatewayAll, providerAll, templateAll, proxyAll, mcpAll, scopeAll, identityAll,
-		[]string{"catalog.read", "agent-api-keys.manage", "deploy.non-production", "deploy.production"}),
+	RoleAdmin: join(gatewayAll, providerGatewayAll, proxyAll, mcpAll, scopeAll, identityAll, costAll,
+		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
+	// A Developer reads the organization's costs and budgets (cost:read) but cannot change them.
 	RoleDeveloper: join([]string{
-		"gateways.read", "llm-provider-templates.read",
-		"llm-providers.read", "llm-providers.configure-guardrail", "llm-providers.connect",
-		"mcp-servers.read", "mcp-servers.configure-guardrail", "mcp-servers.connect", "mcp-servers.api-key-manage",
-		"scopes.read",
-	}, proxyAll, []string{"agent-identities.read", "catalog.read", "agent-api-keys.manage", "deploy.non-production"}),
-	RoleAILead: join(providerAll, templateAll, mcpAll, scopeAll,
-		[]string{"catalog.read", "agent-api-keys.manage", "deploy.non-production"}),
-	RolePlatformEngineer: join(gatewayAll, providerAll, templateAll, mcpAll, scopeAll, identityAll,
-		[]string{"catalog.read", "agent-api-keys.manage", "deploy.non-production", "deploy.production"}),
+		"gateway:read",
+		"llm_provider_gateway:read", "llm_provider_gateway:configure_guardrail", "llm_provider_gateway:connect",
+		"mcp_proxy:read", "mcp_proxy:configure_guardrail", "mcp_proxy:connect", "mcp_proxy:api_key_manage",
+		"scope:read",
+	}, proxyAll, []string{"agent_identity:read", "catalog:read", "agent_api_key:manage", "deploy:non_production", "cost:read"}),
+	RoleAILead: join(providerGatewayAll, mcpAll, scopeAll, costAll,
+		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production"}),
+	RolePlatformEngineer: join(gatewayAll, providerGatewayAll, mcpAll, scopeAll, identityAll, costAll,
+		[]string{"catalog:read", "agent_api_key:manage", "deploy:non_production", "deploy:production"}),
 }

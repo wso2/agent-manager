@@ -21,7 +21,7 @@ Nested providers inherit from the outer one and override only the keys they set.
 ## Flags (`featureFlags`)
 
 All console feature flags live here (`FeatureFlags` in `src/types.ts`); read them with
-`useFeatureFlag("enableSelfHostedGateways")`, not from `globalConfig`. In config.js each is
+`useFeatureFlag("externallyManagedGateway")`, not from `globalConfig`. In config.js each is
 `featureFlags.<name>`, set from a `FEATURE_FLAG_*` env var (Helm:
 `console.config.featureFlags`).
 
@@ -41,7 +41,10 @@ Each resource has `<resource>_read` and `<resource>_write` (create, update, dele
 
 Some actions have their own permission and so their own key: `gateway_token_write`
 (self-hosted gateway registration tokens), and `member_read`, `member_invite` and
-`member_remove` (organization users).
+`member_remove` (organization users). Identity providers have no `_write`: `identity_provider_read`,
+`identity_provider_create`, `identity_provider_update` and `identity_provider_delete` (`useIdentityProviderFeatures`).
+OAuth2 keys likewise: `oauth2_key_read`, `oauth2_key_create`, `oauth2_key_update`, `oauth2_key_delete`
+and `oauth2_key_token_manage` (getting a token with a key) (`useCredentialsFeatures`).
 
 Read gates nav items; write hides create, edit and delete controls. This is a UX
 hint only — the server still enforces permissions.

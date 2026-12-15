@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -19,9 +19,6 @@
 import type {
   CreateSelfHostedGatewayPathParams,
   DeleteGatewayPathParams,
-  DeleteIdentityProviderPathParams,
-  DiscoverOidcPathParams,
-  DiscoverOidcQuery,
   Environment,
   GatewayDocument,
   GatewayDocumentList,
@@ -31,22 +28,16 @@ import type {
   GatewayTokenListResponse,
   GatewayTokenResponse,
   GetGatewayPathParams,
-  IdentityProvider,
-  IdentityProviderListResponse,
   ListGatewaysPathParams,
   ListGatewaysQuery,
-  ListIdentityProvidersPathParams,
-  OidcDiscoveryResponse,
   SelfHostedGatewayRequest,
   SelfHostedGatewayUpdateRequest,
   UpdateSelfHostedGatewayPathParams,
-  UpsertIdentityProviderPathParams,
-  UpsertIdentityProviderRequest,
 } from "@agent-management-platform/types";
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, GATEWAY_BASE } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
 const API_VERSION = "ai-control-plane.choreolabs.com/v1";
-const GATEWAYS = `${GATEWAY_BASE}/gateways`;
+const GATEWAYS = `${SERVICE_BASE}/gateways`;
 
 /** A core environment in the shape a gateway response lists it. */
 export function gatewayEnvironment(env: Environment): GatewayEnvironmentResponse {
@@ -82,9 +73,8 @@ export function gatewayFromDocument(
     isCritical: spec.isCritical ?? false,
     properties: spec.properties,
     status: status?.state ?? "INACTIVE",
-    identityProviderMode: status?.identityProviderMode,
     createdAt: metadata.creationTimestamp ?? "",
-    updatedAt: metadata.updateTimestamp ?? "",
+    updatedAt: status?.updateTimestamp ?? "",
     environments,
   };
 }
@@ -255,54 +245,3 @@ export async function revokeGatewayToken(
   if (!res.ok && res.status !== 204) throw await res.json();
 }
 
-export async function listIdentityProviders(
-  _params: ListIdentityProvidersPathParams,
-  getToken?: () => Promise<string>,
-): Promise<IdentityProviderListResponse> {
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(`${GATEWAY_BASE}/identity-providers`, { token });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function discoverOidc(
-  _params: DiscoverOidcPathParams,
-  query: DiscoverOidcQuery,
-  getToken?: () => Promise<string>,
-): Promise<OidcDiscoveryResponse> {
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpGET(`${GATEWAY_BASE}/identity-providers/discover`, {
-    token,
-    searchParams: { url: query.url },
-  });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function upsertIdentityProvider(
-  params: UpsertIdentityProviderPathParams,
-  body: UpsertIdentityProviderRequest,
-  getToken?: () => Promise<string>,
-): Promise<IdentityProvider> {
-  const id = encodeRequired(params.gatewayId, "gatewayId");
-  const name = encodeRequired(params.name, "name");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpPUT(`${GATEWAYS}/${id}/identity-providers/${name}`, body, { token });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function deleteIdentityProvider(
-  params: DeleteIdentityProviderPathParams,
-  getToken?: () => Promise<string>,
-): Promise<void> {
-  const id = encodeRequired(params.gatewayId, "gatewayId");
-  const name = encodeRequired(params.name, "name");
-  const token = getToken ? await getToken() : undefined;
-
-  const res = await httpDELETE(`${GATEWAYS}/${id}/identity-providers/${name}`, { token });
-  if (!res.ok && res.status !== 204) throw await res.json();
-}

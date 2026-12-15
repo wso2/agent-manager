@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -61,6 +62,20 @@ const policyOf = (name: string, version: string): MCPProxyPolicy => ({
 
 const majorOf = (version: string) => version.replace(/^v?(\d+).*$/, "v$1");
 
+/** Rate limits read the plan subscription-validation records, so run after it. */
+const RATE_LIMITS = new Set([REQUEST_RATELIMIT, TOOL_RATELIMIT, "subscription-token-ratelimit"]);
+
+/**
+ * Whether subscription-validation v2 is there but runs after a rate-limit policy, which then finds
+ * no plan recorded and limits nothing. The list order is the order the policies run in.
+ */
+export const validationOutOfOrder = (policies: readonly MCPProxyPolicy[]): boolean => {
+  const at = policies.findIndex(
+    (p) => p.name === SUBSCRIPTION_VALIDATION && majorOf(p.version) === "v2",
+  );
+  return at > 0 && policies.slice(0, at).some((p) => RATE_LIMITS.has(p.name));
+};
+
 /** Whether the policies hold this one at the same major version. */
 export const hasPolicy = (policies: readonly MCPProxyPolicy[], wanted: MCPProxyPolicy) =>
   policies.some((p) => p.name === wanted.name && majorOf(p.version) === majorOf(wanted.version));
@@ -80,19 +95,27 @@ export function requiredPolicies(
   return [policyOf(SUBSCRIPTION_VALIDATION, "v2"), ...enforcers];
 }
 
-/** The required policies that one or more endpoints lack, once each. */
+/**
+ * The required policies that one or more endpoints lack, once each. subscription-validation placed
+ * after a rate limit counts as missing: it has to be moved ahead of them.
+ */
 export function missingPolicies(
   required: readonly MCPProxyPolicy[],
   endpoints: readonly Pick<MCPProxyEndpoint, "policies">[],
 ): MCPProxyPolicy[] {
   return required.filter((policy) =>
-    endpoints.some((endpoint) => !hasPolicy(endpoint.policies ?? [], policy)),
+    endpoints.some((endpoint) => {
+      const policies = endpoint.policies ?? [];
+      if (!hasPolicy(policies, policy)) return true;
+      return policy.name === SUBSCRIPTION_VALIDATION && validationOutOfOrder(policies);
+    }),
   );
 }
 
 /**
- * The policies with the required ones added: subscription-validation first (an older version of
- * it is replaced in place), the rate limits after everything else, so they run after it.
+ * The policies with the required ones added: subscription-validation ahead of every rate limit (an
+ * older version of it is replaced, and one placed after a rate limit is moved ahead of them), the
+ * rate limits after everything else, so they run after it.
  */
 export function withPoliciesAdded(
   policies: readonly MCPProxyPolicy[],
@@ -100,11 +123,21 @@ export function withPoliciesAdded(
 ): MCPProxyPolicy[] {
   let next = [...policies];
   for (const policy of required) {
-    if (hasPolicy(next, policy)) continue;
     if (policy.name === SUBSCRIPTION_VALIDATION) {
+      if (hasPolicy(next, policy) && !validationOutOfOrder(next)) continue;
       const at = next.findIndex((p) => p.name === SUBSCRIPTION_VALIDATION);
-      next = at >= 0 ? next.map((p, i) => (i === at ? policy : p)) : [policy, ...next];
-    } else {
+      // An existing v2 keeps its settings when it is only moved, even when an older version of the
+      // policy comes before it.
+      const kept =
+        next.find((p) => p.name === SUBSCRIPTION_VALIDATION && hasPolicy([p], policy)) ?? policy;
+      const rest = next.filter((p) => p.name !== SUBSCRIPTION_VALIDATION);
+      const firstLimit = rest.findIndex((p) => RATE_LIMITS.has(p.name));
+      const place = Math.min(
+        at >= 0 ? at : 0,
+        firstLimit >= 0 ? firstLimit : rest.length,
+      );
+      next = [...rest.slice(0, place), kept, ...rest.slice(place)];
+    } else if (!hasPolicy(next, policy)) {
       next.push(policy);
     }
   }
@@ -128,7 +161,8 @@ export function planEnforcement(
   plans: readonly Pick<SubscriptionPlan, "conditions">[],
   policies: readonly MCPProxyPolicy[],
 ): { validationMissing: boolean; rows: EnforcementRow[]; enforced: number; applicable: number } {
-  const validationMissing = !hasPolicy(policies, policyOf(SUBSCRIPTION_VALIDATION, "v2"));
+  const validationMissing =
+    !hasPolicy(policies, policyOf(SUBSCRIPTION_VALIDATION, "v2")) || validationOutOfOrder(policies);
   const types = new Set(plans.flatMap((p) => (p.conditions ?? []).map((c) => c.type)));
   const rows: EnforcementRow[] = CONDITION_TYPES.filter((c) => types.has(c.type)).map((c) => {
     const policy = ENFORCERS[c.type] ?? null;

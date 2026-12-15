@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -30,7 +30,7 @@ import (
 // ensureDefaultOrg gives the trial organization, the one file sign-in names,
 // its default environment if it has none. Organizations otherwise get it on
 // first use, so without this a fresh install is empty until something is
-// written to one. Runs before modules activate, so a module can rely on it
+// written to one. Runs before modules start, so a module can rely on it
 // existing; no module hook or module event sees its creation. With an
 // identity provider it does nothing: the provider's organization is set up on
 // its first request.

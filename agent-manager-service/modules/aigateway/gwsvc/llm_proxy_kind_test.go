@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -31,6 +31,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gopkg.in/yaml.v3"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
@@ -57,13 +58,14 @@ func newProxyFixture(t *testing.T) *proxyFixture {
 	f := &proxyFixture{providerFixture: newProviderFixture(t)}
 	gormDB := db.GetDB()
 	gateways := gwrepo.NewGatewayRepo(gormDB)
-	f.kind = NewLLMProxyKind(gormDB, gateways, f.sync.repo)
-	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB), f.kind},
+	f.kind = NewLLMProxyKind(gormDB, f.core, gateways, f.sync.repo, nil)
+	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{NewLLMProviderKind(gormDB, f.core), f.kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 	f.worker = reconcile.NewWorker(core, slog.New(slog.DiscardHandler))
 	f.proxies = NewLLMProxyDeploymentService(NewTxRunner(gormDB), f.sync.repo, gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()),
-		gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()), gateways, nil, core, f.kind)
-	created, err := f.providers.Create(context.Background(), f.sync.ouID, "me", f.newProvider(t))
+		gwrepo.NewLLMProviderRepo(gormDB, f.core), gateways, nil, core, f.kind, nil)
+	provider := f.newProvider(t)
+	created, err := f.providers.SaveGatewayConfig(context.Background(), provider.UUID.String(), f.sync.ouID, provider)
 	require.NoError(t, err)
 	f.provider = created
 	return f
@@ -139,7 +141,7 @@ func TestAgentConfigProxyWithAnInvalidSecurityConfigCommitsNothing(t *testing.T)
 	f := newProxyFixture(t)
 	proxy := f.newProxy(t)
 	proxy.Configuration.Security.APIKey.Key = ""
-	require.NoError(t, gwrepo.NewLLMProxyRepo(db.GetDB(), gwtest.NewSecrets()).Update(context.Background(), proxy, proxy.Handle, f.sync.ouID))
+	require.NoError(t, gwrepo.NewLLMProxyRepo(db.GetDB(), gwtest.NewSecrets()).Update(t.Context(), proxy, proxy.Handle, f.sync.ouID))
 
 	t.Run("with a gateway", func(t *testing.T) {
 		env := uuid.New()
@@ -274,16 +276,16 @@ func TestAgentConfigProxyUpdateAfterAPublicUndeploySaves(t *testing.T) {
 	require.NoError(t, err)
 
 	gormDB := db.GetDB()
-	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB))
+	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil))
 	var mapping gwmodels.EnvAgentModelMapping
 	require.NoError(t, gormDB.Preload("LLMProxy").Where("llm_proxy_id = ?", proxy.UUID).First(&mapping).Error)
 	mapping.LLMProxy.Handle = proxy.Handle
 	svc := &agentConfigurationService{
 		db:                        gormDB,
 		envMappingRepo:            mappings,
-		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()),
+		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, f.core),
 		gatewayRepo:               gwrepo.NewGatewayRepo(gormDB),
-		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
@@ -297,7 +299,7 @@ func TestAgentConfigProxyUpdateAfterAPublicUndeploySaves(t *testing.T) {
 	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, f.row(t, proxy, gateway).StatusDesired, "nothing is re-placed")
 }
 
-// A public deploy is refused on a second gateway of an environment the artifact is already placed in, before the
+// A placement that adds a second gateway of an environment the artifact is already placed in is refused, before the
 // first placement's ack.
 func TestPublicDeployRefusesASecondGatewayOfAPlacedEnvironment(t *testing.T) {
 	f := newProxyFixture(t)
@@ -306,20 +308,21 @@ func TestPublicDeployRefusesASecondGatewayOfAPlacedEnvironment(t *testing.T) {
 
 	t.Run("LLM proxy", func(t *testing.T) {
 		proxy := f.newProxy(t)
-		_, err := f.proxies.DeployLLMProxy(proxy.Handle, &gwmodels.DeployAPIRequest{GatewayID: first.String()}, f.sync.ouID)
+		_, _, err := f.proxies.SyncPlacement(context.Background(), proxy.Handle, f.sync.ouID, []string{first.String()})
 		require.NoError(t, err)
 		require.Equal(t, gwmodels.DeploymentStatusDeploying, f.row(t, proxy, first).Status)
 
-		_, err = f.proxies.DeployLLMProxy(proxy.Handle, &gwmodels.DeployAPIRequest{GatewayID: second.String()}, f.sync.ouID)
+		_, _, err = f.proxies.SyncPlacement(context.Background(), proxy.Handle, f.sync.ouID,
+			[]string{first.String(), second.String()})
 
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 	})
 	t.Run("LLM provider", func(t *testing.T) {
-		_, err := f.deployment.DeployLLMProvider(f.provider.UUID.String(),
+		_, err := f.deployment.DeployLLMProvider(context.Background(), f.provider.UUID.String(),
 			&gwmodels.DeployAPIRequest{GatewayID: first.String()}, f.sync.ouID)
 		require.NoError(t, err)
 
-		_, err = f.deployment.DeployLLMProvider(f.provider.UUID.String(),
+		_, err = f.deployment.DeployLLMProvider(context.Background(), f.provider.UUID.String(),
 			&gwmodels.DeployAPIRequest{GatewayID: second.String()}, f.sync.ouID)
 
 		assert.ErrorIs(t, err, httpx.ErrInvalidInput)
@@ -336,7 +339,7 @@ func TestLLMProxyEventReadsTheVhostInTheDeployingTransaction(t *testing.T) {
 
 	err := NewTxRunner(db.GetDB())(context.Background(), func(tx *gorm.DB) error {
 		proxy.Configuration.Vhost = &vhost
-		if err := gwrepo.NewLLMProxyRepo(tx, gwtest.NewSecrets()).Update(context.Background(), proxy, proxy.Handle, f.sync.ouID); err != nil {
+		if err := gwrepo.NewLLMProxyRepo(tx, gwtest.NewSecrets()).Update(t.Context(), proxy, proxy.Handle, f.sync.ouID); err != nil {
 			return err
 		}
 		_, err := f.proxies.core.Deploy(context.Background(), tx, proxyPlacement(proxy, proxy.Handle, f.sync.ouID, gateway))
@@ -370,14 +373,14 @@ func scenarioBRollback(t *testing.T, f *proxyFixture) (
 
 	svc = &agentConfigurationService{
 		db:                        gormDB,
-		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
 	changed, err := proxies.GetByID(proxy.Handle, f.sync.ouID)
 	require.NoError(t, err)
 	changed.Description = "changed-" + uuid.NewString()
-	updated, err := svc.llmProxyService.Update(t.Context(), proxy.Handle, f.sync.ouID, changed)
+	updated, err := svc.llmProxyService.Update(context.Background(), proxy.Handle, f.sync.ouID, changed)
 	require.NoError(t, err)
 	updated.Handle = proxy.Handle
 	next, err = f.proxies.Redeploy(ctx, updated, f.sync.ouID, gateway, "scenario B update")
@@ -445,7 +448,7 @@ func TestScenarioBRollbackOfAnUnchangedDeploymentLeavesItLive(t *testing.T) {
 	require.NoError(t, err)
 	prior.Handle = proxy.Handle
 	svc := &agentConfigurationService{
-		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(db.GetDB(), gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(proxies, gwrepo.NewLLMProviderRepo(db.GetDB(), f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
@@ -513,7 +516,7 @@ func TestScenarioBPolicyWriteFailureRollsBackWithoutUndeploying(t *testing.T) {
 	require.NoError(t, err)
 
 	gormDB := db.GetDB()
-	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB))
+	mappings := gwrepo.NewEnvAgentModelMappingRepository(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil))
 	var mapping gwmodels.EnvAgentModelMapping
 	require.NoError(t, gormDB.Preload("LLMProxy").Where("llm_proxy_id = ?", proxy.UUID).Take(&mapping).Error)
 	mapping.LLMProxy.Handle = proxy.Handle
@@ -521,9 +524,9 @@ func TestScenarioBPolicyWriteFailureRollsBackWithoutUndeploying(t *testing.T) {
 	svc := &agentConfigurationService{
 		db:                        gormDB,
 		envMappingRepo:            mappings,
-		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets()),
+		llmProviderRepo:           gwrepo.NewLLMProviderRepo(gormDB, f.core),
 		gatewayRepo:               gwrepo.NewGatewayRepo(gormDB),
-		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, gwtest.NewSecrets())),
+		llmProxyService:           NewLLMProxyService(gwrepo.NewLLMProxyRepo(gormDB, gwtest.NewSecrets()), gwrepo.NewLLMProviderRepo(gormDB, f.core)),
 		llmProxyDeploymentService: f.proxies,
 		logger:                    slog.New(slog.DiscardHandler),
 	}
@@ -561,4 +564,43 @@ func refusePolicyWrites(t *testing.T, gormDB *gorm.DB) {
 		}
 	}))
 	t.Cleanup(func() { require.NoError(t, gormDB.Callback().Update().Remove(name)) })
+}
+
+// An agent's proxy that stores no annotations is stamped with its agent and project when it is rendered; a proxy
+// no agent configuration holds is not.
+func TestRenderStampsAnOldAgentProxyWithItsAgent(t *testing.T) {
+	f := newProxyFixture(t)
+	proxy, standard := f.newProxy(t), f.newProxy(t)
+	agentName := "a-" + uuid.NewString()[:8]
+	agent := dbtest.EnsureAgent(t, db.GetDB(), f.sync.ouID, "p", agentName)
+	gwtest.LLMConfig(t, db.GetDB(), f.sync.ouID, agent, uuid.New(), proxy.UUID)
+
+	render := func(p *gwmodels.LLMProxy) map[string]any {
+		rendered, err := f.kind.Render(context.Background(), gwmodels.ArtifactRef{
+			OUID: f.sync.ouID, ArtifactUUID: p.UUID, Kind: gwmodels.KindLLMProxy, Handle: p.Handle,
+		})
+		require.NoError(t, err)
+		var doc struct {
+			Metadata map[string]any `yaml:"metadata"`
+		}
+		require.NoError(t, yaml.Unmarshal(rendered.Content, &doc))
+		got, _ := doc.Metadata["annotations"].(map[string]any)
+		return got
+	}
+
+	assert.Equal(t, map[string]any{AnnotationProjectID: "p", AnnotationAgentID: agentName}, render(proxy))
+	assert.Empty(t, render(standard))
+}
+
+// A proxy left mapped to an agent that was deleted renders without the agent, not with an error.
+func TestAgentOfProxy_ADeletedAgentIsNone(t *testing.T) {
+	f := newProxyFixture(t)
+	proxy := f.newProxy(t)
+	gwtest.LLMConfig(t, db.GetDB(), f.sync.ouID, uuid.New(), uuid.New(), proxy.UUID)
+
+	project, agent, err := agentOfProxy(db.GetDB(), f.sync.ouID, proxy.UUID)
+
+	require.NoError(t, err)
+	assert.Empty(t, project)
+	assert.Empty(t, agent)
 }

@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -54,21 +54,20 @@ func freeTCPPort(t *testing.T) int {
 	return l.Addr().(*net.TCPAddr).Port
 }
 
-// A run that only migrates, or only waits for another process's migrations,
-// returns without starting anything once the schema is current.
+// A run without the server returns once the schema is current: migrated on
+// SQLite, left as it is on PostgreSQL, where the test database is provisioned.
 func TestRunWithoutServerReturnsOnceTheSchemaIsCurrent(t *testing.T) {
 	done := make(chan struct{})
 	go func() {
 		defer close(done)
-		Run(unsupported.NewProvider(), Options{Migrate: true})
-		Run(unsupported.NewProvider(), Options{WaitForMigrations: true})
+		Run(unsupported.NewProvider(), Options{})
 	}()
 	select {
 	case <-done:
 	case <-time.After(2 * time.Minute):
 		t.Fatal("Run did not return")
 	}
-	require.NoError(t, waitForModuleSchema(context.Background(), modhost.New(db.GetDB(), config.GetConfig().Database.Driver, slog.Default())))
+	require.NoError(t, modhost.New(db.GetDB(), config.GetConfig().Database.Driver, slog.Default()).CheckSchema(context.Background()))
 }
 
 // The server boots from configuration alone: it creates the configured
@@ -117,8 +116,7 @@ func TestRunServesAndShutsDownOnSignal(t *testing.T) {
 	)
 	type decoratedKey struct{}
 	opts := Options{
-		Server:  true,
-		Migrate: true,
+		Server: true,
 		BackgroundContextDecorator: func(ctx context.Context) context.Context {
 			return context.WithValue(ctx, decoratedKey{}, true)
 		},
@@ -178,24 +176,4 @@ func TestRunServesAndShutsDownOnSignal(t *testing.T) {
 	assert.True(t, stopped.Load(), "the background workers are stopped on shutdown")
 	_, err = http.Get(base + "/healthz")
 	assert.Error(t, err, "the server no longer listens")
-}
-
-// The declared modules list is applied to the modules compiled in; naming one
-// that is not is refused. A host with no modules keeps the shared database's
-// module state untouched.
-func TestReconcileModulesAppliesTheDeclaredList(t *testing.T) {
-	host := modhost.NewWith(db.GetDB(), config.GetConfig().Database.Driver, slog.Default(), nil)
-	ctx := context.Background()
-
-	t.Setenv(config.ModulesEnv, "none")
-	assert.NoError(t, ReconcileModules(ctx, host, nil), "nothing to change")
-
-	t.Setenv(config.ModulesEnv, "no-such-module")
-	assert.Error(t, ReconcileModules(ctx, host, nil), "a module this binary does not have is refused")
-
-	t.Setenv(config.ModulesEnv, "Bad Name")
-	assert.Error(t, ReconcileModules(ctx, host, nil), "an invalid list is refused before anything changes")
-
-	t.Setenv(config.ModulesEnv, "")
-	assert.NoError(t, ReconcileModules(ctx, host, nil), "no list and no defaults installs nothing")
 }

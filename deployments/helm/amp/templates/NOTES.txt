@@ -1,0 +1,37 @@
+{{- if eq .Values.mode "gateway" }}
+{{ .Chart.Name }} {{ .Chart.AppVersion }} runs one AI Gateway, {{ include "amp.gatewayFullname" . }}, in {{ .Release.Namespace }}.
+
+Its controller connects to Agent Manager at {{ tpl (toString .Values.gateway.controlPlane.url) . }}. Once it connects,
+the console shows the gateway as active. Agents call it at {{ tpl (toString .Values.gateway.listener.host) .Subcharts.gateway }},
+in the cluster through Service {{ include "amp.gatewayFullname" . }}-runtime.
+
+The {{ include "amp.gatewayFullname" . }}-* Secrets stay after helm uninstall, so a reinstall keeps the gateway's keys.
+{{- else }}
+{{ .Chart.Name }} {{ .Chart.AppVersion }} is installed in {{ .Release.Namespace }}.
+Modules on: {{ include "amp.modules" . }}
+{{- $s := include "amp.secretNames" . | fromYaml }}
+
+Sign in to the console with the admin account in the {{ $s.admin }} Secret,
+written on the first install (auth.adminUsername applies then only):
+
+  kubectl -n {{ .Release.Namespace }} get secret {{ $s.admin }} -o jsonpath='{.data.username}' | base64 -d; echo
+  kubectl -n {{ .Release.Namespace }} get secret {{ $s.admin }} -o jsonpath='{.data.password}' | base64 -d; echo
+
+Reach the console and the API at {{ .Values.publicUrl }}
+{{- if .Values.ingress.enabled }}, through the Ingress.
+{{- else }}, with:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "amp.name" . }} 8080:{{ .Values.service.port }} 9243:{{ .Values.service.internalPort }}
+{{- end }}
+{{- if .Values.gateway.enabled }}
+
+The bundled AI Gateway connects to {{ include "amp.name" . }}:{{ .Values.service.internalPort }} and serves agents at
+{{ include "amp.defaultGatewayVhost" . }}. Reach it from this machine with:
+
+  kubectl -n {{ .Release.Namespace }} port-forward svc/{{ include "amp.gatewayFullname" . }}-runtime 8081:8080
+{{- end }}
+
+The Secrets {{ $s.secrets }}, {{ $s.admin }} and {{ include "amp.name" . }}-gateway-* and the
+{{ include "amp.name" . }}-data volume stay after helm uninstall, so a reinstall keeps the data,
+the password and the gateway's registration token. Delete them to start afresh.
+{{- end }}

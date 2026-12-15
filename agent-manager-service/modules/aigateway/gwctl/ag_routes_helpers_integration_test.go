@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -72,41 +72,66 @@ func agCreateProvider(t *testing.T, a *routeAPI, handle string, gateway *gwmodel
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
 			"displayName": "Provider " + handle, "version": "v1.0", "context": "/" + handle,
-			"template": "openai", "inCatalog": true, "gateways": []string{gateway.UUID.String()},
+			"template": "openai", "inCatalog": true, "gateways": []string{gateway.Name},
 			"upstream": map[string]any{"main": map[string]any{
 				"url":  "https://api.openai.com/v1",
 				"auth": map[string]any{"type": "api-key", "header": "Authorization", "value": "Bearer sk-test"},
 			}},
 		},
 	}
-	body := expect(t, a.do(http.MethodPost, "/llm-providers", doc), http.StatusCreated)
-	uid, _ := body["metadata"].(map[string]any)["uid"].(string)
-	require.NotEmpty(t, uid)
-	return uid
+	return *seedProvider(t, a, doc).Metadata.Uid
 }
 
-// agMCPProxyBody is an MCP proxy document with one endpoint bound to env.
-func agMCPProxyBody(handle, env string) map[string]any {
+// agCreateServer registers the core MCP server with the handle, on agPublicURL, listing tools.
+func agCreateServer(t *testing.T, a *routeAPI, handle string, tools ...string) {
+	t.Helper()
+	listed := make([]any, 0, len(tools))
+	for _, tl := range tools {
+		listed = append(listed, map[string]any{"name": tl})
+	}
+	expect(t, a.do(http.MethodPost, "/mcp-servers", map[string]any{
+		"apiVersion": "ai-control-plane.choreolabs.com/v1",
+		"kind":       "McpServer",
+		"metadata":   map[string]any{"name": handle},
+		"spec": map[string]any{
+			"displayName": "Server " + handle, "upstream": map[string]any{"url": agPublicURL}, "tools": listed,
+		},
+	}), http.StatusCreated)
+}
+
+// agMCPProxyBody is an MCP proxy document fronting the MCP server with its handle, with one endpoint placed on
+// gateways.
+func agMCPProxyBody(handle string, gateways ...string) map[string]any {
 	return map[string]any{
 		"apiVersion": "ai-control-plane.choreolabs.com/v1",
 		"kind":       "McpProxy",
 		"metadata":   map[string]any{"name": handle},
 		"spec": map[string]any{
 			"displayName": "MCP " + handle, "version": "v1.0", "context": "/" + handle,
-			"description": "proxy " + handle,
-			"endpoints": []any{map[string]any{
-				"id":           "primary",
-				"upstream":     map[string]any{"main": map[string]any{"url": agPublicURL}},
-				"environments": []any{map[string]any{"environmentUuid": env}},
-			}},
+			"description": "proxy " + handle, "mcpServer": handle,
+			"endpoints": []any{map[string]any{"id": "primary", "gateways": gateways}},
 		},
 	}
 }
 
-// agCreateMCPProxy creates an org-level MCP proxy bound to the default environment.
+// agCreateMCPProxy registers an MCP server and creates the org-level MCP proxy fronting it, both with the handle,
+// placed on the default environment's gateway.
 func agCreateMCPProxy(t *testing.T, a *routeAPI, handle string) {
 	t.Helper()
-	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, a.defaultEnv().String())), http.StatusCreated)
+	agCreateServer(t, a, handle)
+	expect(t, a.do(http.MethodPost, "/mcp-proxies", agMCPProxyBody(handle, agGatewayIn(t, a, a.defaultEnv().String()))), http.StatusCreated)
+}
+
+// agGatewayIn is the one gateway mapped to env.
+func agGatewayIn(t *testing.T, a *routeAPI, env string) string {
+	t.Helper()
+	var handles []string
+	require.NoError(t, a.db.Raw(`SELECT g.name FROM mod_ai_gateway_gateway_environments ge
+		JOIN mod_ai_gateway_gateways g ON g.id = ge.gateway_id
+		WHERE ge.org_id = ? AND ge.environment_id = ?`,
+		a.org, env).Scan(&handles).Error)
+	require.Len(t, handles, 1, "environment %s should have exactly one gateway", env)
+	return handles[0]
 }
 
 // agReason is the technical reason of an error response.

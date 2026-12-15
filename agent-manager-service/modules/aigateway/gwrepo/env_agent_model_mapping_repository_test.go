@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -52,7 +52,7 @@ func TestEnvAgentModelMappingRepo_BackfillsLLMProxyHandle(t *testing.T) {
 	configUUID, envUUID := mapLLMProxyToAgent(t, ou, proxyUUID)
 	config := &gwmodels.AgentConfiguration{UUID: configUUID}
 
-	repo := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb))
+	repo := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 
 	t.Run("ListByConfig backfills Handle", func(t *testing.T) {
 		mappings, err := repo.ListByConfig(ctx, config.UUID)

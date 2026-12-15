@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,18 +20,20 @@ import (
 	"context"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 )
 
-func listResponse(items ...aigateway.AgentMcpConfigDocument) aigateway.AgentMcpConfigListResponse {
-	return aigateway.AgentMcpConfigListResponse{Count: int32(len(items)), List: items}
+func listResponse(items ...amsvc.AgentMcpConfigDocument) amsvc.AgentMcpConfigListResponse {
+	return amsvc.AgentMcpConfigListResponse{Count: int32(len(items)), List: items}
 }
 
-func mcpItem(name, id string) aigateway.AgentMcpConfigDocument {
+func mcpItem(name, id string) amsvc.AgentMcpConfigDocument {
 	uid := mustUUID(id)
-	return aigateway.AgentMcpConfigDocument{
-		Metadata: aigateway.ProjectScopedDocumentMetadata{Name: name, Project: "triage", Uid: &uid},
-		Spec:     aigateway.AgentMcpConfigSpec{ProxyName: "bound"},
+	return amsvc.AgentMcpConfigDocument{
+		Metadata: amsvc.GatewayDocumentMetadata{Name: name, Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
+		Spec:     amsvc.AgentMcpConfigSpec{ProxyName: "bound"},
 	}
 }
 

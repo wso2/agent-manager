@@ -287,7 +287,7 @@ import { AppShell } from '@wso2/oxygen-ui';
   </AppShell.Main>
 
   <AppShell.Footer>
-    <Footer companyName="WSO2 LLC" />
+    <Footer companyName="Choreo Labs LLC" />
   </AppShell.Footer>
 
   <AppShell.NotificationPanel>
@@ -582,7 +582,7 @@ Application footer component.
 import { Footer } from '@wso2/oxygen-ui';
 
 <Footer
-  companyName="WSO2 LLC"
+  companyName="Choreo Labs LLC"
   year={2025}
   links={[
     { label: 'Privacy', href: '/privacy' },

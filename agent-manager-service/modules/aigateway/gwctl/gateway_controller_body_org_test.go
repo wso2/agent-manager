@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -73,7 +73,7 @@ func bodyOrgTestRequest(method, target, body string) (*http.Request, context.Con
 func assertBodyOrgDenied(t *testing.T, w *httptest.ResponseRecorder, ctx context.Context, requestedOrg string) {
 	t.Helper()
 	assert.Equal(t, http.StatusForbidden, w.Code, "response body: %s", w.Body.String())
-	denial := audit.BuildEvent(ctx, "ai-gateway:gateways.create")
+	denial := audit.BuildEvent(ctx, "ai_gateway:gateway:create")
 	assert.Equal(t, "body-org-mismatch", denial.Details["reason"])
 	assert.Equal(t, requestedOrg, denial.Details["requestedOrgId"])
 }

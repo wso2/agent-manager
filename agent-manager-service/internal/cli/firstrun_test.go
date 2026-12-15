@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -35,8 +35,8 @@ func firstRunEnv(t *testing.T, authMode string) string {
 	data := t.TempDir()
 	for _, k := range []string{
 		"AMP_SECRETS_DIR", "ENCRYPTION_KEY", "JWT_SIGNING_PRIVATE_KEY_PATH", "JWT_SIGNING_PUBLIC_KEYS_CONFIG",
-		"FILE_AUTH_USERS_PATH", "AMP_ADMIN_PASSWORD", "IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET",
-		"DB_DRIVER", "DB_HOST", "AMP_FILE_OWNER", "AMP_CONFIG", "ENV_FILE_PATH",
+		"FILE_AUTH_USERS_PATH", "AMP_ADMIN_PASSWORD", "IDP_CLIENT_SECRET",
+		"DB_DRIVER", "DB_HOST", "AMP_FILE_OWNER", "AMP_CONFIG",
 	} {
 		t.Setenv(k, "")
 		require.NoError(t, os.Unsetenv(k))

@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -73,6 +73,7 @@ type Agent struct {
 	DisplayName      string       `gorm:"column:display_name"`
 	Description      *string      `gorm:"column:description"`
 	ProvisioningType string       `gorm:"column:provisioning_type"`
+	DeletingAt       *time.Time   `gorm:"column:deleting_at"`
 	CreatedBy        *string      `gorm:"column:created_by"`
 	CreatedAt        time.Time    `gorm:"column:created_at"`
 	UpdatedAt        time.Time    `gorm:"column:updated_at"`

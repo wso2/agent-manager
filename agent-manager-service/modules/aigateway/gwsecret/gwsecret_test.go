@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -26,7 +26,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -53,7 +52,7 @@ func TestSealStoresTheValueAndLeavesItsPath(t *testing.T) {
 
 func TestSealDeletesTheValueOfARowWithoutCredential(t *testing.T) {
 	ctx, secrets := context.Background(), gwtest.NewSecrets()
-	path := gwsecret.LLMProvider(uuid.New())
+	path := gwsecret.LLMProxy(uuid.New())
 	require.NoError(t, secrets.Put(ctx, "org-1", path, "old"))
 
 	require.NoError(t, gwsecret.Seal(ctx, secrets, "org-1", path, &gwmodels.UpstreamAuth{}))
@@ -78,12 +77,6 @@ func TestStoreRefusesUntilActivated(t *testing.T) {
 	got, err := st.Get(context.Background(), "org-1", "a")
 	require.NoError(t, err)
 	assert.Equal(t, "v", got)
-}
-
-func TestMCPEndpointPathsDifferByHandle(t *testing.T) {
-	id := uuid.New()
-	assert.NotEqual(t, gwsecret.MCPEndpoint(id, "a"), gwsecret.MCPEndpoint(id, "b"))
-	assert.NotContains(t, gwsecret.MCPEndpoint(id, "a/../b"), "..", "free-text handles are hashed")
 }
 
 // stagingSecrets records what Prepare was asked to stage and refuses empty values, as an external vault does.
@@ -123,29 +116,3 @@ func TestTransactionStorePreparesThroughTheActiveStore(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"p"}, secrets.staged)
 }
-
-// TestStoreCreatesOnlyThroughACreatingStore: Create keeps the value already stored, needs an active store, and
-// is not implemented by a store that cannot create atomically.
-func TestStoreCreatesOnlyThroughACreatingStore(t *testing.T) {
-	ctx := context.Background()
-	st := gwsecret.NewStore()
-	_, err := st.Create(ctx, "org-1", "k", "first")
-	require.Error(t, err, "no store before activation")
-	_, err = st.Prepare(ctx, "org-1", "k", "first")
-	require.Error(t, err, "no store before activation")
-
-	st.Use(gwtest.NewSecrets())
-	got, err := st.Create(ctx, "org-1", "k", "first")
-	require.NoError(t, err)
-	assert.Equal(t, "first", got)
-	got, err = st.Create(ctx, "org-1", "k", "second")
-	require.NoError(t, err)
-	assert.Equal(t, "first", got, "an existing value is kept")
-
-	st.Use(createlessSecrets{gwtest.NewSecrets()})
-	_, err = st.Create(ctx, "org-1", "k", "v")
-	assert.ErrorIs(t, err, modkit.ErrNotImplemented)
-}
-
-// createlessSecrets exposes only modkit.Secrets, hiding the wrapped store's Create.
-type createlessSecrets struct{ modkit.Secrets }

@@ -1,0 +1,377 @@
+# Traces
+
+The observability module stores your agents' traces and shows them in the console. It is split the way the AI Gateway is: Agent Manager keeps only the control part, and everything that touches span content runs outside it, in the observability data plane.
+
+- **The control part**, in `amp-api`: it tells agents where to send spans, and the console and amctl where to read them (`GET /api/v1/observability/setup`), and queues a deleted agent's span delete. It never opens the trace store and holds none of its passwords.
+- **The data plane**, from the `amp-observability` image and the OTel collector's:
+  - the **OTel collector** receives spans over OTLP/HTTP, checks each agent key itself and writes the spans to the trace store;
+  - **observability-query** serves traces to signed-in users, whose tokens it checks itself, keeps Agent Manager's public keys in the keys file the collector reads, deletes a deleted agent's spans and reports the store's health;
+  - `amp-observability init` writes each container's files, and `amp-observability migrate` applies the trace store's schema.
+
+The trace store is ClickHouse. There are two ways to run it:
+
+- **The bundled ClickHouse**, the default: one ClickHouse in the stack, so traces work on a first run. It keeps its data in a Docker volume you back up yourself.
+- **Your own ClickHouse**: the data plane reads and writes a ClickHouse you run and back up ([Your own ClickHouse](#your-own-clickhouse)).
+
+## Start it
+
+Name the module in `COMPOSE_PROFILES` in `deployments/compose/.env`, and start the stack as usual:
+
+```bash
+COMPOSE_PROFILES=observability   # in .env, with any other optional modules, comma-separated
+```
+
+```bash
+docker compose up -d --wait      # from the release bundle's folder (<dist>-<version>/)
+make up                          # from a source checkout; make dev-up works the same
+```
+
+The `observability` profile starts the data plane and the bundled ClickHouse, and turns the observability module on in `amp-api` (its `AMP_MODULES` is `ai-gateway,observability`). The data plane's settings are in [`observability.yaml`](../../deployments/compose/observability.yaml); the module's own, where agents send spans and where traces are read, are in `amp.yaml`. From a source checkout, `COMPOSE_PROFILES=observability make up` works without editing `.env`.
+
+| Service | What it does |
+|---|---|
+| `observability-init` | Runs `amp-observability init`: writes each reader's passwords, settings and files into a volume only that reader mounts, then exits |
+| `observability-migrate` | Applies the trace schema as the migrator login, then exits |
+| `observability-credential` | Mints observability-query's workload credential into a volume only observability-query reads, then exits; a credential already there is kept while `amp-api` still holds it, and replaced when it doesn't (after a database reset, for example) |
+| `observability-query` | Serves traces to signed-in users on `http://localhost:9098` (`AMP_QUERY_PORT`, on `127.0.0.1` only), and keeps Agent Manager's public keys in the keys file |
+| `otel-collector` | Receives spans over OTLP/HTTP on `http://localhost:4318` (`AMP_OTLP_PORT`, on `127.0.0.1` only); on a first start, restarts until observability-query has the keys |
+| `clickhouse` | The bundled trace store, on internal networks only |
+
+`observability-init` runs on every start and keeps what an earlier run generated, so the passwords stay valid. Running containers keep the files they started with: after changing `observability.yaml`, run `make down` (or `docker compose down`) and start again. The bundled ClickHouse needs Docker Engine 26 or later (it mounts one file of a volume with `subpath`).
+
+`make smoke-observability` checks a running stack; `make smoke-observability KEY_CHECKS=1` also checks the keys with `amp-api` down and through a signing key rotation (about 3 minutes; it stops and recreates `amp-api`). With your own ClickHouse, `STORE_CONTAINER=<its container>` lets it count spans there with `clickhouse-client` as that container's default user; otherwise it skips those checks.
+
+## Your own ClickHouse
+
+The release bundle runs the bundled ClickHouse unless you turn it off. To use your own, use an `https://` URL: TLS is verified for https URLs; an http store URL sends data unencrypted, so use http only on a private network, such as the bundled ClickHouse's. `init`, `migrate` and observability-query each log a warning when the store's URL is http. From the bundle's folder:
+
+1. Name your ClickHouse in `observability.yaml`, and leave the bundled one out in `.env`:
+
+   ```yaml
+   # observability.yaml
+   clickhouse.url: https://clickhouse.example.com:8443
+   ```
+
+   ```bash
+   # .env
+   COMPOSE_PROFILES=observability
+   BUNDLED_CLICKHOUSE=0
+   ```
+
+   `clickhouse.database` (`otel` unless set) and `clickhouse.ttl-days` (30 unless set) go in `observability.yaml` too. No password goes in either file: `observability-init` generates the store's.
+
+2. Start `amp-api`. The profile turns the module on, and `amp.yaml` already carries its settings:
+
+   ```bash
+   docker compose up -d --wait amp-api
+   ```
+
+3. Print the setup SQL and apply it once as your ClickHouse's admin. It creates the reader's settings profile, the four logins with their password hashes (no password is in it), their hosts and their grants on the database. It is safe to rerun, but it re-creates the logins, so a running stack may have a few reads or writes refused while it runs. A ClickHouse cluster needs replicated access storage, or the SQL applied on every node:
+
+   ```bash
+   docker compose run --rm observability-init
+   docker compose run --rm --entrypoint cat observability-init /out/store/setup.sql > observability-setup.sql
+   clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password --multiquery < observability-setup.sql
+   ```
+
+   From a source checkout, `make observability-store-setup` prints it.
+
+4. Start it, the same way every time:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+Each password is generated once and kept in its reader's volume, so the SQL stays valid across restarts. Print and apply the SQL again (step 3) before restarting when a password file was deleted, since a new one is generated, and after changing `clickhouse.database`, since the SQL grants on that database. Then redo any `HOST` edits (below): the printed SQL resets them.
+
+Each login logs in only from loopback or a private network (`10.0.0.0/8`, `172.16.0.0/12`, `192.168.0.0/16`, `fc00::/7`). A ClickHouse on another network may see the stack's public address instead (behind NAT, for example) and refuse every login. Then change the `HOST` list of each `CREATE USER` in your copy of the SQL to the address it sees, such as `HOST IP '203.0.113.7'`, before applying it. The printed SQL uses `OR REPLACE`, so applying it again resets the hosts: keep your edited copy and apply that instead.
+
+The collector, `observability-migrate` and `observability-query` reach your ClickHouse through networks of their own with a route out. The collector shares no network with `amp-api`; observability-query shares one internal network with `amp-api` alone, and none with ThunderID.
+
+### Hybrid mode
+
+In hybrid mode the data plane runs apart from Agent Manager, on a machine of its own, from a folder of its own: [`observability/`](../../deployments/compose/observability) in the bundle's folder, with its own `docker-compose.yml` and `.env`, on your own ClickHouse. It reads the same `observability.yaml`, one folder up: on the data plane's machine, copy the `observability` folder and `observability.yaml` beside it, as they are in the bundle. It makes both calls between the two: heartbeats to `amp-api`'s internal port with a credential, and downloads of Agent Manager's public keys. `amp-api` never calls the data plane.
+
+On Agent Manager's machine, from the bundle's folder:
+
+1. Serve Agent Manager over HTTPS at the host name the data plane reaches it at (`query.core-host` in step 5), on both of `amp-api`'s ports:
+
+   - Its public port: put HTTPS on port 443 in front of `AMP_API_PORT` (9000), and set `server.public_url` in `amp.yaml` and `THUNDER_CORS_ORIGINS` in `.env` to `https://<host>`, as behind any reverse proxy ([Modules and bundled workloads](../../deployments/compose/README.md#modules-and-bundled-workloads)). The data plane downloads Agent Manager's public keys from there, and the console there reads traces.
+   - Its internal port, 9243: a CA-signed certificate that names the host, `cert.pem`, with any intermediates, and its key in `key.pem`, in `amp-api`'s `INTERNAL_SERVER_CERT_DIR`. In the Compose stack that folder is `/var/lib/agent-manager/certs`, in the `amp-data` volume. `amp-api` reads the two files when it starts, and makes its own certificate, self-signed for `localhost`, only when it can't load them ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
+
+2. Turn the module on without its containers: leave `observability` out of `COMPOSE_PROFILES` in `.env`, and add
+
+   ```bash
+   AMP_MODULES=ai-gateway,observability
+   ```
+
+   which replaces the list the profiles give `amp-api`. In `amp.yaml`, set the observability entry's `otlp-endpoint` and `query-url` to the collector's and observability-query's addresses as agents and browsers reach them:
+
+   ```yaml
+   - name: observability
+     config:
+       otlp-endpoint: https://otel.example.com
+       query-url: https://traces.example.com
+   ```
+
+3. Start:
+
+   ```bash
+   docker compose --profile observability rm -sf observability-query otel-collector clickhouse
+   docker compose up -d --wait
+   docker compose restart amp-api
+   ```
+
+   The first line stops a one-machine data plane that is running: a plain `up` leaves it running beside the new one, with a credential `amp-api` still accepts, since Compose stops no service of a profile that is off ([Turn it off](#turn-it-off)). It names the data plane's services alone, since the gateway controller keeps budget spend in memory and counts from zero when it restarts ([Spend and restarts](../../deployments/compose/README.md#spend-and-restarts)). `amp-api` reads the certificate and `amp.yaml` only when it starts, so the last line restarts it. `query-url` must be https unless its host is this machine (`localhost`, a name ending in `.localhost`, or a loopback address), since browsers and amctl send the user's sign-in token to it: with plain http to another host, `amp-api` does not start, and logs `failed to start the modules` with `MODULE_OBSERVABILITY_QUERY_URL` as the reason.
+
+4. Make observability-query's credential. It is printed once, and `amp-api` keeps only its hash:
+
+   ```bash
+   docker compose exec amp-api amp module credential observability observability-query
+   ```
+
+   The credential is the line after the one ending `it is shown only once:`; the lines around it are `amp-api`'s logs.
+
+On the data plane's machine, from the bundle's `observability` folder:
+
+5. Edit `../observability.yaml`. Set two keys:
+
+   ```yaml
+   clickhouse.url: https://clickhouse.example.com:8443
+   query.core-host: amp.example.com
+   ```
+
+   - `clickhouse.url` is your ClickHouse, https as in [Your own ClickHouse](#your-own-clickhouse).
+   - `query.core-host` is Agent Manager's host name alone, with no scheme, port or path. It stands for three addresses:
+
+     | Key | With `query.core-host: amp.example.com` |
+     |---|---|
+     | `query.heartbeat-url` | `https://amp.example.com:9243/api/internal/v1/workloads/heartbeat`, `amp-api`'s internal port |
+     | `query.keys-url` | `https://amp.example.com/auth/external/jwks.json`, Agent Manager's public keys. Whoever answers there decides which agent keys and user tokens are accepted |
+     | `query.allowed-origins` | `https://amp.example.com`, the console's origin |
+
+   - observability-query checks `amp-api`'s internal certificate, the one from step 1: only the one-machine stack's `docker-compose.yml` skips the check.
+   - Any of the three keys set in the file wins over `query.core-host`. When the internal port has its own host name, or another port, that is one more line:
+
+     ```yaml
+     query.heartbeat-url: https://amp-internal.example.com:9243/api/internal/v1/workloads/heartbeat
+     ```
+
+   With an identity provider, set its keys too ([With an identity provider](#with-an-identity-provider)).
+
+6. Copy `.env.example` to `.env` and paste the credential:
+
+   ```bash
+   OBSERVABILITY_QUERY_CREDENTIAL=<printed in step 4>
+   ```
+
+   It reaches observability-query alone, as a Compose secret; keep `.env` readable by you only.
+
+7. Print the setup SQL and apply it once as your ClickHouse's admin; the notes on rerunning it and on `HOST` in [Your own ClickHouse](#your-own-clickhouse) apply:
+
+   ```bash
+   docker compose run --rm observability-setup-sql > observability-setup.sql
+   clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password --multiquery < observability-setup.sql
+   ```
+
+Optional: when a certificate of step 1 is from your company's CA, observability-query has to trust that CA before step 8: until it downloads Agent Manager's public keys it doesn't listen, so `--wait` fails. Mount the CA bundle into observability-query and set `SSL_CERT_FILE` to it there; the folder's `docker-compose.yml` has neither, so add both to its `observability-query` service.
+
+8. Start:
+
+   ```bash
+   docker compose up -d --wait
+   ```
+
+9. Put HTTPS in front of the collector's and observability-query's ports, which listen on `127.0.0.1` only, at the addresses `amp.yaml` names in step 2 ([Before exposing the data plane beyond localhost](#before-exposing-the-data-plane-beyond-localhost)).
+
+The folder runs no credential step and no bundled ClickHouse. observability-query's root filesystem is writable there, since Compose gives a secret from `.env` only to such a container; it still runs as user 1000 with no capabilities. After changing `observability.yaml`, run `docker compose down` and `docker compose up -d --wait` in this folder. This folder's collector takes no AI Gateway spans ([Gateway spans](#gateway-spans)).
+
+Check it connected, on Agent Manager's machine: `docker compose exec amp-api amp module health observability` reports `ok` once observability-query is connected, and `degraded` while none is ([Health](#health)).
+
+## Data-plane settings
+
+`amp-observability` reads its settings from `MODULE_OBSERVABILITY_<KEY>` or `MODULE_OBSERVABILITY_<KEY>_FILE` (the file's content), which win, and from the YAML file `--config` names. Passwords are set only through `_FILE`, never in the settings file. `init` copies each reader's settings into its folder (`query/settings.yaml`, `migrate/settings.yaml`), without passwords. In the Compose stack, `observability-init` reads [`observability.yaml`](../../deployments/compose/observability.yaml), where you set these keys, and `docker-compose.yml` sets the ones only Compose knows (file owners, where `amp-api` is, its consoles' origins and the skipped check of its self-signed certificate) on its environment.
+
+| Key | Environment | Default | Description |
+|---|---|---|---|
+| `clickhouse.url` | `MODULE_OBSERVABILITY_CLICKHOUSE_URL` |  | ClickHouse HTTP URL the trace store is at: an http(s) URL with no login, query or fragment. Its certificate is verified for https; http sends the logins' passwords and spans unencrypted, so use it only on a private network. |
+| `clickhouse.database` | `MODULE_OBSERVABILITY_CLICKHOUSE_DATABASE` | `otel` | The database the span table is in: letters, digits and underscores. The collector init configures writes to it, and the users file init writes grants on it. |
+| `clickhouse.user` | `MODULE_OBSERVABILITY_CLICKHOUSE_USER` |  | The reader login, which observability-query reads traces as; required with url. |
+| `clickhouse.password` | `MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD` |  | The reader login's password. **Secret.** |
+| `clickhouse.cleaner-user` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER` |  | The login observability-query deletes a deleted agent's spans as; unset, they are kept until the TTL. |
+| `clickhouse.cleaner-password` | `MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD` |  | The cleaner login's password. **Secret.** |
+| `clickhouse.migrator-user` | `MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_USER` |  | The login that applies the schema; used only by `amp-observability migrate`. |
+| `clickhouse.migrator-password` | `MODULE_OBSERVABILITY_CLICKHOUSE_MIGRATOR_PASSWORD` |  | The migrator login's password. **Secret.** |
+| `clickhouse.ttl-days` | `MODULE_OBSERVABILITY_CLICKHOUSE_TTL_DAYS` | `30` | Days ClickHouse keeps spans; applied by `amp-observability migrate`. A change applies only to spans written or merged after the next migrate. |
+| `query.file-owner` | `MODULE_OBSERVABILITY_QUERY_FILE_OWNER` |  | init: uid:gid observability-query's folder and files and the keys folder are given, the user it runs as; unset, they are left as created. |
+| `migrate.file-owner` | `MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER` |  | init: uid:gid the schema step's folder and files are given, the user it runs as; unset, they are left as created. |
+| `store.file-owner` | `MODULE_OBSERVABILITY_STORE_FILE_OWNER` |  | init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created. |
+| `collector.file-owner` | `MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER` |  | init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created. |
+| `collector.agent-key-issuer` | `MODULE_OBSERVABILITY_COLLECTOR_AGENT_KEY_ISSUER` | `agent-manager-service` | init: the issuer of the agent keys the collector accepts. Must match the core's JWT_SIGNING_ISSUER. |
+| `collector.gateway-keys-file` | `MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE` |  | init: the AI Gateway's public keys file as the collector mounts it (/amp/gateway-keys/jwks.json in Agent Manager's Compose stack); set, the collector takes AI gateways' spans on port 4319, checking their gateway keys against it. Unset, it takes none: amp-api writes the file, so it is there only on Agent Manager's machine. |
+| `query.listen` | `MODULE_OBSERVABILITY_QUERY_LISTEN` | `:8080` | serve: the address observability-query listens on, host:port. |
+| `query.core-host` | `MODULE_OBSERVABILITY_QUERY_CORE_HOST` |  | serve: Agent Manager's host name alone, with no scheme, port or path (amp.example.com). A shortcut: where they are unset, with amp.example.com, query.heartbeat-url is https://amp.example.com:9243/api/internal/v1/workloads/heartbeat, query.keys-url is https://amp.example.com/auth/external/jwks.json and query.allowed-origins is https://amp.example.com. |
+| `query.allowed-origins` | `MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS` |  | serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, the origin query.core-host stands for when that is set, else no browser may. |
+| `query.keys-file` | `MODULE_OBSERVABILITY_QUERY_KEYS_FILE` | `/amp/keys/jwks.json` | serve: the keys file observability-query keeps, from the public keys it downloads from query.keys-url, and the collector reads. Its folder must be observability-query's to write. |
+| `query.keys-url` | `MODULE_OBSERVABILITY_QUERY_KEYS_URL` |  | serve: the core's public keys address, http or https (http://amp-api:8080/auth/external/jwks.json); observability-query downloads them every 5 minutes, with no credential, and keeps the last good ones. Use https beyond one machine: whoever answers here decides which agent keys and user tokens are accepted. |
+| `query.key-manager-jwks-url` | `MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_JWKS_URL` |  | serve: the identity provider's public keys address, http or https, as observability-query reaches it. Unset, it is the jwks_uri of the discovery document of the issuer in query.key-manager-issuer; set it when that address can't be reached from here. |
+| `query.key-manager-issuer` | `MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_ISSUER` | `amp-file-auth` | serve: the issuers of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_ISSUER. The default is file login's, whose tokens the core's public keys check. An http or https URL is an identity provider's issuer: its tokens are checked with the keys its discovery document (/.well-known/openid-configuration) names, so file login's issuer must not be one. |
+| `query.key-manager-audience` | `MODULE_OBSERVABILITY_QUERY_KEY_MANAGER_AUDIENCE` | `urn:wso2:amp` | serve: the audiences of the user tokens that may read traces, comma separated, as the core's KEY_MANAGER_AUDIENCE; a token needs one of them. The default is file login's. |
+| `query.heartbeat-url` | `MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL` |  | serve: the core's workload heartbeat URL on its internal port, https only (https://amp-api:9243/api/internal/v1/workloads/heartbeat); observability-query heartbeats, leases span deletes and reports the store's health there. |
+| `query.credential-file` | `MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE` |  | serve: the file holding observability-query's workload credential (amp module credential observability observability-query --out). |
+| `query.core-insecure-skip-verify` | `MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY` | `false` | serve: true or false. true skips checking the core's internal certificate and logs a warning at start: only for a core whose certificate is self-signed, as in the Compose stack. false checks it against the system's trust store and the heartbeat URL's host. |
+
+Only the control part's own settings, `otlp-endpoint` and `query-url`, go in `amp.yaml`, under `config:` in the module's `modules:` entry; the [configuration reference](configuration.md#module-observability) lists them. In the Compose stack they follow `AMP_OTLP_PORT` and `AMP_QUERY_PORT` in `.env`, which the overlay passes to `amp-api`. The data plane's settings above never go there: `amp-api` doesn't read them.
+
+## Send traces
+
+Agents send spans over **OTLP/HTTP** (protobuf) to `http://localhost:4318/v1/traces`, with their agent key as `Authorization: Bearer <agent-key>`. gRPC is not open. The console's **Setup Agent** panel on an agent's page shows the endpoint (the module's `otlp-endpoint` setting, from `GET /api/v1/observability/setup`) and generates the key.
+
+### From your own OpenTelemetry SDK
+
+Set the standard exporter variables:
+
+```bash
+export OTEL_EXPORTER_OTLP_ENDPOINT="http://localhost:4318"
+export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
+export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer%20<agent-key>"
+```
+
+The variable's values are percent-encoded, so the space after `Bearer` is `%20`; a literal space makes some SDKs drop the header. Set the protocol explicitly: some SDKs, such as Python's `opentelemetry-distro`, default to gRPC. Spans following the OpenTelemetry GenAI semantic conventions get the full trace view.
+
+### From amp-instrumentation
+
+```bash
+pip install --upgrade amp-instrumentation
+export AMP_OTEL_ENDPOINT="http://localhost:4318"
+export AMP_AGENT_API_KEY="<agent-key>"
+amp-instrument python app.py
+```
+
+`amp-instrument` and `init_otel()` both send spans over OTLP/HTTP to `<AMP_OTEL_ENDPOINT>/v1/traces`, with the key as `Authorization: Bearer` and as `x-amp-api-key` (which the cloud gateway reads). See the [amp-instrumentation README](../../libs/amp-instrumentation/README.md) and the [manual instrumentation sample](../../samples/manual-instrumentation-agent/README.md).
+
+### From another container
+
+`localhost:4318` is the host's. An agent in a container joins the collector's network, `<project>_observability-otlp` (`amp_observability-otlp` by default), and sends to `http://otel-collector:4318`. Only the collector is on that network.
+
+```yaml
+services:
+  my-agent:
+    environment:
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+      OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+    networks: [amp-otlp]
+networks:
+  amp-otlp:
+    name: amp_observability-otlp
+    external: true
+```
+
+Pass the key from a secret or an env file, not in the Compose file.
+
+## Read traces
+
+Open the agent in the console and choose **Traces**, or run `amctl agent traces <agent>`. Both read from observability-query with the token you got when you signed in. Reading needs `observability:trace:read`, `project:read` and `agent:read`, and the console's agent pages also need `environment:read`.
+
+1. Agent Manager says where to read: `GET /api/v1/observability/setup` returns observability-query's address, `queryUrl`.
+2. The project's and the agent's IDs are the `metadata.uid` of `GET /api/v1/projects/<project>` and `GET /api/v1/agents/<agent>?project=<project>`, which need `project:read` and `agent:read`. The console uses the IDs of the project and agent it has loaded, and amctl looks them up.
+3. `GET <queryUrl>/traces?projectId=...&agentId=...&startTime=...&endTime=...` with `Authorization: Bearer <token>`, and the other trace routes of observability-query's [API document](../../agent-manager-service/modules/observability/query/api/openapi.yaml). It reads only that project's agent, and only in the token's organization, whatever the request says. The trace list and export take the observer's trace filters (`status`, `minDurationMs`, `minTokens`, `minSpanCount`, `model`, `conversationId`, `tool`, `toolError`, `mcpServer`, `missing`), and the list pages by `pagination.nextCursor`: a cursor works only for the organization, project, agent and filters it was issued for, and any other answers 400. Each trace in the list and export has `models`, `tools`, `failedTools` and `mcpServers`: the names the `model`, `tool`, `toolError` and `mcpServer` filters match, sorted, at most 10 each, and empty lists when it has none. Each span in the span list, a span read and the export has `source`: `gateway` for a span an AI gateway sent through the gateway intake (`amp.span.source = gateway`), else `agent`; the console shows a **Gateway** chip on gateway spans. Gateway spans name only the organization: the span list, a span read and the export also take the organization's gateway spans with the trace's ID, in the same time window, whose parent is a span of the trace or another such gateway span. The trace list, its span counts, token totals and filters read only the agent's spans.
+
+observability-query checks the token itself: its signature, issuer, audience and expiry, and the permission to read traces. An agent key and a workload's heartbeat token are refused. It never calls `amp-api` to read.
+
+observability-query answers browsers only from the origins in `query.allowed-origins` (on one machine, `THUNDER_CORS_ORIGINS` in `.env`: the console's, as `make up` and `make console` serve it; in hybrid mode, the one `query.core-host` stands for). It takes a token from the `Authorization` header only, never from a cookie, and the console sends it none.
+
+### With an identity provider
+
+With file login there is nothing to set, unless `amp.yaml` changes `file.auth_issuer` or `file.auth_audience`: then set `query.key-manager-issuer` or `query.key-manager-audience` to the same in `observability.yaml`, and restart as below. Keep that issuer a plain name, such as the default `amp-file-auth`: observability-query takes an http or https issuer as an identity provider's and looks for its discovery document. When users sign in with an identity provider (`auth.mode: idp` in `amp.yaml`), give observability-query its issuer and audiences too, in `observability.yaml`, then run `make down` and `make up` (`docker compose down` and `docker compose up -d --wait` from a release bundle). For the bundled ThunderID:
+
+```yaml
+query.key-manager-jwks-url: http://host.docker.internal:8080/oauth2/jwks
+query.key-manager-issuer: http://thunder.amp.localhost:8080
+query.key-manager-audience: urn:wso2:amp,localhost,amp-api-client,amp-console-client,amctl,am-mcp
+```
+
+observability-query shares no network with ThunderID, so it reaches ThunderID's published port through this machine, which it knows as `host.docker.internal` on any Docker; with `THUNDER_PORT` set, use that port. With the data plane on another host, set `query.key-manager-jwks-url` to an address of ThunderID's keys that host can reach, over https. These are the audiences `amp-api` accepts from the bundled ThunderID; if you set `IDP_CLIENT_ID` or `AMP_CONSOLE_CLIENT_ID`, put those in place of `amp-api-client` and `amp-console-client`. For another provider, set its issuer and audiences: observability-query finds its public keys as `amp-api` does, from the `jwks_uri` of the issuer's discovery document (`<issuer>/.well-known/openid-configuration`), which must name the same issuer, and reads it again after a download from that address fails. `query.key-manager-jwks-url` is only for a provider whose keys observability-query reaches at another address than the document names, such as the bundled ThunderID, whose issuer name only this machine's browsers resolve; set, the document isn't read. Either way, if `amp.yaml` sets `key.manager_audience` or `idp.audience`, set `query.key-manager-audience` to the audiences `amp-api` then accepts: `key.manager_audience`, or `idp.audience` when that is unset. Use https beyond one machine.
+
+## How the key is checked
+
+- `amp-api` publishes Agent Manager's public keys at `/auth/external/jwks.json`, where the AI Gateway fetches them. observability-query downloads them from there every 5 minutes, and 10 seconds after a failed download (`query.keys-url`), with no credential. It replaces the keys file (`/amp/keys/jwks.json`, a JWK Set), by rename, only when the keys changed and hold an RSA signing key of at least 2048 bits; otherwise, such as while `amp-api` is down, it keeps the last good file and logs once. The collector reloads the file when it changes.
+- observability-query starts from the keys file it wrote before, so it and the collector restart and serve while `amp-api` is down. With no keys file, as on a first start, observability-query waits for `amp-api`'s keys before it listens, and the collector restarts until they are there.
+- Neither the collector nor observability-query downloads keys because of a request, so no request to them makes them call `amp-api`.
+- A key is accepted when one of those public keys verifies its signature (the collector tries each; it doesn't pick one by `kid`), its issuer is exactly `collector.agent-key-issuer` (`agent-manager-service`, which must match the core's `JWT_SIGNING_ISSUER`), and it hasn't expired. The audience isn't checked. Anything else, such as a user token, gets 401.
+- The span's organization, project, agent and environment come only from the key. The collector deletes those labels (`agent-manager/org-id`, `project-uid`, `agent-uid`, `environment-uid`, `organization`, `project`, `agent`), and those only gateway spans carry (`agent-manager/gateway-id`, `gateway-key-id` and `amp.span.source`), wherever the sender set them, on the resource and on each span, and drops spans whose key names no organization, project or agent. Other `agent-manager/*` attributes, such as `agent-manager/agent-version`, are kept. observability-query scopes reads by `agent-manager/org-id`, `project-uid` and `agent-uid` as stored, so whatever writes spans to the trace store, this collector or a gateway in its place, must set them from the verified key and drop what the sender set.
+- The collector never logs request headers and caps a request at 20 MiB.
+
+### Rotating the signing key
+
+Do it in this order, so the collector and observability-query always know the key a token was signed with. The files are in `amp-api`'s `/var/lib/agent-manager/secrets/jwt/`. From `deployments/compose`, with `COMPOSE_PROFILES=observability` in `.env` as in [Start it](#start-it):
+
+1. Add the new key and restart `amp-api`:
+
+   ```bash
+   docker compose exec amp-api sh -c 'cd /var/lib/agent-manager/secrets/jwt && umask 077 &&
+     openssl genrsa -out private-key-2.pem 2048 && openssl rsa -in private-key-2.pem -pubout -out public-key-2.pem'
+   ```
+
+   Add `{"kid": "key-2", "algorithm": "RS256", "publicKeyPath": "public-key-2.pem"}` to `keys` in `public-keys-config.json` there, then `docker compose restart amp-api`.
+2. Restart observability-query so it writes the new key into the keys file now: `docker compose restart observability-query` (otherwise it does within 5 minutes). Then `docker compose exec observability-query cat /amp/keys/jwks.json` lists `key-2`.
+3. Sign new keys with it: set `jwt.signing_private_key_path: /var/lib/agent-manager/secrets/jwt/private-key-2.pem` and `jwt.signing_active_key_id: key-2` in `amp.yaml`, and restart `amp-api`.
+4. When keys signed by the old key should stop working (agent keys last 90 days by default), remove the old entry from `public-keys-config.json`, restart `amp-api`, then restart observability-query. The collector and observability-query refuse them once observability-query writes the new list into the keys file: at once after that restart, or within 5 minutes without it; while its downloads fail, it keeps the old list. Check that `docker compose exec observability-query cat /amp/keys/jwks.json` no longer lists the old key, then run `docker compose restart otel-collector`: the collector reloads the file on its own, but keeps its old keys if that reload fails.
+
+## Gateway spans
+
+When an agent calls its LLM through the AI Gateway, the gateway's policy engine records the call, and those spans show in the agent's trace, under the agent's LLM span, with a **Gateway** chip.
+
+- With the `observability` profile, `gateway-runtime` reads its own settings file, `gateway-runtime.toml`, which `gateway-config` renders with the policy engine's tracing on, and waits up to a minute for its gateway key. With no key by then, it starts with `config.toml`, tracing off, as without the profile, logs that gateway spans are off until it is restarted, and serves LLM calls as usual; once `amp-api` has written the key, a restart of `gateway-runtime` picks it up. The shared `config.toml` keeps tracing off, so the router sends no spans. The policy engine sends its spans over OTLP/gRPC to the collector's port 4319, on the internal `observability-gateway` network, which is never published. Without the profile, `gateway-runtime` reads `config.toml` and sends no spans.
+- Each gateway has a gateway key: a token that names the gateway and its organization. The AI Gateway module makes a key pair, signs the key, throws the private key away, and writes the public key to the gateways' keys file (`/amp/gateway-keys/jwks.json`), which the collector reads. `amp-api` makes the bundled gateway's key, when it starts and every 30 seconds, if there is none or it was cancelled, and writes it where `gateway-runtime` reads it at start, as `OTEL_EXPORTER_OTLP_TRACES_HEADERS`. Only `amp-api` and its group can read that file, and `gateway-runtime` joins the group. Cancelling a key takes its public key out of the file, and the collector refuses spans sent with that key from then on, while the gateway's other keys keep working; deleting the gateway cancels all of its keys. After a cancel, check that the gateway's next spans are refused, which `gateway-runtime` logs as `traces export: rpc error: code = Unauthenticated`, and restart `otel-collector` if they are not, since it keeps its last good keys when it cannot reload the file. Then wait for `amp-api` to write the new key, within 30 seconds, which it logs as `Made the registered gateway's gateway key` with the key's ID only, and restart `gateway-runtime`: restarted before that, it reads the cancelled key. A gateway key can only send spans.
+- Port 4319 accepts only a gateway key: its issuer (`agent-manager-ai-gateway`) and audience (`amp-gateway-spans`) must match, and an agent key is refused. The collector deletes the identity labels and the gateway mark the gateway sent, sets the organization (`agent-manager/org-id`), the gateway's ID (`agent-manager/gateway-id`) and the key's ID (`agent-manager/gateway-key-id`) from the key, so a stored span records which gateway and which key sent it, and marks the span as the gateway's (`amp.span.source = gateway`). It keeps only the top span of each call (`external_processing.process`), without its events or status message; of its attributes only `route_name`, `api_name`, `api_version`, `api_context`, `operation_path`, `http.response.status_code`, and `terminal.reason` and `terminal.error_id`, which say how the call ended, such as a policy refusing it; and of the sender's resource only its service name and version. No header or body is stored.
+- A gateway span names no agent. It joins a trace by the trace ID the agent's call carried: reading a trace also reads the organization's gateway spans with that trace ID in the trace's time window, and keeps one only if its parent is a span of the trace, or another kept gateway span. Calls that carry no trace ID show nowhere. Trace lists, filters and token totals read only the agent's own spans.
+- Gateway spans stay until the trace store's TTL removes them, also after their agent is deleted.
+- Gateway spans need the data plane on Agent Manager's machine, started by the `observability` profile: the collector reads the gateways' keys file that `amp-api` writes, and only the main `docker-compose.yml` sets `collector.gateway-keys-file`. The data plane on its own, from the `observability` folder, has no port 4319 and takes no gateway spans. When the keys file is missing or empty, such as on a new volume, `amp-init` writes one that no gateway key matches, so the collector starts before `amp-api` writes its own, also with the AI Gateway module off. `amp-init` never replaces a keys file that has keys: turning the module off keeps the last keys `amp-api` wrote, and the collector still accepts those gateway keys.
+
+## Deleted agents
+
+Deleting an agent queues a delete of its spans in Agent Manager's database: the core records `agent.deleted` with the delete and redelivers it to the module until the delete is queued. observability-query leases queued deletes over its heartbeat session (a lease lasts 2 minutes), deletes the agent's spans with the cleaner login and marks the delete done; one that fails, or whose lease runs out, is leased again, after the deletes not yet tried. While no observability-query is connected, deletes wait in the queue. Without a cleaner login, a deleted agent's spans stay until the TTL removes them.
+
+## Health
+
+`amp module health observability` is degraded while no observability-query is connected. The collector sends no heartbeat, so it isn't listed as a workload; the detail names it from observability-query's last report by its newest span (`"otel-collector": "newest span 12 s ago"`), says when observability-query last loaded or downloaded good the older of Agent Manager's public keys and, when one is set, the identity provider's, counting a set not yet downloaded from observability-query's start (`"keys": "loaded or fetched 4 s ago"`), or says there is no report yet. Until the identity provider's keys arrive, its users' reads answer 503. The rest of the detail is that report, sent every 30 seconds: the store, whether it answered, its newest span of the last day and how long ago the older keys were last loaded or fetched (`keysFileAgeSeconds`), with a note when the report is stale, when the older keys weren't loaded or fetched in the last 10 minutes, or when no span arrived for a day. The keys file itself is rewritten only when the keys change, so its age says nothing about whether the fetches work. Reports hold aggregates only, never span content or a store's error text.
+
+## TLS to amp-api's internal port
+
+observability-query reaches `amp-api`'s internal port (`9243`) over HTTPS only, for its heartbeats, delete leases and reports, and refuses an `http://` heartbeat URL. It checks `amp-api`'s certificate against the system's trust store and the host the heartbeat URL names, unless `query.core-insecure-skip-verify` is `true`.
+
+`amp-api` makes its own internal certificate, self-signed for `localhost`. So on one machine, the stack's `docker-compose.yml` sets `query.core-insecure-skip-verify` to `true` on `observability-init`, and observability-query skips the check, as the AI Gateway does; observability-query logs a warning once at start when it skips it. The traffic stays encrypted, but observability-query can't tell `amp-api` from another server at that address.
+
+If observability-query logs that `amp-api` doesn't accept its credential (after a database reset, for example), rerun the credential step, then restart observability-query: `docker compose up -d observability-credential && docker compose restart observability-query`. Hybrid mode has no credential step: make a new credential on Agent Manager's machine, put it in the folder's `.env`, and run `docker compose up -d --wait --force-recreate observability-query` there.
+
+In [hybrid mode](#hybrid-mode), where the heartbeats leave the machine, the check is on:
+
+- Put a CA-signed certificate that names the host in observability-query's heartbeat URL (`query.heartbeat-url`, or `query.core-host` when that stands for it) into `amp-api`'s `INTERNAL_SERVER_CERT_DIR` (`cert.pem`, with any intermediates, and its key in `key.pem`), in step 1. With `amp-api`'s own self-signed one, observability-query can't connect and stands by.
+- For a certificate from your company's CA, mount the CA bundle into observability-query and set `SSL_CERT_FILE` to it there.
+
+## Before exposing the data plane beyond localhost
+
+The collector and observability-query listen on `127.0.0.1` only. Before agents or browsers on other machines reach them, put TLS in front of both, since every request carries an agent key or a user token as a bearer token, and rate limit them: the collector caps request size but not request rate, and observability-query has no rate limit. Add the console's origin to `THUNDER_CORS_ORIGINS` in `.env`, which observability-query's allowed origins follow on one machine.
+
+## Accepted gaps
+
+- Expiry is checked with no clock leeway: a 90-day key can be refused up to 30 seconds early when the clocks differ.
+- While `amp-api` is down, the collector and observability-query keep the last keys they got, and restart with them, so spans are accepted. Reading traces needs `amp-api`: the console and amctl ask it where an agent's traces are.
+- A key removed from the core stops working only once observability-query downloads the new list and writes it into the keys file: within 5 minutes after `amp-api` serves it, or at once after observability-query restarts. While its downloads fail it keeps the old list, even across a restart, so check the keys file and restart the collector as in step 4 above. A new signing key must be in the keys file before keys are signed with it (step 2 above).
+- A user token reads traces until it expires (8 hours with file login), even after the user loses the permission to.
+- A deleted agent's key works until it expires; spans it sends after the delete are kept until the TTL removes them, and only someone who may read the organization's traces and knows the agent's ID can read them.
+- On one machine, observability-query doesn't check `amp-api`'s internal certificate: the stack's `docker-compose.yml` skips the check, and only hybrid mode makes it ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
+- After the module is turned off, a running data plane accepts agent keys and serves reads until `amp-api` has refused two of observability-query's heartbeats in a row, a few seconds after it starts with the module off; while `amp-api` is down or can't be reached, nothing is refused, since only its answer says the module is off.
+
+## The trace store
+
+The store is ClickHouse. Its users are defined in [`store/clickhouse/users.xml`](../../agent-manager-service/modules/observability/store/clickhouse/users.xml) and log in only from loopback or a private network. `amp-observability init` writes a copy for the bundled ClickHouse, and the setup SQL for your own, from that file: both grant on `clickhouse.database` and hold password hashes only. Each login is held by one container: the reader and the cleaner by observability-query, the writer by the collector and the migrator by the schema step.
+
+## Turn it off
+
+Take `observability` out of `COMPOSE_PROFILES` in `.env` and run `make down` and `make up` (from a release bundle, `docker compose --profile observability down`, then `docker compose up -d --wait`): that stops the data plane and turns the module off, since both follow the same list. A plain `docker compose up --remove-orphans` leaves the data plane running, since Compose doesn't count a service of a profile that is off as an orphan. With `AMP_MODULES` in `.env` still listing `observability`, the module stays on, degraded, with no observability-query connected; deletes wait in its queue.
+
+Turning the module off makes its operations answer `501 module_disabled` and shows the console's traces pages locked. In the Compose stack, taking it out of `COMPOSE_PROFILES` as above does it; elsewhere, leave it out of `amp.yaml`'s `modules:` list (or `AMP_MODULES`) and restart `amp-api`.
+
+A data plane that keeps running, such as one on another host, refuses: `amp-api` refuses observability-query's heartbeats while the module is off, and after two refusals in a row, a few seconds after `amp-api` starts, observability-query writes a key that checks nothing into the keys file, so the collector answers 401 to every agent key, and observability-query answers 503 to every read. Once `amp-api` accepts a heartbeat again, which observability-query sends at least every 10 seconds, both serve again with no restart. observability-query refuses the same way while `amp-api` doesn't accept its credential, such as after a database reset. The module's queued deletes and observability-query's credential stay while it is off. Spans stay in ClickHouse until the span TTL (`clickhouse.ttl-days`, 30 days) removes them; `make reset` deletes them with the rest of the stack's data (the bundled ClickHouse's only).

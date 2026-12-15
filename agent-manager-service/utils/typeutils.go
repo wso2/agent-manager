@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -31,6 +31,14 @@ func StrPointerAsStr(v *string, defaultValue string) string {
 }
 
 func StrAsStrPointer(v string) *string {
+	return &v
+}
+
+// StrAsStrPointerIfNotEmpty is StrAsStrPointer, but nil for an empty string.
+func StrAsStrPointerIfNotEmpty(v string) *string {
+	if v == "" {
+		return nil
+	}
 	return &v
 }
 

@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -60,6 +60,7 @@ export interface PolicyListSectionProps {
   providerId?: string;
   filterPolicies?: (policies: GuardrailDefinition[]) => GuardrailDefinition[];
   getPolicyDefinitionVersion?: (policy: GuardrailDefinition) => string;
+  getPolicyUnavailableReason?: (policy: GuardrailDefinition) => string | undefined;
   title?: string;
   description?: string;
   addButtonLabel?: string;
@@ -91,6 +92,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
   providerId,
   filterPolicies,
   getPolicyDefinitionVersion,
+  getPolicyUnavailableReason,
   title = "Policies",
   description = "Add policies to enforce consistent protections.",
   addButtonLabel = "Add policy",
@@ -347,6 +349,7 @@ export const PolicyListSection: React.FC<PolicyListSectionProps> = ({
         providerId={providerId}
         filterPolicies={filterPolicies}
         getPolicyDefinitionVersion={getPolicyDefinitionVersion}
+        getPolicyUnavailableReason={getPolicyUnavailableReason}
         disabledPolicyKeys={
           editingPolicy
             ? []

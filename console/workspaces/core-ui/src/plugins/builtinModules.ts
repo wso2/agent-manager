@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -25,9 +25,8 @@ import { aihubModule } from "@agent-management-platform/ui-module-ai-hub";
 
 /**
  * UI modules that ship with the console, in the order the Module manager lists
- * them. Each lives in workspaces/ui-modules/<id>. The server says which modules and
- * pages are on (GET /api/v1/ui-manifest); extra modules
- * can be passed to CoreUI.
+ * them. Each lives in workspaces/ui-modules/<id>. The server says which of its modules
+ * are on (`modules` in GET /api/v1/config); extra modules can be passed to CoreUI.
  */
 export const builtinModules: UIModuleManifest[] = [
   acpCoreModule,

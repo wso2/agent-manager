@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -36,16 +36,12 @@ vi.mock("../apis/gateways", async (importOriginal) => ({
   ...(await importOriginal<typeof import("../apis/gateways")>()),
   createSelfHostedGateway: vi.fn(),
   deleteGateway: vi.fn(),
-  deleteIdentityProvider: vi.fn(),
-  discoverOidc: vi.fn(),
   getGateway: vi.fn(),
   listGatewayTokens: vi.fn(),
   listGateways: vi.fn(),
-  listIdentityProviders: vi.fn(),
   revokeGatewayToken: vi.fn(),
   rotateGatewayToken: vi.fn(),
   updateSelfHostedGateway: vi.fn(),
-  upsertIdentityProvider: vi.fn(),
 }));
 vi.mock("../../agent-runtime/apis/deployments", () => ({
   listEnvironments: vi.fn(async () => [
@@ -60,13 +56,9 @@ import { describeMutationHooks, describeQueryHooks } from "../../test-utils/hook
 import {
   useCreateSelfHostedGateway,
   useDeleteGateway,
-  useDeleteIdentityProvider,
-  useDiscoverOidc,
   useGetGateway,
   useListGateways,
-  useListIdentityProviders,
   useSelfHostedGatewayTokens,
-  useUpsertIdentityProvider,
 } from "./gateways";
 
 const setModulePresent = (present: boolean) => {
@@ -100,12 +92,6 @@ describeQueryHooks("gateway queries", [
     idle: [() => useGetGateway({ ...gw, gatewayId: "" })],
   },
   {
-    name: "useListIdentityProviders",
-    use: () => useListIdentityProviders(org),
-    api: m.listIdentityProviders, args: [org], key: ["identity-providers", org],
-    idle: [() => useListIdentityProviders({ orgName: "" })],
-  },
-  {
     name: "useSelfHostedGatewayTokens",
     use: () => useSelfHostedGatewayTokens(gw),
     api: m.listGatewayTokens, args: [gw], key: ["self-hosted-gateway-tokens", gw],
@@ -116,25 +102,10 @@ describeQueryHooks("gateway queries", [
 const SEEDED = {
   gateways: ["gateways", org],
   gateway: ["gateway", gw],
-  idps: ["identity-providers", org],
   selfHostedTokens: ["self-hosted-gateway-tokens", gw],
 } as const;
 
-const idp = { ...gw, name: "idp" };
-
 describeMutationHooks("gateway mutations", SEEDED, [
-  {
-    name: "useDiscoverOidc", use: () => useDiscoverOidc(org), api: m.discoverOidc,
-    variables: { url: "https://idp/.well-known" }, args: [org, { url: "https://idp/.well-known" }], invalidates: [],
-  },
-  {
-    name: "useUpsertIdentityProvider", use: useUpsertIdentityProvider, api: m.upsertIdentityProvider,
-    variables: { params: idp, body: { issuer: "i" } }, args: [idp, { issuer: "i" }], invalidates: ["idps"],
-  },
-  {
-    name: "useDeleteIdentityProvider", use: useDeleteIdentityProvider, api: m.deleteIdentityProvider,
-    variables: idp, args: [idp], invalidates: ["idps"],
-  },
   {
     name: "useDeleteGateway", use: useDeleteGateway, api: m.deleteGateway,
     variables: gw, args: [gw], invalidates: ["gateways", "gateway"],

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -211,6 +211,13 @@ func (c checkingVault) Check(context.Context) error { return c.err }
 
 func TestOpenRejectsBrokenProviders(t *testing.T) {
 	cfg := Config{EncryptionKey: testKey(1)}
+	t.Cleanup(func() {
+		factoriesMu.Lock()
+		defer factoriesMu.Unlock()
+		for _, name := range []string{"test-failing", "test-misnamed", "test-local-only"} {
+			delete(factories, name)
+		}
+	})
 	Register("test-failing", func(Config) (Vault, error) { return nil, errors.New("boom") })
 	Register("test-misnamed", func(Config) (Vault, error) { return &memoryVault{name: "other"}, nil })
 	Register("test-local-only", func(Config) (Vault, error) { return localOnly{name: "test-local-only"}, nil })
@@ -230,7 +237,7 @@ func (l localOnly) Provider() string { return l.name }
 func (localOnly) Seal(context.Context, Ref, []byte, *Sealed) (Sealed, error) {
 	return Sealed{}, nil
 }
-func (localOnly) Open(context.Context, Ref, Sealed) ([]byte, error) { return nil, nil }
+func (localOnly) Open(context.Context, Ref, Sealed) ([]byte, error) { return []byte{}, nil }
 func (localOnly) Destroy(context.Context, Ref, Sealed) error        { return nil }
 
 func TestCheckReportsTheFirstFailingVault(t *testing.T) {

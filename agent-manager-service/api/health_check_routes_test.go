@@ -1,6 +1,8 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+//go:build integration
+
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -36,16 +38,17 @@ import (
 // checkedVault is a local vault whose Check returns err.
 type checkedVault struct {
 	vault.Vault
-	err error
+	err   error
+	calls int
 }
 
-func (c checkedVault) Check(context.Context) error { return c.err }
+func (c *checkedVault) Check(context.Context) error { c.calls++; return c.err }
 
-func healthStatus(t *testing.T, g *gorm.DB, vaults *vault.Vaults) int {
+func healthStatus(t *testing.T, g *gorm.DB, vaults *vault.Vaults, path string) int {
 	t.Helper()
 	mux := http.NewServeMux()
 	registerHealthCheck(mux, vaults)
-	req := httptest.NewRequest(http.MethodGet, "/healthz", nil)
+	req := httptest.NewRequest(http.MethodGet, path, nil)
 	req = req.WithContext(db.CtxWithTx(req.Context(), g))
 	rec := httptest.NewRecorder()
 	mux.ServeHTTP(rec, req)
@@ -58,13 +61,19 @@ func TestHealthCheckReportsTheDatabaseAndTheVault(t *testing.T) {
 	local, err := vault.NewLocal(make([]byte, vault.KeySize))
 	require.NoError(t, err)
 
-	require.Equal(t, http.StatusOK, healthStatus(t, g, nil))
-	require.Equal(t, http.StatusOK, healthStatus(t, g, vault.Of(checkedVault{Vault: local})))
-	require.Equal(t, http.StatusServiceUnavailable,
-		healthStatus(t, g, vault.Of(checkedVault{Vault: local, err: errors.New("sealed")})))
+	backend := &checkedVault{Vault: local, err: errors.New("sealed")}
+	vaults := vault.Of(backend)
+	require.Equal(t, http.StatusOK, healthStatus(t, g, vaults, "/healthz"))
+	require.Zero(t, backend.calls)
+	require.Equal(t, http.StatusServiceUnavailable, healthStatus(t, g, vaults, "/healthz/vault"))
+	require.Equal(t, 1, backend.calls)
+	require.Equal(t, http.StatusServiceUnavailable, healthStatus(t, g, nil, "/healthz/vault"))
+	backend.err = nil
+	require.Equal(t, http.StatusOK, healthStatus(t, g, vaults, "/healthz/vault"))
 
 	sqlDB, err := g.DB()
 	require.NoError(t, err)
 	require.NoError(t, sqlDB.Close())
-	require.Equal(t, http.StatusInternalServerError, healthStatus(t, g, nil))
+	require.Equal(t, http.StatusInternalServerError, healthStatus(t, g, vaults, "/healthz"))
+	require.Equal(t, http.StatusOK, healthStatus(t, g, vaults, "/healthz/vault"))
 }

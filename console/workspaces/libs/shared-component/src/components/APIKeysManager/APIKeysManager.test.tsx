@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -90,9 +90,9 @@ describe("isApiKeyAuthEnabled", () => {
 describe("APIKeysManager", () => {
   beforeEach(() => track.mockClear());
 
-  it("shows a skeleton while loading", () => {
-    const { container } = setup({ isLoading: true });
-    expect(container.querySelector(".MuiSkeleton-root")).toBeInTheDocument();
+  it("shows a spinner while loading", () => {
+    setup({ isLoading: true });
+    expect(screen.getByRole("progressbar", { name: "Loading API keys" })).toBeInTheDocument();
     expect(screen.queryByText("Prod key")).not.toBeInTheDocument();
   });
 
@@ -121,6 +121,14 @@ describe("APIKeysManager", () => {
     expect(screen.queryByRole("button", { name: /Create API key/ })).not.toBeInTheDocument();
   });
 
+  it("shows no keys as a list's empty state when asked", () => {
+    const { container } = setup({ keys: [], listEmptyState: true });
+    expect(screen.getByText("Create your first API key")).toBeInTheDocument();
+    expect(screen.getByRole("button", { name: /Create API key/ })).toBeInTheDocument();
+    // The list's large key illustration, not the notice's small icon.
+    expect(container.querySelector('svg[width="64"]')).not.toBeNull();
+  });
+
   it("shows a load error with a reload action", () => {
     setup({ isError: true });
     expect(screen.getByText("Couldn't load API keys")).toBeInTheDocument();
@@ -133,7 +141,7 @@ describe("APIKeysManager", () => {
     fireEvent.click(screen.getAllByRole("button", { name: "Revoke API key" })[0]);
     expect(screen.getByText(/Are you sure you want to revoke "Prod key"\?/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Revoke" }));
-    expect(onRevoke).toHaveBeenCalledWith("prod-key");
+    expect(onRevoke).toHaveBeenCalledWith("prod-key", expect.objectContaining({ name: "prod-key" }));
   });
 
   it("records a cancelled revoke and does not revoke", () => {
@@ -231,5 +239,76 @@ describe("APIKeysManager", () => {
       </ConfirmationDialogProvider>,
     );
     expect(screen.getByRole("button", { name: "Creating..." })).toBeDisabled();
+  });
+
+  describe("with several owners", () => {
+    const owners = [
+      { id: "p1", label: "OpenAI" },
+      { id: "p2", label: "Anthropic" },
+    ];
+    const ownedKeys = [{ ...keys[0], ownerId: "p2" }];
+
+    it("names each key's owner", () => {
+      setup({ keys: ownedKeys, owners, ownerLabel: "LLM service provider" });
+      expect(screen.getByText("LLM service provider")).toBeInTheDocument();
+      expect(screen.getByText("Anthropic")).toBeInTheDocument();
+    });
+
+    it("asks for an owner before creating, and creates the key for it", async () => {
+      const { onCreate } = setup({ keys: ownedKeys, owners, ownerLabel: "LLM service provider" });
+      onCreate.mockResolvedValue("sk-plaintext");
+      fireEvent.click(screen.getByRole("button", { name: /Create API key/ }));
+      const create = await screen.findByRole("button", { name: "Create" });
+      fireEvent.change(nameInput(), { target: { value: "Prod Key" } });
+      expect(create).toBeDisabled();
+      expect(screen.getByText("Choose one")).toBeInTheDocument();
+
+      fireEvent.mouseDown(screen.getAllByRole("combobox")[0]);
+      fireEvent.click(screen.getByRole("option", { name: "OpenAI" }));
+      expect(create).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(create);
+      });
+      expect(onCreate.mock.calls[0][0]).toMatchObject({ displayName: "Prod Key", ownerId: "p1" });
+    });
+
+    it("preselects a lone owner", async () => {
+      const { onCreate } = setup({ keys: [], owners: [owners[0]], ownerLabel: "LLM service provider" });
+      onCreate.mockResolvedValue("sk-plaintext");
+      fireEvent.click(screen.getAllByRole("button", { name: /Create API key/ })[0]);
+      const create = await screen.findByRole("button", { name: "Create" });
+      fireEvent.change(nameInput(), { target: { value: "Prod Key" } });
+      expect(create).toBeEnabled();
+      await act(async () => {
+        fireEvent.click(create);
+      });
+      expect(onCreate.mock.calls[0][0]).toMatchObject({ ownerId: "p1" });
+    });
+
+    it("searches keys by name, owner and masked value", () => {
+      setup({
+        keys: [{ ...keys[0], ownerId: "p1" }, { ...keys[1], ownerId: "p2" }],
+        owners,
+        ownerLabel: "LLM service provider",
+        searchPlaceholder: "Search API keys",
+      });
+      const search = screen.getByPlaceholderText("Search API keys");
+
+      fireEvent.change(search, { target: { value: "  anthropic " } });
+      expect(screen.getByText("old-key")).toBeInTheDocument();
+      expect(screen.queryByText("Prod key")).not.toBeInTheDocument();
+
+      fireEvent.change(search, { target: { value: "abcd" } });
+      expect(screen.getByText("Prod key")).toBeInTheDocument();
+      expect(screen.queryByText("old-key")).not.toBeInTheDocument();
+
+      fireEvent.change(search, { target: { value: "nothing like it" } });
+      expect(screen.getByText("No API keys found")).toBeInTheDocument();
+
+      fireEvent.change(search, { target: { value: "" } });
+      expect(screen.getByText("Prod key")).toBeInTheDocument();
+      expect(screen.getByText("old-key")).toBeInTheDocument();
+    });
+
   });
 });

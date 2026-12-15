@@ -1,0 +1,26 @@
+apiVersion: v2
+# The release stamps the product's name and description here
+# (.github/scripts/stamp-product.sh), and its version as the chart's version
+# and appVersion (helm package --version --app-version).
+name: amp
+description: The Choreo AI Management Platform on Kubernetes
+type: application
+version: 0.0.0-dev
+appVersion: 0.0.0-dev
+kubeVersion: ">=1.27.0-0"
+home: https://github.com/wso2/agent-manager
+sources:
+  - https://github.com/wso2/agent-manager
+keywords:
+  - ai-gateway
+  - agents
+  - llm
+dependencies:
+  # The bundled AI Gateway, registered as the AI Gateway module's default
+  # gateway; gateway.enabled=false leaves it out once your own gateways connect.
+  # The AI Gateway chart beside this one (deployments/helm/gateway), at the
+  # same version: the release stamps both.
+  - name: gateway
+    version: 0.0.0-dev
+    repository: file://../gateway
+    condition: gateway.enabled

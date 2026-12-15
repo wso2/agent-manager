@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -36,6 +36,12 @@ import (
 
 // secretsFixture is a gateway that takes secrets by reference, authenticated by token, with the deployments
 // syncDeployments reports.
+type secretArtifacts struct{}
+
+func (secretArtifacts) GatewayArtifact(ref gwmodels.ArtifactRef) (string, string, bool) {
+	return ref.Kind, ref.ArtifactUUID.String(), true
+}
+
 type secretsFixture struct {
 	controller *gatewayInternalController
 	token      string
@@ -60,7 +66,15 @@ func newSecretsFixture(t *testing.T, syncDeployments func() ([]gwmodels.GatewayS
 			return issued, nil
 		},
 	}
+	secrets := gwtest.NewSecrets()
+	require.NoError(t, secrets.Put(context.Background(), ouID, "agents/test/auth", "test-credential"))
 	deploymentRepo := &gwrepomocks.DeploymentRepositoryMock{
+		ListContentForGatewayFunc: func(_ context.Context, org, gw string, ids []uuid.UUID) ([]gwmodels.GatewayDeploymentContent, error) {
+			require.Equal(t, ouID, org)
+			require.Equal(t, gatewayID.String(), gw)
+			require.Len(t, ids, 1)
+			return []gwmodels.GatewayDeploymentContent{{DeploymentID: ids[0], ArtifactRef: gwmodels.ArtifactRef{Kind: gwmodels.KindAgent, OUID: org}, Content: []byte("spec: {auth: {secretRef: agents/test/auth}}")}}, nil
+		},
 		ListForGatewaySyncFunc: func(context.Context, string, string) ([]gwmodels.GatewaySyncRow, error) {
 			return syncDeployments()
 		},
@@ -72,7 +86,7 @@ func newSecretsFixture(t *testing.T, syncDeployments func() ([]gwmodels.GatewayS
 		controller: &gatewayInternalController{
 			gatewayService: gatewayService,
 			gatewayInternalService: gwsvc.NewGatewayInternalAPIService(
-				nil, nil, deploymentRepo, nil, gatewayRepo, nil, gwtest.NewSecrets(), nil,
+				nil, nil, nil, deploymentRepo, nil, gatewayRepo, nil, secrets, secretArtifacts{},
 			),
 		},
 		token: token.Token,
@@ -107,9 +121,10 @@ func (f secretsFixture) value(token, handle string) *httptest.ResponseRecorder {
 }
 
 func TestGetSecretsListsTheGatewaysSecretsUncached(t *testing.T) {
-	f := newSecretsFixture(t, noDeployments)
-
-	for _, query := range []string{"", "?includeValues=true"} {
+	f := newSecretsFixture(t, func() ([]gwmodels.GatewaySyncRow, error) {
+		return []gwmodels.GatewaySyncRow{{DeploymentID: uuid.NewString(), State: gwmodels.GatewaySyncStateDeployed}}, nil
+	})
+	for _, query := range []string{"", "?includeValues=false", "?includeValues=true"} {
 		recorder := f.list(f.token, query)
 
 		require.Equal(t, http.StatusOK, recorder.Code, query)
@@ -117,8 +132,19 @@ func TestGetSecretsListsTheGatewaysSecretsUncached(t *testing.T) {
 		assert.Equal(t, "no-store", recorder.Header().Get("Cache-Control"))
 		var body gatewaySecretList
 		require.NoError(t, json.Unmarshal(recorder.Body.Bytes(), &body))
-		assert.Empty(t, body.List)
-		assert.Zero(t, body.Count)
+		require.Len(t, body.List, 1)
+		assert.Equal(t, 1, body.Count)
+		if query == "?includeValues=true" {
+			require.NotNil(t, body.List[0].Value)
+			assert.Equal(t, "test-credential", *body.List[0].Value)
+		} else {
+			assert.NotContains(t, recorder.Body.String(), `"value"`)
+			assert.NotContains(t, recorder.Body.String(), "test-credential")
+		}
+		value := f.value(f.token, body.List[0].Handle)
+		require.Equal(t, http.StatusOK, value.Code)
+		assert.Equal(t, "no-store", value.Header().Get("Cache-Control"))
+		assert.JSONEq(t, `{"value":"test-credential"}`, value.Body.String())
 	}
 }
 

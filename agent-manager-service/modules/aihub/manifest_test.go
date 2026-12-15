@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,9 +20,12 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/assert"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
 
-// The short names the routes use are the manifest's permissions.
+// The short names the routes use are the manifest's permissions: the webhook secrets' and publishing's. Plans are
+// core resources (subscription_plan:*), not the module's.
 func TestPermissionNamesMatchManifest(t *testing.T) {
 	mf := Module().Manifest()
 	var names []string
@@ -30,15 +33,58 @@ func TestPermissionNamesMatchManifest(t *testing.T) {
 		names = append(names, p.Name)
 	}
 	assert.Equal(t, Name, mf.Name)
-	assert.ElementsMatch(t, []string{
-		PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
+	want := []string{
 		PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
-	}, names)
+	}
+	for _, a := range portalperm.Actions {
+		want = append(want, a.Name)
+	}
+	assert.ElementsMatch(t, want, names)
 }
 
-// The module ships no UI of its own (the console builds it in) and its migrations from schema/.
+// As in Platform API, platform engineers manage AI Hubs with admins (its operator role); AI leads and developers see them.
+func TestPortalRoleGrants(t *testing.T) {
+	grants := Module().Manifest().RoleGrants
+	manage := []string{"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete"}
+	assert.Subset(t, grants[portalperm.RoleAdmin], manage)
+	assert.Subset(t, grants[portalperm.RolePlatformEngineer], manage)
+	assert.Contains(t, grants[portalperm.RoleAILead], "api_portal:read")
+	assert.NotContains(t, grants[portalperm.RoleAILead], "api_portal:create")
+	assert.Contains(t, grants[portalperm.RoleDeveloper], "api_portal:read")
+	assert.NotContains(t, grants[portalperm.RoleDeveloper], "api_portal:create")
+}
+
+// Publishing permissions follow the API Control Plane's roles: admins and publishers (AI Lead)
+// read, edit and publish; operators (Platform Engineer) and viewers (Developer) only read drafts
+// and listings.
+func TestPublicationRoleGrants(t *testing.T) {
+	grants := Module().Manifest().RoleGrants
+	read := []string{"publication:read", "publication:draft_read"}
+	change := []string{"publication:draft_update", "publication:mcp_proxy_publish"}
+	for _, role := range []string{portalperm.RoleAdmin, portalperm.RoleAILead} {
+		assert.Subset(t, grants[role], append(read, change...), role)
+	}
+	for _, role := range []string{portalperm.RolePlatformEngineer, portalperm.RoleDeveloper} {
+		assert.Subset(t, grants[role], read, role)
+		for _, p := range change {
+			assert.NotContains(t, grants[role], p, role)
+		}
+	}
+}
+
+// The module ships its migrations, rendered from schema/.
 func TestModuleFiles(t *testing.T) {
-	m := Module()
-	assert.Nil(t, m.UI())
-	assert.NotNil(t, m.Migrations())
+	assert.NotNil(t, Module().Migrations())
+}
+
+// Webhook secrets follow the API Control Plane's roles, except that platform engineers, who
+// add AI Hubs, also issue and rotate a hub's secret: here the person adding a hub does that
+// step, which the API Control Plane does itself. Developers read them, as its viewers.
+func TestWebhookSecretRoleGrants(t *testing.T) {
+	grants := Module().Manifest().RoleGrants
+	assert.Subset(t, grants["Platform Engineer"], []string{PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate})
+	assert.NotContains(t, grants["Platform Engineer"], PermWebhookSecretDelete)
+	assert.Contains(t, grants["Developer"], PermWebhookSecretRead)
+	assert.NotContains(t, grants["Developer"], PermWebhookSecretCreate)
+	assert.NotContains(t, grants["AI Lead"], PermWebhookSecretRead)
 }

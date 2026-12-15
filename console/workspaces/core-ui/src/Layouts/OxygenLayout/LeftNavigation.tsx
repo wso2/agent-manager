@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,9 +16,15 @@
  * under the License.
  */
 
-import { Box, Divider, Sidebar, Tooltip } from "@wso2/oxygen-ui";
-import { PanelLeftClose, PanelLeftOpen } from "@wso2/oxygen-ui-icons-react";
+import { Box, ButtonBase, Divider, Sidebar, Tooltip } from "@wso2/oxygen-ui";
 import {
+  ChevronDown,
+  Lock,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from "@wso2/oxygen-ui-icons-react";
+import {
+  Fragment,
   cloneElement,
   isValidElement,
   useEffect,
@@ -28,7 +34,10 @@ import {
   type ReactElement,
   type ReactNode,
 } from "react";
-import { Link, useNavigate, type LinkProps } from "react-router-dom";
+import { Link, useNavigate, useParams, type LinkProps } from "react-router-dom";
+import { moduleSetupHref } from "../../pages/ModuleManager/routes";
+import type { PluginNavRequirement } from "@agent-management-platform/types";
+import { ModuleRequiredDialog } from "@agent-management-platform/views";
 
 export interface NavigationItem {
   label: string;
@@ -40,6 +49,13 @@ export interface NavigationItem {
   dividerBefore?: boolean;
   /** A short label shown next to the item, such as "NEW". */
   badge?: string;
+  /** Show a lock beside the item, e.g. for a feature not available yet. */
+  locked?: boolean;
+  /**
+   * A module the feature needs: the item opens a dialog about enabling or installing
+   * it (ModuleRequiredDialog) instead of its page.
+   */
+  requires?: PluginNavRequirement;
   type: 'item';
   children?: NavigationItem[];
 }
@@ -48,8 +64,10 @@ export interface NavigationSection {
   items: Array<NavigationItem>;
   icon?: ReactNode;
   type: 'section';
-  // When true, the group header becomes a collapsible nav item instead of a static title.
+  // When true, the group's title toggles its items open and closed.
   collapsible?: boolean;
+  /** Draw a divider line above the group. */
+  dividerBefore?: boolean;
 }
 
 interface LeftNavigationProps {
@@ -62,6 +80,9 @@ interface LeftNavigationProps {
 }
 
 const COLLAPSE_TOGGLE_ID = "sidebar-collapse-toggle";
+
+/** Opacity of a locked item. */
+const LOCKED_ITEM_SX = { opacity: 0.5 } as const;
 
 // Shared by every sidebar tooltip so they all look alike.
 const NAV_TOOLTIP_SLOT_PROPS = {
@@ -115,6 +136,15 @@ function NavigationTooltip({
   );
 }
 
+/** Why the item's page is not available, for the dialog's wording. */
+const requirementReason = (requires?: PluginNavRequirement) => {
+  if (requires?.type === "ui-module") return "not-installed";
+  return requires?.pageOnly ? "page-unavailable" : "not-enabled";
+};
+
+/** An item whose feature needs a module that isn't on or installed: it opens the dialog. */
+const needsModule = (item: NavigationItem) => !!item.requires;
+
 /**
  * Renders linked leaf items with tooltips when collapsed, and parent items as
  * submenu toggles. Real anchors preserve middle-click and open-in-new-tab behavior.
@@ -125,13 +155,27 @@ function renderItem(item: NavigationItem, collapsed = false) {
     <Sidebar.Item
       id={item.label}
       key={item.label}
-      link={isLeaf && item.href ? (
+      // A locked item is dimmed, icon, label and lock alike.
+      sx={item.locked ? LOCKED_ITEM_SX : undefined}
+      // An item whose module isn't on opens the dialog (handleSelect), not a page.
+      link={isLeaf && item.href && !needsModule(item) ? (
         <NavigationLink to={item.href} tooltip={collapsed ? item.label : ""} />
       ) : undefined}
     >
       <Sidebar.ItemIcon>{item.icon}</Sidebar.ItemIcon>
       <Sidebar.ItemLabel>{item.label}</Sidebar.ItemLabel>
       {item.badge && <Sidebar.ItemBadge color="primary">{item.badge}</Sidebar.ItemBadge>}
+      {item.locked && !item.badge && (
+        <Sidebar.ItemBadge
+          sx={{
+            bgcolor: "transparent",
+            color: "inherit",
+            "& .MuiChip-label": { display: "flex", px: 0 },
+          }}
+        >
+          <Lock size={16} role="img" aria-label="Locked" />
+        </Sidebar.ItemBadge>
+      )}
       {item.children?.map((child) => renderItem(child))}
     </Sidebar.Item>
   );
@@ -184,6 +228,7 @@ export function LeftNavigation({
   const bottomItems = mainItems.filter((item) => item.pinBottom);
   const [expandedMenus, setExpandedMenus] = useState<Record<string, boolean>>({});
   const navigate = useNavigate();
+  const { orgId } = useParams();
 
   const allItems = useMemo(
     () => combineNavItems(mainItems, groupedItems),
@@ -205,14 +250,15 @@ export function LeftNavigation({
     }
   }, [activeItem, allItems]);
 
-  // Collapsible groups start expanded, without resetting a group the user already toggled.
+  // Collapsible groups start collapsed (the user opens the ones they need), without resetting
+  // a group the user already toggled. The group holding the current page opens (see above).
   useEffect(() => {
     setExpandedMenus((prev) => {
       const next = { ...prev };
       let changed = false;
       for (const group of groupedItems) {
         if (group.collapsible && !(group.title in next)) {
-          next[group.title] = true;
+          next[group.title] = false;
           changed = true;
         }
       }
@@ -228,18 +274,50 @@ export function LeftNavigation({
   // of the inline expansion used when expanded, and that popover only reports
   // the clicked item's id (its label) via onSelect rather than reusing its
   // `link` element — so route it to that item's href ourselves.
+  // The item whose module dialog is open, and everything else that module adds.
+  const [moduleItem, setModuleItem] = useState<NavigationItem | null>(null);
   const handleSelect = (id: string) => {
     if (id === COLLAPSE_TOGGLE_ID) {
       onToggleCollapse();
       return;
     }
     const item = flatItems.find((i) => i.label === id);
+    if (item && needsModule(item)) {
+      setModuleItem(item);
+      return;
+    }
     if (item?.href) {
       navigate(item.href);
     }
   };
 
+  const moduleRequirement = moduleItem?.requires;
+  // The module is on and only this page is left out: nothing more comes with enabling it.
+  const pageOnly = moduleRequirement?.type === "config-module" && !!moduleRequirement.pageOnly;
+  const moduleAdds = moduleRequirement && !pageOnly
+    ? flatItems
+        .filter(
+          (i) =>
+            i.requires?.type === moduleRequirement.type &&
+            i.requires.module === moduleRequirement.module &&
+            !(i.requires.type === "config-module" && i.requires.pageOnly),
+        )
+        .map((i) => i.label)
+    : [];
+  // A module that is not installed is set up from its page in the AI module manager.
+  const notInstalled = moduleRequirement?.type === "ui-module" ? moduleRequirement : undefined;
+
   return (
+    <>
+    <ModuleRequiredDialog
+      itemLabel={moduleItem?.label ?? null}
+      module={notInstalled?.name ?? moduleRequirement?.module ?? ""}
+      adds={moduleAdds}
+      docsPath={moduleRequirement?.type === "config-module" ? moduleRequirement.docsPath : undefined}
+      reason={requirementReason(moduleRequirement)}
+      setupHref={notInstalled ? moduleSetupHref(orgId, notInstalled.module) : undefined}
+      onClose={() => setModuleItem(null)}
+    />
     <Sidebar
       collapsed={collapsed}
       activeItem={activeItem}
@@ -249,6 +327,8 @@ export function LeftNavigation({
       width={280}
     >
       <Sidebar.Nav
+        // Section titles separate the groups; no divider lines between them.
+        showDividers={false}
         sx={{
           "& .MuiButtonBase-root": {
             animation: "leftNavFadeIn 320ms ease-out",
@@ -266,16 +346,49 @@ export function LeftNavigation({
         }}
       >
         <Sidebar.Category>{topItems.map((item) => renderItem(item, collapsed))}</Sidebar.Category>
-        {groupedItems.map((group) =>
-          group.collapsible ? (
-            renderItem(sectionToItem(group), collapsed)
-          ) : (
-            <Sidebar.Category key={group.title}>
-              <Sidebar.CategoryLabel>{group.title}</Sidebar.CategoryLabel>
-              {group.items.map((item) => renderItem(item, collapsed))}
-            </Sidebar.Category>
-          ),
-        )}
+        {groupedItems.map((group) => {
+          // A collapsed sidebar hides the titles, so every item stays visible.
+          const open = !group.collapsible || collapsed || expandedMenus[group.title] === true;
+          return (
+            <Fragment key={group.title}>
+              {group.dividerBefore && <Divider sx={{ mx: 2, mb: 1 }} />}
+              <Sidebar.Category>
+                <Sidebar.CategoryLabel>
+                  {group.collapsible ? (
+                    <ButtonBase
+                      onClick={() => handleToggleExpand(group.title)}
+                      aria-expanded={open}
+                      sx={{
+                        width: "100%",
+                        justifyContent: "space-between",
+                        font: "inherit",
+                        letterSpacing: "inherit",
+                        textTransform: "inherit",
+                        color: "inherit",
+                        borderRadius: 0.5,
+                      }}
+                    >
+                      {group.title}
+                      <Box
+                        component="span"
+                        sx={{
+                          display: "flex",
+                          transition: "transform 150ms",
+                          transform: open ? "none" : "rotate(-90deg)",
+                        }}
+                      >
+                        <ChevronDown size={16} aria-hidden />
+                      </Box>
+                    </ButtonBase>
+                  ) : (
+                    group.title
+                  )}
+                </Sidebar.CategoryLabel>
+                {open && group.items.map((item) => renderItem(item, collapsed))}
+              </Sidebar.Category>
+            </Fragment>
+          );
+        })}
         {separatedItems.map((item) => (
           <Sidebar.Category key={item.label}>
             {renderItem(item, collapsed)}
@@ -308,5 +421,6 @@ export function LeftNavigation({
         </Sidebar.Category>
       </Sidebar.Footer>
     </Sidebar>
+    </>
   );
 }

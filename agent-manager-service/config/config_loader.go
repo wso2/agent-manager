@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -21,13 +21,10 @@ import (
 	"log/slog"
 	"net"
 	"net/url"
-	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"time"
-
-	"github.com/joho/godotenv"
 )
 
 var config *Config
@@ -61,13 +58,6 @@ func loadEnvs() { loadSettings(true) }
 func loadSettings(strict bool) {
 	config = &Config{}
 
-	envFilePath := os.Getenv("ENV_FILE_PATH")
-	if envFilePath != "" {
-		err := godotenv.Load(envFilePath)
-		if err != nil {
-			panic(err)
-		}
-	}
 	r := &configReader{}
 	config.ServerHost = r.readOptionalString("SERVER_HOST", "")
 	config.ServerPort = int(r.readOptionalInt64("SERVER_PORT", 8080))
@@ -129,11 +119,6 @@ func loadSettings(strict bool) {
 	config.DbOperationTimeoutSeconds = int(r.readOptionalInt64("DB_OPERATION_TIMEOUT_SECONDS", 10))
 	config.HealthCheckTimeoutSeconds = int(r.readOptionalInt64("HEALTH_CHECK_TIMEOUT_SECONDS", 5))
 
-	config.DefaultChatAPI = DefaultChatAPIConfig{
-		DefaultHTTPPort: int32(r.readOptionalInt64("DEFAULT_CHAT_API_HTTP_PORT", 8000)),
-		DefaultBasePath: r.readOptionalString("DEFAULT_CHAT_API_BASE_PATH", "/"),
-	}
-
 	// Use Version from ldflags or environment variable override
 	config.PackageVersion = r.readOptionalString("AMP_VERSION", Version)
 
@@ -148,6 +133,7 @@ func loadSettings(strict bool) {
 		OUID:   defaultOrgOUID,
 		Handle: NormaliseOrgHandle(r.readOptionalString("DEFAULT_ORG_HANDLE", "")),
 	}
+	config.DefaultSubscriptionPlansEnabled = r.readOptionalBool("DEFAULT_SUBSCRIPTION_PLANS_ENABLED", true)
 	d := derivedDefaults(config.ServerPort)
 	config.KeyManagerConfigurations = KeyManagerConfigurations{
 		// Comma-separated list of allowed issuers and audiences
@@ -193,7 +179,7 @@ func loadSettings(strict bool) {
 	// The default is "idp" so that a process started with no configuration
 	// behaves as it always has. File mode refuses to start without a user
 	// file — correct for a deployment that means to use it, wrong for every
-	// harness and chart that never asked for it. The standalone stack opts in
+	// harness and chart that never asked for it. The Compose stack opts in
 	// explicitly (AUTH_MODE: ${AUTH_MODE:-file}), so the shipped product still
 	// defaults to file-based sign-in.
 	config.AuthMode = strings.ToLower(strings.TrimSpace(r.readOptionalString("AUTH_MODE", AuthModeIDP)))
@@ -274,11 +260,6 @@ func loadSettings(strict bool) {
 		}
 	}
 
-	// GitHub configuration for repository API access
-	config.GitHub = GitHubConfig{
-		Token: r.readOptionalString("GITHUB_TOKEN", ""),
-	}
-
 	config.OrgNamespace = r.readOptionalString("AMP_ORG_NAMESPACE", "default")
 
 	// Internal Server configuration (for WebSocket and gateway internal APIs)
@@ -294,11 +275,14 @@ func loadSettings(strict bool) {
 	}
 
 	config.SecretManager = SecretManagerConfig{
-		Provider:           r.readOptionalString("SECRET_MANAGER_PROVIDER", "inhouse"),
+		Provider:           r.readOptionalString("SECRET_MANAGER_PROVIDER", "unsupported"),
 		VaultProvider:      r.readOptionalString("SECRET_VAULT_PROVIDER", "local"),
 		VaultReaders:       r.readOptionalString("SECRET_VAULT_READERS", ""),
 		VaultBindLocalRows: r.readOptionalBool("SECRET_VAULT_BIND_LOCAL_ROWS", false),
 	}
+
+	config.IdentityProviderAllowPrivateEndpoints = r.readOptionalBool("IDENTITY_PROVIDER_ALLOW_PRIVATE_ENDPOINTS", false)
+	config.IdentityProviderAllowHTTPEndpoints = r.readOptionalBool("IDENTITY_PROVIDER_ALLOW_HTTP_ENDPOINTS", false)
 
 	// Thunder admin API configuration for provisioning per-org OAuth apps
 	config.Thunder = ThunderConfig{
@@ -308,6 +292,7 @@ func loadSettings(strict bool) {
 		ResolveToHost:            r.readOptionalString("THUNDER_RESOLVE_TO_HOST", ""),
 		UseDefaultResourceServer: r.readOptionalBool("AMP_USE_THUNDER_DEFAULT_RESOURCE_SERVER", false),
 		SystemResourceIdentifier: r.readOptionalString("AMP_THUNDER_SYSTEM_RESOURCE_IDENTIFIER", ""),
+		JWKSURL:                  d.thunderJWKSURL,
 	}
 	if config.Thunder.BaseURL != "" && (config.Thunder.ClientID == "" || config.Thunder.ClientSecret == "") {
 		r.errors = append(r.errors, fmt.Errorf("THUNDER_BASE_URL is set but THUNDER_CLIENT_ID and/or THUNDER_CLIENT_SECRET are missing"))
@@ -323,10 +308,6 @@ func loadSettings(strict bool) {
 		}
 	}
 	validateThunderConfig(config, r)
-
-	config.TLSConfig = TLSConfig{
-		EnableTLS: r.readOptionalBool("TLS_ENABLED", false),
-	}
 
 	// Cross-organization platform routes accept only the platform organization's
 	// tokens. Left unset, it is the trial organization with file sign-in (the
@@ -378,7 +359,7 @@ func loadSettings(strict bool) {
 
 	// Encryption key for secrets at rest (hex-encoded 32-byte AES-256 key).
 	// Validated at runtime in wiring.ProvideEncryptionKey() so that
-	// non-server commands (e.g. --migrate) can run without the key.
+	// non-server commands (e.g. amp init) can run without the key.
 	config.EncryptionKey = r.readOptionalString("ENCRYPTION_KEY", "")
 	// Keys ENCRYPTION_KEY replaced; the secret vault still reads with them.
 	config.PreviousEncryptionKeys = r.readOptionalString("ENCRYPTION_KEY_PREVIOUS", "")
@@ -796,6 +777,8 @@ const DefaultTrialOrgOUID = "00000000-0000-0000-0000-000000000001"
 // when they are not set themselves.
 type defaults struct {
 	idpIssuer, jwksURL, issuer, audience string
+	// thunderJWKSURL is the bundled ThunderID's key set as the server dials it.
+	thunderJWKSURL string
 	// bundledIdP reports that the identity provider is the bundled ThunderID:
 	// IDP_ISSUER is unset or names THUNDER_BASE_URL.
 	bundledIdP bool
@@ -805,12 +788,12 @@ func derivedDefaults(serverPort int) defaults {
 	publicURL := strings.TrimRight(strings.TrimSpace(Value("SERVER_PUBLIC_URL")), "/")
 	thunderURL := strings.TrimRight(strings.TrimSpace(Value("THUNDER_BASE_URL")), "/")
 	// The server dials ThunderID by THUNDER_RESOLVE_TO_HOST when set (a
-	// container name), though its tokens name the public URL.
+	// container name), though its tokens name the public URL. That address is
+	// ThunderID's plain-HTTP listener, as the admin client dials it, whatever
+	// the public URL's scheme.
 	thunderDial := thunderURL
 	if h := strings.TrimSpace(Value("THUNDER_RESOLVE_TO_HOST")); h != "" && thunderURL != "" {
-		if u, err := url.Parse(thunderURL); err == nil {
-			thunderDial = u.Scheme + "://" + h
-		}
+		thunderDial = "http://" + h
 	}
 	// The issuer is kept as given: it is compared with the tokens' iss claim
 	// exactly, and some providers end it with a slash.
@@ -827,12 +810,15 @@ func derivedDefaults(serverPort int) defaults {
 	if idpIssuer != "" {
 		d.issuer += "," + idpIssuer
 	}
+	if thunderURL != "" {
+		d.thunderJWKSURL = thunderDial + "/oauth2/jwks"
+	}
 	// Another identity provider's key set is found from its discovery
 	// document when a token is first checked (KeyManagerConfigurations.DiscoveryIssuer).
 	if strings.EqualFold(strings.TrimSpace(Value("AUTH_MODE")), AuthModeFile) {
 		d.jwksURL = fmt.Sprintf("http://127.0.0.1:%d/auth/external/jwks.json", serverPort)
 	} else if bundled && thunderURL != "" {
-		d.jwksURL = thunderDial + "/oauth2/jwks"
+		d.jwksURL = d.thunderJWKSURL
 	}
 	var audience []string
 	switch {

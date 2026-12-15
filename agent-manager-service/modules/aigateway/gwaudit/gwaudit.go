@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -15,7 +15,7 @@
 // under the License.
 
 // Package gwaudit holds the AI Gateway module's audit actions and webhook
-// event types. Actions are recorded as ai-gateway:<resource>.<verb>; the
+// event types. Actions are recorded as ai_gateway:<resource>:<action>; the
 // manifest declares them with their class, severity and the detail keys
 // their records may carry.
 package gwaudit
@@ -34,6 +34,7 @@ const (
 	ResourceAPIKey  = "api-key"
 	ResourceGateway = "gateway"
 	ResourceAgent   = "agent"
+	ResourceBudget  = "budget"
 )
 
 // APIKeyOwner names the kind of resource an API key belongs to. Every API-key
@@ -49,84 +50,79 @@ const (
 
 // Actions are the module's audit actions, by their manifest names.
 var Actions = withDetails([]modkit.AuditAction{
-	{Name: "agent-configs.delete", Class: "config", Severity: "notice", Description: "Delete (agent configs)"},
-	{Name: "agent-configs.update", Class: "config", Severity: "info", Description: "Update (agent configs)"},
-	{Name: "agent-identities.add-group-member", Class: "credential", Severity: "critical", Description: "Add group member (agent identities)"},
-	{Name: "agent-identities.assign-role", Class: "credential", Severity: "critical", Description: "Assign role (agent identities)"},
-	{Name: "agent-identities.create", Class: "credential", Severity: "critical", Description: "Create (agent identities)"},
-	{Name: "agent-identities.delete", Class: "credential", Severity: "critical", Description: "Delete (agent identities)"},
-	{Name: "agent-identities.remove-group-member", Class: "credential", Severity: "critical", Description: "Remove group member (agent identities)"},
-	{Name: "agent-identities.unassign-role", Class: "credential", Severity: "critical", Description: "Unassign role (agent identities)"},
-	{Name: "agent-identities.update", Class: "credential", Severity: "critical", Description: "Update (agent identities)"},
-	{Name: "agents.refresh-a2a-proxy", Class: "config", Severity: "info", Description: "Refresh a2a proxy (agents)"},
-	{Name: "agents.refresh-card", Class: "config", Severity: "info", Description: "Refresh card (agents)"},
-	{Name: "agents.remove-a2a-proxy", Class: "credential", Severity: "critical", Description: "Remove a2a proxy (agents)"},
-	{Name: "agents.remove-card-source", Class: "config", Severity: "notice", Description: "Remove card source (agents)"},
-	{Name: "agents.set-a2a-proxy", Class: "credential", Severity: "critical", Description: "Set a2a proxy (agents)"},
-	{Name: "agents.set-card-source", Class: "config", Severity: "info", Description: "Set card source (agents)"},
-	{Name: "agents.update-deploy-settings", Class: "config", Severity: "info", Description: "Update deploy settings (agents)"},
-	{Name: "api-keys.create", Class: "credential", Severity: "critical", Description: "Create (api keys)"},
-	{Name: "api-keys.issue-test", Class: "credential", Severity: "notice", Description: "Issue test (api keys)"},
-	{Name: "api-keys.list", Class: "read", Severity: "notice", Description: "List (api keys)"},
-	{Name: "api-keys.revoke", Class: "credential", Severity: "critical", Description: "Revoke (api keys)"},
-	{Name: "api-keys.rotate", Class: "credential", Severity: "critical", Description: "Rotate (api keys)"},
-	{Name: "api-keys.sync", Class: "read", Severity: "notice", Description: "Sync (api keys)"},
-	{Name: "artifacts.check-exists", Class: "read", Severity: "info", Description: "Check exists (artifacts)"},
-	{Name: "deployments.read", Class: "read", Severity: "info", Description: "Read (deployments)"},
-	{Name: "deployments.sync", Class: "read", Severity: "notice", Description: "Sync (deployments)"},
-	{Name: "gateway-tokens.list", Class: "read", Severity: "notice", Description: "List (gateway tokens)"},
-	{Name: "gateway-tokens.revoke", Class: "credential", Severity: "critical", Description: "Revoke (gateway tokens)"},
-	{Name: "gateway-tokens.rotate", Class: "credential", Severity: "critical", Description: "Rotate (gateway tokens)"},
-	{Name: "gateways.create", Class: "config", Severity: "notice", Description: "Create (gateways)"},
-	{Name: "gateways.delete", Class: "config", Severity: "warning", Description: "Delete (gateways)"},
-	{Name: "gateways.list-identity-providers", Class: "read", Severity: "info", Description: "List identity providers (gateways)"},
-	{Name: "gateways.push-manifest", Class: "config", Severity: "info", Description: "Push manifest (gateways)"},
-	{Name: "gateways.read", Class: "read", Severity: "info", Description: "Read (gateways)"},
-	{Name: "gateways.remove-identity-provider", Class: "credential", Severity: "critical", Description: "Remove identity provider (gateways)"},
-	{Name: "gateways.set-identity-provider", Class: "credential", Severity: "critical", Description: "Set identity provider (gateways)"},
-	{Name: "gateways.update", Class: "config", Severity: "notice", Description: "Update (gateways)"},
-	{Name: "llm-provider-templates.create", Class: "config", Severity: "info", Description: "Create (llm provider templates)"},
-	{Name: "llm-provider-templates.delete", Class: "config", Severity: "notice", Description: "Delete (llm provider templates)"},
-	{Name: "llm-provider-templates.update", Class: "config", Severity: "info", Description: "Update (llm provider templates)"},
-	{Name: "llm-providers.create", Class: "config", Severity: "info", Description: "Create (llm providers)"},
-	{Name: "llm-providers.delete", Class: "config", Severity: "notice", Description: "Delete (llm providers)"},
-	{Name: "llm-providers.read", Class: "read", Severity: "info", Description: "Read (llm providers)"},
-	{Name: "llm-providers.restore", Class: "deployment", Severity: "notice", Description: "Restore (llm providers)"},
-	{Name: "llm-providers.update", Class: "config", Severity: "info", Description: "Update (llm providers)"},
-	// No route records this since catalog membership moved to spec.inCatalog; kept to classify older records.
-	{Name: "llm-providers.update-catalog", Class: "config", Severity: "info", Description: "Update catalog (llm providers)"},
-	{Name: "llm-proxies.create", Class: "config", Severity: "info", Description: "Create (llm proxies)"},
-	{Name: "llm-proxies.delete", Class: "config", Severity: "notice", Description: "Delete (llm proxies)"},
-	{Name: "llm-proxies.delete-deployment", Class: "config", Severity: "info", Description: "Delete deployment (llm proxies)"},
-	{Name: "llm-proxies.deploy", Class: "deployment", Severity: "notice", Description: "Deploy (llm proxies)"},
-	{Name: "llm-proxies.restore", Class: "deployment", Severity: "notice", Description: "Restore (llm proxies)"},
-	{Name: "llm-proxies.undeploy", Class: "deployment", Severity: "notice", Description: "Undeploy (llm proxies)"},
-	{Name: "llm-proxies.update", Class: "config", Severity: "info", Description: "Update (llm proxies)"},
-	{Name: "mcp-servers.create", Class: "config", Severity: "info", Description: "Create (mcp servers)"},
-	{Name: "mcp-servers.delete", Class: "config", Severity: "notice", Description: "Delete (mcp servers)"},
-	{Name: "mcp-servers.fetch-server-info", Class: "read", Severity: "info", Description: "Fetch server info (mcp servers)"},
-	{Name: "mcp-servers.read", Class: "read", Severity: "info", Description: "Read (mcp servers)"},
-	{Name: "mcp-servers.update", Class: "config", Severity: "info", Description: "Update (mcp servers)"},
-	{Name: "scopes.create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
-	{Name: "secrets.read", Class: "read", Severity: "notice", Description: "Read (secrets)"},
-	{Name: "secrets.sync", Class: "read", Severity: "notice", Description: "Sync (secrets)"},
-	{Name: "scopes.delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
-	{Name: "scopes.update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
+	{Name: "agent_config:delete", Class: "config", Severity: "notice", Description: "Delete (agent configs)"},
+	{Name: "agent_config:update", Class: "config", Severity: "info", Description: "Update (agent configs)"},
+	{Name: "agent_identity:add_group_member", Class: "credential", Severity: "critical", Description: "Add group member (agent identities)"},
+	{Name: "agent_identity:assign_role", Class: "credential", Severity: "critical", Description: "Assign role (agent identities)"},
+	{Name: "agent_identity:create", Class: "credential", Severity: "critical", Description: "Create (agent identities)"},
+	{Name: "agent_identity:delete", Class: "credential", Severity: "critical", Description: "Delete (agent identities)"},
+	{Name: "agent_identity:remove_group_member", Class: "credential", Severity: "critical", Description: "Remove group member (agent identities)"},
+	{Name: "agent_identity:unassign_role", Class: "credential", Severity: "critical", Description: "Unassign role (agent identities)"},
+	{Name: "agent_identity:update", Class: "credential", Severity: "critical", Description: "Update (agent identities)"},
+	{Name: "agent:refresh_a2a_proxy", Class: "config", Severity: "info", Description: "Refresh a2a proxy (agents)"},
+	{Name: "agent:refresh_card", Class: "config", Severity: "info", Description: "Refresh card (agents)"},
+	{Name: "agent:remove_a2a_proxy", Class: "credential", Severity: "critical", Description: "Remove a2a proxy (agents)"},
+	{Name: "agent:remove_card_source", Class: "config", Severity: "notice", Description: "Remove card source (agents)"},
+	{Name: "agent:set_a2a_proxy", Class: "credential", Severity: "critical", Description: "Set a2a proxy (agents)"},
+	{Name: "agent:set_card_source", Class: "config", Severity: "info", Description: "Set card source (agents)"},
+	{Name: "agent:update_deploy_settings", Class: "config", Severity: "info", Description: "Update deploy settings (agents)"},
+	{Name: "api_key:create", Class: "credential", Severity: "critical", Description: "Create (api keys)"},
+	{Name: "api_key:issue_test", Class: "credential", Severity: "notice", Description: "Issue test (api keys)"},
+	{Name: "api_key:list", Class: "read", Severity: "notice", Description: "List (api keys)"},
+	{Name: "api_key:revoke", Class: "credential", Severity: "critical", Description: "Revoke (api keys)"},
+	{Name: "api_key:rotate", Class: "credential", Severity: "critical", Description: "Rotate (api keys)"},
+	{Name: "api_key:sync", Class: "read", Severity: "notice", Description: "Sync (api keys)"},
+	{Name: "artifact:check_exists", Class: "read", Severity: "info", Description: "Check exists (artifacts)"},
+	{Name: "budget:create", Class: "config", Severity: "info", Description: "Create (budgets)"},
+	{Name: "budget:delete", Class: "config", Severity: "notice", Description: "Delete (budgets)"},
+	{Name: "budget:import", Class: "config", Severity: "notice", Description: "Import (budgets)"},
+	{Name: "budget:update", Class: "config", Severity: "info", Description: "Update (budgets)"},
+	{Name: "deployment:read", Class: "read", Severity: "info", Description: "Read (deployments)"},
+	{Name: "deployment:sync", Class: "read", Severity: "notice", Description: "Sync (deployments)"},
+	{Name: "gateway_span_key:cancel", Class: "credential", Severity: "critical", Description: "Cancel (gateway keys)"},
+	{Name: "gateway_span_key:create", Class: "credential", Severity: "critical", Description: "Create (gateway keys)"},
+	{Name: "gateway_span_key:list", Class: "read", Severity: "notice", Description: "List (gateway keys)"},
+	{Name: "gateway_token:list", Class: "read", Severity: "notice", Description: "List (gateway tokens)"},
+	{Name: "gateway_token:revoke", Class: "credential", Severity: "critical", Description: "Revoke (gateway tokens)"},
+	{Name: "gateway_token:rotate", Class: "credential", Severity: "critical", Description: "Rotate (gateway tokens)"},
+	{Name: "gateway:create", Class: "config", Severity: "notice", Description: "Create (gateways)"},
+	{Name: "gateway:delete", Class: "config", Severity: "warning", Description: "Delete (gateways)"},
+	{Name: "gateway:push_manifest", Class: "config", Severity: "info", Description: "Push manifest (gateways)"},
+	{Name: "gateway:push_pricing", Class: "config", Severity: "info", Description: "Push pricing (gateways)"},
+	{Name: "gateway:read", Class: "read", Severity: "info", Description: "Read (gateways)"},
+	{Name: "gateway:update", Class: "config", Severity: "notice", Description: "Update (gateways)"},
+	{Name: "llm_provider_gateway:read", Class: "read", Severity: "info", Description: "Read the gateway settings of LLM providers"},
+	{Name: "llm_provider_gateway:restore", Class: "deployment", Severity: "notice", Description: "Restore an LLM provider's earlier deployment"},
+	{Name: "llm_provider_gateway:update", Class: "config", Severity: "info", Description: "Update the gateway settings of an LLM provider"},
+	{Name: "llm_provider_gateway:update_template", Class: "config", Severity: "info", Description: "Update the gateway settings of an LLM provider template"},
+	{Name: "llm_proxy:create", Class: "config", Severity: "info", Description: "Create (llm proxies)"},
+	{Name: "llm_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (llm proxies)"},
+	{Name: "llm_proxy:restore", Class: "deployment", Severity: "notice", Description: "Restore (llm proxies)"},
+	{Name: "llm_proxy:update", Class: "config", Severity: "info", Description: "Update (llm proxies)"},
+	{Name: "mcp_proxy:create", Class: "config", Severity: "info", Description: "Create (mcp proxies)"},
+	{Name: "mcp_proxy:delete", Class: "config", Severity: "notice", Description: "Delete (mcp proxies)"},
+	{Name: "mcp_proxy:read", Class: "read", Severity: "info", Description: "Read (mcp proxies)"},
+	{Name: "mcp_proxy:update", Class: "config", Severity: "info", Description: "Update (mcp proxies)"},
+	{Name: "scope:create", Class: "identity", Severity: "critical", Description: "Create (scopes)"},
+	{Name: "scope:delete", Class: "identity", Severity: "critical", Description: "Delete (scopes)"},
+	{Name: "scope:update", Class: "identity", Severity: "critical", Description: "Update (scopes)"},
+	{Name: "secret:read", Class: "read", Severity: "notice", Description: "Read (secrets)"},
+	{Name: "secret:sync", Class: "read", Severity: "notice", Description: "Sync (secrets)"},
 })
 
 // action is the full name of one of Actions.
-func action(name string) Action { return Action(gwperm.Module + ":" + name) }
+func action(name string) Action { return Action(gwperm.Namespace + ":" + name) }
 
 // The actions the gateway's MCP tools are recorded under. Each is also the
 // action of the REST route for the same operation.
 var (
 	// DeploymentRead is listing an agent's gateway deployments.
-	DeploymentRead    = action("deployments.read")
-	LLMProviderRead   = action("llm-providers.read")
-	LLMProviderUpdate = action("llm-providers.update")
-	MCPServerRead     = action("mcp-servers.read")
+	DeploymentRead    = action("deployment:read")
+	LLMProviderRead   = action("llm_provider_gateway:read")
+	LLMProviderUpdate = action("llm_provider_gateway:update")
+	MCPProxyRead      = action("mcp_proxy:read")
 	// AgentConfigUpdate is a model or MCP configuration attached to an agent.
-	AgentConfigUpdate = action("agent-configs.update")
+	AgentConfigUpdate = action("agent_config:update")
 )
 
 // Event is a webhook event type of the module, with the response body left
@@ -138,12 +134,9 @@ type Event struct {
 
 // The module's webhook event types, named ai-gateway.<type>.
 const (
-	MCPServerCreated      = "ai-gateway.mcp_server.created"
-	MCPServerUpdated      = "ai-gateway.mcp_server.updated"
-	MCPServerDeleted      = "ai-gateway.mcp_server.deleted"
-	LLMProviderCreated    = "ai-gateway.llm_provider.created"
-	LLMProviderUpdated    = "ai-gateway.llm_provider.updated"
-	LLMProviderDeleted    = "ai-gateway.llm_provider.deleted"
+	MCPProxyCreated       = "ai-gateway.mcp_proxy.created"
+	MCPProxyUpdated       = "ai-gateway.mcp_proxy.updated"
+	MCPProxyDeleted       = "ai-gateway.mcp_proxy.deleted"
 	LLMProviderDeployed   = "ai-gateway.llm_provider.deployed"
 	LLMProviderUndeployed = "ai-gateway.llm_provider.undeployed"
 	GatewayCreated        = "ai-gateway.gateway.created"
@@ -153,32 +146,10 @@ const (
 	AgentAPIKeyCreated    = "ai-gateway.agent.api_key_created"
 	AgentAPIKeyRotated    = "ai-gateway.agent.api_key_rotated"
 	AgentAPIKeyRevoked    = "ai-gateway.agent.api_key_revoked"
+	BudgetCreated         = "ai-gateway.budget.created"
+	BudgetUpdated         = "ai-gateway.budget.updated"
+	BudgetDeleted         = "ai-gateway.budget.deleted"
 )
-
-// AgentBindingsChanged is published when an agent update changes its
-// bindings, for the module's own handler; it is not a webhook type.
-const AgentBindingsChanged = "ai-gateway.agent.bindings_changed"
-
-// Events are the module's event types: its webhook types and the ones only
-// its own handlers receive.
-var Events = []modkit.EventType{
-	{Name: AgentBindingsChanged, Description: "An agent's LLM or MCP bindings changed."},
-	{Name: MCPServerCreated, Scope: "org", Description: "An MCP server was added."},
-	{Name: MCPServerUpdated, Scope: "org", Description: "An MCP server was updated."},
-	{Name: MCPServerDeleted, Scope: "org", Description: "An MCP server was deleted."},
-	{Name: LLMProviderCreated, Scope: "org", Description: "An LLM provider was added."},
-	{Name: LLMProviderUpdated, Scope: "org", Description: "An LLM provider was updated."},
-	{Name: LLMProviderDeleted, Scope: "org", Description: "An LLM provider was deleted."},
-	{Name: LLMProviderDeployed, Scope: "org", Description: "An LLM provider was deployed to a gateway."},
-	{Name: LLMProviderUndeployed, Scope: "org", Description: "An LLM provider was undeployed from a gateway."},
-	{Name: GatewayCreated, Scope: "org", Description: "A gateway was registered."},
-	{Name: GatewayUpdated, Scope: "org", Description: "A gateway was updated."},
-	{Name: GatewayDeleted, Scope: "org", Description: "A gateway was deleted."},
-	{Name: AgentConfigurationSet, Scope: "agent", Description: "The agent's gateway deploy settings changed."},
-	{Name: AgentAPIKeyCreated, Scope: "agent", Description: "An API key was created for the agent."},
-	{Name: AgentAPIKeyRotated, Scope: "agent", Description: "An API key was rotated."},
-	{Name: AgentAPIKeyRevoked, Scope: "agent", Description: "An API key was revoked."},
-}
 
 // withDetails gives each action the detail keys its records may carry.
 func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
@@ -191,52 +162,52 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		// A refused request whose body named another organization.
 		"requestedOrgId": "identifier",
 	}
-	// jwksUri and skipTlsVerify are the trust inputs themselves.
-	idpFields := map[string]string{
-		"gatewayName": "name", "identityProviderName": "name", "issuer": "name",
-		"jwksUri": "url", "skipTlsVerify": "flag",
-	}
 	a2aProxyFields := map[string]string{
 		"agentName": "name", "upstreamAuthHeader": "name", "upstreamAuthChanged": "flag",
 	}
 	details := map[string]map[string]string{
-		"api-keys.create": keyFields,
-		"api-keys.rotate": keyFields,
-		"api-keys.revoke": {"ownerType": "enum", "ownerName": "name", "keyName": "name", "gatewayCount": "count"},
-		"api-keys.issue-test": {
+		"api_key:create": keyFields,
+		"api_key:rotate": keyFields,
+		"api_key:revoke": {"ownerType": "enum", "ownerName": "name", "keyName": "name", "gatewayCount": "count"},
+		"api_key:issue_test": {
 			"ownerType": "enum", "ownerName": "name", "keyName": "name", "expiresAt": "name", "rotated": "flag",
 		},
-		"api-keys.sync": {"keyCount": "count"},
-		// A handle names a secret version, never its value.
-		"secrets.sync": {"secretCount": "count", "includeValues": "flag"},
-		"secrets.read": {"secretHandle": "identifier"},
-		"gateway-tokens.rotate": {
+		"api_key:sync": {"keyCount": "count"},
+		"secret:sync":  {"secretCount": "count", "includeValues": "flag"},
+		"secret:read":  {"secretHandle": "identifier"},
+		"gateway_token:rotate": {
 			"gatewayName": "name", "tokenId": "identifier", "expiresAt": "name", "requestedOrgId": "identifier",
 		},
-		"gateway-tokens.revoke": {"gatewayName": "name", "tokenId": "identifier"},
+		"gateway_token:revoke":    {"gatewayName": "name", "tokenId": "identifier"},
+		"gateway_span_key:create": {"gatewayName": "name", "keyId": "identifier"},
+		"gateway_span_key:cancel": {"gatewayName": "name", "keyId": "identifier"},
 
-		"gateways.create":                   gatewayFields,
-		"gateways.update":                   gatewayFields,
-		"gateways.delete":                   gatewayFields,
-		"gateways.set-identity-provider":    idpFields,
-		"gateways.remove-identity-provider": idpFields,
-		"gateways.push-manifest":            {"policyCount": "count"},
+		"gateway:create":        gatewayFields,
+		"gateway:update":        gatewayFields,
+		"gateway:delete":        gatewayFields,
+		"gateway:push_manifest": {"policyCount": "count"},
+		// A gateway sending its model price file: the models it listed and the ones added.
+		"gateway:push_pricing": {"modelCount": "count", "addedCount": "count", "updatedCount": "count"},
+		"budget:delete":        {"budgetName": "name"},
+		// An import: the budgets it created and the ones it updated.
+		"budget:import": {
+			"createdCount": "count", "updatedCount": "count", "createdNames": "name-list", "updatedNames": "name-list",
+		},
 
-		"agent-configs.update": {
+		"agent_config:update": {
 			"configName": "name", "configType": "enum", "agentName": "name", "updatedFields": "name-list",
 		},
-		"agent-configs.delete": {
+		"agent_config:delete": {
 			"configName": "name", "configType": "enum", "agentName": "name", "environmentCount": "count",
 		},
-		// Set when a write changes catalog membership, which v1 audited as llm-providers.update-catalog.
-		"llm-providers.create": {"inCatalog": "flag"},
-		"llm-providers.update": {"inCatalog": "flag"},
+		// Set when a write changes catalog membership, which v1 audited as its own update-catalog action.
+		"llm_provider_gateway:update": {"inCatalog": "flag"},
 
-		"agents.set-card-source": {"agentName": "name", "sourceUrl": "url"},
+		"agent:set_card_source": {"agentName": "name", "sourceUrl": "url"},
 		// Removing the source of a proxied environment removes the proxy too.
-		"agents.remove-card-source": a2aProxyFields,
-		"agents.set-a2a-proxy":      a2aProxyFields,
-		"agents.remove-a2a-proxy":   a2aProxyFields,
+		"agent:remove_card_source": a2aProxyFields,
+		"agent:set_a2a_proxy":      a2aProxyFields,
+		"agent:remove_a2a_proxy":   a2aProxyFields,
 	}
 	for i := range actions {
 		actions[i].Details = details[actions[i].Name]

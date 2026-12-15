@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,8 +16,7 @@
  * under the License.
  */
 
-import { Box, Button, Skeleton } from "@wso2/oxygen-ui";
-import { Settings } from "@wso2/oxygen-ui-icons-react";
+import { Box, Skeleton } from "@wso2/oxygen-ui";
 import { useParams, useSearchParams } from "react-router-dom";
 import {
   EnvironmentCard,
@@ -28,33 +27,19 @@ import { SetupAgentDrawer } from "./SetupAgentDrawer";
 import { NoDataFound } from "@agent-management-platform/views";
 import { EnvironmentSectionsContent } from "./EnvironmentSectionsContent";
 import { EnvironmentTabsBar } from "./EnvironmentTabsBar";
-import { ENV_SEARCH_PARAM, useSelectedEnvironmentParam } from "./useSelectedEnvironmentParam";
+import { useSelectedEnvironmentParam } from "./useSelectedEnvironmentParam";
 
 export const ExternalAgentOverview = () => {
   const { agentId, orgId, projectId } = useParams();
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const { environments: sortedEnvironmentList, isLoading: isEnvironmentsLoading } =
-    useOrgEnvironmentsState(orgId);
+  const {
+    environments: sortedEnvironmentList,
+    isLoading: isEnvironmentsLoading,
+  } = useOrgEnvironmentsState(orgId);
   const { selectedEnvironment, selectEnvironment } =
     useSelectedEnvironmentParam(sortedEnvironmentList);
   const selectedEnvironmentId = selectedEnvironment?.id ?? "";
-
-  // Sets both the selected environment and setup=true in one functional
-  // update — two separate setSearchParams calls in the same handler would
-  // each independently compute `next` from `prev`, so the second call risks
-  // clobbering the first's change instead of building on it.
-  const handleSetupAgent = (environmentName: string) => {
-    setSearchParams(
-      (prev) => {
-        const next = new URLSearchParams(prev);
-        next.set(ENV_SEARCH_PARAM, environmentName);
-        next.set("setup", "true");
-        return next;
-      },
-      { replace: true },
-    );
-  };
 
   const closeSetupDrawer = () => {
     setSearchParams(
@@ -70,13 +55,16 @@ export const ExternalAgentOverview = () => {
   // Once loaded, a single environment doesn't need a "which environment" tab
   // strip or section label — only shown when there's more than one, or while
   // still loading (before we know how many there are).
-  const showEnvironmentsHeader = isEnvironmentsLoading || sortedEnvironmentList.length !== 1;
+  const showEnvironmentsHeader =
+    isEnvironmentsLoading || sortedEnvironmentList.length !== 1;
   const hasMultipleEnvironments = sortedEnvironmentList.length > 1;
 
   return (
     <>
       <Box display="flex" flexDirection="column" gap={2}>
-        {showEnvironmentsHeader && <UppercaseCaptionLabel>Environments</UppercaseCaptionLabel>}
+        {showEnvironmentsHeader && (
+          <UppercaseCaptionLabel>Environments</UppercaseCaptionLabel>
+        )}
         {isEnvironmentsLoading ? (
           <Box display="flex" flexDirection="column" gap={2}>
             <Skeleton variant="rounded" height={100} />
@@ -109,16 +97,6 @@ export const ExternalAgentOverview = () => {
                 ) : undefined
               }
               hideEnvTitle={!hasMultipleEnvironments}
-              actions={
-                <Button
-                  variant="text"
-                  size="small"
-                  startIcon={<Settings size={16} />}
-                  onClick={() => handleSetupAgent(selectedEnvironment.name)}
-                >
-                  Set up agent
-                </Button>
-              }
               bottomContent={
                 <EnvironmentSectionsContent
                   orgId={orgId}
@@ -126,6 +104,7 @@ export const ExternalAgentOverview = () => {
                   agentId={agentId}
                   envId={selectedEnvironment.name}
                   external
+                  showDivider={hasMultipleEnvironments}
                 />
               }
             />
@@ -133,7 +112,9 @@ export const ExternalAgentOverview = () => {
         )}
       </Box>
       <SetupAgentDrawer
-        open={searchParams.get("setup") === "true" && selectedEnvironmentId !== ""}
+        open={
+          searchParams.get("setup") === "true" && selectedEnvironmentId !== ""
+        }
         onClose={closeSetupDrawer}
         orgName={orgId ?? "default"}
         projName={projectId ?? "default"}

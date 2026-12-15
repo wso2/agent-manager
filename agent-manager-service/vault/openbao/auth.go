@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -44,12 +44,14 @@ const retryAfterFailedRefresh = 10 * time.Second
 // Auth supplies the token the vault sends with each request. Build one with
 // StaticToken or AppRole.
 type Auth interface {
+	// forClient creates independent token state for a new client.
+	forClient() Auth
 	method() string
 	// token returns a usable token, logging in or renewing first if needed.
 	token(ctx context.Context, v *Vault) (string, error)
 	// invalidate drops tok if it is still the cached token, so the next call
 	// to token logs in again. It reports whether a new token can be obtained.
-	invalidate(tok string) bool
+	invalidate(ctx context.Context, tok string) bool
 }
 
 type staticToken string
@@ -63,9 +65,11 @@ func StaticToken(token string) (Auth, error) {
 	return staticToken(strings.TrimSpace(token)), nil
 }
 
+func (s staticToken) forClient() Auth { return s }
+
 func (staticToken) method() string                                  { return AuthToken }
 func (s staticToken) token(context.Context, *Vault) (string, error) { return string(s), nil }
-func (staticToken) invalidate(string) bool                          { return false }
+func (staticToken) invalidate(context.Context, string) bool         { return false }
 
 // AppRoleConfig configures login through an OpenBao AppRole auth mount.
 type AppRoleConfig struct {
@@ -81,10 +85,13 @@ type AppRoleConfig struct {
 type appRole struct {
 	cfg AppRoleConfig
 	now func() time.Time
-	// lock is a one-slot semaphore, so only one request logs in or renews at a
-	// time and waiting requests still honor their context.
-	lock chan struct{}
+	// lock protects the cache and the refresh notification, never network or file I/O.
+	lock       chan struct{}
+	refreshing chan struct{}
+	tokenLease
+}
 
+type tokenLease struct {
 	cached    string
 	renewable bool
 	// loginLease is the lease of the last login. A renewal that returns much
@@ -112,28 +119,63 @@ func AppRole(cfg AppRoleConfig) (Auth, error) {
 	if strings.TrimSpace(cfg.SecretIDFile) == "" {
 		return nil, errors.New("OPENBAO_APPROLE_SECRET_ID_FILE must name the file holding the secret ID")
 	}
-	f, err := os.Open(cfg.SecretIDFile)
-	if err != nil {
-		return nil, fmt.Errorf("OPENBAO_APPROLE_SECRET_ID_FILE must name a readable file: %w", err)
+	if _, err := readSecretID(cfg.SecretIDFile); err != nil {
+		return nil, err
 	}
-	_ = f.Close()
 	return &appRole{cfg: cfg, now: time.Now, lock: make(chan struct{}, 1)}, nil
+}
+
+func (a *appRole) forClient() Auth {
+	return &appRole{cfg: a.cfg, now: a.now, lock: make(chan struct{}, 1)}
 }
 
 func (*appRole) method() string { return AuthAppRole }
 
 func (a *appRole) token(ctx context.Context, v *Vault) (string, error) {
-	select {
-	case a.lock <- struct{}{}:
-	case <-ctx.Done():
-		return "", fmt.Errorf("waiting for OpenBao login: %w", ctx.Err())
-	}
-	defer func() { <-a.lock }()
+	for {
+		select {
+		case a.lock <- struct{}{}:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		now := a.now()
+		if a.cached != "" && (a.refreshAt.IsZero() || now.Before(a.refreshAt) || (a.refreshing != nil && now.Before(a.expiresAt))) {
+			tok := a.cached
+			<-a.lock
+			return tok, nil
+		}
+		if done := a.refreshing; done != nil {
+			<-a.lock
+			select {
+			case <-done:
+				continue
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		a.refreshing = make(chan struct{})
+		previous := a.cached
+		next := appRole{cfg: a.cfg, now: a.now, tokenLease: a.tokenLease}
+		<-a.lock
 
-	now := a.now()
-	if a.cached != "" && (a.refreshAt.IsZero() || now.Before(a.refreshAt)) {
-		return a.cached, nil
+		tok, err := next.refresh(ctx, v)
+		a.lock <- struct{}{}
+		// A concurrent 403 may have invalidated the token being renewed.
+		stale := a.cached != previous && tok == previous
+		if !stale {
+			a.tokenLease = next.tokenLease
+		}
+		close(a.refreshing)
+		a.refreshing = nil
+		<-a.lock
+		if !stale {
+			return tok, err
+		}
 	}
+}
+
+func (a *appRole) refresh(ctx context.Context, v *Vault) (string, error) {
+	now := a.now()
 	if a.cached != "" && a.renewable && now.Before(a.expiresAt) {
 		if err := a.renew(ctx, v); err == nil {
 			return a.cached, nil
@@ -145,6 +187,7 @@ func (a *appRole) token(ctx context.Context, v *Vault) (string, error) {
 	if err == nil {
 		return a.cached, nil
 	}
+	now = a.now()
 	if a.cached != "" && now.Before(a.expiresAt) {
 		slog.Warn("OpenBao AppRole login failed; using the cached token until its lease ends",
 			"error", err, "lease_ends", a.expiresAt)
@@ -155,8 +198,12 @@ func (a *appRole) token(ctx context.Context, v *Vault) (string, error) {
 	return "", err
 }
 
-func (a *appRole) invalidate(tok string) bool {
-	a.lock <- struct{}{}
+func (a *appRole) invalidate(ctx context.Context, tok string) bool {
+	select {
+	case a.lock <- struct{}{}:
+	case <-ctx.Done():
+		return false
+	}
 	defer func() { <-a.lock }()
 	if a.cached == tok {
 		a.cached = ""
@@ -172,14 +219,22 @@ type authResponse struct {
 	} `json:"auth"`
 }
 
-func (a *appRole) login(ctx context.Context, v *Vault) error {
-	raw, err := os.ReadFile(a.cfg.SecretIDFile)
+func readSecretID(path string) (string, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("read the OpenBao AppRole secret ID file: %w", err)
+		return "", fmt.Errorf("read the AppRole secret ID file: %w", err)
 	}
-	secretID := strings.TrimSpace(string(raw))
-	if secretID == "" {
-		return errors.New("the OpenBao AppRole secret ID file is empty")
+	id := strings.TrimSpace(string(raw))
+	if id == "" {
+		return "", errors.New("the AppRole secret ID file is empty")
+	}
+	return id, nil
+}
+
+func (a *appRole) login(ctx context.Context, v *Vault) error {
+	secretID, err := readSecretID(a.cfg.SecretIDFile)
+	if err != nil {
+		return err
 	}
 	var out authResponse
 	body := map[string]string{"role_id": a.cfg.RoleID, "secret_id": secretID}

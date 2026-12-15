@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -122,9 +122,31 @@ describe("AgentListing", () => {
     hoisted.agents = { data: { agents: [] }, isLoading: false, error: null };
     renderAt(<AgentListing />);
 
-    expect(screen.getByText("No agents found")).toBeInTheDocument();
-    expect(screen.getByText("Create a new agent to get started")).toBeInTheDocument();
+    expect(screen.getByRole("heading", { name: "Create your first agent" })).toBeInTheDocument();
+    expect(screen.getByText(/Agents call models and MCP tools on your behalf/)).toBeInTheDocument();
+    expect(screen.getByTestId("empty-state-animation")).toBeInTheDocument();
+    // The page-wide invitation replaces the listing: no empty table or search.
+    expect(screen.queryByText("No agents found")).not.toBeInTheDocument();
+    expect(screen.queryByPlaceholderText("Search agents")).not.toBeInTheDocument();
     expect(screen.getAllByRole("button", { name: "New agent" })).toHaveLength(1);
+  });
+
+  it("opens the create-agent page from the empty state", () => {
+    hoisted.agents = { data: { agents: [] }, isLoading: false, error: null };
+    renderAt(<AgentListing />);
+
+    fireEvent.click(screen.getByRole("button", { name: "New agent" }));
+
+    expect(screen.getByText(/^at \/org\/acme\/project\/shop\/newAgent/)).toBeInTheDocument();
+  });
+
+  it("keeps the empty state's button from users who cannot create agents", () => {
+    hoisted.agents = { data: { agents: [] }, isLoading: false, error: null };
+    hoisted.access.agent_create = false;
+    renderAt(<AgentListing />);
+
+    expect(screen.getByRole("heading", { name: "Create your first agent" })).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "New agent" })).not.toBeInTheDocument();
   });
 });
 

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -56,7 +56,7 @@ func TestNewRootCmd_CommandTree(t *testing.T) {
 			visible[c.Name()] = true
 		}
 	}
-	for _, want := range []string{"login", "agent", "api", "context", "gateway", "llm-provider", "project", "version", "skills"} {
+	for _, want := range []string{"login", "agent", "api", "context", "gateway", "llm-provider", "mcp-server", "mcp-proxy", "project", "version", "skills", "apply", "delete"} {
 		if !visible[want] {
 			t.Errorf("missing top-level command %q (have %v)", want, visible)
 		}
@@ -164,5 +164,21 @@ func TestDisableFileCompletion_CoversWholeTree(t *testing.T) {
 	disableFileCompletion(custom)
 	if got, _ := custom.ValidArgsFunction(custom, nil, ""); len(got) != 1 || got[0] != "mine" {
 		t.Errorf("custom completion replaced: %v", got)
+	}
+}
+
+func TestNewRootCmd_InitCommands(t *testing.T) {
+	root, _, _, _ := newRoot(t)
+	for _, path := range [][]string{
+		{"agent", "init"}, {"llm-provider", "init"}, {"mcp-server", "init"}, {"mcp-proxy", "init"},
+	} {
+		c, _, err := root.Find(path)
+		if err != nil || c.Name() != "init" {
+			t.Errorf("%v: not found (%v)", path, err)
+			continue
+		}
+		if c.Example == "" || !strings.HasPrefix(c.Short, "Create ") {
+			t.Errorf("%v: needs a verb description and an example", path)
+		}
 	}
 }

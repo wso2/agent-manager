@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -29,9 +29,28 @@ const (
 	ErrCodeProjectNotFound         = "PROJECT_NOT_FOUND"
 	ErrCodeAgentNotFound           = "AGENT_NOT_FOUND"
 	ErrCodeEnvironmentNotFound     = "ENVIRONMENT_NOT_FOUND"
-	// ErrCodeIdentityProviderUnsupported: a custom identity provider was added to a gateway
-	// whose identityProviderMode is UNSUPPORTED.
-	ErrCodeIdentityProviderUnsupported = "IDENTITY_PROVIDER_UNSUPPORTED"
+	// ErrCodeTemplateReadOnly: a built-in LLM provider template's gateway settings cannot be changed.
+	ErrCodeTemplateReadOnly = "TEMPLATE_READ_ONLY"
+
+	// Budget errors
+	ErrCodeReferenceNotFound   = "REFERENCE_NOT_FOUND"
+	ErrCodeUnsupportedConsumer = "UNSUPPORTED_CONSUMER"
+	ErrCodeInvalidExpression   = "INVALID_EXPRESSION"
+	ErrCodeBudgetAlreadyExists = "BUDGET_ALREADY_EXISTS"
+	ErrCodeBudgetNameRepeated  = "BUDGET_NAME_REPEATED"
+	ErrCodeBudgetNotFound      = "BUDGET_NOT_FOUND"
+	ErrCodeInvalidCSV          = "INVALID_CSV"
+	ErrCodeInvalidPricing      = "INVALID_PRICING"
+	ErrCodeChannelNotAvailable = "CHANNEL_NOT_AVAILABLE"
+)
+
+// Budget errors. A refused budget request wraps one of them, which sets its status: 409
+// for ErrBudgetConflict, 404 for ErrBudgetNotFound, 400 for ErrBudgetInvalid.
+var (
+	ErrBudgetAlreadyExists = errors.New("budget already exists")
+	ErrBudgetNotFound      = errors.New("budget not found")
+	ErrBudgetConflict      = errors.New("budget conflict")
+	ErrBudgetInvalid       = errors.New("invalid budget")
 )
 
 // The core resources a gateway route addresses by name, when they do not
@@ -75,28 +94,19 @@ var (
 	// ErrGatewayEnvironmentFixed is returned when registering or assigning a gateway would map it
 	// to a second environment. Maps to 409.
 	ErrGatewayEnvironmentFixed = errors.New("gateway already serves another environment")
-	// ErrGatewayIdentityProviderUnsupported is returned when a custom identity provider is
-	// added to a gateway that nothing applies one to (identityProviderMode UNSUPPORTED):
-	// recording it would let agent OAuth accept an issuer the gateway rejects. Maps to 409.
-	ErrGatewayIdentityProviderUnsupported = errors.New("custom identity providers can't be added to this gateway: its configuration is managed outside Agent Manager")
 	// ErrGatewayServesEnvironment is returned when unmapping a gateway from an environment whose
 	// agents, MCP proxies or LLM proxies are still placed on it. Maps to 409.
-	ErrGatewayServesEnvironment    = errors.New("gateway still serves the environment's artifacts")
-	ErrDeploymentNotFound          = errors.New("deployment not found")
-	ErrSystemTemplateImmutable     = errors.New("system templates cannot be modified or deleted")
-	ErrSystemTemplateOverride      = errors.New("cannot create user template with same handle as system template")
+	ErrGatewayServesEnvironment = errors.New("gateway still serves the environment's artifacts")
+	ErrDeploymentNotFound       = errors.New("deployment not found")
+	// ErrSystemTemplateImmutable: a built-in template's gateway settings ship with the module. Maps to 409.
+	ErrSystemTemplateImmutable     = errors.New("built-in LLM provider templates' gateway settings cannot be changed")
 	ErrGatewayHasDeployments       = errors.New("cannot delete gateway: it has active API deployments. Please undeploy all APIs before deleting the gateway")
 	ErrAPINotFound                 = errors.New("API not found")
 	ErrDeploymentNotActive         = errors.New("deployment not active")
 	ErrLLMProviderTemplateNotFound = errors.New("LLM provider template not found")
-	ErrLLMProviderTemplateExists   = errors.New("LLM provider template already exists")
-	ErrLLMProviderTemplateInUse    = errors.New("cannot delete LLM provider template: LLM providers use it. Switch those providers to another template or delete them first")
 	ErrLLMProviderNotFound         = errors.New("LLM provider not found")
 	ErrLLMProviderExists           = errors.New("LLM provider already exists")
-	ErrLLMProviderHasProxies       = errors.New("cannot delete LLM provider: it has associated LLM proxies. Please delete all proxies before deleting the provider")
-	ErrLLMProviderUndeployFailed   = errors.New("cannot delete LLM provider: undeploying it from its gateways failed. Retry, or undeploy manually before deleting")
-	ErrLLMProviderDeleteInProgress = errors.New("cannot delete LLM provider: a delete is already in progress for it")
-	ErrLLMProviderBeingDeleted     = errors.New("cannot create LLM proxy: the LLM provider is being deleted")
+	ErrLLMProviderUsedByBudgets    = errors.New("cannot delete LLM provider: budgets limit spend on it")
 	ErrLLMProxyNotFound            = errors.New("LLM proxy not found")
 	ErrLLMProxyExists              = errors.New("LLM proxy already exists")
 	ErrLLMProxyManagedByAMS        = errors.New("this LLM proxy is managed by an agent or monitor; change the agent's or monitor's LLM configuration instead")
@@ -110,10 +120,6 @@ var (
 	ErrMCPProxyExists            = errors.New("MCP proxy already exists")
 	ErrMCPProxyHasMappings       = errors.New("cannot delete MCP proxy: it has associated MCP proxy mappings. Please delete all mappings before deleting the proxy")
 	ErrMCPEnvAlreadyBound        = errors.New("environment is already assigned to another endpoint in this MCP proxy")
-	ErrURLUnreachable            = errors.New("URL unreachable")
-	ErrMCPServerUnauthorized     = errors.New("MCP server unauthorized")
-	ErrMCPResponseTooLarge       = errors.New("MCP response body too large")
-	ErrTooManyRequests           = errors.New("too many requests")
 	ErrDeploymentIsDeployed      = errors.New("deployment is currently deployed")
 	ErrDeploymentAlreadyDeployed = errors.New("deployment already deployed")
 	ErrGatewayIDMismatch         = errors.New("gateway ID mismatch")
@@ -132,11 +138,15 @@ var (
 	// agents have the platform inject them, so user-managed actions are rejected.
 	ErrAgentConfigNotExternal = errors.New("API key management is only available for external agents")
 	// ErrMCPProxyHandleInUse means the handle belongs to an org-level proxy, another
-	// project's proxy, or another artifact (409 HANDLE_IN_USE on the project routes).
+	// project's proxy, or another artifact (409 HANDLE_IN_USE).
 	ErrMCPProxyHandleInUse = errors.New("MCP proxy handle already in use")
-	// ErrMCPProxyProjectOwned means an org-level mutation targeted a project-scoped proxy
-	// (409 PROJECT_OWNED on the org routes). Project proxies change only via the project routes.
-	ErrMCPProxyProjectOwned = errors.New("MCP proxy belongs to a project and can only be changed through the project routes")
+	// ErrMCPProxyProjectOwned means an update or scope change targeted a project's proxy
+	// (409 PROJECT_OWNED). A project's proxy can be read, listed and deleted, but not changed.
+	ErrMCPProxyProjectOwned = errors.New("a project's MCP proxy cannot be changed, only read or deleted")
+	// ErrMCPProxySourceAgentExists means a delete targeted a project's proxy while the agent whose
+	// MCP endpoint it exposes still exists (409): deleting it would take the agent's endpoint off
+	// the gateways, and nothing would put it back.
+	ErrMCPProxySourceAgentExists = errors.New("cannot delete the MCP proxy: it exposes the MCP endpoint of an agent that still exists. Delete the agent first")
 	// ErrContextInUse means an artifact's gateway context, of any kind, equals, contains or sits under another
 	// artifact's context on the same vhost of the gateway (409 CONTEXT_IN_USE).
 	ErrContextInUse = errors.New("the context is already in use on the gateway")

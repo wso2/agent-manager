@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -44,13 +44,14 @@ func seedConfig(t *testing.T) (gwconfig.DefaultGateway, string) {
 	require.NoError(t, err)
 	return gwconfig.DefaultGateway{
 		Name: "default", DisplayName: "Default AI Gateway", Vhost: "http://gw.localhost:19080",
-		FunctionalityType: "BOTH", OrgOUID: seedOUID, Token: token,
+		FunctionalityType: "BOTH", Token: token,
 	}, token
 }
 
 func seedPlatform(t *testing.T) *gwtest.Core {
 	t.Helper()
 	return &gwtest.Core{
+		DefaultOrg: seedOUID,
 		GetEnvironmentFunc: func(_ context.Context, ouID, envName string) (*modkit.Environment, error) {
 			assert.Equal(t, seedOUID, ouID)
 			assert.Equal(t, gwmodels.DefaultEnvironmentName, envName)
@@ -124,13 +125,11 @@ func TestDefaultGatewaySeederRefusesTokenOfAnotherGateway(t *testing.T) {
 func TestDefaultGatewaySeederRegistersMissingGateway(t *testing.T) {
 	cfg, _ := seedConfig(t)
 	registered := &gwmodels.Gateway{UUID: uuid.New(), OUID: seedOUID, Name: "default", Vhost: cfg.Vhost}
-	lookups := 0
 	transactions := 0
 	repo := &gwrepomocks.GatewayRepositoryMock{
 		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) {
-			lookups++
-			// The seeder's lookup and RegisterGateway's uniqueness check find nothing; the read-back finds it.
-			if lookups <= 2 {
+			// Found only once the registration's transaction created it.
+			if transactions == 0 {
 				return nil, gwerr.ErrGatewayNotFound
 			}
 			return registered, nil
@@ -159,6 +158,43 @@ func TestDefaultGatewaySeederRejectsMalformedToken(t *testing.T) {
 }
 
 func hexOf(b []byte) string { return hex.EncodeToString(b) }
+
+func TestDefaultGatewayRegistersUnderTheCoreDefaultOrg(t *testing.T) {
+	cfg, _ := seedConfig(t)
+	registered := &gwmodels.Gateway{UUID: uuid.New(), OUID: "ou-x", Name: "default", Vhost: cfg.Vhost}
+	var orgs []string
+	created := false
+	repo := &gwrepomocks.GatewayRepositoryMock{
+		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) {
+			orgs = append(orgs, ouID)
+			if !created {
+				return nil, gwerr.ErrGatewayNotFound
+			}
+			return registered, nil
+		},
+		// The gateway exists once the registration's transaction ran.
+		TransactionFunc: func(fn func(tx *gorm.DB) error) error { created = true; return nil },
+		GetActiveTokenByPrefixFunc: func(ctx context.Context, prefix string) (*gwmodels.GatewayToken, error) {
+			return nil, gorm.ErrRecordNotFound
+		},
+		CreateTokenFunc: func(tok *gwmodels.GatewayToken) error { return nil },
+	}
+	var envOrg string
+	core := &gwtest.Core{
+		DefaultOrg: "ou-x",
+		GetEnvironmentFunc: func(_ context.Context, ouID, envName string) (*modkit.Environment, error) {
+			envOrg = ouID
+			return &modkit.Environment{ID: uuid.NewString(), Name: envName}, nil
+		},
+	}
+	s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, core, discardLogger())
+	require.NoError(t, s.Seed(context.Background()))
+	assert.Equal(t, "ou-x", envOrg)
+	require.NotEmpty(t, orgs)
+	for _, o := range orgs {
+		assert.Equal(t, "ou-x", o)
+	}
+}
 
 // Changing the setting takes effect on the next start; the gateway's other properties are kept.
 func TestDefaultGatewaySeederAppliesSecretDelivery(t *testing.T) {
@@ -189,80 +225,4 @@ func TestDefaultGatewaySeederAppliesSecretDelivery(t *testing.T) {
 	updated = nil
 	require.NoError(t, s.Seed(context.Background()))
 	assert.Nil(t, updated)
-}
-
-// thunderSeedRepo is a repository holding the default gateway, its token and the given
-// identity providers, recording what the seeder upserts.
-func thunderSeedRepo(gw *gwmodels.Gateway, providers []gwmodels.GatewayIdentityProvider,
-	upserted *[]*gwmodels.GatewayIdentityProvider,
-) *gwrepomocks.GatewayRepositoryMock {
-	return &gwrepomocks.GatewayRepositoryMock{
-		GetByNameAndOrgIDFunc: func(name, ouID string) (*gwmodels.Gateway, error) { return gw, nil },
-		GetActiveTokenByPrefixFunc: func(ctx context.Context, prefix string) (*gwmodels.GatewayToken, error) {
-			return nil, gorm.ErrRecordNotFound
-		},
-		CreateTokenFunc: func(tok *gwmodels.GatewayToken) error { return nil },
-		ListIdentityProvidersByGatewayFunc: func(gatewayID string) ([]gwmodels.GatewayIdentityProvider, error) {
-			return providers, nil
-		},
-		UpsertIdentityProviderFunc: func(p *gwmodels.GatewayIdentityProvider) error {
-			*upserted = append(*upserted, p)
-			return nil
-		},
-	}
-}
-
-func TestDefaultGatewaySeederRecordsThunderKeyManager(t *testing.T) {
-	cfg, _ := seedConfig(t)
-	cfg.ThunderIssuer, cfg.ThunderJWKSURL = "http://thunder.localhost:8080", "http://thunder:8080/oauth2/jwks"
-	gw := &gwmodels.Gateway{UUID: uuid.New(), OUID: seedOUID, Name: "default", Vhost: cfg.Vhost}
-	issuer := func(issuer string) gwmodels.GatewayIdentityProvider {
-		return gwmodels.GatewayIdentityProvider{
-			Name: gwmodels.ThunderKeyManagerIdentityProviderName, Issuer: issuer, JWKSUri: cfg.ThunderJWKSURL,
-			Type: gwmodels.IdentityProviderTypeSystem,
-		}
-	}
-
-	t.Run("recorded as a system provider when missing", func(t *testing.T) {
-		var upserted []*gwmodels.GatewayIdentityProvider
-		repo := thunderSeedRepo(gw, nil, &upserted)
-		s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, seedPlatform(t), discardLogger())
-		require.NoError(t, s.Seed(context.Background()))
-
-		require.Len(t, upserted, 1)
-		p := upserted[0]
-		assert.Equal(t, gw.UUID, p.GatewayUUID)
-		assert.Equal(t, "ThunderKeyManager", p.Name)
-		assert.Equal(t, cfg.ThunderIssuer, p.Issuer)
-		assert.Equal(t, cfg.ThunderJWKSURL, p.JWKSUri)
-		assert.Equal(t, gwmodels.IdentityProviderTypeSystem, p.Type)
-	})
-
-	t.Run("a matching record is kept", func(t *testing.T) {
-		var upserted []*gwmodels.GatewayIdentityProvider
-		repo := thunderSeedRepo(gw, []gwmodels.GatewayIdentityProvider{issuer(cfg.ThunderIssuer)}, &upserted)
-		s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, seedPlatform(t), discardLogger())
-		require.NoError(t, s.Seed(context.Background()))
-		assert.Empty(t, upserted)
-	})
-
-	t.Run("a changed issuer is updated", func(t *testing.T) {
-		var upserted []*gwmodels.GatewayIdentityProvider
-		repo := thunderSeedRepo(gw, []gwmodels.GatewayIdentityProvider{issuer("http://old-idp")}, &upserted)
-		s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, seedPlatform(t), discardLogger())
-		require.NoError(t, s.Seed(context.Background()))
-		require.Len(t, upserted, 1)
-		assert.Equal(t, cfg.ThunderIssuer, upserted[0].Issuer)
-	})
-
-	t.Run("nothing is recorded without an issuer", func(t *testing.T) {
-		cfg := cfg
-		cfg.ThunderIssuer, cfg.ThunderJWKSURL = "", ""
-		var upserted []*gwmodels.GatewayIdentityProvider
-		repo := thunderSeedRepo(gw, nil, &upserted)
-		s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, seedPlatform(t), discardLogger())
-		require.NoError(t, s.Seed(context.Background()))
-		assert.Empty(t, upserted)
-		assert.Empty(t, repo.ListIdentityProvidersByGatewayCalls())
-	})
 }

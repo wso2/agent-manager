@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -31,8 +31,11 @@ type Artifact struct {
 	Kind      string    `gorm:"column:kind" json:"kind"`
 	OUID      string    `gorm:"column:org_id" json:"-"`
 	InCatalog bool      `gorm:"column:in_catalog" json:"inCatalog"`
-	CreatedAt time.Time `gorm:"column:created_at" json:"created_at"`
-	UpdatedAt time.Time `gorm:"column:updated_at" json:"updated_at"`
+	// AgentUUID is the agent a per-environment agent artifact belongs to, so its teardown finds it by the agent's id;
+	// nil for every other artifact.
+	AgentUUID *uuid.UUID `gorm:"column:agent_id" json:"-"`
+	CreatedAt time.Time  `gorm:"column:created_at" json:"created_at"`
+	UpdatedAt time.Time  `gorm:"column:updated_at" json:"updated_at"`
 }
 
 // TableName returns the table name for the Artifact model

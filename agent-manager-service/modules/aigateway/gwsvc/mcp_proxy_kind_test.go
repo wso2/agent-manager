@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -33,9 +33,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
@@ -58,12 +59,17 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	f := &mcpFixture{proxyFixture: newProxyFixture(t)}
 	gormDB := db.GetDB()
 	gateways := gwrepo.NewGatewayRepo(gormDB)
-	kind := NewMCPProxyKind(gormDB, gateways, f.sync.repo, nil, nil)
+	// The MCP server the proxies a test saves front, on a public address.
+	servers := &gwtest.Core{}
+	servers.AddMCPServer(f.sync.ouID, modkit.MCPServer{
+		ID: uuid.NewString(), Handle: mcpFixtureServer, Upstream: modkit.Upstream{URL: "https://1.1.1.1/mcp"},
+	}, "")
+	kind := NewMCPProxyKind(gormDB, servers, gateways, f.sync.repo, nil, nil)
 	core := reconcile.NewCore(gormDB, f.sync.repo, f.hub, reconcile.Kinds{kind},
 		reconcile.Config{Lease: time.Minute, AttemptBudget: 3}, slog.New(slog.DiscardHandler))
 	f.worker = reconcile.NewWorker(core, slog.New(slog.DiscardHandler))
 	f.svc = &MCPProxyService{
-		db: gormDB, tx: NewTxRunner(gormDB), repo: gwrepo.NewMCPProxyRepo(gormDB, repositories.NewCoreReadAPI(gormDB), gwtest.NewSecrets()), deploymentRepo: f.sync.repo,
+		coreAPI: servers, db: gormDB, tx: NewTxRunner(gormDB), repo: gwrepo.NewMCPProxyRepo(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil)), deploymentRepo: f.sync.repo,
 		gatewayRepo: gateways, artifactRepo: gwrepo.NewArtifactRepo(gormDB, gwtest.NewSecrets()),
 		mcpProxyScopeRepo: gwrepo.NewMCPProxyScopeRepository(gormDB), logger: slog.New(slog.DiscardHandler),
 		endpointRepo: gwrepo.NewMCPProxyEndpointRepository(gormDB), core: core, kind: kind,
@@ -81,8 +87,8 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 	proxy.Endpoints[0].Environments[0].EnvironmentUUID = f.env
 	proxy.Endpoints[0].Environments[0].ArtifactUUID = f.artifact
 	proxy.Endpoints[0].Environments[0].MCPProxyUUID = proxy.UUID
-	// The stored credential lives where the proxy's endpoint keeps it.
-	ref := gwsecret.MCPEndpoint(proxy.UUID, proxy.Endpoints[0].Handle)
+	// A source-backed proxy's binding keeps its own upstream, with a credential stored as a secret.
+	ref := "mcp-proxies/" + proxy.UUID.String() + "/upstream-auth"
 	proxy.Endpoints[0].Configuration.Upstream.Auth.SecretRef = &ref
 	require.NoError(t, gormDB.Transaction(func(tx *gorm.DB) error {
 		handle := mcpProxyEnvArtifactHandle(proxy.Handle, "primary", f.env.String())
@@ -91,7 +97,7 @@ func newMCPFixture(t *testing.T) *mcpFixture {
 		}); err != nil {
 			return err
 		}
-		return gwrepo.NewMCPProxyRepo(gormDB, repositories.NewCoreReadAPI(gormDB), gwtest.NewSecrets()).Create(context.Background(), tx, proxy, proxy.Handle, proxy.Handle,
+		return gwrepo.NewMCPProxyRepo(gormDB, repositories.NewCoreReadAPI(gormDB, nil, nil)).Create(context.Background(), tx, proxy, proxy.Handle, proxy.Handle,
 			"v1.0", f.sync.ouID, nil, nil)
 	}))
 	loaded, err := f.svc.repo.GetByUUID(context.Background(), proxy.UUID.String(), f.sync.ouID)
@@ -234,15 +240,18 @@ func TestAgentMCPBindingTeardownDeletesInTheDeletingTransaction(t *testing.T) {
 	assert.Nil(t, f.mcpRow(t, gateway))
 }
 
+// mcpFixtureServer is the handle of the MCP server the proxies newMCPFixture's service saves front.
+const mcpFixtureServer = "fixture-server"
+
 // invalidMCPRequest is a proxy whose one endpoint, bound to env, takes its API key from a cookie: it only fails
 // when rendered.
 func invalidMCPRequest(handle string, env uuid.UUID) *gwmodels.MCPProxyDTO {
 	enabled := true
+	server := mcpFixtureServer
 	return &gwmodels.MCPProxyDTO{
-		ID: handle, Name: handle, Version: "v1.0",
+		ID: handle, Name: handle, Version: "v1.0", McpServer: &server,
 		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
 			ID:           "primary",
-			Upstream:     gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{URL: "https://1.1.1.1/mcp"}},
 			Security:     &gwmodels.SecurityConfig{Enabled: &enabled, APIKey: &gwmodels.APIKeySecurity{Enabled: &enabled, In: "cookie"}},
 			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: env.String()}},
 		}},
@@ -369,49 +378,99 @@ func TestRemoveEnvironmentFromEndpoints_OrgProxyUnchanged(t *testing.T) {
 	assert.EqualValues(t, 1, endpoints)
 }
 
-// Clearing an endpoint's upstream credential with an empty value removes it from the saved endpoint, the secret
-// store and the gateway's configuration, instead of keeping the stored reference.
-func TestMCPUpdateClearingTheUpstreamCredentialRemovesIt(t *testing.T) {
-	ctx := context.Background()
-	f := newMCPFixture(t)
-	gateway := f.mapGateway(t, f.env)
-	secrets, ok := f.svc.secrets.(*gwtest.Secrets)
-	require.True(t, ok)
-	endpoint := f.proxy.Endpoints[0]
-	ref := *endpoint.Configuration.Upstream.Auth.SecretRef
-	header := *endpoint.Configuration.Upstream.Auth.Header
-	require.NoError(t, secrets.Put(ctx, f.sync.ouID, ref, "old-backend-key"))
-	require.NoError(t, f.deploy(t))
-	pulled, err := f.sync.repo.GetPullable(ctx, f.sync.ouID, f.artifact, gateway.String())
-	require.NoError(t, err)
-	require.Contains(t, string(pulled.Content), header, "the deployed configuration sends the credential")
-
-	// The loaded proxy carries no handle; the fixture names it after its UUID.
-	handle := "mcp-" + f.proxy.UUID.String()[:8]
-	empty, gatewayID := "", gateway.String()
-	req := &gwmodels.MCPProxyDTO{
-		ID: handle, Name: "Weather", Version: "v1.0",
-		Endpoints: []gwmodels.MCPProxyEndpointDTO{{
-			ID: endpoint.Handle,
-			Upstream: gwmodels.UpstreamConfig{Main: &gwmodels.UpstreamEndpoint{
-				URL: endpoint.Configuration.Upstream.URL, Auth: &gwmodels.UpstreamAuth{Value: &empty},
-			}},
-			Environments: []gwmodels.MCPEndpointEnvironmentDTO{{EnvironmentUUID: f.env.String(), GatewayID: &gatewayID}},
-		}},
+// deletable lets the fixture service run a proxy delete's resource-server cleanup, over an organization with no
+// environments to clean.
+func (f *mcpFixture) deletable() {
+	f.svc.coreAPI.(*gwtest.Core).ListEnvironmentsFunc = func(context.Context, string) ([]*modkit.Environment, error) {
+		return []*modkit.Environment{}, nil
 	}
-	_, err = f.svc.Update(ctx, f.sync.ouID, handle, req)
-	require.NoError(t, err)
+}
 
-	saved, err := f.svc.repo.GetByUUID(ctx, f.proxy.UUID.String(), f.sync.ouID)
-	require.NoError(t, err)
-	require.Len(t, saved.Endpoints, 1)
-	require.NotNil(t, saved.Endpoints[0].Configuration.Upstream)
-	assert.Nil(t, saved.Endpoints[0].Configuration.Upstream.Auth, "the saved endpoint has no credential")
-	_, err = secrets.Get(ctx, f.sync.ouID, ref)
-	assert.ErrorIs(t, err, modkit.ErrNotFound, "the stored credential is deleted")
+// proxyRows counts the fixture proxy's own row and its binding's gateway artifact.
+func (f *mcpFixture) proxyRows(t *testing.T) (proxies, artifacts int64) {
+	t.Helper()
+	gormDB := db.GetDB()
+	require.NoError(t, gormDB.Model(&gwmodels.MCPProxy{}).Where("id = ?", f.proxy.UUID).Count(&proxies).Error)
+	require.NoError(t, gormDB.Model(&gwmodels.Artifact{}).Where("id = ?", f.artifact).Count(&artifacts).Error)
+	return proxies, artifacts
+}
 
-	pulled, err = f.sync.repo.GetPullable(ctx, f.sync.ouID, f.artifact, gateway.String())
-	require.NoError(t, err)
-	assert.NotContains(t, string(pulled.Content), header, "the gateway configuration no longer sends the credential")
-	assert.NotContains(t, string(pulled.Content), ref)
+// A proxy delete whose gateway teardown fails returns the error and keeps the proxy, its binding's artifact and
+// its deployment, so a retry still finds everything to tear down.
+func TestMCPProxyDeleteThatCannotTearDownKeepsTheProxy(t *testing.T) {
+	f := newMCPFixture(t)
+	f.deletable()
+	gateway := f.mapGateway(t, f.env)
+	require.NoError(t, f.deploy(t))
+	published := len(f.hub.published)
+	f.hub.fail = func(evt eventhub.Event) error {
+		if evt.EventType == "mcpproxy.deleted" {
+			return errors.New("event store unavailable")
+		}
+		return nil
+	}
+
+	require.Error(t, f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy)))
+
+	proxies, artifacts := f.proxyRows(t)
+	assert.EqualValues(t, 1, proxies, "the proxy stays, so the delete can be retried")
+	assert.EqualValues(t, 1, artifacts, "the binding's artifact stays")
+	assert.NotNil(t, f.mcpRow(t, gateway), "the deployment stays")
+	assert.Len(t, f.hub.published, published, "no gateway is told")
+
+	f.hub.fail = nil
+	require.NoError(t, f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy)), "the retry deletes it")
+	proxies, artifacts = f.proxyRows(t)
+	assert.Zero(t, proxies)
+	assert.Zero(t, artifacts)
+	assert.Nil(t, f.mcpRow(t, gateway))
+}
+
+// An agent reference the in-use check didn't see refuses the delete at the proxy row, before anything is torn down:
+// the caller gets the conflict and the binding stays deployed.
+func TestMCPProxyDeleteRefusedInUseLeavesTheDeployment(t *testing.T) {
+	f := newMCPFixture(t)
+	f.deletable()
+	gateway := f.mapGateway(t, f.env)
+	require.NoError(t, f.deploy(t))
+	published := len(f.hub.published)
+	gormDB := db.GetDB()
+	config, now := uuid.New(), time.Now().UTC()
+	require.NoError(t, gormDB.Exec(`INSERT INTO mod_ai_gateway_agent_model_configs
+		(id, org_id, agent_id, name, type, created_at, updated_at) VALUES (?, ?, ?, ?, 'mcp', ?, ?)`,
+		config, f.sync.ouID, uuid.New(), "weather", now, now).Error)
+	require.NoError(t, gormDB.Exec(`INSERT INTO mod_ai_gateway_agent_model_config_mcp
+		(config_id, org_id, mcp_proxy_id, created_at, updated_at) VALUES (?, ?, ?, ?, ?)`,
+		config, f.sync.ouID, f.proxy.UUID, now, now).Error)
+
+	err := f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy))
+
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyHasMappings)
+	proxies, artifacts := f.proxyRows(t)
+	assert.EqualValues(t, 1, proxies)
+	assert.EqualValues(t, 1, artifacts, "the binding's artifact is untouched")
+	assert.NotNil(t, f.mcpRow(t, gateway), "the deployment is untouched")
+	assert.Len(t, f.hub.published, published, "no gateway is told to drop it")
+}
+
+// A row missing in a teardown step after the proxy row's delete is a failure of that step, not a missing proxy:
+// the caller gets the error, not a 404 for a proxy that still exists.
+func TestMCPProxyDeleteNotFoundInTeardownIsNotAMissingProxy(t *testing.T) {
+	f := newMCPFixture(t)
+	f.deletable()
+	f.mapGateway(t, f.env)
+	require.NoError(t, f.deploy(t))
+	f.hub.fail = func(evt eventhub.Event) error {
+		if evt.EventType == "mcpproxy.deleted" {
+			return gorm.ErrRecordNotFound
+		}
+		return nil
+	}
+
+	err := f.svc.Delete(context.Background(), f.sync.ouID, proxyHandleOf(f.proxy))
+
+	require.ErrorIs(t, err, gorm.ErrRecordNotFound, "the step's error reaches the caller")
+	assert.NotErrorIs(t, err, gwerr.ErrMCPProxyNotFound)
+	proxies, _ := f.proxyRows(t)
+	assert.EqualValues(t, 1, proxies, "the proxy stays")
 }

@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -49,8 +49,12 @@ export interface AppConfig {
   configDiscoveryBaseUrl?: string;
   /** Gateway control plane URL (default: http://localhost:9243). Used for gateway setup commands. */
   gatewayControlPlaneUrl?: string;
-  /** Gateway version used in setup commands (default: v2026.09.24). */
-  gatewayVersion?: string;
+  /**
+   * The internal server as an API portal reaches it, for the AI Hub's webhook target URL.
+   * Unset: the URL shows a placeholder (the gateways' address is not used: a portal may
+   * reach the control plane differently).
+   */
+  portalControlPlaneUrl?: string;
   /**
    * Agent Manager release version (e.g. v0.15.0); pins links to files published
    * from this release (git tag amp/vX.Y.Z).
@@ -106,13 +110,6 @@ export interface AppConfig {
    * generated add-environment.sh command, and to build the handle preview.
    */
   idpHostBaseDomain?: string;
-  /**
-   * Whether this deployment serves env-Thunder over TLS. Mirrors the
-   * backend's TLS_ENABLED. Piped into the Create Environment drawer's
-   * generated command so the chained add-environment-thunder.sh script
-   * provisions the matching scheme.
-   */
-  tlsEnabled?: boolean;
   guardrailsCatalogUrl: string;
   guardrailsDefinitionBaseUrl: string;
   /**
@@ -153,12 +150,6 @@ export interface AppConfig {
      * preview that deploys nothing.
      */
     marketplace?: boolean;
-    /**
-     * UI modules ("ai-observability") or pages ("ai-observability/traces") the
-     * deployment turns on besides what the server's UI manifest lists, from
-     * CONSOLE_UI_MODULES_ENABLE (comma- or space-separated).
-     */
-    enable?: string[];
   };
 }
 

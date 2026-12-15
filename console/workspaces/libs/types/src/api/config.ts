@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -31,32 +31,15 @@ export interface ConfigResponse {
    * false. Absent is treated as false.
    */
   eventsEnabled?: boolean;
-}
-
-// GET /api/v1/ui-manifest: the console UI the core and its active modules
-// offer, filtered by the caller's permissions.
-export interface UIManifestNavItem {
-  label: string;
-  page: string;
-}
-
-export interface UIManifestSlot {
-  slot: string;
-  component: string;
-}
-
-export interface UIManifestModule {
-  /** "core", or the name of an active backend module. */
-  name: string;
-  version?: string;
-  /** Pages of the console's built-in UI modules, as "<console module>/<page>". */
-  pages: string[];
-  nav: UIManifestNavItem[];
-  slots: UIManifestSlot[];
-}
-
-export interface UIManifestResponse {
-  modules: UIManifestModule[];
-  /** Every page the caller may open, as "<console module>/<page>". */
-  pages: string[];
+  /**
+   * Whether cost management is on. The console hides the Cost pages when
+   * false. Absent is treated as true.
+   */
+  costManagementEnabled?: boolean;
+  /**
+   * The server modules that are on, by name ("ai-gateway"). A console UI
+   * module runs its pages only while its serverModule is listed, and shows
+   * them locked otherwise. Read at boot; changes only with a restart.
+   */
+  modules?: string[];
 }

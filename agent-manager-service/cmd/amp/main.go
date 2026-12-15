@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -15,14 +15,15 @@
 // under the License.
 
 // Command amp is the full distribution: the core plus every first-party
-// module. Linking a module does not install it; `amp module install` does,
-// and the server installs the AI Gateway at boot unless it was installed
-// before or a modules list is declared.
+// module. Linking a module does not turn it on: the modules list in amp.yaml
+// (or AMP_MODULES) does, and with no list the default product's modules
+// (config/products.yaml) are on.
 package main
 
 import (
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/cli"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all" // link every module
 )
 
-func main() { cli.Main("amp", "ai-gateway") }
+func main() { cli.Main("amp", config.MustLookupProduct(config.DefaultProduct).Modules...) }

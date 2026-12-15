@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -157,6 +157,15 @@ func redactDetails(action Action, details map[string]any) map[string]any {
 				v = sanitizeURL(s)
 			}
 		}
+		if kind == KindURIList {
+			if list, isList := v.([]string); isList {
+				sanitized := make([]string, len(list))
+				for i, s := range list {
+					sanitized[i] = sanitizeURI(s)
+				}
+				v = sanitized
+			}
+		}
 		out[k] = scrubValue(v)
 	}
 
@@ -209,6 +218,22 @@ func sanitizeURL(raw string) string {
 		out += "[redacted-components]"
 	}
 	return out
+}
+
+// sanitizeURI is sanitizeURL for a URI that need not be a URL. A URI with a
+// scheme and no host, such as urn:example:api, has nothing in its authority to
+// hold a credential, but its query and fragment can, so only its scheme and
+// opaque part are kept.
+func sanitizeURI(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err == nil && u.Host == "" && u.Scheme != "" && u.Opaque != "" {
+		out := u.Scheme + ":" + u.Opaque
+		if u.RawQuery != "" || u.Fragment != "" {
+			out += "[redacted-components]"
+		}
+		return out
+	}
+	return sanitizeURL(raw)
 }
 
 // scrubValue sanitises a detail value. Only scalars and string slices can reach

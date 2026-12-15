@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -311,7 +311,7 @@ func TestFromURL_FlagsOverride(t *testing.T) {
 // `agent traces --from-url` ignores selectedTrace.
 func TestFromURL_ListIgnoresSelectedTrace(t *testing.T) {
 	run := mustRun(t, "traces", "--from-url", consolePath+"?selectedTrace="+testTraceID)
-	if run.paths[0] != "/api/v1/traces" || run.requests[0].Has("selectedTrace") {
+	if run.paths[0] != "/traces" || run.requests[0].Has("selectedTrace") {
 		t.Errorf("path = %q, query = %v; want the plain list", run.paths[0], run.requests[0])
 	}
 }
@@ -354,7 +354,7 @@ func TestTraceFromURL(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			run := mustRun(t, tc.args...)
-			if want := "/api/v1/traces/" + tc.trace + "/spans"; run.paths[0] != want {
+			if want := "/traces/" + tc.trace + "/spans"; run.paths[0] != want {
 				t.Errorf("path = %q, want %q", run.paths[0], want)
 			}
 			q := run.requests[0]
@@ -427,7 +427,7 @@ func TestConsoleURL_DefaultsUnchanged(t *testing.T) {
 		keys = append(keys, k)
 	}
 	sort.Strings(keys)
-	want := []string{"agent", "endTime", "limit", "organization", "project", "startTime"}
+	want := []string{"endTime", "limit", "startTime"}
 	if !slices.Equal(keys, want) {
 		t.Errorf("trace query keys = %v, want %v", keys, want)
 	}

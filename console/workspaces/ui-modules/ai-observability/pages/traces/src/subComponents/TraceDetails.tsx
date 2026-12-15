@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -16,39 +16,38 @@
  * under the License.
  */
 
-import { Box, Divider, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
-import {
-  useTrace,
-  useTraceScores,
-  useSpanDetail,
-} from "@agent-management-platform/api-client";
-import {
-  FadeIn,
-  NoDataFound,
-  TraceExplorer,
-} from "@agent-management-platform/views";
-import { useParams } from "react-router-dom";
-import {
-  Span,
-  EvaluatorScoreWithMonitor,
-  TraceSpanSummary,
-} from "@agent-management-platform/types";
+import { Box, Card, CircularProgress, Stack, Typography } from "@wso2/oxygen-ui";
+import { useTrace, useSpanDetail } from "@agent-management-platform/api-client";
+import { FadeIn, NoDataFound } from "@agent-management-platform/views";
+import { Span, TraceSpanSummary } from "@agent-management-platform/types";
 import { Workflow } from "@wso2/oxygen-ui-icons-react";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { SpanDetailsPanel } from "./SpanDetailsPanel";
-import { SpanDetailsPanelSkeleton } from "./spanDetails/SpanDetailsPanelSkeleton";
+import { fadeInSx } from "./spanTree/motion";
+import { SpanTreeTable } from "./spanTree/SpanTreeTable";
 
-function TraceDetailsSkeleton() {
+/** A centred spinner filling the space it stands in for (UX_GUIDELINES.md §3). */
+function Loading({ label }: { label: string }) {
   return (
-    <Stack direction="row" height="calc(100vh - 64px)" gap={1}>
-      <Skeleton variant="rounded" width="55%" height="100%" />
-      <Divider orientation="vertical" flexItem />
-      <Skeleton variant="rounded" width="45%" height="100%" />
-    </Stack>
+    <Box
+      sx={{
+        flex: 1,
+        minHeight: 0,
+        height: "100%",
+        display: "flex",
+        alignItems: "center",
+        justifyContent: "center",
+      }}
+    >
+      <CircularProgress size={32} aria-label={label} />
+    </Box>
   );
 }
 
-/** Adapts a list-summary to the Span shape expected by TraceExplorer.
+// The span details panel's widest, so a maximized drawer gives the rest to the tree.
+const SPAN_DETAILS_MAX_PX = 720;
+
+/** Adapts a list-summary to the Span shape SpanTreeTable reads.
  *  Field names differ between the two backend endpoints:
  *  spanName → name, durationNs → durationInNanos.
  *  spanKind (name-based detection) is mapped into ampAttributes.kind so the
@@ -71,6 +70,8 @@ function traceSpanSummaryToSpan(s: TraceSpanSummary): Span {
     endTime: s.endTime,
     durationInNanos: s.durationNs,
     ampAttributes,
+    tokenUsage: s.tokenUsage,
+    source: s.source,
   };
 }
 
@@ -93,15 +94,10 @@ export function TraceDetails({
   endTime,
 }: TraceDetailsProps) {
   const {
-    orgId = "default",
-    projectId = "default",
-    agentId = "default",
-  } = useParams();
-
-  const {
     data: traceDetails,
     isPending: isTracePending,
     isError: isTraceError,
+    isTruncated,
   } = useTrace(
     organization,
     project,
@@ -120,7 +116,7 @@ export function TraceDetails({
   );
 
   const spanKey = useMemo(
-    () => traceDetails?.spans?.map((s) => s.spanId).join(',') ?? '',
+    () => traceDetails?.spans?.map((s) => s.spanId).join(",") ?? "",
     [traceDetails?.spans],
   );
 
@@ -137,7 +133,7 @@ export function TraceDetails({
       const root = spans.find((s) => !s.parentSpanId?.trim()) ?? spans[0];
       return root?.spanId ?? null;
     });
-  // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [traceId, spanKey]);
 
   const {
@@ -145,6 +141,7 @@ export function TraceDetails({
     isPending: isSpanDetailPending,
     isError: isSpanDetailError,
   } = useSpanDetail(
+    { organization, project, agent: component },
     traceId,
     selectedSpanId,
     !!traceDetails?.spans?.length && !!selectedSpanId,
@@ -153,71 +150,25 @@ export function TraceDetails({
   const panelSpan =
     spanDetail && spanDetail.spanId === selectedSpanId ? spanDetail : null;
 
-  // Span details arrive one selection at a time, but the summaries the tree falls
-  // back to carry no token usage. Without this the token chip of an already-loaded
-  // span disappears as soon as another span is selected.
-  const [loadedSpans, setLoadedSpans] = useState<Record<string, Span>>({});
-
-  useEffect(() => setLoadedSpans({}), [traceId]);
-
-  useEffect(() => {
-    if (!panelSpan) return;
-    setLoadedSpans((prev) =>
-      prev[panelSpan.spanId] === panelSpan
-        ? prev
-        : { ...prev, [panelSpan.spanId]: panelSpan },
-    );
-  }, [panelSpan]);
-
-  const spansForExplorer = useMemo(() => {
-    if (!traceDetails?.spans?.length) return [];
-    return traceDetails.spans.map((s) => {
-      const base = loadedSpans[s.spanId] ?? traceSpanSummaryToSpan(s);
-      // Pin the tree icon to the summary's name-based kind so it never flips on selection.
-      return s.spanKind
-        ? { ...base, ampAttributes: { ...base.ampAttributes, kind: s.spanKind } }
-        : base;
-    });
-  }, [traceDetails?.spans, loadedSpans]);
+  // The tree reads only the span summaries, which carry each span's kind, status
+  // and tokens, so opening a span's details never changes its row.
+  const spansForExplorer = useMemo(
+    () => (traceDetails?.spans ?? []).map(traceSpanSummaryToSpan),
+    [traceDetails?.spans],
+  );
 
   const displaySelectedSpan = useMemo(() => {
     if (!selectedSpanId) return null;
     return spansForExplorer.find((s) => s.spanId === selectedSpanId) ?? null;
   }, [spansForExplorer, selectedSpanId]);
 
-  const showSpanDetailSkeleton =
+  const showSpanDetailLoading =
     !!selectedSpanId &&
     !isSpanDetailError &&
     (isSpanDetailPending || spanDetail?.spanId !== selectedSpanId);
 
-  const { data: traceScoresData } = useTraceScores({
-    orgName: orgId,
-    projName: projectId,
-    agentName: agentId,
-    traceId,
-  });
-
-  const { traceEvalScores, spanScoresMap } = useMemo(() => {
-    const traceEvals: EvaluatorScoreWithMonitor[] = [];
-    const spanMap = new Map<string, EvaluatorScoreWithMonitor[]>();
-
-    for (const monitor of traceScoresData?.monitors ?? []) {
-      for (const ev of monitor.evaluators) {
-        traceEvals.push({ ...ev, monitorName: monitor.monitorName });
-      }
-      for (const span of monitor.spans) {
-        const existing = spanMap.get(span.spanId) ?? [];
-        for (const ev of span.evaluators) {
-          existing.push({ ...ev, monitorName: monitor.monitorName });
-        }
-        spanMap.set(span.spanId, existing);
-      }
-    }
-    return { traceEvalScores: traceEvals, spanScoresMap: spanMap };
-  }, [traceScoresData]);
-
   if (isTracePending) {
-    return <TraceDetailsSkeleton />;
+    return <Loading label="Loading trace" />;
   }
 
   if (isTraceError) {
@@ -245,22 +196,47 @@ export function TraceDetails({
     );
   }
 
+  // Fills the drawer body exactly, so the drawer never scrolls: the span table and
+  // the span's details each scroll inside their own card.
   return (
-    <FadeIn>
-      <Stack direction="row" height="calc(100vh - 72px)">
-        <Box sx={{ width: "45%" }} pr={1} overflow="auto">
-          {traceId && (
-            <TraceExplorer
-              onOpenAttributesClick={handleOpenAttributesClick}
-              selectedSpan={displaySelectedSpan}
-              spans={spansForExplorer}
-            />
-          )}
-        </Box>
-        <Divider orientation="vertical" flexItem />
-        <Box sx={{ width: "55%" }}>
-          {showSpanDetailSkeleton ? (
-            <SpanDetailsPanelSkeleton />
+    <Stack
+      direction="row"
+      sx={{ flex: 1, minHeight: 0, height: "100%", ...fadeInSx }}
+    >
+      {/* The tree takes what the details leave, so a maximized drawer widens the tree. */}
+      <Box
+        sx={{
+          flex: 1,
+          minWidth: 0,
+          pr: 1,
+          minHeight: 0,
+          display: "flex",
+          flexDirection: "column",
+        }}
+      >
+        {traceId && (
+          <SpanTreeTable
+            key={traceId}
+            onSelect={handleOpenAttributesClick}
+            selectedSpanId={displaySelectedSpan?.spanId ?? null}
+            spans={spansForExplorer}
+            totalSpans={isTruncated ? traceDetails?.totalCount : undefined}
+          />
+        )}
+      </Box>
+      {/* The span's details sit in a card, like the span table beside them. Their share
+          stops growing past a readable width. */}
+      <Box sx={{ width: "55%", maxWidth: SPAN_DETAILS_MAX_PX, flexShrink: 0, pl: 1, minHeight: 0 }}>
+        <Card
+          sx={{
+            height: "100%",
+            display: "flex",
+            flexDirection: "column",
+            overflow: "hidden",
+          }}
+        >
+          {showSpanDetailLoading ? (
+            <Loading label="Loading span" />
           ) : isSpanDetailError ? (
             <Box sx={{ p: 2 }}>
               <Typography color="error">
@@ -268,22 +244,10 @@ export function TraceDetails({
               </Typography>
             </Box>
           ) : (
-            <SpanDetailsPanel
-              span={panelSpan}
-              evaluatorScores={
-                panelSpan
-                  ? !panelSpan.parentSpanId
-                    ? [
-                        ...traceEvalScores,
-                        ...(spanScoresMap.get(panelSpan.spanId) ?? []),
-                      ]
-                    : spanScoresMap.get(panelSpan.spanId)
-                  : undefined
-              }
-            />
+            <SpanDetailsPanel span={panelSpan} tokens={displaySelectedSpan?.tokenUsage} />
           )}
-        </Box>
-      </Stack>
-    </FadeIn>
+        </Card>
+      </Box>
+    </Stack>
   );
 }

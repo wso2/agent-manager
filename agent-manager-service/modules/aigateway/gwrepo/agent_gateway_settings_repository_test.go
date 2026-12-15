@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -73,35 +73,4 @@ func TestAgentConfigCreateIfAbsentInsertsDefaults(t *testing.T) {
 	assert.True(t, got.EnableApiKeySecurity)
 	assert.Equal(t, []string{"*"}, got.CORSAllowOrigins)
 	assert.Nil(t, got.CardCORSEnabled, "the card inherits the agent's CORS")
-}
-
-func TestAgentConfigDeleteForEnvironmentDropsEveryAgentsConfig(t *testing.T) {
-	repo := NewAgentConfigRepo(db.GetDB())
-	ctx := context.Background()
-	ouID := testOrg(t)
-	agentA, agentB := "cfg-a-"+uuid.New().String()[:8], "cfg-b-"+uuid.New().String()[:8]
-	seedAgent(t, ouID, "checkout", agentA, "dev", "prod")
-	seedAgent(t, ouID, "checkout", agentB)
-	newConfig := func(agent, env string) *gwmodels.AgentConfig {
-		return &gwmodels.AgentConfig{
-			OUID: ouID, ProjectName: "checkout", AgentName: agent, EnvironmentName: env,
-			OAuthHeaderName: gwmodels.DefaultOAuthHeaderName, OAuthAuthHeaderPrefix: gwmodels.DefaultOAuthAuthHeaderPrefix,
-		}
-	}
-	t.Cleanup(func() {
-		_ = repo.DeleteAllByAgent(ctx, ouID, "checkout", agentA)
-		_ = repo.DeleteAllByAgent(ctx, ouID, "checkout", agentB)
-	})
-	require.NoError(t, repo.Upsert(ctx, newConfig(agentA, "dev")))
-	require.NoError(t, repo.Upsert(ctx, newConfig(agentB, "dev")))
-	require.NoError(t, repo.Upsert(ctx, newConfig(agentA, "prod")))
-
-	require.NoError(t, repo.DeleteForEnvironment(ctx, ouID, "dev"))
-
-	_, err := repo.Get(ctx, ouID, "checkout", agentA, "dev")
-	assert.ErrorIs(t, err, ErrAgentConfigNotFound)
-	_, err = repo.Get(ctx, ouID, "checkout", agentB, "dev")
-	assert.ErrorIs(t, err, ErrAgentConfigNotFound)
-	_, err = repo.Get(ctx, ouID, "checkout", agentA, "prod")
-	assert.NoError(t, err, "other environments keep their configs")
 }

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,10 +18,10 @@ package gwctl
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"strconv"
 
@@ -31,11 +31,9 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtrack"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
@@ -48,7 +46,6 @@ type MCPProxyController interface {
 	GetMCPProxy(w http.ResponseWriter, r *http.Request)
 	UpdateMCPProxy(w http.ResponseWriter, r *http.Request)
 	DeleteMCPProxy(w http.ResponseWriter, r *http.Request)
-	FetchServerInfo(w http.ResponseWriter, r *http.Request)
 }
 
 type mcpProxyController struct {
@@ -74,7 +71,7 @@ func NewMCPProxyController(
 	}
 }
 
-// CreateMCPProxy handles POST /m/ai-gateway/mcp-proxies.
+// CreateMCPProxy handles POST /api/v1/mcp-proxies.
 func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -94,12 +91,6 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 		writeDocumentError(w, ctx, "CreateMCPProxy", ouID, err)
 		return
 	}
-
-	// amp.connections.create-mcp-proxy's probed_first dimension: fetch-server-info
-	// returns the same prompts/resources/tools shape carried on an endpoint's
-	// Capabilities, so an endpoint arriving with Capabilities already set is the
-	// signal that the caller probed the server before registering it.
-	gwtrack.Set(ctx, "probed_first", mcpProxyWasProbedFirst(req.Endpoints))
 
 	resp, err := c.mcpProxyService.Create(ctx, ouID, "system", req)
 	if err != nil {
@@ -138,7 +129,7 @@ func (c *mcpProxyController) CreateMCPProxy(w http.ResponseWriter, r *http.Reque
 	httpx.WriteSuccessResponse(w, http.StatusCreated, doc)
 }
 
-// ListMCPProxies handles GET /m/ai-gateway/mcp-proxies.
+// ListMCPProxies handles GET /api/v1/mcp-proxies.
 func (c *mcpProxyController) ListMCPProxies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -190,7 +181,7 @@ func (c *mcpProxyController) ListMCPProxies(w http.ResponseWriter, r *http.Reque
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// ListAvailableMCPPolicies handles GET /m/ai-gateway/mcp-proxies/policies.
+// ListAvailableMCPPolicies handles GET /api/v1/mcp-proxies/policies.
 func (c *mcpProxyController) ListAvailableMCPPolicies(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -209,7 +200,7 @@ func (c *mcpProxyController) ListAvailableMCPPolicies(w http.ResponseWriter, r *
 	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
 }
 
-// GetMCPProxy handles GET /m/ai-gateway/mcp-proxies/{proxyId}.
+// GetMCPProxy handles GET /api/v1/mcp-proxies/{proxyId}.
 func (c *mcpProxyController) GetMCPProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -245,7 +236,7 @@ func (c *mcpProxyController) GetMCPProxy(w http.ResponseWriter, r *http.Request)
 	httpx.WriteSuccessResponse(w, http.StatusOK, doc)
 }
 
-// UpdateMCPProxy handles PUT /m/ai-gateway/mcp-proxies/{proxyId}; omitted spec fields keep their stored value.
+// UpdateMCPProxy handles PUT /api/v1/mcp-proxies/{proxyId}; omitted spec fields keep their stored value.
 func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -275,31 +266,7 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 
 	resp, err := c.mcpProxyService.Update(ctx, ouID, proxyID, req)
 	if err != nil {
-		switch {
-		case errors.Is(err, gwerr.ErrContextInUse):
-			log.Warn("UpdateMCPProxy: context in use on the gateway", "ouID", ouID, "error", err)
-			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, gwerr.ErrContextInUse.Error(), err.Error(),
-				gwerr.ErrCodeContextInUse)
-		case errors.Is(err, gwerr.ErrMCPProxyNotFound):
-			log.Warn("UpdateMCPProxy: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
-		case errors.Is(err, gwerr.ErrMCPProxyProjectOwned):
-			log.Warn("UpdateMCPProxy: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
-				err.Error(), gwerr.ErrCodeProjectOwned)
-		case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, ssrf.ErrInvalidURL):
-			log.Error("UpdateMCPProxy: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)
-		case errors.Is(err, gwerr.ErrArtifactExists):
-			log.Error("UpdateMCPProxy: handle already in use by another artifact", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
-		case errors.Is(err, gwerr.ErrMCPEnvAlreadyBound):
-			log.Error("UpdateMCPProxy: environment already bound to another endpoint", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
-		default:
-			log.Error("UpdateMCPProxy: failed", "ouID", ouID, "proxyID", proxyID, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update MCP proxy")
-		}
+		writeMCPProxyUpdateError(w, log, ouID, proxyID, err)
 		return
 	}
 
@@ -339,7 +306,7 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 	httpx.WriteSuccessResponse(w, http.StatusOK, out)
 }
 
-// DeleteMCPProxy handles DELETE /m/ai-gateway/mcp-proxies/{proxyId}.
+// DeleteMCPProxy handles DELETE /api/v1/mcp-proxies/{proxyId}.
 func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	log := logger.GetLogger(ctx)
@@ -353,13 +320,12 @@ func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Reque
 		case errors.Is(err, gwerr.ErrMCPProxyNotFound):
 			log.Warn("DeleteMCPProxy: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)
 			httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
-		case errors.Is(err, gwerr.ErrMCPProxyProjectOwned):
-			log.Warn("DeleteMCPProxy: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
-			httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
-				err.Error(), gwerr.ErrCodeProjectOwned)
 		case errors.Is(err, gwerr.ErrMCPProxyHasMappings):
 			log.Warn("DeleteMCPProxy: MCP proxy has mappings", "ouID", ouID, "proxyID", proxyID)
 			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrMCPProxyHasMappings.Error())
+		case errors.Is(err, gwerr.ErrMCPProxySourceAgentExists):
+			log.Warn("DeleteMCPProxy: MCP proxy exposes an existing agent", "ouID", ouID, "proxyID", proxyID)
+			httpx.WriteErrorResponse(w, http.StatusConflict, gwerr.ErrMCPProxySourceAgentExists.Error())
 		case errors.Is(err, httpx.ErrInvalidInput):
 			log.Error("DeleteMCPProxy: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
 			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid MCP proxy id")
@@ -374,80 +340,6 @@ func (c *mcpProxyController) DeleteMCPProxy(w http.ResponseWriter, r *http.Reque
 	httpx.WriteSuccessResponse(w, http.StatusNoContent, struct{}{})
 }
 
-// FetchServerInfo handles POST /m/ai-gateway/mcp-proxies/fetch-server-info.
-func (c *mcpProxyController) FetchServerInfo(w http.ResponseWriter, r *http.Request) {
-	ctx := r.Context()
-	log := logger.GetLogger(ctx)
-	ouID := modkit.OrgID(r.Context())
-
-	log.Info("FetchMCPProxyServerInfo: starting", "ouID", ouID)
-
-	var req gwmodels.MCPServerInfoFetchRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		log.Error("FetchMCPProxyServerInfo: failed to decode request", "error", err)
-		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-		return
-	}
-
-	caller := modkit.PrincipalFrom(ctx).User
-	if caller == "" {
-		log.Warn("FetchMCPProxyServerInfo: missing token claims")
-		httpx.WriteErrorResponse(w, http.StatusUnauthorized, "Missing token claims")
-		return
-	}
-
-	resp, err := c.mcpProxyService.FetchServerInfo(ctx, ouID, caller, &req)
-	if err != nil {
-		// The console aborts a superseded probe. Whatever error that surfaced as,
-		// nobody is waiting for the response, so it is not a failure to log.
-		if errors.Is(ctx.Err(), context.Canceled) {
-			log.Debug("FetchMCPProxyServerInfo: client cancelled the probe", "ouID", ouID)
-			return
-		}
-		switch {
-		case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, ssrf.ErrInvalidURL):
-			log.Error("FetchMCPProxyServerInfo: invalid request", "ouID", ouID, "error", err)
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)
-		case errors.Is(err, gwerr.ErrURLUnreachable):
-			log.Error("FetchMCPProxyServerInfo: MCP server URL is unreachable", "ouID", ouID, "error", err)
-			httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "MCP server URL is unreachable", err.Error(), httpx.ErrCodeBadRequest)
-		case errors.Is(err, gwerr.ErrTooManyRequests):
-			log.Warn("FetchMCPProxyServerInfo: concurrency limit reached", "ouID", ouID)
-			httpx.WriteErrorResponse(w, http.StatusTooManyRequests, "Too many MCP server probes in progress. Please try again shortly")
-		case errors.Is(err, gwerr.ErrMCPServerUnauthorized):
-			log.Error("FetchMCPProxyServerInfo: MCP server returned unauthorized", "ouID", ouID, "error", err)
-			httpx.WriteErrorResponseWithReason(w, http.StatusUnauthorized, "MCP server returned 401 Unauthorized. Check the provided credentials.", err.Error(), httpx.ErrCodeUnauthorized)
-		default:
-			log.Error("FetchMCPProxyServerInfo: failed", "ouID", ouID, "error", err)
-			httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to fetch MCP server info")
-		}
-		return
-	}
-
-	log.Info("FetchMCPProxyServerInfo: completed", "ouID", ouID)
-	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
-}
-
-// mcpProxyWasProbedFirst reports whether any endpoint in the request already
-// carries Capabilities (prompts/resources/tools) — the shape
-// FetchServerInfo returns — which is the signal that the caller probed the
-// MCP server before registering it, for amp.connections.create-mcp-proxy's
-// probed_first dimension.
-func mcpProxyWasProbedFirst(endpoints []gwmodels.MCPProxyEndpointDTO) bool {
-	for _, ep := range endpoints {
-		if ep.Capabilities == nil {
-			continue
-		}
-		c := ep.Capabilities
-		if (c.Prompts != nil && len(*c.Prompts) > 0) ||
-			(c.Resources != nil && len(*c.Resources) > 0) ||
-			(c.Tools != nil && len(*c.Tools) > 0) {
-			return true
-		}
-	}
-	return false
-}
-
 func getMCPProxyIntQueryParam(r *http.Request, key string, defaultValue int) int {
 	value := r.URL.Query().Get(key)
 	if value == "" {
@@ -458,4 +350,37 @@ func getMCPProxyIntQueryParam(r *http.Request, key string, defaultValue int) int
 		return defaultValue
 	}
 	return parsed
+}
+
+// writeMCPProxyUpdateError writes the response for a failed MCP proxy update.
+func writeMCPProxyUpdateError(w http.ResponseWriter, log *slog.Logger, ouID, proxyID string, err error) {
+	switch {
+	case errors.Is(err, gwerr.ErrContextInUse):
+		log.Warn("UpdateMCPProxy: context in use on the gateway", "ouID", ouID, "error", err)
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, gwerr.ErrContextInUse.Error(), err.Error(),
+			gwerr.ErrCodeContextInUse)
+	case errors.Is(err, gwerr.ErrMCPProxyNotFound):
+		log.Warn("UpdateMCPProxy: MCP proxy not found", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponse(w, http.StatusNotFound, "MCP proxy not found")
+	case errors.Is(err, gwerr.ErrMCPProxyProjectOwned):
+		log.Warn("UpdateMCPProxy: project-owned MCP proxy", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "MCP proxy belongs to a project",
+			err.Error(), gwerr.ErrCodeProjectOwned)
+	case errors.Is(err, httpx.ErrInvalidInput), errors.Is(err, ssrf.ErrInvalidURL):
+		log.Error("UpdateMCPProxy: invalid request", "ouID", ouID, "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponseWithReason(w, http.StatusBadRequest, "Bad request", err.Error(), httpx.ErrCodeBadRequest)
+	case errors.Is(err, gwerr.ErrArtifactExists):
+		log.Error("UpdateMCPProxy: handle already in use by another artifact", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, gwerr.ErrMCPEnvAlreadyBound):
+		log.Error("UpdateMCPProxy: environment already bound to another endpoint", "ouID", ouID, "proxyID", proxyID)
+		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, httpx.ErrConflict):
+		// Another update changed the proxy while this one was being checked: reload and save again.
+		log.Warn("UpdateMCPProxy: conflicting update", "ouID", ouID, "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponseWithReason(w, http.StatusConflict, "Conflict", err.Error(), httpx.ErrCodeConflict)
+	default:
+		log.Error("UpdateMCPProxy: failed", "ouID", ouID, "proxyID", proxyID, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to update MCP proxy")
+	}
 }

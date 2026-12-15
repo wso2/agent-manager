@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) (2025-2026), Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -21,12 +21,10 @@ import {
   Alert,
   Box,
   Button,
-  ListingTable,
   SearchBar,
   Skeleton,
   Stack,
   TablePagination,
-  Typography,
 } from "@wso2/oxygen-ui";
 import {
   Plus as Add,
@@ -34,7 +32,10 @@ import {
   User,
 } from "@wso2/oxygen-ui-icons-react";
 import {
-  EntityAvatar,
+  RESOURCE_ROW_ACTIONS,
+  RESOURCE_ROW_ACTIONS_SX,
+  RESOURCE_ROW_TIME,
+  ResourceTable,
   displayAgentSubType,
   displayProvisionTypes,
   returnToState,
@@ -56,16 +57,6 @@ import {
 const projectRoutes = absoluteRouteMap.children.org.children.projects;
 const ROWS_PER_PAGE_OPTIONS = [5, 10, 25];
 
-/** Timestamp swaps for the Delete button on hover/focus; touch shows both. */
-const ROW_HOVER_SX = {
-  "& .agent-actions": { display: "none" },
-  "&:hover .agent-updated, &:focus-within .agent-updated": { display: "none" },
-  "&:hover .agent-actions, &:focus-within .agent-actions": { display: "flex" },
-  "@media (hover: none)": {
-    "& .agent-updated": { display: "block", mr: 1 },
-    "& .agent-actions": { display: "flex" },
-  },
-} as const;
 
 function AgentListSkeleton() {
   return (
@@ -164,6 +155,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
 
       <ResourceListShell
         resourceName="agents"
+        contentSpacing={1}
         searchValue={search}
         onSearchChange={setSearch}
         toolbar={
@@ -211,23 +203,22 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
           description: "No agents match your search criteria. Try adjusting your search.",
         }}
       >
-        <Box sx={{ minWidth: 600 }}>
-          <ListingTable variant="card">
-            <ListingTable.Head>
-              <ListingTable.Row>
-                <ListingTable.Cell>Name</ListingTable.Cell>
-                <ListingTable.Cell>Type</ListingTable.Cell>
-                <ListingTable.Cell align="right">Created</ListingTable.Cell>
-              </ListingTable.Row>
-            </ListingTable.Head>
-            <ListingTable.Body>
+        <Box>
+          <ResourceTable>
+            <ResourceTable.Head>
+              <ResourceTable.Row variant="table">
+                <ResourceTable.Cell>Name</ResourceTable.Cell>
+                <ResourceTable.Cell>Type</ResourceTable.Cell>
+                <ResourceTable.Cell align="right">Created</ResourceTable.Cell>
+              </ResourceTable.Row>
+            </ResourceTable.Head>
+            <ResourceTable.Body>
               {paginatedAgents.map((agent) => (
-                <ListingTable.Row
+                <ResourceTable.Row
                   key={agent.name}
-                  variant="card"
                   hover
                   clickable
-                  sx={canDelete ? ROW_HOVER_SX : undefined}
+                  sx={canDelete ? RESOURCE_ROW_ACTIONS_SX : undefined}
                   onClick={() =>
                     navigate(
                       generatePath(projectRoutes.children.agents.path, {
@@ -235,50 +226,36 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                         projectId: agent.projectName,
                         agentId: agent.name,
                       }),
+                      // The agent page's first breadcrumb leads back here.
+                      { state: returnToState(location) },
                     )
                   }
                 >
-                  <ListingTable.Cell>
-                    <Stack direction="row" alignItems="center" spacing={2} sx={{ minWidth: 0 }}>
-                      <EntityAvatar
-                        name={agent.displayName}
-                        color="primary.main"
-                        shape="circular"
-                        size={32}
-                        sx={{ flexShrink: 0 }}
-                      />
-                      <Typography variant="body1" noWrap>
-                        {agent.displayName}
-                      </Typography>
-                    </Stack>
-                  </ListingTable.Cell>
-                  <ListingTable.Cell>
-                    <Typography variant="body2" noWrap>
+                  <ResourceTable.Cell>
+                    <ResourceTable.Name name={agent.displayName} />
+                  </ResourceTable.Cell>
+                  <ResourceTable.Cell>
+                    <ResourceTable.Text>
                       {[
                         displayProvisionTypes(agent.provisioning?.type),
                         displayAgentSubType(agent.agentType?.subType),
                       ]
                         .filter(Boolean)
                         .join(" · ")}
-                    </Typography>
-                  </ListingTable.Cell>
-                  <ListingTable.Cell align="right">
+                    </ResourceTable.Text>
+                  </ResourceTable.Cell>
+                  <ResourceTable.Cell align="right">
                     <Stack
                       direction="row"
                       alignItems="center"
                       justifyContent="flex-end"
                       sx={{ minWidth: 150 }}
                     >
-                      <Typography
-                        className="agent-updated"
-                        variant="body2"
-                        color="text.secondary"
-                        noWrap
-                      >
+                      <ResourceTable.Time className={RESOURCE_ROW_TIME}>
                         {formatRelativeTime(agent.createdAt, { fallback: "—" })}
-                      </Typography>
+                      </ResourceTable.Time>
                       {canDelete && (
-                        <Box className="agent-actions">
+                        <Box className={RESOURCE_ROW_ACTIONS}>
                           <Button
                             variant="outlined"
                             color="error"
@@ -294,11 +271,11 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                         </Box>
                       )}
                     </Stack>
-                  </ListingTable.Cell>
-                </ListingTable.Row>
+                  </ResourceTable.Cell>
+                </ResourceTable.Row>
               ))}
-            </ListingTable.Body>
-          </ListingTable>
+            </ResourceTable.Body>
+          </ResourceTable>
           {filteredAgents.length > ROWS_PER_PAGE_OPTIONS[0] && (
             <TablePagination
               rowsPerPageOptions={ROWS_PER_PAGE_OPTIONS}

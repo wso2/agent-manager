@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -22,16 +22,28 @@ export * from "./apis/agents";
 export * from "./apis/identities";
 export * from "./apis/catalog";
 export * from "./apis/events";
+export * from "./apis/identity-providers";
+export * from "./apis/oauth2-keys";
 export * from "./apis/runtime-config";
-export * from "./apis/ui-manifest";
+export * from "./apis/settings";
 export * from "./apis/telemetry";
+export * from "./apis/llm-providers";
+export * from "./apis/llm-provider-templates";
+export * from "./apis/mcp-servers";
+export * from "./apis/subscription-plans";
 export * from "./hooks/organizations";
 export * from "./hooks/projects";
 export * from "./hooks/agents";
 export * from "./hooks/identities";
 export * from "./hooks/catalog";
 export * from "./hooks/events";
+export * from "./hooks/identity-providers";
+export * from "./hooks/oauth2-keys";
 export * from "./hooks/runtime-config";
-export * from "./hooks/ui-manifest";
+export * from "./hooks/settings";
 export * from "./hooks/token-scopes";
 export * from "./hooks/telemetry";
+export * from "./hooks/llm-providers";
+export * from "./hooks/llm-provider-templates";
+export * from "./hooks/mcp-servers";
+export * from "./hooks/subscription-plans";

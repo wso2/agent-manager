@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -41,6 +41,8 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 
 	// Subscription plans endpoint
 	rr.HandleFuncWithValidation("GET /subscription-plans", ctrl.GetSubscriptionPlans)
+	// Budgets endpoint: the gateway lists the budgets it enforces.
+	rr.HandleFuncWithValidation("GET /budgets", ctrl.GetBudgets)
 
 	// Startup sync: the gateway lists what it should hold, fetches what it is
 	// missing, and checks which artifacts it would delete still exist.
@@ -54,6 +56,8 @@ func RegisterGatewayInternalRoutes(rr InternalRouter, ctrl gwctl.GatewayInternal
 	// Gateway manifest endpoint
 	rr.HandleFuncWithValidation("POST /gateways/{gatewayId}/manifest", ctrl.PushGatewayManifest)
 
+	// Gateway model price file: after it connects, the gateway sends the prices its cost policy uses.
+	rr.HandleFuncWithValidation("POST /gateways/{gatewayId}/pricing", ctrl.PushPricing)
 	// Secret endpoints. A gateway that takes secrets by reference fetches the values its artifacts' {{ secret }}
 	// placeholders name; both hand plaintext credentials to the gateway.
 	rr.HandleFuncWithValidation("GET /secrets", ctrl.GetSecrets)

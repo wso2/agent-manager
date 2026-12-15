@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -234,6 +234,11 @@ type Checker interface {
 	Check(ctx context.Context) error
 }
 
+// ReadChecker checks a reader without requiring write permissions.
+type ReadChecker interface {
+	CheckRead(ctx context.Context) error
+}
+
 // WriteChecker is a Checker that can also tell whether new values can be
 // written and cleaned up, which only the writer needs.
 type WriteChecker interface {
@@ -250,6 +255,12 @@ func (s *Vaults) Check(ctx context.Context) error {
 		v := s.byName[name]
 		if w, ok := v.(WriteChecker); ok && name == s.writer.Provider() {
 			if err := w.CheckWrite(ctx); err != nil {
+				return fmt.Errorf("secret vault %q: %w", name, err)
+			}
+			continue
+		}
+		if reader, ok := v.(ReadChecker); ok && name != s.writer.Provider() {
+			if err := reader.CheckRead(ctx); err != nil {
 				return fmt.Errorf("secret vault %q: %w", name, err)
 			}
 			continue

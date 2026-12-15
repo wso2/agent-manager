@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -33,17 +33,18 @@ vi.mock("@agent-management-platform/types", async (importOriginal) => ({
 }));
 
 import {
+  agentGatewayPath,
   encodeRequired,
-  GATEWAY_BASE,
   httpDELETE,
   httpGET,
   httpGETObserver,
   httpPATCH,
   httpPOST,
   httpPUT,
+  httpPUTRaw,
   isObserverConfigured,
+  isModuleDisabledError,
   isRequestTooLargeError,
-  moduleBase,
   REQUEST_TOO_LARGE_CODE,
   serializeRequestBody,
   setObserverBaseUrl,
@@ -77,9 +78,8 @@ afterEach(() => {
 });
 
 describe("path helpers", () => {
-  it("serves modules beside the core API", () => {
-    expect(moduleBase("agent-runtime")).toBe("/m/agent-runtime");
-    expect(GATEWAY_BASE).toBe("/m/ai-gateway");
+  it("serves module operations under /api/v1, beside the core's", () => {
+    expect(agentGatewayPath({ agentName: "a b" }, "/model-configs")).toBe("/api/v1/agents/a%20b/model-configs");
   });
 
   it("encodes a required path parameter and refuses a missing one", () => {
@@ -150,6 +150,17 @@ describe("httpGET", () => {
       message: "HTTP error! status: 403",
       status: 403,
     });
+  });
+
+  it("carries the server's error body, so a disabled module can be told apart", async () => {
+    auth.backendFetch.mockResolvedValue(
+      json({ code: "module_disabled", module: "ai-gateway", message: "The ai-gateway module is not on in this deployment." }, 501),
+    );
+
+    const error = await settle(httpGET("/api/v1/gateways", {})).catch((e: unknown) => e);
+    expect(error).toMatchObject({ status: 501, body: { code: "module_disabled", module: "ai-gateway" } });
+    expect(isModuleDisabledError(error)).toBe(true);
+    expect(isModuleDisabledError(Object.assign(new Error("x"), { status: 501 }))).toBe(false);
   });
 });
 
@@ -305,5 +316,37 @@ describe("serializeRequestBody", () => {
   it("tells a size refusal apart from other errors", () => {
     expect(isRequestTooLargeError(new Error("x"))).toBe(false);
     expect(isRequestTooLargeError({ code: REQUEST_TOO_LARGE_CODE })).toBe(false);
+  });
+});
+
+describe("httpPUTRaw", () => {
+  it("sends text and forms as they are, with no JSON content type for a form", async () => {
+    auth.backendFetch.mockResolvedValue(new Response(null, { status: 204 }));
+    await settle(httpPUTRaw("/md", "# Hi", { contentType: "text/markdown", token: "t" }));
+    expect(auth.backendFetch).toHaveBeenCalledWith("https://api.test/md", {
+      method: "PUT",
+      headers: { "Content-Type": "text/markdown", Authorization: "Bearer t" },
+      body: "# Hi",
+    });
+    const form = new FormData();
+    form.append("file", new Blob(["png"]), "icon.png");
+    await settle(httpPUTRaw("/img", form, {}));
+    expect(auth.backendFetch).toHaveBeenLastCalledWith("https://api.test/img", {
+      method: "PUT",
+      headers: {},
+      body: form,
+    });
+  });
+
+  it("does not send a body over the limit, counting a form's files", async () => {
+    limits.maxBody = 10;
+    const form = new FormData();
+    form.append("file", new Blob(["x".repeat(11)]), "icon.png");
+    await expect(httpPUTRaw("/img", form, {})).rejects.toMatchObject({
+      status: 413,
+      code: REQUEST_TOO_LARGE_CODE,
+    });
+    await expect(httpPUTRaw("/md", "é".repeat(6), {})).rejects.toMatchObject({ status: 413 });
+    expect(auth.backendFetch).not.toHaveBeenCalled();
   });
 });

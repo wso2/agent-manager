@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -45,6 +45,11 @@ const (
 	// credential in its own syntax — userinfo, or a token in the query — so
 	// this kind is enforced rather than descriptive: see sanitizeURL.
 	KindURL FieldKind = "url"
+	// KindURIList is a list of operator-supplied URIs, such as OAuth2 resource
+	// indicators. Each is reduced as KindURL reduces a URL; a URI with no host,
+	// such as a URN, keeps its scheme and opaque part but loses its query and
+	// fragment. Enforced, as KindURL is: see sanitizeURI.
+	KindURIList FieldKind = "uri-list"
 )
 
 // baseFields are permitted on every action. They describe the request rather

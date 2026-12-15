@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -53,10 +53,13 @@ type Config struct {
 	IsLocalDevEnv bool
 
 	// Default Chat API configuration
-	DefaultChatAPI DefaultChatAPIConfig
 	// DefaultOrg is the organization created at startup, so a fresh install
 	// lists one before anything has been written to it.
 	DefaultOrg DefaultOrgConfig
+
+	// DefaultSubscriptionPlansEnabled gives every new organization the default subscription plans (tool-call and
+	// token limits, repositories.DefaultSubscriptionPlans). Existing organizations never get them.
+	DefaultSubscriptionPlansEnabled bool
 
 	// JWT Signing configuration for agent API tokens
 	JWTSigning JWTSigningConfig
@@ -93,9 +96,6 @@ type Config struct {
 	// IDP OAuth2 client credentials for service-to-service auth
 	IDP IDPConfig
 
-	// GitHub configuration for repository API access
-	GitHub GitHubConfig
-
 	// OrgNamespace names the org the ThunderID instances are addressed by
 	// (release name, namespace, host). The deployment runs a single one.
 	OrgNamespace string
@@ -120,6 +120,14 @@ type Config struct {
 	// IdentityProvider is the identity provider operators sign in through.
 	IdentityProvider IdentityProviderConfig
 
+	// IdentityProviderAllowPrivateEndpoints lets identity provider endpoints resolve to private or
+	// loopback addresses, for an identity server inside the network the platform runs in.
+	IdentityProviderAllowPrivateEndpoints bool
+
+	// IdentityProviderAllowHTTPEndpoints allows identity provider endpoints over plain http, which
+	// sends credentials in the clear. Local development only.
+	IdentityProviderAllowHTTPEndpoints bool
+
 	// PlatformAdminOUID is the Thunder OU ID (claims.ouId) of the single
 	// organization allowed to call the cross-organization platform routes —
 	// today only the gateway failure summary. Empty denies every request to
@@ -132,9 +140,6 @@ type Config struct {
 	// re-registered, a handle-based allowlist would silently hand
 	// platform-admin access to whoever claims it next. The OU ID does not move.
 	PlatformAdminOUID string
-
-	// TLS Configurations
-	TLSConfig TLSConfig
 
 	// Audit configures the audit trail.
 	Audit AuditConfig
@@ -206,11 +211,6 @@ type AuditConfig struct {
 	FlushIntervalMs int
 }
 
-type TLSConfig struct {
-	// EnableTLS indicates whether TLS is enabled for the server
-	EnableTLS bool
-}
-
 // SecretManagerConfig holds secret manager client configuration
 type SecretManagerConfig struct {
 	// Provider is the secret store provider name (e.g., "inhouse")
@@ -224,13 +224,6 @@ type SecretManagerConfig struct {
 	VaultReaders string
 	// VaultBindLocalRows enables row binding after the mixed-version and rollback window.
 	VaultBindLocalRows bool
-}
-
-// GitHubConfig holds GitHub API configuration
-type GitHubConfig struct {
-	// Token is a GitHub Personal Access Token for API authentication (optional but recommended)
-	// Without a token, rate limit is 60 requests/hour; with token, 5000 requests/hour
-	Token string `json:"-"`
 }
 
 type IDPConfig struct {
@@ -298,7 +291,7 @@ type FileAuthConfig struct {
 //     how a deployment reports to its own Moesif account or proxy.
 //   - MoesifApplicationID empty: events go to a collector proxy that accepts
 //     the caller's own bearer JWT (the one already on the tracked request) and
-//     injects the Application ID server-side, as WSO2 Cloud's proxy does.
+//     injects the Application ID server-side, as Choreo Cloud's proxy does.
 type GrowthAnalyticsConfig struct {
 	// Enabled is the operational on/off switch for telemetry export, held
 	// separately from MoesifCollectorBaseURL so reporting can be turned off
@@ -393,11 +386,6 @@ type DbConfigs struct {
 	MaxIdleTimeSeconds *int64
 }
 
-type DefaultChatAPIConfig struct {
-	DefaultHTTPPort int32
-	DefaultBasePath string
-}
-
 // JWTSigningConfig holds configuration for JWT token generation
 type JWTSigningConfig struct {
 	// PrivateKeyPath is the path to the RSA private key file (PEM format)
@@ -470,13 +458,16 @@ type ThunderConfig struct {
 	ResolveToHost string
 	// UseDefaultResourceServer omits the RFC 8707 resource parameter from system-token
 	// requests, allowing Thunder to resolve the deployment's configured default resource
-	// server. This is intended for deployments such as WSO2 Cloud where the platform
+	// server. This is intended for deployments such as Choreo Cloud where the platform
 	// Thunder does not register its own <issuer>/mcp System resource server.
 	UseDefaultResourceServer bool
 	// SystemResourceIdentifier overrides the System resource server identifier used for
 	// administrative token requests. When empty and UseDefaultResourceServer is false,
 	// the identifier defaults to <BaseURL>/mcp for backward compatibility.
 	SystemResourceIdentifier string
+	// JWKSURL is ThunderID's key set as this server dials it (ResolveToHost,
+	// else BaseURL); empty without a BaseURL.
+	JWKSURL string
 }
 
 // ResolvedSystemResourceIdentifier returns the RFC 8707 resource parameter for

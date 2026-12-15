@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -97,7 +97,7 @@ func externalAttachNote(target, keyHint string, unrevoked []string) string {
 
 // productionEnvironmentsNote is the environments argument's rule for production,
 // the tier the deploy tools apply (requireProductionTier).
-const productionEnvironmentsNote = "Production environments need amp:ai-gateway:deploy.production as well: without it a default leaves them out " +
+const productionEnvironmentsNote = "Production environments need amp:ai_gateway:deploy:production as well: without it a default leaves them out " +
 	"(skipped_production_environments lists them), and naming one is refused."
 
 const (
@@ -110,7 +110,7 @@ func (t *Tools) registerAgentConfigTools(reg Registrar) {
 		Name: "attach_llm_provider_to_agent",
 		Description: "Give an agent access to an LLM provider through the AI gateway, optionally with guardrails that apply to this agent only. " +
 			"The platform creates a per-agent proxy and injects its URL and key into the agent as environment variables. " +
-			"Call list_llm_providers for `provider_id` and list_llm_guardrails for `guardrails`. The provider must be in the catalog (`in_catalog` true) and already deployed to a gateway.",
+			"Call list_llm_providers for `provider_id` and list_llm_guardrails for `guardrails`. The provider must be in the catalog (add_llm_provider_to_catalog puts one back) and already deployed to a gateway.",
 		InputSchema: createSchema(map[string]any{
 			"project_name": stringProperty("Required. Project the agent belongs to."),
 			"agent_name":   stringProperty("Required. Name of the agent."),
@@ -277,7 +277,7 @@ func attachConfig(
 }
 
 // requireProductionTier applies the deploy tools' environment tier to an attach:
-// configuring a production environment needs ai-gateway:deploy.production on
+// configuring a production environment needs ai_gateway:deploy:production on
 // top of agent:update. Environments the caller named are refused when the token
 // lacks it. A default selection leaves the production ones out and returns them
 // as skipped, unless nothing would be left.
@@ -390,7 +390,7 @@ func defaultProviderEnvironments(ctx context.Context, toolName string, handler A
 	}
 	if len(names) == 0 {
 		return nil, fmt.Errorf("%s: LLM provider %q is not deployed to a gateway agent %q can use in any environment. "+
-			"Deploy it from the LLM provider's Deployment tab, then retry; get_llm_provider shows where it is deployed", toolName, provider, agentName)
+			"Deploy it from the LLM provider's Deployment tab, then retry", toolName, provider, agentName)
 	}
 	return names, nil
 }

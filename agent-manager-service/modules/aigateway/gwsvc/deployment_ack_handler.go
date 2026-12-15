@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -29,14 +29,24 @@ import (
 type DeploymentAckHandler struct {
 	deploymentRepo gwrepo.DeploymentRepository
 	afterLive      gwrepo.AfterLiveFunc
+	usage          GatewayUsageHandler
+}
+
+// GatewayUsageHandler takes a gateway's usage messages: budget usage totals and cost totals.
+type GatewayUsageHandler interface {
+	HandleUsage(ctx context.Context, gatewayID string, payload json.RawMessage)
+	HandleCostReport(ctx context.Context, gatewayID string, payload json.RawMessage)
 }
 
 // NewDeploymentAckHandler creates a new deployment ack handler. afterLive runs in the ack's transaction when a row
-// goes DEPLOYED (the reconcile core's kind hooks).
-func NewDeploymentAckHandler(deploymentRepo gwrepo.DeploymentRepository, afterLive gwrepo.AfterLiveFunc) *DeploymentAckHandler {
+// goes DEPLOYED (the reconcile core's kind hooks). usage, when not nil, takes usage messages.
+func NewDeploymentAckHandler(
+	deploymentRepo gwrepo.DeploymentRepository, afterLive gwrepo.AfterLiveFunc, usage GatewayUsageHandler,
+) *DeploymentAckHandler {
 	return &DeploymentAckHandler{
 		deploymentRepo: deploymentRepo,
 		afterLive:      afterLive,
+		usage:          usage,
 	}
 }
 
@@ -52,6 +62,18 @@ func (h *DeploymentAckHandler) HandleMessage(gatewayID string, data []byte) bool
 	switch msg.Type {
 	case "deployment.ack":
 		h.handleDeploymentAck(gatewayID, msg.Payload)
+		return true
+	case GatewayMessageBudgetUsage:
+		if h.usage == nil {
+			return false
+		}
+		h.usage.HandleUsage(context.Background(), gatewayID, msg.Payload)
+		return true
+	case GatewayMessageCostReport:
+		if h.usage == nil {
+			return false
+		}
+		h.usage.HandleCostReport(context.Background(), gatewayID, msg.Payload)
 		return true
 	default:
 		slog.Debug("DeploymentAckHandler: unhandled message type", "gatewayID", gatewayID, "type", msg.Type)

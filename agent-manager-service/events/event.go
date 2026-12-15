@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -51,7 +51,7 @@ const (
 	SpecVersion = "1.0"
 	// TypePrefix namespaces event types, as CloudEvents recommends
 	// reverse-DNS names. Catalog and subscriptions use the short name after it.
-	TypePrefix = "com.wso2.agentmanager."
+	TypePrefix = "com.choreo.agentmanager."
 	// ContentTypeJSON is the datacontenttype of every event.
 	ContentTypeJSON = "application/json"
 	// MediaType is the Content-Type of an event sent in structured mode.
@@ -85,6 +85,11 @@ type Event struct {
 	Environment string `json:"environment,omitempty"`
 	ActorType   string `json:"actortype,omitempty"`
 	ActorID     string `json:"actorid,omitempty"`
+
+	// Destinations, when set, are the IDs of the only destinations the event goes to,
+	// named by a module through notifications/v1 instead of chosen by subscriptions.
+	// The dispatcher clears it before sending, so receivers never see it.
+	Destinations []string `json:"destinations,omitempty"`
 }
 
 // New returns an event of the catalog type name (e.g. "agent.deployed") with

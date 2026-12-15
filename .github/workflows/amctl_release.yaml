@@ -89,7 +89,7 @@ jobs:
         uses: softprops/action-gh-release@b4309332981a82ec1c5618f44dd2e27cc8bfbfda # v3.0.0
         with:
           tag_name: ${{ env.RELEASE_TAG }}
-          name: "WSO2 Agent Manager - CLI amctl v${{ env.VERSION }}"
+          name: "Choreo Agent Manager - CLI amctl v${{ env.VERSION }}"
           draft: true
           prerelease: ${{ env.IS_PRERELEASE == 'true' }}
           # The platform release keeps the repository's "Latest" badge.

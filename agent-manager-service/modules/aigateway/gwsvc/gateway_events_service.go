@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -98,4 +98,18 @@ func (s *GatewayEventsService) BroadcastAPIKeyUpdatedEvent(gatewayID string, eve
 
 func (s *GatewayEventsService) BroadcastApplicationUpdatedEvent(gatewayID string, event *gwmodels.ApplicationUpdatedEvent) error {
 	return s.broadcastEvent(gatewayID, "application.updated", "UPDATE", event.ApplicationUUID, event)
+}
+
+// Budget events are keyed by the budget's ID, so a reconnecting gateway is replayed only
+// the latest state of each budget.
+func (s *GatewayEventsService) BroadcastBudgetCreatedEvent(gatewayID string, event *gwmodels.BudgetGatewayPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventCreated, "CREATE", event.BudgetID, event)
+}
+
+func (s *GatewayEventsService) BroadcastBudgetUpdatedEvent(gatewayID string, event *gwmodels.BudgetGatewayPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventUpdated, "UPDATE", event.BudgetID, event)
+}
+
+func (s *GatewayEventsService) BroadcastBudgetDeletedEvent(gatewayID string, event *gwmodels.BudgetDeletedPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventDeleted, "DELETE", event.BudgetID, event)
 }

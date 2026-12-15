@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -47,6 +47,17 @@ export const resourceListingPlugin: PluginManifest = {
     },
     {
       type: "route",
+      id: "org-agents-page",
+      level: "org",
+      // Agents outside a project: pick the project first.
+      path: orgNav.orgAgents.path,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.AgentProjectPicker as ComponentType,
+        })),
+    },
+    {
+      type: "route",
       id: "agents-page",
       level: "project",
       path: orgNav.projects.children.agentListing.path,
@@ -63,17 +74,25 @@ export const resourceListingPlugin: PluginManifest = {
       order: 20,
       label: "Projects",
       icon: Box,
+      // Hidden inside a project: the header's project switcher is the way out there.
+      orgOnly: true,
       route: {
         path: orgNav.projectListing.path,
         wildPath: orgNav.projectListing.path,
       },
+      // Also the new-project page. A project's own pages can't highlight it: it is hidden
+      // inside a project (orgOnly).
+      activePaths: [orgNav.newProject.path],
     },
     {
       type: "nav-item",
       id: "agents-nav",
-      level: "project",
-      section: "main",
-      order: 20,
+      // In the fixed org menu: the agents of the project in scope; outside any project,
+      // a page that asks which project.
+      level: "org",
+      section: "resources",
+      order: 10,
+      fallbackPath: orgNav.orgAgents.path,
       label: "Agents",
       icon: Bot,
       route: {
@@ -81,7 +100,7 @@ export const resourceListingPlugin: PluginManifest = {
         wildPath: orgNav.projects.children.agentListing.path,
       },
       // Stays highlighted inside any agent of the project.
-      activePaths: [orgNav.projects.children.agents.wildPath],
+      activePaths: [orgNav.projects.children.agents.wildPath, orgNav.orgAgents.path],
     },
   ],
 };

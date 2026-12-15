@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -177,11 +177,13 @@ func (rr *RouteRegistrar) HandleFuncWithValidationAndAuthz(pattern string, perm 
 // the permission check: RequireOrgMatch → orgOverride → RequirePermission →
 // path validation → handler, all inside the audit wrapper.
 //
-// It exists for the routes a deployment's control plane drives on a tenant's
-// behalf — currently the project MCP proxy routes. Every other route keeps the
-// token as the sole source of org identity, so do not reach for this without
-// the same reason. The pattern must be org-scoped, since the override rewrites
-// the org RequireOrgMatch resolved.
+// It exists for routes a deployment's control plane drives on a tenant's
+// behalf; no core route uses it today. Module routes reach the same
+// override through ModuleRoutePolicy.OrgOverride when they declare
+// modkit.AllowOrgOverride (the AI gateway's GET /gateways). Every other route
+// keeps the token as the sole source of org identity, so do not reach for
+// this without that reason. The pattern must be org-scoped, since the
+// override rewrites the org RequireOrgMatch resolved.
 func (rr *RouteRegistrar) HandleFuncWithValidationAndAuthzAndOrgOverride(
 	pattern string,
 	perm rbac.Permission,

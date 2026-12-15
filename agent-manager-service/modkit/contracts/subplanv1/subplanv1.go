@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -14,22 +14,45 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package subplanv1 is the subscription plan capability between the module that owns plans and the gateway:
-// "subscription.plans/v1" lists an organization's plans and the subscriptions to them, and names the event its
-// provider publishes, with a SubscriptionChange, when a subscription changes. The gateway module pushes each
-// subscription change, after its plan, to the organization's gateways, and gateways pull the subscriptions and
-// the plans they are on when they connect; a plan change alone isn't pushed. Only the gateway depends on the
-// provider (optionally), and neither imports the other.
+// Package subplanv1 holds the subscription plan capabilities between the core, which owns plans, the module that
+// keeps the subscriptions to them (ai-hub) and the gateway, which call each other through them and import neither
+// the other:
+//   - "subscription.plans/v1" (ID), provided by the subscriptions module: an organization's plans (read from the
+//     core) and the subscriptions to them. The provider publishes SubscriptionChanged, with a SubscriptionChange,
+//     when a subscription changes; the gateway module pushes each change, after its plan, to the organization's
+//     gateways, and gateways pull the subscriptions and the plans they are on when they connect. A plan change
+//     alone isn't pushed.
+//   - "subscription.plan-offers/v1" (Offers), provided by the gateway: how many MCP proxies offer a plan, which the
+//     core reports as the plan's usage.
+//   - "subscription.plan-subscriptions/v1" (Subscriptions), provided by the subscriptions module: how many
+//     subscriptions are on a plan, which the core reports as the plan's usage and which keep a plan's name,
+//     conditions and expiry from changing.
+//
+// Each side looks the other up when it needs it, and carries on without it when that module is off.
 package subplanv1
 
 import (
 	"context"
 	"encoding/json"
 	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// ID is the capability of the module that owns subscription plans: Source.
-const ID = "subscription.plans/v1"
+// ID is the capability of the module that owns subscription plans.
+var ID = modkit.Cap[Source]("subscription.plans/v1")
+
+// Offers is the gateway's capability that counts what offers a plan.
+var Offers = modkit.Cap[OfferCounter]("subscription.plan-offers/v1")
+
+// Subscriptions is the subscriptions module's capability that counts the subscriptions on a plan.
+var Subscriptions = modkit.Cap[SubscriptionCounter]("subscription.plan-subscriptions/v1")
+
+// SubscriptionChanged is the event the subscriptions module (ai-hub) declares and publishes, with a SubscriptionChange,
+// whenever a subscription is created, changed or deleted.
+var SubscriptionChanged = modkit.ContractTopic[SubscriptionChange]("ai-hub.subscription_changed")
 
 // Action is what happened to a subscription.
 type Action string
@@ -74,9 +97,6 @@ type Source interface {
 	ListPlans(ctx context.Context, orgID string) ([]Plan, error)
 	// GetPlan reads one plan by its ID. found is false when the organization has no such plan.
 	GetPlan(ctx context.Context, orgID, planID string) (plan Plan, found bool, err error)
-	// CountOffersWith hands the provider a count of what offers a plan (the MCP proxies of a gateway), which
-	// the provider reports as the plan's usage. The consumer calls it on every activation; nil stops counting.
-	CountOffersWith(count OfferCounter)
 
 	// ListSubscriptions lists the subscriptions to one artifact (an MCP proxy: kind ArtifactKindMCP and its
 	// handle), with their tokens, for gateways to pull.
@@ -86,9 +106,6 @@ type Source interface {
 	SubscribedPlanIDs(ctx context.Context, orgID, artifactKind string, artifactHandles []string) ([]string, error)
 	// GetSubscription reads one subscription by its ID. found is false when it is gone.
 	GetSubscription(ctx context.Context, orgID, subscriptionID string) (sub Subscription, found bool, err error)
-	// SubscriptionChangeEvent is the event the provider publishes, with a SubscriptionChange, whenever a
-	// subscription is created, changed or deleted.
-	SubscriptionChangeEvent() string
 }
 
 // ArtifactKindMCP is the kind of an MCP proxy in a subscription, as developer portals and gateways name it.
@@ -127,3 +144,8 @@ type SubscriptionChange struct {
 
 // OfferCounter counts what in an organization offers the plan with this handle.
 type OfferCounter func(ctx context.Context, orgID, handle string) (int, error)
+
+// SubscriptionCounter counts the subscriptions, of every status, on the plan with this id. tx is the caller's
+// transaction to read in, so a count made while the plan is locked sees what the lock holds still; nil reads on
+// its own.
+type SubscriptionCounter func(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error)

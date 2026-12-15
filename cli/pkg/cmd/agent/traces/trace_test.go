@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -121,7 +121,7 @@ func TestRunTrace_LowercasesTraceID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := observersvc.NewClient(server.URL)
+	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -130,7 +130,7 @@ func TestRunTrace_LowercasesTraceID(t *testing.T) {
 	upperID := "F367180F0717ABCDEF1234567890ABCD"
 	err = runTrace(context.Background(), &TraceOptions{
 		IO: ios,
-		TraceClient: func(context.Context) (*observersvc.Client, error) {
+		TraceClient: func(context.Context, string, string) (*observersvc.Client, error) {
 			return client, nil
 		},
 		Scope:     traceBaseScope(),
@@ -161,7 +161,7 @@ func TestRunSpanDetail_LowercasesTraceAndSpanID(t *testing.T) {
 	}))
 	defer server.Close()
 
-	client, err := observersvc.NewClient(server.URL)
+	client, err := observersvc.NewClient(server.URL, observersvc.WithAPIPrefix(""))
 	if err != nil {
 		t.Fatalf("new client: %v", err)
 	}
@@ -171,7 +171,7 @@ func TestRunSpanDetail_LowercasesTraceAndSpanID(t *testing.T) {
 	upperSpan := "ABCDEF1234567890"
 	err = runSpanDetail(context.Background(), &TraceOptions{
 		IO: ios,
-		TraceClient: func(context.Context) (*observersvc.Client, error) {
+		TraceClient: func(context.Context, string, string) (*observersvc.Client, error) {
 			return client, nil
 		},
 		Scope:     traceBaseScope(),

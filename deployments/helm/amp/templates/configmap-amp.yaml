@@ -1,0 +1,14 @@
+{{- if eq .Values.mode "full" }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "amp.name" . }}-config
+  labels:
+    {{- include "amp.labels" . | nindent 4 }}
+data:
+  # Agent Manager's settings (amp.yaml). An environment variable of the same
+  # name overrides a setting; AMP_MODULES, set on the Deployment, replaces
+  # the modules that are on.
+  amp.yaml: |
+    {{- include "amp.config" . | nindent 4 }}
+{{- end }}

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -24,7 +24,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // input structs
@@ -35,9 +35,9 @@ type listDeploymentsInput struct {
 
 // output structs
 type listDeploymentsOutput struct {
-	ProjectName string                                      `json:"project_name"`
-	AgentName   string                                      `json:"agent_name"`
-	Deployments map[string]gwspec.DeploymentDetailsResponse `json:"deployments"`
+	ProjectName string                                     `json:"project_name"`
+	AgentName   string                                     `json:"agent_name"`
+	Deployments map[string]apiv1.DeploymentDetailsResponse `json:"deployments"`
 }
 
 func (t *Tools) registerDeploymentTools(reg Registrar) {

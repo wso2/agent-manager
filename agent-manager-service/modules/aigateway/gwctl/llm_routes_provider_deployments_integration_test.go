@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -30,9 +30,9 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspec"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // llmDeploymentQuery is the query a restore names its deployment with.
@@ -51,10 +51,10 @@ func TestLLMRoutesProviderDeploymentLifecycle(t *testing.T) {
 	gw := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	gwID := gw.UUID.String()
 	handle := unique("dep")
-	uid := *llmCreateProvider(t, a, handle, gwID).Metadata.Uid
+	uid := *llmCreateProvider(t, a, handle, gw.Name).Metadata.Uid
 	base := llmDeploymentsPath(handle)
 
-	list := expectInto[[]gwspec.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?gatewayId="+gwID, nil), http.StatusOK)
+	list := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?gatewayId="+gwID, nil), http.StatusOK)
 	require.Len(t, list, 1)
 	first := list[0]
 	require.NotEmpty(t, first.DeploymentId)
@@ -64,11 +64,11 @@ func TestLLMRoutesProviderDeploymentLifecycle(t *testing.T) {
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 	require.Equal(t, "Cannot restore the deployment the gateway is already deploying or serving", errorMessage(t, rec))
 
-	expect(t, a.do(http.MethodPut, "/llm-providers/"+uid, llmProviderUpdate(handle, map[string]any{"gateways": []string{}})), http.StatusOK)
-	undeploying := expectInto[[]gwspec.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?status=UNDEPLOYING", nil), http.StatusOK)
+	undeployProvider(t, a, uid)
+	undeploying := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, base+"?status=UNDEPLOYING", nil), http.StatusOK)
 	require.Len(t, undeploying, 1, "the undeploy is recorded")
 
-	restored := expectInto[gwspec.LLMDeploymentResponse](t,
+	restored := expectInto[apiv1.LLMDeploymentResponse](t,
 		a.do(http.MethodPost, base+"/restore"+llmDeploymentQuery(first.DeploymentId, gwID), nil), http.StatusOK)
 	require.Equal(t, first.DeploymentId, restored.DeploymentId)
 }
@@ -78,9 +78,9 @@ func TestLLMRoutesProviderDeploymentErrors(t *testing.T) {
 	a := newRouteAPI(t)
 	egress := gwtest.Gateway(t, a.db, a.org, gwmodels.GatewayRoleEgress)
 	handle := unique("deperr")
-	llmCreateProvider(t, a, handle, egress.UUID.String())
+	llmCreateProvider(t, a, handle, egress.Name)
 	base := llmDeploymentsPath(handle)
-	deps := expectInto[[]gwspec.LLMDeploymentResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
+	deps := expectInto[[]apiv1.LLMDeploymentResponse](t, a.do(http.MethodGet, base, nil), http.StatusOK)
 	require.Len(t, deps, 1)
 	dep := deps[0]
 	unknown := uuid.NewString()
@@ -130,9 +130,9 @@ func TestLLMRoutesProviderDeploymentErrors(t *testing.T) {
 func TestLLMRoutesProviderDeploymentNeedsScope(t *testing.T) {
 	a := newRouteAPI(t)
 	base := llmDeploymentsPath("x")
-	rec := a.do(http.MethodPost, base+"/restore", nil, withScopes(scope(gwperm.LLMProviderRead)))
+	rec := a.do(http.MethodPost, base+"/restore", nil, withScopes(scope(gwperm.LLMProviderGatewayRead)))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
-	rec = a.do(http.MethodGet, base, nil, withScopes(scope(gwperm.LLMProviderDeploy)))
+	rec = a.do(http.MethodGet, base, nil, withScopes(scope(gwperm.LLMProviderGatewayDeploy)))
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }
 
@@ -162,7 +162,7 @@ func TestLLMProviderSyncMarksNewPlacements(t *testing.T) {
 	ctx := context.Background()
 	sync := func(gateways ...string) *gwsvc.UpdateAndSyncResponse {
 		t.Helper()
-		stored, err := gw.LLMProviderService.Get(handle, a.org)
+		stored, err := gw.LLMProviderService.Get(ctx, handle, a.org)
 		require.NoError(t, err)
 		resp, err := gw.LLMProviderService.UpdateAndSync(ctx, handle, a.org, stored, gateways, gw.LLMProviderDeploymentService)
 		require.NoError(t, err)

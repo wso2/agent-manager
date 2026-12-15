@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -30,7 +31,8 @@ export const UppercaseCaptionLabel: React.FC<UppercaseCaptionLabelProps> = ({ ch
     variant="caption"
     color="text.secondary"
     fontWeight={600}
-    sx={{ textTransform: "uppercase", letterSpacing: "0.05em", ...sx }}
+    // An sx array, not a spread, so callback and array forms of sx reach Typography too.
+    sx={[{ textTransform: "uppercase", letterSpacing: "0.05em" }, ...(Array.isArray(sx) ? sx : [sx])]}
   >
     {children}
   </Typography>
@@ -47,6 +49,10 @@ interface SectionHeaderProps {
    */
   viewAllHref?: string;
   viewAllLabel?: string;
+  /** Overrides the caption's style, e.g. a larger title on a card header. */
+  titleSx?: SxProps<Theme>;
+  /** Extra style for the "View all" button, e.g. tighter padding on a card header. */
+  viewAllSx?: Record<string, unknown>;
   mb?: number;
   mt?: number;
 }
@@ -57,12 +63,12 @@ interface SectionHeaderProps {
  * Recent Traces, System Metrics) that links out to its own full listing page.
  */
 export const SectionHeader: React.FC<SectionHeaderProps> = ({
-  title, titleInfo, viewAllHref, viewAllLabel = "View all", mb = 0.5, mt = 2,
+  title, titleInfo, viewAllHref, viewAllLabel = "View all", titleSx, viewAllSx, mb = 0.5, mt = 2,
 }) => (
   <Box display="flex" justifyContent={title ? "space-between" : "flex-end"} alignItems="center" mt={mt} mb={mb}>
     {title && (
       <Box display="flex" alignItems="center" gap={0.5}>
-        <UppercaseCaptionLabel>{title}</UppercaseCaptionLabel>
+        <UppercaseCaptionLabel sx={titleSx}>{title}</UppercaseCaptionLabel>
         {titleInfo && (
           <Tooltip title={titleInfo}>
             {/* A button, not a bare icon, so the tooltip is reachable by keyboard. */}
@@ -84,7 +90,7 @@ export const SectionHeader: React.FC<SectionHeaderProps> = ({
         endIcon={<ChevronRight size={14} />}
         component={Link}
         to={viewAllHref}
-        sx={{ minWidth: 0, fontSize: "0.75rem" }}
+        sx={{ minWidth: 0, fontSize: "0.75rem", ...viewAllSx }}
       >
         {viewAllLabel}
       </Button>

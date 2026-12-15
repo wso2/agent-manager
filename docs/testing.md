@@ -7,19 +7,23 @@ Which tests a change needs, where their files go, how to run them and which of t
 | Type | Covers | Files | Run locally | CI runs it on |
 |---|---|---|---|---|
 | API unit tests | Service logic with mocked repositories and clients, middleware, config, module logic | `*_test.go` next to the code in `agent-manager-service`, **no build tag** | `make test-unit` in `agent-manager-service`; one test with `make test-run RUN=<pattern> PKG=./services/` | PRs that touch `agent-manager-service/**` |
-| Route and permission invariants | Every route is authorized and audited, every permission has an owner and reaches roles and ThunderID, module OpenAPI documents match their routes | `agent-manager-service/api/*_invariant_test.go`, `api/audit_coverage_test.go`, `rbac/*_test.go` | `make security-test-static` (repository root), or as part of `make test-unit` | Same as unit tests |
+| Route and permission invariants | Every route is authorized and audited, every permission has an owner and reaches roles and ThunderID, each module's `x-amp-module` operations in the spec match its routes and no core route is tagged | `agent-manager-service/api/*_invariant_test.go`, `api/audit_coverage_test.go`, `rbac/*_test.go` | `make security-test-static` (repository root), or as part of `make test-unit` | Same as unit tests |
 | API integration tests | Repositories, SQL, transactions, migrations, the module host, and requests through the real router | `*_test.go` with `//go:build integration` on line 1; API-level ones in `agent-manager-service/tests/` | `make test-integration` (SQLite); `DB_DRIVER=postgres make test-integration` (the server in `.env.test`) | PRs that touch `agent-manager-service/**`, on SQLite and PostgreSQL |
-| End-to-end API tests | User flows over the public API of a running stack | `test/e2e/tests/<domain>/` | `make up` in ThunderID sign-in mode ([below](#running-the-suites-that-need-a-stack)), then `make e2e-test` (`SUITE=<domain>`, `FOCUS=<regex>`) | Every PR to `amp-2.x` except documentation-only ones; release. Not on PRs to `main` |
+| End-to-end API tests | User flows over the public API of a running stack, with every module on (a suite whose module is off skips itself) | `test/e2e/tests/<domain>/` | `COMPOSE_PROFILES=observability,ai-hub make up` in ThunderID sign-in mode ([below](#running-the-suites-that-need-a-stack)), then `make e2e-test` (`SUITE=<domain>`, `FOCUS=<regex>`) | Every PR to `amp-2.x` except documentation-only ones; release, promotion and nightly. Not on PRs to `main` |
 | End-to-end CLI tests | `amctl` as a user runs it: exit codes and `--json` envelopes | `test/e2e/tests/cli/<group>/` | `make e2e-test SUITE=cli` | Same as end-to-end API tests |
 | Live security tests | The scope matrix, roles, tokens and agent identity against a running stack | `test/e2e/security/<area>/` | `make security-test-live` (`SUITE=`, `FOCUS=`) | Same as end-to-end API tests |
-| Compose smoke test | Sign-in, the core API, which routes each distribution serves, the console files | `deployments/standalone/scripts/smoke.sh` | `make up` then `make smoke`; `make down`, `make up-core`, then `make smoke-core` (file sign-in) | PRs to `amp-2.x` that touch `agent-manager-service/**` or `deployments/standalone/**` (`amp`, `amp-core`, and `amp` with the gateway disabled) |
-| Console browser journeys | Critical user journeys in the console, in Chromium: sign-in, projects, external agents, LLM providers, gateways, members | `test/ui-e2e/tests/` (Playwright, [README](../test/ui-e2e/README.md)) | `make up`, then `npm ci && npx playwright test` in `test/ui-e2e` ([below](#console-browser-journeys-testui-e2e)) | PRs to `amp-2.x` that touch `console/**`, `agent-manager-service/**`, `test/ui-e2e/**` or `deployments/standalone/**`, except documentation-only ones |
-| File sign-in smoke | `auth.mode: file`: the generated user file, sign-in, the console's auth mode | `.github/workflows/file-auth-smoke.yaml` | The steps in that workflow | PRs that touch sign-in, config or `deployments/standalone/**` |
+| Compose smoke test | Sign-in, the core API, which operations each distribution serves and which answer `501 module_disabled`, the console files; with the observability profile, a span through the collector to the query service | `deployments/compose/scripts/smoke.sh`, `scripts/smoke-observability.sh` | `make up` then `make smoke`; `make down`, `make up-core`, then `make smoke-core` (file sign-in); `COMPOSE_PROFILES=observability make up` then `make smoke-observability` | PRs to `amp-2.x` that touch `agent-manager-service/**` or `deployments/compose/**` (`amp`, `amp-core`, `amp` with every module off (`amp-off`), and the observability profile); the release, on its published images (`amp` and the observability profile), before it drafts the GitHub release |
+| Helm chart smoke | The chart installs on k3d, the Compose smoke checks (`smoke.sh amp`) pass against it, two gateways from the same chart in mode `gateway` in another namespace connect over verified TLS, and `helm upgrade` keeps the generated Secrets, plus `helm lint --strict`, the rendered manifests (`test-gateway-chart.sh`, `test-amp-chart.sh`) and kubeconform | `deployments/helm/`, `.github/scripts/helm-smoke.sh`, `.github/scripts/test-gateway-chart.sh`, `.github/scripts/test-amp-chart.sh`, `.github/workflows/helm-smoke.yaml` | `helm dependency build deployments/helm/amp`, `docker build -t amp-api:dev --build-context console-src=console agent-manager-service`, stop the Compose stack (`make down`, it uses the same ports), then `IMPORT_IMAGES=amp-api:dev bash .github/scripts/helm-smoke.sh deployments/helm/amp` (needs Docker, k3d, Helm, kubectl, curl and jq) | PRs that touch `deployments/helm/**` or `smoke.sh`; nightly; the release, on the packaged chart |
+| Console browser journeys | Critical user journeys in the console, in Chromium: sign-in, projects, external agents, LLM providers, gateways, members | `test/ui-e2e/tests/` (Playwright, [README](../test/ui-e2e/README.md)) | `make up`, then `npm ci && npx playwright test` in `test/ui-e2e` ([below](#console-browser-journeys-testui-e2e)) | PRs to `amp-2.x` that touch `console/**`, `agent-manager-service/**`, `test/ui-e2e/**` or `deployments/compose/**`, except documentation-only ones |
+| Release archives | `amp` builds for all five release platforms, archive names and contents, `checksums.txt`, a stale console is never embedded; promotion carries archives over; the Compose bundle's `.zip` holds the same files as its `.tar.gz` | `.github/scripts/test-build-amp-archives.sh`, `.github/scripts/test-promote-amp-archives.sh` | `bash .github/scripts/test-build-amp-archives.sh` (`ALL_TARGETS=1` for all five), `bash .github/scripts/test-promote-amp-archives.sh`; `make amp-release-dry-run` builds the real archives with the console | PRs that touch `agent-manager-service/**` (cross-compile), `console/**` (one archive with the console) or `.github/scripts/**` (promotion) |
+| Release scripts | The release workflows run from a fork, release versions and pre-release labels (`X.Y.Z-m1`, `-alpha`, `-rc2`), and products: what `stamp-product.sh` writes into the Compose stack and the chart, and the bundle's name and folder | `.github/scripts/test-release-settings.sh`, `test-release-version.sh`, `test-stamp-product.sh` | `bash .github/scripts/<test>.sh` (`test-stamp-product.sh` needs Go and zip; its chart checks run when Helm is installed) | PRs that touch `deployments/**`, `.github/scripts/**`, the release workflows or `products.yaml` |
+| Customer-built `amp` image | `deployments/compose/image/Dockerfile` builds from a release archive on the default base and on Red Hat UBI, and the Compose bundle passes the smoke test on each | `.github/workflows/amp-image-smoke.yaml` | Build the archives (`bash .github/scripts/build-amp-archives.sh --version 0.0.0-dev --skip-console --output-dir <dir>`), `docker build -f deployments/compose/image/Dockerfile [--build-arg BASE_IMAGE=…] -t amp-custom <dir>`, then `AMP_API_IMAGE=amp-custom docker compose up -d --wait` and `scripts/smoke.sh amp --no-console` in `deployments/compose` | PRs that touch `deployments/compose/**`, `agent-manager-service/**` or the archive build script |
+| File sign-in smoke | `auth.mode: file`: the generated user file, sign-in, the console's auth mode | `.github/workflows/file-auth-smoke.yaml` | The steps in that workflow | PRs that touch sign-in, config or `deployments/compose/**` |
 | CLI unit tests | Each `amctl` command's `runX` function, clients, config | `cli/pkg/**/*_test.go` | `make amctl-test`, or `go test ./...` in `cli` | PRs that touch `cli/**`, and OpenAPI changes (client drift check) |
 | Console unit tests | Hooks, API clients, components, utilities (Vitest, jsdom) | `*.test.ts(x)` next to the code under `console/workspaces` | `pnpm build` once, then `pnpm test` in `console`, or `pnpm run test` in one package | PRs that touch `console/**` |
 | Instrumentation library | `libs/amp-instrumentation` (pytest, ruff, mypy) | `libs/amp-instrumentation/tests/` | `pytest` in the library | PRs that touch the library |
-| Evaluation library and job | `libs/amp-evaluation`, `evaluation-job` | `libs/amp-evaluation/tests/`, `evaluation-job/test_main.py` | `pytest` | By hand only, while evaluation is out of AMP Lite |
-| Instrumentation matrix | Each provider, framework and Python version emits spans the observer can parse | `test/instrumentation-matrix/` | `nox -s emission -- --cell-id=<id>` ([README](../test/instrumentation-matrix/README.md)) | PRs that touch instrumentation, the observer or the matrix; nightly on `main` |
+| Evaluation library and job | `libs/amp-evaluation`, `evaluation-job` | `libs/amp-evaluation/tests/`, `evaluation-job/test_main.py` | `pytest` | By hand only, while evaluation is out of AMP 2.x |
+| Instrumentation matrix | Each provider, framework and Python version emits spans the observability module can parse | `test/instrumentation-matrix/` | `nox -s emission -- --cell-id=<id>` ([README](../test/instrumentation-matrix/README.md)) | PRs that touch instrumentation, the contract generator or the matrix; nightly on `main` |
 | Sample smoke tests | Each sample against a model stub, and as an external agent on a running stack | `test/sample-smoke/<sample>/` | [test/sample-smoke/README.md](../test/sample-smoke/README.md) | PRs that touch that sample; the manual-instrumentation sample also on `agent-manager-service/**` |
 | Secret scan | New commits, with gitleaks | `.github/workflows/secret-scan.yml`, `.gitleaksignore` | `gitleaks git` | Every PR |
 
@@ -31,18 +35,20 @@ Start from the row that matches the change. A change that spans rows needs each 
 |---|---|---|
 | Service logic | A unit test with mocked repositories and clients | `agent-manager-service/services/<service>_unit_test.go`, or the service's existing unit test file |
 | Repository, SQL or migration | An integration test, passing on SQLite and PostgreSQL. Never unit-test a repository with a mocked repository | Next to the repository, `//go:build integration` |
-| Core schema (`db_migrations/schema/lite.yaml`) | Run `make schema`; `TestBaselinesAreGenerated` fails if the rendered migrations are stale. Add an integration test when the change carries a constraint or data the code relies on | `agent-manager-service/db_migrations/` |
+| Core schema (`db_migrations/schema/001_baseline.yaml`) | Run `make schema`; `TestBaselinesAreGenerated` fails if the rendered migrations are stale. Add an integration test when the change carries a constraint or data the code relies on | `agent-manager-service/db_migrations/` |
 | A REST route in the core | A unit test for the service, an API-level integration test when the behaviour spans controller, service and repository, and an e2e spec when it changes a user flow. The spec and code generation steps are in the `add-api-resource` skill | `agent-manager-service/tests/<operation>_test.go`, `test/e2e/tests/<domain>/` |
 | A new permission or scope | The invariants fail until the permission is granted to a role, listed in the ThunderID bootstrap (`ampinit/templates/thunder/bootstrap/50-amp-api-client.yaml` and `60-amp-resource-server.yaml`) and requested by the e2e client (`ampScopes` in `test/e2e/framework/auth.go`). Add the route to the scope matrix when it deletes, disables or archives something, or changes roles, credentials or membership | `test/e2e/security/authz/scope_matrix_test.go` |
 | A role or role policy | A live security spec | `test/e2e/security/roles/` |
-| A new module or module routes | Unit tests, an integration test in the style of `TestModuleContract`, the invariant registrations, and smoke checks for the module's routes | [Writing a module → Testing](amp-lite/modules.md#testing) |
-| Anything on the line between the core and a module | Run all three smoke variants (`amp`, `amp-core`, `amp-off`) | `deployments/standalone/scripts/smoke.sh` |
+| A new module or module routes | Unit tests, an integration test in the style of `TestModuleContract`, the invariant registrations, and smoke checks for the module's routes | [Writing a module → Testing](platform/modules.md#testing) |
+| Anything on the line between the core and a module | Run all three smoke variants (`amp`, `amp-core`, `amp-off`) | `deployments/compose/scripts/smoke.sh` |
 | An `amctl` command | A unit test of `runX` built from a hand-made `*XxxOptions`; an e2e CLI spec for a user-visible flow | `cli/pkg/cmd/<group>/<command>_test.go`, `test/e2e/tests/cli/<group>/` |
 | A console hook, API function or component | A Vitest test next to the file. API functions live in `apis/` and hooks in `hooks/` (`add-console-api-feature` skill) | `<name>.test.ts` or `<name>.test.tsx` |
 | A console page a critical journey passes through | Update the journey's page object and spec; a new critical journey gets its own spec | `test/ui-e2e/pages/`, `test/ui-e2e/tests/` |
 | Sign-in or configuration | Unit tests, plus the file sign-in smoke (runs on its own) and the e2e suites (ThunderID sign-in) | — |
-| The Compose stack | `make up` and `make smoke`; add smoke checks for new routes | `deployments/standalone/` |
-| The instrumentation library or the observer | pytest or Go tests, and a matrix cell when the emitted spans change | [RUNBOOK](../test/instrumentation-matrix/RUNBOOK.md) |
+| The Compose stack | `make up` and `make smoke`; add smoke checks for new routes | `deployments/compose/` |
+| The Helm charts | `bash .github/scripts/test-gateway-chart.sh`, `bash .github/scripts/test-amp-chart.sh`, `helm lint --strict` on each chart and `IMPORT_IMAGES=amp-api:dev bash .github/scripts/helm-smoke.sh deployments/helm/amp`; a gateway setting goes into the gateway chart and `deployments/compose/gateway/config.toml.tmpl` together (`check-gateway-policy-defaults.sh`); a setting the Compose stack gains usually needs a chart value too | `deployments/helm/amp/` |
+| The release workflows, a release script or a product | The matching script test, and a release run on your fork ([Releases](developer-guide.md#releases)) | `.github/scripts/test-*.sh` |
+| The instrumentation library, or the span attributes the observability module reads | pytest or Go tests, a matrix cell when the emitted spans change, and `make gen-instrumentation-contract` when the module's reads change | [RUNBOOK](../test/instrumentation-matrix/RUNBOOK.md) |
 | A sample | Its local smoke, and its platform smoke if it has one | `test/sample-smoke/<sample>/` |
 | An evaluator | pytest | `libs/amp-evaluation/tests/` |
 
@@ -56,6 +62,7 @@ Start from the row that matches the change. A change that spans rows needs each 
 - API-level tests in `tests/` build the router with `apitestutils.MakeAppClientWithDeps` and the dependencies they replace in `wiring.TestClients`; `tests/modules/testmod` is a complete example module.
 - Route authorization invariants are named `TestSecurityInvariant*`; `make security-test-static` selects them by that prefix.
 - Use `make test-integration`, not `make test`: `make test` runs against the database in `.env`.
+- On PostgreSQL, `scripts/run_tests_isolated.sh` treats the user in `.env.test` as an admin: it recreates the database, applies `deployments/compose/db/postgres/schema.sql` as an owner role, and runs the tests as a role that can only read and write data, as a real install does. A test that needs to create a database or a table (a scratch database, a test-only module) connects as the admin through `db/dbtest` (`PostgresAdmin`, `AdminDB`, `ScratchPostgres`).
 
 ### End-to-end and live security (`test/e2e`)
 
@@ -66,6 +73,8 @@ Start from the row that matches the change. A change that spans rows needs each 
 - A spec that needs a real model provider key skips itself when the key is not set, because pull requests from forks get no repository secrets.
 
 ### Smoke tests
+
+- `smoke-gateway-standalone.sh` runs `gateway-standalone/` against a running Compose stack (`make up`) and checks the gateway connects; the Compose smoke workflow and the release run it.
 
 - `smoke.sh` names the routes each distribution serves. A new module route needs a line there.
 - The smoke test signs in as the admin, so the stack must run with file sign-in, the default. The e2e suites need ThunderID sign-in instead; see [Running the suites that need a stack](#running-the-suites-that-need-a-stack).
@@ -97,7 +106,7 @@ The suites need different sign-in modes, so they can't all run against one stack
 | Suites | Sign-in mode | Stack |
 |---|---|---|
 | `make smoke`, `make smoke-core`, `smoke.sh amp-off`, the console browser journeys | file (the default) | `make up` or `make up-core` as shipped |
-| `make e2e-test`, `make security-test-live`, sample platform smokes | ThunderID (`idp`): they sign in with client credentials against ThunderID | `make up` with these two lines in `deployments/standalone/.env` |
+| `make e2e-test`, `make security-test-live`, sample platform smokes | ThunderID (`idp`): they sign in with client credentials against ThunderID | `make up` with these two lines in `deployments/compose/.env` |
 
 ```bash
 AUTH_MODE=idp
@@ -114,7 +123,7 @@ For the e2e and live security suites:
 
 The full stack (`make up`) and the core stack (`make up-core`) use the same ports. Stop one with `make down` or `make down-core` before you start the other.
 
-CI starts the same stack with `.github/actions/amp-dev-stack`, which fixes the client secrets and the admin password through `.github/scripts/standalone-ci-settings.sh`. Change both that script and `test/e2e/framework/config.go` if one of those values changes.
+CI starts the same stack with `.github/actions/amp-dev-stack`, which fixes the client secrets and the admin password through `.github/scripts/compose-ci-settings.sh`. Change both that script and `test/e2e/framework/config.go` if one of those values changes.
 
 ## Coverage
 
@@ -165,10 +174,9 @@ The e2e job also reports which API routes the e2e and live security suites calle
 ## What CI does not run on a pull request
 
 - The evaluation library and job: their checks run by hand.
-- The heavy tier of the instrumentation matrix: it is off until traces return as a module.
-- The observability live security suite: it skips unless `AM_OBSERVER_BASE_URL` points at an observer, which the AMP Lite stack does not run.
+- The heavy tier of the instrumentation matrix: it is off (repository variable `AMP_MATRIX_HEAVY_TIER`), because the released `amp-instrumentation` sends the agent key only as `x-amp-api-key`, and the observability collector takes it only as a bearer token.
 - Sample platform smokes run only when their sample changes, apart from the manual-instrumentation sample.
-- `standalone-smoke` builds the image without the console, so a change to how the API serves the console needs `make up` and `make smoke` locally.
+- `compose-smoke` builds the image without the console, so a change to how the API serves the console needs `make up` and `make smoke` locally.
 - Scheduled workflows run on `main` only, and PRs to `main` don't run the end-to-end suites.
 
 Run these yourself when your change touches them, and say so in the pull request's *Automation tests* section.

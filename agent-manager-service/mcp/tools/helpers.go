@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -131,6 +131,10 @@ func wrapToolError(toolName string, err error) error {
 		return fmt.Errorf("%s: invalid agent name. Call list_agents or list_project_agent_pairs to see valid agents", toolName)
 	case errors.Is(err, utils.ErrEnvironmentNotFound):
 		return fmt.Errorf("%s: invalid environment name. Call list_environments to see valid environments", toolName)
+	case errors.Is(err, utils.ErrLLMProviderNotFound):
+		return fmt.Errorf("%s: LLM provider not found. Call list_llm_providers to see valid providers", toolName)
+	case errors.Is(err, utils.ErrMCPServerNotFound):
+		return fmt.Errorf("%s: MCP server not found. Call list_mcp_servers to see valid servers", toolName)
 	case errors.Is(err, httpx.ErrNotFound):
 		msg := strings.ToLower(err.Error())
 		switch {

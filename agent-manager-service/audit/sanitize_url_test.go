@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -113,6 +113,39 @@ func TestURLFieldsAreSanitizedAtRedaction(t *testing.T) {
 	}
 	if !strings.Contains(got, "idp.example") {
 		t.Errorf("recorded destination %q lost the host, which is the reason it is recorded", got)
+	}
+}
+
+// TestURIListFieldsAreSanitizedEntryByEntry covers resource indicators: a list
+// of URIs, each of which can carry a token in its query, and some of which are
+// URNs with no host to keep.
+func TestURIListFieldsAreSanitizedEntryByEntry(t *testing.T) {
+	// Built at runtime so the secret scan sees no token-shaped literal.
+	fakeToken := strings.Repeat("ab12", 4)
+	e := Event{
+		Action: ActionOAuth2KeyGenerateToken,
+		Details: map[string]any{
+			"resources": []string{
+				"https://user:p@ssw0rd@api.example.com/orders?token=" + fakeToken,
+				"urn:example:api?token=" + fakeToken + "#frag",
+				"urn:example:billing",
+			},
+		},
+	}
+
+	redact(&e)
+
+	got, ok := e.Details["resources"].([]string)
+	if !ok {
+		t.Fatalf("resources missing or not a list: %#v", e.Details["resources"])
+	}
+	want := []string{
+		"https://api.example.com/orders[redacted-components]",
+		"urn:example:api[redacted-components]",
+		"urn:example:billing",
+	}
+	if strings.Join(got, " ") != strings.Join(want, " ") {
+		t.Errorf("recorded resources = %q, want %q", got, want)
 	}
 }
 

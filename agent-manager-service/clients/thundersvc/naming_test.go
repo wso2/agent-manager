@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -260,20 +260,16 @@ func TestResolveThunderBaseURL_FallsBackToExternalIngress(t *testing.T) {
 
 // TestResolveThunderBaseURL_ExternalCandidateIsThunderURLVerbatim guards a
 // regression: the external candidate must be exactly the stored thunderURL
-// passed in — no independent recomputation from TLS config or anything else.
-// That TLS-aware computation only ever happens once, at registration time,
+// passed in — no independent recomputation from anything else.
+// That computation only ever happens once, at registration time,
 // in ThunderOriginFromHandle (see its own tests); the candidate cascade must
 // never re-derive it, since a caller-supplied row's origin never came from
 // this process's TLS config at all.
 func TestResolveThunderBaseURL_ExternalCandidateIsThunderURLVerbatim(t *testing.T) {
-	origTLS := config.GetConfig().TLSConfig.EnableTLS
-	defer func() { config.GetConfig().TLSConfig.EnableTLS = origTLS }()
-	config.GetConfig().TLSConfig.EnableTLS = true
-
 	// Deliberately does NOT match what ThunderOriginFromHandle would compute
-	// for TLSConfig.EnableTLS=true (which would be "https://...", no port) —
-	// if the cascade were still doing any of its own TLS-aware derivation,
-	// this candidate would silently get rewritten and the test would fail.
+	// (an "https://..." origin with no port) — if the cascade were still doing
+	// any of its own derivation, this candidate would silently get rewritten
+	// and the test would fail.
 	storedThunderURL := "http://x7f2q9kz.amp.example.com:9999"
 	prober := func(_ context.Context, c thunderURLCandidate) bool {
 		return c.baseURL == storedThunderURL && c.resolveToHost == ""

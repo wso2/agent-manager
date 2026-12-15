@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -35,7 +35,6 @@ var contentFlags = []string{
 	"repo-url", "repo-branch", "repo-path", "repo-secret",
 	"build-type", "language", "language-version", "run-command", "dockerfile",
 	"port", "base-path", "openapi-spec",
-	"llm-provider", "llm-url-env", "llm-api-key-env",
 	"card-url", "proxy",
 }
 
@@ -133,9 +132,9 @@ func validateRequest(req amsvc.CreateAgentRequest) []string {
 	}
 
 	switch req.Provisioning.Type {
-	case amsvc.ProvisioningTypeInternal:
+	case amsvc.Internal:
 		v = append(v, internalRequestViolations(req)...)
-	case amsvc.ProvisioningTypeExternal:
+	case amsvc.External:
 		v = append(v, externalRequestViolations(req)...)
 	case "":
 		v = append(v, "spec.provisioning.type is required")

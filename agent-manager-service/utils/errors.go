@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -37,6 +37,21 @@ var (
 	ErrEventDestinationNameTaken    = errors.New("an event destination with this name already exists")
 	ErrEventSubscriptionNotFound    = errors.New("event subscription not found")
 	ErrImmutableFieldChange         = errors.New("cannot change immutable field")
+	ErrLLMProviderTemplateNotFound  = errors.New("LLM provider template not found")
+	ErrLLMProviderTemplateExists    = errors.New("an LLM provider template with this handle already exists")
+	// ErrLLMProviderTemplateReadOnly: built-in templates ship with the server and cannot be changed, deleted or shadowed.
+	ErrLLMProviderTemplateReadOnly = errors.New("built-in LLM provider templates are read-only")
+	// ErrLLMProviderTemplateInUse: a template LLM providers use cannot be deleted.
+	ErrLLMProviderTemplateInUse = errors.New("the LLM provider template is in use")
+	ErrLLMProviderNotFound      = errors.New("LLM provider not found")
+	ErrLLMProviderExists        = errors.New("an LLM provider with this handle already exists")
+	ErrMCPServerNotFound        = errors.New("MCP server not found")
+	ErrMCPServerExists          = errors.New("an MCP server with this handle already exists")
+	// The answers of an MCP server probe that are the server's, or the probe limit's, not the caller's input.
+	ErrMCPServerUnreachable   = errors.New("MCP server URL is unreachable")
+	ErrMCPServerUnauthorized  = errors.New("MCP server unauthorized")
+	ErrMCPResponseTooLarge    = errors.New("MCP response body too large")
+	ErrTooManyMCPServerProbes = errors.New("too many MCP server probes in progress")
 
 	// ErrResourceBeingDeleted is returned when a create collides with a same-named
 	// resource that has been deleted but is still waiting on its cleanup finalizer.
@@ -44,9 +59,47 @@ var (
 	// by updating the existing object must not do so against one that is going away.
 	ErrResourceBeingDeleted = errors.New("a resource with this name is still being deleted")
 
+	// ErrAgentIdentityConflict is returned when another agent of the organization
+	// has an identity from the same issuer that one token could also match: two
+	// agents' identities from the same issuer conflict when their values agree on
+	// every claim both name; identities with no claim in common always conflict.
+	// Maps to 409.
+	ErrAgentIdentityConflict = errors.New("another agent already uses this identity")
+	// ErrAgentAccessDecidedByIdP is returned when the control plane is asked to issue or
+	// retry credentials for an agent whose identity source is trusted_idp: its
+	// identity provider decides its access. Maps to 409.
+	ErrAgentAccessDecidedByIdP = errors.New("the agent's access is decided by its identity provider; the control plane issues no credentials for it")
+	// ErrAgentHasAMPCredentials is returned when an identity from a trusted
+	// identity provider is set on an agent with control-plane-issued
+	// identities whose clients and secrets would otherwise stay live. Maps to 409.
+	ErrAgentHasAMPCredentials = errors.New("this agent has a control-plane identity; create a new agent with a trusted identity provider instead")
+
 	ErrInvalidAdapterType   = errors.New("invalid adapter type")
 	ErrGatewayUnreachable   = errors.New("gateway unreachable")
 	ErrInvalidGatewayConfig = errors.New("invalid gateway configuration")
+
+	// Identity provider errors
+	ErrIdentityProviderNotFound    = errors.New("identity provider not found")                                            // 404
+	ErrIdentityProviderHandleTaken = errors.New("an identity provider with that name already exists in the organization") // 409
+	// ErrIdentityProviderImmutable classifies a change to something fixed when the identity provider was created
+	// (its type). Maps to 409.
+	ErrIdentityProviderImmutable = errors.New("identity provider property is fixed at creation")
+	// ErrIdentityProviderHasOAuth2Keys refuses deleting an identity provider that OAuth2 keys still belong to. Maps to 409.
+	ErrIdentityProviderHasOAuth2Keys = errors.New("identity provider has OAuth2 keys")
+	// ErrIdentityProviderRegistrationInUse refuses moving the registration endpoint of an identity provider
+	// OAuth2 keys belong to: their clients are addressed through it. Maps to 409.
+	ErrIdentityProviderRegistrationInUse = errors.New("identity provider registration endpoint is in use")
+
+	// OAuth2 key errors
+	ErrOAuth2KeyNotFound    = errors.New("OAuth2 key not found")                                            // 404
+	ErrOAuth2KeyHandleTaken = errors.New("an OAuth2 key with that name already exists in the organization") // 409
+	// ErrOAuth2KeyImmutable refuses changing what is fixed when a key is created: its identity provider,
+	// or a recorded client's consumer key. Maps to 409.
+	ErrOAuth2KeyImmutable   = errors.New("OAuth2 key property is fixed at creation")
+	ErrOAuth2KeyClientTaken = errors.New("an OAuth2 key for that client already exists for the identity provider") // 409
+	// ErrOAuth2KeyCannotGetToken classifies a key whose client cannot get a usable token here; the
+	// error's message says why. Maps to 409.
+	ErrOAuth2KeyCannotGetToken = errors.New("the OAuth2 key cannot get a token here")
 
 	// ErrEnvironmentHasNoGateway is returned when an API agent would be created, built, deployed or
 	// promoted into an environment with no ingress gateway. Maps to 409.

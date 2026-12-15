@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -1731,6 +1731,22 @@ func TestProvisionForEnvironmentIfMissing_RepoErrorPropagates(t *testing.T) {
 	assert.False(t, errors.Is(err, repositories.ErrAgentThunderClientNotFound), "a real repo error must not be mistaken for not-found")
 }
 
+func TestProvisionForEnvironmentIfMissing_PreservesIdentityRefusal(t *testing.T) {
+	repo := &repomocks.AgentThunderClientRepositoryMock{
+		GetFunc: func(context.Context, string, string, string, string) (*models.AgentThunderClient, error) {
+			return nil, repositories.ErrAgentThunderClientNotFound
+		},
+		UpsertFunc: func(context.Context, *models.AgentThunderClient) error {
+			return utils.ErrAgentAccessDecidedByIdP
+		},
+	}
+	svc := newTestProvisioningService(repo, &clientmocks.EnvThunderResolverMock{}, &clientmocks.SecretManagementClientMock{})
+	_, err := svc.ProvisionForEnvironmentIfMissing(
+		context.Background(), "acme", "proj1", "my-agent", "new-env", models.AgentProvisioningTypeExternal, "user-1",
+	)
+	require.ErrorIs(t, err, utils.ErrAgentAccessDecidedByIdP)
+}
+
 // TestKeyedMutex_SerializesSameKey guards the core purpose of keyedMutex:
 // RegenerateSecret/RevokeSecret for the SAME binding must never run
 // interleaved, even from separate goroutines.
@@ -2296,4 +2312,20 @@ func TestStoreCredential_PlainNotFound_IsNotRetried(t *testing.T) {
 
 func noExistingBindings(context.Context, string, string, string) ([]models.AgentThunderClient, error) {
 	return []models.AgentThunderClient{}, nil
+}
+
+// A write-ahead refused because the agent's identity comes from a trusted IdP
+// is not retried and starts no provisioning attempt.
+func TestProvisionForAgent_ExternalIdentitySkipsTheBinding(t *testing.T) {
+	calls := 0
+	repo := &repomocks.AgentThunderClientRepositoryMock{
+		// ClaimForAttemptFunc nil: an attempt must not start.
+		UpsertFunc: func(context.Context, *models.AgentThunderClient) error {
+			calls++
+			return utils.ErrAgentAccessDecidedByIdP
+		},
+	}
+	svc := newTestProvisioningService(repo, &clientmocks.EnvThunderResolverMock{}, &clientmocks.SecretManagementClientMock{})
+	svc.ProvisionForAgent(context.Background(), "acme", "proj1", "ext-agent", models.AgentProvisioningTypeExternal, []string{"default"}, "", "")
+	assert.Equal(t, 1, calls, "the refusal is not retried")
 }

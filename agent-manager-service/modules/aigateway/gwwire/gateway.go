@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -24,6 +24,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -49,12 +50,16 @@ type Gateway struct {
 	MCPProxyScopeController      gwctl.MCPProxyScopeController
 	AgentIdentityController      gwctl.AgentIdentityController
 	AgentGatewayController       *gwctl.AgentGatewayController
+	BudgetController             gwctl.BudgetController
+	CostController               gwctl.CostController
+	PricingController            gwctl.PricingController
+	GatewaySpanKeyController     gwctl.GatewaySpanKeyController
 
 	A2ACardReconciler        gwsvc.A2ACardReconcilerService
 	DeploymentTimeoutSweeper gwsvc.DeploymentTimeoutSweeper
 	ReconcileWorker          *reconcile.Worker
 	DefaultGatewaySeeder     *gwsvc.DefaultGatewaySeeder
-	LLMTemplateStore         *gwsvc.LLMTemplateStore
+	BudgetWarnings           *gwsvc.BudgetWarningService
 	WebSocketManager         *websocket.Manager
 	EventHub                 eventhub.EventHub
 
@@ -65,9 +70,14 @@ type Gateway struct {
 	AgentConfigurationService    gwsvc.AgentConfigurationService
 	AgentGateway                 *gwsvc.AgentGatewayService
 	IdentityDirectory            *gwsvc.IdentityDirectory
+	Notifications                *gwsvc.Notifications
 	SubscriptionPlans            *gwsvc.SubscriptionPlans
 	Permissions                  *gwsvc.Permissions
 	Secrets                      *gwsecret.Store
+	SpanKeys                     *gwspankey.Service
+
+	// CostManagementDisabled is COST_MANAGEMENT_ENABLED false: the cost routes answer 404.
+	CostManagementDisabled bool `wire:"-"`
 }
 
 // closeTimeout bounds closing the gateway's WebSockets, within the time the

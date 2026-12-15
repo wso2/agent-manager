@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -18,12 +18,9 @@ package cmdutil
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"net/http"
-	"net/url"
 	"strings"
-	"sync"
 	"time"
 
 	"golang.org/x/oauth2"
@@ -31,7 +28,6 @@ import (
 
 	"github.com/wso2/agent-manager/cli/pkg/auth"
 	"github.com/wso2/agent-manager/cli/pkg/clients"
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
 	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clients/observersvc"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
@@ -48,14 +44,13 @@ type Factory struct {
 	Prompter     prompter.Prompter
 	HTTPClient   func() *http.Client
 	AgentManager func(ctx context.Context) (*amsvc.ClientWithResponses, error)
-	// AIGateway is the AI Gateway module's API client, at /m/ai-gateway.
-	AIGateway func(ctx context.Context) (*aigateway.ClientWithResponses, error)
-	Observer  func(ctx context.Context) (*observersvc.Client, error)
-	Token     func(ctx context.Context) (string, error)
-
-	observerOnce sync.Once
-	observerURL  string
-	observerErr  error
+	// AIGateway is the API client for the AI Gateway module's operations,
+	// under /api/v1 like the core's.
+	AIGateway func(ctx context.Context) (*amsvc.ClientWithResponses, error)
+	// Traces is observability-query's client for one agent's traces, with the
+	// signed-in user's token.
+	Traces func(ctx context.Context, project, agent string) (*observersvc.Client, error)
+	Token  func(ctx context.Context) (string, error)
 }
 
 func NewFactory(cfg *config.Config, io *iostreams.IOStreams) *Factory {
@@ -69,14 +64,14 @@ func NewFactory(cfg *config.Config, io *iostreams.IOStreams) *Factory {
 	f.AgentManager = func(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 		return f.agentManager(ctx)
 	}
-	f.AIGateway = func(ctx context.Context) (*aigateway.ClientWithResponses, error) {
+	f.AIGateway = func(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 		return f.aiGateway(ctx)
 	}
 	f.Token = func(ctx context.Context) (string, error) {
 		return f.currentAccessToken(ctx)
 	}
-	f.Observer = func(ctx context.Context) (*observersvc.Client, error) {
-		return f.observer(ctx)
+	f.Traces = func(ctx context.Context, project, agent string) (*observersvc.Client, error) {
+		return f.traces(ctx, project, agent)
 	}
 	return f
 }
@@ -93,83 +88,6 @@ func (f *Factory) currentAccessToken(ctx context.Context) (string, error) {
 	return f.ensureFreshToken(ctx, cfg, inst)
 }
 
-func (f *Factory) observer(ctx context.Context) (*observersvc.Client, error) {
-	obsURL, err := f.discoverObserverURL(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	token, err := f.Token(ctx)
-	if err != nil {
-		return nil, err
-	}
-
-	return observersvc.NewClient(
-		strings.TrimRight(obsURL, "/"),
-		observersvc.WithHTTPClient(f.HTTPClient()),
-		observersvc.WithRequestEditor(func(_ context.Context, req *http.Request) error {
-			req.Header.Set("Authorization", "Bearer "+token)
-			return nil
-		}),
-	)
-}
-
-func (f *Factory) discoverObserverURL(ctx context.Context) (string, error) {
-	f.observerOnce.Do(func() {
-		amClient, err := f.AgentManager(ctx)
-		if err != nil {
-			f.observerErr = err
-			return
-		}
-		resp, err := amClient.GetConfigWithResponse(ctx)
-		if err != nil {
-			f.observerErr = clierr.Newf(clierr.Transport, "discover observer URL: %v", err)
-			return
-		}
-		if resp.JSON200 == nil {
-			f.observerErr = ErrorFromServer[amsvc.ErrorResponse](resp.HTTPResponse, nil)
-			return
-		}
-		// observerBaseUrl left the generated API types with the trace stack;
-		// a server that still runs an observer keeps sending it, so it is
-		// read from the raw body. Absent means the server has no trace
-		// service, which is a normal answer, not a malformed one.
-		var advertised struct {
-			ObserverBaseURL string `json:"observerBaseUrl"`
-		}
-		if err := json.Unmarshal(resp.Body, &advertised); err != nil {
-			f.observerErr = clierr.Newf(clierr.ServerInvalid, "decode observerBaseUrl: %v", err)
-			return
-		}
-		raw := advertised.ObserverBaseURL
-		if raw == "" {
-			f.observerErr = clierr.New(clierr.FeatureUnavailable, "this server has no trace service")
-			return
-		}
-		f.observerURL = rewriteDockerHost(raw)
-	})
-	return f.observerURL, f.observerErr
-}
-
-// rewriteDockerHost swaps host.docker.internal for localhost — the server may
-// advertise the container-network hostname, which does not resolve from the CLI.
-func rewriteDockerHost(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil || u.Host == "" {
-		return raw
-	}
-	host := u.Hostname()
-	if host != "host.docker.internal" {
-		return raw
-	}
-	if port := u.Port(); port != "" {
-		u.Host = "localhost:" + port
-	} else {
-		u.Host = "localhost"
-	}
-	return u.String()
-}
-
 func (f *Factory) agentManager(ctx context.Context) (*amsvc.ClientWithResponses, error) {
 	serverURL, edit, err := f.apiBase(ctx, "/api/v1")
 	if err != nil {
@@ -178,16 +96,11 @@ func (f *Factory) agentManager(ctx context.Context) (*amsvc.ClientWithResponses,
 	return amsvc.NewClientWithResponses(serverURL, amsvc.WithHTTPClient(f.HTTPClient()), amsvc.WithRequestEditorFn(edit))
 }
 
-func (f *Factory) aiGateway(ctx context.Context) (*aigateway.ClientWithResponses, error) {
-	serverURL, edit, err := f.apiBase(ctx, ModuleBase("ai-gateway"))
-	if err != nil {
-		return nil, err
-	}
-	return aigateway.NewClientWithResponses(serverURL, aigateway.WithHTTPClient(f.HTTPClient()), aigateway.WithRequestEditorFn(edit))
+// aiGateway is the client for the AI Gateway module's operations: they are
+// part of the one API, under /api/v1.
+func (f *Factory) aiGateway(ctx context.Context) (*amsvc.ClientWithResponses, error) {
+	return f.agentManager(ctx)
 }
-
-// ModuleBase is where a module's API is served, relative to the instance.
-func ModuleBase(module string) string { return "/m/" + module }
 
 // apiBase is the current instance's URL with base appended, and a request
 // editor that signs requests in with a fresh token.
@@ -217,6 +130,14 @@ func (f *Factory) apiBase(ctx context.Context, base string) (string, func(contex
 func (f *Factory) ensureFreshToken(ctx context.Context, cfg *config.Config, inst *config.Instance) (string, error) {
 	if inst.Auth.AccessToken != "" && inst.Auth.ExpiresAt.IsZero() {
 		return inst.Auth.AccessToken, nil
+	}
+	if inst.Auth.GrantType == auth.GrantPassword {
+		// File-based login issues no refresh token and the password is not stored, so
+		// nothing is gained by giving up early: use the token until it actually expires.
+		if inst.Auth.AccessToken != "" && time.Now().Before(inst.Auth.ExpiresAt) {
+			return inst.Auth.AccessToken, nil
+		}
+		return "", sessionExpired(cfg.CurrentInstance, inst, "file-based login issues no refresh token")
 	}
 	if !inst.Auth.ExpiresAt.IsZero() && time.Now().Before(inst.Auth.ExpiresAt.Add(-refreshBuffer)) {
 		return inst.Auth.AccessToken, nil

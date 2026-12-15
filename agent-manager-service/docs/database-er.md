@@ -1,8 +1,8 @@
 # Database ER diagram
 
-Core tables of AMP Lite, rendered from [`db_migrations/schema/lite.yaml`](../db_migrations/schema/lite.yaml) by `docs/amp-lite/src/er_gen.py` (run through `docs/amp-lite/src/render.sh`). "owns" means the child is deleted with its parent.
+Core tables of AMP 2.x, rendered from [`db_migrations/schema/001_baseline.yaml`](../db_migrations/schema/001_baseline.yaml) by `docs/platform/src/er_gen.py` (run through `docs/platform/src/render.sh`). "owns" means the child is deleted with its parent.
 
-Module tables (`mod_<module>_<table>`, such as the AI Gateway's), column rules and decisions are in the [AMP Lite database schema](../../docs/amp-lite/database-schema.md).
+Module tables (`mod_<module>_<table>`, such as the AI Gateway's), column rules and decisions are in the [AMP 2.x database schema](../../docs/platform/database-schema.md).
 
 ```mermaid
 erDiagram
@@ -33,6 +33,7 @@ erDiagram
         text display_name
         text description "nullable"
         text provisioning_type
+        time deleting_at "nullable"
         text created_by "nullable"
         time created_at
         time updated_at
@@ -58,6 +59,99 @@ erDiagram
         time claimed_until "nullable"
         text requested_by "nullable"
         time created_at
+        time updated_at
+    }
+    agent_external_identities {
+        id id PK
+        id org_id FK
+        id agent_id FK
+        text source
+        text issuer
+        json claims
+        text claims_hash
+        time created_at
+        time updated_at
+    }
+    agent_external_identity_issuers {
+        id org_id PK
+        text issuer PK
+        time created_at
+    }
+    llm_provider_templates {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        json metadata "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
+    llm_providers {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text template_handle
+        json upstream
+        json model_providers "nullable"
+        longtext openapi "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
+    mcp_servers {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text url
+        text auth_type "nullable"
+        text auth_header "nullable"
+        id secret_id "nullable"
+        json spec_versions "nullable"
+        json tools "nullable"
+        json prompts "nullable"
+        json resources "nullable"
+        json server_info "nullable"
+        text created_by "nullable"
+        time created_at
+        time updated_at
+    }
+    subscription_plans {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text status
+        time expiry_time "nullable"
+        text created_by "nullable"
+        text updated_by "nullable"
+        time created_at
+        time updated_at
+        time source_changed_at "nullable"
+        text origin
+        time deprecated_at "nullable"
+    }
+    subscription_plan_conditions {
+        id org_id FK
+        id plan_id PK,FK
+        text condition_id PK
+        text condition_type
+        binary params
+        int sort_order
+    }
+    managed_resources {
+        text kind PK
+        id resource_id PK
+        id org_id
+        text manager
+        text source_label
+        bigint revision
         time updated_at
     }
     secrets {
@@ -90,6 +184,34 @@ erDiagram
         text claimed_by "nullable"
         time claimed_until "nullable"
         time created_at
+    }
+    identity_providers {
+        id id PK
+        id org_id FK
+        text handle
+        text display_name
+        text description "nullable"
+        text type
+        json config
+        id credential_ref FK "nullable"
+        text created_by "nullable"
+        text updated_by "nullable"
+        time created_at
+        time updated_at
+    }
+    oauth2_keys {
+        id id PK
+        id org_id FK
+        text handle
+        id identity_provider_id FK
+        text display_name
+        text consumer_key
+        json config
+        id registration_token_ref FK "nullable"
+        text created_by "nullable"
+        text updated_by "nullable"
+        time created_at
+        time updated_at
     }
     event_destinations {
         id id PK
@@ -215,23 +337,6 @@ erDiagram
         text owner "nullable"
         time expires_at "nullable"
     }
-    modules {
-        text name PK
-        text version
-        text state
-        time created_at
-        time updated_at
-    }
-    module_generation {
-        int id PK
-        bigint value
-    }
-    module_migrations {
-        text module PK
-        text version PK
-        text checksum
-        time applied_at
-    }
     module_events {
         id id PK
         id org_id
@@ -274,6 +379,11 @@ erDiagram
     agents ||--o{ agent_labels : owns
     agents ||--o{ agent_identities : owns
     environments ||--o{ agent_identities : has
+    agents ||--o| agent_external_identities : owns
+    subscription_plans ||--o{ subscription_plan_conditions : owns
+    secrets ||--o{ identity_providers : has
+    identity_providers ||--o{ oauth2_keys : has
+    secrets ||--o{ oauth2_keys : has
     secrets ||--o{ event_destinations : has
     event_destinations ||--o{ event_destination_projects : owns
     projects ||--o{ event_destination_projects : has

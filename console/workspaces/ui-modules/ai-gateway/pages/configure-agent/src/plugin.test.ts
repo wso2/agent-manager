@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -47,15 +48,15 @@ describe("configureAgentPlugin", () => {
   });
 
   it.each([
-    ["overview-agent-card", pages.EnvAgentCardSummary],
-    ["overview-configs", pages.EnvConfigsSection],
+    ["overview-setup-checklist", pages.AgentSetupChecklist],
+    ["overview-agent-map", pages.EnvAgentMap],
   ])("mounts the %s panel on the agent overview", async (id, component) => {
     const panel = byId(id);
     expect(panel.type).toBe("panel");
     await expect(panel.load?.()).resolves.toEqual({ default: component });
   });
 
-  it("adds a Configure nav item", () => {
-    expect(byId("nav")).toMatchObject({ type: "nav-item", label: "Configure", route: configure });
+  it("adds a Configure agent tab", () => {
+    expect(byId("nav")).toMatchObject({ type: "agent-tab", label: "Configure", route: configure });
   });
 });

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -19,6 +19,7 @@ package aihub
 import (
 	"context"
 	"net/http"
+	"slices"
 	"testing"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -55,23 +56,15 @@ var _ = BeforeSuite(func() {
 })
 
 // skipWithoutAIHub skips the calling container's specs on a stack without the AI Hub, an optional module an
-// operator installs with `amp module install ai-hub`.
+// operator turns on in amp.yaml's modules list.
 func skipWithoutAIHub() {
-	resp, err := Client.Get("/api/v1/ui-manifest")
+	resp, err := Client.GetUnauthenticated("/api/v1/config")
 	Expect(err).NotTo(HaveOccurred())
 	defer resp.Body.Close()
-	manifest := framework.ExpectStatusAndDecode[struct {
-		Modules []struct {
-			Name string `json:"name"`
-		} `json:"modules"`
-		Pages []string `json:"pages"`
+	config := framework.ExpectStatusAndDecode[struct {
+		Modules []string `json:"modules"`
 	}](Default, resp, http.StatusOK)
-	installed := false
-	for _, m := range manifest.Modules {
-		installed = installed || m.Name == "ai-hub"
+	if !slices.Contains(config.Modules, "ai-hub") {
+		Skip("the AI Hub module is off (list ai-hub in amp.yaml's modules, or AMP_MODULES)")
 	}
-	if !installed {
-		Skip("the AI Hub module is not installed (amp module install ai-hub)")
-	}
-	Expect(manifest.Pages).To(ContainElement("ai-hub/subscription-plans"))
 }

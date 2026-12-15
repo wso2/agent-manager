@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -34,6 +34,9 @@ const envPrefix = "MODULE_AI_GATEWAY_"
 // Settings are the gateway's settings.
 type Settings struct {
 	DefaultGateway DefaultGateway
+	// CostManagementDisabled is COST_MANAGEMENT_ENABLED false: budgets, AI costs and the price catalog
+	// are off. Stated as off so that a Settings built without it keeps them on.
+	CostManagementDisabled bool
 	// A2ACardFetchDialAddr, when set, is the host:port every platform card fetch dials instead of its URL host.
 	A2ACardFetchDialAddr string
 	ManifestCache        ManifestCache
@@ -43,6 +46,11 @@ type Settings struct {
 	Failure              Failure
 	// AgentCORS is the CORS policy an agent's gateway route gets unless its settings say otherwise.
 	AgentCORS CORS
+	// BudgetUsageFlush is how often each replica writes the budget usage and AI cost totals gateways report;
+	// reports are coalesced in memory, highest total per key, in between.
+	BudgetUsageFlush time.Duration
+	// SpanKeysFile is where the gateway keys' public key set is written; empty writes none.
+	SpanKeysFile string
 }
 
 // DefaultGateway registers one gateway at startup, so a bundled gateway connects with no manual step. An empty
@@ -53,21 +61,14 @@ type DefaultGateway struct {
 	Vhost       string
 	// FunctionalityType is INGRESS, EGRESS or BOTH.
 	FunctionalityType string
-	// OrgOUID is the Thunder OU of the organization the gateway belongs to,
-	// the core's default organization unless set.
-	OrgOUID string
 	// Token is the registration token the gateway connects with, read from TokenFile when empty.
 	Token     string
 	TokenFile string
+	// SpanKeyFile is where the gateway's own gateway key is written, as a span header line; empty writes none.
+	SpanKeyFile string
 	// SecretDelivery is how the gateway receives credentials: "inline" in the artifacts it fetches, or "reference",
 	// as {{ secret }} placeholders it resolves from its own encrypted secret store. Applied at every start.
 	SecretDelivery string
-	// ThunderIssuer and ThunderJWKSURL are the platform identity provider that
-	// "amp init ai-gateway" writes into the gateway's config.toml as its
-	// ThunderKeyManager key manager. When set, the gateway's record of its identity
-	// providers lists ThunderKeyManager too, so agent OAuth accepts that issuer.
-	ThunderIssuer  string
-	ThunderJWKSURL string
 }
 
 // ManifestCache selects the gateway-manifest cache: "memory" (one replica only) or "redis" (required with
@@ -142,14 +143,12 @@ func Load(get func(key string) string) (Settings, error) {
 			DisplayName:       r.str("DEFAULT_GATEWAY_DISPLAY_NAME", "Default AI Gateway"),
 			Vhost:             r.str("DEFAULT_GATEWAY_VHOST", ""),
 			FunctionalityType: r.str("DEFAULT_GATEWAY_TYPE", "BOTH"),
-			OrgOUID:           r.str("DEFAULT_GATEWAY_ORG_OU_ID", "00000000-0000-0000-0000-000000000001"),
 			Token:             strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
 			TokenFile:         r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
+			SpanKeyFile:       strings.TrimSpace(r.str("DEFAULT_GATEWAY_SPAN_KEY_FILE", "")),
 			SecretDelivery:    strings.TrimSpace(r.str("DEFAULT_GATEWAY_SECRET_DELIVERY", "inline")),
-			// The same settings "amp init ai-gateway" reads, normalized the same way.
-			ThunderIssuer:  strings.TrimRight(strings.TrimSpace(r.str("THUNDER_ISSUER", "")), "/"),
-			ThunderJWKSURL: strings.TrimSpace(r.str("THUNDER_JWKS_URL", "")),
 		},
+		SpanKeysFile:         strings.TrimSpace(r.str("SPAN_KEYS_FILE", "")),
 		A2ACardFetchDialAddr: r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),
 		ManifestCache: ManifestCache{
 			Backend: strings.TrimSpace(r.str("MANIFEST_CACHE_BACKEND", "memory")),
@@ -189,6 +188,8 @@ func Load(get func(key string) string) (Settings, error) {
 			AllowHeaders:     r.str("AGENT_CORS_ALLOWED_HEADERS", "authorization,Content-Type,Origin,X-API-Key"),
 			AllowCredentials: r.boolean("AGENT_CORS_ALLOW_CREDENTIALS", false),
 		},
+		BudgetUsageFlush:       r.seconds("BUDGET_USAGE_FLUSH_SECONDS", 5),
+		CostManagementDisabled: !r.boolean("COST_MANAGEMENT_ENABLED", true),
 	}
 	s.check(&r)
 	return s, errors.Join(r.errs...)
@@ -201,9 +202,6 @@ func (s Settings) check(r *reader) {
 	}
 	if d := s.DefaultGateway.SecretDelivery; d != "inline" && d != "reference" {
 		r.fail("%sDEFAULT_GATEWAY_SECRET_DELIVERY %q is not valid (must be \"inline\" or \"reference\")", envPrefix, d)
-	}
-	if g := s.DefaultGateway; (g.ThunderIssuer == "") != (g.ThunderJWKSURL == "") {
-		r.fail("%sTHUNDER_ISSUER and %sTHUNDER_JWKS_URL must be set together", envPrefix, envPrefix)
 	}
 	if addr := s.A2ACardFetchDialAddr; addr != "" {
 		if host, port, err := net.SplitHostPort(addr); err != nil {

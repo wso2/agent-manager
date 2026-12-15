@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,8 +23,6 @@ package gwsecret
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"errors"
 	"fmt"
 	"sync/atomic"
@@ -37,17 +35,8 @@ import (
 )
 
 // Paths of the upstream credential of each kind of row.
-func LLMProvider(id uuid.UUID) string { return "llm-providers/" + id.String() + "/upstream-auth" }
-func LLMProxy(id uuid.UUID) string    { return "llm-proxies/" + id.String() + "/upstream-auth" }
-func A2AProxy(id uuid.UUID) string    { return "a2a-proxies/" + id.String() + "/upstream-auth" }
-
-// MCPEndpoint is the path of an MCP proxy endpoint's upstream credential. An
-// update re-creates the proxy's endpoints, so the path names the endpoint by
-// its handle (hashed: handles are free text) rather than its row id.
-func MCPEndpoint(proxyID uuid.UUID, handle string) string {
-	sum := sha256.Sum256([]byte(handle))
-	return "mcp-proxies/" + proxyID.String() + "/endpoints/" + hex.EncodeToString(sum[:16]) + "/upstream-auth"
-}
+func LLMProxy(id uuid.UUID) string { return "llm-proxies/" + id.String() + "/upstream-auth" }
+func A2AProxy(id uuid.UUID) string { return "a2a-proxies/" + id.String() + "/upstream-auth" }
 
 var errNoStore = errors.New("ai-gateway: the secret store is not available before the module is activated")
 
@@ -185,7 +174,8 @@ func (st *Store) Prepare(ctx context.Context, orgID, path, value string) (contex
 func Seal(ctx context.Context, s modkit.Secrets, orgID, path string, auth *gwmodels.UpstreamAuth) error {
 	switch {
 	case clearsCredential(auth):
-		auth.SecretRef, auth.Value = nil, nil
+		none := "none"
+		*auth = gwmodels.UpstreamAuth{Type: &none}
 		return s.Delete(ctx, orgID, path)
 	case auth != nil && auth.Value != nil:
 		if err := s.Put(ctx, orgID, path, *auth.Value); err != nil {

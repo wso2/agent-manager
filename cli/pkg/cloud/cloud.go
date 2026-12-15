@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package cloud holds what amctl needs to reach Agent Manager on WSO2 Cloud, so that
+// Package cloud holds what amctl needs to reach Agent Manager on Choreo Cloud, so that
 // cloud-only knowledge stays out of the instance-agnostic login and API code.
 package cloud
 
@@ -41,7 +41,7 @@ func APIURL(getenv func(string) string) string {
 	return strings.TrimRight(gateway, "/") + APIPath
 }
 
-// IsAPIURL reports whether raw is an Agent Manager API URL on a WSO2 Cloud gateway.
+// IsAPIURL reports whether raw is an Agent Manager API URL on a Choreo Cloud gateway.
 func IsAPIURL(raw string) bool {
 	u, err := parseURL(raw)
 	if err != nil {
@@ -57,7 +57,7 @@ func IsAPIURL(raw string) bool {
 
 // tells a user who passed cloud URL raw to --url to use --cloud; releasesURL is where to get an amctl that has it.
 func LoginHint(raw, releasesURL string) string {
-	return fmt.Sprintf("%s is a WSO2 Cloud URL; log in with --cloud instead: export %s=%s && amctl login --cloud (if --cloud is unknown, download the latest amctl from %s)",
+	return fmt.Sprintf("%s is a Choreo Cloud URL; log in with --cloud instead: export %s=%s && amctl login --cloud (if --cloud is unknown, download the latest amctl from %s)",
 		raw, GatewayURLEnv, gatewayOf(raw), releasesURL)
 }
 

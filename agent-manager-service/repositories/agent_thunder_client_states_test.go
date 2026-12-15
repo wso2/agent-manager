@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -185,7 +185,7 @@ func TestAgentThunderClientRepo_ReleaseClaimAndLiteNoOps(t *testing.T) {
 	assert.Equal(t, "needs the source environment", got.LastError)
 	assert.Zero(t, got.AttemptCount, "releasing does not consume an attempt")
 
-	// Lite stores no secret reference and has no promotions: these are no-ops.
+	// AMP 2.x stores no secret reference and has no promotions: these are no-ops.
 	require.NoError(t, repo.UpdateSecretRef(ctx, c.ID, "path"))
 	completed, err := repo.FindRecentlyCompletedInternal(ctx, time.Time{}, nil, 10)
 	require.NoError(t, err)

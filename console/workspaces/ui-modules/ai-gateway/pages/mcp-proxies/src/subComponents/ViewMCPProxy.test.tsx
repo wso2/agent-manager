@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -111,6 +112,7 @@ vi.mock("./MCPProxyPoliciesTab", () => ({
   MCPProxyPoliciesTab: () => <div>policies tab</div>,
 }));
 
+import { PageTabsProvider, type PageTabOption } from "@agent-management-platform/views";
 import { ViewMCPProxy } from "./ViewMCPProxy";
 
 const Location = () => {
@@ -118,25 +120,27 @@ const Location = () => {
   return <div data-testid="location">{location.pathname + location.search}</div>;
 };
 
-const renderPage = (search = "") =>
+const renderPage = (search = "", tabs: PageTabOption[] = []) =>
   render(
-    <MemoryRouter
-      initialEntries={[`/org/acme/mcp-proxies/view/github${search}`]}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-    >
-      <Routes>
-        <Route
-          path="/org/:orgId/mcp-proxies/view/:proxyId"
-          element={
-            <>
-              <ViewMCPProxy />
-              <Location />
-            </>
-          }
-        />
-        <Route path="*" element={<Location />} />
-      </Routes>
-    </MemoryRouter>,
+    <PageTabsProvider value={tabs}>
+      <MemoryRouter
+        initialEntries={[`/org/acme/mcp-proxies/view/github${search}`]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/org/:orgId/mcp-proxies/view/:proxyId"
+            element={
+              <>
+                <ViewMCPProxy />
+                <Location />
+              </>
+            }
+          />
+          <Route path="*" element={<Location />} />
+        </Routes>
+      </MemoryRouter>
+    </PageTabsProvider>,
   );
 
 const proxy = {
@@ -145,23 +149,25 @@ const proxy = {
   version: "1.0.0",
   context: "/default/github",
   description: "Repository tools",
-  mcpSpecVersion: "2025-03-26",
+  mcpServer: "github",
   endpoints: [
     {
       id: "primary",
       name: "Primary",
       mcpSpecVersions: ["2025-06-18"],
       capabilities: { tools: [{ name: "search" }] },
-      environments: [
-        { environmentUuid: "env-dev", gatewayId: "gw-self", deploymentStatus: "Deployed" },
-        { environmentUuid: "env-gone", deploymentStatus: "Undeployed" },
+      gateways: ["self", "new"],
+      placements: [
+        { gatewayId: "gw-self", gatewayName: "self", status: "DEPLOYED", endpoint: "primary" },
+        { gatewayId: "gw-new", gatewayName: "new", status: "FAILED", endpoint: "primary" },
       ],
     },
     {
       id: "secondary",
       name: "Secondary",
       capabilities: { tools: [{ name: "create_issue" }] },
-      environments: [],
+      gateways: [],
+      placements: [],
     },
   ],
 };
@@ -212,11 +218,9 @@ describe("ViewMCPProxy", () => {
     renderPage();
 
     expect(
-      screen.getByText(/This MCP Server has no endpoints configured/),
+      screen.getByText(/This MCP proxy has no endpoints configured/),
     ).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Copy Context" })).not.toBeInTheDocument();
-    // No endpoint of its own, so the proxy's spec version applies.
-    expect(screen.getByText("2025-03-26")).toBeInTheDocument();
   });
 
   it("shows the proxy details and the first endpoint's overview", async () => {
@@ -228,7 +232,7 @@ describe("ViewMCPProxy", () => {
     expect(await screen.findByText("2025-06-18")).toBeInTheDocument();
     expect(screen.getByText("Primary")).toBeInTheDocument();
     expect(
-      screen.getByText(/overview of primary: Development Deployed, env-gone Undeployed/),
+      screen.getByText(/overview of primary: self Deployed, new Failed/),
     ).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("endpoint=primary");
   });
@@ -241,8 +245,6 @@ describe("ViewMCPProxy", () => {
 
     expect(await screen.findByText(/overview of secondary/)).toBeInTheDocument();
     expect(screen.getByTestId("location")).toHaveTextContent("endpoint=secondary");
-    // Secondary reports no versions of its own, so the proxy's applies.
-    expect(screen.getByText("2025-03-26")).toBeInTheDocument();
   });
 
   it("opens the tab named in the URL and switches tabs", async () => {
@@ -313,7 +315,7 @@ describe("ViewMCPProxy", () => {
   it("opens the edit page", () => {
     renderPage();
 
-    fireEvent.click(screen.getByRole("button", { name: "Edit MCP server" }));
+    fireEvent.click(screen.getByRole("button", { name: "Edit MCP proxy" }));
 
     expect(screen.getByTestId("location")).toHaveTextContent(
       "/org/acme/mcp-proxies/view/github/edit",
@@ -325,7 +327,7 @@ describe("ViewMCPProxy", () => {
     renderPage();
 
     expect(
-      screen.queryByRole("button", { name: "Edit MCP server" }),
+      screen.queryByRole("button", { name: "Edit MCP proxy" }),
     ).not.toBeInTheDocument();
   });
 
@@ -357,9 +359,9 @@ describe("ViewMCPProxy", () => {
     );
   });
 
-  it("has no Subscription Plans tab without the AI Hub", () => {
+  it("has the Subscription Plans tab without the AI Hub: plans are the core's", () => {
     renderPage("?tab=subscription-plans");
-    expect(screen.queryByRole("tab", { name: "Subscription Plans" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Subscription Plans" })).toBeInTheDocument();
   });
 
   it("saves the offered plans, and the endpoints when their policies changed", async () => {
@@ -379,5 +381,38 @@ describe("ViewMCPProxy", () => {
         { id: "primary", policies: [] },
       ]),
     );
+  });
+
+  describe("tabs of other modules", () => {
+    const publish: PageTabOption = {
+      key: "api-portals:publish",
+      pluginId: "api-portals",
+      type: "page-tab",
+      id: "publish",
+      page: "mcp-proxy",
+      label: "Publish",
+      Component: ({ orgName, proxy: p }) => (
+        <div>
+          publish {(p as { id: string }).id} in {orgName as string}
+        </div>
+      ),
+    };
+
+    it("opens one from its link, with the organization and the proxy", () => {
+      renderPage("?tab=publish", [publish]);
+      expect(screen.getByText("publish github in acme")).toBeInTheDocument();
+    });
+
+    it("shows it locked while its module is off", () => {
+      const requires = { type: "config-module" as const, module: "AI Hub" };
+      renderPage("?tab=publish", [{ ...publish, Component: undefined, requires }]);
+      expect(screen.getByText("Publish requires the AI Hub module")).toBeInTheDocument();
+    });
+
+    it("leaves it out on a project's proxy", () => {
+      hoisted.proxy = { data: { ...proxy, projectName: "web" }, isLoading: false, error: null };
+      renderPage("?tab=publish", [publish]);
+      expect(screen.queryByRole("tab", { name: "Publish" })).not.toBeInTheDocument();
+    });
   });
 });

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -40,10 +40,9 @@ const DefaultDatabase = "otel"
 // Resource attributes on each span; the table materializes org_id,
 // project_id and agent_id from the agent-manager/* ones.
 const (
-	AttrOrgID         = "agent-manager/org-id"
-	AttrProjectID     = "agent-manager/project-uid"
-	AttrAgentID       = "agent-manager/agent-uid"
-	AttrEnvironmentID = "agent-manager/environment-uid"
+	AttrOrgID     = "agent-manager/org-id"
+	AttrProjectID = "agent-manager/project-uid"
+	AttrAgentID   = "agent-manager/agent-uid"
 )
 
 // ErrMissingAgent is returned by DeleteAgent when it is not given an agent.
@@ -82,21 +81,17 @@ func databaseOr(db string) string {
 }
 
 // scopeFilter is the WHERE clause for a Scope: always the org, and the
-// project, agent and environment when set.
+// project and agent when set.
 func scopeFilter(sc store.Scope, params map[string]string) string {
-	params["org"] = sc.OrgID
+	params["org"] = strParam(sc.OrgID)
 	where := "org_id = {org:String}"
 	if sc.ProjectID != "" {
-		params["project"] = sc.ProjectID
+		params["project"] = strParam(sc.ProjectID)
 		where += " AND project_id = {project:String}"
 	}
 	if sc.AgentID != "" {
-		params["agent"] = sc.AgentID
+		params["agent"] = strParam(sc.AgentID)
 		where += " AND agent_id = {agent:String}"
-	}
-	if sc.EnvironmentID != "" {
-		params["env"] = sc.EnvironmentID
-		where += " AND ResourceAttributes['" + AttrEnvironmentID + "'] = {env:String}"
 	}
 	return where
 }
@@ -140,6 +135,15 @@ func spanWindow(from, to time.Time, params map[string]string) (where string, emp
 	return windowFilter(from, to, params)
 }
 
+// paramEscaper escapes what ClickHouse's escaped format, in which it reads
+// query parameters, would otherwise decode or refuse.
+var paramEscaper = strings.NewReplacer(`\`, `\\`, "\t", `\t`, "\n", `\n`, "\r", `\r`)
+
+// strParam is v as a String query parameter.
+func strParam(v string) string {
+	return paramEscaper.Replace(v)
+}
+
 // arrayParam is vs as an Array(String) query parameter.
 func arrayParam(vs []string) string {
 	quote := strings.NewReplacer(`\`, `\\`, `'`, `\'`)
@@ -174,41 +178,77 @@ func direction(sort, fallback string) string {
 	return "DESC"
 }
 
-// QueryTraces lists the Scope's traces whose root span starts in the window,
-// each summarised from its spans in one query. Spans outside
-// store.TraceBounds of the window are not counted.
+// cursorTag starts this store's cursors: the backend and the cursor version.
+const cursorTag = "ch1"
+
+// QueryTraces lists the Scope's traces whose root span starts in the window
+// and that pass the filters, with each trace's root span, span count and
+// overview, one page at a time. Each is summarised from its spans within
+// store.TraceBounds of the window. The filters and the total run in one
+// GROUP BY; the page starts after the cursor, and its overview is read for its
+// traces alone.
 func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQuery) (*store.TracePage, error) {
 	if err := sc.Validate(); err != nil {
 		return nil, err
 	}
+	order := "desc"
+	if q.SortOrder == "asc" {
+		order = "asc"
+	}
 	params := map[string]string{}
+	page := ""
+	if q.Cursor != "" {
+		k, err := store.DecodeCursor(cursorTag, sc, q.Filters, q.Cursor, order)
+		if err != nil {
+			return nil, err
+		}
+		params["after_ns"], params["after_id"] = strconv.FormatInt(k.StartNs, 10), strParam(k.TraceID)
+		cmp := "<"
+		if order == "asc" {
+			cmp = ">"
+		}
+		page = "\nWHERE (start_ns, trace_id) " + cmp + " ({after_ns:Int64}, {after_id:String})"
+	}
 	scope := scopeFilter(sc, params)
 	window, empty := windowFilter(q.StartTime, q.EndTime, params)
 	if empty {
-		return &store.TracePage{Traces: []store.Trace{}}, nil
+		out := &store.TracePage{Traces: []store.Trace{}}
+		if q.Cursor == "" {
+			zero := 0
+			out.Total = &zero
+		}
+		return out, nil
 	}
 	// Widening a window that is not empty never empties it.
 	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
 	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scope + spread + " AND TraceId IN (SELECT TraceId FROM " + Table + " WHERE " + scope +
 		" AND ParentSpanId = ''" + window + ")"
-	dir := direction(q.SortOrder, "desc")
-	sql := `SELECT
+	columns, having := traceFilters(q.Filters, params)
+	havingClause := ""
+	if len(having) > 0 {
+		havingClause = "\nHAVING " + strings.Join(having, "\n  AND ")
+	}
+	extra := columnList(columns)
+	dir := direction(order, "desc")
+	sql := `SELECT trace_id, span_count, root_span_id, root_span_name, root_span_kind, start_ns, end_ns, total
+FROM (
+SELECT
   TraceId AS trace_id,
   count() AS span_count,
-  countIf(ParentSpanId = '') > 0 AS has_root,
-  if(has_root, argMinIf(SpanId, Timestamp, ParentSpanId = ''), argMin(SpanId, Timestamp)) AS root_span_id,
-  if(has_root, argMinIf(SpanName, Timestamp, ParentSpanId = ''), argMin(SpanName, Timestamp)) AS root_span_name,
+` + columnList(rootColumns) + `  if(has_root, argMinIf(SpanName, Timestamp, ParentSpanId = ''), argMin(SpanName, Timestamp)) AS root_span_name,
   if(has_root, argMinIf(SpanKind, Timestamp, ParentSpanId = ''), argMin(SpanKind, Timestamp)) AS root_span_kind,
   toUnixTimestamp64Nano(min(Timestamp)) AS start_ns,
   max(toUnixTimestamp64Nano(Timestamp) + toInt64(Duration)) AS end_ns,
-  count() OVER () AS total
+` + extra + `  count() OVER () AS total
 FROM ` + Table + `
 WHERE ` + where + `
-GROUP BY TraceId
-ORDER BY start_ns ` + dir + `, trace_id ` + dir + limitClause(q.Limit, params)
+GROUP BY TraceId` + havingClause + `
+)` + page + `
+ORDER BY start_ns ` + dir + `, trace_id ` + dir + limitClause(nextLimit(q.Limit), params)
 
-	page := &store.TracePage{Traces: []store.Trace{}}
+	out := &store.TracePage{Traces: []store.Trace{}}
+	var total *int
 	err := s.c.query(ctx, sql, params, func(line []byte) error {
 		var r struct {
 			TraceID      string `json:"trace_id"`
@@ -223,8 +263,8 @@ ORDER BY start_ns ` + dir + `, trace_id ` + dir + limitClause(q.Limit, params)
 		if err := json.Unmarshal(line, &r); err != nil {
 			return err
 		}
-		page.Total = r.Total
-		page.Traces = append(page.Traces, store.Trace{
+		total = &r.Total
+		out.Traces = append(out.Traces, store.Trace{
 			TraceID: r.TraceID, TraceName: r.RootSpanName, SpanCount: r.SpanCount,
 			RootSpanID: r.RootSpanID, RootSpanName: r.RootSpanName, RootSpanKind: r.RootSpanKind,
 			StartTime: time.Unix(0, r.StartNs).UTC(), EndTime: time.Unix(0, r.EndNs).UTC(),
@@ -235,7 +275,119 @@ ORDER BY start_ns ` + dir + `, trace_id ` + dir + limitClause(q.Limit, params)
 	if err != nil {
 		return nil, err
 	}
-	return page, nil
+	// With no row, the total is known only on the first page.
+	if total == nil && q.Cursor == "" {
+		zero := 0
+		total = &zero
+	}
+	out.Total = total
+	if q.Limit > 0 && len(out.Traces) > q.Limit {
+		out.Traces = out.Traces[:q.Limit]
+		last := out.Traces[q.Limit-1]
+		out.NextCursor = store.EncodeCursor(cursorTag, sc, q.Filters, store.CursorKey{
+			Order: order, StartNs: last.StartTime.UnixNano(), TraceID: last.TraceID,
+		})
+	}
+	if err := s.addOverviews(ctx, sc, q, out.Traces); err != nil {
+		return nil, err
+	}
+	return out, nil
+}
+
+// columnList is columns as SELECT lines, each ending in a comma.
+func columnList(columns []string) string {
+	out := ""
+	for _, c := range columns {
+		out += "  " + c + ",\n"
+	}
+	return out
+}
+
+// addOverviews fills each trace's status, tokens, conversation, input,
+// output and names from the window's spans of those traces alone.
+func (s *Store) addOverviews(ctx context.Context, sc store.Scope, q store.TraceQuery, traces []store.Trace) error {
+	if len(traces) == 0 {
+		return nil
+	}
+	quoted := make([]string, len(traces))
+	roots := make([]string, len(traces))
+	for i, t := range traces {
+		quoted[i] = lit(t.TraceID)
+		roots[i] = "(" + lit(t.TraceID) + "," + lit(t.RootSpanID) + ")"
+	}
+	params := map[string]string{
+		"trace_ids": "[" + strings.Join(quoted, ",") + "]",
+		"root_ids":  "[" + strings.Join(roots, ",") + "]",
+	}
+	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
+	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
+	where := scopeFilter(sc, params) + spread + " AND TraceId IN {trace_ids:Array(String)}"
+	var columns []string
+	for _, set := range [][]string{rootColumns, rootErrorColumns, tokenColumns, conversationColumns, ioColumns, nameColumns} {
+		columns = append(columns, set...)
+	}
+	sql := `SELECT trace_id, toUInt8(root_error) AS failed, input_tokens, output_tokens, conversation, root_io, child_io, leaf_input, leaf_output,
+  models, tools, failed_tools, mcp_servers
+FROM (
+SELECT
+  TraceId AS trace_id,
+` + columnList(columns) + `  count() AS span_count
+FROM ` + Table + `
+WHERE ` + where + `
+GROUP BY TraceId
+)`
+	byID := make(map[string]int, len(traces))
+	for i, t := range traces {
+		byID[t.TraceID] = i
+	}
+	return s.c.query(ctx, sql, params, func(line []byte) error {
+		var r struct {
+			TraceID      string      `json:"trace_id"`
+			Failed       uint8       `json:"failed"`
+			InputTokens  int64       `json:"input_tokens"`
+			OutputTokens int64       `json:"output_tokens"`
+			Conversation string      `json:"conversation"`
+			RootIO       store.Attrs `json:"root_io"`
+			ChildIO      store.Attrs `json:"child_io"`
+			LeafInput    string      `json:"leaf_input"`
+			LeafOutput   string      `json:"leaf_output"`
+			Models       []string    `json:"models"`
+			Tools        []string    `json:"tools"`
+			FailedTools  []string    `json:"failed_tools"`
+			MCPServers   []string    `json:"mcp_servers"`
+		}
+		if err := json.Unmarshal(line, &r); err != nil {
+			return err
+		}
+		i, ok := byID[r.TraceID]
+		if !ok {
+			return nil
+		}
+		t := &traces[i]
+		t.Status = &store.TraceStatus{}
+		if r.Failed != 0 {
+			t.Status.ErrorCount = 1
+		}
+		if total := r.InputTokens + r.OutputTokens; total > 0 {
+			t.Tokens = &store.TokenUsage{InputTokens: r.InputTokens, OutputTokens: r.OutputTokens, TotalTokens: total}
+		}
+		t.ConversationID = r.Conversation
+		var leaves []store.Attrs
+		if r.LeafInput != "" || r.LeafOutput != "" {
+			leaves = []store.Attrs{{store.AttrInputMessages: r.LeafInput}, {store.AttrOutputMessages: r.LeafOutput}}
+		}
+		t.Input, t.Output = store.TraceIO(r.RootIO, r.ChildIO, leaves, t.SpanCount)
+		t.Models, t.Tools, t.FailedTools, t.MCPServers = r.Models, r.Tools, r.FailedTools, r.MCPServers
+		return nil
+	})
+}
+
+// nextLimit is one row past the page, to tell whether another page follows.
+func nextLimit(limit int) int {
+	if limit <= 0 {
+		return 0
+	}
+	return limit + 1
 }
 
 // spanRow is one span as the queries below select it.
@@ -249,6 +401,10 @@ type spanRow struct {
 	SpanKind      string            `json:"SpanKind"`
 	StatusCode    string            `json:"StatusCode"`
 	StatusMessage string            `json:"StatusMessage"`
+	Source        string            `json:"source"`
+	InputTokens   int64             `json:"input_tokens"`
+	OutputTokens  int64             `json:"output_tokens"`
+	Failed        uint8             `json:"failed"`
 	SpanAttrs     map[string]string `json:"SpanAttributes"`
 	ResourceAttrs map[string]string `json:"ResourceAttributes"`
 	Total         int               `json:"total"`
@@ -259,7 +415,7 @@ func (r spanRow) details() store.SpanDetails {
 	d := store.SpanDetails{
 		SpanID: r.SpanID, SpanName: r.SpanName, ParentSpanID: r.ParentSpanID,
 		StartTime: start, EndTime: start.Add(time.Duration(r.Duration)), DurationNs: r.Duration,
-		Kind: r.SpanKind,
+		Kind: r.SpanKind, Source: r.Source,
 	}
 	if r.StatusCode != "" {
 		d.Status = &store.SpanStatus{Code: r.StatusCode, Message: r.StatusMessage}
@@ -274,7 +430,110 @@ func (r spanRow) details() store.SpanDetails {
 }
 
 const spanColumns = `SpanId, SpanName, ParentSpanId, toUnixTimestamp64Nano(Timestamp) AS start_ns,
-  Duration, SpanKind, StatusCode, StatusMessage`
+  Duration, SpanKind, StatusCode, StatusMessage, SpanAttributes['` + store.AttrSpanSource + `'] AS source`
+
+// gatewayFilter is the WHERE clause for the Scope organization's gateway spans,
+// which name no agent.
+func gatewayFilter(sc store.Scope, params map[string]string) string {
+	params["org"] = strParam(sc.OrgID)
+	return "org_id = {org:String} AND agent_id = '' AND " + attr(store.AttrSpanSource) + " = " + lit(store.SourceGateway)
+}
+
+// keptGatewaySpans reads the organization's gateway spans in the traces that
+// traces selects, within window, and returns per trace those that pass the
+// parent check against the Scope's spans of that trace in the same window.
+func (s *Store) keptGatewaySpans(ctx context.Context, sc store.Scope, traces, window string, params map[string]string) (gatewayJoin, error) {
+	sql := "SELECT TraceId, SpanId, ParentSpanId, (TraceId, ParentSpanId) IN (SELECT TraceId, SpanId FROM " + Table +
+		" WHERE " + scopeFilter(sc, params) + traces + window + ") AS agent_parent FROM " + Table +
+		" WHERE " + gatewayFilter(sc, params) + traces + window
+	candidates := map[string][]store.GatewaySpan{}
+	parents := map[string]map[string]bool{}
+	err := s.c.query(ctx, sql, params, func(line []byte) error {
+		var r struct {
+			TraceID      string `json:"TraceId"`
+			SpanID       string `json:"SpanId"`
+			ParentSpanID string `json:"ParentSpanId"`
+			AgentParent  uint8  `json:"agent_parent"`
+		}
+		if err := json.Unmarshal(line, &r); err != nil {
+			return err
+		}
+		candidates[r.TraceID] = append(candidates[r.TraceID], store.GatewaySpan{SpanID: r.SpanID, ParentSpanID: r.ParentSpanID})
+		if r.AgentParent != 0 {
+			if parents[r.TraceID] == nil {
+				parents[r.TraceID] = map[string]bool{}
+			}
+			parents[r.TraceID][r.ParentSpanID] = true
+		}
+		return nil
+	})
+	if err != nil {
+		return gatewayJoin{}, err
+	}
+	join := gatewayJoin{kept: map[string]map[string]bool{}, chained: map[string]map[string]bool{}}
+	for traceID, gw := range candidates {
+		k := store.KeptGatewaySpans(parents[traceID], gw)
+		if len(k) == 0 {
+			continue
+		}
+		join.kept[traceID] = k
+		for _, g := range gw {
+			if k[g.SpanID] && !parents[traceID][g.ParentSpanID] {
+				if join.chained[traceID] == nil {
+					join.chained[traceID] = map[string]bool{}
+				}
+				join.chained[traceID][g.SpanID] = true
+			}
+		}
+	}
+	return join, nil
+}
+
+// gatewayJoin is the kept gateway spans per trace, and among them those whose
+// parent is another gateway span.
+type gatewayJoin struct {
+	kept, chained map[string]map[string]bool
+}
+
+// withGatewaySpans widens a Scope filter to the kept gateway spans in the traces
+// sel selects: those under a Scope span by subquery, chained ones bound as
+// gw_spans (trace, span) pairs.
+func withGatewaySpans(sc store.Scope, scope, sel string, join gatewayJoin, params map[string]string) string {
+	if len(join.kept) == 0 {
+		return scope
+	}
+	parent := "(TraceId, ParentSpanId) IN (SELECT TraceId, SpanId FROM " + Table + " WHERE " + scope + sel + ")"
+	if len(join.chained) > 0 {
+		var pairs []string
+		for traceID, spans := range join.chained {
+			for spanID := range spans {
+				pairs = append(pairs, "("+lit(traceID)+","+lit(spanID)+")")
+			}
+		}
+		params["gw_spans"] = "[" + strings.Join(pairs, ",") + "]"
+		parent = "(" + parent + " OR (TraceId, SpanId) IN {gw_spans:Array(Tuple(String, String))})"
+	}
+	return "((" + scope + ") OR (" + gatewayFilter(sc, params) + " AND " + parent + "))"
+}
+
+// spanListColumns are a span list's columns: spanColumns, the span's own token
+// counts, and whether it failed (store.Attrs.IsError).
+var spanListColumns = spanColumns + ", " + spanInputTokens + " AS input_tokens, " + spanOutputTokens +
+	" AS output_tokens, toUInt8(" + spanError + ") AS failed"
+
+// span is the row as a span list entry, with its tokens when it reports any.
+func (r spanRow) span() store.Span {
+	d := r.details()
+	sp := store.Span{
+		SpanID: d.SpanID, SpanName: d.SpanName, ParentSpanID: d.ParentSpanID,
+		StartTime: d.StartTime, EndTime: d.EndTime, DurationNs: d.DurationNs,
+		Kind: d.Kind, Status: d.Status, Attributes: d.Attributes, ResourceAttributes: d.ResourceAttributes,
+		Source: d.Source,
+	}
+	sp.Tokens = store.SpanTokens(r.InputTokens, r.OutputTokens)
+	sp.Failed = r.Failed == 1
+	return sp
+}
 
 // QueryTraceSpans lists one of the Scope's traces' spans, within
 // store.TraceBounds of the window as QueryTraces counts them.
@@ -282,13 +541,17 @@ func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID str
 	if err := sc.Validate(); err != nil {
 		return nil, err
 	}
-	params := map[string]string{"trace": traceID}
+	params := map[string]string{"trace": strParam(traceID)}
 	window, empty := spanWindow(q.StartTime, q.EndTime, params)
 	if empty {
 		return &store.SpanPage{Spans: []store.Span{}}, nil
 	}
-	where := scopeFilter(sc, params) + " AND TraceId = {trace:String}" + window
-	cols := spanColumns
+	join, err := s.keptGatewaySpans(ctx, sc, " AND TraceId = {trace:String}", window, params)
+	if err != nil {
+		return nil, err
+	}
+	where := withGatewaySpans(sc, scopeFilter(sc, params), " AND TraceId = {trace:String}"+window, join, params) + " AND TraceId = {trace:String}" + window
+	cols := spanListColumns
 	if q.IncludeAttributes {
 		cols += ", SpanAttributes, ResourceAttributes"
 	}
@@ -297,14 +560,13 @@ func (s *Store) QueryTraceSpans(ctx context.Context, sc store.Scope, traceID str
 		" WHERE " + where + " ORDER BY Timestamp " + dir + ", SpanId " + dir + limitClause(q.Limit, params)
 
 	page := &store.SpanPage{Spans: []store.Span{}}
-	err := s.c.query(ctx, sql, params, func(line []byte) error {
+	err = s.c.query(ctx, sql, params, func(line []byte) error {
 		var r spanRow
 		if err := json.Unmarshal(line, &r); err != nil {
 			return err
 		}
 		page.Total = r.Total
-		d := r.details()
-		page.Spans = append(page.Spans, store.Span(d))
+		page.Spans = append(page.Spans, r.span())
 		return nil
 	})
 	if err != nil {
@@ -328,8 +590,12 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 	if empty {
 		return pages, nil
 	}
-	where := scopeFilter(sc, params) + " AND TraceId IN {traces:Array(String)}" + window
-	cols := "TraceId, " + spanColumns
+	join, err := s.keptGatewaySpans(ctx, sc, " AND TraceId IN {traces:Array(String)}", window, params)
+	if err != nil {
+		return nil, err
+	}
+	where := withGatewaySpans(sc, scopeFilter(sc, params), " AND TraceId IN {traces:Array(String)}"+window, join, params) + " AND TraceId IN {traces:Array(String)}" + window
+	cols := "TraceId, " + spanListColumns
 	if q.IncludeAttributes {
 		cols += ", SpanAttributes, ResourceAttributes"
 	}
@@ -342,7 +608,7 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 	sql := "SELECT " + cols + ", count() OVER (PARTITION BY TraceId) AS total FROM " + Table +
 		" WHERE " + where + " ORDER BY TraceId, Timestamp " + dir + ", SpanId " + dir + limit
 
-	err := s.c.query(ctx, sql, params, func(line []byte) error {
+	err = s.c.query(ctx, sql, params, func(line []byte) error {
 		var r spanRow
 		if err := json.Unmarshal(line, &r); err != nil {
 			return err
@@ -352,7 +618,7 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 			page = &store.SpanPage{Spans: []store.Span{}, Total: r.Total}
 			pages[r.TraceID] = page
 		}
-		page.Spans = append(page.Spans, store.Span(r.details()))
+		page.Spans = append(page.Spans, r.span())
 		return nil
 	})
 	if err != nil {
@@ -361,15 +627,33 @@ func (s *Store) QuerySpansByTrace(ctx context.Context, sc store.Scope, traceIDs 
 	return pages, nil
 }
 
-// GetSpanDetails reads one span of the Scope's trace.
+// GetSpanDetails reads one span of the Scope's trace, or one of the
+// organization's gateway spans that passes the parent check against it.
 func (s *Store) GetSpanDetails(ctx context.Context, sc store.Scope, traceID, spanID string) (*store.SpanDetails, error) {
 	if err := sc.Validate(); err != nil {
 		return nil, err
 	}
-	params := map[string]string{"trace": traceID, "span": spanID}
-	where := scopeFilter(sc, params) + " AND TraceId = {trace:String} AND SpanId = {span:String}"
+	params := map[string]string{"trace": strParam(traceID), "span": strParam(spanID)}
+	found, err := s.spanDetails(ctx, scopeFilter(sc, params), params)
+	if err != nil || found != nil {
+		return found, err
+	}
+	join, err := s.keptGatewaySpans(ctx, sc, " AND TraceId = {trace:String}", "", params)
+	if err != nil {
+		return nil, err
+	}
+	if join.kept[traceID][spanID] {
+		if found, err = s.spanDetails(ctx, gatewayFilter(sc, params), params); err != nil || found != nil {
+			return found, err
+		}
+	}
+	return nil, store.ErrNotFound
+}
+
+// spanDetails reads the span bound as trace and span that where selects; nil when there is none.
+func (s *Store) spanDetails(ctx context.Context, where string, params map[string]string) (*store.SpanDetails, error) {
 	sql := "SELECT " + spanColumns + ", SpanAttributes, ResourceAttributes FROM " + Table +
-		" WHERE " + where + " LIMIT 1"
+		" WHERE " + where + " AND TraceId = {trace:String} AND SpanId = {span:String} LIMIT 1"
 
 	var found *store.SpanDetails
 	err := s.c.query(ctx, sql, params, func(line []byte) error {
@@ -384,10 +668,31 @@ func (s *Store) GetSpanDetails(ctx context.Context, sc store.Scope, traceID, spa
 	if err != nil {
 		return nil, err
 	}
-	if found == nil {
-		return nil, store.ErrNotFound
-	}
 	return found, nil
+}
+
+var _ store.NewestSpanReader = (*Store)(nil)
+
+// NewestSpan returns the start of the newest span from from to to, reading only those days.
+func (s *Store) NewestSpan(ctx context.Context, from, to time.Time) (time.Time, error) {
+	params := map[string]string{"from": strconv.FormatInt(from.UnixNano(), 10), "to": strconv.FormatInt(to.UnixNano(), 10)}
+	sql := "SELECT toUnixTimestamp64Nano(maxOrNull(Timestamp)) AS newest_ns FROM " + Table +
+		" WHERE Timestamp >= fromUnixTimestamp64Nano({from:Int64}) AND Timestamp <= fromUnixTimestamp64Nano({to:Int64})"
+	var newest *int64
+	err := s.c.query(ctx, sql, params, func(line []byte) error {
+		var r struct {
+			NewestNs *int64 `json:"newest_ns"`
+		}
+		if err := json.Unmarshal(line, &r); err != nil {
+			return err
+		}
+		newest = r.NewestNs
+		return nil
+	})
+	if err != nil || newest == nil {
+		return time.Time{}, err
+	}
+	return time.Unix(0, *newest).UTC(), nil
 }
 
 // DeleteAgent deletes an agent's spans in an organization. Deleting spans
@@ -400,7 +705,7 @@ func (s *Store) DeleteAgent(ctx context.Context, orgID, agentID string) error {
 		return ErrMissingAgent
 	}
 	return s.c.exec(ctx, "DELETE FROM "+Table+" WHERE org_id = {org:String} AND agent_id = {agent:String}",
-		map[string]string{"org": orgID, "agent": agentID})
+		map[string]string{"org": strParam(orgID), "agent": strParam(agentID)})
 }
 
 func toAny(m map[string]string) map[string]any {

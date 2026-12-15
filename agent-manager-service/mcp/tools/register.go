@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -46,6 +46,12 @@ func (tools *Toolsets) register(server *gomcp.Server) *toolRegistry {
 	}
 	if tools.EnvironmentToolset != nil {
 		tools.registerEnvironmentTools(server, reg)
+	}
+	if tools.LLMProviderToolset != nil {
+		tools.registerLLMProviderTools(server, reg)
+	}
+	if tools.MCPServerToolset != nil {
+		tools.registerMCPServerTools(server, reg)
 	}
 	if tools.Modules != nil {
 		// Added last, so it runs first: module tool calls never reach the

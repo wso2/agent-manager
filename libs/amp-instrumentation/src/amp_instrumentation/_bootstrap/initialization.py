@@ -1,6 +1,6 @@
-# Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+# Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 #
-# WSO2 LLC. licenses this file to you under the Apache License,
+# Choreo Labs LLC licenses this file to you under the Apache License,
 # Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License.
 # You may obtain a copy of the License at
@@ -70,6 +70,11 @@ class ConfigurationError(Exception):
     pass
 
 
+def agent_key_headers(api_key: str) -> dict[str, str]:
+    """Return the headers that carry the agent key: as a bearer token and as x-amp-api-key."""
+    return {"authorization": f"Bearer {api_key}", "x-amp-api-key": api_key}
+
+
 def _get_required_env_var(var_name: str) -> str:
     """
     Get a required environment variable or raise ConfigurationError.
@@ -127,7 +132,7 @@ def initialize_instrumentation() -> None:
             Traceloop.init(
                 telemetry_enabled=False,
                 api_endpoint=otel_endpoint,
-                headers={"x-amp-api-key": api_key},
+                headers=agent_key_headers(api_key),
                 resource_attributes=resource_attributes,
             )
 

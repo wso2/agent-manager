@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -206,58 +206,6 @@ export interface BatchTimeSeriesResponse {
   monitorName: string;
   granularity: MonitorScoreGranularity;
   evaluators: BatchTimeSeriesEvaluatorSeries[];
-}
-
-export interface TraceEvaluatorScore {
-  evaluatorName: string;
-  score?: number | null;
-  explanation?: string;
-  skipReason?: string;
-}
-
-export interface EvaluatorScoreWithMonitor extends TraceEvaluatorScore {
-  monitorName: string;
-}
-
-export interface TraceSpanGroup {
-  spanId: string;
-  spanLabel?: string;
-  evaluators: TraceEvaluatorScore[];
-}
-
-export interface TraceMonitorGroup {
-  monitorName: string;
-  evaluators: TraceEvaluatorScore[];
-  spans: TraceSpanGroup[];
-}
-
-export interface TraceScoresResponse {
-  traceId: string;
-  monitors: TraceMonitorGroup[];
-}
-
-export interface TraceScoreSummary {
-  traceId: string;
-  score?: number | null;
-  totalCount: number;
-  skippedCount: number;
-}
-
-export interface AgentTraceScoresResponse {
-  traces: TraceScoreSummary[];
-  totalCount: number;
-}
-
-export interface AgentTraceScoresParams extends AgentPathParams {
-  startTime?: string;
-  endTime?: string;
-  limit?: number;
-  offset?: number;
-  sortOrder?: "asc" | "desc";
-}
-
-export interface TraceScoresPathParams extends AgentPathParams {
-  traceId: string | undefined;
 }
 
 export interface LabelEvaluatorSummary {

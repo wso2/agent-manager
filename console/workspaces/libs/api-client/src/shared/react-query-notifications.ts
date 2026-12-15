@@ -1,5 +1,24 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
 import {
   useMutation,
+  useQueries,
   useQuery,
   type QueryKey,
   type UseMutationOptions,
@@ -11,7 +30,7 @@ import { useSnackBar } from "@agent-management-platform/views";
 import { stripBasePath } from "@agent-management-platform/types";
 import { useEffect, useRef, useCallback} from "react";
 import { useAuthHooks } from "@agent-management-platform/auth";
-import { isRequestTooLargeError } from "./utils";
+import { isModuleDisabledError, isRequestTooLargeError } from "./utils";
 import { ConsoleAction, markSessionExpired, useTrack } from "../acp-core/hooks/telemetry";
 
 type MutationAction =
@@ -20,9 +39,11 @@ type MutationAction =
   | "create"
   | "delete"
   | "deploy"
+  | "deprecate"
   | "generate"
   | "promote"
   | "publish"
+  | "release"
   | "remove"
   | "restore"
   | "rerun"
@@ -59,12 +80,14 @@ const SUCCESS_VERB_MAP: Record<MutationAction, string> = {
   create: "created",
   delete: "deleted",
   deploy: "deployed",
+  deprecate: "deprecated",
   generate: "generated",
   promote: "promoted",
   publish: "published",
   remove: "removed",
   restore: "restored",
   rerun: "triggered",
+  release: "released",
   revoke: "revoked",
   rotate: "rotated",
   start: "started",
@@ -221,6 +244,79 @@ export function useApiQuery<
   silent = false,
   ...options
 }: ApiQueryOptions<TQueryFnData, TError, TData, TQueryKey>): UseQueryResult<TData, TError> {
+  const query = useQuery(options);
+  useQueryErrorReport(query.isError, query.error, options.queryKey, silent);
+  return asModuleOffEmpty(query);
+}
+
+/**
+ * An operation of a module that is off (501 module_disabled) is not an error
+ * to the page: it gets no data and shows its empty state, as it would for a
+ * module with nothing in it. Only a tab open across a restart that turned the
+ * module off meets this; a reload shows the module's pages locked.
+ */
+function asModuleOffEmpty<TData, TError>(
+  query: UseQueryResult<TData, TError>,
+): UseQueryResult<TData, TError> {
+  if (query.isError && isModuleDisabledError(query.error)) {
+    return {
+      ...query,
+      data: undefined,
+      error: null,
+      isError: false,
+      isSuccess: true,
+      status: "success",
+    } as unknown as UseQueryResult<TData, TError>;
+  }
+  return query;
+}
+
+/**
+ * How urgently a failure must be reported: an invalid token (logs out) first, then a 401 (parks
+ * the session as expired), then any other error.
+ */
+function failureRank(error: unknown): number {
+  const e = error as { code?: string; status?: number; response?: { status?: number } } | null;
+  if (e?.code === "SPA-AUTH_CLIENT-VM-IV02") return 0;
+  if ((e?.status ?? e?.response?.status) === 401) return 1;
+  // A module that is off is no failure to report (see asModuleOffEmpty).
+  if (isModuleDisabledError(error)) return 3;
+  return 2;
+}
+
+/**
+ * useApiQuery for a list of queries whose length varies, such as one per resource. One failing
+ * query is reported, as useApiQuery reports one: auth handling, then one error snackbar. The most
+ * urgent failure wins, so an ended session is handled whichever query saw it.
+ */
+export function useApiQueries<TQueryFnData, TError = unknown>(
+  queries: Array<UseQueryOptions<TQueryFnData, TError, TQueryFnData, QueryKey>>,
+  { silent = false }: { silent?: boolean } = {},
+): Array<UseQueryResult<TQueryFnData, TError>> {
+  const results = useQueries({ queries }) as Array<UseQueryResult<TQueryFnData, TError>>;
+  const failed = results.reduce(
+    (best, r, i) =>
+      r.isError && (best < 0 || failureRank(r.error) < failureRank(results[best].error))
+        ? i
+        : best,
+    -1,
+  );
+  useQueryErrorReport(
+    failed >= 0,
+    failed >= 0 ? results[failed].error : null,
+    failed >= 0 ? queries[failed].queryKey : undefined,
+    silent,
+  );
+  return results.map(asModuleOffEmpty);
+}
+
+/** What useApiQuery does when its query fails: auth handling, then one error snackbar. */
+function useQueryErrorReport(
+  isError: boolean,
+  error: unknown,
+  queryKey: QueryKey | undefined,
+  silent: boolean,
+) {
   const { pushSnackBar } = useSnackBar();
   const { isAuthenticated, logout } = useAuthHooks();
   // No useTrack() here: this hook reports nothing itself, and it is
@@ -235,12 +331,11 @@ export function useApiQuery<
     () => markSessionExpired(stripBasePath(window.location.pathname)),
     [],
   );
-  const query = useQuery(options);
   const lastErrorMessageRef = useRef<string | null>(null);
   const handledErrorRef = useRef<unknown>(undefined);
 
   useEffect(() => {
-    if (!query.isError) {
+    if (!isError) {
       lastErrorMessageRef.current = null;
       handledErrorRef.current = undefined;
       return;
@@ -259,24 +354,26 @@ export function useApiQuery<
     // many callers that build `queryKey` inline (a fresh array each time), and
     // without this an invalidated session would call `logout()` — a redirect —
     // repeatedly while the error sticks around.
-    if (handledErrorRef.current === query.error) {
+    if (handledErrorRef.current === error) {
       return;
     }
-    handledErrorRef.current = query.error;
+    handledErrorRef.current = error;
 
     // Auth failures are handled (and can log the user out) even when silent.
-    if (handleAuthAndExpectedErrors(query.error, logout, reportSessionExpired)) {
+    if (handleAuthAndExpectedErrors(error, logout, reportSessionExpired)) {
       lastErrorMessageRef.current = null;
       return;
     }
 
-    if (silent) {
+    // An operation of a module that is off: the page shows the feature as
+    // off, so there is no error to report.
+    if (silent || isModuleDisabledError(error)) {
       lastErrorMessageRef.current = null;
       return;
     }
 
     // Determine API call name for error message
-    const queryTarget = getQueryTarget(options.queryKey);
+    const queryTarget = getQueryTarget(queryKey ?? []);
     let apiCallName = "data";
     // Map common query targets to user-friendly API call names
     switch (queryTarget.toLowerCase()) {
@@ -313,7 +410,7 @@ export function useApiQuery<
     }
 
     lastErrorMessageRef.current = errorMessage;
-    if ((query.error as { status?: number })?.status === 404) {
+    if ((error as { status?: number })?.status === 404) {
       // Intentionally suppress 404 snackbars for optional-resource lookups
       // (for example: feature/existence checks where "not found" is expected UX).
       // Do not rely on this for required-resource queries (detail pages, mandatory
@@ -325,16 +422,15 @@ export function useApiQuery<
     pushSnackBar({ message: errorMessage, type: "error" });
   }, [
     isAuthenticated,
-    options.queryKey,
+    queryKey,
     pushSnackBar,
-    query.error,
-    query.isError,
+    error,
+    isError,
     logout,
     reportSessionExpired,
     silent,
   ]);
 
-  return query;
 }
 
 /** Pulls the HTTP status off the error the http helpers throw, if present. */
@@ -398,13 +494,14 @@ export function useApiMutation<
       onSuccess?.(data, variables, onMutateResult, context);
     },
     onError: (error, variables, onMutateResult, context) => {
-      if (
-        showError &&
+      // An expired session is handled even when the caller shows errors itself
+      // (showError: false): that only turns off the toast.
+      const handled =
         // A mutation is only aborted by its caller, on purpose: not an error to show.
-        !isAbortError(error) &&
-        isAuthenticated &&
-        !handleAuthAndExpectedErrors(error, logout, reportSessionExpired)
-      ) {
+        isAbortError(error) ||
+        !isAuthenticated ||
+        handleAuthAndExpectedErrors(error, logout, reportSessionExpired);
+      if (showError && !handled) {
         // Surface an explicit error message when available, preferring a
         // caller-supplied resolver, then the server-provided message (e.g. a
         // CONFLICT explaining a failed delete), then a friendly generic fallback.

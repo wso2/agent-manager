@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -23,7 +23,7 @@ import (
 
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
 )
@@ -44,8 +44,8 @@ func NewMCPCmd(f *cmdutil.Factory) *cobra.Command {
 
 // findMCPConfigByName resolves a config name to its UUID via List, considering
 // only mcp-typed configs. found is false when no mcp config matches the name.
-func findMCPConfigByName(ctx context.Context, client *aigateway.ClientWithResponses, org, proj, agent, name string) (openapi_types.UUID, bool, error) {
-	resp, err := client.ListAgentMCPConfigsWithResponse(ctx, agent, &aigateway.ListAgentMCPConfigsParams{Project: proj})
+func findMCPConfigByName(ctx context.Context, client *amsvc.ClientWithResponses, org, proj, agent, name string) (openapi_types.UUID, bool, error) {
+	resp, err := client.ListAgentMCPConfigsWithResponse(ctx, agent, &amsvc.ListAgentMCPConfigsParams{Project: proj})
 	if err != nil {
 		return openapi_types.UUID{}, false, clierr.Newf(clierr.Transport, "%v", err)
 	}

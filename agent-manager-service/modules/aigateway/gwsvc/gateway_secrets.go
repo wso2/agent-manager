@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -37,7 +37,30 @@ import (
 )
 
 // secretReplacer returns what a deployment's YAML carries in place of the secretRef ref.
-type secretReplacer func(ref string) (string, error)
+type secretReplacer func(ref deploymentSecret) (string, error)
+
+// Only core lookups can supply a CredentialRef. YAML paths always use the module store.
+type deploymentSecret struct {
+	path string
+	core modkit.CredentialRef
+}
+
+func coreSecret(ref modkit.CredentialRef) deploymentSecret {
+	return deploymentSecret{path: "core:" + ref.Kind + "/" + ref.ID + "/" + ref.Endpoint, core: ref}
+}
+
+func (s *GatewayInternalAPIService) readDeploymentSecret(ctx context.Context, ouID string, ref deploymentSecret) (string, error) {
+	if ref.core.IsZero() {
+		if ref.path == gatewaySecretHandleKeyPath {
+			return "", modkit.ErrNotFound
+		}
+		return s.readSecretRef(ctx, ouID, ref.path)
+	}
+	if ref.core.OrgID != ouID {
+		return "", errors.New("credential organization mismatch")
+	}
+	return s.infraResourceMgr.ReadCredential(ctx, ref.core)
+}
 
 // gatewaySecretStatus is the status the gateway syncs a secret in; it skips any other.
 const gatewaySecretStatus = "ACTIVE"
@@ -137,15 +160,15 @@ func secretPlaceholder(handle string) string {
 func (s *GatewayInternalAPIService) secretReplacerFor(ctx context.Context, ouID, gatewayID string) secretReplacer {
 	delivery := ""
 	var key []byte
-	return func(ref string) (string, error) {
+	return func(ref deploymentSecret) (string, error) {
 		if delivery == "" {
-			d, err := s.gatewaySecretDelivery(gatewayID)
+			d, err := s.gatewaySecretDelivery(ouID, gatewayID)
 			if err != nil {
 				return "", err
 			}
 			delivery = d
 		}
-		plaintext, err := s.readSecretRef(ctx, ouID, ref)
+		plaintext, err := s.readDeploymentSecret(ctx, ouID, ref)
 		if err != nil {
 			return "", err
 		}
@@ -157,19 +180,25 @@ func (s *GatewayInternalAPIService) secretReplacerFor(ctx context.Context, ouID,
 				return "", err
 			}
 		}
-		handle, _ := gatewaySecretHandle(key, ref, plaintext)
+		handle, _ := gatewaySecretHandle(key, ref.path, plaintext)
 		return secretPlaceholder(handle), nil
 	}
 }
 
 // gatewaySecretDelivery is the gateway's secret delivery.
-func (s *GatewayInternalAPIService) gatewaySecretDelivery(gatewayID string) (string, error) {
+func (s *GatewayInternalAPIService) gatewaySecretDelivery(ouID, gatewayID string) (string, error) {
 	gateway, err := s.gatewayRepo.GetByUUID(gatewayID)
 	if err != nil {
 		return "", fmt.Errorf("failed to get gateway: %w", err)
 	}
 	if gateway == nil {
 		return "", gwerr.ErrGatewayNotFound
+	}
+	if gateway.OUID != ouID {
+		return "", gwerr.ErrGatewaySecretNotFound
+	}
+	if err := validateSecretDeliveryProperty(gateway.Properties); err != nil {
+		return "", err
 	}
 	return gateway.SecretDelivery(), nil
 }
@@ -214,10 +243,10 @@ func (s *GatewayInternalAPIService) GetGatewaySecretValue(ctx context.Context, o
 		return "", err
 	}
 	for _, ref := range refs {
-		if !strings.HasPrefix(handle, gatewaySecretHandlePrefix(key, ref)) {
+		if !strings.HasPrefix(handle, gatewaySecretHandlePrefix(key, ref.path)) {
 			continue
 		}
-		value, err := s.readSecretRef(ctx, ouID, ref)
+		value, err := s.readDeploymentSecret(ctx, ouID, ref)
 		if errors.Is(err, modkit.ErrNotFound) {
 			return "", gwerr.ErrGatewaySecretNotFound
 		}
@@ -226,7 +255,7 @@ func (s *GatewayInternalAPIService) GetGatewaySecretValue(ctx context.Context, o
 		}
 		// A handle of an earlier value of this secret is not found: the gateway fetches the current one when the
 		// artifact naming it is redeployed.
-		if current, _ := gatewaySecretHandle(key, ref, value); current != handle {
+		if current, _ := gatewaySecretHandle(key, ref.path, value); current != handle {
 			return "", gwerr.ErrGatewaySecretNotFound
 		}
 		return value, nil
@@ -252,16 +281,16 @@ func (s *GatewayInternalAPIService) gatewaySecrets(ctx context.Context, ouID, ga
 	}
 	out := make([]gatewaySecret, 0, len(refs))
 	for _, ref := range refs {
-		value, err := s.readSecretRef(ctx, ouID, ref)
+		value, err := s.readDeploymentSecret(ctx, ouID, ref)
 		if errors.Is(err, modkit.ErrNotFound) {
 			slog.WarnContext(ctx, "GatewayInternalAPIService: a deployed artifact refers to a secret that no longer exists",
-				"gatewayID", gatewayID, "secretRef", ref)
+				"gatewayID", gatewayID, "secretRef", ref.path)
 			continue
 		}
 		if err != nil {
 			return nil, err
 		}
-		handle, hash := gatewaySecretHandle(key, ref, value)
+		handle, hash := gatewaySecretHandle(key, ref.path, value)
 		out = append(out, gatewaySecret{handle: handle, hash: hash, value: value})
 	}
 	sort.Slice(out, func(i, j int) bool { return out[i].handle < out[j].handle })
@@ -271,8 +300,8 @@ func (s *GatewayInternalAPIService) gatewaySecrets(ctx context.Context, ouID, ga
 // gatewaySecretRefs lists the secretRefs the gateway's deployed artifacts name, without reading any secret. They are
 // found the way the deployments are rendered for the gateway, so the gateway is offered exactly the handles it is
 // sent. A gateway that takes secrets inline has none.
-func (s *GatewayInternalAPIService) gatewaySecretRefs(ctx context.Context, ouID, gatewayID string) ([]string, error) {
-	delivery, err := s.gatewaySecretDelivery(gatewayID)
+func (s *GatewayInternalAPIService) gatewaySecretRefs(ctx context.Context, ouID, gatewayID string) ([]deploymentSecret, error) {
+	delivery, err := s.gatewaySecretDelivery(ouID, gatewayID)
 	if err != nil {
 		return nil, err
 	}
@@ -300,8 +329,8 @@ func (s *GatewayInternalAPIService) gatewaySecretRefs(ctx context.Context, ouID,
 		return nil, err
 	}
 
-	refs := map[string]struct{}{}
-	collect := func(ref string) (string, error) {
+	refs := map[deploymentSecret]struct{}{}
+	collect := func(ref deploymentSecret) (string, error) {
 		refs[ref] = struct{}{}
 		return "", nil
 	}
@@ -310,15 +339,15 @@ func (s *GatewayInternalAPIService) gatewaySecretRefs(ctx context.Context, ouID,
 		if !ok {
 			continue
 		}
-		if _, err := replaceSecretsFor(kind, string(c.Content), collect); err != nil {
+		if _, err := s.resolveSecretsFor(ctx, ouID, kind, c.ArtifactUUID, string(c.Content), collect); err != nil {
 			return nil, fmt.Errorf("failed to read the secret references of deployment %s: %w", c.DeploymentID, err)
 		}
 	}
 
-	out := make([]string, 0, len(refs))
+	out := make([]deploymentSecret, 0, len(refs))
 	for ref := range refs {
 		out = append(out, ref)
 	}
-	sort.Strings(out)
+	sort.Slice(out, func(i, j int) bool { return out[i].path < out[j].path })
 	return out, nil
 }

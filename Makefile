@@ -1,10 +1,10 @@
-.PHONY: help tools setup setup-colima up-core down-core reset-core smoke smoke-core setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs dev-migrate thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
+.PHONY: help amp-release-dry-run tools setup setup-colima up-core down-core reset-core smoke smoke-core smoke-observability observability-store-setup helm-deps setup-console-local setup-console-local-force up down logs reset dev-up dev-down dev-restart dev-rebuild dev-logs thunder-restart thunder-reset teardown db-connect service-logs service-shell console-logs console stop-console gen-instrumentation-contract check-contract-drift e2e-test security-test security-test-static security-test-live
 
 # Default target
 help:
 	@echo "Agent Manager Platform - Development Commands"
 	@echo ""
-	@echo "The stack runs with Docker Compose from deployments/standalone (no Kubernetes)."
+	@echo "The stack runs with Docker Compose from deployments/compose (no Kubernetes)."
 	@echo ""
 	@echo "🚀 Setup (run once):"
 	@echo "  make tools                   - Install pinned Go dev tools into .tools/bin (see tools.mk)"
@@ -20,8 +20,11 @@ help:
 	@echo "  make reset                   - Stop the stack and delete all its data"
 	@echo "  make up-core                 - The same with the amp-core binary (no AI Gateway)"
 	@echo "  make down-core / reset-core  - Stop / delete the amp-core stack"
+	@echo "  COMPOSE_PROFILES=observability,ai-hub make up - also the optional modules (or set it in deployments/compose/.env)"
 	@echo "  make smoke / smoke-core      - Smoke-test the running amp / amp-core stack"
-	@echo "  DB=postgres                  - With up/dev-up/reset (and -core): use PostgreSQL instead of SQLite"
+	@echo "  make smoke-observability     - Smoke-test the observability module (KEY_CHECKS=1: also amp-api down and a key rotation, ~3 min)"
+	@echo "  make observability-store-setup - Print the SQL that creates the observability logins on your own ClickHouse"
+	@echo "  make helm-deps               - Refresh the product chart's copy of the gateway chart"
 	@echo ""
 	@echo "💻 Daily Development (API hot-reloads under air, console via vite):"
 	@echo "  make dev-up                  - Start the stack and the console dev server"
@@ -31,14 +34,13 @@ help:
 	@echo "  make dev-logs                - Tail stack logs"
 	@echo "  make console                 - Start (or restart) the console dev server on :3000 (BACKGROUND=true to detach)"
 	@echo "  make stop-console            - Stop the console dev server"
-	@echo "  make dev-migrate             - Run database migrations (air also migrates on every start)"
 	@echo ""
 	@echo "⚡ ThunderID:"
 	@echo "  make thunder-restart    - Restart ThunderID"
 	@echo "  make thunder-reset      - Wipe ThunderID data and bootstrap it again"
 	@echo ""
 	@echo "🗄️  Database:"
-	@echo "  make db-connect         - Open the database (SQLite, or PostgreSQL with DB=postgres)"
+	@echo "  make db-connect         - Open the SQLite database"
 	@echo ""
 	@echo "🔧 Service Debugging:"
 	@echo "  make service-logs       - View API logs"
@@ -50,6 +52,10 @@ help:
 	@echo "  make amctl-release-dry-run   - Cross-compile all targets without publishing"
 	@echo "  make amctl-test              - Run amctl tests"
 	@echo "  make amctl-coverage-check    - Run amctl tests and report coverage against cli/coverage-gate.json"
+	@echo ""
+	@echo "amp release archives:"
+	@echo "  make amp-release-dry-run     - Build the amp archives a release attaches into dist/"
+	@echo ""
 	@echo "🧪 E2E Tests:"
 	@echo "  make e2e-test           - Run E2E tests (stack must be running)"
 	@echo ""
@@ -66,24 +72,21 @@ help:
 # Included after help so help stays the default goal.
 include tools.mk
 
-# Docker Compose stack (see deployments/standalone/README.md). The dev overlay
+# Docker Compose stack (see deployments/compose/README.md). The dev overlay
 # swaps the API image for a hot-reloading source build and leaves the console
 # to `make console`.
-STACK_DIR   := deployments/standalone
-# DB=postgres runs the postgres profile and points the API at it (SQLite otherwise).
+STACK_DIR   := deployments/compose
 COMPOSE     := docker compose --project-directory $(STACK_DIR) -f $(STACK_DIR)/docker-compose.yml -f $(STACK_DIR)/docker-compose.build.yml
-ifeq ($(DB),postgres)
-export COMPOSE_PROFILES := postgres
-COMPOSE     += -f $(STACK_DIR)/docker-compose.postgres.yml
-endif
 DEV_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.dev.yml
 # amp-core: the core binary without modules (no AI Gateway), as its own
 # Compose project so its data never mixes with the full stack's. It uses the
 # same ports, so run one of the two at a time.
-CORE_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-lite-core
-# The stop targets name every profile, so they also stop PostgreSQL from a
-# DB=postgres run.
-ALL_PROFILES := --profile postgres
+CORE_COMPOSE := $(COMPOSE) -f $(STACK_DIR)/docker-compose.core.yml -p amp-core
+# The optional modules' containers run when COMPOSE_PROFILES (in the
+# environment or the stack's .env) names their modules; Compose reads it.
+# The stop targets name every profile, so they stop the optional modules'
+# containers whatever COMPOSE_PROFILES says now.
+ALL_PROFILES := --profile observability
 
 # Complete setup
 setup: tools
@@ -96,7 +99,7 @@ up:
 	@echo "🚀 Building images and starting AMP..."
 	@$(COMPOSE) up -d --build --wait --remove-orphans
 	@echo "✅ AMP is running"
-	@echo "   Console: http://localhost:9000 (sign in as admin; password: $(COMPOSE) exec amp-api amp secret show admin-password)"
+	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
 	@echo "   API:     http://localhost:9000/api/v1"
 
 down:
@@ -112,7 +115,7 @@ up-core:
 	@echo "🚀 Building the amp-core image and starting AMP core (no AI Gateway)..."
 	@$(CORE_COMPOSE) up -d --build --wait --remove-orphans
 	@echo "✅ AMP core is running"
-	@echo "   Console: http://localhost:9000 (sign in as admin; password: $(CORE_COMPOSE) exec amp-api amp secret show admin-password)"
+	@echo "   Console: http://localhost:9000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
 
 down-core:
 	@$(CORE_COMPOSE) $(ALL_PROFILES) down
@@ -124,8 +127,26 @@ reset-core:
 smoke:
 	@$(STACK_DIR)/scripts/smoke.sh amp
 
+# The product chart bundles deployments/helm/gateway: refresh its copy and
+# Chart.lock after changing the gateway chart.
+helm-deps:
+	helm dependency update deployments/helm/amp
+
 smoke-core:
 	@$(STACK_DIR)/scripts/smoke.sh amp-core
+
+# Against a stack started with COMPOSE_PROFILES=observability; KEY_CHECKS=1 also checks the keys with
+# amp-api down and through a signing key rotation (about 3 minutes; it stops
+# and recreates amp-api).
+smoke-observability:
+	@$(STACK_DIR)/scripts/smoke-observability.sh $(if $(KEY_CHECKS),--key-checks)
+
+# Prints the SQL observability-init writes for your own ClickHouse: the
+# observability logins with password hashes only. Apply it once as that
+# ClickHouse's admin.
+observability-store-setup:
+	@$(COMPOSE) --profile observability run --rm observability-init >/dev/null
+	@$(COMPOSE) --profile observability run --rm --entrypoint cat observability-init /out/store/setup.sql
 
 # Setup individual components
 setup-colima:
@@ -161,7 +182,7 @@ dev-up:
 	@$(DEV_COMPOSE) up -d --build --wait --remove-orphans
 	@$(MAKE) console BACKGROUND=true
 	@echo "✅ Platform is running!"
-	@echo "   Console: http://localhost:3000 (sign in as admin; password: $(DEV_COMPOSE) exec amp-api cat /var/lib/agent-manager/secrets/admin-password)"
+	@echo "   Console: http://localhost:3000 (sign in as admin / admin, unless amp.admin_password is set in amp.yaml)"
 	@echo "   API:     http://localhost:9000"
 
 dev-down:
@@ -186,9 +207,6 @@ dev-rebuild:
 dev-logs:
 	@$(DEV_COMPOSE) logs -f
 
-dev-migrate:
-	@cd agent-manager-service && make dev-migrate
-
 # ThunderID
 thunder-restart:
 	@$(COMPOSE) restart thunder
@@ -212,11 +230,7 @@ stop-console:
 
 # Database commands
 db-connect:
-ifeq ($(DB),postgres)
-	@$(COMPOSE) exec postgres sh -c 'psql -U "$$POSTGRES_USER" "$$POSTGRES_DB"'
-else
 	@$(COMPOSE) exec amp-api sqlite3 /var/lib/agent-manager/agent-manager.db
-endif
 
 # Service debugging
 service-logs:
@@ -234,9 +248,25 @@ console-logs:
 amctl-gen-client:
 	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen.yaml agent-manager-service/docs/api_v1_openapi.yaml
 	@oapi-codegen -config cli/pkg/clients/amsvc/gen/oapi-codegen-client.yaml agent-manager-service/docs/api_v1_openapi.yaml
-	@oapi-codegen -config cli/pkg/clients/aigateway/gen/oapi-codegen.yaml agent-manager-service/modules/aigateway/api/openapi.yaml
-	@oapi-codegen -config cli/pkg/clients/aigateway/gen/oapi-codegen-client.yaml agent-manager-service/modules/aigateway/api/openapi.yaml
 	@echo "amctl client generated successfully"
+
+# Validates the OpenAPI spec, then checks it for breaking changes against a git ref (default: the
+# merge base of HEAD and origin/amp-2.x); oasdiff comes from `make tools-api-check`. CI runs the same checks.
+.PHONY: api-check
+api-check:
+	@command -v oasdiff >/dev/null 2>&1 || { echo "ERROR: oasdiff not found. Install: make tools-api-check"; exit 1; }
+	@base="$(API_BASE)"; \
+	if [ -z "$$base" ]; then \
+		base=$$(git merge-base HEAD origin/amp-2.x 2>/dev/null) || { echo "ERROR: no origin/amp-2.x to compare with. Pass API_BASE=<ref>."; exit 1; }; \
+	fi; \
+	oasdiff validate agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR || exit $$?; \
+	mkdir -p .tools && git show "$$base:agent-manager-service/docs/api_v1_openapi.yaml" > .tools/api-base.yaml || exit 1; \
+	status=0; oasdiff validate .tools/api-base.yaml --fail-on ERR >/dev/null 2>&1 || status=$$?; \
+	if [ "$$status" -gt 1 ]; then \
+		echo "The spec on $$base does not load (oasdiff validate exited $$status), so there is nothing to compare against."; \
+		exit 0; \
+	fi; \
+	oasdiff breaking .tools/api-base.yaml agent-manager-service/docs/api_v1_openapi.yaml --fail-on ERR
 
 # amctl CLI build targets
 amctl-build:
@@ -247,6 +277,10 @@ amctl-release-dry-run:
 
 amctl-test:
 	cd cli && go test ./... -v
+
+# The amp binary archives a release attaches (console embedded, five targets).
+amp-release-dry-run:
+	bash .github/scripts/build-amp-archives.sh --output-dir dist/
 
 amctl-coverage-summary: | .make
 	cd cli && go test -coverprofile=../.make/amctl-coverage.out ./...
@@ -263,7 +297,7 @@ amctl-coverage-check: amctl-coverage-summary
 
 # Code generation
 gen-instrumentation-contract:
-	@$(MAKE) -C agent-manager-observer gen-instrumentation-contract
+	@$(MAKE) -C agent-manager-service gen-instrumentation-contract
 
 check-contract-drift:
 	@scripts/check-contract-drift.sh

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -22,31 +22,33 @@ import (
 	"strings"
 	"testing"
 
-	aigateway "github.com/wso2/agent-manager/cli/pkg/clients/aigateway/gen"
+	"github.com/wso2/agent-manager/cli/pkg/cmdutil"
+
+	amsvc "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/gen"
 	"github.com/wso2/agent-manager/cli/pkg/clierr"
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 )
 
 const getUUID = "11111111-1111-1111-1111-111111111111"
 
-func getResponseFixture() aigateway.AgentMcpConfigDocument {
+func getResponseFixture() amsvc.AgentMcpConfigDocument {
 	desc := "primary github binding"
 	uid := mustUUID(getUUID)
 	url := "https://default.mcp"
-	policies := []aigateway.LLMPolicy{{Name: "rate-limit", Version: "v1"}}
-	vars := []aigateway.EnvironmentVariableConfig{
+	policies := []amsvc.LLMPolicy{{Name: "rate-limit", Version: "v1"}}
+	vars := []amsvc.EnvironmentVariableConfig{
 		{Key: "url", Name: "MCP_URL"},
 		{Key: "apikey", Name: "MCP_KEY"},
 	}
-	return aigateway.AgentMcpConfigDocument{
-		Metadata: aigateway.ProjectScopedDocumentMetadata{Name: "primary", Project: "triage", Uid: &uid},
-		Spec: aigateway.AgentMcpConfigSpec{
+	return amsvc.AgentMcpConfigDocument{
+		Metadata: amsvc.GatewayDocumentMetadata{Name: "primary", Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
+		Spec: amsvc.AgentMcpConfigSpec{
 			ProxyName:            "github",
 			Description:          &desc,
-			Configuration:        &aigateway.EnvProviderConfiguration{Policies: &policies},
+			Configuration:        &amsvc.EnvProviderConfiguration{Policies: &policies},
 			EnvironmentVariables: &vars,
 		},
-		Status: &aigateway.AgentConfigStatus{Url: &url},
+		Status: &amsvc.AgentConfigStatus{Url: &url},
 	}
 }
 

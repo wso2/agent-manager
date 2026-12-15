@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -35,8 +35,8 @@ import (
 
 // taxonomy.yaml is the contract for every event this service sends to Moesif.
 // The tests below keep it honest in two directions: the file must conform to
-// the WSO2 cloud common feature-taxonomy skeleton
-// (https://wso2.com/schemas/feature-taxonomy/v1), and every event the code
+// the Choreo Cloud common feature-taxonomy skeleton
+// (https://choreolabs.com/schemas/feature-taxonomy/v1), and every event the code
 // emits — Track wrappers in api/ and the console allowlist in console.go —
 // must be declared in it with the exact dimension keys and static values sent.
 // Controller SetDimension calls contribute keys and literal values too;
@@ -462,7 +462,7 @@ var notEmittedFeatures = map[string]bool{
 	"amp.discovery.manage-kind":               true,
 	"amp.discovery.manage-kind.add-version":   true,
 	"amp.source-control.manage-git-secret":    true,
-	// Evaluation features: Lite has no monitors or custom evaluators, so nothing emits them.
+	// Evaluation features: AMP 2.x has no monitors or custom evaluators, so nothing emits them.
 	"amp.observability.create-monitor":            true,
 	"amp.observability.create-monitor.start-stop": true,
 	"amp.observability.create-monitor.rerun":      true,

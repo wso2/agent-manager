@@ -2,8 +2,9 @@ import { McpServerPlansTab, PlanFormPage, SubscriptionPlansPage } from '../pages
 import { uniqueName } from '../support/env';
 import { expect, test } from '../support/fixtures';
 
-// Subscription plans belong to the AI Hub module, which a stack installs with
-// `amp module install ai-hub`. A plan is never removed, only deprecated: it
+// Subscription plans are core resources, there whichever modules are on. An MCP proxy (the AI
+// Gateway's) offers them on its Subscription Plans tab, with or without the AI Hub module. A plan
+// is never removed, only deprecated: it
 // stays, read only, for the subscriptions on it, so these journeys leave their
 // plans behind, deprecated.
 test.describe.serial('Subscription plans', () => {
@@ -13,13 +14,10 @@ test.describe.serial('Subscription plans', () => {
   const proxy = uniqueName('mcp');
   let proxyCreated = false;
 
-  test.beforeAll(async ({ api }) => {
-    const { status } = await api.get(api.plans);
-    test.skip(status !== 200, 'the AI Hub module is not installed');
-  });
-
   test.afterAll(async ({ api }) => {
-    if (proxyCreated) await api.delete(`/m/ai-gateway/mcp-proxies/${proxy}`);
+    // The proxy fronts a server of the same handle, which can go only after it.
+    await api.delete(`/api/v1/mcp-proxies/${proxy}`);
+    await api.delete(`/api/v1/mcp-servers/${proxy}`);
     for (const handle of [plan, retired, other]) await api.delete(`${api.plans}/${handle}`);
   });
 
@@ -43,7 +41,7 @@ test.describe.serial('Subscription plans', () => {
 
     const { status, body } = await api.get(`${api.plans}/${plan}`);
     expect(status).toBe(200);
-    expect(body.metadata.origin).toBe('ai-control-plane');
+    expect(body.status.origin).toBe('ai-control-plane');
     expect(body.spec.conditions).toEqual([
       expect.objectContaining({ type: 'tool-call-count' }),
     ]);
@@ -113,22 +111,34 @@ test.describe.serial('Subscription plans', () => {
     await expect(card.getByText('Deprecated', { exact: true })).toBeVisible();
   });
 
-  test('another plan beside the deprecated one saves only once it is removed', async ({ page, api }) => {
+  test('another plan saves beside the deprecated one; removing it asks first, then saves', async ({ page, api }) => {
     test.skip(!proxyCreated, 'no MCP server was created to offer the plan');
     await api.createPlan(other, { displayName: other });
     const tab = new McpServerPlansTab(page);
     await tab.goto(proxy);
+    // The offered deprecated plan stays; another plan can be offered beside it.
     await tab.card(other).click();
     // Ticking a plan may offer its policies; this journey is about the plans only.
     await tab.skipPolicies();
-    await expect(tab.save).toBeDisabled();
-    await expect(page.getByText(`"${plan}" is deprecated. Remove it to save`)).toBeVisible();
-
-    await tab.card(plan).click();
     await expect(tab.save).toBeEnabled();
     await tab.save.click();
     await expect
-      .poll(async () => (await api.get(`/m/ai-gateway/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
+      .poll(async () => [...((await api.get(`/api/v1/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans ?? [])].sort())
+      .toEqual([other, plan].sort());
+
+    // Unticking the deprecated plan asks first: once saved, it can't be offered again.
+    await tab.card(plan).click();
+    const confirm = page.getByRole('dialog', { name: 'Remove this plan?' });
+    await expect(confirm).toContainText(`“${plan}” is deprecated.`);
+    await confirm.getByRole('button', { name: 'Remove' }).click();
+    // Until saved, it stays listed, greyed out and unselectable.
+    await expect(tab.card(plan)).toHaveAttribute('aria-checked', 'false');
+    await expect(tab.card(plan)).toHaveAttribute('aria-disabled', 'true');
+    await tab.save.click();
+    await expect
+      .poll(async () => (await api.get(`/api/v1/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
       .toEqual([other]);
+    // Saved: it leaves the list.
+    await expect(tab.card(plan)).toHaveCount(0);
   });
 });

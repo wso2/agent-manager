@@ -1,0 +1,28 @@
+name: Set up Helm and k3d
+description: >-
+  Installs Helm and k3d at pinned versions, for .github/scripts/helm-smoke.sh.
+inputs:
+  helm-version:
+    description: Helm version
+    default: v4.0.5
+  k3d-version:
+    description: k3d version
+    default: v5.8.3
+runs:
+  using: composite
+  steps:
+    - uses: azure/setup-helm@v4
+      with:
+        version: ${{ inputs.helm-version }}
+    - name: Install k3d
+      shell: bash
+      env:
+        K3D_VERSION: ${{ inputs.k3d-version }}
+      run: |
+        set -euo pipefail
+        arch="$(uname -m)"
+        case "$arch" in x86_64) arch=amd64 ;; aarch64 | arm64) arch=arm64 ;; esac
+        curl -fsSL --retry 3 -o "$RUNNER_TEMP/k3d" \
+          "https://github.com/k3d-io/k3d/releases/download/${K3D_VERSION}/k3d-linux-${arch}"
+        sudo install -m 0755 "$RUNNER_TEMP/k3d" /usr/local/bin/k3d
+        k3d version

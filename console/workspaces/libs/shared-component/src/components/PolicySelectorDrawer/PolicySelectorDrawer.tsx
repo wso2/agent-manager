@@ -1,17 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -196,6 +196,8 @@ export type PolicySelectorDrawerProps = {
   providerId?: string;
   filterPolicies?: (policies: GuardrailDefinition[]) => GuardrailDefinition[];
   getPolicyDefinitionVersion?: (policy: GuardrailDefinition) => string;
+  /** Why a listed policy can't be added; it is shown disabled with the reason. */
+  getPolicyUnavailableReason?: (policy: GuardrailDefinition) => string | undefined;
   /** Policy names that are already added - disable in list (e.g. create flow) */
   disabledPolicyNames?: string[];
   /** Policy keys (name@version) that are already added - more precise than names */
@@ -228,6 +230,7 @@ export function PolicySelectorDrawer({
   providerId,
   filterPolicies,
   getPolicyDefinitionVersion,
+  getPolicyUnavailableReason,
   disabledPolicyNames = [],
   disabledPolicyKeys = [],
   existingSettings,
@@ -400,12 +403,16 @@ export function PolicySelectorDrawer({
             <Stack spacing={1.25}>
               {filteredPolicies.map((policy) => {
                 const added = isDisabled(policy.name, policy.version);
+                const unavailableReason = added
+                  ? undefined
+                  : getPolicyUnavailableReason?.(policy);
+                const blocked = added || Boolean(unavailableReason);
                 return (
                   <Form.CardButton
                     key={`${policy.name}@${policy.version}`}
                     selected={added}
-                    disabled={added}
-                    onClick={() => !added && setSelectedPolicy(policy)}
+                    disabled={blocked}
+                    onClick={() => !blocked && setSelectedPolicy(policy)}
                     sx={{ width: "100%", justifyContent: "flex-start" }}
                   >
                     <CardContent>
@@ -446,6 +453,11 @@ export function PolicySelectorDrawer({
                               {policy.description.length > 200 ? "..." : ""}
                             </Typography>
                           </Tooltip>
+                        )}
+                        {unavailableReason && (
+                          <Typography variant="caption" color="warning.main">
+                            {unavailableReason}
+                          </Typography>
                         )}
                       </Stack>
                     </CardContent>

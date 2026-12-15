@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Command schemagen renders db_migrations/schema/lite.yaml into the per-database migrations (the baseline and each
+// Command schemagen renders db_migrations/schema/001_baseline.yaml into the per-database migrations (the baseline and each
 // numbered migration after it), and each module's schema files (modules/<dir>/schema/*.yaml) into that module's
 // per-database migrations. Run it from the
 // module root (`make schema`).
@@ -36,7 +36,7 @@ func main() {
 }
 
 func run() error {
-	s, err := schema.Lite()
+	s, err := schema.Core()
 	if err != nil {
 		return err
 	}

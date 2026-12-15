@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -102,21 +102,6 @@ export interface ConfigurationResponse {
    * client before cutting it off, for this agent's endpoint in this environment.
    */
   resilienceTimeoutSeconds?: number;
-  /** The agent's LLM and MCP bindings and whether the gateway has provisioned them. */
-  bindings: AgentBinding[];
-}
-
-export type AgentBindingState = 'pending' | 'ready' | 'failed' | 'removing';
-
-export interface AgentBinding {
-  kind: 'llm' | 'mcp';
-  /** Index in the create request's modelConfig or mcpConfig list. */
-  position: number;
-  /** The LLM provider or MCP proxy handle. */
-  target: string;
-  state: AgentBindingState;
-  lastError?: string;
-  configId?: string;
 }
 
 export interface Environment {

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -44,7 +44,8 @@ type ArtifactRepository interface {
 	ListExisting(ctx context.Context, ouID string, uuids []uuid.UUID, llmProxyHandles []string) ([]gwmodels.ArtifactRef, error)
 	GetByHandle(handle, orgUUID string) (*gwmodels.Artifact, error)
 	GetByUUID(artifactUUID, orgUUID string) (*gwmodels.Artifact, error)
-	ListByHandlePrefix(ctx context.Context, kinds []string, handlePrefix, orgUUID string) ([]*gwmodels.Artifact, error)
+	// ListByAgent returns the org's artifacts of any of the kinds that belong to the agent.
+	ListByAgent(ctx context.Context, kinds []string, agentID uuid.UUID, orgUUID string) ([]*gwmodels.Artifact, error)
 	CountByKindAndOrg(kind, orgUUID string) (int, error)
 	// WithTx returns the repository bound to tx.
 	WithTx(tx *gorm.DB) ArtifactRepository
@@ -216,11 +217,11 @@ func (r *ArtifactRepo) GetByUUID(artifactUUID, orgUUID string) (*gwmodels.Artifa
 	return &artifact, nil
 }
 
-// ListByHandlePrefix returns the org's artifacts of any of the kinds whose handle starts with handlePrefix.
-func (r *ArtifactRepo) ListByHandlePrefix(ctx context.Context, kinds []string, handlePrefix, orgUUID string) ([]*gwmodels.Artifact, error) {
+// ListByAgent returns the org's artifacts of any of the kinds that belong to the agent.
+func (r *ArtifactRepo) ListByAgent(ctx context.Context, kinds []string, agentID uuid.UUID, orgUUID string) ([]*gwmodels.Artifact, error) {
 	var artifacts []*gwmodels.Artifact
 	err := r.db.WithContext(ctx).
-		Where(`kind IN ? AND org_id = ? AND handle LIKE ? ESCAPE '\'`, kinds, orgUUID, escapeLikeWildcards(handlePrefix)+"%").
+		Where("kind IN ? AND org_id = ? AND agent_id = ?", kinds, orgUUID, agentID).
 		Find(&artifacts).Error
 	return artifacts, err
 }

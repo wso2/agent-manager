@@ -1,0 +1,74 @@
+{{- if eq .Values.mode "full" }}
+{{- if .Values.ingress.enabled }}
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "amp.name" . }}
+  labels:
+    {{- include "amp.labels" . | nindent 4 }}
+  {{- with .Values.ingress.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .Values.ingress.className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .Values.ingress.tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - {{- with .Values.ingress.host }}
+      host: {{ . | quote }}
+      {{- end }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "amp.name" . }}
+                port:
+                  name: http
+{{- end }}
+{{- with .Values.ingress.internal }}
+{{- if .enabled }}
+{{- if not .host }}
+{{- fail "ingress.internal.host is required: the host of internalUrl, which gateways and API portals connect to" }}
+{{- end }}
+---
+# The internal server, for gateways and API portals outside the cluster. Its
+# backend speaks TLS: the annotations say how the controller reaches it.
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: {{ include "amp.name" $ }}-internal
+  labels:
+    {{- include "amp.labels" $ | nindent 4 }}
+  {{- with .annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  {{- with .className }}
+  ingressClassName: {{ . }}
+  {{- end }}
+  {{- with .tls }}
+  tls:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  rules:
+    - host: {{ .host | quote }}
+      http:
+        paths:
+          - path: /
+            pathType: Prefix
+            backend:
+              service:
+                name: {{ include "amp.name" $ }}
+                port:
+                  name: internal
+{{- end }}
+{{- end }}
+{{- end }}

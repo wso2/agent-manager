@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -34,7 +34,7 @@ import (
 
 type TraceOptions struct {
 	IO           *iostreams.IOStreams
-	TraceClient  func(context.Context) (*observersvc.Client, error)
+	TraceClient  func(ctx context.Context, project, agent string) (*observersvc.Client, error)
 	ResolveScope func(*cobra.Command, bool, bool) (string, string, error)
 	ResolveAgent func([]string) (string, []string, error)
 	MakeScope    func(string, string, string) render.Scope
@@ -58,7 +58,7 @@ type TraceOptions struct {
 func NewTraceCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &TraceOptions{
 		IO:           f.IOStreams,
-		TraceClient:  f.Observer,
+		TraceClient:  f.Traces,
 		ResolveScope: f.ResolveOrgProject,
 		ResolveAgent: f.ResolveAgent,
 		MakeScope:    f.AgentScope,
@@ -168,22 +168,19 @@ func runTrace(ctx context.Context, o *TraceOptions) error {
 	if err := cmdutil.ValidatePathParam("trace id", o.TraceID); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
 	limit := o.Limit
 	resp, err := client.GetTraceSpans(ctx, o.TraceID, &observersvc.GetTraceSpansParams{
-		Organization: o.Org,
-		StartTime:    parseTimeOrZero(o.StartTime),
-		EndTime:      parseTimeOrZero(o.EndTime),
-		Project:      &o.Proj,
-		Agent:        &o.AgentName,
-		Limit:        &limit,
+		StartTime: parseTimeOrZero(o.StartTime),
+		EndTime:   parseTimeOrZero(o.EndTime),
+		Limit:     &limit,
 	})
 	if err != nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 
 	link := traceConsoleLink(o)
@@ -245,14 +242,14 @@ func runSpanDetail(ctx context.Context, o *TraceOptions) error {
 	if err := cmdutil.ValidatePathParam("span id", o.SpanID); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
-	client, err := o.TraceClient(ctx)
+	client, err := o.TraceClient(ctx, o.Proj, o.AgentName)
 	if err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
 
 	span, err := client.GetSpanDetail(ctx, o.TraceID, o.SpanID)
 	if err != nil {
-		return render.Error(o.IO, o.Scope, cmdutil.ObserverErrorFromResponse(err))
+		return render.Error(o.IO, o.Scope, cmdutil.TracesErrorFromResponse(err))
 	}
 
 	link := traceConsoleLink(o)

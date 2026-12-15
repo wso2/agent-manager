@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -24,7 +25,7 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Edit, Lock, Trash2 } from "@wso2/oxygen-ui-icons-react";
+import { Edit, Trash2 } from "@wso2/oxygen-ui-icons-react";
 import type { EndpointDraft } from "./EndpointFormFields";
 
 interface EndpointRowProps {
@@ -40,10 +41,10 @@ export function EndpointRow({
   onRemove,
   onEdit,
 }: EndpointRowProps) {
-  const toolCount = endpoint.fetchedInfo.tools?.length ?? 0;
-  const resourceCount = endpoint.fetchedInfo.resources?.length ?? 0;
-  const promptCount = endpoint.fetchedInfo.prompts?.length ?? 0;
-  const hasAuth = Boolean(endpoint.authHeader);
+  const timeouts = [
+    endpoint.resilienceTimeout && `request timeout ${endpoint.resilienceTimeout}`,
+    endpoint.resilienceIdleTimeout && `idle timeout ${endpoint.resilienceIdleTimeout}`,
+  ].filter(Boolean);
 
   return (
     <Box
@@ -84,39 +85,16 @@ export function EndpointRow({
                 variant="outlined"
               />
             ))}
-            {hasAuth ? (
-              <Tooltip title={`Authenticated via ${endpoint.authHeader}`}>
-                <Chip
-                  icon={<Lock size={12} />}
-                  label="Auth"
-                  size="small"
-                  variant="outlined"
-                />
-              </Tooltip>
-            ) : null}
           </Stack>
 
-          <Typography
-            variant="body2"
-            sx={{ wordBreak: "break-all", fontFamily: "monospace" }}
-          >
-            {endpoint.url}
-          </Typography>
-
-          <Divider flexItem />
-
-          <Stack direction="row" spacing={2} alignItems="center">
-            {endpoint.serverName ? (
+          {timeouts.length > 0 && (
+            <>
+              <Divider flexItem />
               <Typography variant="caption" color="text.secondary">
-                {endpoint.serverName}
-                {endpoint.serverVersion ? ` · ${endpoint.serverVersion}` : ""}
+                {timeouts.join(" · ")}
               </Typography>
-            ) : null}
-            <Typography variant="caption" color="text.secondary">
-              {toolCount} tools · {resourceCount} resources · {promptCount}{" "}
-              prompts
-            </Typography>
-          </Stack>
+            </>
+          )}
         </Stack>
 
         <Stack direction="row" spacing={0.5}>

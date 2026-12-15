@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -27,7 +27,9 @@ import {
   type PluginActivationState,
   type PluginManifest,
 } from "@agent-management-platform/types";
+import { comingSoon } from "@agent-management-platform/views";
 
+const orgNav = absoluteRouteMap.children.org.children;
 const observability =
   absoluteRouteMap.children.org.children.projects.children.agents.children
     .environment.children.observability;
@@ -50,6 +52,30 @@ export const metricsPlugin: PluginManifest = {
   apiVersion: PLUGIN_API_VERSION,
   contributions: [
     {
+      // No org-wide Metrics page yet: a "Coming soon" page behind a locked menu item.
+      // While this plugin is off, the item instead says what to turn on.
+      type: "route",
+      id: "org-coming-soon-page",
+      placeholder: true,
+      level: "org",
+      path: orgNav.metrics.path,
+      // Imported statically: the shell already loads the views library, and a dynamic
+      // import() of that whole library splits it into chunks that load in a cycle.
+      load: () => Promise.resolve({ default: comingSoon("Metrics") }),
+    },
+    {
+      type: "nav-item",
+      id: "org-coming-soon-nav",
+      placeholder: true,
+      level: "org",
+      section: "observability",
+      order: 40,
+      label: "Metrics",
+      icon: Gauge,
+      route: orgNav.metrics,
+      locked: true,
+    },
+    {
       type: "route",
       id: "page",
       level: "agent",
@@ -58,10 +84,9 @@ export const metricsPlugin: PluginManifest = {
         import("./Metrics.Component").then((m) => ({ default: m.MetricsComponent })),
     },
     {
-      type: "nav-item",
+      type: "agent-tab",
       id: "nav",
-      level: "agent",
-      section: "observability",
+      group: "observability",
       order: 30,
       label: "System metrics",
       icon: Gauge,

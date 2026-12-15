@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -22,9 +22,9 @@ import { describeHttpCases, getToken, type HttpMocks } from "../../test-utils/ht
 import {
   createMCPProxy,
   deleteMCPProxy,
-  fetchMCPProxyServerInfo,
   getMCPProxy,
   getProjectMCPProxy,
+  hydrateProxyFromServer,
   listAvailableMCPPolicies,
   listMCPProxies,
   proxyFromDocument,
@@ -81,8 +81,8 @@ describe("getProjectMCPProxy", () => {
   });
 });
 
-const ORG = "/m/ai-gateway/orgs/acme%20corp";
-const PROXIES = "/m/ai-gateway/mcp-proxies";
+const ORG = "/api/v1/orgs/acme%20corp";
+const PROXIES = "/api/v1/mcp-proxies";
 const proxy = { orgName: "acme corp", proxyId: "orders/v1" };
 const body = { id: "orders", name: "Orders MCP", version: "v1.0" };
 const doc = documentFromProxy(body as never);
@@ -124,21 +124,7 @@ describeHttpCases("MCP proxy API", httpMocks, [
     name: "deleteMCPProxy", call: () => deleteMCPProxy(proxy, getToken),
     method: "DELETE", url: `${PROXIES}/orders%2Fv1`, returnsBody: false,
   },
-  {
-    name: "fetchMCPProxyServerInfo",
-    call: () => fetchMCPProxyServerInfo({ orgName: "acme corp" }, { url: "https://mcp.example" } as never, getToken),
-    method: "POST", url: `${PROXIES}/fetch-server-info`, body: { url: "https://mcp.example" },
-  },
 ]);
-
-describe("fetchMCPProxyServerInfo", () => {
-  it("passes the caller's abort signal to the request", async () => {
-    vi.mocked(httpPOST).mockReset().mockResolvedValue(new Response("{}"));
-    const controller = new AbortController();
-    await fetchMCPProxyServerInfo({ orgName: "o" }, { url: "u" } as never, getToken, controller.signal);
-    expect(vi.mocked(httpPOST).mock.calls[0][2]).toEqual({ token: "jwt", signal: controller.signal });
-  });
-});
 
 // The UI still works on the flat proxy, so the conversions must carry every field across.
 describe("MCP proxy document conversions", () => {
@@ -149,13 +135,13 @@ describe("MCP proxy document conversions", () => {
     description: "order tools",
     context: "/orders",
     vhost: "api.example.com",
-    mcpSpecVersion: "2025-03-26",
+    mcpServer: "orders-server",
     inCatalog: true,
     endpoints: [
       {
         id: "primary",
-        upstream: { main: { url: "https://mcp.example" } },
-        environments: [{ environmentUuid: "env-1", deploymentStatus: "Deployed" as const }],
+        resilience: { timeout: "15s" },
+        gateways: ["egress"],
       },
     ],
     subscriptionPlans: ["gold", "silver"],
@@ -179,7 +165,47 @@ describe("MCP proxy document conversions", () => {
   });
 
   it("carries every spec key back through a round trip", () => {
-    expect(proxyFromDocument(documentFromProxy(full as never))).toEqual(full);
+    // A document without status places the endpoint nowhere.
+    expect(proxyFromDocument(documentFromProxy(full as never))).toEqual({
+      ...full,
+      endpoints: [{ ...full.endpoints[0], placements: [] }],
+    });
+  });
+
+  it("reports each endpoint's placement with the state the server gives", () => {
+    const placed = {
+      ...documentFromProxy({
+        ...full,
+        endpoints: [
+          ...full.endpoints,
+          { id: "secondary", gateways: ["other"] },
+        ],
+      } as never),
+      status: {
+        gateways: [
+          { gatewayId: "11111111-1111-1111-1111-111111111111", gatewayName: "egress", status: "DEPLOYING", endpoint: "primary" },
+          { gatewayId: "22222222-2222-2222-2222-222222222222", gatewayName: "other", status: "FAILED", endpoint: "secondary" },
+        ],
+      },
+    };
+
+    const [primary, secondary] = proxyFromDocument(placed as never).endpoints ?? [];
+
+    expect(primary.gateways).toEqual(["egress"]);
+    expect(primary.placements).toEqual([placed.status.gateways[0]]);
+    expect(secondary.placements).toEqual([placed.status.gateways[1]]);
+    expect(primary).not.toHaveProperty("environments");
+  });
+
+  it("sends an endpoint's gateways, never its derived environments or placements", () => {
+    const endpoint = {
+      ...full.endpoints[0],
+      placements: [{ gatewayId: "gw-1", gatewayName: "egress", status: "DEPLOYED" }],
+      environments: [{ environmentUuid: "env-1", gatewayId: "gw-1" }],
+    };
+    const document = documentFromProxy({ ...full, endpoints: [endpoint] } as never);
+    expect(document.spec.endpoints).toEqual([full.endpoints[0]]);
+    expect(JSON.stringify(document)).not.toContain("environments");
   });
 
   it("names the update document after the path's proxy, not the body", () => {
@@ -212,11 +238,57 @@ describe("MCP proxy document conversions", () => {
       version: "v1.0",
       description: "order tools",
       context: "/orders",
-      mcpSpecVersion: "2025-03-26",
+      mcpServer: "orders-server",
       projectName: undefined,
       createdBy: undefined,
       createdAt: undefined,
       updatedAt: undefined,
     });
+  });
+
+  it("never sends the MCP server's upstream, capabilities or versions on an endpoint", () => {
+    const endpoint = {
+      ...full.endpoints[0],
+      upstream: { main: { url: "https://mcp.example" } },
+      capabilities: { tools: [{ name: "lookup" }] },
+      mcpSpecVersions: ["2025-11-25"],
+    };
+    const document = documentFromProxy({ ...full, endpoints: [endpoint] } as never);
+    expect(document.spec.endpoints).toEqual([full.endpoints[0]]);
+    expect(document.spec.mcpServer).toBe("orders-server");
+  });
+});
+
+describe("hydrateProxyFromServer", () => {
+  const flatProxy = {
+    id: "orders",
+    name: "Orders MCP",
+    version: "v1.0",
+    mcpServer: "orders-server",
+    endpoints: [{ id: "primary", gateways: ["egress"], placements: [] }],
+  };
+  const server = {
+    id: "orders-server",
+    name: "Orders",
+    upstream: { url: "https://mcp.example", auth: { type: "api-key" as const, header: "X-Key" } },
+    tools: [{ name: "lookup" }],
+    prompts: [{ name: "p" }],
+    resources: [],
+    mcpSpecVersions: ["2025-11-25"],
+  };
+
+  it("gives every endpoint the server's upstream, capabilities and versions, read only", () => {
+    const [endpoint] = hydrateProxyFromServer(flatProxy, server).endpoints ?? [];
+    expect(endpoint).toMatchObject({
+      id: "primary",
+      gateways: ["egress"],
+      upstream: { main: { url: "https://mcp.example", auth: { type: "api-key", header: "X-Key" } } },
+      capabilities: { tools: [{ name: "lookup" }], prompts: [{ name: "p" }], resources: [] },
+      mcpSpecVersions: ["2025-11-25"],
+    });
+  });
+
+  it("leaves the proxy as it is without a server", () => {
+    expect(hydrateProxyFromServer(flatProxy, undefined)).toEqual(flatProxy);
   });
 });

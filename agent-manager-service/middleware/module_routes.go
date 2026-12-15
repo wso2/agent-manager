@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -21,19 +21,14 @@ import (
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
-	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
 // ModuleRoutePolicy is what a module route declares besides its permission:
-// its audit policy and the webhook event it emits.
+// its audit policy. Its webhook event, like a core route's, comes from the
+// API spec.
 type ModuleRoutePolicy struct {
 	Audit audit.RoutePolicy
-	// Event, of EventScope, is the webhook event emitted after a 2xx
-	// response, without the response body when EventWithoutData is set.
-	Event            string
-	EventScope       events.Scope
-	EventWithoutData bool
 	// AlsoRequires are needed besides the route's permission; AnyOf admits a
 	// caller holding any of them instead. PlatformAdmin admits only the
 	// platform-admin organization.
@@ -83,7 +78,7 @@ func (rr *RouteRegistrar) HandleModuleRoute(pattern string, perm rbac.Permission
 	params := extractPathParams(pattern)
 	meta := audit.NewRouteMetaWithPolicy(pattern, params, perms, rr.surface, policy.Audit)
 	handler = WithDefaultEnvironment(handler)
-	handler = withRouteEvent(rr.events, meta, policy.Event, policy.EventScope, policy.EventWithoutData)(handler)
+	handler = WithEvents(rr.events, meta)(handler)
 	if len(params) > 0 {
 		handler = WithPathParamValidation(handler, params...)
 	}

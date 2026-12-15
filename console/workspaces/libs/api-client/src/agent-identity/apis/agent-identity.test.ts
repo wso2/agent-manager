@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { describe, expect, it, vi } from "vitest";
+import { vi } from "vitest";
 import { httpDELETE, httpGET, httpPOST, httpPUT } from "../../shared/utils";
 import { describeHttpCases, getToken, type HttpMocks } from "../../test-utils/http-cases";
 import {
@@ -59,7 +59,7 @@ const mocks = {
 const env = { orgName: "acme corp", envName: "dev/1" };
 const group = { ...env, groupId: "g 1" };
 const role = { ...env, roleId: "r/1" };
-const BASE = "/m/ai-gateway/orgs/acme%20corp/environments/dev%2F1/agent-identities";
+const BASE = "/api/v1/agent-identities";
 const groupBody = { name: "Readers", description: "d" };
 const members = { members: [{ id: "a1", type: "agent" }] };
 const roleBody = { name: "reader", permissions: [] };
@@ -172,11 +172,3 @@ describeHttpCases("agent identity API", mocks, [
     method: "GET", url: `${BASE}/scopes`,
   },
 ]);
-
-describe("agent identity API refuses a missing org", () => {
-  it("does not send the request to another org", async () => {
-    mocks.GET.mockReset();
-    await expect(listAgentIdentityGroups({ envName: "dev" } as never, undefined, getToken)).rejects.toThrow("orgName");
-    expect(mocks.GET).not.toHaveBeenCalled();
-  });
-});

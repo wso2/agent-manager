@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -28,9 +28,9 @@ import (
 func clearSecrets(t *testing.T) {
 	t.Helper()
 	for _, k := range []string{
-		"ENCRYPTION_KEY", "IDP_CLIENT_SECRET", "AMP_API_CLIENT_SECRET", "AMP_CONSOLE_CLIENT_SECRET",
-		"THUNDER_CLIENT_SECRET", "AMP_SYSTEM_CLIENT_SECRET", "AMP_ADMIN_PASSWORD",
-		"MODULE_AI_GATEWAY_ADMIN_PASSWORD", "DB_PASSWORD", "DB_DRIVER", "DB_HOST", "AMP_SHARED_SECRETS_DIR",
+		"ENCRYPTION_KEY", "IDP_CLIENT_SECRET", "AMP_CONSOLE_CLIENT_SECRET",
+		"THUNDER_CLIENT_SECRET", "AMP_ADMIN_PASSWORD",
+		"DB_PASSWORD", "DB_DRIVER", "DB_HOST", "AMP_SHARED_SECRETS_DIR",
 	} {
 		t.Setenv(k, "")
 		require.NoError(t, os.Unsetenv(k))
@@ -49,7 +49,7 @@ func TestEnsureSecretsGeneratesOnce(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, EnsureSecrets(dir, nil))
 	first := map[string]string{}
-	for _, name := range []string{"amp-api-client-secret", "amp-console-client-secret", "amp-system-client-secret", "admin-password", "gateway-admin-password"} {
+	for _, name := range []string{"amp-api-client-secret", "amp-console-client-secret", "amp-system-client-secret", "admin-password"} {
 		p := filepath.Join(dir, name)
 		info, err := os.Stat(p)
 		require.NoError(t, err, name)
@@ -57,9 +57,8 @@ func TestEnsureSecretsGeneratesOnce(t *testing.T) {
 		first[name] = read(t, p)
 		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), name)
 	}
-	assert.Len(t, first["admin-password"], 24)
+	assert.Equal(t, DefaultAdminPassword, first["admin-password"])
 	assert.NoFileExists(t, filepath.Join(dir, "encryption-key"), "amp serve generates the encryption key")
-	assert.NoFileExists(t, filepath.Join(dir, "db-password"), "no PostgreSQL configured")
 
 	require.NoError(t, EnsureSecrets(dir, nil))
 	for name, v := range first {
@@ -127,16 +126,13 @@ func TestEnsureSecretsKeepsStaleFile(t *testing.T) {
 	assert.Equal(t, before, read(t, filepath.Join(dir, "amp-api-client-secret")))
 }
 
-func TestDBPasswordOnlyForPostgres(t *testing.T) {
+// The database password is the operator's, so it is never generated.
+func TestDBPasswordNeverGenerated(t *testing.T) {
 	clearSecrets(t)
 	dir := t.TempDir()
-	t.Setenv("DB_DRIVER", "sqlite")
-	require.NoError(t, EnsureSecrets(dir, nil))
-	assert.NoFileExists(t, filepath.Join(dir, "db-password"))
-
 	t.Setenv("DB_DRIVER", "postgres")
 	require.NoError(t, EnsureSecrets(dir, nil))
-	assert.Len(t, read(t, filepath.Join(dir, "db-password")), 24)
+	assert.NoFileExists(t, filepath.Join(dir, "db-password"))
 }
 
 // TestSharedSecretsCopied: only the secrets other containers read are copied
@@ -145,7 +141,6 @@ func TestSharedSecretsCopied(t *testing.T) {
 	clearSecrets(t)
 	dir, shared := t.TempDir(), t.TempDir()
 	t.Setenv("AMP_SHARED_SECRETS_DIR", shared)
-	t.Setenv("DB_DRIVER", "postgres")
 	require.NoError(t, EnsureSecrets(dir, nil))
 
 	entries, err := os.ReadDir(shared)
@@ -154,9 +149,9 @@ func TestSharedSecretsCopied(t *testing.T) {
 	for _, e := range entries {
 		names = append(names, e.Name())
 	}
-	assert.Equal(t, []string{"admin-password", "db-password"}, names)
+	assert.Equal(t, []string{"admin-password"}, names)
 	assert.Equal(t, read(t, filepath.Join(dir, "admin-password")), read(t, filepath.Join(shared, "admin-password")))
-	info, err := os.Stat(filepath.Join(shared, "db-password"))
+	info, err := os.Stat(filepath.Join(shared, "admin-password"))
 	require.NoError(t, err)
 	assert.Equal(t, os.FileMode(0o644), info.Mode().Perm())
 

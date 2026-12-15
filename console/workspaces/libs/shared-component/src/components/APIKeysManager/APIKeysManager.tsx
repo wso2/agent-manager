@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -21,21 +21,23 @@ import {
   AdapterDateFns,
   Alert,
   Box,
+  CircularProgress,
   Button,
   Chip,
   DatePickers,
   Form,
-  IconButton,
   ListingTable,
-  Skeleton,
+  MenuItem,
+  SearchBar,
   Stack,
   TextField,
-  Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
 import {
   Key,
+  KeyRound,
   Plus,
+  Search,
   ServerCrash,
   Trash2 as DeleteIcon,
 } from "@wso2/oxygen-ui-icons-react";
@@ -44,7 +46,12 @@ import {
   DrawerContent,
   DrawerHeader,
   DrawerWrapper,
+  RESOURCE_ROW_ACTIONS,
+  RESOURCE_ROW_ACTIONS_SX,
+  RESOURCE_ROW_TIME,
+  ResourceTable,
   StateNotice,
+  TabActions,
   TextInput,
 } from "@agent-management-platform/views";
 import { capitalize } from "../../utils/format";
@@ -84,11 +91,24 @@ export interface CreateAPIKeyInput {
   displayName: string;
   /** RFC3339 expiry timestamp. */
   expiresAt: string;
+  /** The owner chosen in the drawer, when the manager holds several owners' keys. */
+  ownerId?: string;
+}
+
+/** A key, and which of the manager's owners it belongs to when there are several. */
+export interface ManagedAPIKey extends APIKeyInfo {
+  ownerId?: string;
+}
+
+/** A resource whose keys the manager lists, such as an LLM service provider. */
+export interface APIKeyOwner {
+  id: string;
+  label: string;
 }
 
 export interface APIKeysManagerProps {
   /** The user-managed keys to display. */
-  keys: APIKeyInfo[] | undefined;
+  keys: ManagedAPIKey[] | undefined;
   isLoading: boolean;
   isError?: boolean;
   /** True while a create request is in flight. */
@@ -100,10 +120,24 @@ export interface APIKeysManagerProps {
   /** Creates a key and resolves with the one-time plaintext key (or undefined). */
   onCreate: (input: CreateAPIKeyInput) => Promise<string | undefined>;
   /** Revokes the key with the given name. */
-  onRevoke: (keyName: string) => void;
+  onRevoke: (keyName: string, key: ManagedAPIKey) => void;
   /** Hides create and revoke, for users who can't manage keys. */
   readOnly?: boolean;
+  /**
+   * Set when the keys belong to several resources: the table names each key's owner
+   * and the create drawer asks for one.
+   */
+  owners?: APIKeyOwner[];
+  /** What an owner is called, such as "LLM service provider". */
+  ownerLabel?: string;
+  /** Shows no keys as a list's empty state, as on a listing page, instead of a notice. */
+  listEmptyState?: boolean;
+  /** Shows a search bar over the keys with this placeholder, as on a listing page. */
+  searchPlaceholder?: string;
 }
+
+/** The owner select's placeholder value, which no owner has. */
+const CHOOSE_OWNER = "__choose__";
 
 function CreateAPIKeyDrawer({
   open,
@@ -111,12 +145,16 @@ function CreateAPIKeyDrawer({
   isCreating,
   onCreate,
   onCreated,
+  owners,
+  ownerLabel,
 }: {
   open: boolean;
   onClose: () => void;
   isCreating: boolean;
   onCreate: (input: CreateAPIKeyInput) => Promise<string | undefined>;
   onCreated: (key: string) => void;
+  owners?: APIKeyOwner[];
+  ownerLabel: string;
 }) {
   const defaultExpiry = () => {
     const d = new Date();
@@ -125,16 +163,23 @@ function CreateAPIKeyDrawer({
   };
   const [displayName, setDisplayName] = useState("");
   const [expiresAt, setExpiresAt] = useState<Date | null>(defaultExpiry);
+  const [chosenOwnerId, setOwnerId] = useState("");
+  // A single owner is preselected: there is nothing to choose.
+  // An owner chosen earlier that has since left the list counts as no choice.
+  const chosen = owners?.some((owner) => owner.id === chosenOwnerId) ? chosenOwnerId : "";
+  const ownerId = chosen || (owners?.length === 1 ? owners[0].id : "");
 
   const trimmedDisplayName = displayName.trim();
   const isValidExpiry = !!expiresAt && !Number.isNaN(expiresAt.getTime());
   const keyNameLength = toAPIKeyName(trimmedDisplayName).length;
   const isNameTooShort = keyNameLength > 0 && keyNameLength < MIN_API_KEY_NAME_LENGTH;
-  const canSubmit = trimmedDisplayName.length > 0 && !isNameTooShort && isValidExpiry;
+  const canSubmit =
+    trimmedDisplayName.length > 0 && !isNameTooShort && isValidExpiry && (!owners || !!ownerId);
 
   const handleClose = () => {
     setDisplayName("");
     setExpiresAt(defaultExpiry());
+    setOwnerId("");
     onClose();
   };
 
@@ -148,6 +193,7 @@ function CreateAPIKeyDrawer({
       const key = await onCreate({
         displayName: trimmedDisplayName,
         expiresAt: expiresAtRFC3339,
+        ownerId: owners ? ownerId : undefined,
       });
       if (key) onCreated(key);
       handleClose();
@@ -165,6 +211,30 @@ function CreateAPIKeyDrawer({
           <Stack spacing={3}>
             <Form.Section>
               <Form.Stack spacing={2}>
+                {owners && (
+                  <Form.ElementWrapper label={ownerLabel} name="ownerId">
+                    <TextInput
+                      select
+                      id="ownerId"
+                      size="small"
+                      fullWidth
+                      value={ownerId || CHOOSE_OWNER}
+                      onChange={(e) => setOwnerId(e.target.value)}
+                      disabled={isCreating}
+                    >
+                      {/* A sentinel rather than "": MUI shows "" as a blank box. */}
+                      {/* Sentence case, as menu items are; the field's label names the owner. */}
+                      <MenuItem value={CHOOSE_OWNER} disabled>
+                        Choose one
+                      </MenuItem>
+                      {owners.map((owner) => (
+                        <MenuItem key={owner.id} value={owner.id}>
+                          {owner.label}
+                        </MenuItem>
+                      ))}
+                    </TextInput>
+                  </Form.ElementWrapper>
+                )}
                 <Form.ElementWrapper label="Display name" name="displayName">
                   <TextField
                     slotProps={{ htmlInput: { maxLength: INPUT_LIMITS.NAME } }}
@@ -277,18 +347,41 @@ export function APIKeysManager({
   onCreate,
   onRevoke,
   readOnly = false,
+  owners,
+  ownerLabel = "Owner",
+  listEmptyState = false,
+  searchPlaceholder,
 }: APIKeysManagerProps) {
   const [createOpen, setCreateOpen] = useState(false);
+  const [search, setSearch] = useState("");
   const [newKeyValue, setNewKeyValue] = useState<string | null>(null);
   const { addConfirmation } = useConfirmationDialog();
 
   if (isLoading) {
-    return <Skeleton variant="rectangular" width="100%" height={200} />;
+    return (
+      <Box display="flex" justifyContent="center" alignItems="center" minHeight={200}>
+        <CircularProgress aria-label="Loading API keys" />
+      </Box>
+    );
   }
 
   const hasKeys = !!keys && keys.length > 0;
 
-  const handleRevoke = (key: APIKeyInfo) => {
+  const ownerOf = (key: ManagedAPIKey) => owners?.find((owner) => owner.id === key.ownerId);
+  const ownerName = (key: ManagedAPIKey) => ownerOf(key)?.label ?? key.ownerId ?? "";
+  const canManage = !readOnly;
+
+  const term = search.trim().toLowerCase();
+  const shownKeys = term
+    ? (keys ?? []).filter((key) =>
+        [key.displayName, key.name, ownerName(key), key.maskedApiKey]
+          .join(" ")
+          .toLowerCase()
+          .includes(term),
+      )
+    : (keys ?? []);
+
+  const handleRevoke = (key: ManagedAPIKey) => {
     addConfirmation({
       analytics: { entity: "api-key", action: "revoke" },
       title: "Revoke API Key",
@@ -296,11 +389,11 @@ export function APIKeysManager({
       confirmButtonText: "Revoke",
       confirmButtonColor: "error",
       confirmButtonIcon: <DeleteIcon size={16} />,
-      onConfirm: () => onRevoke(key.name),
+      onConfirm: () => onRevoke(key.name, key),
     });
   };
 
-  const createButton = readOnly ? undefined : (
+  const createButton = !canManage ? undefined : (
     <Button
       variant="contained"
       startIcon={<Plus size={16} />}
@@ -332,81 +425,123 @@ export function APIKeysManager({
           }
         />
       ) : hasKeys ? (
-        <ListingTable.Container>
+        // The console's card listing (ResourceTable), as the other resource lists use.
+        <Stack spacing={1}>
+          {/* Next to the tabs in a tabbed card; above the list elsewhere. */}
           {createButton && (
-            <Box display="flex" justifyContent="flex-end" sx={{ p: 2 }}>
-              {createButton}
-            </Box>
+            <TabActions>
+              <Stack direction="row" justifyContent="flex-end">
+                {createButton}
+              </Stack>
+            </TabActions>
           )}
-          <ListingTable>
-            <ListingTable.Head>
-              <ListingTable.Row>
-                <ListingTable.Cell width="25%">Name</ListingTable.Cell>
-                <ListingTable.Cell width="25%">Key</ListingTable.Cell>
-                <ListingTable.Cell width="120px">Status</ListingTable.Cell>
-                <ListingTable.Cell width="180px">Expires</ListingTable.Cell>
-                <ListingTable.Cell align="right" width="72px" />
-              </ListingTable.Row>
-            </ListingTable.Head>
-            <ListingTable.Body>
-              {keys!.map((key) => (
-                <ListingTable.Row key={key.name} hover>
-                  <ListingTable.Cell>
-                    <Typography noWrap variant="body2" color="text.primary">
-                      {key.displayName || key.name}
-                    </Typography>
-                  </ListingTable.Cell>
-                  <ListingTable.Cell>
-                    <Typography
-                      noWrap
-                      variant="caption"
-                      sx={{ fontFamily: "monospace", color: "text.secondary" }}
-                    >
-                      {key.maskedApiKey}
-                    </Typography>
-                  </ListingTable.Cell>
-                  <ListingTable.Cell>
-                    <Chip
-                      label={capitalize(key.status)}
-                      size="small"
-                      variant="outlined"
-                      color={key.status === "active" ? "success" : "default"}
-                    />
-                  </ListingTable.Cell>
-                  <ListingTable.Cell>
-                    <Typography noWrap variant="caption" color="text.secondary">
-                      {key.expiresAt
-                        ? format(new Date(key.expiresAt), "dd/MM/yyyy HH:mm:ss")
-                        : "Never expires"}
-                    </Typography>
-                  </ListingTable.Cell>
-                  <ListingTable.Cell align="right">
-                    {!readOnly && (
-                    <Tooltip title="Revoke">
-                      <span>
-                        <IconButton
-                          size="small"
-                          onClick={() => handleRevoke(key)}
-                          disabled={isRevoking}
-                          aria-label="Revoke API key"
-                          sx={{ color: "text.secondary" }}
-                        >
-                          <DeleteIcon size={16} />
-                        </IconButton>
-                      </span>
-                    </Tooltip>
+          {searchPlaceholder && (
+            <SearchBar
+              placeholder={searchPlaceholder}
+              size="small"
+              width="standard"
+              value={search}
+              onChange={(e: React.ChangeEvent<HTMLInputElement>) => setSearch(e.target.value)}
+            />
+          )}
+          {shownKeys.length === 0 ? (
+            <ListingTable.EmptyState
+              illustration={<Search size={64} />}
+              title="No API keys found"
+              description="Try a different keyword or clear the search filter."
+            />
+          ) : (
+            <ResourceTable>
+              <ResourceTable.Head>
+                <ResourceTable.Row variant="table">
+                  <ResourceTable.Cell width="25%">Name</ResourceTable.Cell>
+                  {owners && <ResourceTable.Cell width="20%">{ownerLabel}</ResourceTable.Cell>}
+                  <ResourceTable.Cell width="25%">Key</ResourceTable.Cell>
+                  <ResourceTable.Cell width="120px">Status</ResourceTable.Cell>
+                  <ResourceTable.Cell width="200px" align="right">
+                    Expires
+                  </ResourceTable.Cell>
+                </ResourceTable.Row>
+              </ResourceTable.Head>
+              <ResourceTable.Body>
+                {shownKeys.map((key) => (
+                  <ResourceTable.Row
+                    key={`${key.ownerId ?? ""}/${key.name}`}
+                    hover
+                    sx={canManage ? RESOURCE_ROW_ACTIONS_SX : undefined}
+                  >
+                    <ResourceTable.Cell>
+                      <ResourceTable.Name name={key.displayName || key.name} />
+                    </ResourceTable.Cell>
+                    {owners && (
+                      <ResourceTable.Cell>
+                        <ResourceTable.Text>{ownerName(key)}</ResourceTable.Text>
+                      </ResourceTable.Cell>
                     )}
-                  </ListingTable.Cell>
-                </ListingTable.Row>
-              ))}
-            </ListingTable.Body>
-          </ListingTable>
+                    <ResourceTable.Cell>
+                      <ResourceTable.Text>
+                        <Box component="span" sx={{ fontFamily: "monospace" }}>
+                          {key.maskedApiKey}
+                        </Box>
+                      </ResourceTable.Text>
+                    </ResourceTable.Cell>
+                    <ResourceTable.Cell>
+                      <Chip
+                        label={capitalize(key.status)}
+                        size="small"
+                        variant="outlined"
+                        color={key.status === "active" ? "success" : "default"}
+                      />
+                    </ResourceTable.Cell>
+                    {/* The time column, last as in the other listings, gives way to the row's
+                        action on hover or focus. */}
+                    <ResourceTable.Cell align="right">
+                      <Stack direction="row" alignItems="center" justifyContent="flex-end">
+                        <ResourceTable.Time
+                          className={canManage ? RESOURCE_ROW_TIME : undefined}
+                        >
+                          {key.expiresAt
+                            ? format(new Date(key.expiresAt), "dd/MM/yyyy HH:mm:ss")
+                            : "Never expires"}
+                        </ResourceTable.Time>
+                        {/* In the tab order even while hidden: tabbing to it reveals it. */}
+                        {canManage && (
+                          <Box className={RESOURCE_ROW_ACTIONS}>
+                            <Button
+                              variant="outlined"
+                              color="error"
+                              size="small"
+                              startIcon={<DeleteIcon size={14} />}
+                              onClick={() => handleRevoke(key)}
+                              disabled={isRevoking}
+                              aria-label="Revoke API key"
+                            >
+                              Revoke
+                            </Button>
+                          </Box>
+                        )}
+                      </Stack>
+                    </ResourceTable.Cell>
+                  </ResourceTable.Row>
+                ))}
+              </ResourceTable.Body>
+            </ResourceTable>
+          )}
+        </Stack>
+      ) : listEmptyState ? (
+        <ListingTable.Container disablePaper>
+          <ListingTable.EmptyState
+            illustration={<KeyRound size={64} />}
+            title={canManage ? "Create your first API key" : "No API keys"}
+            description={canManage ? emptyDescription : "No API keys have been created."}
+            action={createButton}
+          />
         </ListingTable.Container>
       ) : (
         <StateNotice
           icon={Key}
-          title={readOnly ? "No API keys" : "Create your first API key"}
-          description={readOnly ? "No API keys have been created." : emptyDescription}
+          title={canManage ? "Create your first API key" : "No API keys"}
+          description={canManage ? emptyDescription : "No API keys have been created."}
           actions={createButton}
         />
       )}
@@ -417,6 +552,8 @@ export function APIKeysManager({
         isCreating={isCreating}
         onCreate={onCreate}
         onCreated={(key) => setNewKeyValue(key)}
+        owners={owners}
+        ownerLabel={ownerLabel}
       />
     </Box>
   );

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -53,8 +53,11 @@ type Instance struct {
 }
 
 type AuthConfig struct {
-	GrantType    string    `yaml:"grant_type,omitempty"`
-	ClientID     string    `yaml:"client_id,omitempty"`
+	GrantType string `yaml:"grant_type,omitempty"`
+	ClientID  string `yaml:"client_id,omitempty"`
+	// Username is who signed in with the password grant (file-based login), kept so
+	// that `amctl login` can sign in again without asking for it. The password never is.
+	Username     string    `yaml:"username,omitempty"`
 	ClientSecret string    `yaml:"client_secret,omitempty"`
 	AccessToken  string    `yaml:"access_token,omitempty"`
 	RefreshToken string    `yaml:"refresh_token,omitempty"`

@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -27,19 +27,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
-	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 )
 
-// Delete removes the gateway outright, and with it what only it used: its token stops authenticating, its archived
-// deployment history goes, and its identity providers stop being offered for its environment.
+// Delete removes the gateway outright, and with it what only it used: its token stops authenticating, and its
+// archived deployment history goes.
 func TestGatewayDeleteRemovesTheGatewayAndWhatOnlyItUsed(t *testing.T) {
 	gdb := db.GetDB()
 	repo := NewGatewayRepo(gdb)
 	ouID := newOrg(t)
 	gatewayID, artifactUUID := newGateway(t, ouID, gwmodels.GatewayRoleIngress), uuid.New()
-	envID := dbtest.Environment(t, gdb, ouID)
 	var gw gwmodels.Gateway
 	require.NoError(t, gdb.Where("id = ?", gatewayID).Take(&gw).Error)
 
@@ -47,10 +45,6 @@ func TestGatewayDeleteRemovesTheGatewayAndWhatOnlyItUsed(t *testing.T) {
 		UUID: uuid.New(), OrgID: uuid.MustParse(ouID), GatewayUUID: gatewayID, TokenPrefix: gatewayID.String()[:8],
 		TokenHash: "hash", Salt: "salt", Status: "active", CreatedAt: time.Now().UTC(),
 	}).Error)
-	require.NoError(t, repo.UpsertIdentityProvider(&gwmodels.GatewayIdentityProvider{
-		UUID: uuid.New(), GatewayUUID: gatewayID, Name: "customer-idp", Issuer: "https://idp.example",
-		JWKSUri: "https://idp.example/jwks", Type: gwmodels.IdentityProviderTypeCustom,
-	}))
 
 	// Archived history only: DeleteGateway refuses a gateway with status rows.
 	require.NoError(t, NewArtifactRepo(gdb, gwtest.NewSecrets()).Create(gdb, &gwmodels.Artifact{
@@ -77,13 +71,6 @@ func TestGatewayDeleteRemovesTheGatewayAndWhatOnlyItUsed(t *testing.T) {
 	history, err := deployments.GetDeploymentsWithState(artifactUUID.String(), ouID, nil, nil, 10)
 	require.NoError(t, err)
 	assert.Empty(t, history, "archived deployments on a deleted gateway must not be listed")
-
-	envProviders, err := repo.ListIdentityProvidersByEnvironment(envID.String())
-	require.NoError(t, err)
-	assert.Empty(t, envProviders)
-	orgProviders, err := repo.ListIdentityProvidersByOrg(ouID)
-	require.NoError(t, err)
-	assert.Empty(t, orgProviders)
 
 	// The name is free again.
 	reused := gw

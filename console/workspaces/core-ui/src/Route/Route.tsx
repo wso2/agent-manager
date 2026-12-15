@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -90,7 +90,8 @@ function PageViewTracker() {
 // Plugin pages are lazy: the chunk is requested only when the route matches
 // and the plugin's activation hooks have said yes. While they are still
 // deciding (state undefined) the page shows a loader instead of a 404, so deep
-// links survive a cold load. Inactive plugins have no route at all.
+// links survive a cold load. A plugin whose own hooks say no has no route at all; one
+// whose module is off keeps its URLs, each showing what to turn on (usePluginRoutes).
 //
 // Called as a function, not rendered as a component, because <Routes> only
 // accepts <Route> elements (or fragments of them) as children.
@@ -243,7 +244,13 @@ export function RootRouter() {
     ));
 
   return (
-    <BrowserRouter basename={getBasePath() || undefined}>
+    <BrowserRouter
+      basename={getBasePath() || undefined}
+      // Navigations as transitions: while the next page's code loads, React keeps the
+      // current page on screen instead of swapping the content area (an agent's header
+      // and tabs included) for a loading spinner.
+      future={{ v7_startTransition: true }}
+    >
       <PageViewTracker />
       <Routes>
         <Route

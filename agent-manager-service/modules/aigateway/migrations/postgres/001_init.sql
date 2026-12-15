@@ -26,35 +26,13 @@ CREATE TABLE mod_ai_gateway_agent_gateway_settings (
     CONSTRAINT pk_mod_ai_gateway_agent_gateway_settings PRIMARY KEY (agent_id, environment_id)
 );
 
-CREATE TABLE mod_ai_gateway_agent_bindings (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    agent_id UUID NOT NULL,
-    kind VARCHAR(8) NOT NULL,
-    position INTEGER NOT NULL,
-    target VARCHAR(255) NOT NULL,
-    request JSONB NOT NULL,
-    state VARCHAR(16) NOT NULL,
-    last_error VARCHAR(2000),
-    config_id UUID,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_agent_bindings PRIMARY KEY (id),
-    CONSTRAINT ck_mod_ai_gateway_agent_bindings_1 CHECK (kind IN ('llm', 'mcp')),
-    CONSTRAINT ck_mod_ai_gateway_agent_bindings_2 CHECK (state IN ('pending', 'ready', 'failed', 'removing'))
-);
-CREATE INDEX idx_mod_ai_gateway_agent_bindings_org_id_agent_id ON mod_ai_gateway_agent_bindings (org_id, agent_id);
-
 CREATE TABLE mod_ai_gateway_agent_teardowns (
     agent_id UUID NOT NULL,
     org_id UUID NOT NULL,
-    project_name VARCHAR(255) NOT NULL,
-    agent_name VARCHAR(255) NOT NULL,
     last_error VARCHAR(2000),
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_agent_teardowns PRIMARY KEY (agent_id),
-    CONSTRAINT uq_mod_ai_gateway_agent_teardowns_org_id_project_name__49fd1520 UNIQUE (org_id, project_name, agent_name)
+    CONSTRAINT pk_mod_ai_gateway_agent_teardowns PRIMARY KEY (agent_id)
 );
 
 CREATE TABLE mod_ai_gateway_gateways (
@@ -122,23 +100,6 @@ CREATE TABLE mod_ai_gateway_gateway_tokens (
 );
 CREATE INDEX idx_mod_ai_gateway_gateway_tokens_gateway_id_status ON mod_ai_gateway_gateway_tokens (gateway_id, status);
 
-CREATE TABLE mod_ai_gateway_gateway_identity_providers (
-    id UUID NOT NULL,
-    org_id UUID NOT NULL,
-    gateway_id UUID NOT NULL,
-    name VARCHAR(255) NOT NULL,
-    issuer VARCHAR(2048),
-    jwks_uri VARCHAR(2048),
-    description VARCHAR(1000),
-    type VARCHAR(32) NOT NULL,
-    jwks_skip_tls_verify BOOLEAN NOT NULL,
-    created_at TIMESTAMPTZ NOT NULL,
-    updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_gateway_identity_providers PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_gateway_identity_providers_gateway_id_name UNIQUE (gateway_id, name),
-    CONSTRAINT fk_mod_ai_gateway_gateway_identity_providers_org_id_gateway_id FOREIGN KEY (org_id, gateway_id) REFERENCES mod_ai_gateway_gateways (org_id, id) ON DELETE CASCADE
-);
-
 CREATE TABLE mod_ai_gateway_gateway_event_states (
     gateway_id UUID NOT NULL,
     org_id UUID NOT NULL,
@@ -174,14 +135,16 @@ CREATE TABLE mod_ai_gateway_artifacts (
     name VARCHAR(255) NOT NULL,
     version VARCHAR(30) NOT NULL,
     in_catalog BOOLEAN NOT NULL,
+    agent_id UUID,
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_ai_gateway_artifacts PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_handle UNIQUE (org_id, handle),
-    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_name_version UNIQUE (org_id, name, version),
+    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_handle UNIQUE (org_id, kind, handle),
+    CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_kind_name_version UNIQUE (org_id, kind, name, version),
     CONSTRAINT uq_mod_ai_gateway_artifacts_org_id_id UNIQUE (org_id, id),
     CONSTRAINT ck_mod_ai_gateway_artifacts_1 CHECK (kind IN ('RestApi', 'WebSubAPI', 'LlmProvider', 'LlmProxy', 'Agent', 'McpProxy', 'McpProxyMapping'))
 );
+CREATE INDEX idx_mod_ai_gateway_artifacts_agent_id ON mod_ai_gateway_artifacts (agent_id);
 
 CREATE TABLE mod_ai_gateway_artifact_deployments (
     id UUID NOT NULL,
@@ -231,34 +194,41 @@ CREATE INDEX idx_mod_ai_gateway_artifact_gateway_status_next_attempt_at ON mod_a
 CREATE INDEX idx_mod_ai_gateway_artifact_gateway_status_status ON mod_ai_gateway_artifact_gateway_status (status);
 
 CREATE TABLE mod_ai_gateway_llm_provider_templates (
-    id UUID NOT NULL,
     org_id UUID NOT NULL,
-    handle VARCHAR(255) NOT NULL,
-    name VARCHAR(253) NOT NULL,
-    description TEXT,
+    template_handle VARCHAR(255) NOT NULL,
     configuration JSONB NOT NULL,
-    created_by VARCHAR(255),
     created_at TIMESTAMPTZ NOT NULL,
     updated_at TIMESTAMPTZ NOT NULL,
-    CONSTRAINT pk_mod_ai_gateway_llm_provider_templates PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_llm_provider_templates_org_id_handle UNIQUE (org_id, handle)
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_templates PRIMARY KEY (org_id, template_handle)
 );
 
 CREATE TABLE mod_ai_gateway_llm_providers (
-    id UUID NOT NULL,
+    provider_id UUID NOT NULL,
     org_id UUID NOT NULL,
-    description TEXT,
-    template_handle VARCHAR(255) NOT NULL,
-    openapi_spec TEXT,
-    model_list TEXT,
-    status VARCHAR(20) NOT NULL,
-    configuration JSONB NOT NULL,
+    context VARCHAR(255),
+    vhost VARCHAR(255),
+    resilience JSONB,
+    access_control JSONB,
+    rate_limiting JSONB,
+    policies JSONB,
+    security JSONB,
     created_by VARCHAR(255),
-    CONSTRAINT pk_mod_ai_gateway_llm_providers PRIMARY KEY (id),
-    CONSTRAINT uq_mod_ai_gateway_llm_providers_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT fk_mod_ai_gateway_llm_providers_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_providers PRIMARY KEY (provider_id),
+    CONSTRAINT uq_mod_ai_gateway_llm_providers_org_id_provider_id UNIQUE (org_id, provider_id),
+    CONSTRAINT fk_mod_ai_gateway_llm_providers_org_id_provider_id FOREIGN KEY (org_id, provider_id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
-CREATE INDEX idx_mod_ai_gateway_llm_providers_template_handle ON mod_ai_gateway_llm_providers (template_handle);
+
+CREATE TABLE mod_ai_gateway_llm_provider_teardowns (
+    provider_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    gateways JSONB NOT NULL,
+    last_error VARCHAR(2000),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_llm_provider_teardowns PRIMARY KEY (provider_id)
+);
 
 CREATE TABLE mod_ai_gateway_llm_proxies (
     id UUID NOT NULL,
@@ -272,8 +242,7 @@ CREATE TABLE mod_ai_gateway_llm_proxies (
     created_by VARCHAR(255),
     CONSTRAINT pk_mod_ai_gateway_llm_proxies PRIMARY KEY (id),
     CONSTRAINT uq_mod_ai_gateway_llm_proxies_org_id_id UNIQUE (org_id, id),
-    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE,
-    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_provider_id FOREIGN KEY (org_id, provider_id) REFERENCES mod_ai_gateway_llm_providers (org_id, id)
+    CONSTRAINT fk_mod_ai_gateway_llm_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_llm_proxies_org_id_project_id ON mod_ai_gateway_llm_proxies (org_id, project_id);
 CREATE INDEX idx_mod_ai_gateway_llm_proxies_provider_id ON mod_ai_gateway_llm_proxies (provider_id);
@@ -282,6 +251,7 @@ CREATE TABLE mod_ai_gateway_mcp_proxies (
     id UUID NOT NULL,
     org_id UUID NOT NULL,
     project_id UUID,
+    mcp_server_id UUID,
     description TEXT,
     status VARCHAR(20) NOT NULL,
     configuration JSONB NOT NULL,
@@ -291,6 +261,7 @@ CREATE TABLE mod_ai_gateway_mcp_proxies (
     CONSTRAINT fk_mod_ai_gateway_mcp_proxies_org_id_id FOREIGN KEY (org_id, id) REFERENCES mod_ai_gateway_artifacts (org_id, id) ON DELETE CASCADE
 );
 CREATE INDEX idx_mod_ai_gateway_mcp_proxies_org_id_project_id ON mod_ai_gateway_mcp_proxies (org_id, project_id);
+CREATE INDEX idx_mod_ai_gateway_mcp_proxies_org_id_mcp_server_id ON mod_ai_gateway_mcp_proxies (org_id, mcp_server_id);
 
 CREATE TABLE mod_ai_gateway_mcp_proxy_mappings (
     id UUID NOT NULL,
@@ -521,3 +492,69 @@ CREATE TABLE mod_ai_gateway_locks (
     CONSTRAINT pk_mod_ai_gateway_locks PRIMARY KEY (name)
 );
 INSERT INTO mod_ai_gateway_locks (name) VALUES ('drift_scan');
+
+CREATE TABLE mod_ai_gateway_budgets (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    name VARCHAR(255) NOT NULL,
+    budget_key VARCHAR(64) NOT NULL,
+    origin VARCHAR(16) NOT NULL,
+    display_name VARCHAR(255) NOT NULL,
+    description VARCHAR(1023),
+    status VARCHAR(16) NOT NULL,
+    limit_config JSONB NOT NULL,
+    filters JSONB NOT NULL,
+    exemptions JSONB NOT NULL,
+    thresholds JSONB,
+    channels JSONB,
+    labels JSONB NOT NULL,
+    created_by VARCHAR(255),
+    created_at TIMESTAMPTZ NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_budgets PRIMARY KEY (id),
+    CONSTRAINT uq_mod_ai_gateway_budgets_org_id_name UNIQUE (org_id, name),
+    CONSTRAINT uq_mod_ai_gateway_budgets_org_id_id UNIQUE (org_id, id),
+    CONSTRAINT uq_mod_ai_gateway_budgets_org_id_budget_key UNIQUE (org_id, budget_key),
+    CONSTRAINT ck_mod_ai_gateway_budgets_1 CHECK (origin IN ('control_plane', 'gateway_api'))
+);
+
+CREATE TABLE mod_ai_gateway_budget_usage (
+    budget_id UUID NOT NULL,
+    budget_usage_id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    budget_usage JSONB NOT NULL,
+    period_start TIMESTAMPTZ NOT NULL,
+    source VARCHAR(64) NOT NULL,
+    spent VARCHAR(32) NOT NULL,
+    unpriced_requests BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_budget_usage PRIMARY KEY (budget_id, budget_usage_id, period_start, source),
+    CONSTRAINT fk_mod_ai_gateway_budget_usage_org_id_budget_id FOREIGN KEY (org_id, budget_id) REFERENCES mod_ai_gateway_budgets (org_id, id) ON DELETE CASCADE
+);
+CREATE INDEX idx_mod_ai_gateway_budget_usage_org_id_budget_id_period_start ON mod_ai_gateway_budget_usage (org_id, budget_id, period_start);
+
+CREATE TABLE mod_ai_gateway_cost_usage (
+    org_id UUID NOT NULL,
+    month TIMESTAMPTZ NOT NULL,
+    cost_key UUID NOT NULL,
+    source VARCHAR(64) NOT NULL,
+    dimensions JSONB NOT NULL,
+    cost VARCHAR(32) NOT NULL,
+    missing_price_requests BIGINT NOT NULL,
+    usage_unavailable_requests BIGINT NOT NULL,
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_cost_usage PRIMARY KEY (org_id, month, cost_key, source)
+);
+CREATE INDEX idx_mod_ai_gateway_cost_usage_month ON mod_ai_gateway_cost_usage (month);
+
+CREATE TABLE mod_ai_gateway_model_prices (
+    org_id UUID NOT NULL,
+    model VARCHAR(255) NOT NULL,
+    provider VARCHAR(64),
+    input_per_million VARCHAR(32),
+    output_per_million VARCHAR(32),
+    cached_input_per_million VARCHAR(32),
+    updated_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_ai_gateway_model_prices PRIMARY KEY (org_id, model)
+);
+CREATE INDEX idx_mod_ai_gateway_model_prices_org_id_provider ON mod_ai_gateway_model_prices (org_id, provider);

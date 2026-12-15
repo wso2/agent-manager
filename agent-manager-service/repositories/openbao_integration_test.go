@@ -1,8 +1,8 @@
 //go:build integration
 
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -45,7 +45,7 @@ import (
 
 // openBaoAdminClient bounds every policy, token and mount request the test
 // sends, response body included: Client.Timeout covers reading the body.
-var openBaoAdminClient = &http.Client{Timeout: 15 * time.Second}
+var openBaoAdminClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // openBaoOptions mirrors the server's OPENBAO_ALLOW_INSECURE_HTTP opt-in for
 // the vaults the test builds directly, as CI reaches OpenBao by a bridge IP.
@@ -61,6 +61,9 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 		t.Skip("set OPENBAO_ADDR and OPENBAO_TOKEN to test a standalone OpenBao KV v2 server")
 	}
 	adminToken := os.Getenv("OPENBAO_TOKEN")
+	// Validate the transport before any privileged setup request.
+	_, validationErr := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
+	require.NoError(t, validationErr)
 	t.Setenv("OPENBAO_TOKEN", tokenWithDocumentedPolicy(t))
 	ctx := t.Context()
 	gdb := db.GetDB()
@@ -146,13 +149,7 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 	}), "different value")
 	checkValue("first")
 
-	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
-	// may read anywhere: OpenBao answers 404 for both a missing key and a missing mount.
-	require.NoError(t, writer.(vault.Checker).Check(ctx))
-	require.NoError(t, writer.(vault.WriteChecker).CheckWrite(ctx), "the documented policy is enough to write and clean up")
-	require.NoError(t, vaults.Check(ctx))
-
-	// A token that can only read passes the read check once the probe exists, but not the writer's check.
+	// A scoped reader can check the mount before any writer has created the probe.
 	kvMount := os.Getenv("OPENBAO_KV_MOUNT")
 	if kvMount == "" {
 		kvMount = "secret"
@@ -161,7 +158,15 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 		`path "`+kvMount+`/data/amp/*" { capabilities = ["read"] }
 path "sys/capabilities-self" { capabilities = ["update"] }`)), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
 	require.NoError(t, err)
-	require.NoError(t, readOnly.Check(ctx))
+	require.NoError(t, readOnly.CheckRead(ctx))
+
+	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
+	// may read anywhere: OpenBao answers 404 for both a missing key and a missing mount.
+	require.NoError(t, writer.(vault.Checker).Check(ctx))
+	require.NoError(t, writer.(vault.WriteChecker).CheckWrite(ctx), "the documented policy is enough to write and clean up")
+	require.NoError(t, vaults.Check(ctx))
+
+	require.NoError(t, readOnly.CheckRead(ctx))
 	require.ErrorContains(t, readOnly.CheckWrite(ctx), "lacks create on data, update on destroy, delete on metadata")
 	wrongMount, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), "amp-no-such-mount", openBaoOptions()...)
 	require.NoError(t, err)
@@ -192,7 +197,7 @@ path "sys/capabilities-self" { capabilities = ["update"] }`)), os.Getenv("OPENBA
 
 	// A KV v1 mount answers a missing key exactly as KV v2 does, and the documented policy lets the token create and
 	// read there too, but it lacks the CAS and versioned cleanup this vault relies on.
-	kv1 := "amp-kv1-" + strings.ReplaceAll(NewID().String(), "-", "")[:8]
+	kv1 := "amp-kv1-" + NewID().String()
 	adminCall(t, t.Context(), adminToken, http.MethodPost, "sys/mounts/"+kv1, map[string]any{"type": "kv", "options": map[string]string{"version": "1"}})
 	// Cleanup runs after the test context is canceled, so it has its own bound.
 	t.Cleanup(func() {
@@ -223,10 +228,12 @@ func tokenWithDocumentedPolicy(t *testing.T) string {
 	t.Helper()
 	policy, err := os.ReadFile("../vault/openbao/policy.hcl")
 	require.NoError(t, err)
-	docs, err := os.ReadFile("../../docs/amp-lite/database-schema.md")
+	docs, err := os.ReadFile("../../docs/platform/database-schema.md")
 	require.NoError(t, err)
-	require.Contains(t, string(docs), "```hcl\n"+string(policy)+"```", "the documented OpenBao policy must match vault/openbao/policy.hcl")
-	bundled, err := os.ReadFile("../../deployments/standalone/openbao-policy.hcl")
+	_, rules, hasHeader := strings.Cut(string(policy), "\n\n")
+	require.True(t, hasHeader, "policy has a license header")
+	require.Contains(t, string(docs), "```hcl\n"+rules+"```", "the documented OpenBao policy must match vault/openbao/policy.hcl")
+	bundled, err := os.ReadFile("../../deployments/compose/openbao-policy.hcl")
 	require.NoError(t, err)
 	require.Equal(t, string(policy), string(bundled), "the standalone bundle's openbao-policy.hcl must match vault/openbao/policy.hcl")
 	if mount := os.Getenv("OPENBAO_KV_MOUNT"); mount != "" && mount != "secret" {
@@ -309,10 +316,13 @@ func TestStandaloneOpenBaoAppRole(t *testing.T) {
 		t.Skip("set OPENBAO_ADDR and OPENBAO_TOKEN to test a standalone OpenBao KV v2 server")
 	}
 	adminToken := os.Getenv("OPENBAO_TOKEN")
+	// Validate the transport before any privileged setup request.
+	_, validationErr := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
+	require.NoError(t, validationErr)
 	ctx := t.Context()
 	tokenWithDocumentedPolicy(t) // installs the amp-api-test policy
 
-	mount := "amp-approle-" + strings.ReplaceAll(NewID().String(), "-", "")[:8]
+	mount := "amp-approle-" + NewID().String()
 	adminCall(t, ctx, adminToken, http.MethodPost, "sys/auth/"+mount, map[string]any{"type": "approle"})
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), openBaoAdminClient.Timeout)

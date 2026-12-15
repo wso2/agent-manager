@@ -1,16 +1,17 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
- * in compliance with the License. You may obtain a copy of the License at
+ * in compliance with the License.
+ * You may obtain a copy of the License at
  *
  * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
  * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
- * KIND, either express or implied. See the License for the
+ * KIND, either express or implied.  See the License for the
  * specific language governing permissions and limitations
  * under the License.
  */
@@ -32,6 +33,7 @@ import {
   getErrorMessage,
   monospaceInputSx,
   resolveAuthenticationType,
+  resolveMCPEndpointForEnvironment,
   useAgentIdentityCredentials,
   useOrgEnvironmentsState,
   useConfirmIfUnsaved,
@@ -81,7 +83,6 @@ import {
   absoluteRouteMap,
   type EnvironmentVariableConfig,
   type EnvProviderConfigMappings,
-  type MCPProxyEndpoint,
 } from "@agent-management-platform/types";
 import {
   generatePath,
@@ -153,19 +154,6 @@ function buildAgentIDPythonSnippet(urlEnvVar: string): string {
 }
 
 type ToolRow = { id: string; blocked: boolean; scopes: string[] };
-
-// The endpoint bound to a given environment (matched by UUID; at most one per
-// environment) — shared by the security/API-key lookup and the tools lookup
-// below, which otherwise would each re-derive this same lookup.
-function findEndpointForEnvUuid(
-  endpoints: MCPProxyEndpoint[] | undefined,
-  envUuid: string | undefined,
-): MCPProxyEndpoint | undefined {
-  if (!envUuid) return undefined;
-  return endpoints?.find((endpoint) =>
-    endpoint.environments?.some((binding) => binding.environmentUuid === envUuid),
-  );
-}
 
 /**
  * Compact loading/error fallback shared by ConnectIdentityCredentials and
@@ -459,8 +447,10 @@ export const ViewMCPServerComponent = () => {
   const selectedEnvUuid = environments.find(
     (env) => env.name === selectedEnvName,
   )?.id;
-  const sourceProxyEndpoint = findEndpointForEnvUuid(
-    sourceProxyDetails?.endpoints,
+  // The endpoint serving the selected environment: a project proxy's binding there, or the
+  // org proxy's placed endpoint (see resolveMCPEndpointForEnvironment).
+  const sourceProxyEndpoint = resolveMCPEndpointForEnvironment(
+    sourceProxyDetails,
     selectedEnvUuid,
   );
   const apiKeyHeaderName = getMCPAPIKeyHeaderName(sourceProxyEndpoint?.security);

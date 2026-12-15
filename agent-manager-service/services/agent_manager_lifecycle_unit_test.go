@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/google/uuid"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -28,10 +30,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -70,8 +72,8 @@ func withCaller(ctx context.Context, sub string) context.Context {
 	return jwtassertion.ContextWithTokenClaims(ctx, &jwtassertion.TokenClaims{Sub: sub, OuId: "ou-1"})
 }
 
-func externalAgentRequest(name string) *spec.CreateAgentRequest {
-	return &spec.CreateAgentRequest{Name: name, DisplayName: "Agent", Provisioning: spec.Provisioning{Type: string(utils.ExternalAgent)}}
+func externalAgentRequest(name string) *apiv1.CreateAgentRequest {
+	return &apiv1.CreateAgentRequest{Name: name, DisplayName: "Agent", Provisioning: apiv1.Provisioning{Type: string(utils.ExternalAgent)}}
 }
 
 func TestCreateAgent_RejectsHostedAgents(t *testing.T) {
@@ -108,15 +110,12 @@ func TestCreateAgent_StoresAndStartsIdentityProvisioning(t *testing.T) {
 	req := externalAgentRequest("bot")
 	req.Labels = &map[string]string{"team": "core"}
 	req.Description = strPtr("does things")
-	ext := map[string]map[string]any{"guardrails": {"enabled": true}}
-	req.Extensions = &ext
 	require.NoError(t, svc.CreateAgent(withCaller(context.Background(), "user-7"), "ou-1", "p", req))
 
 	assert.Equal(t, "bot", stored.Name)
 	assert.Equal(t, "does things", stored.Description)
 	assert.Equal(t, map[string]string{"team": "core"}, stored.Labels)
 	assert.Equal(t, "user-7", stored.CreatedBy)
-	assert.JSONEq(t, `{"enabled":true}`, string(stored.Extensions["guardrails"]))
 	assert.Equal(t, []string{models.DefaultEnvironmentName}, provisioned)
 	assert.Equal(t, "user-7", requestedBy)
 }
@@ -158,26 +157,16 @@ func TestCreateAgent_EnvironmentListFailureStillCreates(t *testing.T) {
 	require.NoError(t, bare.CreateAgent(context.Background(), "ou-1", "p", externalAgentRequest("c")))
 }
 
-func TestCreateAgent_UnencodableExtensionIsRejected(t *testing.T) {
-	svc := &agentManagerService{platform: &repomocks.PlatformRepositoryMock{}, logger: discardLogger()}
-	req := externalAgentRequest("a")
-	ext := map[string]map[string]any{"bad": {"f": func() {}}}
-	req.Extensions = &ext
-	err := svc.CreateAgent(context.Background(), "ou-1", "p", req)
-	var mErr *modkit.Error
-	require.ErrorAs(t, err, &mErr)
-
-	_, err = svc.UpdateAgentBasicInfo(context.Background(), "ou-1", "p", "a", &spec.UpdateAgentBasicInfoRequest{Extensions: &ext})
-	require.ErrorAs(t, err, &mErr)
-}
-
 func deletePlatform(deleteErr error) *repomocks.PlatformRepositoryMock {
 	return &repomocks.PlatformRepositoryMock{
 		GetProjectFunc: func(context.Context, string, string) (*models.ProjectResponse, error) {
 			return &models.ProjectResponse{Name: "p"}, nil
 		},
-		CheckDeleteAgentFunc: func(context.Context, string, string, string) error { return nil },
-		DeleteAgentFunc:      func(context.Context, string, string, string) error { return deleteErr },
+		CheckDeleteAgentFunc: func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+			return repositories.AgentDeleteTarget{}, nil
+		},
+		MarkAgentDeletingFunc: func(context.Context, string, string, repositories.AgentDeleteTarget) error { return nil },
+		DeleteMarkedAgentFunc: func(context.Context, string, string, repositories.AgentDeleteTarget) error { return deleteErr },
 	}
 }
 
@@ -186,7 +175,11 @@ func TestDeleteAgent_RevokesIdentitiesAndAudits(t *testing.T) {
 	ctx := audit.WithRecorder(context.Background(), rec)
 	var order []string
 	platform := deletePlatform(nil)
-	platform.DeleteAgentFunc = func(context.Context, string, string, string) error {
+	platform.MarkAgentDeletingFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
+		order = append(order, "mark")
+		return nil
+	}
+	platform.DeleteMarkedAgentFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
 		order = append(order, "delete")
 		return nil
 	}
@@ -200,7 +193,7 @@ func TestDeleteAgent_RevokesIdentitiesAndAudits(t *testing.T) {
 	svc := &agentManagerService{platform: platform, agentThunderProvisioning: prov, logger: discardLogger()}
 
 	require.NoError(t, svc.DeleteAgent(ctx, "ou-1", "p", "bot"))
-	assert.Equal(t, []string{"revoke", "delete"}, order, "identities are revoked while their rows still exist")
+	assert.Equal(t, []string{"mark", "revoke", "delete"}, order, "deletion is marked before identity cleanup")
 	assert.Contains(t, outcomes(rec), string(audit.ActionAgentDelete)+":"+string(audit.OutcomeSuccess))
 }
 
@@ -225,7 +218,9 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 		"module refuses": {
 			platform: func() *repomocks.PlatformRepositoryMock {
 				p := deletePlatform(nil)
-				p.CheckDeleteAgentFunc = func(context.Context, string, string, string) error { return errRefused }
+				p.CheckDeleteAgentFunc = func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+					return repositories.AgentDeleteTarget{}, errRefused
+				}
 				return p
 			},
 			ctx:  func() context.Context { return audit.WithRecorder(context.Background(), &recordingAuditor{}) },
@@ -236,12 +231,23 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 			ctx:      context.Background,
 			want:     audit.ErrRecorderUnavailable,
 		},
+		"deletion marker unavailable": {
+			platform: func() *repomocks.PlatformRepositoryMock {
+				p := deletePlatform(nil)
+				p.MarkAgentDeletingFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
+					return utils.ErrResourceBeingDeleted
+				}
+				return p
+			},
+			ctx:  func() context.Context { return audit.WithRecorder(context.Background(), &recordingAuditor{}) },
+			want: utils.ErrResourceBeingDeleted,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			// deleteAll is nil, DeleteAgent of the platform must not run either: both would show in a panic or error.
 			prov := &lifecycleProvisioning{stubAgentThunderProvisioning: &stubAgentThunderProvisioning{}}
 			p := tc.platform()
-			p.DeleteAgentFunc = nil
+			p.DeleteMarkedAgentFunc = nil
 			svc := &agentManagerService{platform: p, agentThunderProvisioning: prov, logger: discardLogger()}
 			require.ErrorIs(t, svc.DeleteAgent(tc.ctx(), "ou-1", "p", "bot"), tc.want)
 		})
@@ -250,7 +256,12 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 
 func TestDeleteAgent_MissingAgentIsNotAnError(t *testing.T) {
 	platform := deletePlatform(utils.ErrAgentNotFound)
-	platform.CheckDeleteAgentFunc = func(context.Context, string, string, string) error { return utils.ErrAgentNotFound }
+	platform.CheckDeleteAgentFunc = func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+		return repositories.AgentDeleteTarget{}, utils.ErrAgentNotFound
+	}
+	platform.MarkAgentDeletingFunc = func(context.Context, string, string, repositories.AgentDeleteTarget) error {
+		return utils.ErrAgentNotFound
+	}
 	svc := &agentManagerService{platform: platform, logger: discardLogger()}
 	require.NoError(t, svc.DeleteAgent(auditableCtx(t), "ou-1", "p", "gone"))
 
@@ -259,6 +270,27 @@ func TestDeleteAgent_MissingAgentIsNotAnError(t *testing.T) {
 	svc.platform = deletePlatform(errDB)
 	require.ErrorIs(t, svc.DeleteAgent(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot"), errDB)
 	assert.Contains(t, outcomes(rec), string(audit.ActionAgentDelete)+":"+string(audit.OutcomeFailure), "a failed delete is recorded as failed")
+}
+
+func TestDeleteAgent_FinishesAfterRequestCancellation(t *testing.T) {
+	ctx, cancel := context.WithCancel(auditableCtx(t))
+	platform := deletePlatform(nil)
+	originalID := uuid.New()
+	platform.CheckDeleteAgentFunc = func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+		return repositories.AgentDeleteTarget{ID: originalID}, nil
+	}
+	platform.MarkAgentDeletingFunc = func(_ context.Context, _, _ string, target repositories.AgentDeleteTarget) error {
+		assert.Equal(t, originalID, target.ID)
+		cancel()
+		return nil
+	}
+	platform.DeleteMarkedAgentFunc = func(ctx context.Context, _, _ string, target repositories.AgentDeleteTarget) error {
+		assert.NoError(t, ctx.Err(), "final deletion must outlive the cancelled request")
+		assert.Equal(t, originalID, target.ID)
+		return nil
+	}
+	svc := &agentManagerService{platform: platform, logger: discardLogger()}
+	require.NoError(t, svc.DeleteAgent(ctx, "ou-1", "p", "bot"))
 }
 
 func TestGenerateName(t *testing.T) {
@@ -276,7 +308,7 @@ func TestGenerateName(t *testing.T) {
 			},
 			AgentExistsFunc: func(context.Context, string, string, string) (bool, error) { return false, nil },
 		}, logger: discardLogger()}
-		name, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "My Agent", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
+		name, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "My Agent", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
 		require.NoError(t, err)
 		assert.Equal(t, "my-agent", name)
 	})
@@ -289,7 +321,7 @@ func TestGenerateName(t *testing.T) {
 			},
 			AgentExistsFunc: func(_ context.Context, _, _, name string) (bool, error) { return name == "my-agent", nil },
 		}, logger: discardLogger()}
-		name, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "My Agent", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
+		name, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "My Agent", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
 		require.NoError(t, err)
 		assert.True(t, strings.HasPrefix(name, "my-agent-"), name)
 	})
@@ -303,7 +335,7 @@ func TestGenerateName(t *testing.T) {
 			},
 			AgentExistsFunc: func(context.Context, string, string, string) (bool, error) { return false, errDB },
 		}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
 		require.ErrorIs(t, err, errDB)
 	})
 
@@ -314,7 +346,7 @@ func TestGenerateName(t *testing.T) {
 				return nil, utils.ErrProjectNotFound
 			},
 		}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeAgent), ProjectName: project})
 		require.ErrorIs(t, err, utils.ErrProjectNotFound)
 	})
 
@@ -329,10 +361,10 @@ func TestGenerateName(t *testing.T) {
 				return nil, utils.ErrProjectNotFound
 			},
 		}, logger: discardLogger()}
-		name, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "Search", ResourceType: string(utils.ResourceTypeProject)})
+		name, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "Search", ResourceType: string(utils.ResourceTypeProject)})
 		require.NoError(t, err)
 		assert.Equal(t, "search", name)
-		name, err = svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "Billing", ResourceType: string(utils.ResourceTypeProject)})
+		name, err = svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "Billing", ResourceType: string(utils.ResourceTypeProject)})
 		require.NoError(t, err)
 		assert.True(t, strings.HasPrefix(name, "billing-"), name)
 	})
@@ -345,15 +377,15 @@ func TestGenerateName(t *testing.T) {
 				return nil, errDB
 			},
 		}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeProject)})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeProject)})
 		require.ErrorIs(t, err, errDB)
 	})
 
 	t.Run("other resource types", func(t *testing.T) {
 		svc := &agentManagerService{platform: &repomocks.PlatformRepositoryMock{GetOrganizationFunc: org}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeEnvironment)})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeEnvironment)})
 		require.ErrorIs(t, err, httpx.ErrNotImplemented)
-		_, err = svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: "gizmo"})
+		_, err = svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: "gizmo"})
 		require.ErrorContains(t, err, "invalid resource type")
 	})
 
@@ -363,7 +395,7 @@ func TestGenerateName(t *testing.T) {
 				return nil, utils.ErrOrganizationNotFound
 			},
 		}, logger: discardLogger()}
-		_, err := svc.GenerateName(ctx, "ou", spec.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeProject)})
+		_, err := svc.GenerateName(ctx, "ou", apiv1.ResourceNameRequest{DisplayName: "x", ResourceType: string(utils.ResourceTypeProject)})
 		require.ErrorIs(t, err, utils.ErrOrganizationNotFound)
 	})
 }
@@ -376,7 +408,7 @@ func TestGetAgentIdentity_ShowsOnlyThePipelinesEnvironments(t *testing.T) {
 			}, nil
 		},
 	}
-	svc := &agentManagerService{agentThunderProvisioning: prov, logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: prov, logger: discardLogger()}
 	views, err := svc.GetAgentIdentity(context.Background(), "ou", "p", "a")
 	require.NoError(t, err)
 	require.Len(t, views, 1)
@@ -398,7 +430,7 @@ func TestGetAgentIdentity_ShowsOnlyThePipelinesEnvironments(t *testing.T) {
 // Without a provisioning implementation every identity operation reports the identity as not provisioned.
 func TestIdentityOperationsWithoutProvisioning(t *testing.T) {
 	ctx := context.Background()
-	svc := &agentManagerService{logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), logger: discardLogger()}
 	_, err := svc.RegenerateAgentIdentitySecret(ctx, "ou", "p", "a", "default")
 	require.ErrorIs(t, err, utils.ErrAgentIdentityNotProvisioned)
 	_, err = svc.RevokeAgentIdentitySecret(ctx, "ou", "p", "a", "default")
@@ -494,7 +526,7 @@ func TestRetryAgentIdentityProvisioning_Delegates(t *testing.T) {
 			return models.AgentIdentityEnvironmentView{EnvironmentName: env, Status: models.AgentThunderStatusPending}, nil
 		},
 	}
-	svc := &agentManagerService{agentThunderProvisioning: prov, logger: discardLogger()}
+	svc := &agentManagerService{platform: agentWithoutExternalIdentity(), agentThunderProvisioning: prov, logger: discardLogger()}
 	view, err := svc.RetryAgentIdentityProvisioning(context.Background(), "ou", "p", "a", "default")
 	require.NoError(t, err)
 	assert.Equal(t, models.AgentThunderStatusPending, view.Status)

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -60,11 +61,6 @@ type Route struct {
 	// AuditFailClosed refuses the request when its intent record cannot be
 	// written.
 	AuditFailClosed bool
-	// Event, of EventScope, is the webhook event the route emits after a 2xx
-	// response.
-	Event            string
-	EventScope       string
-	EventWithoutData bool
 
 	// AlsoRequires are permissions needed besides Permission; AnyOf, on a
 	// route without one, admits a caller holding any of them. PlatformAdmin
@@ -76,8 +72,9 @@ type Route struct {
 	AllowOrgOverride bool
 }
 
-// Pattern is the route's net/http pattern: /m/<module><path> on the API port,
-// or /m/<module>/internal<path> on the internal server.
+// Pattern is the route's net/http pattern: <path> on the API port, relative to
+// /api/v1 like the core's routes, or /m/<module>/internal<path> on the
+// internal server.
 func (r Route) Pattern() string {
 	if r.At != "" {
 		return r.Method + " " + r.At
@@ -88,7 +85,7 @@ func (r Route) Pattern() string {
 	if r.Scope != "" {
 		return r.Method + " /m/" + r.Module + "/internal" + r.Path
 	}
-	return r.Method + " /m/" + r.Module + r.Path
+	return r.Method + " " + r.Path
 }
 
 type hookEntry struct {
@@ -132,6 +129,8 @@ type Deps struct {
 	InternalURL string
 	// Capabilities are the core's implementations of CoreCapabilities, by id.
 	Capabilities map[string]any
+	// Managed writes the core resources modules manage; nil leaves CoreAPI.Managed unimplemented.
+	Managed ManagedWriter
 }
 
 // Attach supplies the core services modules use. Call it before Boot.
@@ -174,19 +173,87 @@ func permissionName(mf modkit.Manifest, name string) rbac.Permission {
 	return rbac.Permission(mf.PermissionName(name))
 }
 
-// A permission is <action> or <resource>.<action>.
-var permissionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9-]*(\.[a-z][a-z0-9-]*)?$`)
+// A permission is <action> or <resource>:<action>, in snake_case. The identity
+// provider builds the scope from its resource tree, amp → <namespace> →
+// <resource> → <action>, joined with colons.
+var permissionNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]*(:[a-z][a-z0-9_]*)?$`)
+
+// checkPermissionName refuses a module permission name the identity provider
+// or the permission lookup could not tell apart from a core one.
+func checkPermissionName(name string) error {
+	if !permissionNamePattern.MatchString(name) {
+		return fmt.Errorf("permission name %q must be <action> or <resource>:<action>, each lowercase letters, digits and underscores, starting with a letter", name)
+	}
+	// permission() resolves a module's own names before core ones, so a
+	// module name equal to a core permission would hide it.
+	if slices.Contains(rbac.CorePermissions, rbac.Permission(name)) {
+		return fmt.Errorf("permission name %q is a core permission; name the module's own differently", name)
+	}
+	// Resource handles are unique across the resource server: a module
+	// resource named after a core one would be refused by the identity
+	// provider.
+	if resource, _, ok := strings.Cut(name, ":"); ok && slices.Contains(rbac.ReservedResources(), resource) {
+		return fmt.Errorf("permission name %q uses the core resource %q", name, resource)
+	}
+	return nil
+}
+
+// resourceHandles are the resource handles a module adds to the identity
+// provider's amp resource server: its namespace, and the resource part of each
+// permission that has one. A module without permissions adds none.
+func resourceHandles(mf modkit.Manifest) []string {
+	if len(mf.Permissions) == 0 {
+		return nil
+	}
+	out := []string{mf.PermissionNamespace()}
+	for _, p := range mf.Permissions {
+		if resource, _, ok := strings.Cut(p.Name, ":"); ok && !slices.Contains(out, resource) {
+			out = append(out, resource)
+		}
+	}
+	return out
+}
+
+// checkResourceClash refuses a module whose resource handles repeat its own
+// namespace, the core's, or those of a module compiled in before it. The
+// identity provider refuses a handle used twice in one resource server, and
+// its bootstrap carries every compiled-in module, on or off. The set of compiled-in
+// modules is fixed, so the host checks this once when it is built, and a
+// binary with a clash fails at startup rather than when amp init thunder
+// renders the bootstrap.
+func checkResourceClash(mf modkit.Manifest, earlier map[string]modkit.Manifest) error {
+	// The namespace is itself a resource, the parent of the module's others,
+	// so a resource named after it is a repeat within the module.
+	ns := mf.PermissionNamespace()
+	for _, p := range mf.Permissions {
+		if resource, _, ok := strings.Cut(p.Name, ":"); ok && resource == ns {
+			return fmt.Errorf("module %s declares the resource %q, which is its own namespace; resource handles must be unique in the identity provider", mf.Name, resource)
+		}
+	}
+	mine := resourceHandles(mf)
+	for _, handle := range mine {
+		if slices.Contains(rbac.ReservedResources(), handle) {
+			return fmt.Errorf("module %s declares the resource %q, which the core declares; resource handles must be unique in the identity provider", mf.Name, handle)
+		}
+	}
+	for _, other := range slices.Sorted(maps.Keys(earlier)) {
+		theirs := resourceHandles(earlier[other])
+		for _, handle := range mine {
+			if slices.Contains(theirs, handle) {
+				return fmt.Errorf("module %s declares the resource %q, which module %s also declares; resource handles must be unique in the identity provider", mf.Name, handle, other)
+			}
+		}
+	}
+	return nil
+}
 
 // declare adds a module's permissions and role grants to the registry being
 // built for a snapshot.
 func declare(reg *rbac.Registry, mf modkit.Manifest) error {
 	perms := make([]rbac.Permission, 0, len(mf.Permissions))
 	for _, p := range mf.Permissions {
-		// No colon, so an identity provider that builds scopes as
-		// <resource>:<action> gives "<module>:<name>" with the module as the
-		// resource.
-		if !permissionNamePattern.MatchString(p.Name) {
-			return fmt.Errorf("permission name %q must be <action> or <resource>.<action>, each lowercase letters, digits and dashes, starting with a letter", p.Name)
+		if err := checkPermissionName(p.Name); err != nil {
+			return err
 		}
 		perms = append(perms, permissionName(mf, p.Name))
 	}
@@ -217,18 +284,20 @@ func moduleOf(path string) string {
 	return name
 }
 
-// ServeAPI serves module routes, mounted at /m/ on the API port, behind
-// sign-in. It resolves the module against the current
-// snapshot on every request, so a disabled module's routes are gone at once.
-func (h *Host) ServeAPI() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		mux := h.current().public[moduleOf(r.URL.Path)]
-		if mux == nil {
-			writeNotFound(w)
-			return
+// APIRoutes maps the pattern of each route a started module registered with
+// Handle to that module's mux, for the core to mount on its /api/v1 router
+// beside its own routes.
+func (h *Host) APIRoutes() map[string]http.Handler {
+	v := h.current()
+	out := map[string]http.Handler{}
+	for _, name := range v.active {
+		for _, r := range v.routes[name] {
+			if mux := v.public[name]; mux != nil {
+				out[r.Pattern()] = mux
+			}
 		}
-		mux.ServeHTTP(w, r)
-	})
+	}
+	return out
 }
 
 // ServeInternalAt serves the routes modules mount at fixed paths with
@@ -315,7 +384,7 @@ func principalOf(c *jwtassertion.TokenClaims) modkit.Principal {
 }
 
 // mountPublic builds a module's public mux. The core middleware panics on a
-// route it cannot serve; that fails the module's activation.
+// route it cannot serve; that fails the module.s start.
 func mountPublic(mount func(*http.ServeMux, Route), routes []Route) (mux *http.ServeMux, err error) {
 	defer func() {
 		if p := recover(); p != nil {
@@ -431,62 +500,4 @@ func (h *Host) issueToken(ctx context.Context, module string, req modkit.TokenRe
 		Module: module, Subject: req.Subject, OrgID: org, Scopes: req.Scopes, Claims: req.Claims,
 	}, tokenTTL(req.TTL))
 	return tok, err
-}
-
-// ---- console UI ----
-
-// ModuleUI is an active module's console UI, with the permissions it names
-// resolved to full names.
-type ModuleUI struct {
-	Name    string
-	Version string
-	Pages   []UIEntry
-	Nav     []UIEntry
-	Slots   []UIEntry
-}
-
-// UIEntry is one page, nav item or slot contribution. Permission is empty when
-// any signed-in user may see it.
-type UIEntry struct {
-	// ID is the page id, the nav item's page, or the slot.
-	ID         string
-	Label      string
-	Component  string
-	Permission rbac.Permission
-}
-
-// UI lists the console UI of the active modules, in activation order. An
-// entry naming a permission the module cannot use is left out and logged.
-func (h *Host) UI() []ModuleUI {
-	v := h.current()
-	out := make([]ModuleUI, 0, len(v.active))
-	for _, name := range v.active {
-		mf := h.manifests[name]
-		if mf.UI == nil {
-			continue
-		}
-		m := ModuleUI{Name: name, Version: mf.Version}
-		add := func(list *[]UIEntry, e UIEntry, perm string) {
-			if perm != "" {
-				p, err := h.permission(name, perm)
-				if err != nil {
-					h.log.Warn("module UI entry left out", "module", name, "entry", e.ID, "error", err)
-					return
-				}
-				e.Permission = p
-			}
-			*list = append(*list, e)
-		}
-		for _, p := range mf.UI.Pages {
-			add(&m.Pages, UIEntry{ID: p.ID}, p.Permission)
-		}
-		for _, n := range mf.UI.Nav {
-			add(&m.Nav, UIEntry{ID: n.Page, Label: n.Label}, n.Permission)
-		}
-		for _, s := range mf.UI.Slots {
-			add(&m.Slots, UIEntry{ID: s.Slot, Component: s.Component}, s.Permission)
-		}
-		out = append(out, m)
-	}
-	return out
 }

@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -17,6 +17,7 @@
 package openbao
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -278,16 +279,19 @@ func TestStaticTokenIsNeverReplaced(t *testing.T) {
 }
 
 func TestAppRoleConfigValidation(t *testing.T) {
-	secretFile := filepath.Join(t.TempDir(), "secret-id")
-	require.NoError(t, os.WriteFile(secretFile, []byte("sid"), 0o600))
-	_, err := AppRole(AppRoleConfig{RoleID: "", SecretIDFile: secretFile})
+	_, err := AppRole(AppRoleConfig{RoleID: "", SecretIDFile: "/f"})
 	require.ErrorContains(t, err, "ROLE_ID")
 	_, err = AppRole(AppRoleConfig{RoleID: "role", SecretIDFile: ""})
 	require.ErrorContains(t, err, "SECRET_ID_FILE")
-	_, err = AppRole(AppRoleConfig{Mount: "bad mount", RoleID: "role", SecretIDFile: secretFile})
+	_, err = AppRole(AppRoleConfig{Mount: "bad mount", RoleID: "role", SecretIDFile: "/f"})
 	require.ErrorContains(t, err, "MOUNT")
-	_, err = AppRole(AppRoleConfig{RoleID: "role", SecretIDFile: filepath.Join(t.TempDir(), "missing")})
-	require.ErrorContains(t, err, "readable file")
+	secretFile := filepath.Join(t.TempDir(), "secret-id")
+	_, err = AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: secretFile})
+	require.Error(t, err)
+	writeSecretID(t, secretFile, "  ")
+	_, err = AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: secretFile})
+	require.ErrorContains(t, err, "empty")
+	writeSecretID(t, secretFile, "id")
 	auth, err := AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: secretFile})
 	require.NoError(t, err)
 	assert.Equal(t, "team/approle", auth.(*appRole).cfg.Mount)
@@ -297,7 +301,7 @@ func TestAppRoleConfigValidation(t *testing.T) {
 
 func TestAuthFromConfig(t *testing.T) {
 	secretFile := filepath.Join(t.TempDir(), "secret-id")
-	require.NoError(t, os.WriteFile(secretFile, []byte("sid"), 0o600))
+	writeSecretID(t, secretFile, "id")
 	for _, tt := range []struct {
 		name               string
 		method, token, rid string
@@ -323,4 +327,61 @@ func TestAuthFromConfig(t *testing.T) {
 			assert.Equal(t, tt.wantMethod, auth.method())
 		})
 	}
+}
+
+func TestAppRoleInvalidationHonorsCancellation(t *testing.T) {
+	a := &appRole{lock: make(chan struct{}, 1)}
+	a.lock <- struct{}{}
+	defer func() { <-a.lock }()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	done := make(chan bool, 1)
+	go func() { done <- a.invalidate(ctx, "previous") }()
+	select {
+	case invalidated := <-done:
+		assert.False(t, invalidated)
+	case <-time.After(time.Second):
+		t.Fatal("invalidation kept waiting after the context ended")
+	}
+}
+
+func TestAppRoleConfigurationCreatesIndependentClientCaches(t *testing.T) {
+	first, second := newFakeBao(), newFakeBao()
+	v, _, _ := newAppRoleVault(t, first)
+	server := httptest.NewServer(second)
+	t.Cleanup(server.Close)
+	require.NoError(t, v.Check(t.Context()))
+	other, err := New(server.URL, v.auth, "")
+	require.NoError(t, err)
+	require.NoError(t, other.Check(t.Context()))
+	assert.Equal(t, 1, first.count("POST /v1/auth/approle/login"))
+	assert.Equal(t, 1, second.count("POST /v1/auth/approle/login"))
+}
+
+func TestAppRoleCacheDuringRefresh(t *testing.T) {
+	now := time.Now()
+	a := &appRole{now: func() time.Time { return now }, lock: make(chan struct{}, 1), refreshing: make(chan struct{})}
+	a.cached = "cached"
+	a.refreshAt = now.Add(-time.Second)
+	a.expiresAt = now.Add(time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	tok, err := a.token(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, "cached", tok)
+	require.True(t, a.invalidate(ctx, tok))
+	require.Empty(t, a.cached)
+}
+
+func TestAppRoleDoesNotFallBackAfterLeaseExpiry(t *testing.T) {
+	now := time.Now()
+	a := &appRole{cfg: AppRoleConfig{SecretIDFile: filepath.Join(t.TempDir(), "missing")}, now: func() time.Time {
+		now = now.Add(time.Second)
+		return now
+	}}
+	a.cached = "cached"
+	a.expiresAt = now.Add(2 * time.Second)
+	tok, err := a.refresh(t.Context(), &Vault{})
+	require.Error(t, err)
+	require.Empty(t, tok)
 }

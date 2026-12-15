@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -48,6 +48,10 @@ type subscriptionChange struct {
 	PlanHandle     string
 	Status         string
 	Token          *string // on created and token_regenerated
+	// plan is the plan PlanHandle names, read from the core before the change's transaction opens (created and
+	// plan_changed); planErr is why it could not be read.
+	plan    *modkit.SubscriptionPlan
+	planErr error
 }
 
 // subscriptionRow is a stored subscription.
@@ -73,7 +77,7 @@ const subscriptionColumns = `id, org_id, source_id, artifact_kind, artifact_hand
 type subscriptionService struct {
 	db      func() *gorm.DB
 	secrets func() modkit.Secrets
-	plans   *planService
+	plans   corePlans
 	publish func(ctx context.Context, tx *gorm.DB, data subplanv1.SubscriptionChange) error
 	log     *slog.Logger
 	now     func() time.Time
@@ -89,7 +93,13 @@ var errSubscriptionPlanUnknown = errors.New("the subscription's plan is not a pl
 // not here (an update before its creation arrived, or after its deletion) changes nothing either; the portal
 // sends the subscription whole on its next creation. Repeats change nothing.
 func (s *subscriptionService) applyFromWebhook(ctx context.Context, orgID string, ch subscriptionChange) error {
-	return s.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	// The plan the event names is read from the core before the transaction opens: the core reads its own tables,
+	// which the module's transaction must not wait on.
+	if ch.Event == "created" || ch.Event == "plan_changed" {
+		ch.plan, ch.planErr = s.plans.get(ctx, orgID, ch.PlanHandle)
+	}
+	var newID uuid.UUID
+	return modkit.WithSecretTransaction(ctx, s.db(), s.secrets(), func(ctx context.Context, tx *gorm.DB) error {
 		existing, err := s.find(tx, orgID, ch)
 		if err != nil {
 			return err
@@ -107,7 +117,13 @@ func (s *subscriptionService) applyFromWebhook(ctx context.Context, orgID string
 			return s.remove(ctx, tx, orgID, existing)
 		case "created":
 			if existing == nil {
-				return s.replaceOrInsert(ctx, tx, orgID, ch)
+				if newID == uuid.Nil {
+					newID, err = uuid.NewV7()
+					if err != nil {
+						return fmt.Errorf("new subscription id: %w", err)
+					}
+				}
+				return s.replaceOrInsert(ctx, tx, orgID, ch, newID)
 			}
 		}
 		if existing == nil {
@@ -141,25 +157,28 @@ func (s *subscriptionService) find(tx *gorm.DB, orgID string, ch subscriptionCha
 
 // planID resolves the plan an event names by its handle. A deprecated plan takes no new subscriptions
 // (errPlanDeprecated): only a subscription already on it (current, its plan's ID) keeps it.
-func (s *subscriptionService) planID(tx *gorm.DB, orgID, handle, current string) (string, error) {
-	p, err := s.plans.getTx(tx, orgID, handle)
+func (s *subscriptionService) planID(ch subscriptionChange, current string) (string, error) {
+	handle, p, err := ch.PlanHandle, ch.plan, ch.planErr
+	if p == nil && err == nil {
+		err = errPlanNotFound
+	}
 	if errors.Is(err, errPlanNotFound) {
 		return "", fmt.Errorf("%w: %s", errSubscriptionPlanUnknown, handle)
 	}
 	if err != nil {
 		return "", err
 	}
-	if p.deprecated() && p.UUID != current {
+	if p.DeprecatedAt != nil && p.ID != current {
 		return "", fmt.Errorf("%w: %s takes no new subscriptions", errPlanDeprecated, handle)
 	}
-	return p.UUID, nil
+	return p.ID, nil
 }
 
 // replaceOrInsert adds a created subscription. A subscriber has one subscription per artifact, so one the
 // subscriber already has under another portal id is replaced when this one is newer: the subscriber
 // unsubscribed and subscribed again, and the old deletion, arriving after, then finds nothing to delete. An
 // older creation changes nothing.
-func (s *subscriptionService) replaceOrInsert(ctx context.Context, tx *gorm.DB, orgID string, ch subscriptionChange) error {
+func (s *subscriptionService) replaceOrInsert(ctx context.Context, tx *gorm.DB, orgID string, ch subscriptionChange, id uuid.UUID) error {
 	if ch.SourceID != "" {
 		var rows []subscriptionRow
 		if err := tx.Raw(`SELECT `+subscriptionColumns+` FROM mod_ai_hub_subscriptions `+
@@ -181,20 +200,16 @@ func (s *subscriptionService) replaceOrInsert(ctx context.Context, tx *gorm.DB, 
 			}
 		}
 	}
-	return s.insert(ctx, tx, orgID, ch)
+	return s.insert(ctx, tx, orgID, ch, id)
 }
 
-func (s *subscriptionService) insert(ctx context.Context, tx *gorm.DB, orgID string, ch subscriptionChange) error {
+func (s *subscriptionService) insert(ctx context.Context, tx *gorm.DB, orgID string, ch subscriptionChange, id uuid.UUID) error {
 	if ch.Token == nil || *ch.Token == "" {
 		return invalid("a created subscription carries its token")
 	}
-	planID, err := s.planID(tx, orgID, ch.PlanHandle, "")
+	planID, err := s.planID(ch, "")
 	if err != nil {
 		return err
-	}
-	id, err := uuid.NewV7()
-	if err != nil {
-		return fmt.Errorf("new subscription id: %w", err)
 	}
 	now := s.now().UTC()
 	err = tx.Transaction(func(sp *gorm.DB) error {
@@ -228,7 +243,7 @@ func (s *subscriptionService) update(ctx context.Context, tx *gorm.DB, orgID str
 	switch ch.Event {
 	case "created", "plan_changed":
 		var err error
-		if planID, err = s.planID(tx, orgID, ch.PlanHandle, row.PlanID); err != nil {
+		if planID, err = s.planID(ch, row.PlanID); err != nil {
 			return err
 		}
 	}
@@ -332,9 +347,12 @@ func (s *subscriptionService) withToken(ctx context.Context, r *subscriptionRow)
 		return subplanv1.Subscription{}, fmt.Errorf("read the key of subscription %s: %w", r.ID, err)
 	}
 	var planHandle string
-	if err := s.db().WithContext(ctx).Raw(`SELECT handle FROM mod_ai_hub_subscription_plans WHERE org_id = ? AND id = ?`,
-		r.OrgID, r.PlanID).Scan(&planHandle).Error; err != nil {
+	switch p, err := s.plans.getByID(ctx, r.OrgID, r.PlanID); {
+	case errors.Is(err, errPlanNotFound):
+	case err != nil:
 		return subplanv1.Subscription{}, fmt.Errorf("read the plan of subscription %s: %w", r.ID, err)
+	default:
+		planHandle = p.Handle
 	}
 	return subplanv1.Subscription{
 		ID: r.ID, ArtifactKind: r.ArtifactKind, ArtifactHandle: r.ArtifactHandle, PlanID: r.PlanID,
@@ -343,13 +361,17 @@ func (s *subscriptionService) withToken(ctx context.Context, r *subscriptionRow)
 	}, nil
 }
 
-// countOnPlan counts the subscriptions on a plan, which keep it in use.
-func countOnPlan(tx *gorm.DB, orgID, handle string) (int, error) {
+// countOnPlan counts the subscriptions on a plan, of every status, which keep it in use. The module provides it to
+// the core, which keeps the plans, as subplanv1.Subscriptions.
+func (s *subscriptionService) countOnPlan(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error) {
+	db := tx
+	if db == nil {
+		db = s.db()
+	}
 	var n int64
-	if err := tx.Raw(`SELECT COUNT(*) FROM mod_ai_hub_subscriptions s JOIN mod_ai_hub_subscription_plans p `+
-		`ON p.org_id = s.org_id AND p.id = s.plan_id WHERE s.org_id = ? AND p.handle = ?`, orgID, handle).
-		Scan(&n).Error; err != nil {
-		return 0, fmt.Errorf("count subscriptions on plan %s: %w", handle, err)
+	if err := db.WithContext(ctx).Raw(`SELECT COUNT(*) FROM mod_ai_hub_subscriptions WHERE org_id = ? AND plan_id = ?`,
+		orgID, planID).Scan(&n).Error; err != nil {
+		return 0, fmt.Errorf("count subscriptions on plan %s: %w", planID, err)
 	}
 	return int(n), nil
 }

@@ -1,12 +1,12 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
  *
- *     http://www.apache.org/licenses/LICENSE-2.0
+ * http://www.apache.org/licenses/LICENSE-2.0
  *
  * Unless required by applicable law or agreed to in writing,
  * software distributed under the License is distributed on an
@@ -43,7 +43,7 @@ const mocks = {
 } as unknown as HttpMocks;
 
 const agent = { orgName: "acme corp", projName: "p/1", agentName: "my bot" };
-const AGENT = "/m/ai-gateway/agents/my%20bot";
+const AGENT = "/api/v1/agents/my%20bot";
 const IN_PROJECT = { project: "p/1" };
 const settings = { environmentName: "dev", enableAutoDeploy: true };
 
@@ -62,7 +62,7 @@ describeHttpCases("deployments API", mocks, [
   {
     name: "listAgentDeployments uses the default project",
     call: () => listAgentDeployments({ agentName: "a" } as never, getToken),
-    method: "GET", url: "/m/ai-gateway/agents/a/deployments", searchParams: { project: "default" },
+    method: "GET", url: "/api/v1/agents/a/deployments", searchParams: { project: "default" },
   },
   {
     name: "getAgentConfigurations reads the default environment whatever is asked",

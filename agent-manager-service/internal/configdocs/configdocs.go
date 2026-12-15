@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -15,7 +15,7 @@
 // under the License.
 
 // Package configdocs renders the configuration reference
-// (docs/amp-lite/configuration.md) from config.Settings and the module
+// (docs/platform/configuration.md) from config.Settings and the module
 // manifests.
 package configdocs
 
@@ -37,17 +37,32 @@ Agent Manager reads each setting from, first found:
 1. the environment variable of its name (even an empty one, except for a generated secret);
 2. ` + "`<NAME>_FILE`" + ` in the environment, a file holding the value;
 3. ` + "`amp.yaml`" + ` (` + "`--config`" + `, else ` + "`$AMP_CONFIG`" + `, else ` + "`./amp.yaml`" + `), where the name is nested by ` + "`_`" + `: ` + "`DB_HOST`" + ` is ` + "`db: {host: ...}`" + `, and ` + "`<key>_file`" + ` names a file;
-4. its older name, where it has one;
-5. for a generated secret, its file in the secrets directory (` + "`amp secret list`" + `);
-6. its default.
+4. for a generated secret, its file in the secrets directory (` + "`amp secret list`" + `);
+5. its default.
 
-A value in ` + "`amp.yaml`" + ` can be a reference: ` + "`${env:NAME}`" + ` or ` + "`${file:/path}`" + `, optionally with a default (` + "`${env:NAME:-default}`" + `). A reference that does not resolve stops startup when ` + "`amp.yaml`" + `'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. ` + "`amp serve`" + ` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; ` + "`amp init`" + ` generates them all except ` + "`ENCRYPTION_KEY`" + `, which only ` + "`amp serve`" + ` creates because it first checks that the database holds no data. Both generate ` + "`DB_PASSWORD`" + ` only when the database is PostgreSQL. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
+A value in ` + "`amp.yaml`" + ` can be a reference: ` + "`${env:NAME}`" + ` or ` + "`${file:/path}`" + `, optionally with a default (` + "`${env:NAME:-default}`" + `). A reference that does not resolve stops startup when ` + "`amp.yaml`" + `'s value is the one used, or when nothing reads that setting; a setting the environment overrides may hold one. ` + "`amp serve`" + ` generates the secrets marked _generated_ on first run when nothing sets them, and keeps them; ` + "`amp init`" + ` generates them all except ` + "`ENCRYPTION_KEY`" + `, which only ` + "`amp serve`" + ` creates because it first checks that the database holds no data. For these secrets, an empty value or an empty file counts as unset. A generated secret's file that exists but cannot be read stops startup and is never replaced.
+`
+
+const whatGoesWhere = `
+## What goes in amp.yaml, and what doesn't
+
+` + "`amp.yaml`" + ` configures Agent Manager's server and its modules. In the Compose stack (` + "`deployments/compose`" + `) the other files each configure one thing:
+
+- **` + "`.env`" + `** (optional): what Compose runs. ` + "`COMPOSE_PROFILES`" + ` names the optional modules (` + "`observability`" + `, ` + "`ai-hub`" + `), which both starts their containers and turns them on; the AI Gateway is always on. ` + "`BUNDLED_GATEWAY=0`" + ` and ` + "`BUNDLED_CLICKHOUSE=0`" + ` leave out the bundled gateway and ClickHouse when you bring your own. Also images, host ports and host names.
+- **` + "`observability.yaml`" + `**: the observability data plane (collector, query service, trace store), read by ` + "`observability-init`" + `. Only ` + "`otlp-endpoint`" + ` and ` + "`query-url`" + ` of the observability module are in ` + "`amp.yaml`" + `.
+- **ThunderID**: the ` + "`thunder`" + ` and ` + "`thunder-setup`" + ` services' environment (` + "`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, `THUNDER_CORS_ORIGINS`, `THUNDER_ADMIN_*`" + `), which ` + "`thunder/entrypoint.sh`" + ` renders into its configuration.
+- **The bundled gateway**: the ` + "`gateway-config`" + ` service's environment (` + "`GATEWAY_*`" + `), which ` + "`gateway/render.sh`" + ` renders into its ` + "`config.toml`" + ` from ` + "`gateway/config.toml.tmpl`" + `.
+
+An environment variable of the same name overrides any key, which is how secrets are set and how Kubernetes configures the server. Under the Compose stack, the server's environment carries only ` + "`AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES`" + ` (from ` + "`COMPOSE_PROFILES`" + `) and the ` + "`STACK_*`" + ` values that ` + "`amp.yaml`" + ` reads with ` + "`${env:...}`" + `, so set everything else in ` + "`amp.yaml`" + `.
+
+Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile and failure intervals); most deployments keep their defaults.
 `
 
 // Render returns the configuration reference page.
 func Render() string {
 	var b strings.Builder
 	b.WriteString(intro)
+	b.WriteString(whatGoesWhere)
 	for _, group := range config.Groups {
 		fmt.Fprintf(&b, "\n## %s\n\n", group)
 		if group == "Console" {
@@ -59,11 +74,11 @@ func Render() string {
 				continue
 			}
 			desc := s.Description
-			if old := config.OldName(s.Key); old != "" {
-				desc += fmt.Sprintf(" Also read as `%s`.", old)
-			}
 			if s.Secret {
 				desc += " **Secret.**"
+			}
+			if s.Advanced {
+				desc += " **Advanced.**"
 			}
 			fmt.Fprintf(&b, "| `%s` | `%s` | %s | %s |\n", s.Key, yamlPath(s.Key), code(s.Default), escape(desc))
 		}
@@ -76,13 +91,16 @@ func Render() string {
 			continue
 		}
 		fmt.Fprintf(&b, "\n## Module: %s\n\n", man.Name)
-		fmt.Fprintf(&b, "Set as `%s<KEY>`, or under `config:` in the module's `modules:` entry in `amp.yaml`:\n\n", config.ModuleConfigKey(man.Name, ""))
+		fmt.Fprintf(&b, "Set under `config:` in the module's `modules:` entry in `amp.yaml`; `%s<KEY>` in the server's environment overrides it:\n\n", config.ModuleConfigKey(man.Name, ""))
 		fmt.Fprintf(&b, "```yaml\nmodules:\n  - name: %s\n    config:\n      %s: ...\n```\n\n", man.Name, strings.ToLower(man.Settings[0].Key))
 		b.WriteString("| Key | Variable | Default | Description |\n|---|---|---|---|\n")
 		for _, s := range man.Settings {
 			desc := s.Description
 			if s.Secret {
 				desc += " **Secret.**"
+			}
+			if s.Advanced {
+				desc += " **Advanced.**"
 			}
 			fmt.Fprintf(&b, "| `%s` | `%s` | %s | %s |\n", strings.ToLower(s.Key), config.ModuleConfigKey(man.Name, s.Key), code(s.Default), escape(desc))
 		}

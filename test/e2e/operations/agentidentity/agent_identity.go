@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -19,7 +19,6 @@ package agentidentity
 
 import (
 	"context"
-	"fmt"
 	"net/http"
 
 	"github.com/onsi/ginkgo/v2"
@@ -29,7 +28,7 @@ import (
 )
 
 func rolesPath(orgName, envName string) string {
-	return fmt.Sprintf("/m/ai-gateway/orgs/%s/environments/%s/agent-identities/roles", orgName, envName)
+	return "/api/v1/agent-identities/roles"
 }
 
 func CreateRole(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName string, request framework.AgentIdentityRoleRequest) framework.AgentIdentityRoleResponse {
@@ -76,7 +75,7 @@ func GetRoleAssignments(ctx context.Context, g Gomega, client *framework.AMPClie
 }
 
 func ListAgents(ctx context.Context, g Gomega, client *framework.AMPClient, orgName, envName string) framework.AgentIdentityAgentListResponse {
-	path := fmt.Sprintf("/m/ai-gateway/orgs/%s/environments/%s/agent-identities/agents", orgName, envName)
+	path := "/api/v1/agent-identities/agents"
 	response, err := client.GetWithContext(ctx, path)
 	g.Expect(err).NotTo(HaveOccurred(), "list AgentID agents request failed")
 	defer response.Body.Close()

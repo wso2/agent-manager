@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -23,6 +23,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderWithProviders } from '../../../test-utils/render';
 import { PageLayout } from './PageLayout';
 import { PageErrorBoundary } from './PageErrorBoundary';
+import { AgentFrameProvider } from '../AgentFrame';
 
 afterEach(() => {
   vi.restoreAllMocks();
@@ -77,6 +78,38 @@ describe('PageLayout', () => {
     );
     fireEvent.click(screen.getByText('Back to list'));
     expect(screen.getByTestId('location')).toHaveTextContent('/list|{"from":"/x"}');
+  });
+
+  it('shows a breadcrumb trail instead of the back link, linking every step but the last', () => {
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/publish/dev"
+          element={
+            <PageLayout
+              title="Publish"
+              backHref="/never"
+              breadcrumbs={[
+                { label: 'Agents', href: '/agents' },
+                { label: 'Weather Agent', href: '/agents/weather/publish', state: { from: '/x' } },
+                { label: 'Publish to Dev Portal' },
+              ]}
+            >
+              body
+            </PageLayout>
+          }
+        />
+        <Route path="/agents/weather/publish" element={<LocationProbe />} />
+      </Routes>,
+      { initialEntries: ['/publish/dev'] },
+    );
+    const trail = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(trail).toHaveTextContent('AgentsWeather AgentPublish to Dev Portal');
+    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/agents');
+    expect(screen.queryByRole('link', { name: 'Publish to Dev Portal' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Back')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Weather Agent' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/agents/weather/publish|{"from":"/x"}');
   });
 
   it('labels the back link "Back" by default', () => {
@@ -163,5 +196,46 @@ describe('PageErrorBoundary', () => {
       </PageErrorBoundary>,
     );
     expect(screen.getByText('fine')).toBeInTheDocument();
+  });
+});
+
+describe('PageLayout inside an agent frame', () => {
+  const frame = {
+    tabPaths: ['/agents/a1', '/agents/a1/configure'],
+    Header: ({ actions }: { actions?: React.ReactNode }) => (
+      <div>
+        <span>Agent frame header</span>
+        {actions}
+      </div>
+    ),
+  };
+
+  const renderAt = (path: string) =>
+    renderWithProviders(
+      <AgentFrameProvider value={frame}>
+        <PageLayout title="Configure Agent" actions={<button type="button">Env</button>}>
+          body
+        </PageLayout>
+      </AgentFrameProvider>,
+      { initialEntries: [path] },
+    );
+
+  it('shows the agent header, with the page actions, on a tab page', () => {
+    renderAt('/agents/a1/configure');
+    expect(screen.getByText('Agent frame header')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Env' })).toBeInTheDocument();
+    expect(screen.queryByText('Configure Agent')).not.toBeInTheDocument();
+    expect(screen.getByText('body')).toBeInTheDocument();
+  });
+
+  it('ignores a trailing slash on the tab path', () => {
+    renderAt('/agents/a1/');
+    expect(screen.getByText('Agent frame header')).toBeInTheDocument();
+  });
+
+  it('keeps its own header on pages below a tab', () => {
+    renderAt('/agents/a1/configure/llm-providers/add');
+    expect(screen.queryByText('Agent frame header')).not.toBeInTheDocument();
+    expect(screen.getByText('Configure Agent')).toBeInTheDocument();
   });
 });

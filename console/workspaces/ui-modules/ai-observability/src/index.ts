@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -17,8 +17,8 @@
  */
 
 // AI Observability UI module. Lists the module's page plugins; the console registers
-// modules, and the server turns a whole module or a single page on or
-// off (GET /api/v1/ui-manifest).
+// modules and runs a module's pages while its server module is on
+// (GET /api/v1/config lists the modules that are on).
 //
 // Import only each page package's `/plugin` entry: the package root pulls in
 // its page components and would put them in the shell's main chunk.
@@ -27,36 +27,44 @@ import {
   type UIModuleManifest,
 } from "@agent-management-platform/types";
 import { tracesPlugin } from "@agent-management-platform/traces/plugin";
-import { logsPlugin } from "@agent-management-platform/logs/plugin";
-import { metricsPlugin } from "@agent-management-platform/metrics/plugin";
-import { evalPlugin } from "@agent-management-platform/eval/plugin";
 
 export const aiObservabilityModule: UIModuleManifest = {
   id: "ai-observability",
   name: "AI Observability",
-  description: "Traces, runtime logs, system metrics and evaluation.",
+  serverModule: "observability",
+  description: "Traces of your agents.",
   apiVersion: PLUGIN_API_VERSION,
   installation: {
-    chart: "wso2-amp-observability-extension",
     steps: [
       {
-        title: "Install the observability extension",
+        title: "Turn the observability module on",
         description:
-          "Deploys the Agent Manager Observer, which collects traces, logs and metrics.",
-        command:
-          "helm upgrade --install wso2-amp-observability-extension " +
-          "oci://{chartRegistry}/wso2-amp-observability-extension --version {chartVersion} " +
-          "--namespace openchoreo-observability-plane --create-namespace",
+          "In the release bundle's compose folder, add observability to COMPOSE_PROFILES in " +
+          ".env (comma-separated, beside any other optional module) and restart. It starts the " +
+          "collector, observability-query and a bundled ClickHouse, and turns the module on.",
+        command: ["echo COMPOSE_PROFILES=observability >> .env", "docker compose up -d --wait"].join(
+          "\n",
+        ),
       },
       {
-        title: "Install the evaluation extension (optional)",
-        description: "Needed for evaluation monitors; evaluators work without it.",
-        command:
-          "helm upgrade --install amp-evaluation-workflows-extension " +
-          "oci://{chartRegistry}/wso2-amp-evaluation-extension --version {chartVersion} " +
-          "--namespace openchoreo-workflow-plane",
+        title: "Use your own ClickHouse (optional)",
+        description:
+          "Set clickhouse.url in observability.yaml to your ClickHouse (an https:// URL), leave " +
+          "the bundled one out, and apply the store's setup SQL once as your ClickHouse's admin. " +
+          "Each login connects only from a private network: if your ClickHouse sees the stack " +
+          "from a public address, change each CREATE USER's HOST list in observability-setup.sql " +
+          "first (Your own ClickHouse in docs/platform/observability.md).",
+        command: [
+          "echo BUNDLED_CLICKHOUSE=0 >> .env",
+          "docker compose run --rm observability-init",
+          "docker compose run --rm --entrypoint cat observability-init /out/store/setup.sql > observability-setup.sql",
+          "clickhouse-client --host clickhouse.example.com --secure --user <admin> --ask-password " +
+            "--multiquery < observability-setup.sql",
+          "docker compose down",
+          "docker compose up -d --wait",
+        ].join("\n"),
       },
     ],
   },
-  plugins: [tracesPlugin, logsPlugin, metricsPlugin, evalPlugin],
+  plugins: [tracesPlugin],
 };

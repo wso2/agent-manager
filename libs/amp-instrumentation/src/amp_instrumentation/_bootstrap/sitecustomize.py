@@ -1,6 +1,6 @@
-# Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+# Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 #
-# WSO2 LLC. licenses this file to you under the Apache License,
+# Choreo Labs LLC licenses this file to you under the Apache License,
 # Version 2.0 (the "License"); you may not use this file except
 # in compliance with the License.
 # You may obtain a copy of the License at
@@ -16,7 +16,7 @@
 
 """
 This module is automatically loaded by Python at startup when PYTHONPATH includes
-the _bootstrap directory. It initializes WSO2 AMP instrumentation before any user code runs.
+the _bootstrap directory. It initializes Choreo AMP instrumentation before any user code runs.
 """
 
 import logging
@@ -35,10 +35,13 @@ try:
     logger = logging.getLogger("amp_instrumentation._bootstrap.sitecustomize")
 
     initialize_instrumentation()
-    logger.info("WSO2 AMP instrumentation initialized successfully")
+    logger.info("Choreo AMP instrumentation initialized successfully")
 except Exception as e:
     # Print error directly to stderr to ensure visibility
-    print(f"ERROR: Failed to initialize WSO2 AMP instrumentation: {e}", file=sys.stderr)
+    print(
+        f"ERROR: Failed to initialize Choreo AMP instrumentation: {e}",
+        file=sys.stderr,
+    )
     # Use explicit logger name since __name__ is "sitecustomize", not the full module path
     logger = logging.getLogger("amp_instrumentation._bootstrap.sitecustomize")
-    logger.exception(f"Failed to initialize WSO2 AMP instrumentation: {e}")
+    logger.exception(f"Failed to initialize Choreo AMP instrumentation: {e}")

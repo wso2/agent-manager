@@ -1,6 +1,6 @@
-// Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -41,14 +41,9 @@ func API(_ *Config, format string, args ...any) string {
 	return "/api/v1" + fmt.Sprintf(format, args...)
 }
 
-// AIGW returns an AI Gateway module path; the organization comes from the token: AIGW("/gateways/%s", name).
+// AIGW returns the path of an AI Gateway operation, under /api/v1; the organization comes from the token: AIGW("/gateways/%s", name).
 func AIGW(format string, args ...any) string {
-	return "/m/ai-gateway" + fmt.Sprintf(format, args...)
-}
-
-// GW returns an AI Gateway module path below the organization.
-func GW(cfg *Config, format string, args ...any) string {
-	return "/m/ai-gateway/orgs/" + cfg.DefaultOrg + fmt.Sprintf(format, args...)
+	return "/api/v1" + fmt.Sprintf(format, args...)
 }
 
 // Send issues the request and returns its status and body. It fails only when
@@ -131,7 +126,7 @@ func Field(items []Obj, key string) []string {
 
 // GWAgent returns an AI Gateway path below an agent, with its project in the query: GWAgent(p, a, "/model-configs/%s", id).
 func GWAgent(project, agent, format string, args ...any) string {
-	p := "/m/ai-gateway/agents/" + url.PathEscape(agent) + fmt.Sprintf(format, args...)
+	p := "/api/v1/agents/" + url.PathEscape(agent) + fmt.Sprintf(format, args...)
 	sep := "?"
 	if strings.Contains(p, "?") {
 		sep = "&"

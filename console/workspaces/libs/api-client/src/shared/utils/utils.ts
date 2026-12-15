@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs LLC licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -27,13 +27,8 @@ import {
 export function sleep(ms: number): Promise<void> {
     return new Promise(resolve => setTimeout(resolve, ms));
 }
+/** The API: the core's operations and every module's. */
 export const SERVICE_BASE = '/api/v1';
-
-/** Where a module's API is served, beside the core's /api/v1. */
-export const moduleBase = (module: string): string => `/m/${module}`;
-
-/** The AI Gateway module's API. */
-export const GATEWAY_BASE = moduleBase('ai-gateway');
 
 export function encodeRequired(value: string | undefined, label: string): string {
   if (!value) {
@@ -61,6 +56,15 @@ export function transitionRefetchInterval(
 
 export const isNotFoundError = (error: unknown): boolean =>
     (error as { status?: number } | null)?.status === 404;
+
+/**
+ * Reports a 501 module_disabled: the operation belongs to a module that is off
+ * in this deployment. Pages show it as a feature that is off, not an error.
+ */
+export function isModuleDisabledError(error: unknown): boolean {
+    const e = error as { status?: number; body?: { code?: unknown } } | null;
+    return e?.status === 501 && e.body?.code === 'module_disabled';
+}
 
 /** Resolves a 404 to null, for resources whose absence is a valid state. */
 export async function nullIfNotFound<T>(request: Promise<T>): Promise<T | null> {
@@ -189,6 +193,8 @@ export async function httpGET(
         if (!response.ok) {
             const err = new Error(`HTTP error! status: ${response.status}`) as HttpErrorWithStatus;
             err.status = response.status;
+            // The server's error body, such as {code: "module_disabled"}.
+            err.body = await response.json().catch(() => undefined);
             throw err;
         }
         await sleep(DEFAULT_TIMEOUT);
@@ -253,17 +259,17 @@ export async function httpPOST(
         searchParams?: Record<string, string>,
         token?: string,
         options?: HttpOptions,
+        headers?: Record<string, string>,
         signal?: AbortSignal,
     }) {
-    const {searchParams, token, signal} = params;
+    const {searchParams, token, signal, headers} = params;
     const baseUrl = globalConfig.apiBaseUrl;
     const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'POST',
-        headers: token ? {
+        headers: {
+            ...headers,
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-        } : {
-            'Content-Type': 'application/json'
+            ...(token && { 'Authorization': `Bearer ${token}` }),
         },
         body: serializeRequestBody(body),
         signal
@@ -274,34 +280,86 @@ export async function httpPOST(
 export async function httpPUT(
     context: string, 
     body: object, 
-    params: {searchParams?: Record<string, string>, token?: string, options?: HttpOptions}) {
-    const {searchParams, token} = params;
+    params: {
+        searchParams?: Record<string, string>,
+        token?: string,
+        options?: HttpOptions,
+        headers?: Record<string, string>,
+    }) {
+    const {searchParams, token, headers} = params;
     const baseUrl = globalConfig.apiBaseUrl;
     const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'PUT',
-        headers: token ? {
+        headers: {
+            ...headers,
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-        } : {
-            'Content-Type': 'application/json'
+            ...(token && { 'Authorization': `Bearer ${token}` }),
         },
         body: serializeRequestBody(body)
     });
     return finalizeHttpWriteResponse(response);
 }
 
+/** The size of a raw body: a string's UTF-8 bytes, or the sum of a form's parts. */
+function rawBodyBytes(body: FormData | string): number {
+    if (typeof body === 'string') return utf8ByteLength(body);
+    let total = 0;
+    body.forEach((value) => {
+        total += typeof value === 'string' ? utf8ByteLength(value) : value.size;
+    });
+    return total;
+}
+
+/** Refuses a body over the deployment's limit, as serializeRequestBody does for JSON. */
+function assertBodyWithinLimit(byteLength: number): void {
+    const limit = getMaxRequestBodyBytes();
+    if (limit === 0 || byteLength <= limit) return;
+    const err = new Error(
+        `Request is too large (${formatBytes(byteLength)} of ${formatBytes(limit)}). `
+        + 'Use a smaller file or shorter text.'
+    ) as HttpErrorWithStatus;
+    err.status = 413;
+    err.code = REQUEST_TOO_LARGE_CODE;
+    throw err;
+}
+
+/**
+ * PUT with a body that is not JSON: a FormData (the browser sets the multipart
+ * Content-Type and boundary) or text with its own Content-Type.
+ */
+export async function httpPUTRaw(
+    context: string,
+    body: FormData | string,
+    params: {contentType?: string, token?: string, headers?: Record<string, string>}) {
+    const {contentType, token} = params;
+    assertBodyWithinLimit(rawBodyBytes(body));
+    const headers: Record<string, string> = {...params.headers};
+    if (contentType) headers['Content-Type'] = contentType;
+    if (token) headers['Authorization'] = `Bearer ${token}`;
+    const response = await backendFetch(`${globalConfig.apiBaseUrl}${context}`, {
+        method: 'PUT',
+        headers,
+        body,
+    });
+    return finalizeHttpWriteResponse(response);
+}
+
 export async function httpDELETE(
     context: string, 
-    params: {searchParams?: Record<string, string>, token?: string, options?: HttpOptions}) {
-    const {searchParams, token} = params;
+    params: {
+        searchParams?: Record<string, string>,
+        token?: string,
+        options?: HttpOptions,
+        headers?: Record<string, string>,
+    }) {
+    const {searchParams, token, headers} = params;
     const baseUrl = globalConfig.apiBaseUrl;
     const response = await backendFetch(`${baseUrl}${context}?${new URLSearchParams(searchParams).toString()}`, {
         method: 'DELETE',
-        headers: token ? {
+        headers: {
+            ...headers,
             'Content-Type': 'application/json',
-            'Authorization': `Bearer ${token}`
-        } : {
-            'Content-Type': 'application/json'
+            ...(token && { 'Authorization': `Bearer ${token}` }),
         }
     });
     return finalizeHttpWriteResponse(response);
@@ -328,7 +386,7 @@ export async function httpPATCH(
 
 // agentGatewayPath is a path under one agent's AI Gateway routes.
 export function agentGatewayPath(params: { agentName?: string }, suffix = ""): string {
-    return `${GATEWAY_BASE}/agents/${encodeRequired(params.agentName, "agentName")}${suffix}`;
+    return `${SERVICE_BASE}/agents/${encodeRequired(params.agentName, "agentName")}${suffix}`;
 }
 
 // agentProjectQuery names the agent's project, which every agent gateway route requires.

@@ -1,6 +1,6 @@
-// Copyright (c) 2025, WSO2 LLC. (https://www.wso2.com).
+// Copyright (c) 2025, Choreo Labs LLC. (https://choreolabs.com).
 //
-// WSO2 LLC. licenses this file to you under the Apache License,
+// Choreo Labs LLC licenses this file to you under the Apache License,
 // Version 2.0 (the "License"); you may not use this file except
 // in compliance with the License.
 // You may obtain a copy of the License at
@@ -34,19 +34,19 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
-	"github.com/wso2/agent-manager/agent-manager-service/spec"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 type AgentManagerService interface {
 	ListAgents(ctx context.Context, ouID string, projName string, labelFilter map[string]string, limit int32, offset int32) ([]*models.AgentResponse, int32, error)
-	CreateAgent(ctx context.Context, ouID string, projectName string, req *spec.CreateAgentRequest) error
-	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *spec.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error)
+	CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error
+	UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest, identity AgentIdentityUpdate) (*models.AgentResponse, error)
 	DeleteAgent(ctx context.Context, ouID string, projectName string, agentName string) error
 	GetAgent(ctx context.Context, ouID string, projectName string, agentName string) (*models.AgentResponse, error)
-	GenerateName(ctx context.Context, ouID string, payload spec.ResourceNameRequest) (string, error)
+	GenerateName(ctx context.Context, ouID string, payload apiv1.ResourceNameRequest) (string, error)
 	GetAgentIdentity(ctx context.Context, ouID string, projectName string, agentName string) ([]models.AgentIdentityEnvironmentView, error)
 	RegenerateAgentIdentitySecret(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (*models.AgentRegenerateSecretResponse, error)
 	RevokeAgentIdentitySecret(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentRevokeSecretResponse, error)
@@ -257,7 +257,7 @@ func paginateSlice[T any](items []T, offset, limit int32) []T {
 
 // CreateAgent registers an external agent. Hosted (internal) agents need an
 // agent runtime, which this control plane does not provide.
-func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, projectName string, req *spec.CreateAgentRequest) error {
+func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, projectName string, req *apiv1.CreateAgentRequest) error {
 	if req.Provisioning.Type != string(utils.ExternalAgent) {
 		return fmt.Errorf("%w: only external agents can be created", httpx.ErrNotImplemented)
 	}
@@ -271,19 +271,31 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 	if req.Labels != nil {
 		in.Labels = *req.Labels
 	}
-	ext, err := coreext.Blocks(req.Extensions)
-	if err != nil {
-		return err
-	}
-	in.Extensions = ext
 	if callerClaims := jwtassertion.GetTokenClaims(ctx); callerClaims != nil {
 		in.CreatedBy = callerClaims.Sub
+	}
+	if requested := req.Identity.Get(); requested != nil {
+		identity, err := validateAgentIdentity(requested)
+		if err != nil {
+			s.logger.Debug("CreateAgent: invalid agent identity", "agentName", req.Name, "field", identityFieldOf(err))
+			return err
+		}
+		in.Identity = identity
 	}
 	if _, err := s.platform.CreateAgent(ctx, ouID, projectName, in); err != nil {
 		return err
 	}
 
-	s.provisionAgentIdentities(ctx, ouID, projectName, req, "")
+	if in.Identity != nil {
+		recordExternalIdentityChange(ctx, ouID, projectName, req.Name, in.Identity)
+	}
+	if in.Identity != nil && in.Identity.ExcludesThunder() {
+		// Its identity provider decides its access: nothing is created in Thunder.
+		s.logger.Info("CreateAgent: agent has an external identity; Thunder provisioning skipped",
+			"agentName", req.Name, "claimCount", len(in.Identity.Claims))
+	} else {
+		s.provisionAgentIdentities(ctx, ouID, projectName, req, "")
+	}
 	s.logger.Info("Agent created", "agentName", req.Name, "ouID", ouID, "projectName", projectName)
 	return nil
 }
@@ -297,7 +309,7 @@ func (s *agentManagerService) CreateAgent(ctx context.Context, ouID string, proj
 // AgentThunderProvisioningService.ProvisionForAgent). Returns whether
 // provisioning was started, false when this deployment injects no provisioning
 // implementation or the environments could not be listed.
-func (s *agentManagerService) provisionAgentIdentities(ctx context.Context, ouID, projectName string, req *spec.CreateAgentRequest, awaitEnv string) bool {
+func (s *agentManagerService) provisionAgentIdentities(ctx context.Context, ouID, projectName string, req *apiv1.CreateAgentRequest, awaitEnv string) bool {
 	if s.agentThunderProvisioning == nil {
 		return false
 	}
@@ -328,18 +340,64 @@ func (s *agentManagerService) provisionAgentIdentities(ctx context.Context, ouID
 	return true
 }
 
-func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *spec.UpdateAgentBasicInfoRequest) (*models.AgentResponse, error) {
-	ext, err := coreext.Blocks(req.Extensions)
+// AgentIdentityUpdate says what an agent update does to the agent's identity
+// from a trusted identity provider. The zero value keeps the stored identity
+// untouched.
+type AgentIdentityUpdate struct {
+	// Set makes Identity the agent's identity; nil is not supported on update.
+	Set      bool
+	Identity *apiv1.AgentIdentity
+}
+
+// UpdateAgentBasicInfo writes the agent's details and, when identity.Set, its
+// identity, in one transaction.
+func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest, identity AgentIdentityUpdate) (*models.AgentResponse, error) {
+	if identity.Set && identity.Identity == nil {
+		return nil, fmt.Errorf("%w: spec.identity cannot be removed; delete and recreate the agent to change identity mode", utils.ErrImmutableFieldChange)
+	}
+	in := repositories.UpdateAgentInput{DisplayName: req.DisplayName, Description: req.Description, Labels: req.Labels, SetIdentity: identity.Set}
+	if identity.Set && identity.Identity != nil {
+		validated, err := validateAgentIdentity(identity.Identity)
+		if err != nil {
+			s.logger.Debug("UpdateAgent: invalid agent identity", "agentName", agentName, "field", identityFieldOf(err))
+			return nil, err
+		}
+		in.Identity = validated
+	}
+	identityChanged, err := s.platform.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, in)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.platform.UpdateAgentBasicInfo(ctx, ouID, projectName, agentName, req.DisplayName, req.Description, req.Labels, ext); err != nil {
-		return nil, err
+	if identityChanged {
+		recordExternalIdentityChange(ctx, ouID, projectName, agentName, in.Identity)
+		claimCount := 0
+		if in.Identity != nil {
+			claimCount = len(in.Identity.Claims)
+		}
+		s.logger.Info("UpdateAgent: agent's external identity changed",
+			"agentName", agentName, "hasIdentity", in.Identity != nil, "claimCount", claimCount)
 	}
 	return s.platform.GetAgent(ctx, ouID, projectName, agentName)
 }
 
-func (s *agentManagerService) GenerateName(ctx context.Context, ouID string, payload spec.ResourceNameRequest) (string, error) {
+// recordExternalIdentityChange records that the agent's identity from a
+// trusted identity provider was set or changed. Ancillary:
+// the request's own agent:create or agent:update record is still written.
+// Fail-open: the control plane issues no credential for such an identity. Claim names only.
+func recordExternalIdentityChange(ctx context.Context, ouID, projectName, agentName string, identity *models.AgentIdentity) {
+	opts := []audit.Option{
+		audit.Org(ouID),
+		audit.ResourceNamed(audit.ResourceAgent, agentName, agentName),
+		audit.Project(projectName),
+		audit.Detail("agentName", agentName),
+		audit.Detail("identityChanged", true),
+	}
+	opts = append(opts, audit.Detail("change", "set"), audit.Detail("source", string(identity.Source)),
+		audit.Detail("claimKeys", identity.ClaimKeys()))
+	audit.RecordAncillary(ctx, audit.ActionAgentExternalIdentityUpdate, opts...)
+}
+
+func (s *agentManagerService) GenerateName(ctx context.Context, ouID string, payload apiv1.ResourceNameRequest) (string, error) {
 	s.logger.Info("Generating resource name", "resourceType", payload.ResourceType, "displayName", payload.DisplayName, "ouID", ouID)
 	// Validate organization exists
 	org, err := s.platform.GetOrganization(ctx, ouID)
@@ -468,7 +526,8 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 	// refusal leaves the agent and everything it owns in place. The check and
 	// the delete share one operation, so they see the same modules.
 	ctx = coreext.Start(ctx, modkit.ResourceAgent)
-	if err := s.platform.CheckDeleteAgent(ctx, ouID, projectName, agentName); err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
+	target, err := s.platform.CheckDeleteAgent(ctx, ouID, projectName, agentName)
+	if err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
 		return err
 	}
 
@@ -487,6 +546,15 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		return auditErr
 	}
 
+	if err := s.platform.MarkAgentDeleting(ctx, ouID, projectName, target); err != nil {
+		if errors.Is(err, utils.ErrAgentNotFound) {
+			deleteAttempt.Complete(ctx, nil)
+			return nil
+		}
+		deleteAttempt.Complete(ctx, err)
+		return err
+	}
+
 	// Identities are revoked before the agent row goes, while their rows still
 	// name what to revoke. Modules revoke theirs in agent.deleted handlers.
 	cleanupCtx, cancel := detachedCleanupContext(ctx)
@@ -495,8 +563,10 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		s.agentThunderProvisioning.DeleteAllBindings(cleanupCtx, ouID, projectName, agentName)
 	}
 
-	err := s.platform.DeleteAgent(ctx, ouID, projectName, agentName)
-	deleteAttempt.Complete(ctx, err)
+	deleteCtx, cancelDelete := detachedCleanupContext(ctx)
+	defer cancelDelete()
+	err = s.platform.DeleteMarkedAgent(deleteCtx, ouID, projectName, target)
+	deleteAttempt.Complete(deleteCtx, err)
 	if err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
 		s.logger.Error("Failed to delete agent", "agentName", agentName, "error", err)
 		return err
@@ -527,6 +597,10 @@ func (s *agentManagerService) GetAgentIdentity(ctx context.Context, ouID string,
 	// No provisioning implementation: no identities to report.
 	if s.agentThunderProvisioning == nil {
 		return []models.AgentIdentityEnvironmentView{}, nil
+	}
+	// An identity from a trusted identity provider has no control-plane-issued identities.
+	if excluded, err := s.excludesThunder(ctx, ouID, projectName, agentName); err != nil || excluded {
+		return []models.AgentIdentityEnvironmentView{}, err
 	}
 	views, err := s.agentThunderProvisioning.GetIdentityViews(ctx, ouID, projectName, agentName)
 	if err != nil {
@@ -575,11 +649,14 @@ func (s *agentManagerService) requireVisibleEnvironment(ctx context.Context, ouI
 // one environment, if that environment is part of this project's deployment
 // pipeline.
 func (s *agentManagerService) GetAgentRoles(ctx context.Context, ouID, projectName, agentName, environmentName string) ([]thundersvc.ThunderRole, error) {
-	if s.agentThunderProvisioning == nil {
-		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, environmentName)
-	}
 	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
 		return nil, err
+	}
+	if excluded, err := s.excludesThunder(ctx, ouID, projectName, agentName); err != nil || excluded {
+		return []thundersvc.ThunderRole{}, err
+	}
+	if s.agentThunderProvisioning == nil {
+		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, environmentName)
 	}
 	return s.agentThunderProvisioning.GetAgentRoles(ctx, ouID, projectName, agentName, environmentName)
 }
@@ -588,11 +665,14 @@ func (s *agentManagerService) GetAgentRoles(ctx context.Context, ouID, projectNa
 // one environment, if that environment is part of this project's deployment
 // pipeline.
 func (s *agentManagerService) GetAgentGroups(ctx context.Context, ouID, projectName, agentName, environmentName string) ([]thundersvc.ThunderGroup, error) {
-	if s.agentThunderProvisioning == nil {
-		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, environmentName)
-	}
 	if err := s.requireVisibleEnvironment(ctx, ouID, projectName, environmentName); err != nil {
 		return nil, err
+	}
+	if excluded, err := s.excludesThunder(ctx, ouID, projectName, agentName); err != nil || excluded {
+		return []thundersvc.ThunderGroup{}, err
+	}
+	if s.agentThunderProvisioning == nil {
+		return nil, fmt.Errorf("%w: %s in %s", utils.ErrAgentIdentityNotProvisioned, agentName, environmentName)
 	}
 	return s.agentThunderProvisioning.GetAgentGroups(ctx, ouID, projectName, agentName, environmentName)
 }
@@ -604,6 +684,9 @@ func (s *agentManagerService) GetAgentGroups(ctx context.Context, ouID, projectN
 // force a second call to fetch it separately. ProvisioningType is included
 // so the caller can tell which kind of agent this is without a separate lookup.
 func (s *agentManagerService) RegenerateAgentIdentitySecret(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (*models.AgentRegenerateSecretResponse, error) {
+	if err := s.refuseExternalIdentity(ctx, ouID, projectName, agentName); err != nil {
+		return nil, err
+	}
 	if s.agentThunderProvisioning == nil {
 		return nil, utils.ErrAgentIdentityNotProvisioned
 	}
@@ -625,6 +708,9 @@ func (s *agentManagerService) RegenerateAgentIdentitySecret(ctx context.Context,
 // It never returns a usable secret — an explicit regenerate is required
 // afterward to restore access.
 func (s *agentManagerService) RevokeAgentIdentitySecret(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentRevokeSecretResponse, error) {
+	if err := s.refuseExternalIdentity(ctx, ouID, projectName, agentName); err != nil {
+		return models.AgentRevokeSecretResponse{}, err
+	}
 	if s.agentThunderProvisioning == nil {
 		return models.AgentRevokeSecretResponse{}, utils.ErrAgentIdentityNotProvisioned
 	}
@@ -651,6 +737,9 @@ func (s *agentManagerService) RevokeAgentIdentitySecret(ctx context.Context, ouI
 // new happened, here's the current state) and 202 (provisioning was just
 // kicked off in the background).
 func (s *agentManagerService) ProvisionAgentIdentity(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentIdentityEnvironmentView, bool, error) {
+	if err := s.refuseExternalIdentity(ctx, ouID, projectName, agentName); err != nil {
+		return models.AgentIdentityEnvironmentView{}, false, err
+	}
 	if s.agentThunderProvisioning == nil {
 		return models.AgentIdentityEnvironmentView{}, false, utils.ErrAgentIdentityNotProvisioned
 	}
@@ -698,6 +787,11 @@ func (s *agentManagerService) ProvisionAgentIdentity(ctx context.Context, ouID s
 			return v, alreadyExisted, nil
 		}
 	}
+	// The write-ahead refuses an agent that got an external identity after the
+	// check above; answer that rather than a missing binding.
+	if err := s.refuseExternalIdentity(ctx, ouID, projectName, agentName); err != nil {
+		return models.AgentIdentityEnvironmentView{}, alreadyExisted, err
+	}
 	// Upsert inside ProvisionForEnvironmentIfMissing is synchronous, so the row
 	// (at minimum PENDING) must already be visible to this read.
 	return models.AgentIdentityEnvironmentView{}, alreadyExisted, fmt.Errorf("agent thunder binding for %s/%s vanished immediately after being provisioned", agentName, environmentName)
@@ -706,6 +800,9 @@ func (s *agentManagerService) ProvisionAgentIdentity(ctx context.Context, ouID s
 // RetryAgentIdentityProvisioning resets a failed AgentID binding and
 // re-attempts provisioning, for both Internal and External agents.
 func (s *agentManagerService) RetryAgentIdentityProvisioning(ctx context.Context, ouID string, projectName string, agentName string, environmentName string) (models.AgentIdentityEnvironmentView, error) {
+	if err := s.refuseExternalIdentity(ctx, ouID, projectName, agentName); err != nil {
+		return models.AgentIdentityEnvironmentView{}, err
+	}
 	if s.agentThunderProvisioning == nil {
 		return models.AgentIdentityEnvironmentView{}, utils.ErrAgentIdentityNotProvisioned
 	}
