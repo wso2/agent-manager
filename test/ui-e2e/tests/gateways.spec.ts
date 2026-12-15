@@ -37,8 +37,8 @@ test.describe('gateways', () => {
       gatewayId = page.url().split('/').pop();
       await expect(setup.created).toBeVisible();
 
-      // The configure command carries the registration token.
-      await setup.copyConfigure.click();
+      // The token Secret command carries the registration token.
+      await setup.copyTokenCommand.click();
       command = await page.evaluate(() => navigator.clipboard.readText());
       expect(command.length).toBeGreaterThan(20);
       await setup.finishLater.click();
@@ -56,7 +56,7 @@ test.describe('gateways', () => {
       // Registration issued the first token.
       await expect(revoke).toHaveCount(1);
       // The listing shows only the token's start, enough to match it to the
-      // token in the configure command.
+      // token in the copied command.
       await expect(view.tokenPrefixes).toHaveCount(1);
       const shown = (await view.tokenPrefixes.textContent()) ?? '';
       const prefix = shown.split('-•')[0];

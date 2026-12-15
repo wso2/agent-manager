@@ -1,0 +1,13 @@
+# Mode gateway: one gateway, gw, for the Agent Manager release amp in namespace
+# amp. Rendered by the Helm smoke workflow's lint and template checks.
+mode: gateway
+gateway:
+  controlPlane:
+    url: https://amp.amp.svc:9243
+    token:
+      existingSecret: gw-token
+    caSecret: amp-ca
+  amp:
+    jwksUrl: http://amp.amp.svc:8080/auth/external/jwks.json
+  listener:
+    host: gw-gateway-runtime.gw.svc
