@@ -25970,6 +25970,12 @@ components:
           type: string
         help:
           type: string
+        docsPath:
+          type: string
+          description: >-
+            The docs site path of the guide section that says where to find the value and the
+            permissions it needs, such as "/guides/shadow-agent-discovery/#openai"; append it to the
+            docs site URL. Set only on the fields that take a credential or an ID from the platform.
         defaultBool:
           type: boolean
         option:

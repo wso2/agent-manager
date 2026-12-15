@@ -223,6 +223,7 @@ func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Req
 			fs := spec.ShadowFieldSpec{
 				Key: f.Key, Label: f.Label, Kind: f.Kind, Required: f.Required,
 				Placeholder: optionalString(f.Placeholder), Help: optionalString(f.Help), Option: optionalString(f.Option),
+				DocsPath: optionalString(f.DocsPath),
 			}
 			if f.Recommended {
 				rec := true

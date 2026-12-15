@@ -68,6 +68,13 @@ type FieldSpec struct {
 	Required    bool
 	Placeholder string
 	Help        string
+	// DocsPath is the docs site path of the section of the Shadow Agent
+	// Discovery guide that says where to find the value and the permissions it
+	// needs, linking the platform's own pages. The console links to it under
+	// the field, prefixed with the docs site of its version, so the guide can
+	// change its links without a product change. Set on the fields that take a
+	// credential or an ID from the platform.
+	DocsPath string
 	// DefaultBool is a checkbox's initial state.
 	DefaultBool bool
 	// Option, when set, names the checkbox that shows this field; a
@@ -248,6 +255,16 @@ const SectionServices = "Services to scan"
 // ReasonServiceOff is recorded for the calls of an unticked service.
 const ReasonServiceOff = "not selected for this platform"
 
+// DocsGuide is the docs site path of the Shadow Agent Discovery guide; the
+// console prefixes it with the docs site of its version.
+const DocsGuide = "/guides/shadow-agent-discovery/"
+
+// docsSection is the path of a section of the guide, by its heading's anchor,
+// such as "openai" for "### OpenAI".
+func docsSection(anchor string) string {
+	return DocsGuide + "#" + anchor
+}
+
 // serviceField is the checkbox of an optional service, ticked by default.
 func serviceField(key, label, help string) FieldSpec {
 	return FieldSpec{Key: key, Label: label, Kind: FieldCheckbox, DefaultBool: true, Help: help, Section: SectionServices}
@@ -265,13 +282,23 @@ var azureEndpoints = []EndpointSpec{
 }
 
 var azureFields = []FieldSpec{
-	{Key: "tenantId", Label: "Directory (tenant) ID", Kind: FieldText, Required: true, Placeholder: "e.g. 72f988bf-86f1-41af-91ab-2d7cd011db47"},
-	{Key: "clientId", Label: "Application (client) ID", Kind: FieldText, Required: true, Placeholder: "e.g. 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b"},
-	{Key: "clientSecret", Label: "Client secret", Kind: FieldSecret, Required: true, Placeholder: "Client secret value"},
+	{
+		Key: "tenantId", Label: "Directory (tenant) ID", Kind: FieldText, Required: true, Placeholder: "e.g. 72f988bf-86f1-41af-91ab-2d7cd011db47",
+		DocsPath: docsSection("microsoft-foundry"),
+	},
+	{
+		Key: "clientId", Label: "Application (client) ID", Kind: FieldText, Required: true, Placeholder: "e.g. 0f1e2d3c-4b5a-6978-8a9b-0c1d2e3f4a5b",
+		DocsPath: docsSection("microsoft-foundry"),
+	},
+	{
+		Key: "clientSecret", Label: "Client secret", Kind: FieldSecret, Required: true, Placeholder: "Client secret value",
+		DocsPath: docsSection("microsoft-foundry"),
+	},
 	{Key: OptAllSubscriptions, Label: "Scan every subscription the app can read", Kind: FieldCheckbox, DefaultBool: true},
 	{
 		Key: "subscriptionIds", Label: "Subscription IDs", Kind: FieldList, Placeholder: "e.g. 00000000-0000-0000-0000-000000000000",
 		Required: true, Option: "!" + OptAllSubscriptions, Help: "The subscriptions to scan.",
+		DocsPath: docsSection("microsoft-foundry"),
 	},
 }
 
@@ -289,6 +316,7 @@ var providerSpecs = []ProviderSpec{
 				Key: FieldScopedKeys, Label: "Project keys", Kind: FieldKeyMap, Required: true, Placeholder: "Project label, e.g. proj_abc123",
 				Help: "One read-only project key (scope api.agents.read or api.all.read) per project. OpenAI finds the project " +
 					"from the key itself and never checks the ID you enter: it is only a label, shown as the agents' scope.",
+				DocsPath: docsSection("openai"),
 			},
 		},
 		Permissions: []PermissionSpec{
@@ -323,7 +351,8 @@ var providerSpecs = []ProviderSpec{
 		Fields: []FieldSpec{
 			{
 				Key: FieldScopedKeys, Label: "Workspace keys", Kind: FieldKeyMap, Required: true, Placeholder: "wrkspc_01ABC...",
-				Help: "An API key per workspace ID. Managed Agents are listed per workspace, with that workspace's key.",
+				Help:     "An API key per workspace ID. Managed Agents are listed per workspace, with that workspace's key.",
+				DocsPath: docsSection("anthropic"),
 			},
 		},
 		Permissions: []PermissionSpec{
@@ -360,12 +389,22 @@ var providerSpecs = []ProviderSpec{
 		},
 		Fields: []FieldSpec{
 			{Key: "regions", Label: "Regions", Kind: FieldList, Required: true, Placeholder: "e.g. us-east-1"},
-			{Key: "accessKeyId", Label: "Access key ID", Kind: FieldText, Required: true, Placeholder: "AKIA..."},
-			{Key: "secretAccessKey", Label: "Secret access key", Kind: FieldSecret, Required: true},
-			{Key: "sessionToken", Label: "Session token", Kind: FieldSecret, Advanced: true},
+			{
+				Key: "accessKeyId", Label: "Access key ID", Kind: FieldText, Required: true, Placeholder: "AKIA...",
+				DocsPath: docsSection("amazon-bedrock"),
+			},
+			{
+				Key: "secretAccessKey", Label: "Secret access key", Kind: FieldSecret, Required: true,
+				DocsPath: docsSection("amazon-bedrock"),
+			},
+			{
+				Key: "sessionToken", Label: "Session token", Kind: FieldSecret, Advanced: true,
+				DocsPath: docsSection("amazon-bedrock"),
+			},
 			{
 				Key: "roleArn", Label: "Role to assume", Kind: FieldText, Placeholder: "arn:aws:iam::123456789012:role/AmpShadowDiscovery",
 				Help: "A cross-account read-only role. When set, the access key is used only to assume it.", Advanced: true,
+				DocsPath: docsSection("amazon-bedrock"),
 			},
 			{Key: "externalId", Label: "External ID", Kind: FieldText, Advanced: true},
 			serviceField(OptBedrockAgentCore, "Scan AgentCore runtimes",
@@ -412,13 +451,19 @@ var providerSpecs = []ProviderSpec{
 			{Key: EPGoogleRegistry, Label: "Agent Registry", Default: "https://agentregistry.googleapis.com", OfficialHostSuffixes: []string{"agentregistry.googleapis.com"}, Option: OptGoogleRegistry},
 		},
 		Fields: []FieldSpec{
-			{Key: "projectIds", Label: "Project IDs", Kind: FieldList, Required: true, Placeholder: "e.g. my-agents-project"},
+			{
+				Key: "projectIds", Label: "Project IDs", Kind: FieldList, Required: true, Placeholder: "e.g. my-agents-project",
+				DocsPath: docsSection("google-agent-platform"),
+			},
 			{
 				Key: OptGoogleAllLocations, Label: "Find every location automatically", Kind: FieldCheckbox, DefaultBool: true,
 				Help: "Lists the locations where Agent Runtime and the Agent Registry are available to each project, and scans every one.",
 			},
 			{Key: "locations", Label: "Locations", Kind: FieldList, Required: true, Option: "!" + OptGoogleAllLocations, Placeholder: "e.g. us-central1"},
-			{Key: "serviceAccountJson", Label: "Service account key (JSON)", Kind: FieldSecret, Required: true, Placeholder: "{\"type\": \"service_account\", ...}"},
+			{
+				Key: "serviceAccountJson", Label: "Service account key (JSON)", Kind: FieldSecret, Required: true, Placeholder: "{\"type\": \"service_account\", ...}",
+				DocsPath: docsSection("google-agent-platform"),
+			},
 			{Key: OptGlobalMulti, Label: "Include the global Agent Registry location and the us/eu multi-regions", Kind: FieldCheckbox, DefaultBool: true, Advanced: true, Option: "!" + OptGoogleAllLocations},
 			serviceField(OptGoogleRuntime, "Scan Agent Runtime engines", "Deployed agents (reasoning engines)."),
 			serviceField(OptGoogleRegistry, "Scan the Agent Registry", "Registered agents."),

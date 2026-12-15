@@ -17,6 +17,7 @@
 package shadowagents
 
 import (
+	"net/url"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -24,6 +25,50 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
+
+// docsAnchors is the anchor of each AI platform's section in the Shadow Agent
+// Discovery guide: the id the docs site gives its heading ("### OpenAI").
+var docsAnchors = map[string]string{
+	models.ShadowProviderOpenAI:    "openai",
+	models.ShadowProviderAnthropic: "anthropic",
+	models.ShadowProviderBedrock:   "amazon-bedrock",
+	models.ShadowProviderGoogle:    "google-agent-platform",
+	models.ShadowProviderFoundry:   "microsoft-foundry",
+}
+
+// TestFieldDocsPaths: every credential an AI platform's form takes links to its
+// platform's section of the Shadow Agent Discovery guide, as a docs site path
+// (never a full URL: the console prefixes the docs site of its version).
+func TestFieldDocsPaths(t *testing.T) {
+	for _, p := range Providers() {
+		for _, f := range p.Fields {
+			if f.DocsPath != "" {
+				assert.Equal(t, DocsGuide+"#"+docsAnchors[p.Provider], f.DocsPath, "%s %s", p.Provider, f.Key)
+				u, err := url.Parse(f.DocsPath)
+				require.NoError(t, err, "%s %s", p.Provider, f.Key)
+				assert.Empty(t, u.Scheme, "%s %s is a path", p.Provider, f.Key)
+				assert.Empty(t, u.Host, "%s %s is a path", p.Provider, f.Key)
+			}
+			if p.HoldsCredential() && (f.Kind == FieldSecret || f.Kind == FieldKeyMap) {
+				assert.NotEmpty(t, f.DocsPath, "%s %s is a credential, so it says where to find it", p.Provider, f.Key)
+			}
+		}
+	}
+	assert.Equal(t, "/guides/shadow-agent-discovery/", DocsGuide)
+	for provider, keys := range map[string][]string{
+		models.ShadowProviderBedrock: {"accessKeyId", "secretAccessKey", "sessionToken", "roleArn"},
+		models.ShadowProviderFoundry: {"tenantId", "clientId", "clientSecret", "subscriptionIds"},
+		models.ShadowProviderGoogle:  {"projectIds", "serviceAccountJson"},
+	} {
+		spec, ok := Provider(provider)
+		require.True(t, ok, provider)
+		for _, key := range keys {
+			f, ok := spec.Field(key)
+			require.True(t, ok, key)
+			assert.Equal(t, DocsGuide+"#"+docsAnchors[provider], f.DocsPath, key)
+		}
+	}
+}
 
 // TestGitHubIsGitHubComOnly: GitHub has no self-hosted server URL.
 func TestGitHubIsGitHubComOnly(t *testing.T) {
