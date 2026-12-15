@@ -155,8 +155,30 @@ const (
 	EPGoogleAIPlatform    = "aiplatform"
 	EPGoogleAIPlatformRep = "aiplatformMultiRegion"
 	EPGoogleRegistry      = "agentRegistry"
-	EPGitHubAPI           = "api"
+	// EPGitHubAPI is the key a GitHub connection stored a self-hosted server's
+	// API URL under. Self-hosted GitHub servers are no longer supported: the
+	// form has no GitHub endpoint, and a connection that still holds one gets
+	// no scan command (see SelfHostedGitHub).
+	EPGitHubAPI = "api"
 )
+
+// GitHubAPIURL is the API of github.com, the only GitHub a source code scan
+// scans.
+const GitHubAPIURL = "https://api.github.com"
+
+// SelfHostedGitHub reports whether a GitHub connection was saved with a
+// self-hosted server's API URL (GitHub Enterprise Server, or GitHub Enterprise
+// Cloud with data residency), from before self-hosted servers were removed.
+func SelfHostedGitHub(cfg models.ShadowConnectionConfig) bool {
+	v := strings.TrimSpace(cfg.Endpoints[EPGitHubAPI])
+	return v != "" && !IsGitHubComAPI(v)
+}
+
+// IsGitHubComAPI reports whether an API URL is github.com's, the one a GitHub
+// connection scans (and, before self-hosted servers were removed, its default).
+func IsGitHubComAPI(v string) bool {
+	return strings.EqualFold(strings.TrimRight(strings.TrimSpace(v), "/"), GitHubAPIURL)
+}
 
 // Option (checkbox) keys.
 const (
@@ -477,13 +499,9 @@ var sourceHostSpecs = []ProviderSpec{
 		DisplayName: "GitHub",
 		SourceHost:  true,
 		Description: "Repositories of a GitHub organization or user account: agent framework and model SDK dependencies, MCP and A2A configuration, and agent code.",
-		Endpoints: []EndpointSpec{{
-			// No official hosts: a self-hosted server can be on any host, so
-			// none is warned about.
-			Key: EPGitHubAPI, Label: "GitHub API URL", Default: "https://api.github.com", Advanced: true,
-			Help: "Change only for GitHub Enterprise Server (https://HOST/api/v3) or GitHub Enterprise Cloud with " +
-				"data residency (https://api.SUBDOMAIN.ghe.com).",
-		}},
+		// github.com only: a self-hosted server (GitHub Enterprise Server,
+		// GHE.com) is not supported, so there is no endpoint to change.
+		Endpoints: []EndpointSpec{},
 		Fields: []FieldSpec{
 			{
 				Key: "organization", Label: "Organization or user account", Kind: FieldText, Required: true, Placeholder: "e.g. my-org",
@@ -511,11 +529,6 @@ var sourceHostSpecs = []ProviderSpec{
 					"If the organization requires approval of fine-grained tokens, the token can read only public resources until an organization owner approves it.",
 					"Do not use a classic token: its repo scope also grants write access.",
 				},
-			},
-			{
-				Title:   "GitHub Enterprise Server",
-				Summary: "Point the connection at your server instead of github.com.",
-				Items:   []string{"Open Self-hosted server and set GitHub API URL to your server's API address, which ends in /api/v3."},
 			},
 		},
 		Docs: []string{"https://docs.github.com/en/authentication/keeping-your-account-and-data-secure/managing-your-personal-access-tokens"},

@@ -407,7 +407,7 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		assert.Equal(t, storedSecret, secret.SecretAccessKey)
 	})
 
-	t.Run("a source host has no credential, so its server can change", func(t *testing.T) {
+	t.Run("a GitHub source has no server URL to change", func(t *testing.T) {
 		repo, stored := storedShadowConnection(t, models.ShadowConnection{
 			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
 			Config: models.ShadowConnectionConfig{
@@ -417,12 +417,69 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		stored.SecretEncrypted = nil
 		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
 			Name: "GitHub", Provider: models.ShadowProviderGitHub,
-			// A self-hosted server over plain http is supported.
-			Endpoints: map[string]string{sa.EPGitHubAPI: "http://ghes.example.com/api/v3"},
+			// Self-hosted servers are no longer supported.
+			Endpoints: map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), "self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer supported")
+	})
+
+	t.Run("the github.com API URL, the old default, is accepted and not stored", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints:    map[string]string{sa.EPGitHubAPI: sa.GitHubAPIURL},
+				Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		// A client that sends back what it read.
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Endpoints: map[string]string{sa.EPGitHubAPI: "https://API.github.com/"},
 			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, "http://ghes.example.com/api/v3", stored.Config.Endpoints[sa.EPGitHubAPI])
+		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+	})
+
+	t.Run("a blank API URL is taken as not given", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints: sa.DefaultEndpoints(models.ShadowProviderGitHub), Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		for _, blank := range []string{"", "   "} {
+			_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+				Name: "GitHub", Provider: models.ShadowProviderGitHub,
+				Endpoints: map[string]string{sa.EPGitHubAPI: blank},
+				Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+			})
+			require.NoError(t, err, "api %q", blank)
+			assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+		}
+	})
+
+	t.Run("saving a source stored with a self-hosted server drops its URL", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints:    map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+				Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		require.True(t, sa.SelfHostedGitHub(stored.Config))
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Settings: map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.NoError(t, err)
+		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+		assert.False(t, sa.SelfHostedGitHub(stored.Config))
 	})
 }
 

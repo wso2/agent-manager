@@ -426,7 +426,7 @@ import { latestCloudScan, ScanStatusChip } from "./shadowUi";
 import { SourceScanGuide } from "./subComponents/SourceScanGuide";
 import { DocLinks } from "./subComponents/PermissionsPanel";
 import { GenerateCommandDialog } from "./subComponents/GenerateCommandDialog";
-import { ConnectionEditor } from "./subComponents/ConnectionEditor";
+import { ConnectionEditor, isSelfHostedGitHub } from "./subComponents/ConnectionEditor";
 import {
   csvValue,
   exampleCsv,
@@ -2411,16 +2411,7 @@ describe("GenerateCommandDialog", () => {
 describe("ConnectionEditor (source code repositories)", () => {
   const githubSpec = (): ShadowProviderSpec =>
     sourceHostSpec({
-      endpoints: [
-        {
-          key: "api",
-          label: "GitHub API URL",
-          default: "https://api.github.com",
-          placeholders: [],
-          advanced: true,
-          help: "Change only for GitHub Enterprise Server.",
-        },
-      ],
+      // github.com only: no API URL to change.
       fields: [
         { key: "organization", label: "Organization or user account", kind: "text", required: true },
         { key: "allRepositories", label: "Scan every repository", kind: "checkbox", required: false },
@@ -2697,6 +2688,71 @@ describe("ConnectionEditor (source code repositories)", () => {
     expect(commandText()).toContain("--ai-review");
     fireEvent.click(ai);
     expect(commandText()).not.toContain("--ai-review");
+  });
+
+  it("scans github.com only: no server URL to set and no connection test", () => {
+    openNew();
+    expect(
+      screen.queryByText(/GitHub API URL|Self-hosted|Enterprise Server/),
+    ).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: /Advanced configuration/ })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Test connection" })).not.toBeInTheDocument();
+    expect(commandText()).not.toContain("--github-api-url");
+  });
+
+  it("never passes a stored self-hosted server URL to the scan command", () => {
+    hoisted.providers = [githubSpec()];
+    hoisted.connection = connection({
+      id: "c7",
+      name: "Acme repos",
+      provider: "github",
+      endpoints: { api: "https://ghes.example.com/api/v3" },
+      settings: { organization: "acme", allRepositories: true },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+      </Routes>,
+      "/c7/edit",
+    );
+    expect(
+      screen.getByText(/saved with a self-hosted GitHub server, which is no longer supported/),
+    ).toBeInTheDocument();
+    expect(commandText()).toContain("--github-org acme --all-repos");
+    expect(commandText()).not.toMatch(/github-api-url|ghes\.example\.com/);
+    fireEvent.click(screen.getByRole("button", { name: "Save and get command" }));
+    // Saved even unchanged, without the stored URL: saving drops it.
+    expect(hoisted.updateConnection).toHaveBeenCalledTimes(1);
+    expect(hoisted.updateConnection.mock.calls[0][0].endpoints).toEqual({});
+  });
+
+  it("treats a source saved with the github.com API URL as an ordinary one", () => {
+    hoisted.providers = [githubSpec()];
+    hoisted.connection = connection({
+      id: "c7",
+      name: "Acme repos",
+      provider: "github",
+      // Earlier versions stored the default.
+      endpoints: { api: "https://api.github.com" },
+      settings: { organization: "acme", allRepositories: true },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+      </Routes>,
+      "/c7/edit",
+    );
+    expect(screen.queryByText(/self-hosted GitHub server/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Save and get command" }));
+    // Unchanged: nothing to save, the command is issued.
+    expect(hoisted.updateConnection).not.toHaveBeenCalled();
+    expect(hoisted.generate).toHaveBeenCalledTimes(1);
   });
 
   it("shows the scan command next to the form, following the organization field", () => {
@@ -3415,5 +3471,20 @@ describe("inventory file helpers", () => {
     expect(exampleCsv(fields).split("\n")[0]).toBe("id,name,owner,labels");
     expect(csvValue("plain")).toBe("plain");
     expect(csvValue('a "b"')).toBe('"a ""b"""');
+  });
+});
+
+describe("isSelfHostedGitHub", () => {
+  it("is true only for a GitHub source saved with another server", () => {
+    const gh = (api?: string) =>
+      connection({ provider: "github", endpoints: api === undefined ? {} : { api } });
+    expect(isSelfHostedGitHub(gh("https://ghes.example.com/api/v3"))).toBe(true);
+    expect(isSelfHostedGitHub(gh("https://api.github.com"))).toBe(false);
+    expect(isSelfHostedGitHub(gh(" https://API.github.com/ "))).toBe(false);
+    expect(isSelfHostedGitHub(gh())).toBe(false);
+    expect(isSelfHostedGitHub(gh(""))).toBe(false);
+    expect(isSelfHostedGitHub(connection({ endpoints: { api: "https://proxy.example.com" } })))
+      .toBe(false);
+    expect(isSelfHostedGitHub(undefined)).toBe(false);
   });
 });
