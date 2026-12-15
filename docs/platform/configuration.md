@@ -201,7 +201,6 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `CONSOLE_VALIDATE_ID_TOKEN` | `console.validate_id_token` |  | Validate ID tokens in the console. |
 | `CONSOLE_DISABLE_AUTH` | `console.disable_auth` |  | Turn sign-in off (development only). |
 | `CONSOLE_MAX_REQUEST_BODY_BYTES` | `console.max_request_body_bytes` |  | Largest request the console sends. |
-| `CONSOLE_ENABLE_UI_MARKETPLACE` | `console.enable_ui_marketplace` |  | Show the UI module marketplace. |
 | `CONSOLE_PROMPTS_BASE_URL` | `console.prompts_base_url` |  | Prompt catalog URL. |
 | `CONSOLE_GUARDRAILS_CATALOG_URL` | `console.guardrails_catalog_url` |  | Guardrail catalog URL. |
 | `CONSOLE_GUARDRAILS_DEFINITION_BASE_URL` | `console.guardrails_definition_base_url` |  | Guardrail definitions URL. |

@@ -75,8 +75,7 @@ import {
   type ExternalModule,
   type UIModuleStatusMap,
 } from "@agent-management-platform/views";
-import { matchPath, useLocation, useParams } from "react-router-dom";
-import { moduleSetupHref } from "../pages/ModuleManager/routes";
+import { matchPath, useLocation } from "react-router-dom";
 import { useRuntimeConfig } from "@agent-management-platform/api-client";
 
 export interface ActivePluginRoute {
@@ -133,11 +132,8 @@ interface PluginHostValue {
   probes: ActivationProbeSpec[];
   states: Record<string, PluginActivationState>;
   report: (key: string, state: PluginActivationState) => void;
-  /** Each module's install phase (detection plus setup-page changes). */
+  /** Each module's install phase, from its detection hook. */
   phases: Record<string, UIModuleInstallPhase>;
-  /** Install phases set on setup pages; in memory only for now. */
-  installOverrides: Record<string, UIModuleInstallPhase>;
-  setInstallPhase: (moduleId: string, phase: UIModuleInstallPhase | undefined) => void;
   /** Modules and "<module>/<plugin>" keys the server's modules list turns off. */
   disabled: Set<string>;
   /** True until the server's modules list has loaded: non-core plugins wait for it. */
@@ -168,8 +164,6 @@ const PluginHostContext = createContext<PluginHostValue>({
   states: {},
   report: () => {},
   phases: {},
-  installOverrides: {},
-  setInstallPhase: () => {},
   disabled: new Set(),
   manifestPending: false,
   gatedPlugins: new Set(),
@@ -232,7 +226,6 @@ function requiredPageFor(
   let component = pages.get(cacheKey);
   if (!component) {
     const Page = () => {
-      const { orgId } = useParams();
       const { pathname } = useLocation();
       const title = labelAt(plugin, pathname) ?? plugin.name;
       return requires.type === "config-module" ? (
@@ -247,7 +240,6 @@ function requiredPageFor(
           title={title}
           module={requires.name ?? requires.module}
           reason="not-installed"
-          setupHref={moduleSetupHref(orgId, requires.module)}
         />
       );
     };
@@ -354,13 +346,10 @@ const installKey = (moduleId: string) => `install:${moduleId}`;
 function installPhaseOf(
   module: UIModuleManifest,
   states: Record<string, PluginActivationState>,
-  installOverrides: Record<string, UIModuleInstallPhase>,
   manifestPending: boolean,
 ): UIModuleInstallPhase {
   if (module.core) return "installed";
   if (manifestPending) return "checking";
-  const override = installOverrides[module.id];
-  if (override) return override;
   if (!module.installation?.useDetect) return "installed";
   const detected = states[installKey(module.id)];
   if (detected === undefined) return "checking";
@@ -492,21 +481,6 @@ export function PluginProvider({
     return ids;
   }, [catalog]);
 
-  const [installOverrides, setInstallOverrides] = useState<
-    Record<string, UIModuleInstallPhase>
-  >({});
-  const setInstallPhase = useCallback(
-    (moduleId: string, phase: UIModuleInstallPhase | undefined) => {
-      setInstallOverrides((prev) => {
-        const next = { ...prev };
-        if (phase === undefined) delete next[moduleId];
-        else next[moduleId] = phase;
-        return next;
-      });
-    },
-    [],
-  );
-
   const [states, setStates] = useState<Record<string, PluginActivationState>>({});
   const report = useCallback((key: string, state: PluginActivationState) => {
     setStates((prev) =>
@@ -514,8 +488,7 @@ export function PluginProvider({
     );
   }, []);
 
-  // Install detection runs for every module, enabled or not, so the Module
-  // manager can show what is installed.
+  // Install detection runs for every module, enabled or not.
   const installProbes = useMemo(() => {
     const list: ActivationProbeSpec[] = [];
     for (const { module } of catalog) {
@@ -535,10 +508,10 @@ export function PluginProvider({
   const phases = useMemo(() => {
     const result: Record<string, UIModuleInstallPhase> = {};
     for (const { module } of catalog) {
-      result[module.id] = installPhaseOf(module, states, installOverrides, manifestPending);
+      result[module.id] = installPhaseOf(module, states, manifestPending);
     }
     return result;
-  }, [catalog, states, installOverrides, manifestPending]);
+  }, [catalog, states, manifestPending]);
 
   // Install status for pages in other modules (useIsUIModuleInstalled), and of each
   // page by "<module>/<plugin>" (useIsUIPageInstalled): a module can be on with only some
@@ -558,8 +531,7 @@ export function PluginProvider({
     return result;
   }, [catalog, phases, disabled]);
 
-  // What the server's modules list turns off stays off for the page's lifetime; the
-  // AI module manager cannot switch it back on.
+  // What the server's modules list turns off stays off for the page's lifetime.
   const [usable, offPlugins] = useMemo(() => {
     const on: PluginManifest[] = [];
     const off: OffPlugin[] = [];
@@ -654,8 +626,6 @@ export function PluginProvider({
       states,
       report,
       phases,
-      installOverrides,
-      setInstallPhase,
       disabled,
       manifestPending,
       gatedPlugins,
@@ -669,8 +639,6 @@ export function PluginProvider({
       states,
       report,
       phases,
-      installOverrides,
-      setInstallPhase,
       disabled,
       manifestPending,
       gatedPlugins,
@@ -1079,82 +1047,4 @@ export function usePluginAgentTabs(): ActivePluginAgentTab[] {
     const rank = (tab: ActivePluginAgentTab) => AGENT_TAB_GROUPS.indexOf(tab.group ?? "main");
     return tabs.sort((a, b) => rank(a) - rank(b) || (a.order ?? 0) - (b.order ?? 0));
   }, [contributions]);
-}
-
-// ---------------------------------------------------------------------------
-// Module manager
-
-export interface UIModulePluginStatus {
-  id: string;
-  name: string;
-  pages: number;
-  navItems: number;
-  agentTabs: number;
-  panels: number;
-}
-
-export interface UIModuleStatus {
-  id: string;
-  name: string;
-  description: string;
-  /** Core modules are always installed and cannot be turned off as a whole. */
-  core: boolean;
-  /** False when the module's server module is off. */
-  enabled: boolean;
-  /** Where the module is in its install lifecycle. */
-  installPhase: UIModuleInstallPhase;
-  installation: UIModuleManifest["installation"];
-  /** The module's own extra setup content, if any. */
-  SetupContent: LazyExoticComponent<ComponentType> | null;
-  plugins: UIModulePluginStatus[];
-}
-
-/**
- * Every module with its install state, plus a setter for the install phase
- * (kept in memory until the page reloads).
- */
-export function useUIModuleManager() {
-  const { catalog, phases, installOverrides, setInstallPhase, disabled } =
-    useContext(PluginHostContext);
-
-  const modules = useMemo<UIModuleStatus[]>(() => {
-    return catalog.map(({ module, plugins }) => ({
-      id: module.id,
-      name: module.name,
-      description: module.description,
-      core: !!module.core,
-      enabled: !!module.core || moduleEnabledByConfig(disabled, module.id),
-      installPhase: phases[module.id] ?? "installed",
-      installation: module.installation,
-      SetupContent: module.setup ? lazyFor(module.setup) : null,
-      plugins: plugins.map((plugin) => {
-        // Stand-ins for pages that aren't built yet don't count.
-        const count = (type: string) =>
-          plugin.contributions.filter((c) => c.type === type && !c.placeholder).length;
-        return {
-          id: plugin.id,
-          name: plugin.name,
-          pages: count("route"),
-          navItems: count("nav-item"),
-          agentTabs: count("agent-tab"),
-          panels: count("panel"),
-        };
-      }),
-    }));
-  }, [catalog, phases, disabled]);
-
-  const resetChanges = useCallback(() => {
-    for (const moduleId of Object.keys(installOverrides)) {
-      setInstallPhase(moduleId, undefined);
-    }
-  }, [installOverrides, setInstallPhase]);
-
-  return {
-    modules,
-    /** True when an install phase was changed here since load. */
-    hasChanges: Object.keys(installOverrides).length > 0,
-    /** Sets a module's install phase; undefined goes back to detection. */
-    setInstallPhase,
-    resetChanges,
-  };
 }

@@ -37,13 +37,11 @@ describe("tracesPlugin", () => {
       section: "observability",
       label: "Traces",
       locked: true,
-      placeholder: true,
       route: { path: "/org/:orgId/traces" },
     });
     expect(byId["org-coming-soon-page"]).toMatchObject({
       type: "route",
       level: "org",
-      placeholder: true,
       path: "/org/:orgId/traces",
     });
   });
