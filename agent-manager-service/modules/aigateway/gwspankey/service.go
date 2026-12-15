@@ -196,8 +196,7 @@ func (s *Service) Cancel(ctx context.Context, orgID, gatewayRef, keyID string) e
 	if err != nil {
 		return err
 	}
-	// Key IDs are canonical UUIDs; another spelling of one names no key.
-	if id, err := uuid.Parse(keyID); err != nil || id.String() != keyID {
+	if !isKeyID(keyID) {
 		return ErrKeyNotFound
 	}
 	issuer, ok := s.issuerOf()
@@ -265,7 +264,7 @@ func (s *Service) ConnectionTarget(ctx context.Context, orgID, gatewayID string)
 // reached it. A late call for an older key leaves the newer ones alone.
 func (s *Service) Delivered(ctx context.Context, orgID, gatewayID, keyID string) error {
 	issuer, ok := s.issuerOf()
-	if !ok {
+	if !ok || !isKeyID(keyID) {
 		return nil
 	}
 	db := s.db.WithContext(ctx)
@@ -286,7 +285,7 @@ func (s *Service) Delivered(ctx context.Context, orgID, gatewayID, keyID string)
 // Undelivered cancels keyID, a sent key that didn't reach its gateway.
 func (s *Service) Undelivered(ctx context.Context, orgID, gatewayID, keyID string) error {
 	issuer, ok := s.issuerOf()
-	if !ok {
+	if !ok || !isKeyID(keyID) {
 		return nil
 	}
 	return s.cancelListed(ctx, issuer, Key{ID: keyID, OrgID: orgID, GatewayID: gatewayID})
@@ -534,4 +533,10 @@ func writeFile(file string, data []byte, mode os.FileMode) error {
 		return fmt.Errorf("write %s: %w", file, err)
 	}
 	return nil
+}
+
+// isKeyID says whether id is a canonical UUID; another spelling names no key.
+func isKeyID(id string) bool {
+	u, err := uuid.Parse(id)
+	return err == nil && u.String() == id
 }
