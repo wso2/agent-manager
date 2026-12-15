@@ -149,7 +149,7 @@ export const AddLLMProvidersOrganization: React.FC = () => {
       title="Add LLM Service Provider"
       backHref={backHref}
       disableIcon
-      backLabel="Back to providers list"
+      backLabel="Back"
     >
       {/* The provider exists: the form would only create it again. */}
       {gatewayState === undefined ? (

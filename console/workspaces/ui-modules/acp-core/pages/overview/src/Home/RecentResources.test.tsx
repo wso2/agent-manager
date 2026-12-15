@@ -20,6 +20,12 @@ import { render, screen, within } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it, vi } from "vitest";
 
+const access = vi.hoisted(() => ({ proxyRead: true }));
+
+vi.mock("@agent-management-platform/feature-management", () => ({
+  useResourceAccess: () => ({ canRead: access.proxyRead, canWrite: false }),
+}));
+
 vi.mock("@agent-management-platform/api-client", () => ({
   useListOrgAgents: vi.fn(),
   useListAllLLMProviders: vi.fn(),
@@ -114,6 +120,21 @@ describe("RecentResources", () => {
     expect(screen.queryByText("OpenAI")).not.toBeInTheDocument();
     expect(screen.queryByText("GitHub MCP")).not.toBeInTheDocument();
     expect(vi.mocked(useListAllMCPServers)).toHaveBeenLastCalledWith({ orgName: "" });
+  });
+
+  it("skips the proxy list for members who cannot read proxies", () => {
+    mockLists();
+    access.proxyRead = false;
+    try {
+      render(
+        <MemoryRouter>
+          <RecentResources orgId="acme" mcp llm />
+        </MemoryRouter>,
+      );
+      expect(vi.mocked(useListAllMCPProxies)).toHaveBeenLastCalledWith({ orgName: "" });
+    } finally {
+      access.proxyRead = true;
+    }
   });
 
   it("stays hidden until every list has loaded", () => {

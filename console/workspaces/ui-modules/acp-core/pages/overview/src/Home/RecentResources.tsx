@@ -34,6 +34,7 @@ import {
   useListAllMCPServers,
   useListOrgAgents,
 } from "@agent-management-platform/api-client";
+import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import { OverflowTooltip, SecondaryText } from "@agent-management-platform/views";
 
@@ -87,7 +88,9 @@ function useRecentItems(orgId: string, { mcp, llm }: { mcp: boolean; llm: boolea
   const agents = useListOrgAgents({ orgName: orgId });
   const providers = useListAllLLMProviders({ orgName: llm ? orgId : "" });
   const servers = useListAllMCPServers({ orgName: mcp ? orgId : "" });
-  const proxies = useListAllMCPProxies({ orgName: orgId });
+  // Members without proxy-read access would only get a denied request.
+  const { canRead: canReadProxies } = useResourceAccess("mcp_proxy");
+  const proxies = useListAllMCPProxies({ orgName: canReadProxies ? orgId : "" });
 
   const items: RecentItem[] = [
     ...(agents.data?.agents ?? []).map((a) => ({
