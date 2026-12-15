@@ -527,7 +527,7 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 	// refusal leaves the agent and everything it owns in place. The check and
 	// the delete share one operation, so they see the same modules.
 	ctx = coreext.Start(ctx, modkit.ResourceAgent)
-	validatedAt, err := s.platform.CheckDeleteAgent(ctx, ouID, projectName, agentName)
+	target, err := s.platform.CheckDeleteAgent(ctx, ouID, projectName, agentName)
 	if err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
 		return err
 	}
@@ -547,7 +547,11 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		return auditErr
 	}
 
-	if err := s.platform.MarkAgentDeleting(ctx, ouID, projectName, agentName, validatedAt); err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
+	if err := s.platform.MarkAgentDeleting(ctx, ouID, projectName, target); err != nil {
+		if errors.Is(err, utils.ErrAgentNotFound) {
+			deleteAttempt.Complete(ctx, nil)
+			return nil
+		}
 		deleteAttempt.Complete(ctx, err)
 		return err
 	}
@@ -562,7 +566,7 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 
 	deleteCtx, cancelDelete := detachedCleanupContext(ctx)
 	defer cancelDelete()
-	err = s.platform.DeleteAgent(deleteCtx, ouID, projectName, agentName)
+	err = s.platform.DeleteMarkedAgent(deleteCtx, ouID, projectName, target)
 	deleteAttempt.Complete(deleteCtx, err)
 	if err != nil && !errors.Is(err, utils.ErrAgentNotFound) {
 		s.logger.Error("Failed to delete agent", "agentName", agentName, "error", err)

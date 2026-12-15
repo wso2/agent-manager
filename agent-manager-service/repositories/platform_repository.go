@@ -59,6 +59,12 @@ type CreateAgentInput struct {
 	Identity *models.AgentIdentity
 }
 
+// AgentDeleteTarget identifies the exact agent and version approved for deletion.
+type AgentDeleteTarget struct {
+	ID        uuid.UUID
+	UpdatedAt time.Time
+}
+
 // UpdateAgentInput is the agent after an update.
 type UpdateAgentInput struct {
 	DisplayName string
@@ -94,10 +100,11 @@ type PlatformRepository interface {
 	// the identity changed, and raises agent.updated in the same transaction.
 	UpdateAgentBasicInfo(ctx context.Context, ouID, projectName, agentName string, in UpdateAgentInput) (identityChanged bool, err error)
 	// CheckDeleteAgent asks the active modules whether the agent may be
-	// deleted and returns the agent version they saw. Pass that version to
-	// MarkAgentDeleting so an intervening update cannot bypass validation.
-	CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) (time.Time, error)
-	MarkAgentDeleting(ctx context.Context, ouID, projectName, agentName string, validatedAt time.Time) error
+	// deleted and returns the exact agent and version they saw. Pass that target
+	// through marking and final deletion so name reuse cannot delete another agent.
+	CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) (AgentDeleteTarget, error)
+	MarkAgentDeleting(ctx context.Context, ouID, projectName string, target AgentDeleteTarget) error
+	DeleteMarkedAgent(ctx context.Context, ouID, projectName string, target AgentDeleteTarget) error
 	DeleteAgent(ctx context.Context, ouID, projectName, agentName string) error
 	ListAgents(ctx context.Context, ouID, projectName string) ([]*models.AgentResponse, error)
 	CountProjectAgents(ctx context.Context, ouID, projectName string) (int, error)
@@ -351,6 +358,26 @@ func (r *platformRepo) agent(ctx context.Context, ouID, projectName, agentName s
 	return org, p, &a, nil
 }
 
+func (r *platformRepo) agentByID(ctx context.Context, ouID string, agentID uuid.UUID) (*orgRef, *models.Project, *models.Agent, error) {
+	org, err := r.orgByOUID(ctx, ouID)
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var a models.Agent
+	err = r.db.WithContext(ctx).Preload("Labels").Where("org_id = ? AND id = ?", org.ID, agentID).First(&a).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, nil, nil, utils.ErrAgentNotFound
+	}
+	if err != nil {
+		return nil, nil, nil, err
+	}
+	var p models.Project
+	if err := r.db.WithContext(ctx).Where("org_id = ? AND id = ?", org.ID, a.ProjectID).First(&p).Error; err != nil {
+		return nil, nil, nil, err
+	}
+	return org, &p, &a, nil
+}
+
 func (r *platformRepo) CreateAgent(ctx context.Context, ouID, projectName string, in CreateAgentInput) (*models.AgentResponse, error) {
 	org, err := r.orgByOUID(ctx, ouID)
 	if err != nil {
@@ -571,12 +598,12 @@ func writeAgentBasicInfo(tx *gorm.DB, a *models.Agent, displayName, description 
 // CheckDeleteAgent asks the active modules whether an agent may be deleted.
 // The core calls it before it tears anything down, so a refusal leaves the
 // agent whole.
-func (r *platformRepo) CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) (time.Time, error) {
+func (r *platformRepo) CheckDeleteAgent(ctx context.Context, ouID, projectName, agentName string) (AgentDeleteTarget, error) {
 	if _, err := EnsureOrg(ctx, r.db, ouID); err != nil {
-		return time.Time{}, err
+		return AgentDeleteTarget{}, err
 	}
 	var req modkit.HookRequest
-	var updatedAt time.Time
+	var target AgentDeleteTarget
 	err := r.withAgentReadSnapshot(ctx, func(tx *gorm.DB) error {
 		reader := *r
 		reader.db = tx
@@ -589,27 +616,33 @@ func (r *platformRepo) CheckDeleteAgent(ctx context.Context, ouID, projectName, 
 			return err
 		}
 		req = modkit.HookRequest{Action: modkit.ActionDelete, OrgID: a.OrgID.String(), ID: a.ID.String(), Object: agentObject(p.Name, a, identity)}
-		updatedAt = a.UpdatedAt
+		target = AgentDeleteTarget{ID: a.ID, UpdatedAt: a.UpdatedAt}
 		return nil
 	})
 	if err != nil {
-		return time.Time{}, err
+		return AgentDeleteTarget{}, err
 	}
 	if err := coreext.Begin(ctx, modkit.ResourceAgent).Run(ctx, nil, modkit.Validate, req); err != nil {
-		return time.Time{}, err
+		return AgentDeleteTarget{}, err
 	}
-	return updatedAt, nil
+	return target, nil
 }
 
 // MarkAgentDeleting closes the identity update window before external cleanup starts.
 // A repeat delete may resume after an interrupted cleanup.
-func (r *platformRepo) MarkAgentDeleting(ctx context.Context, ouID, projectName, agentName string, validatedAt time.Time) error {
-	_, _, a, err := r.agent(ctx, ouID, projectName, agentName)
+func (r *platformRepo) MarkAgentDeleting(ctx context.Context, ouID, projectName string, target AgentDeleteTarget) error {
+	if target.ID == uuid.Nil {
+		return utils.ErrAgentNotFound
+	}
+	_, p, a, err := r.agentByID(ctx, ouID, target.ID)
 	if err != nil {
 		return err
 	}
+	if p.Name != projectName {
+		return utils.ErrAgentNotFound
+	}
 	result := r.db.WithContext(ctx).Model(&models.Agent{}).
-		Where("org_id = ? AND id = ? AND updated_at = ?", a.OrgID, a.ID, validatedAt).Update("deleting_at", dbx.Now())
+		Where("org_id = ? AND id = ? AND updated_at = ?", a.OrgID, target.ID, target.UpdatedAt).Update("deleting_at", dbx.Now())
 	if result.Error != nil {
 		return fmt.Errorf("marking agent for deletion: %w", result.Error)
 	}
@@ -633,6 +666,26 @@ func (r *platformRepo) DeleteAgent(ctx context.Context, ouID, projectName, agent
 	if err != nil {
 		return err
 	}
+	return r.deleteAgent(ctx, p, a, false)
+}
+
+// DeleteMarkedAgent finishes deletion of the originally validated agent, even
+// when another agent has since taken its name.
+func (r *platformRepo) DeleteMarkedAgent(ctx context.Context, ouID, projectName string, target AgentDeleteTarget) error {
+	if target.ID == uuid.Nil {
+		return utils.ErrAgentNotFound
+	}
+	_, p, a, err := r.agentByID(ctx, ouID, target.ID)
+	if err != nil {
+		return err
+	}
+	if p.Name != projectName {
+		return utils.ErrAgentNotFound
+	}
+	return r.deleteAgent(ctx, p, a, true)
+}
+
+func (r *platformRepo) deleteAgent(ctx context.Context, p *models.Project, a *models.Agent, requireMarked bool) error {
 	op := coreext.Begin(ctx, modkit.ResourceAgent)
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := dbx.LockRow(tx, models.Agent{}.TableName(), "id", "org_id = ? AND id = ?", a.OrgID, a.ID); err != nil {
@@ -646,6 +699,9 @@ func (r *platformRepo) DeleteAgent(ctx context.Context, ouID, projectName, agent
 				return utils.ErrAgentNotFound
 			}
 			return fmt.Errorf("reloading agent for deletion: %w", err)
+		}
+		if requireMarked && a.DeletingAt == nil {
+			return fmt.Errorf("%w: agent is not marked for deletion", httpx.ErrConflict)
 		}
 		identity, err := agentIdentity(ctx, tx, a.OrgID, a.ID)
 		if err != nil {

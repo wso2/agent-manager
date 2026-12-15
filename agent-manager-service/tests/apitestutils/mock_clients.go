@@ -87,9 +87,11 @@ func CreateMockPlatformRepository() *repomocks.PlatformRepositoryMock {
 		UpdateAgentBasicInfoFunc: func(context.Context, string, string, string, repositories.UpdateAgentInput) (bool, error) {
 			return false, nil
 		},
-		CheckDeleteAgentFunc:  func(context.Context, string, string, string) (time.Time, error) { return time.Time{}, nil },
-		MarkAgentDeletingFunc: func(context.Context, string, string, string, time.Time) error { return nil },
-		DeleteAgentFunc:       func(context.Context, string, string, string) error { return nil },
+		CheckDeleteAgentFunc: func(context.Context, string, string, string) (repositories.AgentDeleteTarget, error) {
+			return repositories.AgentDeleteTarget{}, nil
+		},
+		MarkAgentDeletingFunc: func(context.Context, string, string, repositories.AgentDeleteTarget) error { return nil },
+		DeleteMarkedAgentFunc: func(context.Context, string, string, repositories.AgentDeleteTarget) error { return nil },
 		ListAgentsFunc: func(context.Context, string, string) ([]*models.AgentResponse, error) {
 			return []*models.AgentResponse{}, nil
 		},

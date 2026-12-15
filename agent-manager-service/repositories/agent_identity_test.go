@@ -347,7 +347,7 @@ func TestDeletingAgentRefusesIdentityAndBasicUpdates(t *testing.T) {
 	require.NoError(t, err)
 	validatedAt, err := repo.CheckDeleteAgent(ctx, ou, "p", "deleting")
 	require.NoError(t, err)
-	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "p", "deleting", validatedAt))
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "p", validatedAt))
 	_, err = repo.UpdateAgentBasicInfo(ctx, ou, "p", "deleting", UpdateAgentInput{
 		DisplayName: "changed", SetIdentity: true, Identity: extID(testIssuer, "sub", "deleting"),
 	})
@@ -375,14 +375,40 @@ func TestDeleteValidationCannotMarkChangedIdentity(t *testing.T) {
 		DisplayName: "Changed", SetIdentity: true, Identity: extID(testIssuer, "sub", "bot"),
 	})
 	require.NoError(t, err)
-	require.ErrorIs(t, repo.MarkAgentDeleting(ctx, ou, "validate", "bot", validatedAt), httpx.ErrConflict)
+	require.ErrorIs(t, repo.MarkAgentDeleting(ctx, ou, "validate", validatedAt), httpx.ErrConflict)
 	got, err := repo.GetAgent(ctx, ou, "validate", "bot")
 	require.NoError(t, err)
 	require.NotNil(t, got.Identity)
 	assert.Equal(t, "Changed", got.DisplayName)
 	currentAt, err := repo.CheckDeleteAgent(ctx, ou, "validate", "bot")
 	require.NoError(t, err)
-	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "validate", "bot", currentAt))
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "validate", currentAt))
+}
+
+func TestDeleteMarkedAgentDoesNotDeleteReplacementWithSameName(t *testing.T) {
+	ctx := context.Background()
+	repo := NewPlatformRepo(db.GetDB())
+	ou := newOrg(t)
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "reuse"})
+	require.NoError(t, err)
+	original, err := repo.CreateAgent(ctx, ou, "reuse", CreateAgentInput{Name: "bot", ProvisioningType: "external"})
+	require.NoError(t, err)
+	target, err := repo.CheckDeleteAgent(ctx, ou, "reuse", "bot")
+	require.NoError(t, err)
+	require.Equal(t, original.UUID, target.ID.String())
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "reuse", target))
+
+	// Another delete completes while the first request performs external cleanup.
+	require.NoError(t, repo.DeleteAgent(ctx, ou, "reuse", "bot"))
+	replacement, err := repo.CreateAgent(ctx, ou, "reuse", CreateAgentInput{Name: "bot", ProvisioningType: "external"})
+	require.NoError(t, err)
+	require.NotEqual(t, original.UUID, replacement.UUID)
+
+	require.ErrorIs(t, repo.MarkAgentDeleting(ctx, ou, "reuse", target), utils.ErrAgentNotFound)
+	require.ErrorIs(t, repo.DeleteMarkedAgent(ctx, ou, "reuse", target), utils.ErrAgentNotFound)
+	got, err := repo.GetAgent(ctx, ou, "reuse", "bot")
+	require.NoError(t, err)
+	require.Equal(t, replacement.UUID, got.UUID)
 }
 
 // With every statement logged, no claim value reaches the logs: identity rows and
