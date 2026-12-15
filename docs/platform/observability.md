@@ -217,7 +217,7 @@ The credential binds the plane to the organization. observability-query learns t
 
 Its collector checks span keys against its own observability-query's keys URL, so it accepts only keys its own plane signed.
 
-**What changes for agents and gateways.** `GET /api/v1/observability/setup` now answers the organization's own addresses, with `"plane": "own"`. Each agent needs the new address and a new span key, made after the connect: a span key signed by the shared plane is refused by the organization's collector. Gateways whose controller accepts it are sent the new address with a new gateway key when the organization connects or disconnects its plane ([Gateway spans](#gateway-spans)); any other gateway needs its settings file changed by hand.
+**What changes for agents and gateways.** `GET /api/v1/observability/setup` now answers the organization's own addresses, with `"plane": "own"`. Each agent needs the new address and a new span key, made after the connect: a span key signed by the shared plane is refused by the organization's collector. Gateways whose controller accepts it are sent the new address with a new gateway key once the organization's plane first reports to `amp-api` after the connect, which it does within a few seconds of its first heartbeat, and at once when the organization disconnects it ([Gateway spans](#gateway-spans)); any other gateway needs its settings file changed by hand.
 
 **Older traces stay where they are.** Nothing is moved or copied. Traces sent before the connect stay on the shared plane, until its TTL removes them, and the setup answer names the shared plane's query URL as `sharedQueryUrl` to read them there. Traces on the organization's own plane stay there after a disconnect.
 

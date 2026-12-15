@@ -133,7 +133,7 @@ func callAs(h http.HandlerFunc, wl modkit.Workload, body any) *httptest.Response
 // TestPlaneConnectReadRotateDisconnect: an admin connects the organization's
 // plane and gets its credential once; reading it shows no credential; a new
 // credential revokes the old one; disconnecting revokes the credential and
-// removes the plane, and each change is published for the gateways.
+// removes the plane, and tells the gateways at once.
 func TestPlaneConnectReadRotateDisconnect(t *testing.T) {
 	p, host, db := newPlanes(t)
 	assert.Equal(t, http.StatusNotFound, asUser(p.getPlane, orgA, http.MethodGet, "").Code)
@@ -154,7 +154,7 @@ func TestPlaneConnectReadRotateDisconnect(t *testing.T) {
 	assert.Equal(t, QueryWorkload, host.issued[0].Workload)
 	assert.Equal(t, orgA, host.issued[0].OrgID, "the credential is bound to the caller's organization")
 	assert.True(t, strings.HasPrefix(host.issued[0].Subject, planeSubjectPrefix))
-	assert.Equal(t, []spankeyv1.PlaneChange{{OrgID: orgA}}, host.events)
+	assert.Empty(t, host.events, "the gateways are told only once the plane reports")
 
 	w = asUser(p.getPlane, orgA, http.MethodGet, "")
 	require.Equal(t, http.StatusOK, w.Code)
@@ -184,7 +184,7 @@ func TestPlaneConnectReadRotateDisconnect(t *testing.T) {
 	w = asUser(p.disconnect, orgA, http.MethodDelete, "")
 	require.Equal(t, http.StatusNoContent, w.Code, w.Body.String())
 	assert.Equal(t, []string{first.Plane.CredentialID, second.Plane.CredentialID}, host.revoked)
-	assert.Equal(t, []spankeyv1.PlaneChange{{OrgID: orgA}, {OrgID: orgA}}, host.events)
+	assert.Equal(t, []spankeyv1.PlaneChange{{OrgID: orgA}}, host.events)
 	_, err := findPlane(context.Background(), db, orgA)
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
 	for name, h := range map[string]http.HandlerFunc{"read": p.getPlane, "new credential": p.rotate, "disconnect": p.disconnect} {
@@ -393,7 +393,7 @@ func TestAReplacedCredentialGetsNoWork(t *testing.T) {
 	old := planeOf(t, db, orgA)
 	require.Equal(t, http.StatusOK, asUser(p.rotate, orgA, http.MethodPost, "").Code)
 	lease := obsproto.LeaseRequest{Max: 10}
-	h := reports{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	h := reports{db: func() *gorm.DB { return db }, events: p.host, log: slog.New(slog.DiscardHandler)}
 	assert.Equal(t, http.StatusUnauthorized, callAs(k.lease, old, lease).Code)
 	assert.Equal(t, http.StatusUnauthorized, callAs(d.lease, old, lease).Code)
 	assert.Equal(t, http.StatusUnauthorized, callAs(h.report, old, obsproto.Report{Store: "clickhouse"}).Code)
@@ -410,9 +410,9 @@ func TestAReplacedCredentialGetsNoWork(t *testing.T) {
 // own row, which the read route shows as connected; the shared plane's health
 // never shows it.
 func TestAPlanesReportIsKeptOnItsRow(t *testing.T) {
-	p, _, db := newPlanes(t)
+	p, host, db := newPlanes(t)
 	connectPlane(t, p, orgA, "a.example.com")
-	h := reports{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	h := reports{db: func() *gorm.DB { return db }, events: host, log: slog.New(slog.DiscardHandler)}
 	reachable := true
 	newest := time.Now().Add(-time.Minute).UTC().Truncate(time.Second)
 	rep := obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, NewestSpan: &newest}
@@ -437,6 +437,32 @@ func TestAPlanesReportIsKeptOnItsRow(t *testing.T) {
 	w = asUser(p.getPlane, orgA, http.MethodGet, "")
 	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &got))
 	assert.False(t, got.Connected, "a plane silent for longer than the live window is not connected")
+}
+
+// TestGatewaysAreToldOnceThePlaneFirstReports: a connect tells the
+// organization's gateways nothing, since its plane can't be running yet; the
+// plane's first report tells them once, and a disconnect at once.
+func TestGatewaysAreToldOnceThePlaneFirstReports(t *testing.T) {
+	p, host, db := newPlanes(t)
+	connectPlane(t, p, orgA, "a.example.com")
+	connectPlane(t, p, orgB, "b.example.com")
+	assert.Empty(t, host.events)
+	h := reports{db: func() *gorm.DB { return db }, events: host, log: slog.New(slog.DiscardHandler)}
+	rep := obsproto.Report{Store: "clickhouse"}
+	for range 2 {
+		require.Equal(t, http.StatusNoContent, callAs(h.report, planeOf(t, db, orgA), rep).Code)
+	}
+	assert.Equal(t, []spankeyv1.PlaneChange{{OrgID: orgA}}, host.events, "A's first report tells A's gateways, once")
+	require.Equal(t, http.StatusOK, asUser(p.rotate, orgA, http.MethodPost, "").Code)
+	require.Equal(t, http.StatusNoContent, callAs(h.report, planeOf(t, db, orgA), rep).Code)
+	require.Equal(t, http.StatusNoContent, callAs(h.report, sharedQuery, rep).Code)
+	assert.Len(t, host.events, 1, "neither a new credential's report nor the shared plane's tells them again")
+	row, err := findPlane(context.Background(), db, orgA)
+	require.NoError(t, err)
+	assert.Equal(t, "clickhouse", *row.Store, "the first report is kept too")
+
+	require.Equal(t, http.StatusNoContent, asUser(p.disconnect, orgB, http.MethodDelete, "").Code)
+	assert.Equal(t, []spankeyv1.PlaneChange{{OrgID: orgA}, {OrgID: orgB}}, host.events, "a disconnect tells them at once")
 }
 
 // servePlane answers k's key requests as workload wl, signing with p, until

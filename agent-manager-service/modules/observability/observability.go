@@ -64,7 +64,7 @@ func (module) Manifest() modkit.Manifest {
 			},
 		},
 		Events: []modkit.EventType{
-			{Name: spankeyv1.PlaneChanged.Name(), Description: "An organization connected or disconnected its own observability plane."},
+			{Name: spankeyv1.PlaneChanged.Name(), Description: "An organization's own observability plane first reported after its connect, or was disconnected."},
 		},
 		Subscribes: []string{modkit.EventAgentDeleted},
 		// Only an organization's admin connects its own plane.
@@ -153,7 +153,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	rt.Subscribe(modkit.EventAgentDeleted, d.agentDeleted)
 	rt.HandleInternal(http.MethodPost, obsproto.PathLease, obsproto.ScopeTracesDelete, d.lease)
 	rt.HandleInternal(http.MethodPost, obsproto.PathDone, obsproto.ScopeTracesDelete, d.done)
-	rt.HandleInternal(http.MethodPost, obsproto.PathReport, obsproto.ScopeHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
+	rt.HandleInternal(http.MethodPost, obsproto.PathReport, obsproto.ScopeHealthReport, reports{db: rt.DB, events: rt, log: rt.Logger()}.report)
 	rt.HandleInternal(http.MethodPost, obsproto.PathKeysLease, obsproto.ScopeKeysSign, keys.lease)
 	rt.HandleInternal(http.MethodPost, obsproto.PathKeysDone, obsproto.ScopeKeysSign, keys.done)
 	modkit.Provide(rt, spankeyv1.ID, spankeyv1.Issuer(keys))

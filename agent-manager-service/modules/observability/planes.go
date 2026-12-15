@@ -90,12 +90,17 @@ func findPlane(ctx context.Context, db *gorm.DB, orgID string) (plane, error) {
 	return row, err
 }
 
+// eventPublisher records the module's events in a transaction: the module's runtime.
+type eventPublisher interface {
+	PublishTx(ctx context.Context, tx *gorm.DB, eventType string, data any) error
+}
+
 // planeHost issues and revokes observability-query's credentials and
 // records the module's events: the module's runtime.
 type planeHost interface {
+	eventPublisher
 	IssueCredential(ctx context.Context, req modkit.CredentialRequest) (modkit.Credential, error)
 	RevokeCredential(ctx context.Context, id string) error
-	PublishTx(ctx context.Context, tx *gorm.DB, eventType string, data any) error
 }
 
 // planes serves the routes an organization's admin connects, reads and
@@ -217,7 +222,8 @@ func (p planes) getPlane(w http.ResponseWriter, r *http.Request) {
 
 // connect serves POST /observability/plane: it makes a credential for the
 // caller's organization's own plane, saves the plane and returns the
-// credential once. From then on the organization's work goes to that plane.
+// credential once. From then on the organization's work goes to that plane;
+// its gateways are sent the plane's address once the plane first reports.
 func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	orgID := modkit.OrgID(ctx)
@@ -259,24 +265,14 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 		OrgID: orgID, OTLPEndpoint: addrs.OTLPEndpoint, GatewayOTLPEndpoint: addrs.GatewayOTLPEndpoint, QueryURL: addrs.QueryURL,
 		CredentialID: cred.ID, Subject: subject, ConnectedBy: principal(ctx), ConnectedAt: dbx.Now(),
 	}
-	errTaken := errors.New("taken")
-	err = p.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		inserted, err := dbx.InsertIfAbsent(tx, &row)
-		if err != nil {
-			return err
-		}
-		if !inserted {
-			return errTaken
-		}
-		return p.host.PublishTx(ctx, tx, spankeyv1.PlaneChanged.Name(), spankeyv1.PlaneChange{OrgID: orgID})
-	})
-	if err != nil {
+	inserted, err := dbx.InsertIfAbsent(p.db().WithContext(ctx), &row)
+	if err != nil || !inserted {
 		p.revoke(ctx, cred.ID)
-		if errors.Is(err, errTaken) {
-			writeError(w, http.StatusConflict, "the organization's own plane is already connected: make a new credential, or disconnect it first")
+		if err != nil {
+			p.fail(w, r, "saving the organization's plane", err)
 			return
 		}
-		p.fail(w, r, "saving the organization's plane", err)
+		writeError(w, http.StatusConflict, "the organization's own plane is already connected: make a new credential, or disconnect it first")
 		return
 	}
 	p.log.InfoContext(ctx, "observability: an organization connected its own plane", "org", orgID, "credential", cred.ID)
@@ -332,7 +328,8 @@ func (p planes) rotate(w http.ResponseWriter, r *http.Request) {
 
 // disconnect serves DELETE /observability/plane: it revokes the plane's
 // credential and removes the plane, so the organization's work goes to the
-// shared plane again. Its older traces stay on the plane.
+// shared plane again, and its gateways are sent the shared plane's address at
+// once. Its older traces stay on the plane.
 func (p planes) disconnect(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	orgID := modkit.OrgID(ctx)

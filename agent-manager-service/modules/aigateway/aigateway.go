@@ -159,8 +159,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			gw.WebSocketController.UseTracing(gwtracing.New(gw.SpanKeys, rt.Logger()))
 		}
 	}
-	// An organization that connects or disconnects its own observability plane has each of its gateways sent
-	// that plane's address, with a key it signed.
+	// Once an organization's own observability plane first reports, and when the organization disconnects it,
+	// each of its gateways is sent the address of the plane it now uses, with a key that plane signed.
 	modkit.On(rt, spankeyv1.PlaneChanged, gwsvc.PlaneChangedHandler(gwrepo.NewGatewayRepo(rt.DB()), publishTracing))
 	// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)

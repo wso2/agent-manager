@@ -29,6 +29,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
@@ -79,8 +80,9 @@ func (healthReport) TableName() string { return "mod_observability_reports" }
 
 // reports keeps observability-query's reports and shows the newest in Health.
 type reports struct {
-	db  func() *gorm.DB
-	log *slog.Logger
+	db     func() *gorm.DB
+	events eventPublisher
+	log    *slog.Logger
 }
 
 // report serves POST /internal/report: the reporting instance's view of the
@@ -133,8 +135,11 @@ func (h reports) report(w http.ResponseWriter, r *http.Request) {
 }
 
 // planeReport keeps an own plane's report in its organization's row, as
-// when the plane was last seen.
+// when the plane was last seen. The plane's first report also tells its
+// organization's gateways to send spans to it, now that it runs to sign their
+// keys.
 func (h reports) planeReport(w http.ResponseWriter, r *http.Request, s served, rep obsproto.Report) {
+	ctx := r.Context()
 	fields := map[string]any{
 		"last_seen_at": dbx.Now(), "store": rep.Store, "store_reachable": rep.StoreReachable,
 		"newest_span": nil, "report_error": nil,
@@ -145,10 +150,18 @@ func (h reports) planeReport(w http.ResponseWriter, r *http.Request, s served, r
 	if rep.Error != "" {
 		fields["report_error"] = rep.Error
 	}
-	err := h.db().WithContext(r.Context()).Model(&plane{}).Where("org_id = ? AND subject = ?", s.org, s.subject).
-		Updates(fields).Error
+	err := h.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		first := tx.Model(&plane{}).Where("org_id = ? AND subject = ? AND last_seen_at IS NULL", s.org, s.subject).Updates(fields)
+		if first.Error != nil {
+			return first.Error
+		}
+		if first.RowsAffected > 0 {
+			return h.events.PublishTx(ctx, tx, spankeyv1.PlaneChanged.Name(), spankeyv1.PlaneChange{OrgID: s.org})
+		}
+		return tx.Model(&plane{}).Where("org_id = ? AND subject = ?", s.org, s.subject).Updates(fields).Error
+	})
 	if err != nil {
-		h.log.ErrorContext(r.Context(), "observability: keeping an own plane's health report failed", "org", s.org, "error", err)
+		h.log.ErrorContext(ctx, "observability: keeping an own plane's health report failed", "org", s.org, "error", err)
 		writeError(w, http.StatusInternalServerError, "keeping the report failed")
 		return
 	}

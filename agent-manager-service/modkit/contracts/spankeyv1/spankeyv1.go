@@ -39,14 +39,15 @@ var ID = modkit.Cap[Issuer]("observability.span-keys/v1")
 // GatewayKeys is the gateway key capability.
 var GatewayKeys = modkit.Cap[GatewayIssuer]("observability.gateway-keys/v1")
 
-// PlaneChange names an organization that connected or disconnected an
-// observability plane of its own.
+// PlaneChange names an organization whose own observability plane first
+// reported after its connect, or was disconnected.
 type PlaneChange struct {
 	OrgID string `json:"orgId"`
 }
 
 // PlaneChanged is published by the observability module, with a PlaneChange,
-// when an organization connects or disconnects its own plane: where its
+// when an organization's own plane first reports after its connect, so it
+// runs to sign keys, and when the organization disconnects it: where its
 // gateways send spans, and who signs their keys, changes.
 var PlaneChanged = modkit.ContractTopic[PlaneChange]("observability.plane_changed")
 
