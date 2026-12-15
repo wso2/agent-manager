@@ -596,8 +596,26 @@ if jq -e '.images[] | select(.name == "amp-agent-discovery-scanner")' "$RUNNER_C
 else
   printf 'ok   - the scanner is published on its own, not with the release images\n'
 fi
-assert_cm "the scan command uses the runner version release-config.json publishes" \
-  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}"
+# The command pins the image published for that version by its digest, so a
+# tag pushed again later is never run.
+RUNNER_DIGEST="$(awk '/^ *repository: ghcr.io\/wso2\/amp-agent-discovery-scanner$/ {
+  getline; getline; gsub(/[" ]|digest:/, ""); print; exit }' "$CHART_DIR/values.yaml")"
+if [[ "$RUNNER_DIGEST" =~ ^sha256:[a-f0-9]{64}$ ]]; then
+  printf 'ok   - values.yaml pins the scanner digest\n'
+else
+  printf 'FAIL - could not read the scanner digest from values.yaml\n'
+  FAILURES=$((FAILURES + 1))
+fi
+SCHEMA_RUNNER_DIGEST="$(jq -r '.properties.agentManagerService.properties.config.properties.shadowRunner.properties.image.properties.digest.default' "$CHART_DIR/values.schema.json")"
+if [[ "$SCHEMA_RUNNER_DIGEST" == "$RUNNER_DIGEST" ]]; then
+  printf 'ok   - the schema default runner digest matches values.yaml\n'
+else
+  printf 'FAIL - the schema default runner digest is %q, values.yaml says %q\n' \
+    "$SCHEMA_RUNNER_DIGEST" "$RUNNER_DIGEST"
+  FAILURES=$((FAILURES + 1))
+fi
+assert_cm "the scan command uses the runner version release-config.json publishes, by digest" \
+  AMP_SHADOW_RUNNER_IMAGE "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}"
 SCHEMA_RUNNER_TAG="$(jq -r '.properties.agentManagerService.properties.config.properties.shadowRunner.properties.image.properties.tag.default' "$CHART_DIR/values.schema.json")"
 if [[ "$SCHEMA_RUNNER_TAG" == "$RUNNER_VERSION" ]]; then
   printf 'ok   - the schema default runner tag matches release-config.json\n'
@@ -609,14 +627,19 @@ fi
 # The customer's machine pulls it with no sign-in, so a private registry for the
 # chart's other images must not move it.
 assert_cm "the runner image stays public with global.ampImageRegistry" AMP_SHADOW_RUNNER_IMAGE \
-  "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}" \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}" \
   --set global.ampImageRegistry=registry.example.com/my-org
 assert_cm "the runner image can be mirrored" AMP_SHADOW_RUNNER_IMAGE \
-  "registry.example.com/my-org/amp-agent-discovery-scanner:${RUNNER_VERSION}" \
+  "registry.example.com/my-org/amp-agent-discovery-scanner:${RUNNER_VERSION}@${RUNNER_DIGEST}" \
   --set agentManagerService.config.shadowRunner.image.repository=registry.example.com/my-org/amp-agent-discovery-scanner
-assert_cm "the runner image tag can be set" AMP_SHADOW_RUNNER_IMAGE \
+assert_cm "the runner image tag and digest can be set" AMP_SHADOW_RUNNER_IMAGE \
+  "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0@sha256:$(printf 'a%.0s' {1..64})" \
+  --set agentManagerService.config.shadowRunner.image.tag=0.2.0 \
+  --set agentManagerService.config.shadowRunner.image.digest=sha256:$(printf 'a%.0s' {1..64})
+assert_cm "a rebuilt mirror can use the tag alone" AMP_SHADOW_RUNNER_IMAGE \
   "ghcr.io/wso2/amp-agent-discovery-scanner:0.2.0" \
-  --set agentManagerService.config.shadowRunner.image.tag=0.2.0
+  --set agentManagerService.config.shadowRunner.image.tag=0.2.0 \
+  --set-string agentManagerService.config.shadowRunner.image.digest=
 
 # Source code scans work on a fresh install, and an install can turn them off.
 assert_cm "source code scans are on by default" AMP_SHADOW_RUNNER_ENABLED "true"

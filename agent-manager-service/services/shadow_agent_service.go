@@ -160,6 +160,7 @@ type shadowAgentService struct {
 	logger        *slog.Logger
 	now           func() time.Time
 	runner        ShadowScanRunner
+	commands      scanCommandCount
 }
 
 // NewShadowAgentService creates a ShadowAgentService. It refuses source code

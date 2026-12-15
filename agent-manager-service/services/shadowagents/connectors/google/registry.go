@@ -105,6 +105,10 @@ func (s *scanner) listAgents(ctx context.Context, project, location string) {
 		for i := range resp.Agents {
 			s.addRegistryAgent(project, location, &resp.Agents[i])
 		}
+		// The listing stops once the scan keeps no more agents.
+		if s.findings.LimitReached() {
+			return "", len(resp.Agents), nil
+		}
 		return resp.NextPageToken, len(resp.Agents), nil
 	})
 }

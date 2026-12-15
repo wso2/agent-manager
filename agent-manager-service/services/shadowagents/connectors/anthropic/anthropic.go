@@ -97,6 +97,7 @@ type scan struct {
 func (c *Connector) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
 	s := c.newScan(conn)
 	s.calls = sa.NewCallsFor(ctx)
+	s.findings = sa.NewFindingsFor(ctx)
 	s.firstParty(ctx)
 	res := s.result()
 	c.logger.Info("Anthropic shadow agent scan finished",

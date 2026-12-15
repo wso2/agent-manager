@@ -31,7 +31,12 @@ import type {
   ShadowProviderSpec,
   ShadowRunnerScanResponse,
 } from "@agent-management-platform/types";
-import { buildScanCommand, type ScanCommandInput, type ScanCommandOptions } from "../scanCommand";
+import {
+  buildScanCommand,
+  MASKED_TOKEN,
+  type ScanCommandInput,
+  type ScanCommandOptions,
+} from "../scanCommand";
 
 /** The local time a scan token expires at, or "" for an unreadable date. */
 export function expiryTime(expiresAt: string | undefined): string {
@@ -90,6 +95,28 @@ export function ScanOptions({
   );
 }
 
+/**
+ * The issued scan token, in a field of its own: shown as dots, and copied with
+ * its copy button, to paste when the scan asks for it. The command never holds
+ * the token, so it stays out of the shell history, the process list and
+ * `docker inspect`.
+ */
+export function ScanTokenField({ token }: { token: string }) {
+  return (
+    <Stack spacing={0.5}>
+      <Typography variant="body2">Scan token</Typography>
+      <CodeBlock
+        code={MASKED_TOKEN}
+        // The page shows the token as dots; the copy button copies it.
+        copyCode={token}
+        language="text"
+        fieldId="shadow-scan-token"
+        analyticsId="shadow-scan-token"
+      />
+    </Stack>
+  );
+}
+
 /** What to tell the user once the command is issued. */
 export function IssuedNotice({
   issued,
@@ -112,9 +139,9 @@ export function IssuedNotice({
   const expires = expiryTime(issued.expiresAt);
   return (
     <Alert severity="info">
-      Shown once: copy the command now with its copy button. It holds this scan&apos;s token,
-      shown here as dots, so a command selected and copied by hand cannot run. The token is
-      valid for 1 hour{expires ? `, until ${expires}` : ""}, and only for this scan; after that,
+      Shown once. Run the command in a terminal. When it asks for the scan token, copy the token
+      with its copy button and paste it there. It is valid for{" "}
+      {expires ? `1 hour, until ${expires}` : "1 hour"}, and only for this scan; after that,{" "}
       {later}, or upload the results file from the scan&apos;s row on the Scans tab or the
       scan&apos;s page.
     </Alert>
@@ -124,8 +151,9 @@ export function IssuedNotice({
 /**
  * The scan command of a GitHub platform, next to its form.
  * It follows the form until the platform is saved; then it shows the issued
- * command once, its scan token hidden: only the copy button holds the real
- * token (which lives only in the caller's state).
+ * command once and, with direct upload, the scan token in its own field, as
+ * dots: only that field's copy button holds the real token (which lives only
+ * in the caller's state).
  */
 export function ScanCommandPanel({
   spec,
@@ -161,14 +189,13 @@ export function ScanCommandPanel({
           <ScanOptions {...options} onChange={onChange} disabled={disabled || !!issued} />
           <CodeBlock
             code={buildScanCommand(spec, draft, options, issued ?? undefined)}
-            // The page shows the token as dots; the copied command holds it.
-            copyCode={issued ? buildScanCommand(spec, draft, options, issued, true) : undefined}
             language="bash"
             // Placeholders do not run: copy only the issued command.
             showCopyButton={!!issued}
             fieldId="shadow-scan-command"
             analyticsId="shadow-scan-command"
           />
+          {issued && directUpload && issued.token && <ScanTokenField token={issued.token} />}
           {issued ? (
             <IssuedNotice
               issued={issued}
@@ -179,8 +206,8 @@ export function ScanCommandPanel({
             <Typography variant="caption" color="text.secondary">
               Updates as you fill the form.{" "}
               {directUpload
-                ? "The scan ID, Agent Manager address, scan token (hidden) and scanner image are " +
-                  "filled in when you save."
+                ? "The scan ID, Agent Manager address and scanner image are filled in when you " +
+                  "save, and the scan token is shown under the command."
                 : "The scan ID and scanner image are filled in when you save."}
             </Typography>
           )}

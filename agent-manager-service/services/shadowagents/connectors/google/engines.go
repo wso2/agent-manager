@@ -79,6 +79,10 @@ func (s *scanner) listEngines(ctx context.Context, project, location string) {
 		for i := range resp.ReasoningEngines {
 			s.addEngine(project, location, &resp.ReasoningEngines[i])
 		}
+		// The listing stops once the scan keeps no more agents.
+		if s.findings.LimitReached() {
+			return "", len(resp.ReasoningEngines), nil
+		}
 		return resp.NextPageToken, len(resp.ReasoningEngines), nil
 	})
 }

@@ -30,7 +30,7 @@ func (s *scan) workspaces(ctx context.Context, p *platform, ids []string, noneRe
 		return
 	}
 	for _, ws := range ids {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || s.findings.LimitReached() {
 			return
 		}
 		api, ok := p.wsAPI(ws)
@@ -52,7 +52,8 @@ func (s *scan) listAgents(ctx context.Context, p *platform, api *sa.API, ws stri
 			for i := range items {
 				s.addAgent(p, ws, &items[i], call)
 			}
-			return true
+			// The listing stops once the scan keeps no more agents.
+			return !s.findings.LimitReached()
 		})
 	s.calls.Record(call, n, err)
 }
