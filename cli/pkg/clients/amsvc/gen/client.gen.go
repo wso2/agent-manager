@@ -334,6 +334,9 @@ type ClientInterface interface {
 
 	RotateLLMConfigAPIKey(ctx context.Context, agentName string, configId openapi_types.UUID, keyName string, params *RotateLLMConfigAPIKeyParams, body RotateLLMConfigAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
 
+	// ListAgentPublications request
+	ListAgentPublications(ctx context.Context, agentName string, params *ListAgentPublicationsParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
 	// GetAgentRoles request
 	GetAgentRoles(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
@@ -360,6 +363,61 @@ type ClientInterface interface {
 	UpdateAPIPortalWithBody(ctx context.Context, portalHandle string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	UpdateAPIPortal(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeprecateAgent request
+	DeprecateAgent(ctx context.Context, portalHandle string, agentName string, params *DeprecateAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentPublicationDraft request
+	GetAgentPublicationDraft(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveAgentPublicationDraftWithBody request with any body
+	SaveAgentPublicationDraftWithBody(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	SaveAgentPublicationDraft(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, body SaveAgentPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentPublicationDraftDefinition request
+	GetAgentPublicationDraftDefinition(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftDefinitionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// ReplaceAgentPublicationDraftDefinitionWithBody request with any body
+	ReplaceAgentPublicationDraftDefinitionWithBody(ctx context.Context, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	ReplaceAgentPublicationDraftDefinition(ctx context.Context, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, body ReplaceAgentPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAgentPublicationDraftLandingPage request
+	DeleteAgentPublicationDraftLandingPage(ctx context.Context, portalHandle string, agentName string, params *DeleteAgentPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentPublicationDraftLandingPage request
+	GetAgentPublicationDraftLandingPage(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveAgentPublicationDraftLandingPageWithBody request with any body
+	SaveAgentPublicationDraftLandingPageWithBody(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftLandingPageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// DeleteAgentPublicationDraftThumbnail request
+	DeleteAgentPublicationDraftThumbnail(ctx context.Context, portalHandle string, agentName string, params *DeleteAgentPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentPublicationDraftThumbnail request
+	GetAgentPublicationDraftThumbnail(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// SaveAgentPublicationDraftThumbnailWithBody request with any body
+	SaveAgentPublicationDraftThumbnailWithBody(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftThumbnailParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentPublication request
+	GetAgentPublication(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentPublicationDefinition request
+	GetAgentPublicationDefinition(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDefinitionParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentPublicationLandingPage request
+	GetAgentPublicationLandingPage(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationLandingPageParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// GetAgentPublicationThumbnail request
+	GetAgentPublicationThumbnail(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// PublishAgent request
+	PublishAgent(ctx context.Context, portalHandle string, agentName string, params *PublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
+
+	// UnpublishAgent request
+	UnpublishAgent(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error)
 
 	// CheckAPIPortalConnection request
 	CheckAPIPortalConnection(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*http.Response, error)
@@ -2143,6 +2201,18 @@ func (c *Client) RotateLLMConfigAPIKey(ctx context.Context, agentName string, co
 	return c.Client.Do(req)
 }
 
+func (c *Client) ListAgentPublications(ctx context.Context, agentName string, params *ListAgentPublicationsParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewListAgentPublicationsRequest(c.Server, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
 func (c *Client) GetAgentRoles(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewGetAgentRolesRequest(c.Server, agentName, params)
 	if err != nil {
@@ -2253,6 +2323,234 @@ func (c *Client) UpdateAPIPortalWithBody(ctx context.Context, portalHandle strin
 
 func (c *Client) UpdateAPIPortal(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
 	req, err := NewUpdateAPIPortalRequest(c.Server, portalHandle, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeprecateAgent(ctx context.Context, portalHandle string, agentName string, params *DeprecateAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeprecateAgentRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentPublicationDraft(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentPublicationDraftRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SaveAgentPublicationDraftWithBody(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveAgentPublicationDraftRequestWithBody(c.Server, portalHandle, agentName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SaveAgentPublicationDraft(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, body SaveAgentPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveAgentPublicationDraftRequest(c.Server, portalHandle, agentName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentPublicationDraftDefinition(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftDefinitionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentPublicationDraftDefinitionRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReplaceAgentPublicationDraftDefinitionWithBody(ctx context.Context, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceAgentPublicationDraftDefinitionRequestWithBody(c.Server, portalHandle, agentName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) ReplaceAgentPublicationDraftDefinition(ctx context.Context, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, body ReplaceAgentPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewReplaceAgentPublicationDraftDefinitionRequest(c.Server, portalHandle, agentName, params, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteAgentPublicationDraftLandingPage(ctx context.Context, portalHandle string, agentName string, params *DeleteAgentPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAgentPublicationDraftLandingPageRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentPublicationDraftLandingPage(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentPublicationDraftLandingPageRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SaveAgentPublicationDraftLandingPageWithBody(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftLandingPageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveAgentPublicationDraftLandingPageRequestWithBody(c.Server, portalHandle, agentName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) DeleteAgentPublicationDraftThumbnail(ctx context.Context, portalHandle string, agentName string, params *DeleteAgentPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewDeleteAgentPublicationDraftThumbnailRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentPublicationDraftThumbnail(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentPublicationDraftThumbnailRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) SaveAgentPublicationDraftThumbnailWithBody(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftThumbnailParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewSaveAgentPublicationDraftThumbnailRequestWithBody(c.Server, portalHandle, agentName, params, contentType, body)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentPublication(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentPublicationRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentPublicationDefinition(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDefinitionParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentPublicationDefinitionRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentPublicationLandingPage(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationLandingPageParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentPublicationLandingPageRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) GetAgentPublicationThumbnail(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationThumbnailParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewGetAgentPublicationThumbnailRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) PublishAgent(ctx context.Context, portalHandle string, agentName string, params *PublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewPublishAgentRequest(c.Server, portalHandle, agentName, params)
+	if err != nil {
+		return nil, err
+	}
+	req = req.WithContext(ctx)
+	if err := c.applyEditors(ctx, req, reqEditors); err != nil {
+		return nil, err
+	}
+	return c.Client.Do(req)
+}
+
+func (c *Client) UnpublishAgent(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*http.Response, error) {
+	req, err := NewUnpublishAgentRequest(c.Server, portalHandle, agentName, params)
 	if err != nil {
 		return nil, err
 	}
@@ -9030,6 +9328,58 @@ func NewRotateLLMConfigAPIKeyRequestWithBody(server string, agentName string, co
 	return req, nil
 }
 
+// NewListAgentPublicationsRequest generates requests for ListAgentPublications
+func NewListAgentPublicationsRequest(server string, agentName string, params *ListAgentPublicationsParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/agents/%s/publications", pathParam0)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
 // NewGetAgentRolesRequest generates requests for GetAgentRoles
 func NewGetAgentRolesRequest(server string, agentName string, params *GetAgentRolesParams) (*http.Request, error) {
 	var err error
@@ -9443,6 +9793,1185 @@ func NewUpdateAPIPortalRequestWithBody(server string, portalHandle string, conte
 	}
 
 	req.Header.Add("Content-Type", contentType)
+
+	return req, nil
+}
+
+// NewDeprecateAgentRequest generates requests for DeprecateAgent
+func NewDeprecateAgentRequest(server string, portalHandle string, agentName string, params *DeprecateAgentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/deprecate", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetAgentPublicationDraftRequest generates requests for GetAgentPublicationDraft
+func NewGetAgentPublicationDraftRequest(server string, portalHandle string, agentName string, params *GetAgentPublicationDraftParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSaveAgentPublicationDraftRequest calls the generic SaveAgentPublicationDraft builder with application/json body
+func NewSaveAgentPublicationDraftRequest(server string, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, body SaveAgentPublicationDraftJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewSaveAgentPublicationDraftRequestWithBody(server, portalHandle, agentName, params, "application/json", bodyReader)
+}
+
+// NewSaveAgentPublicationDraftRequestWithBody generates requests for SaveAgentPublicationDraft with any type of body
+func NewSaveAgentPublicationDraftRequestWithBody(server string, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+		if params.IfNoneMatch != nil {
+			var headerParam1 string
+
+			headerParam1, err = runtime.StyleParamWithOptions("simple", false, "If-None-Match", *params.IfNoneMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-None-Match", headerParam1)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetAgentPublicationDraftDefinitionRequest generates requests for GetAgentPublicationDraftDefinition
+func NewGetAgentPublicationDraftDefinitionRequest(server string, portalHandle string, agentName string, params *GetAgentPublicationDraftDefinitionParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewReplaceAgentPublicationDraftDefinitionRequest calls the generic ReplaceAgentPublicationDraftDefinition builder with application/json body
+func NewReplaceAgentPublicationDraftDefinitionRequest(server string, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, body ReplaceAgentPublicationDraftDefinitionJSONRequestBody) (*http.Request, error) {
+	var bodyReader io.Reader
+	buf, err := json.Marshal(body)
+	if err != nil {
+		return nil, err
+	}
+	bodyReader = bytes.NewReader(buf)
+	return NewReplaceAgentPublicationDraftDefinitionRequestWithBody(server, portalHandle, agentName, params, "application/json", bodyReader)
+}
+
+// NewReplaceAgentPublicationDraftDefinitionRequestWithBody generates requests for ReplaceAgentPublicationDraftDefinition with any type of body
+func NewReplaceAgentPublicationDraftDefinitionRequestWithBody(server string, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewDeleteAgentPublicationDraftLandingPageRequest generates requests for DeleteAgentPublicationDraftLandingPage
+func NewDeleteAgentPublicationDraftLandingPageRequest(server string, portalHandle string, agentName string, params *DeleteAgentPublicationDraftLandingPageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetAgentPublicationDraftLandingPageRequest generates requests for GetAgentPublicationDraftLandingPage
+func NewGetAgentPublicationDraftLandingPageRequest(server string, portalHandle string, agentName string, params *GetAgentPublicationDraftLandingPageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSaveAgentPublicationDraftLandingPageRequestWithBody generates requests for SaveAgentPublicationDraftLandingPage with any type of body
+func NewSaveAgentPublicationDraftLandingPageRequestWithBody(server string, portalHandle string, agentName string, params *SaveAgentPublicationDraftLandingPageParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/landing-page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewDeleteAgentPublicationDraftThumbnailRequest generates requests for DeleteAgentPublicationDraftThumbnail
+func NewDeleteAgentPublicationDraftThumbnailRequest(server string, portalHandle string, agentName string, params *DeleteAgentPublicationDraftThumbnailParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("DELETE", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetAgentPublicationDraftThumbnailRequest generates requests for GetAgentPublicationDraftThumbnail
+func NewGetAgentPublicationDraftThumbnailRequest(server string, portalHandle string, agentName string, params *GetAgentPublicationDraftThumbnailParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewSaveAgentPublicationDraftThumbnailRequestWithBody generates requests for SaveAgentPublicationDraftThumbnail with any type of body
+func NewSaveAgentPublicationDraftThumbnailRequestWithBody(server string, portalHandle string, agentName string, params *SaveAgentPublicationDraftThumbnailParams, contentType string, body io.Reader) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/draft/thumbnail", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("PUT", queryURL.String(), body)
+	if err != nil {
+		return nil, err
+	}
+
+	req.Header.Add("Content-Type", contentType)
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewGetAgentPublicationRequest generates requests for GetAgentPublication
+func NewGetAgentPublicationRequest(server string, portalHandle string, agentName string, params *GetAgentPublicationParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAgentPublicationDefinitionRequest generates requests for GetAgentPublicationDefinition
+func NewGetAgentPublicationDefinitionRequest(server string, portalHandle string, agentName string, params *GetAgentPublicationDefinitionParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/definition", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAgentPublicationLandingPageRequest generates requests for GetAgentPublicationLandingPage
+func NewGetAgentPublicationLandingPageRequest(server string, portalHandle string, agentName string, params *GetAgentPublicationLandingPageParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/landing-page", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewGetAgentPublicationThumbnailRequest generates requests for GetAgentPublicationThumbnail
+func NewGetAgentPublicationThumbnailRequest(server string, portalHandle string, agentName string, params *GetAgentPublicationThumbnailParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publication/thumbnail", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("GET", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	return req, nil
+}
+
+// NewPublishAgentRequest generates requests for PublishAgent
+func NewPublishAgentRequest(server string, portalHandle string, agentName string, params *PublishAgentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/publish", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
+
+	return req, nil
+}
+
+// NewUnpublishAgentRequest generates requests for UnpublishAgent
+func NewUnpublishAgentRequest(server string, portalHandle string, agentName string, params *UnpublishAgentParams) (*http.Request, error) {
+	var err error
+
+	var pathParam0 string
+
+	pathParam0, err = runtime.StyleParamWithOptions("simple", false, "portalHandle", portalHandle, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	var pathParam1 string
+
+	pathParam1, err = runtime.StyleParamWithOptions("simple", false, "agentName", agentName, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationPath, Type: "string", Format: ""})
+	if err != nil {
+		return nil, err
+	}
+
+	serverURL, err := url.Parse(server)
+	if err != nil {
+		return nil, err
+	}
+
+	operationPath := fmt.Sprintf("/api-portals/%s/agents/%s/unpublish", pathParam0, pathParam1)
+	if operationPath[0] == '/' {
+		operationPath = "." + operationPath
+	}
+
+	queryURL, err := serverURL.Parse(operationPath)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+		queryValues := queryURL.Query()
+
+		if queryFrag, err := runtime.StyleParamWithOptions("form", true, "project", params.Project, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationQuery, Type: "string", Format: ""}); err != nil {
+			return nil, err
+		} else if parsed, err := url.ParseQuery(queryFrag); err != nil {
+			return nil, err
+		} else {
+			for k, v := range parsed {
+				for _, v2 := range v {
+					queryValues.Add(k, v2)
+				}
+			}
+		}
+
+		queryURL.RawQuery = queryValues.Encode()
+	}
+
+	req, err := http.NewRequest("POST", queryURL.String(), nil)
+	if err != nil {
+		return nil, err
+	}
+
+	if params != nil {
+
+		if params.IfMatch != nil {
+			var headerParam0 string
+
+			headerParam0, err = runtime.StyleParamWithOptions("simple", false, "If-Match", *params.IfMatch, runtime.StyleParamOptions{ParamLocation: runtime.ParamLocationHeader, Type: "string", Format: ""})
+			if err != nil {
+				return nil, err
+			}
+
+			req.Header.Set("If-Match", headerParam0)
+		}
+
+	}
 
 	return req, nil
 }
@@ -19256,6 +20785,9 @@ type ClientWithResponsesInterface interface {
 
 	RotateLLMConfigAPIKeyWithResponse(ctx context.Context, agentName string, configId openapi_types.UUID, keyName string, params *RotateLLMConfigAPIKeyParams, body RotateLLMConfigAPIKeyJSONRequestBody, reqEditors ...RequestEditorFn) (*RotateLLMConfigAPIKeyResp, error)
 
+	// ListAgentPublicationsWithResponse request
+	ListAgentPublicationsWithResponse(ctx context.Context, agentName string, params *ListAgentPublicationsParams, reqEditors ...RequestEditorFn) (*ListAgentPublicationsResp, error)
+
 	// GetAgentRolesWithResponse request
 	GetAgentRolesWithResponse(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*GetAgentRolesResp, error)
 
@@ -19282,6 +20814,61 @@ type ClientWithResponsesInterface interface {
 	UpdateAPIPortalWithBodyWithResponse(ctx context.Context, portalHandle string, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*UpdateAPIPortalResp, error)
 
 	UpdateAPIPortalWithResponse(ctx context.Context, portalHandle string, body UpdateAPIPortalJSONRequestBody, reqEditors ...RequestEditorFn) (*UpdateAPIPortalResp, error)
+
+	// DeprecateAgentWithResponse request
+	DeprecateAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *DeprecateAgentParams, reqEditors ...RequestEditorFn) (*DeprecateAgentResp, error)
+
+	// GetAgentPublicationDraftWithResponse request
+	GetAgentPublicationDraftWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftResp, error)
+
+	// SaveAgentPublicationDraftWithBodyWithResponse request with any body
+	SaveAgentPublicationDraftWithBodyWithResponse(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveAgentPublicationDraftResp, error)
+
+	SaveAgentPublicationDraftWithResponse(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, body SaveAgentPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveAgentPublicationDraftResp, error)
+
+	// GetAgentPublicationDraftDefinitionWithResponse request
+	GetAgentPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftDefinitionParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftDefinitionResp, error)
+
+	// ReplaceAgentPublicationDraftDefinitionWithBodyWithResponse request with any body
+	ReplaceAgentPublicationDraftDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceAgentPublicationDraftDefinitionResp, error)
+
+	ReplaceAgentPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, body ReplaceAgentPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceAgentPublicationDraftDefinitionResp, error)
+
+	// DeleteAgentPublicationDraftLandingPageWithResponse request
+	DeleteAgentPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, agentName string, params *DeleteAgentPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*DeleteAgentPublicationDraftLandingPageResp, error)
+
+	// GetAgentPublicationDraftLandingPageWithResponse request
+	GetAgentPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftLandingPageResp, error)
+
+	// SaveAgentPublicationDraftLandingPageWithBodyWithResponse request with any body
+	SaveAgentPublicationDraftLandingPageWithBodyWithResponse(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftLandingPageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveAgentPublicationDraftLandingPageResp, error)
+
+	// DeleteAgentPublicationDraftThumbnailWithResponse request
+	DeleteAgentPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, agentName string, params *DeleteAgentPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*DeleteAgentPublicationDraftThumbnailResp, error)
+
+	// GetAgentPublicationDraftThumbnailWithResponse request
+	GetAgentPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftThumbnailResp, error)
+
+	// SaveAgentPublicationDraftThumbnailWithBodyWithResponse request with any body
+	SaveAgentPublicationDraftThumbnailWithBodyWithResponse(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftThumbnailParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveAgentPublicationDraftThumbnailResp, error)
+
+	// GetAgentPublicationWithResponse request
+	GetAgentPublicationWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationResp, error)
+
+	// GetAgentPublicationDefinitionWithResponse request
+	GetAgentPublicationDefinitionWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDefinitionParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDefinitionResp, error)
+
+	// GetAgentPublicationLandingPageWithResponse request
+	GetAgentPublicationLandingPageWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationLandingPageParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationLandingPageResp, error)
+
+	// GetAgentPublicationThumbnailWithResponse request
+	GetAgentPublicationThumbnailWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationThumbnailParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationThumbnailResp, error)
+
+	// PublishAgentWithResponse request
+	PublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *PublishAgentParams, reqEditors ...RequestEditorFn) (*PublishAgentResp, error)
+
+	// UnpublishAgentWithResponse request
+	UnpublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*UnpublishAgentResp, error)
 
 	// CheckAPIPortalConnectionWithResponse request
 	CheckAPIPortalConnectionWithResponse(ctx context.Context, portalHandle string, reqEditors ...RequestEditorFn) (*CheckAPIPortalConnectionResp, error)
@@ -21643,6 +23230,32 @@ func (r RotateLLMConfigAPIKeyResp) StatusCode() int {
 	return 0
 }
 
+type ListAgentPublicationsResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentPublicationListResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ListAgentPublicationsResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ListAgentPublicationsResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
 type GetAgentRolesResp struct {
 	Body         []byte
 	HTTPResponse *http.Response
@@ -21823,6 +23436,460 @@ func (r UpdateAPIPortalResp) Status() string {
 
 // StatusCode returns HTTPResponse.StatusCode
 func (r UpdateAPIPortalResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeprecateAgentResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentPublicationResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r DeprecateAgentResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeprecateAgentResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentPublicationDraftResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentPublicationDraftResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentPublicationDraftResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentPublicationDraftResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SaveAgentPublicationDraftResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentPublicationDraftResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON413      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveAgentPublicationDraftResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveAgentPublicationDraftResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentPublicationDraftDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentCard
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentPublicationDraftDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentPublicationDraftDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type ReplaceAgentPublicationDraftDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON413      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r ReplaceAgentPublicationDraftDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r ReplaceAgentPublicationDraftDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteAgentPublicationDraftLandingPageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAgentPublicationDraftLandingPageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAgentPublicationDraftLandingPageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentPublicationDraftLandingPageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentPublicationDraftLandingPageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentPublicationDraftLandingPageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SaveAgentPublicationDraftLandingPageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON413      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveAgentPublicationDraftLandingPageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveAgentPublicationDraftLandingPageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type DeleteAgentPublicationDraftThumbnailResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r DeleteAgentPublicationDraftThumbnailResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r DeleteAgentPublicationDraftThumbnailResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentPublicationDraftThumbnailResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentPublicationDraftThumbnailResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentPublicationDraftThumbnailResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type SaveAgentPublicationDraftThumbnailResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON413      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r SaveAgentPublicationDraftThumbnailResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r SaveAgentPublicationDraftThumbnailResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentPublicationResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentPublicationResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentPublicationResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentPublicationResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentPublicationDefinitionResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentCard
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentPublicationDefinitionResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentPublicationDefinitionResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentPublicationLandingPageResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentPublicationLandingPageResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentPublicationLandingPageResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type GetAgentPublicationThumbnailResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+}
+
+// Status returns HTTPResponse.Status
+func (r GetAgentPublicationThumbnailResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r GetAgentPublicationThumbnailResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type PublishAgentResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON200      *AgentPublicationResponse
+	JSON201      *AgentPublicationResponse
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r PublishAgentResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r PublishAgentResp) StatusCode() int {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.StatusCode
+	}
+	return 0
+}
+
+type UnpublishAgentResp struct {
+	Body         []byte
+	HTTPResponse *http.Response
+	JSON400      *PortalErrorResponse
+	JSON404      *PortalErrorResponse
+	JSON409      *PortalErrorResponse
+	JSON412      *ListingChanged
+	JSON500      *PortalErrorResponse
+	JSON501      *ModuleDisabled
+	JSON503      *PortalErrorResponse
+}
+
+// Status returns HTTPResponse.Status
+func (r UnpublishAgentResp) Status() string {
+	if r.HTTPResponse != nil {
+		return r.HTTPResponse.Status
+	}
+	return http.StatusText(0)
+}
+
+// StatusCode returns HTTPResponse.StatusCode
+func (r UnpublishAgentResp) StatusCode() int {
 	if r.HTTPResponse != nil {
 		return r.HTTPResponse.StatusCode
 	}
@@ -27672,6 +29739,15 @@ func (c *ClientWithResponses) RotateLLMConfigAPIKeyWithResponse(ctx context.Cont
 	return ParseRotateLLMConfigAPIKeyResp(rsp)
 }
 
+// ListAgentPublicationsWithResponse request returning *ListAgentPublicationsResp
+func (c *ClientWithResponses) ListAgentPublicationsWithResponse(ctx context.Context, agentName string, params *ListAgentPublicationsParams, reqEditors ...RequestEditorFn) (*ListAgentPublicationsResp, error) {
+	rsp, err := c.ListAgentPublications(ctx, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseListAgentPublicationsResp(rsp)
+}
+
 // GetAgentRolesWithResponse request returning *GetAgentRolesResp
 func (c *ClientWithResponses) GetAgentRolesWithResponse(ctx context.Context, agentName string, params *GetAgentRolesParams, reqEditors ...RequestEditorFn) (*GetAgentRolesResp, error) {
 	rsp, err := c.GetAgentRoles(ctx, agentName, params, reqEditors...)
@@ -27757,6 +29833,175 @@ func (c *ClientWithResponses) UpdateAPIPortalWithResponse(ctx context.Context, p
 		return nil, err
 	}
 	return ParseUpdateAPIPortalResp(rsp)
+}
+
+// DeprecateAgentWithResponse request returning *DeprecateAgentResp
+func (c *ClientWithResponses) DeprecateAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *DeprecateAgentParams, reqEditors ...RequestEditorFn) (*DeprecateAgentResp, error) {
+	rsp, err := c.DeprecateAgent(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeprecateAgentResp(rsp)
+}
+
+// GetAgentPublicationDraftWithResponse request returning *GetAgentPublicationDraftResp
+func (c *ClientWithResponses) GetAgentPublicationDraftWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftResp, error) {
+	rsp, err := c.GetAgentPublicationDraft(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentPublicationDraftResp(rsp)
+}
+
+// SaveAgentPublicationDraftWithBodyWithResponse request with arbitrary body returning *SaveAgentPublicationDraftResp
+func (c *ClientWithResponses) SaveAgentPublicationDraftWithBodyWithResponse(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveAgentPublicationDraftResp, error) {
+	rsp, err := c.SaveAgentPublicationDraftWithBody(ctx, portalHandle, agentName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveAgentPublicationDraftResp(rsp)
+}
+
+func (c *ClientWithResponses) SaveAgentPublicationDraftWithResponse(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftParams, body SaveAgentPublicationDraftJSONRequestBody, reqEditors ...RequestEditorFn) (*SaveAgentPublicationDraftResp, error) {
+	rsp, err := c.SaveAgentPublicationDraft(ctx, portalHandle, agentName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveAgentPublicationDraftResp(rsp)
+}
+
+// GetAgentPublicationDraftDefinitionWithResponse request returning *GetAgentPublicationDraftDefinitionResp
+func (c *ClientWithResponses) GetAgentPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftDefinitionParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftDefinitionResp, error) {
+	rsp, err := c.GetAgentPublicationDraftDefinition(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentPublicationDraftDefinitionResp(rsp)
+}
+
+// ReplaceAgentPublicationDraftDefinitionWithBodyWithResponse request with arbitrary body returning *ReplaceAgentPublicationDraftDefinitionResp
+func (c *ClientWithResponses) ReplaceAgentPublicationDraftDefinitionWithBodyWithResponse(ctx context.Context, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*ReplaceAgentPublicationDraftDefinitionResp, error) {
+	rsp, err := c.ReplaceAgentPublicationDraftDefinitionWithBody(ctx, portalHandle, agentName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceAgentPublicationDraftDefinitionResp(rsp)
+}
+
+func (c *ClientWithResponses) ReplaceAgentPublicationDraftDefinitionWithResponse(ctx context.Context, portalHandle string, agentName string, params *ReplaceAgentPublicationDraftDefinitionParams, body ReplaceAgentPublicationDraftDefinitionJSONRequestBody, reqEditors ...RequestEditorFn) (*ReplaceAgentPublicationDraftDefinitionResp, error) {
+	rsp, err := c.ReplaceAgentPublicationDraftDefinition(ctx, portalHandle, agentName, params, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseReplaceAgentPublicationDraftDefinitionResp(rsp)
+}
+
+// DeleteAgentPublicationDraftLandingPageWithResponse request returning *DeleteAgentPublicationDraftLandingPageResp
+func (c *ClientWithResponses) DeleteAgentPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, agentName string, params *DeleteAgentPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*DeleteAgentPublicationDraftLandingPageResp, error) {
+	rsp, err := c.DeleteAgentPublicationDraftLandingPage(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAgentPublicationDraftLandingPageResp(rsp)
+}
+
+// GetAgentPublicationDraftLandingPageWithResponse request returning *GetAgentPublicationDraftLandingPageResp
+func (c *ClientWithResponses) GetAgentPublicationDraftLandingPageWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftLandingPageParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftLandingPageResp, error) {
+	rsp, err := c.GetAgentPublicationDraftLandingPage(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentPublicationDraftLandingPageResp(rsp)
+}
+
+// SaveAgentPublicationDraftLandingPageWithBodyWithResponse request with arbitrary body returning *SaveAgentPublicationDraftLandingPageResp
+func (c *ClientWithResponses) SaveAgentPublicationDraftLandingPageWithBodyWithResponse(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftLandingPageParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveAgentPublicationDraftLandingPageResp, error) {
+	rsp, err := c.SaveAgentPublicationDraftLandingPageWithBody(ctx, portalHandle, agentName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveAgentPublicationDraftLandingPageResp(rsp)
+}
+
+// DeleteAgentPublicationDraftThumbnailWithResponse request returning *DeleteAgentPublicationDraftThumbnailResp
+func (c *ClientWithResponses) DeleteAgentPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, agentName string, params *DeleteAgentPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*DeleteAgentPublicationDraftThumbnailResp, error) {
+	rsp, err := c.DeleteAgentPublicationDraftThumbnail(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseDeleteAgentPublicationDraftThumbnailResp(rsp)
+}
+
+// GetAgentPublicationDraftThumbnailWithResponse request returning *GetAgentPublicationDraftThumbnailResp
+func (c *ClientWithResponses) GetAgentPublicationDraftThumbnailWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDraftThumbnailParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDraftThumbnailResp, error) {
+	rsp, err := c.GetAgentPublicationDraftThumbnail(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentPublicationDraftThumbnailResp(rsp)
+}
+
+// SaveAgentPublicationDraftThumbnailWithBodyWithResponse request with arbitrary body returning *SaveAgentPublicationDraftThumbnailResp
+func (c *ClientWithResponses) SaveAgentPublicationDraftThumbnailWithBodyWithResponse(ctx context.Context, portalHandle string, agentName string, params *SaveAgentPublicationDraftThumbnailParams, contentType string, body io.Reader, reqEditors ...RequestEditorFn) (*SaveAgentPublicationDraftThumbnailResp, error) {
+	rsp, err := c.SaveAgentPublicationDraftThumbnailWithBody(ctx, portalHandle, agentName, params, contentType, body, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseSaveAgentPublicationDraftThumbnailResp(rsp)
+}
+
+// GetAgentPublicationWithResponse request returning *GetAgentPublicationResp
+func (c *ClientWithResponses) GetAgentPublicationWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationResp, error) {
+	rsp, err := c.GetAgentPublication(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentPublicationResp(rsp)
+}
+
+// GetAgentPublicationDefinitionWithResponse request returning *GetAgentPublicationDefinitionResp
+func (c *ClientWithResponses) GetAgentPublicationDefinitionWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationDefinitionParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationDefinitionResp, error) {
+	rsp, err := c.GetAgentPublicationDefinition(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentPublicationDefinitionResp(rsp)
+}
+
+// GetAgentPublicationLandingPageWithResponse request returning *GetAgentPublicationLandingPageResp
+func (c *ClientWithResponses) GetAgentPublicationLandingPageWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationLandingPageParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationLandingPageResp, error) {
+	rsp, err := c.GetAgentPublicationLandingPage(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentPublicationLandingPageResp(rsp)
+}
+
+// GetAgentPublicationThumbnailWithResponse request returning *GetAgentPublicationThumbnailResp
+func (c *ClientWithResponses) GetAgentPublicationThumbnailWithResponse(ctx context.Context, portalHandle string, agentName string, params *GetAgentPublicationThumbnailParams, reqEditors ...RequestEditorFn) (*GetAgentPublicationThumbnailResp, error) {
+	rsp, err := c.GetAgentPublicationThumbnail(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseGetAgentPublicationThumbnailResp(rsp)
+}
+
+// PublishAgentWithResponse request returning *PublishAgentResp
+func (c *ClientWithResponses) PublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *PublishAgentParams, reqEditors ...RequestEditorFn) (*PublishAgentResp, error) {
+	rsp, err := c.PublishAgent(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParsePublishAgentResp(rsp)
+}
+
+// UnpublishAgentWithResponse request returning *UnpublishAgentResp
+func (c *ClientWithResponses) UnpublishAgentWithResponse(ctx context.Context, portalHandle string, agentName string, params *UnpublishAgentParams, reqEditors ...RequestEditorFn) (*UnpublishAgentResp, error) {
+	rsp, err := c.UnpublishAgent(ctx, portalHandle, agentName, params, reqEditors...)
+	if err != nil {
+		return nil, err
+	}
+	return ParseUnpublishAgentResp(rsp)
 }
 
 // CheckAPIPortalConnectionWithResponse request returning *CheckAPIPortalConnectionResp
@@ -33350,6 +35595,60 @@ func ParseRotateLLMConfigAPIKeyResp(rsp *http.Response) (*RotateLLMConfigAPIKeyR
 	return response, nil
 }
 
+// ParseListAgentPublicationsResp parses an HTTP response from a ListAgentPublicationsWithResponse call
+func ParseListAgentPublicationsResp(rsp *http.Response) (*ListAgentPublicationsResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ListAgentPublicationsResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentPublicationListResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
 // ParseGetAgentRolesResp parses an HTTP response from a GetAgentRolesWithResponse call
 func ParseGetAgentRolesResp(rsp *http.Response) (*GetAgentRolesResp, error) {
 	bodyBytes, err := io.ReadAll(rsp.Body)
@@ -33729,6 +36028,1008 @@ func ParseUpdateAPIPortalResp(rsp *http.Response) (*UpdateAPIPortalResp, error) 
 			return nil, err
 		}
 		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeprecateAgentResp parses an HTTP response from a DeprecateAgentWithResponse call
+func ParseDeprecateAgentResp(rsp *http.Response) (*DeprecateAgentResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeprecateAgentResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentPublicationDraftResp parses an HTTP response from a GetAgentPublicationDraftWithResponse call
+func ParseGetAgentPublicationDraftResp(rsp *http.Response) (*GetAgentPublicationDraftResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentPublicationDraftResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentPublicationDraftResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSaveAgentPublicationDraftResp parses an HTTP response from a SaveAgentPublicationDraftWithResponse call
+func ParseSaveAgentPublicationDraftResp(rsp *http.Response) (*SaveAgentPublicationDraftResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveAgentPublicationDraftResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentPublicationDraftResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentPublicationDraftDefinitionResp parses an HTTP response from a GetAgentPublicationDraftDefinitionWithResponse call
+func ParseGetAgentPublicationDraftDefinitionResp(rsp *http.Response) (*GetAgentPublicationDraftDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentPublicationDraftDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentCard
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseReplaceAgentPublicationDraftDefinitionResp parses an HTTP response from a ReplaceAgentPublicationDraftDefinitionWithResponse call
+func ParseReplaceAgentPublicationDraftDefinitionResp(rsp *http.Response) (*ReplaceAgentPublicationDraftDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &ReplaceAgentPublicationDraftDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAgentPublicationDraftLandingPageResp parses an HTTP response from a DeleteAgentPublicationDraftLandingPageWithResponse call
+func ParseDeleteAgentPublicationDraftLandingPageResp(rsp *http.Response) (*DeleteAgentPublicationDraftLandingPageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAgentPublicationDraftLandingPageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentPublicationDraftLandingPageResp parses an HTTP response from a GetAgentPublicationDraftLandingPageWithResponse call
+func ParseGetAgentPublicationDraftLandingPageResp(rsp *http.Response) (*GetAgentPublicationDraftLandingPageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentPublicationDraftLandingPageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSaveAgentPublicationDraftLandingPageResp parses an HTTP response from a SaveAgentPublicationDraftLandingPageWithResponse call
+func ParseSaveAgentPublicationDraftLandingPageResp(rsp *http.Response) (*SaveAgentPublicationDraftLandingPageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveAgentPublicationDraftLandingPageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseDeleteAgentPublicationDraftThumbnailResp parses an HTTP response from a DeleteAgentPublicationDraftThumbnailWithResponse call
+func ParseDeleteAgentPublicationDraftThumbnailResp(rsp *http.Response) (*DeleteAgentPublicationDraftThumbnailResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &DeleteAgentPublicationDraftThumbnailResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentPublicationDraftThumbnailResp parses an HTTP response from a GetAgentPublicationDraftThumbnailWithResponse call
+func ParseGetAgentPublicationDraftThumbnailResp(rsp *http.Response) (*GetAgentPublicationDraftThumbnailResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentPublicationDraftThumbnailResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseSaveAgentPublicationDraftThumbnailResp parses an HTTP response from a SaveAgentPublicationDraftThumbnailWithResponse call
+func ParseSaveAgentPublicationDraftThumbnailResp(rsp *http.Response) (*SaveAgentPublicationDraftThumbnailResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &SaveAgentPublicationDraftThumbnailResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 413:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON413 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentPublicationResp parses an HTTP response from a GetAgentPublicationWithResponse call
+func ParseGetAgentPublicationResp(rsp *http.Response) (*GetAgentPublicationResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentPublicationResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentPublicationDefinitionResp parses an HTTP response from a GetAgentPublicationDefinitionWithResponse call
+func ParseGetAgentPublicationDefinitionResp(rsp *http.Response) (*GetAgentPublicationDefinitionResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentPublicationDefinitionResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentCard
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentPublicationLandingPageResp parses an HTTP response from a GetAgentPublicationLandingPageWithResponse call
+func ParseGetAgentPublicationLandingPageResp(rsp *http.Response) (*GetAgentPublicationLandingPageResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentPublicationLandingPageResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseGetAgentPublicationThumbnailResp parses an HTTP response from a GetAgentPublicationThumbnailWithResponse call
+func ParseGetAgentPublicationThumbnailResp(rsp *http.Response) (*GetAgentPublicationThumbnailResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &GetAgentPublicationThumbnailResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParsePublishAgentResp parses an HTTP response from a PublishAgentWithResponse call
+func ParsePublishAgentResp(rsp *http.Response) (*PublishAgentResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &PublishAgentResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 200:
+		var dest AgentPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON200 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 201:
+		var dest AgentPublicationResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON201 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
+		var dest ModuleDisabled
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON501 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 503:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON503 = &dest
+
+	}
+
+	return response, nil
+}
+
+// ParseUnpublishAgentResp parses an HTTP response from a UnpublishAgentWithResponse call
+func ParseUnpublishAgentResp(rsp *http.Response) (*UnpublishAgentResp, error) {
+	bodyBytes, err := io.ReadAll(rsp.Body)
+	defer func() { _ = rsp.Body.Close() }()
+	if err != nil {
+		return nil, err
+	}
+
+	response := &UnpublishAgentResp{
+		Body:         bodyBytes,
+		HTTPResponse: rsp,
+	}
+
+	switch {
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 400:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON400 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest PortalErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 412:
+		var dest ListingChanged
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON412 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
 		var dest PortalErrorResponse

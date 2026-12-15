@@ -737,7 +737,7 @@ Unique (org_id, handle) and (org_id, id). Index (org_id, reference_id).
 | created_by | short text (200) | yes | |
 | created_at | time | no | |
 
-**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
+**mod_ai_hub_portals**: the API portals an organization publishes MCP proxies and A2A agents to. The portal access key is not in this table: it is in the core's `secrets` table at `portals/<id>/shared-key`.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -769,10 +769,10 @@ Unique (org_id, handle), (org_id, id) and (org_id, url).
 | display_name | short text (255) | no | |
 | version | short text (30) | no | |
 | description | short text (1023) | yes | |
-| endpoint_url | short text (2048) | no | The gateway URL |
+| endpoint_url | short text (2048) | no | The gateway URL; for an agent, the URL it was reached on when the listing was saved (the gateway's, or its own when the gateway doesn't serve it), empty when neither was known |
 | production_url | short text (255) | yes | The production URL the listing shows, null for none |
 | sandbox_url | short text (255) | yes | The sandbox URL the listing shows |
-| card_url | short text (2048) | yes | Agents: where the card is read; null means below the gateway URL |
+| card_url | short text (2048) | yes | Agents: where A2A clients read the card, as the console saved it (it offers the gateway's); null for none |
 | definition | long text | yes | MCP tools, resources and prompts, or the agent's card, as JSON |
 | synced_definition | long text | yes | MCP proxies: the definition when the listing was last synced with the proxy |
 | agent_visibility | short text (10) | no | `VISIBLE` or `HIDDEN` |
