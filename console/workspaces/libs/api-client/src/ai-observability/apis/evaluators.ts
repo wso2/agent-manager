@@ -26,10 +26,10 @@ import type {
   ListEvaluatorsPathParams,
   UpdateCustomEvaluatorRequest,
 } from "@agent-management-platform/types";
-import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, moduleBase } from "../../shared/utils";
+import { encodeRequired, httpDELETE, httpGET, httpPOST, httpPUT, SERVICE_BASE } from "../../shared/utils";
 
 /** The observability module's evaluators; the organization comes from the token. */
-const EVALUATORS = `${moduleBase("observability")}/evaluators`;
+const EVALUATORS = `${SERVICE_BASE}/observability/evaluators`;
 
 export async function listEvaluators(
   _params: ListEvaluatorsPathParams,

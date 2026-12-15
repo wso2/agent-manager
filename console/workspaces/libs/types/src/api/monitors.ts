@@ -92,6 +92,7 @@ export interface CreateMonitorRequest {
 
 export interface UpdateMonitorRequest {
   displayName?: string;
+  description?: string;
   evaluators?: MonitorEvaluator[];
   intervalMinutes?: number;
   traceStart?: string;

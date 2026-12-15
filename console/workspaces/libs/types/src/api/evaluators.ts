@@ -47,7 +47,6 @@ export interface EvaluatorResponse {
   // Custom evaluator fields (empty for built-in evaluators)
   type?: CustomEvaluatorType;
   source?: string;
-  dependencies?: string;
 }
 
 export interface EvaluatorListResponse {
@@ -71,7 +70,6 @@ export interface CreateCustomEvaluatorRequest {
   type: CustomEvaluatorType;
   level: EvaluatorLevel;
   source: string;
-  dependencies?: string;
   configSchema?: EvaluatorConfigParam[];
   tags?: string[];
 }
@@ -80,7 +78,6 @@ export interface UpdateCustomEvaluatorRequest {
   displayName?: string;
   description?: string;
   source?: string;
-  dependencies?: string;
   configSchema?: EvaluatorConfigParam[];
   tags?: string[];
 }

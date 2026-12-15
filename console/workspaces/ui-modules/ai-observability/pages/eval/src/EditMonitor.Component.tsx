@@ -99,7 +99,7 @@ export const EditMonitorComponent: React.FC = () => {
     return {
       displayName: monitorData.displayName ?? "",
       name: monitorData.name,
-      description: "",
+      description: monitorData.description ?? "",
       type: monitorData.type,
       traceStart: toDate(monitorData.traceStart),
       traceEnd: toDate(monitorData.traceEnd),
@@ -120,6 +120,7 @@ export const EditMonitorComponent: React.FC = () => {
 
       const payload: UpdateMonitorRequest = {
         displayName: values.displayName.trim(),
+        description: values.description?.trim() ?? "",
         evaluators: values.evaluators,
         intervalMinutes: values.intervalMinutes ?? undefined,
         traceStart: values.traceStart?.toISOString(),
