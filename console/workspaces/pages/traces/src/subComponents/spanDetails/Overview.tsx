@@ -380,7 +380,11 @@ export function Overview({ ampAttributes }: OverviewProps) {
       {/* A divider only between sections: the first one sits right under the tab bar,
           which already draws its own line. */}
       <MessageList
-        title="Input Messages"
+        title={
+          ampAttributes?.inputTruncated
+            ? `Input Messages (first ${inputMessages.length.toLocaleString()} shown)`
+            : "Input Messages"
+        }
         messages={inputMessages}
         getRoleColor={getRoleColor}
         data-testid="input-messages"
@@ -389,7 +393,11 @@ export function Overview({ ampAttributes }: OverviewProps) {
         separated={hasLeadingSection}
       />
       <MessageList
-        title="Output Messages"
+        title={
+          ampAttributes?.outputTruncated
+            ? `Output Messages (first ${outputMessages.length.toLocaleString()} shown)`
+            : "Output Messages"
+        }
         messages={outputMessages}
         getRoleColor={getRoleColor}
         data-testid="output-messages"

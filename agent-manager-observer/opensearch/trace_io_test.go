@@ -42,19 +42,38 @@ func TestCapTraceIO(t *testing.T) {
 }
 
 func TestAmpAttributesResponseLimit(t *testing.T) {
-	a := AmpAttributes{Kind: "llm", Input: make([]string, MaxTraceIOItems+1), Output: make([]string, MaxTraceIOItems+2)}
-	raw, err := json.Marshal(&a)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var got AmpAttributes
-	if err := json.Unmarshal(raw, &got); err != nil {
-		t.Fatal(err)
-	}
-	if got.Kind != a.Kind || len(got.Input.([]any)) != MaxTraceIOItems || len(got.Output.([]any)) != MaxTraceIOItems {
-		t.Fatal("unexpected span response")
-	}
-	if len(a.Input.([]string)) != MaxTraceIOItems+1 || len(a.Output.([]string)) != MaxTraceIOItems+2 {
-		t.Fatal("source span changed")
+	for _, tc := range []struct {
+		name    string
+		in, out int
+	}{
+		{"within limit", 1001, 10000},
+		{"input only", 10001, 10000},
+		{"output only", 9999, 10001},
+		{"both", 10001, 10002},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			a := AmpAttributes{Kind: "llm", Input: make([]string, tc.in), Output: make([]string, tc.out)}
+			raw, err := json.Marshal(&a)
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got AmpAttributes
+			if err := json.Unmarshal(raw, &got); err != nil {
+				t.Fatal(err)
+			}
+			if got.Kind != a.Kind || len(got.Input.([]any)) != min(tc.in, 10000) || len(got.Output.([]any)) != min(tc.out, 10000) {
+				t.Fatal("unexpected span response")
+			}
+			if got.InputTruncated != (tc.in > 10000) || got.OutputTruncated != (tc.out > 10000) {
+				t.Fatalf("unexpected truncation flags: input=%t output=%t", got.InputTruncated, got.OutputTruncated)
+			}
+			if a.InputTruncated || a.OutputTruncated || len(a.Input.([]string)) != tc.in || len(a.Output.([]string)) != tc.out {
+				t.Fatal("source span changed")
+			}
+			again, err := json.Marshal(got)
+			if err != nil || string(again) != string(raw) {
+				t.Fatalf("response changed on round trip: %v", err)
+			}
+		})
 	}
 }

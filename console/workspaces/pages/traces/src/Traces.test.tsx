@@ -17,6 +17,7 @@
  */
 
 import { useEffect } from "react";
+import { Overview } from "./subComponents/spanDetails/Overview";
 import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
@@ -1490,5 +1491,29 @@ describe("TracesComponent infinite scroll", () => {
     const position = lastRow.compareDocumentPosition(sentinel);
     expect(position & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
     expect(sentinel.closest("tr")).not.toBe(lastRow);
+  });
+});
+
+describe("Span message limits", () => {
+  it.each(["input", "output"])("labels only the truncated %s", (side) => {
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <Overview
+          ampAttributes={{
+            kind: "llm",
+            input: ["one", "two"],
+            output: [{ role: "assistant", content: "reply" }],
+            inputTruncated: side === "input",
+            outputTruncated: side === "output",
+          }}
+        />
+      </ThemeProvider>,
+    );
+    expect(
+      screen.getByText(side === "input" ? "Input Messages (first 2 shown)" : "Input Messages"),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(side === "output" ? "Output Messages (first 1 shown)" : "Output Messages"),
+    ).toBeInTheDocument();
   });
 });
