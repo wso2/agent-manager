@@ -156,8 +156,8 @@ func (r *portalRepository) List(ctx context.Context, orgID string, q PortalListQ
 		db := r.db.WithContext(ctx).Model(&Portal{}).Where("org_id = ?", orgID)
 		if s := strings.TrimSpace(q.Search); s != "" {
 			// LIKE wildcards in the search match themselves.
-			like := "%" + strings.NewReplacer(`\`, `\\`, `%`, `\%`, `_`, `\_`).Replace(strings.ToLower(s)) + "%"
-			db = db.Where(`(LOWER(display_name) LIKE ? ESCAPE '\' OR LOWER(handle) LIKE ? ESCAPE '\')`, like, like)
+			like := dbx.LikePattern(strings.ToLower(s))
+			db = db.Where(`(LOWER(display_name) LIKE ? `+dbx.LikeEscape+` OR LOWER(handle) LIKE ? `+dbx.LikeEscape+`)`, like, like)
 		}
 		return db
 	}

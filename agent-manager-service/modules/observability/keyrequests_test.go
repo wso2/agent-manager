@@ -379,7 +379,7 @@ func TestWaitingRequestsAreCappedUnderLoad(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "amp.db")
 	var copies []keyRequests
 	for range 2 {
-		db, err := ampdb.Open(config.DatabaseConfig{Driver: config.DBDriverSQLite, SQLitePath: path}, config.POSTGRESQL{})
+		db, err := ampdb.Open(config.DatabaseConfig{Driver: config.DBDriverSQLite, SQLitePath: path}, config.DBServer{})
 		require.NoError(t, err)
 		t.Cleanup(func() {
 			if sqlDB, err := db.DB(); err == nil {
