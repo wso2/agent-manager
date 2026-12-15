@@ -255,6 +255,12 @@ describe("ObservabilityPlane: connect", () => {
     expect(screen.getByText(/It is shown only once/)).toBeInTheDocument();
     expect(screen.getByText("OBSERVABILITY_QUERY_CREDENTIAL=<the credential above>")).toBeInTheDocument();
     expect(screen.getByText("docker compose up -d --wait")).toBeInTheDocument();
+    expect(screen.getByText(/^query\.core-host: \S+ clickhouse\.url: /)).toBeInTheDocument();
+    // Sign-in through an identity provider needs its issuer and audiences on the plane too.
+    expect(screen.getByText(/auth\.mode: idp/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/^query\.key-manager-issuer: .+ query\.key-manager-audience: /),
+    ).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Copy credential" }));
     fireEvent.click(screen.getByRole("button", { name: "Copy .env line" }));
     expect(state.copied).toEqual([CREDENTIAL, `OBSERVABILITY_QUERY_CREDENTIAL=${CREDENTIAL}`]);
