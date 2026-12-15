@@ -1698,8 +1698,31 @@ func uploadedScan(ou string, c *models.ShadowConnection, at time.Time) *models.S
 	}
 }
 
-// An uploaded inventory is saved as a finished scan in one go, and is the
-// complete inventory: the connection's agents not in it are gone.
+// shadowAgentsByID returns the org's present agents by external ID.
+func shadowAgentsByID(t *testing.T, repo ShadowAgentRepository, ou string) map[string]models.ShadowFinding {
+	t.Helper()
+	rows, _, err := repo.ListFindings(context.Background(), ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	out := make(map[string]models.ShadowFinding, len(rows))
+	for _, r := range rows {
+		out[r.ExternalID] = r.ShadowFinding
+	}
+	return out
+}
+
+// shadowSignalCount counts the evidence of the finding id.
+func shadowSignalCount(t *testing.T, ou string, id uuid.UUID) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, db.GetDB().Table("shadow_finding_signals").
+		Where("ou_id = ? AND finding_id = ?", ou, id).Count(&n).Error)
+	return n
+}
+
+// An uploaded inventory is saved as a finished scan in one go, and adds to
+// the inventory, as the service saves it (never complete): an agent with a
+// stored id is updated, a new id is added, and the connection's agents not in
+// the file are kept with their evidence.
 func TestShadowSaveUploadedScan(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
@@ -1708,8 +1731,8 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
 	first := uploadedScan(ou, c, t0)
 	n, err := repo.SaveUploadedScan(ctx, first, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: t0, Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", t0), agentInput("gone", "Gone", t0)},
+		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: t0, Complete: false,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept", t0), agentInput("other", "Other", t0)},
 	})
 	require.NoError(t, err)
 	assert.Equal(t, 2, n)
@@ -1718,19 +1741,19 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	now := time.Now().UTC().Truncate(time.Microsecond)
 	second := uploadedScan(ou, c, now)
 	n, err = repo.SaveUploadedScan(ctx, second, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: now, Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", now)},
+		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: now, Complete: false,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept renamed", now), agentInput("new", "New", now)},
 	})
 	require.NoError(t, err)
-	assert.Equal(t, 1, n)
-	assert.Equal(t, 1, second.FindingsCount)
+	assert.Equal(t, 2, n)
+	assert.Equal(t, 2, second.FindingsCount)
 
 	got, err := repo.GetScan(ctx, ou, second.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanSucceeded, got.Status)
-	assert.Equal(t, 1, got.FindingsCount)
+	assert.Equal(t, 2, got.FindingsCount)
 	require.Len(t, got.Results, 1)
-	assert.Equal(t, 1, got.Results[0].FindingsCount)
+	assert.Equal(t, 2, got.Results[0].FindingsCount)
 	assert.Equal(t, "Uploaded CSV file", got.Results[0].Calls[0].Call)
 	require.NotNil(t, got.FinishedAt)
 	assert.True(t, got.Options.InventoryUpload)
@@ -1753,55 +1776,62 @@ func TestShadowSaveUploadedScan(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, running.ID, latest.ID, "the running scan, though the upload is newer")
 
-	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	agents := shadowAgentsByID(t, repo, ou)
+	require.Len(t, agents, 3, "the agent not in the newest file is kept")
+	assert.Equal(t, "Kept renamed", agents["kept"].DisplayName, "the same id is updated in place")
+	assert.True(t, agents["kept"].LastSeenAt.Equal(now))
+	assert.Equal(t, "New", agents["new"].DisplayName, "a new id is added")
+	assert.Equal(t, "Other", agents["other"].DisplayName)
+	assert.True(t, agents["other"].LastSeenAt.Equal(t0), "the agent not in the file is left as it was")
+	assert.Equal(t, int64(1), shadowSignalCount(t, ou, agents["other"].ID), "and keeps its evidence")
+	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{ScanID: &second.ID, Limit: 10})
 	require.NoError(t, err)
-	require.Len(t, rows, 1, "the agent not in the newest file is gone")
-	assert.Equal(t, "kept", rows[0].ExternalID)
-	rows, _, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{ScanID: &second.ID, Limit: 10})
-	require.NoError(t, err)
-	assert.Len(t, rows, 1, "the scan lists its agents")
+	assert.Len(t, rows, 2, "the scan lists its agents")
 
-	// An upload that started before the newest one finished is refused.
+	// An upload that started before the newest one finished, but locked the
+	// connection after it, is saved too: it is moved after the newest one,
+	// and both files' agents are present.
 	stale := uploadedScan(ou, c, now.Add(-time.Minute))
 	_, err = repo.SaveUploadedScan(ctx, stale, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: stale.ID, ScanStartedAt: now.Add(-time.Minute), Complete: true,
+		OUID: ou, ConnectionID: c.ID, ScanID: stale.ID, ScanStartedAt: now.Add(-time.Minute), Complete: false,
+		Findings: []ShadowFindingInput{agentInput("late", "Late", now.Add(-time.Minute))},
 	})
-	require.ErrorIs(t, err, utils.ErrShadowScanSuperseded)
+	require.NoError(t, err)
+	assert.True(t, stale.CreatedAt.After(now), "moved after the newest upload")
 	_, err = repo.GetScan(ctx, ou, stale.ID)
-	assert.True(t, IsShadowNotFound(err), "nothing of a refused upload is kept")
+	require.NoError(t, err)
+	agents = shadowAgentsByID(t, repo, ou)
+	assert.Len(t, agents, 4, "the agents of both files, and the one only the first listed")
+	for _, id := range []string{"kept", "new", "late"} {
+		assert.Contains(t, agents, id)
+	}
 	conn, err = repo.GetConnection(ctx, ou, c.ID)
 	require.NoError(t, err)
-	assert.True(t, second.FinishedAt.Equal(*conn.LastUploadAt), "a refused upload leaves the time")
+	assert.True(t, stale.FinishedAt.Equal(*conn.LastUploadAt), "the upload saved last sets the time")
 
-	// A newer scan of the connection that was cancelled or expired saved
-	// nothing, so it does not refuse an older upload.
-	cancelledAt := now.Add(time.Minute)
-	for _, msg := range []string{models.ShadowScanCancelledMessage, models.ShadowScanExpiredMessage} {
-		require.NoError(t, db.GetDB().Create(&models.ShadowScan{
-			ID: uuid.New(), OUID: ou, Status: models.ShadowScanFailed, ConnectionIDs: []string{c.ID.String()},
-			Results: []models.ShadowScanConnectionResult{{
-				ConnectionID: c.ID.String(), Outcome: models.ShadowScanFailed, Message: msg,
-				Calls: []models.ShadowScanCallResult{},
-			}},
-			FinishedAt: &cancelledAt, CreatedAt: cancelledAt, UpdatedAt: cancelledAt,
-		}).Error)
-	}
+	// An agent an earlier upload (before uploads added to the inventory)
+	// marked as gone is listed again when a file has its id.
+	require.NoError(t, db.GetDB().Exec(`UPDATE shadow_findings SET present = FALSE
+		WHERE ou_id = ? AND external_id = 'other'`, ou).Error)
+	require.NotContains(t, shadowAgentsByID(t, repo, ou), "other")
 	older := uploadedScan(ou, c, now.Add(30*time.Second))
 	_, err = repo.SaveUploadedScan(ctx, older, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: older.ID, ScanStartedAt: now.Add(30 * time.Second), Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", now.Add(30*time.Second))},
+		OUID: ou, ConnectionID: c.ID, ScanID: older.ID, ScanStartedAt: now.Add(30 * time.Second), Complete: false,
+		Findings: []ShadowFindingInput{agentInput("other", "Other", now.Add(30*time.Second))},
 	})
 	require.NoError(t, err)
+	assert.Len(t, shadowAgentsByID(t, repo, ou), 4, "the gone agent is back, and none is marked as gone")
 
 	otherOrg := uploadedScan("ou-"+uuid.NewString(), c, time.Now().UTC())
 	_, err = repo.SaveUploadedScan(ctx, otherOrg, ShadowConnectionApply{
-		OUID: otherOrg.OUID, ConnectionID: c.ID, ScanID: otherOrg.ID, ScanStartedAt: time.Now().UTC(), Complete: true,
+		OUID: otherOrg.OUID, ConnectionID: c.ID, ScanID: otherOrg.ID, ScanStartedAt: time.Now().UTC(), Complete: false,
 	})
 	assert.True(t, IsShadowNotFound(err), "another org's connection")
 }
 
-// Two uploads saved in the same microsecond: the second still marks as gone
-// the agent it does not list, and keeps the evidence of the one it does.
+// Two uploads saved in the same microsecond: the second is moved after the
+// first, updates the agent it lists, and keeps the one it does not, each
+// with its evidence.
 func TestShadowSaveUploadedScanSameMicrosecond(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())
@@ -1811,27 +1841,84 @@ func TestShadowSaveUploadedScanSameMicrosecond(t *testing.T) {
 	at := time.Now().UTC().Truncate(time.Microsecond)
 	first := uploadedScan(ou, c, at)
 	_, err := repo.SaveUploadedScan(ctx, first, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: at, Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at), agentInput("gone", "Gone", at)},
+		OUID: ou, ConnectionID: c.ID, ScanID: first.ID, ScanStartedAt: at, Complete: false,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at), agentInput("other", "Other", at)},
 	})
 	require.NoError(t, err)
 
 	second := uploadedScan(ou, c, at)
 	_, err = repo.SaveUploadedScan(ctx, second, ShadowConnectionApply{
-		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: at, Complete: true,
-		Findings: []ShadowFindingInput{agentInput("kept", "Kept", at)},
+		OUID: ou, ConnectionID: c.ID, ScanID: second.ID, ScanStartedAt: at, Complete: false,
+		Findings: []ShadowFindingInput{agentInput("kept", "Kept renamed", at)},
 	})
 	require.NoError(t, err)
 	assert.True(t, second.CreatedAt.After(at), "moved after the first upload")
 
-	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	agents := shadowAgentsByID(t, repo, ou)
+	require.Len(t, agents, 2, "the agent not in the second file is kept")
+	assert.Equal(t, "Kept renamed", agents["kept"].DisplayName)
+	assert.True(t, agents["kept"].LastSeenAt.After(at), "seen after the first upload")
+	for id, a := range agents {
+		assert.Equal(t, int64(1), shadowSignalCount(t, ou, a.ID), "%s keeps its evidence", id)
+	}
+}
+
+// inventoryInput is an agent of an uploaded file in the format named by
+// source, e.g. "Uploaded CSV file".
+func inventoryInput(externalID, name, source string, at time.Time, attrs map[string]any) ShadowFindingInput {
+	in := agentInput(externalID, name, at)
+	in.Finding.Attributes = attrs
+	in.Signals = []models.ShadowFindingSignal{{Code: "custom.agent", Source: source, DetectedAt: at}}
+	return in
+}
+
+// An agent a CSV file listed and a JSON file lists again keeps only the JSON
+// file's evidence (and its correlation evidence); an agent only the first
+// file listed keeps its own.
+func TestShadowSaveUploadedScanReplacesListedAgentsEvidence(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "inventory")
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE ou_id = ?", ou) })
+	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	csvScan := uploadedScan(ou, c, t0)
+	_, err := repo.SaveUploadedScan(ctx, csvScan, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: csvScan.ID, ScanStartedAt: t0, Complete: false,
+		Findings: []ShadowFindingInput{
+			inventoryInput("a", "A", "Uploaded CSV file", t0, map[string]any{"description": "Answers questions."}),
+			inventoryInput("b", "B", "Uploaded CSV file", t0, nil),
+		},
+	})
 	require.NoError(t, err)
-	require.Len(t, rows, 1, "the agent not in the second file is gone")
-	assert.Equal(t, "kept", rows[0].ExternalID)
-	var signals int64
+	agents := shadowAgentsByID(t, repo, ou)
+	require.Len(t, agents, 2)
+	require.NoError(t, db.GetDB().Exec(`INSERT INTO shadow_finding_signals
+		(ou_id, finding_id, code, source, detected_at) VALUES (?, ?, 'foundry.external_possible_duplicate', ?, ?)`,
+		ou, agents["a"].ID, ShadowCorrelationSource, t0).Error)
+	assert.Equal(t, "Answers questions.", agents["a"].Attributes["description"])
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	jsonScan := uploadedScan(ou, c, now)
+	_, err = repo.SaveUploadedScan(ctx, jsonScan, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: jsonScan.ID, ScanStartedAt: now, Complete: false,
+		Findings: []ShadowFindingInput{inventoryInput("a", "A", "Uploaded JSON file", now, nil)},
+	})
+	require.NoError(t, err)
+
+	var sources []string
 	require.NoError(t, db.GetDB().Table("shadow_finding_signals").
-		Where("ou_id = ? AND finding_id = ?", ou, rows[0].ID).Count(&signals).Error)
-	assert.Equal(t, int64(1), signals, "the kept agent keeps its evidence")
+		Where("ou_id = ? AND finding_id = ? AND source <> ?", ou, agents["a"].ID, ShadowCorrelationSource).
+		Pluck("source", &sources).Error)
+	assert.Equal(t, []string{"Uploaded JSON file"}, sources, "only the newest file's evidence")
+	assert.Equal(t, int64(2), shadowSignalCount(t, ou, agents["a"].ID), "the correlation evidence is kept")
+	assert.Equal(t, int64(1), shadowSignalCount(t, ou, agents["b"].ID), "an agent not in the file keeps its evidence")
+
+	// A file that lists the agent without a description clears it: the
+	// stored fields are the newest file's.
+	agents = shadowAgentsByID(t, repo, ou)
+	require.Len(t, agents, 2)
+	assert.NotContains(t, agents["a"].Attributes, "description")
 }
 
 // A pending scan is created only while its connection exists. One created
