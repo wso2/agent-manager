@@ -643,6 +643,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            Only with view=registry: too many Agent Registry requests in the
+            last minute, at most 60 per organization. Try again in a minute
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "500":
           description: Internal server error
           content:
@@ -692,6 +700,14 @@ paths:
                 $ref: "#/components/schemas/AgentResponse"
         "404":
           description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "429":
+          description: >-
+            Only with view=registry: too many Agent Registry requests in the
+            last minute, at most 60 per organization. Try again in a minute
           content:
             application/json:
               schema:

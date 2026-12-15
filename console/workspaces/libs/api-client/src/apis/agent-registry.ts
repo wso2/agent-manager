@@ -78,10 +78,15 @@ export async function listAgentRegistry(
   getToken?: () => Promise<string>,
 ): Promise<AgentRegistryListResponse> {
   const token = getToken ? await getToken() : undefined;
-  const res = await httpGET(`${SERVICE_BASE}/orgs/${encodeURIComponent(params.orgName ?? "")}/agents`, {
-    searchParams: { view: "registry" },
-    token,
-  });
+  let res: Response;
+  try {
+    res = await httpGET(`${SERVICE_BASE}/orgs/${encodeURIComponent(params.orgName ?? "")}/agents`, {
+      searchParams: { view: "registry" },
+      token,
+    });
+  } catch (error) {
+    throw withRegistryLimitMessage(error);
+  }
   const body: AgentRegistryApiListResponse = await res.json();
   return { agents: body.agents.map(managedEntry) };
 }
@@ -163,6 +168,19 @@ function isNotFound(error: unknown): boolean {
   return (error as { status?: number } | null)?.status === 404;
 }
 
+/** What a registry request refused over the organization's per-minute limit says. */
+const REGISTRY_LIMIT_MESSAGE =
+  "Too many Agent Registry requests in the last minute. Try again in a minute.";
+
+/**
+ * Gives a 429 the registry limit's message: httpGET throws it as "HTTP error! status: 429",
+ * without the server's message. Any other error is returned as it is.
+ */
+function withRegistryLimitMessage(error: unknown): unknown {
+  if ((error as { status?: number } | null)?.status !== 429) return error;
+  return Object.assign(new Error(REGISTRY_LIMIT_MESSAGE), { status: 429 });
+}
+
 /** One environment on the agent overview: the list's fields and the agent's governance there. */
 function environmentDetail(env: AgentRegistryApiEnvironment): AgentRegistryEnvironmentDetail {
   const governance = env.governance;
@@ -204,7 +222,7 @@ export async function getAgentRegistryEntry(
     agent = await response.json();
   } catch (error) {
     if (isNotFound(error)) return null;
-    throw error;
+    throw withRegistryLimitMessage(error);
   }
   if (!agent.registry) return null;
   // What the agent is comes from the agent response; the registry part adds its environments.
