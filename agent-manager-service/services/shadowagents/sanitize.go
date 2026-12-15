@@ -22,6 +22,7 @@ import (
 	"regexp"
 	"sort"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -314,9 +315,32 @@ func NormaliseScope(provider, org, s string) string {
 	return Truncate(s, maxScopeChars)
 }
 
-// SanitizeName trims a display name to a safe length.
+// SanitizeName trims a display name to a safe length. Control characters
+// (newlines, tabs, terminal escapes) and the characters that reorder text
+// (bidirectional marks and overrides) become spaces, so a discovered name
+// cannot break a log line or change how the console shows the text around it.
 func SanitizeName(s string) string {
+	s = strings.Map(func(r rune) rune {
+		if unicode.IsControl(r) || isBidiControl(r) {
+			return ' '
+		}
+		return r
+	}, s)
 	return Truncate(strings.TrimSpace(s), maxNameChars)
+}
+
+// isBidiControl reports the Unicode bidirectional formatting characters: the
+// marks, embeddings, overrides and isolates.
+func isBidiControl(r rune) bool {
+	switch {
+	case r == '\u061C', r == '\u200E', r == '\u200F':
+		return true
+	case r >= '\u202A' && r <= '\u202E':
+		return true
+	case r >= '\u2066' && r <= '\u2069':
+		return true
+	}
+	return false
 }
 
 // MinimiseOwnerHint keeps no more than a name, an email and a username or

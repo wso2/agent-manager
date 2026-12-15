@@ -405,6 +405,23 @@ func TestOriginAndRepositoryURL(t *testing.T) {
 	assert.Equal(t, "", RepositoryURL("git@github.com:acme/agent.git"))
 }
 
+func TestSanitizeNameReplacesControlAndBidiCharacters(t *testing.T) {
+	cases := map[string]string{
+		"support-bot":                    "support-bot",
+		"  support-bot  ":                "support-bot",
+		"support\nbot":                   "support bot",
+		"bot\x1b[31mred\x1b[0m":          "bot [31mred [0m",
+		"bot\u202Egnp.exe":               "bot gnp.exe",
+		"a\u2066b\u2069c\u200Fd":         "a b c d",
+		"\x00\x07\t":                     "",
+		"Kundenservice-Agent \U0001F916": "Kundenservice-Agent \U0001F916",
+	}
+	for in, want := range cases {
+		assert.Equal(t, want, SanitizeName(in), "SanitizeName(%q)", in)
+	}
+	assert.Equal(t, maxNameChars, len([]rune(SanitizeName(strings.Repeat("\u00e9", 500)))))
+}
+
 func TestScrubTextRemovesCredentials(t *testing.T) {
 	msg := "invalid key sk-proj-ABCDEFGH12345678 Authorization: Bearer abc.def.ghi " +
 		"jwt eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiIxIn0.sig AKIAABCDEFGHIJKLMNOP url?api_key=topsecret&x=1"

@@ -1113,12 +1113,12 @@ func TestInventoryTemplates(t *testing.T) {
 
 // A quote that is never closed fails the file instead of taking in the rows
 // after it, which would leave their agents out; a closed quote may still
-// span lines.
+// span lines (the name keeps both lines, its line break as a space).
 func TestInventoryCSVQuotesAreStrict(t *testing.T) {
 	parseFails(t, "a.csv", []byte("id,name\na,\"Alpha\nb,Beta\nc,Gamma\n"), "The CSV file cannot be read")
 	out := parseOK(t, "a.csv", "id,name\na,\"Alpha\nsecond line\"\nb,Beta\n")
 	require.Len(t, out.Findings, 2)
-	assert.Equal(t, "Alpha\nsecond line", findingByID(t, out, "a").DisplayName)
+	assert.Equal(t, "Alpha second line", findingByID(t, out, "a").DisplayName)
 }
 
 // The delimiter is the one whose parsed header has the id and name columns,
