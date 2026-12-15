@@ -257,7 +257,7 @@ New secrets are sealed with the new key, and each existing one is resealed the n
 
 ### Back up
 
-Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite, or your PostgreSQL or SQL Server), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`.
+Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite, or your PostgreSQL or SQL Server), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`. With the observability module, also back up `observability-data` and `observability-signing`, but not to the same place: observability-query's own database, which alone holds the monitor runs, and its keys, one of which opens the judge keys stored in that database ([observability-query's own database](platform/observability.md#observability-querys-own-database)).
 
 ## Troubleshooting
 
@@ -267,7 +267,7 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 
 ## Limits of this preview
 
-- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluators, monitors and the judge connection can be set up through the observability module's API ([Evaluation settings](platform/observability.md#evaluation-settings)), but monitors don't run yet, so there are no scores; alerts are not part of AMP 2.x. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
+- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluators, monitors and the judge connection can be set up through the observability module's API ([Evaluation settings](platform/observability.md#evaluation-settings)), and the observability data plane schedules each monitor's runs, but nothing scores a run yet, so every run fails after 30 minutes and there are no scores; alerts are not part of AMP 2.x. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
 - It is not production-ready: there is no high availability, and TLS is up to you. The Helm chart runs one replica of Agent Manager on SQLite.
 - Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

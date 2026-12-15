@@ -33,7 +33,7 @@ The `observability` profile starts the data plane and the bundled ClickHouse, an
 | `observability-init` | Runs `amp-observability init`: writes each reader's passwords, settings and files into a volume only that reader mounts, then exits |
 | `observability-migrate` | Applies the trace schema as the migrator login, then exits |
 | `observability-credential` | Mints observability-query's workload credential into a volume only observability-query reads, then exits; a credential already there is kept while `amp-api` still holds it, and replaced when it doesn't (after a database reset, for example) |
-| `observability-query` | Serves traces to signed-in users on `http://localhost:9098` (`AMP_QUERY_PORT`, on `127.0.0.1` only), signs agents' span keys with a private key it keeps in its own volume, `observability-signing`, and serves their public keys to the collector |
+| `observability-query` | Serves traces to signed-in users on `http://localhost:9098` (`AMP_QUERY_PORT`, on `127.0.0.1` only), signs agents' span keys with a private key it keeps in its own volume, `observability-signing`, and serves their public keys to the collector. It also schedules monitor runs and serves them, from [a database of its own](#observability-querys-own-database) in the `observability-data` volume |
 | `otel-collector` | Receives spans over OTLP/HTTP on `http://localhost:4318` (`AMP_OTLP_PORT`, on `127.0.0.1` only); starts once observability-query is healthy |
 | `clickhouse` | The bundled trace store, on internal networks only |
 
@@ -355,8 +355,8 @@ When an agent calls its LLM through the AI Gateway, the gateway's policy engine 
 observability-query keeps one WebSocket open to `amp-api`, the way an AI Gateway controller does. Everything `amp-api` tells the data plane, and everything the data plane tells `amp-api`, goes over it. observability-query makes no timed calls to `amp-api` for work.
 
 1. **Connect.** observability-query opens `query.channel-url` (`GET /api/internal/v1/ws/observability/connect` on `amp-api`'s internal port) with its credential in the `Authorization: Bearer` header, never in the URL. `amp-api` checks the credential before it upgrades the connection: a wrong one, none, or another workload's is answered `401`. It checks the credential again every 20 seconds while the connection is open, so a revoked credential closes it.
-2. **Full copy.** The first message on every connection is a full copy of what the data plane must hold, so a data plane that was away never works from old data. Today the copy holds nothing: deletes and span key requests are single messages.
-3. **Messages.** A message has an ID, a kind and a number. `amp-api` writes each message for the data plane into its database in the same transaction as the change it tells of, and keeps it until the data plane confirms it by ID. The data plane confirms a message only after the work is done.
+2. **Full copy.** Every connection starts with a full copy of what the data plane must hold, so a data plane that was away never works from old data. The copy holds the [evaluation settings](#evaluation-settings) of the organizations the data plane serves: their custom evaluators, monitors and judge connections. It replaces what the data plane holds, so a setting deleted while it was away is gone. `amp-api` sends the copy as `copy` messages of about 1 MiB each, one organization after the other, so its size is not limited by what one message holds. The data plane replaces an organization's settings in one step once it has all of them, and drops the organizations the copy doesn't hold when the copy ends; a copy that stops before its end drops nothing. Deletes and span key requests are single messages.
+3. **Messages.** A message has an ID, a kind and a number. `amp-api` writes each message for the data plane into its database in the same transaction as the change it tells of, and keeps it until the data plane confirms it by ID. The data plane confirms a message only after the work is done. A run report goes the other way in the same manner: observability-query keeps it in its own database and sends it until `amp-api` confirms it by ID.
 4. **Away.** While no observability-query is connected, messages wait in the table. When it connects they are sent in order. After a reconnect, every message not yet confirmed is sent again; observability-query remembers the IDs it has handled and confirms a repeat without doing the work twice.
 5. **More than one `amp-api`.** Any copy of `amp-api` can write a message. The copy the data plane is connected to reads the table every second and sends it.
 6. **Reconnect.** When the connection drops, observability-query opens it again, waiting 2 seconds at first and up to a minute after failures in a row. `amp-api` pings every 20 seconds; observability-query opens a new connection when it hears nothing for 45 seconds.
@@ -365,10 +365,12 @@ The message kinds:
 
 | Kind | From | What it says |
 |---|---|---|
-| `copy` | `amp-api` | The full copy, first on every connection |
+| `copy` | `amp-api` | A piece of the full copy, which every connection starts with |
 | `agent.deleted` | `amp-api` | An agent was deleted: delete its spans |
 | `key.sign` | `amp-api` | A call waits for an agent's span key: sign it. Dropped unsent once the call's wait has ended |
 | `key.signed` | observability-query | The signed span key, sealed to the waiting call |
+| `setting.changed` | `amp-api` | One evaluator, monitor or judge connection was created, changed or deleted. The waiting message names the setting only; `amp-api` adds the setting as it is, and the judge connection's key, when it sends the message. When the secret store can't give an organization's judge key, the message and the full copy say the judge connection is unread: the data plane keeps the one it has, and every other message goes on |
+| `run.report` | observability-query | A monitor's run ended: its state, time window, error and totals for each evaluator. Sent again until confirmed |
 | `health.report` | observability-query | The trace store's health, every 30 seconds |
 | `confirm` | either | The message with this ID was handled |
 
@@ -378,10 +380,10 @@ The message kinds:
 
 Evaluation scores an agent's traces with evaluators. Its settings are the evaluators, the monitors that use them on an agent, and the judge connection. `amp-api` owns these settings: they are changed only through its API, with its permissions and its audit log, and are kept in its database.
 
-Nothing runs them yet. Running monitors and scoring traces comes with the observability data plane, which will work from a copy of these settings. Until then a monitor only stores whether it is started or stopped, and there are no runs and no scores.
+observability-query works from a copy of these settings in [its own database](#observability-querys-own-database). `amp-api` sends each change over [the channel](#the-channel-to-amp-api), and the full copy each time observability-query connects. observability-query never reads `amp-api`'s database, and `amp-api` never reads observability-query's. From its copy, observability-query schedules each monitor's runs and keeps them ([Monitor runs](#monitor-runs)). Nothing scores a run yet: scoring comes with the evaluation runner, and until then every run ends as failed after 30 minutes.
 
 - **Evaluators** (`/api/v1/observability/evaluators`): the built-in evaluators, which are compiled into Agent Manager, and the organization's custom evaluators. A custom evaluator is an LLM judge's prompt (`llm_judge`) or Python code (`code`). While a monitor uses a custom evaluator, it can't be deleted and its settings (`configSchema`) can't change.
-- **Monitors** (`/api/v1/observability/agents/<agent>/monitors?project=<project>`): a saved choice of evaluators for one agent, each with its settings. A `future` monitor is for every interval from now on; it is created started, and `POST .../<monitor>/stop` and `.../start` change that. A `past` monitor is for one past time window, within the last 30 days. Deleting an agent deletes its monitors.
+- **Monitors** (`/api/v1/observability/agents/<agent>/monitors?project=<project>`): a saved choice of evaluators for one agent, each with its settings. A `future` monitor is for every interval from now on; it is created started, and `POST .../<monitor>/stop` and `.../start` change that. A `past` monitor is for one past time window, within the last 30 days. Deleting an agent deletes its monitors. A monitor's answer has `latestRun`, the last run observability-query reported for it, so a list of monitors shows each one's last run without a call to observability-query. A past monitor's `status` is `Failed` once the run over its window failed.
 - **The judge connection** (`/api/v1/observability/judge-connection`): the address and model the organization's LLM judges call, and the key they send. The key is kept in the module's secret store, and is never returned, logged or written to the audit log. A change without `apiKey` keeps the stored key; when the address moves to another scheme, host or port, the key must be sent again.
 
 | Permission | Allows | Roles that have it |
@@ -395,9 +397,42 @@ Nothing runs them yet. Running monitors and scoring traces comes with the observ
 
 Every change is written to the audit log. A custom evaluator's record has its kind and a hash of its source, never the source; the judge connection's record says whether the key changed, never the key. A change to a custom evaluator or to the judge connection is refused when it can't be recorded.
 
+## observability-query's own database
+
+observability-query keeps a database of its own. `amp-api` never opens it, and it is never Agent Manager's database: observability-query refuses to start on a database that holds Agent Manager's tables.
+
+| It holds | Tables |
+|---|---|
+| The copy of the evaluation settings: custom evaluators, monitors with their evaluators and when each runs next, and judge connections | `mod_observability_copy_evaluators`, `mod_observability_copy_monitors`, `mod_observability_copy_judges`, `mod_observability_copy_state` |
+| Every monitor run, and each run's totals for each evaluator. An ended run is marked once `amp-api` confirmed its report | `mod_observability_runs`, `mod_observability_run_totals` |
+| The lock that lets one of several observability-query copies schedule at a time | `mod_observability_locks` |
+
+- **SQLite, the default.** The file `query.database-file` (`/amp/data/observability.db`), in the `observability-data` volume, which only observability-query mounts. Use it with one observability-query.
+- **PostgreSQL.** Set `query.database-url`, `query.database-user` and, through `MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE`, the password. Give it a database of its own, whose tables that login owns. Several observability-query copies can share it.
+- **Tables.** observability-query creates and updates its tables when it starts, with the same migration files and the same `schema_migrations` table as Agent Manager's modules use, rendered from `modules/observability/planedb/schema/` by `make schema`. It refuses a database that is newer than its build.
+- **The judge key.** The copy of a judge connection's key is stored encrypted with a key only observability-query holds: `query.encryption-key-file` (`/amp/signing/encryption-key`), made on its first start, mode 0600, in the `observability-signing` volume beside its signing key. The key is never in a waiting message or a log line.
+- **Back it up.** Back up the database (the `observability-data` volume, or your PostgreSQL) and the encryption key (in the `observability-signing` volume, with the signing key), but not to the same place: whoever holds both can read the stored judge keys. The settings come back from `amp-api` with the next full copy, but the runs and their totals are only here. Without the encryption key the stored judge keys can't be read; they also come back with the next full copy. After a lost database, a past monitor runs once more and a future monitor starts again from now.
+
+## Monitor runs
+
+observability-query makes and keeps the runs. `amp-api` only keeps each monitor's last run report.
+
+1. **The schedule.** Every minute, observability-query makes a run for each started monitor that is due, from its copy. A future monitor gets a run each interval, over the time since its last run's window; a past monitor gets one run over its window. With several observability-query copies on one database, the one that holds the lock schedules, and each run is made once.
+2. **Changes.** A monitor's change reaches the schedule as a setting change. Stopping a monitor fails its waiting runs and makes no more. Starting it scores no time from before the start: the first run comes one interval later, its window begins at the start, and a run follows each interval. Changing a past monitor's window, sampling rate or evaluators makes a new run.
+3. **The queue.** A run waits as `pending`, is `running` while a runner holds it, and ends as `success` or `failed`. One run of a monitor runs at a time. A run a runner stops answering for goes back to waiting, three times at most, and a run that has not ended 30 minutes after it was made fails. A monitor has at most 5 runs waiting.
+4. **Reading runs.** observability-query serves a monitor's runs to the user's token, as it serves traces: `GET <queryUrl>/monitors/<monitorId>/runs`, `GET .../runs/<runId>` and `POST .../runs/<runId>/rerun`, each with `projectId` and `agentId` ([API document](../../agent-manager-service/modules/observability/query/api/openapi.yaml)). Reading needs `observability:monitor:read` and a rerun `observability:monitor:execute`, the permissions `amp-api` checks on its monitor routes. The organization comes from the token alone, so another organization's monitor answers 404. A rerun makes a new run over the same window with the same evaluators. `amp-api` has no run routes.
+5. **Run reports.** When a run ends, observability-query sends `amp-api` a `run.report`: the run, its monitor, how it ended, its time window, the error if any, and for each evaluator how many traces or spans it scored, skipped and failed and the mean score. A report always fits one message: `amp-api` reads at most 64 KiB from the data plane, which the report of a monitor's 50 evaluators stays under, and totals that would not fit are left out with an error that says so. It sends the report again every 15 seconds until `amp-api` confirms it, and a report that can't be sent doesn't hold back the others. `amp-api` keeps the newest report of each monitor and shows it as the monitor's `latestRun`.
+
+When one side is down:
+
+| Down | What still works | What waits |
+|---|---|---|
+| `amp-api` | Spans are taken. Scheduled runs are made on time from the copy. Runs are read and rerun with a token that is still valid | Setting changes can't be made. Run reports wait in observability-query's database and arrive, once each, when `amp-api` is back |
+| observability-query | Settings are changed in `amp-api` as usual | No runs are made, read or rerun. Each change waits as a message; when observability-query connects it gets the full copy. A future monitor then goes on with one run over the time it missed, at most a day back, or its interval if that is longer |
+
 ## Deleted agents
 
-Deleting an agent deletes its monitors and writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module until the message is written. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's spans with the cleaner login and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query confirms each message and deletes nothing, so a deleted agent's spans stay until the TTL removes them.
+Deleting an agent deletes its monitors and writes an `agent.deleted` message for the data plane: the core records `agent.deleted` with the delete and redelivers it to the module until the message is written. observability-query gets the message over [the channel](#the-channel-to-amp-api), deletes the agent's monitors, runs and totals from its own database and the agent's spans with the cleaner login, and confirms the message; a delete that fails is tried again, after 5 seconds at first and up to every 5 minutes, and stays unconfirmed until it works. While no observability-query is connected, the messages wait. Without a cleaner login, observability-query confirms each message and deletes nothing, so a deleted agent's spans stay until the TTL removes them.
 
 ## Health
 
@@ -427,7 +462,10 @@ The collector and observability-query listen on `127.0.0.1` only. Before agents 
 - While observability-query is down, spans are refused once the collector's keys are 5 minutes old.
 - A span key can't be revoked: it works until it expires, or until observability-query's signing key changes, which ends every span key.
 - The collector keeps observability-query's public keys for 5 minutes: a key the keys URL stops serving, such as while the module is off, is accepted until then, or until `otel-collector` restarts.
-- A user token reads traces until it expires (8 hours with file login), even after the user loses the permission to.
+- A user token reads traces and runs, and reruns, until it expires (8 hours with file login), even after the user loses the permission to.
+- Nothing scores a run yet, so each run fails 30 minutes after it was made, with an error that says no runner started it.
+- When the secret store can't give a judge key as `amp-api` sends a judge connection, observability-query keeps the judge connection it has until that connection is saved again or observability-query connects again; `amp-api` logs it once each time.
+- A rerun is written to observability-query's log, with the user and the run, not to Agent Manager's audit log.
 - A deleted agent's key works until it expires; spans it sends after the delete are kept until the TTL removes them, and only someone who may read the organization's traces and knows the agent's ID can read them.
 - On one machine, observability-query doesn't check `amp-api`'s internal certificate: the stack's `docker-compose.yml` skips the check, and only hybrid mode makes it ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
 - After the module is turned off, a running data plane serves reads until `amp-api` has refused observability-query's channel twice in a row, a few seconds after it starts with the module off, and the collector accepts span keys for up to 5 minutes more; while `amp-api` is down or can't be reached, nothing is refused, since only its answer says the module is off.
