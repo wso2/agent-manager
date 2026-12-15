@@ -25095,8 +25095,7 @@ type ListSubscriptionPlansResp struct {
 	HTTPResponse *http.Response
 	JSON200      *SubscriptionPlanListResponse
 	YAML200      *SubscriptionPlanListResponse
-	JSON501      *ModuleDisabled
-	JSONDefault  *AIHubError
+	JSONDefault  *SubscriptionPlanError
 }
 
 // Status returns HTTPResponse.Status
@@ -25120,8 +25119,7 @@ type CreateSubscriptionPlanResp struct {
 	HTTPResponse *http.Response
 	JSON201      *SubscriptionPlanDocument
 	YAML201      *SubscriptionPlanDocument
-	JSON501      *ModuleDisabled
-	JSONDefault  *AIHubError
+	JSONDefault  *SubscriptionPlanError
 }
 
 // Status returns HTTPResponse.Status
@@ -25145,8 +25143,7 @@ type DeprecateSubscriptionPlanResp struct {
 	HTTPResponse *http.Response
 	JSON200      *SubscriptionPlanDocument
 	YAML200      *SubscriptionPlanDocument
-	JSON501      *ModuleDisabled
-	JSONDefault  *AIHubError
+	JSONDefault  *SubscriptionPlanError
 }
 
 // Status returns HTTPResponse.Status
@@ -25170,8 +25167,7 @@ type GetSubscriptionPlanResp struct {
 	HTTPResponse *http.Response
 	JSON200      *SubscriptionPlanDocument
 	YAML200      *SubscriptionPlanDocument
-	JSON501      *ModuleDisabled
-	JSONDefault  *AIHubError
+	JSONDefault  *SubscriptionPlanError
 }
 
 // Status returns HTTPResponse.Status
@@ -25195,8 +25191,7 @@ type UpdateSubscriptionPlanResp struct {
 	HTTPResponse *http.Response
 	JSON200      *SubscriptionPlanDocument
 	YAML200      *SubscriptionPlanDocument
-	JSON501      *ModuleDisabled
-	JSONDefault  *AIHubError
+	JSONDefault  *SubscriptionPlanError
 }
 
 // Status returns HTTPResponse.Status
@@ -40921,15 +40916,8 @@ func ParseListSubscriptionPlansResp(rsp *http.Response) (*ListSubscriptionPlansR
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest AIHubError
+		var dest SubscriptionPlanError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -40968,15 +40956,8 @@ func ParseCreateSubscriptionPlanResp(rsp *http.Response) (*CreateSubscriptionPla
 		}
 		response.JSON201 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest AIHubError
+		var dest SubscriptionPlanError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -41015,15 +40996,8 @@ func ParseDeprecateSubscriptionPlanResp(rsp *http.Response) (*DeprecateSubscript
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest AIHubError
+		var dest SubscriptionPlanError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -41062,15 +41036,8 @@ func ParseGetSubscriptionPlanResp(rsp *http.Response) (*GetSubscriptionPlanResp,
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest AIHubError
+		var dest SubscriptionPlanError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}
@@ -41109,15 +41076,8 @@ func ParseUpdateSubscriptionPlanResp(rsp *http.Response) (*UpdateSubscriptionPla
 		}
 		response.JSON200 = &dest
 
-	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
-		var dest ModuleDisabled
-		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
-			return nil, err
-		}
-		response.JSON501 = &dest
-
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && true:
-		var dest AIHubError
+		var dest SubscriptionPlanError
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
 			return nil, err
 		}

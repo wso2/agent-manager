@@ -28,10 +28,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
-// hookResources are the resources whose deletes run modules' hooks.
+// hookResources are the resources whose deletes (or, for a subscription plan, locked-field updates) run
+// modules' hooks.
 var hookResources = []string{
 	modkit.ResourceAgent, modkit.ResourceEnvironment, modkit.ResourceProject, modkit.ResourceLLMProviderTemplate,
 	modkit.ResourceLLMProvider, modkit.ResourceMCPServer, modkit.ResourceEventDestination,
+	modkit.ResourceSubscriptionPlan,
 }
 
 // deleteHooks collects one module's delete hooks for modkit.Module.DeleteHooks.
@@ -53,6 +55,8 @@ func (d *deleteHooks) OnDelete(resource string, phase modkit.Phase, fn modkit.Ho
 		d.errs = append(d.errs, fmt.Errorf("OnDelete: projects take only %s hooks", modkit.Finalize))
 	case resource == modkit.ResourceEventDestination && phase != modkit.Validate:
 		d.errs = append(d.errs, fmt.Errorf("OnDelete: notification channels take only %s hooks", modkit.Validate))
+	case resource == modkit.ResourceSubscriptionPlan && phase != modkit.Validate:
+		d.errs = append(d.errs, fmt.Errorf("OnDelete: subscription plans take only %s hooks", modkit.Validate))
 	case fn == nil:
 		d.errs = append(d.errs, fmt.Errorf("OnDelete %s/%s: nil hook", resource, phase))
 	default:

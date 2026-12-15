@@ -30,7 +30,8 @@
     "@agent-management-platform/llm-providers": "workspace:*",
     "@agent-management-platform/mcp-servers": "workspace:*",
     "@agent-management-platform/identity-providers": "workspace:*",
-    "@agent-management-platform/credentials": "workspace:*"
+    "@agent-management-platform/credentials": "workspace:*",
+    "@agent-management-platform/subscription-plans": "workspace:*"
   },
   "devDependencies": {
     "@types/node": "24.6.0",

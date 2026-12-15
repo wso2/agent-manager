@@ -206,6 +206,38 @@ func TestListAvailableMCPPolicies_SkipsGatewayThatHasNotReported(t *testing.T) {
 	}
 }
 
+// Gateways part way through an upgrade run different minor versions of a policy; it stays available, at the
+// lowest minor version every gateway runs. A policy only some gateways run is still left out.
+func TestListAvailableMCPPolicies_IntersectsByMajorVersion(t *testing.T) {
+	clearGatewayManifestCache(t)
+	older := newGateway(t, gwmodels.GatewayRoleEgress, true)
+	newer := newGateway(t, gwmodels.GatewayRoleEgress, true)
+	assert.NoError(t, gatewayManifestCache.Set(context.Background(), older.UUID.String(),
+		policyManifest("subscription-tool-ratelimit", "v1.2.0", "mcp-auth", "v1.0.0")))
+	assert.NoError(t, gatewayManifestCache.Set(context.Background(), newer.UUID.String(),
+		policyManifest("subscription-tool-ratelimit", "v1.4.0", "subscription-validation", "v2.0.0")))
+	gwRepo := &gwrepomocks.GatewayRepositoryMock{
+		ListWithFiltersFunc: func(_ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+			return []*gwmodels.Gateway{newer, older}, nil
+		},
+	}
+
+	resp, err := (&MCPProxyService{gatewayRepo: gwRepo}).ListAvailableMCPPolicies(context.Background(), "org1")
+
+	assert.NoError(t, err)
+	if assert.Len(t, resp.List, 1) {
+		assert.Equal(t, "subscription-tool-ratelimit", resp.List[0].Name)
+		assert.Equal(t, "v1.2.0", resp.List[0].Version)
+	}
+}
+
+func TestComparePolicyVersions(t *testing.T) {
+	assert.Equal(t, -1, comparePolicyVersions("v1.2.0", "v1.10.0"))
+	assert.Equal(t, 1, comparePolicyVersions("1.4", "v1.2.9"))
+	assert.Equal(t, 0, comparePolicyVersions("v1.2", "1.2.0"))
+	assert.Equal(t, 0, comparePolicyVersions("v2.0.0-rc1", "v2.0.0"))
+}
+
 // A self-hosted gateway runs its operator's bundle; it must not narrow the org's MCP policy list.
 func TestListAvailableMCPPolicies_ListsOnlyManagedGateways(t *testing.T) {
 	var captured gwrepo.GatewayFilterOptions

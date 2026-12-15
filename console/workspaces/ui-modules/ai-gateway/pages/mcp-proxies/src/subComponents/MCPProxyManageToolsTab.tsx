@@ -152,7 +152,8 @@ export function MCPProxyManageToolsTab({
     orgName,
   );
   const availableAclPolicy = useMemo(
-    () => catalog?.data?.find((p) => p.name === ACL_POLICY_NAME),
+    // Only a policy the gateways run; the catalog also lists the ones they don't.
+    () => catalog?.data?.find((p) => p.name === ACL_POLICY_NAME && !p.unavailableReason),
     [catalog],
   );
 

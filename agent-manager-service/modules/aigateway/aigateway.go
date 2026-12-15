@@ -142,10 +142,10 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gw.Notifications.Use(func() (notifyv1.Notifier, bool) { return modkit.Lookup(rt, notifyv1.ID) })
 	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
-	// The plans module reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
+	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
 	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its
-	// plan, while the plans module is on; gateways also pull when they reconnect. A plan made or changed here is
+	// plan, while the AI Hub (which keeps the subscriptions) is on; gateways also pull when they reconnect. A plan made or changed here is
 	// not pushed: plans are subscribed to in the developer portal, so a plan reaches the gateways with its
 	// subscriptions.
 	broadcaster := gwsvc.NewSubscriptionPlanBroadcaster(gwrepo.NewGatewayRepo(rt.DB()),

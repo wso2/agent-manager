@@ -138,6 +138,12 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `SECRET_VAULT_READERS` | `secret.vault_readers` |  | Other vaults kept for reading and cleanup, comma-separated. |
 | `SECRET_VAULT_BIND_LOCAL_ROWS` | `secret.vault_bind_local_rows` | `false` | Bind each locally sealed secret to its row. |
 
+## Subscription plans
+
+| Setting | amp.yaml | Default | Description |
+|---|---|---|---|
+| `DEFAULT_SUBSCRIPTION_PLANS_ENABLED` | `default.subscription_plans_enabled` | `true` | Give every new organization the default subscription plans: Tool Calls Bronze, Silver and Gold, Tokens Bronze, Silver and Gold, and Unlimited. Existing organizations never get them. |
+
 ## Events
 
 | Setting | amp.yaml | Default | Description |
