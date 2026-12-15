@@ -54,7 +54,7 @@ func (t *Toolsets) registerEnvironmentTools(server *gomcp.Server, reg *toolRegis
 			"offset": intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", utils.DefaultOffset, utils.MinOffset)),
 		}, nil),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionEnvironmentRead, listEnvironments(t.EnvironmentToolset), rbac.EnvironmentRead)
+	}, audit.ActionEnvironmentRead, nil, listEnvironments(t.EnvironmentToolset), rbac.EnvironmentRead)
 }
 
 func listEnvironments(handler EnvironmentToolsetHandler) func(context.Context, *gomcp.CallToolRequest, listEnvironmentsInput) (*gomcp.CallToolResult, any, error) {

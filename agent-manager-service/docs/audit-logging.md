@@ -30,7 +30,20 @@ When a semantic event with the route's own action describes a successful request
 ### Which routes and tools
 
 - **Every non-GET route.** A test (`api/audit_coverage_test.go`) fails the build if a mutating route is not audited, so this cannot drift.
-- **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. The tool's record carries only `tool`, so when the service it calls already recorded the same action during that call, with the resource named, a successful call writes no second record; a failed call always writes one. Each call is checked on its own, even when several share one HTTP request. Read-only tools declare a read action and are not recorded.
+- **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. A tool whose action is not a read must also pass an audit target, a function from its typed input to audit options, and `addTool` panics without one. The target names the resource the call acts on, its project and, where the input has one, its environment, so an MCP record answers "which agent" the way a REST record does. It returns names only: never a variable, a guardrail's params or a secret. The tool's record carries the target and `tool`, on success and on failure. When the service the tool calls already recorded the same action during that call, a successful call writes no second record; a failed call always writes one. Each call is checked on its own, even when several share one HTTP request. Read-only tools declare a read action, pass no target and are not recorded.
+
+  | Tool | Action | Resource | Project | Environment | Details |
+  |---|---|---|---|---|---|
+  | `create_external_agent`, `create_internal_agent_python` | `agent:create` | `agent` by name | yes | — | `agentName` |
+  | `build_agent` | `agent:build` | `agent` by name | yes | — | `agentName` |
+  | `deploy_agent` | `agent:deploy` | `agent` by name | yes | — (the service's record names the lowest environment) | `agentName` |
+  | `update_deployment_state` | `agent:change-deployment-state` | `agent` by name | yes | yes | `agentName`, `environment`, `toState` |
+  | `attach_llm_provider_to_agent`, `attach_mcp_proxy_to_agent` | `agent-config:create` | `agent-config` by config name (the provider or proxy handle when none is given) | yes | — | `agentName`, `configName`, `configType`, `providerNames` |
+  | `add_llm_provider_guardrails`, `remove_llm_provider_guardrail` | `llm-provider:update` | `llm-provider` by handle | — | — | `guardrails` (names only) |
+  | `add_llm_provider_to_catalog` | `llm-provider:update` | `llm-provider` by handle | — | — | — |
+  | `create_project` | `project:create` | `project` by name | yes | — | `projectName` |
+
+  `mcp/tools/tool_audit_test.go` calls every write tool through the MCP server and fails when one is missing from this list or its record does not name the resource.
 - **Reads only when they disclose credentials or security configuration** — API-key listings, git secrets, gateway tokens, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /orgs/{orgName}/utils/generate-name`, which suggests a name and persists nothing.
 
@@ -432,6 +445,8 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `user:update` | identity | 4 critical | `attributeCount`, `attributeKeys`, `containsSensitiveKey`, `email`, `groups`, `userType`, `username` |
 
 Read actions (`agent:read`, `project:read`, `environment:read`) are declared so every MCP tool can name what it does; they are classified as reads and not recorded.
+
+`llm-provider:update` is derived from the route's permission and keeps the class `classify` gives it, so it is not in the table above. It declares one detail key, `guardrails`, which only the MCP guardrail tools set, by name.
 
 ### Sample records
 
@@ -859,7 +874,7 @@ LLM and MCP configs alike, through either config route. `providerNames` names wh
 <details>
 <summary><code>agent:build</code> — Record · `services/agent_manager.go:2938`</summary>
 
-Builds through MCP (`build_agent`) produce this same record with `surface` `mcp`. The tool adds its own bare record, carrying only `tool`, only when the call fails.
+Builds through MCP (`build_agent`) produce this same record with `surface` `mcp`. The tool adds its own record, naming the agent and project, only when the call fails.
 
 ```json
 {
@@ -949,7 +964,7 @@ Changes through MCP (`update_deployment_state`) produce a bare wrapper record ca
 </details>
 
 <details>
-<summary><code>agent:create</code> — Record · `mcp/tools/helpers.go:218`</summary>
+<summary><code>agent:create</code> — Record · `mcp/tools/helpers.go:233`</summary>
 
 MCP only (`create_external_agent`, `create_internal_agent_python`). REST agent creation is covered by the coverage envelope alone.
 
@@ -975,8 +990,12 @@ MCP only (`create_external_agent`, `create_internal_agent_python`). REST agent c
     "requestMethod": "POST",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
+    "resourceType": "agent",
+    "resourceName": "checkout-agent",
+    "projectName": "shop",
     "outcome": "success",
     "details": {
+      "agentName": "checkout-agent",
       "tool": "create_external_agent"
     }
   }
@@ -2367,7 +2386,7 @@ The route derives the same action through `actionOverrides`, so a failed request
 </details>
 
 <details>
-<summary><code>project:create</code> — Record · `mcp/tools/helpers.go:218`</summary>
+<summary><code>project:create</code> — Record · `mcp/tools/helpers.go:233`</summary>
 
 MCP only (`create_project`). REST project creation is covered by the coverage envelope alone.
 
@@ -2393,8 +2412,12 @@ MCP only (`create_project`). REST project creation is covered by the coverage en
     "requestMethod": "POST",
     "ouId": "ou-9f2",
     "orgHandle": "acme",
+    "resourceType": "project",
+    "resourceName": "shop",
+    "projectName": "shop",
     "outcome": "success",
     "details": {
+      "projectName": "shop",
       "tool": "create_project"
     }
   }

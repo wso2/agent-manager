@@ -102,7 +102,7 @@ func (t *Toolsets) registerMCPProxyTools(server *gomcp.Server, reg *toolRegistry
 			"offset":       intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", utils.DefaultOffset, utils.MinOffset)),
 		}, nil),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionMCPServerRead, listMCPProxies(t.MCPProxyToolset), rbac.MCPServerRead)
+	}, audit.ActionMCPServerRead, nil, listMCPProxies(t.MCPProxyToolset), rbac.MCPServerRead)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "get_mcp_proxy",
@@ -114,7 +114,7 @@ func (t *Toolsets) registerMCPProxyTools(server *gomcp.Server, reg *toolRegistry
 			"proxy_id": stringProperty("Required. MCP proxy id from list_mcp_proxies."),
 		}, []string{"proxy_id"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionMCPServerRead, getMCPProxy(t.MCPProxyToolset, t.EnvironmentToolset), rbac.MCPServerRead)
+	}, audit.ActionMCPServerRead, nil, getMCPProxy(t.MCPProxyToolset, t.EnvironmentToolset), rbac.MCPServerRead)
 }
 
 func listMCPProxies(handler MCPProxyToolsetHandler) func(context.Context, *gomcp.CallToolRequest, listMCPProxiesInput) (*gomcp.CallToolResult, any, error) {

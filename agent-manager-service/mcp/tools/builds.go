@@ -95,7 +95,7 @@ func (t *Toolsets) registerBuildTools(server *gomcp.Server, reg *toolRegistry) {
 			"offset":       intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", utils.DefaultOffset, utils.MinOffset)),
 		}, []string{"project_name", "agent_name"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionAgentRead, listBuilds(t.BuildToolset), rbac.AgentRead)
+	}, audit.ActionAgentRead, nil, listBuilds(t.BuildToolset), rbac.AgentRead)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "get_build_details",
@@ -107,7 +107,7 @@ func (t *Toolsets) registerBuildTools(server *gomcp.Server, reg *toolRegistry) {
 			"build_name":   stringProperty("Required. Build name to fetch details for."),
 		}, []string{"project_name", "agent_name", "build_name"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionAgentRead, getBuildDetails(t.BuildToolset), rbac.AgentRead)
+	}, audit.ActionAgentRead, nil, getBuildDetails(t.BuildToolset), rbac.AgentRead)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "build_agent",
@@ -120,7 +120,9 @@ func (t *Toolsets) registerBuildTools(server *gomcp.Server, reg *toolRegistry) {
 			"commit_id":    stringProperty("Optional. Commit ID to build. Defaults to latest."),
 		}, []string{"project_name", "agent_name"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true)},
-	}, audit.ActionAgentBuild, buildAgent(t.BuildToolset), rbac.AgentBuild)
+	}, audit.ActionAgentBuild, func(in buildAgentInput) []audit.Option {
+		return agentAuditTarget(in.ProjectName, in.AgentName, "")
+	}, buildAgent(t.BuildToolset), rbac.AgentBuild)
 }
 
 func listBuilds(handler BuildToolsetHandler) func(context.Context, *gomcp.CallToolRequest, listBuildsInput) (*gomcp.CallToolResult, any, error) {

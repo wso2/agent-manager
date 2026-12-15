@@ -60,7 +60,7 @@ func (t *Toolsets) registerProjectTools(server *gomcp.Server, reg *toolRegistry)
 			"offset": intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", utils.DefaultOffset, utils.MinOffset)),
 		}, nil),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionProjectRead, listProjects(t.ProjectToolset), rbac.ProjectRead)
+	}, audit.ActionProjectRead, nil, listProjects(t.ProjectToolset), rbac.ProjectRead)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "create_project",
@@ -72,7 +72,14 @@ func (t *Toolsets) registerProjectTools(server *gomcp.Server, reg *toolRegistry)
 			"description":  stringProperty("Optional. Project description."),
 		}, []string{"project_name", "display_name"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false)},
-	}, audit.ActionProjectCreate, createProject(t.ProjectToolset), rbac.ProjectCreate)
+	}, audit.ActionProjectCreate, func(in createProjectInput) []audit.Option {
+		name := strings.TrimSpace(in.ProjectName)
+		return []audit.Option{
+			audit.ResourceNamed(audit.ResourceProject, "", name),
+			audit.Project(name),
+			audit.Detail("projectName", name),
+		}
+	}, createProject(t.ProjectToolset), rbac.ProjectCreate)
 }
 
 func listProjects(handler ProjectToolsetHandler) func(context.Context, *gomcp.CallToolRequest, listProjectsInput) (*gomcp.CallToolResult, any, error) {

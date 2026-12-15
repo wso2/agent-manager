@@ -189,6 +189,10 @@ func wrapToolError(toolName string, err error) error {
 // what decides, so the decision is made once where the action is declared
 // rather than repeated at each registration.
 //
+// target names the resource and project the call acts on, from its input, so
+// the record says what changed, on success and on failure alike. addTool
+// requires it for every audited action.
+//
 // The record is written after the handler returns so it carries the outcome.
 // It is fail-open: MCP tools reach the same services as the REST routes, and
 // the operations that must not proceed unrecorded already refuse inside those
@@ -196,6 +200,7 @@ func wrapToolError(toolName string, err error) error {
 func withToolAudit[T any](
 	toolName string,
 	action audit.Action,
+	target toolAuditTarget[T],
 	handler func(context.Context, *gomcp.CallToolRequest, T) (*gomcp.CallToolResult, any, error),
 ) func(context.Context, *gomcp.CallToolRequest, T) (*gomcp.CallToolResult, any, error) {
 	audited := action.Class() != audit.ClassRead
@@ -220,16 +225,71 @@ func withToolAudit[T any](
 		// resource named, needs no second record without it. A failure is
 		// always recorded here: the service records only what succeeded.
 		if audited && (err != nil || !audit.RecordedInRequest(ctx, action)) {
-			audit.Record(
-				ctx, action,
-				audit.SurfaceOpt(audit.SurfaceMCP),
-				audit.Detail("tool", toolName),
-				audit.Result(err),
-			)
+			opts := []audit.Option{audit.SurfaceOpt(audit.SurfaceMCP)}
+			if target != nil {
+				opts = append(opts, target(input)...)
+			}
+			opts = append(opts, audit.Detail("tool", toolName), audit.Result(err))
+			audit.Record(ctx, action, opts...)
 		}
 		reportToolUsage(ctx, req, toolName, input, err == nil && (result == nil || !result.IsError))
 		return result, meta, err
 	}
+}
+
+// agentAuditTarget names an agent, its project and, when one is given, the
+// environment a tool acts in. The agent is named, not identified: a tool takes
+// the name, and the service's own record carries the UUID where it has one.
+func agentAuditTarget(projectName, agentName, environment string) []audit.Option {
+	agentName = strings.TrimSpace(agentName)
+	opts := []audit.Option{
+		audit.ResourceNamed(audit.ResourceAgent, "", agentName),
+		audit.Project(strings.TrimSpace(projectName)),
+		audit.Detail("agentName", agentName),
+	}
+	if environment = strings.TrimSpace(environment); environment != "" {
+		opts = append(opts, audit.Environment(environment))
+	}
+	return opts
+}
+
+// attachConfigAuditTarget names the configuration an attach tool adds to an
+// agent: the config name, defaulting to the provider or proxy handle as the
+// tool does, with the agent and the provider or proxy it binds as details.
+func attachConfigAuditTarget(configType, projectName, agentName, target, configName string) []audit.Option {
+	target = strings.TrimSpace(target)
+	configName = strings.TrimSpace(configName)
+	if configName == "" {
+		configName = target
+	}
+	opts := []audit.Option{
+		audit.ResourceNamed(audit.ResourceAgentConfig, "", configName),
+		audit.Project(strings.TrimSpace(projectName)),
+		audit.Detail("agentName", strings.TrimSpace(agentName)),
+		audit.Detail("configName", configName),
+		audit.Detail("configType", configType),
+	}
+	if target != "" {
+		opts = append(opts, audit.Detail("providerNames", []string{target}))
+	}
+	return opts
+}
+
+// llmProviderAuditTarget names an LLM provider by the handle the tools take
+// as provider_id, and the guardrails a call adds or removes, by name only:
+// a guardrail's params can hold a credential and are never recorded.
+func llmProviderAuditTarget(providerID string, guardrails ...string) []audit.Option {
+	opts := []audit.Option{audit.ResourceNamed(audit.ResourceLLMProvider, "", strings.TrimSpace(providerID))}
+	names := make([]string, 0, len(guardrails))
+	for _, name := range guardrails {
+		if name = strings.TrimSpace(name); name != "" {
+			names = append(names, name)
+		}
+	}
+	if len(names) > 0 {
+		opts = append(opts, audit.Detail("guardrails", names))
+	}
+	return opts
 }
 
 func handleToolResult(result any, err error) (*gomcp.CallToolResult, any, error) {

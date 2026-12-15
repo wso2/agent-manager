@@ -174,7 +174,7 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"offset": intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", utils.DefaultOffset, utils.MinOffset)),
 		}, nil),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionLLMProviderRead, listLLMProviders(t.LLMProviderToolset), rbac.LLMProviderRead)
+	}, audit.ActionLLMProviderRead, nil, listLLMProviders(t.LLMProviderToolset), rbac.LLMProviderRead)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "get_llm_provider",
@@ -187,7 +187,7 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
 		}, []string{"provider_id"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionLLMProviderRead, getLLMProvider(t.LLMProviderToolset, t.EnvironmentToolset), rbac.LLMProviderRead)
+	}, audit.ActionLLMProviderRead, nil, getLLMProvider(t.LLMProviderToolset, t.EnvironmentToolset), rbac.LLMProviderRead)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "add_llm_provider_guardrails",
@@ -201,7 +201,7 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"guardrails":  arrayProperty("Required. Guardrails to add or replace.", guardrailSchema()),
 		}, []string{"provider_id", "guardrails"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true)},
-	}, audit.ActionLLMProviderUpdate, addLLMProviderGuardrails(t.LLMProviderToolset), rbac.LLMProviderUpdate)
+	}, audit.ActionLLMProviderUpdate, addLLMProviderGuardrailsTarget, addLLMProviderGuardrails(t.LLMProviderToolset), rbac.LLMProviderUpdate)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "remove_llm_provider_guardrail",
@@ -215,7 +215,9 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"version":     stringProperty("Optional. Version of the guardrail to remove; required when the provider has more than one version of it."),
 		}, []string{"provider_id", "name"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true)},
-	}, audit.ActionLLMProviderUpdate, removeLLMProviderGuardrail(t.LLMProviderToolset), rbac.LLMProviderUpdate)
+	}, audit.ActionLLMProviderUpdate, func(in removeLLMProviderGuardrailInput) []audit.Option {
+		return llmProviderAuditTarget(in.ProviderID, in.Name)
+	}, removeLLMProviderGuardrail(t.LLMProviderToolset), rbac.LLMProviderUpdate)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "add_llm_provider_to_catalog",
@@ -226,7 +228,9 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"provider_id": stringProperty("Required. LLM provider `id` from list_llm_providers."),
 		}, []string{"provider_id"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false)},
-	}, audit.ActionLLMProviderUpdate, addLLMProviderToCatalog(t.LLMProviderToolset), rbac.LLMProviderUpdate)
+	}, audit.ActionLLMProviderUpdate, func(in addLLMProviderToCatalogInput) []audit.Option {
+		return llmProviderAuditTarget(in.ProviderID)
+	}, addLLMProviderToCatalog(t.LLMProviderToolset), rbac.LLMProviderUpdate)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "list_llm_guardrails",
@@ -239,7 +243,17 @@ func (t *Toolsets) registerLLMProviderTools(server *gomcp.Server, reg *toolRegis
 			"name":        stringProperty("Optional. A guardrail name from an earlier call; returns only that guardrail, with its parameter schema."),
 		}, nil),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionLLMProviderRead, listLLMGuardrails(t.LLMProviderToolset), rbac.LLMProviderRead)
+	}, audit.ActionLLMProviderRead, nil, listLLMGuardrails(t.LLMProviderToolset), rbac.LLMProviderRead)
+}
+
+// addLLMProviderGuardrailsTarget names the provider and the guardrails added,
+// by name only.
+func addLLMProviderGuardrailsTarget(in addLLMProviderGuardrailsInput) []audit.Option {
+	names := make([]string, 0, len(in.Guardrails))
+	for _, g := range in.Guardrails {
+		names = append(names, g.Name)
+	}
+	return llmProviderAuditTarget(in.ProviderID, names...)
 }
 
 func listLLMProviders(handler LLMProviderToolsetHandler) func(context.Context, *gomcp.CallToolRequest, listLLMProvidersInput) (*gomcp.CallToolResult, any, error) {

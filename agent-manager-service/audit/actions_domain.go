@@ -222,6 +222,9 @@ const (
 	ResourceShadowConnection  = "shadow-connection"
 	ResourceShadowFinding     = "shadow-finding"
 	ResourceBuildToken        = "build-token"
+	ResourceProject           = "project"
+	ResourceAgentConfig       = "agent-config"
+	ResourceLLMProvider       = "llm-provider"
 )
 
 // class, severity and permitted detail keys next to the action itself keeps the
@@ -605,6 +608,14 @@ func init() {
 		"agentName":        KindName,
 		"environmentCount": KindCount,
 		"providerNames":    KindNameList,
+	})
+
+	// An LLM provider changed from the MCP tools. The action is the one the
+	// REST route derives from its permission, so it keeps the derived class;
+	// only the tools record guardrails, by name. A guardrail's params can hold
+	// a credential and are never recorded.
+	RegisterDetailSchema(ActionLLMProviderUpdate, map[string]FieldKind{
+		"guardrails": KindNameList,
 	})
 
 	// Gateway lifecycle and trust configuration.

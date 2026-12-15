@@ -84,7 +84,7 @@ func (t *Toolsets) registerDeploymentTools(server *gomcp.Server, reg *toolRegist
 			"agent_name":   stringProperty("Required. Name of the agent to check deployments for."),
 		}, []string{"project_name", "agent_name"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionAgentRead, listDeployments(t.DeploymentToolset), rbac.AgentRead)
+	}, audit.ActionAgentRead, nil, listDeployments(t.DeploymentToolset), rbac.AgentRead)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "deploy_agent",
@@ -104,7 +104,11 @@ func (t *Toolsets) registerDeploymentTools(server *gomcp.Server, reg *toolRegist
 			}, []string{"key"})),
 		}, []string{"project_name", "agent_name", "image_id"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true)},
-	}, audit.ActionAgentDeploy, deployAgent(t.DeploymentToolset), rbac.AgentEnvNonProduction)
+	}, audit.ActionAgentDeploy, func(in deployAgentInput) []audit.Option {
+		// The environment is the pipeline's lowest, which the service resolves
+		// and records; the input does not name it.
+		return agentAuditTarget(in.ProjectName, in.AgentName, "")
+	}, deployAgent(t.DeploymentToolset), rbac.AgentEnvNonProduction)
 
 	addTool(reg, server, &gomcp.Tool{
 		Name: "update_deployment_state",
@@ -117,7 +121,7 @@ func (t *Toolsets) registerDeploymentTools(server *gomcp.Server, reg *toolRegist
 			"state":        enumProperty("Required. Desired deployment action for the selected environment.", []string{"redeploy", "undeploy"}),
 		}, []string{"project_name", "agent_name", "environment", "state"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(true)},
-	}, audit.ActionAgentChangeDeploymentState, updateDeploymentState(t.DeploymentToolset), rbac.AgentSuspend, rbac.AgentEnvNonProduction)
+	}, audit.ActionAgentChangeDeploymentState, updateDeploymentStateTarget, updateDeploymentState(t.DeploymentToolset), rbac.AgentSuspend, rbac.AgentEnvNonProduction)
 }
 
 func listDeployments(handler DeploymentToolsetHandler) func(context.Context, *gomcp.CallToolRequest, listDeploymentsInput) (*gomcp.CallToolResult, any, error) {
@@ -190,6 +194,24 @@ func deployAgent(handler DeploymentToolsetHandler) func(context.Context, *gomcp.
 
 		return handleToolResult(response, nil)
 	}
+}
+
+// updateDeploymentStateTarget names the agent and environment of a state
+// change, and the state requested in the terms the REST route records it.
+// A state the tool refuses is left out rather than recorded as given.
+func updateDeploymentStateTarget(in updateDeploymentStateInput) []audit.Option {
+	env := strings.TrimSpace(in.Environment)
+	opts := agentAuditTarget(in.ProjectName, in.AgentName, env)
+	if env != "" {
+		opts = append(opts, audit.Detail("environment", env))
+	}
+	switch strings.ToLower(strings.TrimSpace(in.State)) {
+	case "redeploy":
+		opts = append(opts, audit.Detail("toState", utils.DeploymentStateActive))
+	case "undeploy":
+		opts = append(opts, audit.Detail("toState", utils.DeploymentStateUndeploy))
+	}
+	return opts
 }
 
 func updateDeploymentState(handler DeploymentToolsetHandler) func(context.Context, *gomcp.CallToolRequest, updateDeploymentStateInput) (*gomcp.CallToolResult, any, error) {

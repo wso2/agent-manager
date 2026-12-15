@@ -57,20 +57,29 @@ func newToolRegistry() *toolRegistry {
 	}
 }
 
+// toolAuditTarget names, from a tool's input, what a call acts on: the
+// resource and the project, and the environment where the input has one, as
+// audit options. It returns names and IDs only, never a value the input
+// carries for the resource (a variable, a guardrail's params, a secret).
+type toolAuditTarget[T any] func(T) []audit.Option
+
 // addTool is the only sanctioned way to register an MCP tool. It requires the
 // permissions the caller's token must hold (ALL semantics) and the audit action
 // the tool performs, records both for authzMiddleware, and wires the logging
-// and audit wrapper.
+// and audit wrapper. A tool whose action is not a read also requires target,
+// which names the resource and project in the tool's record; a read tool is
+// not recorded and passes nil.
 //
-// Panics when either is missing: those are registration bugs, caught at startup
+// Panics when one is missing: those are registration bugs, caught at startup
 // and by every test run, not runtime conditions. Requiring the action is what
-// stops a new mutating tool reaching production with no audit record — the same
-// guarantee the route registrar gives the REST surface.
+// stops a new mutating tool reaching production with no audit record, and
+// requiring the target is what stops it writing a record that does not say
+// what it changed — the guarantees the route registrar gives the REST surface.
 //
 // The action must be the same constant the REST route for the equivalent
 // operation uses, so "who deployed agent X" is one query across both surfaces.
 func addTool[T any](reg *toolRegistry, server *gomcp.Server, tool *gomcp.Tool,
-	action audit.Action,
+	action audit.Action, target toolAuditTarget[T],
 	handler func(context.Context, *gomcp.CallToolRequest, T) (*gomcp.CallToolResult, any, error),
 	perms ...rbac.Permission,
 ) {
@@ -80,9 +89,12 @@ func addTool[T any](reg *toolRegistry, server *gomcp.Server, tool *gomcp.Tool,
 	if action == "" {
 		panic(fmt.Sprintf("mcp tool %q registered without an audit action", tool.Name))
 	}
+	if target == nil && action.Class() != audit.ClassRead {
+		panic(fmt.Sprintf("mcp tool %q performs %s but registered without an audit target", tool.Name, action))
+	}
 	reg.permissions[tool.Name] = perms
 	reg.actions[tool.Name] = action
-	gomcp.AddTool(server, tool, withToolAudit(tool.Name, action, handler))
+	gomcp.AddTool(server, tool, withToolAudit(tool.Name, action, target, handler))
 }
 
 // authzMiddleware returns a server middleware that authorizes every tools/call

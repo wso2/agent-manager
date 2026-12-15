@@ -97,7 +97,7 @@ func TestAddToolPanicsWithoutPermissions(t *testing.T) {
 		Name:        "no_perm_tool",
 		Description: "a tool registered without permissions",
 		InputSchema: createSchema(map[string]any{}, nil),
-	}, audit.ActionAgentRead, func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
+	}, audit.ActionAgentRead, nil, func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
 		return &gomcp.CallToolResult{}, nil, nil
 	})
 }
@@ -109,7 +109,9 @@ func TestAddToolRecordsPermissions(t *testing.T) {
 		Name:        "two_perm_tool",
 		Description: "a tool with two permissions",
 		InputSchema: createSchema(map[string]any{}, nil),
-	}, audit.ActionAgentCreate, func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
+	}, audit.ActionAgentCreate, func(struct{}) []audit.Option {
+		return []audit.Option{audit.ResourceNamed(audit.ResourceAgent, "", "agent-1")}
+	}, func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
 		return &gomcp.CallToolResult{}, nil, nil
 	}, rbac.AgentCreate, rbac.AgentTokenManage)
 
@@ -144,9 +146,54 @@ func TestAddToolPanicsWithoutAuditAction(t *testing.T) {
 		Name:        "no_action_tool",
 		Description: "a tool registered without an audit action",
 		InputSchema: createSchema(map[string]any{}, nil),
-	}, "", func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
+	}, "", func(struct{}) []audit.Option {
+		return nil
+	}, func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
 		return &gomcp.CallToolResult{}, nil, nil
 	}, rbac.AgentCreate)
+}
+
+// A tool that changes state must say, in its record, what it changed: one
+// registered without an audit target fails at startup, as one without an
+// action does.
+func TestAddToolPanicsWithoutAuditTarget(t *testing.T) {
+	defer func() {
+		r := recover()
+		if r == nil {
+			t.Fatal("expected panic when registering a write tool without an audit target")
+		}
+		msg, ok := r.(string)
+		if !ok || !strings.Contains(msg, "no_target_tool") {
+			t.Fatalf("panic message %v does not name the tool", r)
+		}
+		if !strings.Contains(msg, "audit target") {
+			t.Fatalf("panic message %q does not explain what is missing", msg)
+		}
+	}()
+	server := gomcp.NewServer(&gomcp.Implementation{Name: "t", Version: "0"}, nil)
+	addTool(newToolRegistry(), server, &gomcp.Tool{
+		Name:        "no_target_tool",
+		Description: "a write tool registered without an audit target",
+		InputSchema: createSchema(map[string]any{}, nil),
+	}, audit.ActionAgentCreate, nil, func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
+		return &gomcp.CallToolResult{}, nil, nil
+	}, rbac.AgentCreate)
+}
+
+// A read tool is not recorded, so it needs no target.
+func TestAddToolAcceptsAReadToolWithoutAuditTarget(t *testing.T) {
+	server := gomcp.NewServer(&gomcp.Implementation{Name: "t", Version: "0"}, nil)
+	reg := newToolRegistry()
+	addTool(reg, server, &gomcp.Tool{
+		Name:        "read_tool",
+		Description: "a read tool registered without an audit target",
+		InputSchema: createSchema(map[string]any{}, nil),
+	}, audit.ActionAgentRead, nil, func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
+		return &gomcp.CallToolResult{}, nil, nil
+	}, rbac.AgentRead)
+	if reg.actions["read_tool"] != audit.ActionAgentRead {
+		t.Fatalf("read tool was not registered: %v", reg.actions)
+	}
 }
 
 func TestAuthzMiddlewareDeniesUnregisteredTool(t *testing.T) {

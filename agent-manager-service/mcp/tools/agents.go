@@ -152,7 +152,7 @@ func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 			"offset":       intProperty(fmt.Sprintf("Optional. Pagination offset (default %d, min %d).", utils.DefaultOffset, utils.MinOffset)),
 		}, []string{"project_name"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-	}, audit.ActionAgentRead, listAgents(t.AgentToolset), rbac.AgentRead)
+	}, audit.ActionAgentRead, nil, listAgents(t.AgentToolset), rbac.AgentRead)
 
 	if t.ProjectToolset != nil {
 		addTool(reg, server, &gomcp.Tool{
@@ -169,7 +169,7 @@ func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 				"agent_offset":   intProperty(fmt.Sprintf("Optional. Agent pagination offset within each project (default %d, min %d, max %d).", utils.DefaultOffset, utils.MinOffset, math.MaxInt32)),
 			}, nil),
 			Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: true},
-		}, audit.ActionAgentRead, listProjectAgentPairs(t.AgentToolset, t.ProjectToolset), rbac.AgentRead, rbac.ProjectRead)
+		}, audit.ActionAgentRead, nil, listProjectAgentPairs(t.AgentToolset, t.ProjectToolset), rbac.AgentRead, rbac.ProjectRead)
 	}
 	// needs the environment toolset to resolve the token environment
 	if t.EnvironmentToolset != nil {
@@ -186,7 +186,9 @@ func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 				"environment":  stringProperty("Optional. Environment the generated API token is scoped to. If omitted, the organization's only environment is used; required when more than one environment is configured. Use list_environments to discover valid names."),
 			}, []string{"project_name", "agent_name", "display_name", "language"}),
 			Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false)},
-		}, audit.ActionAgentCreate, createExternalAgent(t.AgentToolset, t.EnvironmentToolset), rbac.AgentCreate, rbac.AgentTokenManage)
+		}, audit.ActionAgentCreate, func(in createExternalAgentInput) []audit.Option {
+			return agentAuditTarget(in.ProjectName, in.AgentName, "")
+		}, createExternalAgent(t.AgentToolset, t.EnvironmentToolset), rbac.AgentCreate, rbac.AgentTokenManage)
 	}
 
 	addTool(reg, server, &gomcp.Tool{
@@ -226,7 +228,9 @@ func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 			}),
 		}, []string{"project_name", "agent_name", "display_name", "repository_url", "branch", "app_path", "interface_type", "env"}),
 		Annotations: &gomcp.ToolAnnotations{ReadOnlyHint: false, DestructiveHint: new(false)},
-	}, audit.ActionAgentCreate, createInternalAgentPython(t.AgentToolset), rbac.AgentCreate)
+	}, audit.ActionAgentCreate, func(in createInternalAgentPythonInput) []audit.Option {
+		return agentAuditTarget(in.ProjectName, in.AgentName, "")
+	}, createInternalAgentPython(t.AgentToolset), rbac.AgentCreate)
 }
 
 func listAgents(handler AgentToolsetHandler) func(context.Context, *gomcp.CallToolRequest, listAgentsInput) (*gomcp.CallToolResult, any, error) {

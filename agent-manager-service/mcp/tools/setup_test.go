@@ -76,9 +76,32 @@ func setupTestServerWithToolsets(t *testing.T, toolsets *Toolsets) *gomcp.Client
 	})
 }
 
+// setupTestServerWithContext is setupTestServer on a connection context the
+// test supplies, such as one carrying an audit recorder, with the default claims added.
+func setupTestServerWithContext(t *testing.T, ctx context.Context) *gomcp.ClientSession {
+	t.Helper()
+	mock := NewMockToolsetHandler()
+	toolsets := &Toolsets{
+		ProjectToolset:     mock,
+		AgentToolset:       mock,
+		BuildToolset:       mock,
+		DeploymentToolset:  mock,
+		EnvironmentToolset: mock,
+		LLMProviderToolset: mock,
+		MCPProxyToolset:    mock,
+		AgentConfigToolset: mock,
+	}
+	return connectTestServer(t, ctx, toolsets, &jwtassertion.TokenClaims{OuId: testOrgName, Scope: unionScopes()})
+}
+
 // lowest-level helper: lets authz tests pin the exact token claims (and
 // therefore scopes) the session context carries.
 func setupTestServerWithClaims(t *testing.T, toolsets *Toolsets, claims *jwtassertion.TokenClaims) *gomcp.ClientSession {
+	t.Helper()
+	return connectTestServer(t, context.Background(), toolsets, claims)
+}
+
+func connectTestServer(t *testing.T, base context.Context, toolsets *Toolsets, claims *jwtassertion.TokenClaims) *gomcp.ClientSession {
 	t.Helper()
 
 	server := gomcp.NewServer(&gomcp.Implementation{
@@ -91,7 +114,7 @@ func setupTestServerWithClaims(t *testing.T, toolsets *Toolsets, claims *jwtasse
 	// Claims + scope string on the connection context, mirroring how the
 	// assertion middleware injects them in prod (HasAllScopes reads the
 	// scope key, not the claims struct).
-	ctx := jwtassertion.ContextWithTokenClaimsAndScope(context.Background(), claims)
+	ctx := jwtassertion.ContextWithTokenClaimsAndScope(base, claims)
 	clientTransport, serverTransport := gomcp.NewInMemoryTransports()
 
 	if _, err := server.Connect(ctx, serverTransport, nil); err != nil {
