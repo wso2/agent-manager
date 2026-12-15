@@ -17,10 +17,15 @@
 package services
 
 import (
+	"bytes"
 	"context"
 	"errors"
+	"fmt"
+	"log/slog"
+	"strings"
 	"testing"
 
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -101,28 +106,38 @@ func TestDeleteAgentUnlinksDiscoveredAgents(t *testing.T) {
 
 // Deleting an agent clears its discovered-agent link even while Shadow Agent
 // Discovery is off (SHADOW_AGENTS_ENABLED), so turning it back on never shows a
-// finding linked to an agent that is gone. A failure, such as a database without
-// the shadow tables, is only logged.
+// finding linked to an agent that is gone. A database without the shadow tables
+// has no links to clear, so that is skipped without a warning; any other failure
+// is logged as a warning. Neither fails the delete.
 func TestDeleteAgentUnlinksDiscoveredAgentsWhileOff(t *testing.T) {
 	setShadowAgentsEnabled(t, false)
-	for name, unlinkErr := range map[string]error{
-		"the link is cleared":            nil,
-		"the shadow tables do not exist": errors.New(`relation "shadow_findings" does not exist`),
+	for name, tc := range map[string]struct {
+		unlinkErr error
+		wantWarn  bool
+	}{
+		"the link is cleared": {},
+		"the shadow tables do not exist": {
+			unlinkErr: fmt.Errorf("unlink: %w", &pgconn.PgError{Code: "42P01", Message: `relation "shadow_findings" does not exist`}),
+		},
+		"the unlink fails": {unlinkErr: errors.New("connection reset"), wantWarn: true},
 	} {
 		t.Run(name, func(t *testing.T) {
 			oc := deletableAgentOC(func(context.Context) error { return nil })
 			shadow := &repomocks.ShadowAgentRepositoryMock{
 				UnlinkAgentFunc: func(context.Context, string, string, string) (int64, error) {
-					return 1, unlinkErr
+					return 1, tc.unlinkErr
 				},
 			}
+			var logs bytes.Buffer
 			manager := deletionManager(oc, nil)
+			manager.logger = slog.New(slog.NewTextHandler(&logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 			manager.shadowAgentRepo = shadow
 			_, err := manager.DeleteAgent(auditableCtx(t), "org-a", "project-a", "agent-a")
 
 			require.NoError(t, err)
 			require.Len(t, shadow.UnlinkAgentCalls(), 1)
 			assert.Equal(t, "agent-a", shadow.UnlinkAgentCalls()[0].Agent)
+			assert.Equal(t, tc.wantWarn, strings.Contains(logs.String(), "Failed to unlink discovered agents"))
 		})
 	}
 }

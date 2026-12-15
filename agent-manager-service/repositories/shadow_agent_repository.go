@@ -27,6 +27,7 @@ import (
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -1636,7 +1637,10 @@ func (r *shadowAgentRepository) UnlinkAgent(ctx context.Context, ouID, project, 
 	if project == "" || agent == "" {
 		return 0, nil
 	}
-	res := r.db.WithContext(ctx).Exec(`
+	// GORM's own log is silenced for this one statement: the caller logs a failure,
+	// and skips it quietly on a database without the shadow tables.
+	quiet := r.db.WithContext(ctx).Session(&gorm.Session{Logger: r.db.Logger.LogMode(logger.Silent)})
+	res := quiet.Exec(`
 		UPDATE shadow_findings SET linked_project = '', linked_agent = '', onboarded_at = NULL, onboarded_by = '',
 			hidden_at = NULL, hidden_by = '', updated_at = NOW()
 		WHERE ou_id = ? AND linked_project = ? AND linked_agent = ?`,
