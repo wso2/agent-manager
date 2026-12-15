@@ -28,6 +28,7 @@ from amp_shadow_runner.engine.match import Match
 from amp_shadow_runner.engine.match_bal import ballerina_imports, match_ballerina_file
 from amp_shadow_runner.engine.match_cs import declared_types, match_csharp_file, mentions
 from amp_shadow_runner.engine.scan import scan_tree
+from amp_shadow_runner.engine.signatures import Condition
 
 SK = "using Microsoft.SemanticKernel.Agents;\n"
 SK_OPENAI = "using Microsoft.SemanticKernel.Agents.OpenAI;\n"
@@ -70,6 +71,18 @@ SIGNATURE_CASES = [
     (MAF + 'AIAgent x = client.GetChatClient(m).CreateAIAgent(instructions: "i");', "microsoft-agent-framework", None),
     (MAF + 'var x = chatClient.AsAIAgent(instructions: "i");', "microsoft-agent-framework", None),
     ("using Microsoft.Agents.AI.OpenAI;\nvar x = chatClient.AsAIAgent();", "microsoft-agent-framework", None),
+    # Rule pack 5: the harness agent, and the hosting registration of an agent.
+    (
+        MAF + "var x = new HarnessAgent(chatClient, new HarnessAgentOptions { MaxContextWindowTokens = 128_000 });",
+        "microsoft-agent-framework",
+        True,
+    ),
+    (MAF + "AIAgent x = chatClient.AsHarnessAgent(new HarnessAgentOptions());", "microsoft-agent-framework", None),
+    (
+        'using Microsoft.Agents.AI.Hosting;\nvar x = builder.AddAIAgent("writer", "You write short stories.");',
+        "microsoft-agent-framework",
+        None,
+    ),
 ]
 
 
@@ -185,6 +198,132 @@ CSPROJ = (
     "  </ItemGroup>\n</Project>\n"
 )
 LOOKALIKE = "namespace App;\nclass Host {\n  void Run() { var agent = new ChatCompletionAgent(); }\n}\n"
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'using Microsoft.Extensions.AI;\nvar x = chatClient.AsAIAgent(instructions: "i");',
+        'using OpenAI;\nvar x = new OpenAIClient(key).GetChatClient(m).AsAIAgent(instructions: "i");',
+        'using OpenAI.Chat;\nvar x = new AzureOpenAIClient(e, c).GetChatClient(m).AsAIAgent(instructions: "i");',
+        'using OpenAI.Responses;\nvar x = client.GetResponsesClient(m).AsAIAgent(instructions: "i");',
+        'using OpenAI.Assistants;\nvar x = assistantClient.CreateAIAgent(model, instructions: "i");',
+        'using Anthropic;\nvar x = anthropicClient.AsAIAgent(model: m, instructions: "i");',
+        'using Anthropic.Services;\nvar x = anthropicClient.Beta.AsAIAgent(model: m, instructions: "i");',
+        'using GitHub.Copilot;\nvar x = copilotClient.AsAIAgent(instructions: "i");',
+        'using GitHub.Copilot.SDK;\nvar x = copilotClient.AsAIAgent(instructions: "i");',
+        "using Microsoft.Extensions.AI;\nvar x = chatClient.CreateAIAgent();",
+        "using Microsoft.Extensions.AI;\nAIAgent x = chatClient.AsHarnessAgent(new HarnessAgentOptions());",
+    ],
+)
+def test_agent_framework_extension_under_a_client_namespace_needs_the_dependency(source: str) -> None:
+    (match,) = _matches(source)
+    assert (match.framework, match.name, match.signature.condition, match.signature.since) == (
+        "microsoft-agent-framework",
+        "x",
+        Condition.DEPENDENCY,
+        5,
+    )
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # The Azure AI client namespaces are not client namespaces of the rule: there AsAIAgent mostly wraps
+        # an agent already hosted in Foundry.
+        "using Azure.AI.Agents.Persistent;\nvar x = persistentClient.AsAIAgent(agentId);",
+        'using Azure.AI.Projects;\nvar x = client.AsAIAgent(await client.Agents.GetAgentAsync("existing"));',
+        # The hosting registration with a delegate or a service key: the agent is built by another call.
+        'using Microsoft.Agents.AI.Hosting;\nbuilder.AddAIAgent("writer", (sp, key) => Build(sp, key));',
+        'using Microsoft.Agents.AI.Hosting;\nbuilder.AddAIAgent("writer", instructions, "chat");',
+        'using Microsoft.Agents.AI.Hosting;\nbuilder.AddAIAgent("writer");',
+    ],
+)
+def test_agent_framework_extension_no_match(source: str) -> None:
+    assert _matches(source) == ()
+
+
+def test_add_ai_agent_with_instructions_is_one_agent() -> None:
+    source = (
+        "using Microsoft.Agents.AI.Hosting;\n"
+        'builder.AddAIAgent("writer", "You write short stories.");\n'
+        'builder.Services.AddAIAgent(name: "editor", instructions: @"You edit them.");\n'
+    )
+    assert [(m.framework, m.signature.symbol.name) for m in _matches(source)] == [
+        ("microsoft-agent-framework", "AddAIAgent"),
+        ("microsoft-agent-framework", "AddAIAgent"),
+    ]
+
+
+def test_add_ai_agent_with_a_delegate_counts_only_the_agent_it_builds() -> None:
+    source = (
+        MAF
+        + "using Microsoft.Agents.AI.Hosting;\n"
+        + 'b.AddAIAgent("writer", (sp, key) => chatClient.CreateAIAgent(name: key, instructions: "w"));\n'
+    )
+    assert [m.signature.symbol.name for m in _matches(source)] == ["CreateAIAgent"]
+
+
+@pytest.mark.parametrize("usings", ["using Microsoft.Extensions.AI;\n", MAF])
+def test_an_agent_wrapped_as_another_framework_agent_is_one_agent(usings: str) -> None:
+    source = (
+        usings
+        + SK
+        + 'ChatCompletionAgent sk = new() { Name = "Helper", Kernel = kernel };\n'
+        + "var maf = sk.AsAIAgent();\n"
+        + 'var other = chatClient.AsAIAgent(instructions: "i");\n'
+    )
+    assert [(m.framework, m.name) for m in _matches(source)] == [
+        ("semantic-kernel", "Helper"),
+        ("microsoft-agent-framework", "other"),
+    ]
+
+
+def test_the_agent_framework_namespace_wins_over_a_client_namespace() -> None:
+    for usings in (MAF + "using OpenAI.Chat;\n", "using OpenAI.Chat;\n" + MAF):
+        (match,) = _matches(usings + 'var x = chatClient.AsAIAgent(instructions: "i");')
+        assert match.signature.condition is None
+
+
+MAF_CSPROJ = CSPROJ.replace("Microsoft.SemanticKernel.Agents.Core", "Microsoft.Agents.AI.Foundry")
+# The official sample Agent_Step08_UsingImages: no Microsoft.Agents.AI using at all.
+VISION = (
+    "using Azure.AI.Projects;\nusing Azure.Identity;\nusing Microsoft.Extensions.AI;\n"
+    "AIAgent agent = new AIProjectClient(new Uri(endpoint), new DefaultAzureCredential())\n"
+    '    .AsAIAgent(model: deploymentName, instructions: "You are a helpful agent.", name: "VisionAgent");\n'
+)
+OPENAI_CLIENT = (
+    'using OpenAI.Chat;\nChatClient client = new(model: "gpt-4o", apiKey: key);\n'
+    'ChatCompletion completion = client.CompleteChat("Say hello.");\n'
+)
+
+
+@pytest.mark.parametrize(
+    ("files", "verdict"),
+    [
+        ({"src/App/App.csproj": MAF_CSPROJ, "src/App/Program.cs": VISION}, "proven"),
+        # The call with no Agent Framework package declared: Not sure.
+        (
+            {
+                "src/App/App.csproj": CSPROJ.replace("Microsoft.SemanticKernel.Agents.Core", "Azure.AI.Projects"),
+                "src/App/Program.cs": VISION,
+            },
+            "not_sure",
+        ),
+        ({"src/App/Program.cs": VISION}, "not_sure"),
+    ],
+)
+def test_agent_framework_extension_under_a_client_namespace(
+    tmp_path: Path, files: dict[str, str], verdict: str
+) -> None:
+    _write(tmp_path, files)
+    (finding,) = scan_tree(tmp_path, repository="r").findings
+    assert (finding.name, finding.framework, finding.verdict) == ("VisionAgent", "microsoft-agent-framework", verdict)
+
+
+def test_an_openai_client_is_not_an_agent(tmp_path: Path) -> None:
+    _write(tmp_path, {"src/App/App.csproj": MAF_CSPROJ, "src/App/Program.cs": OPENAI_CLIENT})
+    assert scan_tree(tmp_path, repository="r").findings == ()
 
 
 @pytest.mark.parametrize(

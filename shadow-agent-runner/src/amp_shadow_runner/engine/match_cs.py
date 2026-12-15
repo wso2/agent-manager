@@ -23,7 +23,10 @@ matched:
 - ``new ChatCompletionAgent { ... }``, ``new ChatCompletionAgent(...)``, and a target-typed
   ``ChatCompletionAgent agent = new() { ... }`` (the declared type of the variable, field or property);
 - ``OpenAIAssistantAgent.CreateAsync(...)``, a static factory (``Shape.FACTORY``);
-- ``client.CreateAIAgent(...)``, an extension method (``Shape.EXTENSION``), only with its namespace in scope.
+- ``client.CreateAIAgent(...)``, an extension method (``Shape.EXTENSION``), only with its namespace in scope,
+  and not on a variable an earlier match of the file is assigned to: that wraps an agent already found
+  (``skAgent.AsAIAgent()``). One of ``INSTRUCTION_OVERLOADS`` counts only with a string literal as its second
+  argument.
 
 A class or factory that resolves through the imports, or a fully qualified name, proves an agent
 (``Match.condition_met`` true). When nothing resolves but the name is written bare, exactly as a signature's
@@ -54,7 +57,7 @@ from amp_shadow_runner.engine.budget import WALK_CHECK_EVERY, check
 from amp_shadow_runner.engine.imports import ImportKind, ImportTable, Symbol
 from amp_shadow_runner.engine.match import MAX_REFERENCE_PARTS, Match, plain_literal
 from amp_shadow_runner.engine.signatures import Condition, RuleSet, Shape, Signature
-from amp_shadow_runner.engine.signatures.csharp import CSHARP
+from amp_shadow_runner.engine.signatures.csharp import CSHARP, INSTRUCTION_OVERLOADS
 
 _TYPES = frozenset(
     {
@@ -121,11 +124,16 @@ def match_csharp_file(
     ``ChatCompletionAgent``) may be the project's own, so it is Not sure (``condition_met`` false)."""
     reader = _Reader(source, imports, rules, _bare(rules), _extensions(rules, imports), local_types)
     found: list[tuple[tree_sitter.Node, Match, tuple[str, int, str] | None]] = []
+    agents: set[str] = set()  # The variables the file assigns a matched agent to, so far.
     for node in _walk(tree.root_node):
         if node.type in _CREATIONS or node.type == "invocation_expression":
             match = reader.match(node, path)
+            if match is not None and match.signature.shape == Shape.EXTENSION and reader.receiver(node) in agents:
+                continue  # It wraps an agent already found (``skAgent.AsAIAgent()``).
             if match is not None:
-                assigned = not match.named and reader.assigned_to(node) is not None
+                if (variable := reader.assigned_to(node)) is not None:
+                    agents.add(variable)
+                assigned = not match.named and variable is not None
                 key = (match.framework, _scope_id(node), match.qualified) if assigned else None
                 found.append((node, match, key))
     repeated = repeats([(node, key) for node, _, key in found], _BRANCHES)
@@ -306,9 +314,26 @@ class _Reader:
         if function.type == "member_access_expression":
             method = self.reference(function.child_by_field_name("name"))
             sig = self.extensions.get(method or "")
+            if sig is not None and method in INSTRUCTION_OVERLOADS and not self.second_literal(node):
+                return None
             if sig is not None:
                 return sig, True
         return self.find(self.reference(function), (Shape.FACTORY,))
+
+    def receiver(self, node: tree_sitter.Node) -> str | None:
+        """The variable a method call is made on (``sk`` of ``sk.AsAIAgent()``), or None."""
+        function = node.child_by_field_name("function")
+        if function is None or function.type != "member_access_expression":
+            return None
+        receiver = function.child_by_field_name("expression")
+        return self.text(receiver) if receiver is not None and receiver.type == "identifier" else None
+
+    def second_literal(self, node: tree_sitter.Node) -> bool:
+        """Whether a call's second argument is a string literal."""
+        arguments = node.child_by_field_name("arguments")
+        values = [a for a in arguments.named_children if a.type == "argument"] if arguments is not None else []
+        value = values[1].named_children[-1] if len(values) > 1 and values[1].named_children else None
+        return value is not None and value.type in ("string_literal", "verbatim_string_literal", "raw_string_literal")
 
     def declared_type(self, node: tree_sitter.Node) -> tree_sitter.Node | None:
         """The type a target-typed ``new()`` takes from the variable, field or property it initialises."""
