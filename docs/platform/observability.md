@@ -207,7 +207,7 @@ Only an organization's admin can do this: it needs the **Manage Observability Pl
    Each address is checked only for its shape: `http` or `https`, a host, and no user name or password in it; `gatewayOtlpEndpoint` is a host and port alone, and `queryUrl` must be https unless its host is this machine. The answer holds the plane's credential, this once: it can't be read again.
 3. Put the credential in the data plane's `.env` as `OBSERVABILITY_QUERY_CREDENTIAL` (step 6 of hybrid mode) and start it, or run `docker compose up -d --wait --force-recreate observability-query` if it runs already.
 
-`GET /api/v1/observability/plane` shows the plane: its addresses, the ID of its credential, who connected it and when, and whether it reported in the last 90 seconds (`connected`), with its last report. `amp module health observability` shows the shared plane alone.
+`GET /api/v1/observability/plane` shows the plane: its addresses, the ID of its credential, who connected it and when, and whether it reported in the last 90 seconds (`connected`), with its last report. `amp module health observability` counts each own plane's observability-query among the module's instances too, so it can say `ok` while the shared plane is down; the report in its detail is the shared plane's alone.
 
 The credential binds the plane to the organization. observability-query learns the organization from its first heartbeat and keeps it in `plane-org.json`, beside its signing key, for its next start. From then on it:
 
@@ -219,7 +219,7 @@ Its collector checks span keys against its own observability-query's keys URL, s
 
 **What changes for agents and gateways.** `GET /api/v1/observability/setup` now answers the organization's own addresses, with `"plane": "own"`. Each agent needs the new address and a new span key, made after the connect: a span key signed by the shared plane is refused by the organization's collector. Gateways whose controller accepts it are sent the new address with a new gateway key once the organization's plane first reports to `amp-api` after the connect, which it does within a few seconds of its first heartbeat, and at once when the organization disconnects it ([Gateway spans](#gateway-spans)); any other gateway needs its settings file changed by hand.
 
-**Older traces stay where they are.** Nothing is moved or copied. Traces sent before the connect stay on the shared plane, until its TTL removes them, and the setup answer names the shared plane's query URL as `sharedQueryUrl` to read them there. Traces on the organization's own plane stay there after a disconnect.
+**Older traces stay where they are.** Nothing is moved or copied. Traces sent before the connect stay on the shared plane, until its TTL removes them, and the setup answer names the shared plane's query URL as `sharedQueryUrl` to read them there. Traces on the organization's own plane stay there after a disconnect, but can't be read through Agent Manager any more: `amp-api` refuses the revoked credential's heartbeats, and after two refusals in a row that plane's observability-query answers 503 to every read and its keys URL serves no key ([Turn it off](#turn-it-off)).
 
 **A new credential.** `POST /api/v1/observability/plane/rotate-credential` revokes the credential and returns a new one, once. The old one is refused at the next heartbeat, and the plane gets no more work with the token it already holds. Put the new one in the data plane's `.env` and recreate observability-query.
 
@@ -419,7 +419,11 @@ The collector's two ports and observability-query listen on `127.0.0.1` only. Be
 - A user token reads traces until it expires (8 hours with file login), even after the user loses the permission to.
 - A deleted agent's key works until it expires; spans it sends after the delete are kept until the TTL removes them, and only someone who may read the organization's traces and knows the agent's ID can read them.
 - On one machine, observability-query doesn't check `amp-api`'s internal certificate: the stack's `docker-compose.yml` skips the check, and only hybrid mode makes it ([TLS to amp-api's internal port](#tls-to-amp-apis-internal-port)).
-- With organizations on their own planes, the shared and own planes still meet in a few places: a deleted agent's spans are deleted only on the plane its organization uses at the time, so spans it sent to the other plane stay until that plane's TTL removes them; a gateway key the shared plane signed before the organization connected keeps working at the shared collector, since its cancel goes to the organization's plane; agents and gateways not yet given the new address and key keep sending to the old plane; and `amp module health observability` counts every plane's observability-query as one of the module's instances.
+- With organizations on their own planes, the shared plane never takes the work of an organization that has its own, so the planes still meet in a few places:
+  - A gateway key the shared plane signed keeps working at the shared collector after the organization connects its own plane, even once it is cancelled: the cancel goes to the organization's own plane, which never had that key, and gateway keys don't expire.
+  - A deleted agent's spans from before the connect stay on the shared plane, where `sharedQueryUrl` reads them, until its TTL removes them: the delete goes only to the organization's own plane. After a disconnect, the agent's spans on the own plane stay there the same way.
+  - Agents and gateways not yet given the new address and key keep sending to the old plane.
+  - `amp module health observability` counts every plane's observability-query as one of the module's instances.
 - After the module is turned off, a running data plane serves reads until `amp-api` has refused two of observability-query's heartbeats in a row, a few seconds after it starts with the module off, and the collector accepts span keys for up to 5 minutes more; while `amp-api` is down or can't be reached, nothing is refused, since only its answer says the module is off.
 
 ## The trace store
