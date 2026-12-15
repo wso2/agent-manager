@@ -24,6 +24,7 @@ import (
 	"net/url"
 	"os"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -39,6 +40,26 @@ var (
 
 func GetConfig() *Config {
 	return config
+}
+
+// normalizeCommaSeparatedList trims each entry of a comma-separated config value
+// and drops the empty ones, so "a, b" and "a,b" load as the same list.
+//
+// The agent workload CORS values are split on "," by the services that build the
+// gateway policy config, and the gateway compiles each origin into an anchored
+// matcher. An entry that keeps the space after the comma therefore matches
+// nothing: the browser refuses the request and no error is reported anywhere.
+func normalizeCommaSeparatedList(value string) string {
+	entries := strings.Split(value, ",")
+	trimmed := entries[:0]
+	for _, entry := range entries {
+		entry = strings.TrimSpace(entry)
+		if entry == "" {
+			continue
+		}
+		trimmed = append(trimmed, entry)
+	}
+	return strings.Join(trimmed, ",")
 }
 
 func GetAgentWorkloadConfig() *AgentWorkload {
@@ -69,9 +90,9 @@ func loadEnvs() {
 	config.CORSAllowedOrigin = r.readOptionalString("CORS_ALLOWED_ORIGIN", "http://localhost:3000")
 
 	agentWorkloadConfig.CORS = CORSConfig{
-		AllowOrigin:      r.readOptionalString("AGENT_WORKLOAD_CORS_ALLOWED_ORIGIN", "*"),
-		AllowMethods:     r.readOptionalString("AGENT_WORKLOAD_CORS_ALLOWED_METHODS", "GET,POST,PUT,DELETE,PATCH,OPTIONS"),
-		AllowHeaders:     r.readOptionalString("AGENT_WORKLOAD_CORS_ALLOWED_HEADERS", "authorization,Content-Type,Origin,X-API-Key"),
+		AllowOrigin:      normalizeCommaSeparatedList(r.readOptionalString("AGENT_WORKLOAD_CORS_ALLOWED_ORIGIN", "*")),
+		AllowMethods:     normalizeCommaSeparatedList(r.readOptionalString("AGENT_WORKLOAD_CORS_ALLOWED_METHODS", "GET,POST,PUT,DELETE,PATCH,OPTIONS")),
+		AllowHeaders:     normalizeCommaSeparatedList(r.readOptionalString("AGENT_WORKLOAD_CORS_ALLOWED_HEADERS", "authorization,Content-Type,Origin,X-API-Key")),
 		AllowCredentials: r.readOptionalBool("AGENT_WORKLOAD_CORS_ALLOW_CREDENTIALS", false),
 	}
 
@@ -1225,8 +1246,8 @@ func validateInternalServerConfigs(cfg *Config, r *configReader) {
 }
 
 func validateAgentWorkloadCORSConfig(cfg *AgentWorkload, r *configReader) {
-	if cfg.CORS.AllowOrigin == "*" && cfg.CORS.AllowCredentials {
-		r.errors = append(r.errors, fmt.Errorf("AGENT_WORKLOAD_CORS_ALLOW_CREDENTIALS cannot be true when AGENT_WORKLOAD_CORS_ALLOWED_ORIGIN is \"*\""))
+	if cfg.CORS.AllowCredentials && slices.Contains(strings.Split(cfg.CORS.AllowOrigin, ","), "*") {
+		r.errors = append(r.errors, fmt.Errorf("AGENT_WORKLOAD_CORS_ALLOW_CREDENTIALS cannot be true when AGENT_WORKLOAD_CORS_ALLOWED_ORIGIN includes \"*\""))
 	}
 }
 
