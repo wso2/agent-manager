@@ -196,7 +196,7 @@ By default every organization uses the one data plane `amp.yaml` names: the shar
 Only an organization's admin can do this: it needs the **Manage Observability Plane** permission (`observability:plane:manage`), which only the Agent Manager Admin role has. The organization is always the caller's own; no request can name another.
 
 1. Set up the data plane as in [Hybrid mode](#hybrid-mode), steps 5 to 9, on the organization's own machine and ClickHouse. Agent Manager must serve both of `amp-api`'s ports over HTTPS at a host name that machine reaches, as in step 1 of hybrid mode; the shared plane may still run on Agent Manager's machine.
-2. Connect it, with the three addresses its agents, gateways and browsers reach it at, as `amp.yaml` names the shared plane's in step 2:
+2. Connect it, with the three addresses its agents, gateways and browsers reach it at, as `amp.yaml` names the shared plane's in step 2. In the console, open **Observability plane** under Observability in the menu, choose **Connect your own plane**, enter the addresses and choose **Connect plane**. The page then shows the plane's credential, once, with the `.env` line and the command that starts the plane, and waits for the plane to call `amp-api`: it turns to **Connected** by itself. Or with the API:
 
    ```bash
    curl -X POST https://amp.example.com/api/v1/observability/plane \
@@ -207,7 +207,7 @@ Only an organization's admin can do this: it needs the **Manage Observability Pl
    Each address is checked only for its shape: `http` or `https`, a host, and no user name or password in it; `gatewayOtlpEndpoint` is a host and port alone, and `queryUrl` must be https unless its host is this machine. The answer holds the plane's credential, this once: it can't be read again.
 3. Put the credential in the data plane's `.env` as `OBSERVABILITY_QUERY_CREDENTIAL` (step 6 of hybrid mode) and start it, or run `docker compose up -d --wait --force-recreate observability-query` if it runs already.
 
-`GET /api/v1/observability/plane` shows the plane: its addresses, the ID of its credential, who connected it and when, and whether it reported in the last 90 seconds (`connected`), with its last report. `amp module health observability` counts each own plane's observability-query among the module's instances too, so it can say `ok` while the shared plane is down; the report in its detail is the shared plane's alone.
+The **Observability plane** page shows the plane: its addresses, whether it reported in the last 90 seconds, its last report, and who connected it and when. A user without the permission sees only which plane the organization uses, with its addresses. `GET /api/v1/observability/plane` shows the same, with the ID of the plane's credential. `amp module health observability` counts each own plane's observability-query among the module's instances too, so it can say `ok` while the shared plane is down; the report in its detail is the shared plane's alone.
 
 The credential binds the plane to the organization. observability-query learns the organization from its first heartbeat and keeps it in `plane-org.json`, beside its signing key, for its next start. From then on it:
 
@@ -221,9 +221,9 @@ Its collector checks span keys against its own observability-query's keys URL, s
 
 **Older traces stay where they are.** Nothing is moved or copied. Traces sent before the connect stay on the shared plane, until its TTL removes them, and the setup answer names the shared plane's query URL as `sharedQueryUrl` to read them there. Traces on the organization's own plane stay there after a disconnect, but can't be read through Agent Manager any more: `amp-api` refuses the revoked credential's heartbeats, and after two refusals in a row that plane's observability-query answers 503 to every read and its keys URL serves no key ([Turn it off](#turn-it-off)).
 
-**A new credential.** `POST /api/v1/observability/plane/rotate-credential` revokes the credential and returns a new one, once. The old one is refused at the next heartbeat, and the plane gets no more work with the token it already holds. Put the new one in the data plane's `.env` and recreate observability-query.
+**A new credential.** **Make a new credential** on the Observability plane page, or `POST /api/v1/observability/plane/rotate-credential`, revokes the credential and returns a new one, once. The old one is refused at the next heartbeat, and the plane gets no more work with the token it already holds. Put the new one in the data plane's `.env` and recreate observability-query.
 
-**Disconnect.** `DELETE /api/v1/observability/plane` revokes the credential and removes the plane: the organization's work goes to the shared plane again, and its agents need the shared address and a new span key again.
+**Disconnect.** **Disconnect** on the Observability plane page, or `DELETE /api/v1/observability/plane`, revokes the credential and removes the plane: the organization's work goes to the shared plane again, and its agents need the shared address and a new span key again.
 
 Connecting, a new credential and disconnecting are each recorded in the audit trail before they run, without the credential ([audit logging](../../agent-manager-service/docs/audit-logging.md)).
 

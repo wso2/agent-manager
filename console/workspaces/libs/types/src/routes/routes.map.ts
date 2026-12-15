@@ -70,6 +70,17 @@ export const rootRouteMap: AppRoute = {
                     index: true,
                     children: {},
                 },
+                observabilityPlane: {
+                    path: 'observability-plane',
+                    index: true,
+                    children: {
+                        connect: {
+                            path: 'connect',
+                            index: true,
+                            children: {},
+                        },
+                    },
+                },
                 profile: {
                     path: 'profile',
                     index: true,

@@ -20,7 +20,7 @@
 // the page components: they are reached only through the dynamic import() in
 // `load`, which keeps them in their own chunk.
 import type { ComponentType } from "react";
-import { Activity, Workflow } from "@wso2/oxygen-ui-icons-react";
+import { Activity, ServerCog, Workflow } from "@wso2/oxygen-ui-icons-react";
 import {
   absoluteRouteMap,
   PLUGIN_API_VERSION,
@@ -111,6 +111,35 @@ export const tracesPlugin: PluginManifest = {
       label: "Traces",
       icon: Workflow,
       route: observability.children.traces,
+      useActivation: useObservabilityModule,
+    },
+  ],
+};
+
+export const observabilityPlanePlugin: PluginManifest = {
+  id: "observability-plane",
+  name: "Observability plane",
+  apiVersion: PLUGIN_API_VERSION,
+  contributions: [
+    {
+      // Every user sees which plane the organization uses; only an admin changes it.
+      type: "route",
+      id: "page",
+      level: "org",
+      path: orgNav.observabilityPlane.path + "/*",
+      useActivation: useObservabilityModule,
+      load: () => import("./index").then((m) => ({ default: m.ObservabilityPlane as ComponentType })),
+    },
+    {
+      type: "nav-item",
+      id: "nav",
+      level: "org",
+      section: "observability",
+      order: 30,
+      label: "Observability plane",
+      icon: ServerCog,
+      route: orgNav.observabilityPlane,
+      orgOnly: true,
       useActivation: useObservabilityModule,
     },
   ],

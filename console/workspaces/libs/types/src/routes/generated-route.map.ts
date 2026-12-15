@@ -51,6 +51,17 @@ export const generatedRouteMap =  {
           "wildPath": "/org/:orgId/monitors/*",
           "children": {}
         },
+        "observabilityPlane": {
+          "path": "/org/:orgId/observability-plane",
+          "wildPath": "/org/:orgId/observability-plane/*",
+          "children": {
+            "connect": {
+              "path": "/org/:orgId/observability-plane/connect",
+              "wildPath": "/org/:orgId/observability-plane/connect/*",
+              "children": {}
+            }
+          }
+        },
         "profile": {
           "path": "/org/:orgId/profile",
           "wildPath": "/org/:orgId/profile/*",

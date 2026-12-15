@@ -117,7 +117,7 @@ The console is split into five **UI modules** under `workspaces/ui-modules/`, ea
 |---|---|
 | `acp-core` | overview, level-resource-listing, add-new-project, add-new-agent (the agent-type picker only), external-agent (Externally-Hosted agent type and its register form), settings (+ events), identities, llm-providers (providers and their connection; the gateway's settings are its tabs), mcp-servers (register a server and fetch its tools), identity-providers, org-credentials (OAuth2 clients; other modules add tabs, such as the AI Gateway's API Keys) |
 | `ai-gateway` | gateways, llm-provider-gateway (an LLM provider's Deployment, Security, Access Control, Rate Limiting, Guardrails, API Keys and Consumers tabs, and its Overview summary; and the Credentials page's API Keys tab), mcp-proxies (an MCP server served through the gateway), agent-security (credentials), configure-agent (an agent's LLM, MCP and A2A configuration; serves external agents too), ai-cost-management (the Cost menu section: dashboard, budgets and pricing catalog, organization and project; an agent's Cost tab) |
-| `ai-observability` | traces, logs, metrics, eval |
+| `ai-observability` | traces (an agent's traces, and the organization's Observability plane page: which plane it uses, connecting its own), logs, metrics, eval |
 | `agent-identity` | env-thunders (Agent ID, groups, roles) |
 | `ai-hub` | subscription-plans (an organization's subscription plans: list, create, edit, deprecate), api-portals (the AI Hubs registry, an MCP proxy's Publish tab and its listing page). An optional module, off by default: its pages show only while the backend `ai-hub` module is on (listed in `amp.yaml`'s modules) |
 
@@ -202,7 +202,7 @@ If a change needs `if (module X is installed)` inside another module's page, sto
   | `ai-hub` | all (subscription plans, AI Hubs and MCP proxy listings) | none |
   | `ai-gateway` | all except `useTestAgentAPIKey`, which no page uses (LLM providers, their templates and MCP servers are core: their hooks are not gated) | Outside UI still shown with the module off (rule 6): ai-observability's evaluator and monitor LLM provider pickers (`EvaluatorLlmProviderSection`, `MonitorLLMProviderDrawer`, `SelectPresetMonitors`). These now load nothing instead of calling the API, but should be hidden. |
   | `agent-runtime` | none | deployments, configurations, deploy settings, model and MCP configs, agent card, A2A proxy (all served by the AI Gateway module). Environments stay ungated on purpose: every module needs them. |
-  | `ai-observability` | none | traces, metrics, runtime logs, monitors, monitor alerts, evaluators |
+  | `ai-observability` | the organization's observability plane and its setup (`useObservabilityPlane`, `useObservabilitySetup`) | traces, metrics, runtime logs, monitors, monitor alerts, evaluators |
 - **No imports across modules.** A page may import from its own module and from `libs/`. Code two modules need goes to `libs/shared-component` (for example the LLM provider form, MCP ACL helpers), or the owning module adds it as a `panel` at a mount point.
 
 ## Auth (runtime-selected)

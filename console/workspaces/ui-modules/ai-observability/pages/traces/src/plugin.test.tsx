@@ -20,7 +20,7 @@ import { render, screen } from "@testing-library/react";
 import { MemoryRouter } from "react-router-dom";
 import { describe, expect, it } from "vitest";
 import type { PluginRouteContribution } from "@agent-management-platform/types";
-import { tracesPlugin } from "./plugin";
+import { observabilityPlanePlugin, tracesPlugin, useObservabilityModule } from "./plugin";
 
 describe("tracesPlugin", () => {
   const byId = Object.fromEntries(tracesPlugin.contributions.map((c) => [c.id, c]));
@@ -53,5 +53,28 @@ describe("tracesPlugin", () => {
     );
     expect(await screen.findByText("Traces is on its way. Check back in a later release."))
       .toBeInTheDocument();
+  });
+});
+
+describe("observabilityPlanePlugin", () => {
+  const byId = Object.fromEntries(observabilityPlanePlugin.contributions.map((c) => [c.id, c]));
+
+  it("adds the organization's Observability plane page and its menu item, while the module is on", () => {
+    expect(byId.page).toMatchObject({
+      type: "route",
+      level: "org",
+      path: "/org/:orgId/observability-plane/*",
+      useActivation: useObservabilityModule,
+    });
+    expect(byId.nav).toMatchObject({
+      type: "nav-item",
+      level: "org",
+      section: "observability",
+      label: "Observability plane",
+      orgOnly: true,
+      route: { path: "/org/:orgId/observability-plane" },
+      useActivation: useObservabilityModule,
+    });
+    expect(byId.nav).not.toHaveProperty("locked");
   });
 });
