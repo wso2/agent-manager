@@ -348,36 +348,19 @@ func validateAuthExclusivity(cfg resolvedCORSConfig) error {
 	return nil
 }
 
-// validateOAuthSecurityConfig rejects an OAuth-enabled config with no issuers.
-// Issuers reference the environment's identity providers; there is no platform
-// default, so an empty list is a configuration error. (Membership of each issuer
-// in the environment's identity providers is validated separately where the
-// environment context is available.)
+// validateOAuthSecurityConfig rejects an OAuth-enabled config with no issuers:
+// there is no platform default, so an empty list is a configuration error.
 func validateOAuthSecurityConfig(cfg resolvedCORSConfig) error {
-	if cfg.EnableOAuthSecurity && len(cfg.OAuthIssuers) == 0 {
-		return fmt.Errorf("%w: OAuth security requires at least one identity provider issuer", httpx.ErrInvalidInput)
-	}
-	return nil
-}
-
-// validateOAuthIssuersInEnvironment rejects any OAuth issuer that is not one of
-// the environment's configured identity providers. Issuers are gateway-owned;
-// the agent can only reference providers that exist in its target environment.
-func (s *AgentGatewayService) validateOAuthIssuersInEnvironment(envUUID string, cfg resolvedCORSConfig) error {
-	if !cfg.EnableOAuthSecurity || envUUID == "" {
+	if !cfg.EnableOAuthSecurity {
 		return nil
 	}
-	providers, err := s.gatewayRepo.ListIdentityProvidersByEnvironment(envUUID)
-	if err != nil {
-		return err
+	if len(cfg.OAuthIssuers) == 0 {
+		return fmt.Errorf("%w: OAuth security requires at least one identity provider issuer", httpx.ErrInvalidInput)
 	}
-	valid := make(map[string]bool, len(providers))
-	for _, p := range providers {
-		valid[p.Name] = true
-	}
+	// Any issuer the gateway's key managers know is accepted, but a blank one names none of them.
 	for _, issuer := range cfg.OAuthIssuers {
-		if !valid[issuer] {
-			return fmt.Errorf("%w: identity provider %q is not configured for this environment", httpx.ErrInvalidInput, issuer)
+		if strings.TrimSpace(issuer) == "" {
+			return fmt.Errorf("%w: an OAuth issuer must not be blank", httpx.ErrInvalidInput)
 		}
 	}
 	return nil
@@ -479,9 +462,6 @@ func (s *AgentGatewayService) UpdateAgentDeploySettings(ctx context.Context, ouI
 		return err
 	}
 	if err := validateOAuthSecurityConfig(apiCfg); err != nil {
-		return err
-	}
-	if err := s.validateOAuthIssuersInEnvironment(targetEnv.ID, apiCfg); err != nil {
 		return err
 	}
 	var existingInstrumentationVersion *string

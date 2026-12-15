@@ -15,18 +15,19 @@
 // under the License.
 
 // Package aihub is the AI Hub module: the self-service catalog where developers find MCP servers and agents and
-// subscribe to them. Its first part is subscription plans: organizations define plans (sets of request, tool-call,
-// token and custom conditions) that MCP proxies offer and agents subscribe to. The gateway enforces them with the
-// subscription-validation (v2) and subscription rate-limit policies.
+// subscribe to them. Subscription plans (sets of request, tool-call, token and custom conditions that MCP proxies
+// offer and agents subscribe to) are core resources: the core keeps them and serves their API. The gateway
+// enforces them with the subscription-validation (v2) and subscription rate-limit policies.
 //
 // It is an optional module: the amp distribution links it, and an operator turns it on by listing it under
-// `modules:` in amp.yaml. It holds the plans: their API (plan_controller.go) under /api/v1, and a webhook
-// (plan_webhook_controller.go) at /m/ai-hub/webhooks/events on the internal server, through which plans made in
-// a developer portal are copied in, with the subscriptions made there. Gateways get each subscription, and the
-// plan it is on, through the AI Gateway (subplanv1).
+// `modules:` in amp.yaml. Its first part is a webhook (plan_webhook_controller.go) at /m/ai-hub/webhooks/events on
+// the internal server, through which plans made in a developer portal are copied into the core (rt.Core()), with
+// the subscriptions made there, which the module keeps. Gateways get each subscription, and the plan it is on,
+// through the AI Gateway (subplanv1); the core counts a plan's subscriptions through subplanv1.Subscriptions.
 //
-// Its second part is the API portal registry (apiportal.go): an organization adds the API portals (AI Hubs) it
-// publishes to, with the portal access key each portal made for it.
+// Its second part is publishing (apiportal.go): an organization adds the API portals it publishes to and
+// publishes its MCP proxies to them, reading them from the AI Gateway (mcp.catalog/v1) and removing a deleted
+// proxy's records on the gateway's mcpcatalogv1.ProxyDeleted.
 package aihub
 
 import (
@@ -40,17 +41,14 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/mcpcatalogv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
 
-// Name is the module's name: its routes are under /api/v1 (the plans API at /api/v1/subscription-plans, the
+// Name is the module's name: its routes are under /api/v1 (the webhook secrets at /api/v1/webhook-secrets, the
 // portals at /api/v1/api-portals), its tables are mod_ai_hub_*, and its permissions are ai_hub:<resource>:<verb>.
 const Name = portalperm.Module
-
-// EventPlanChanged is published, in the same transaction, when a plan is created, updated or deprecated. Gateways
-// don't get plan changes: a plan reaches them with its subscriptions (subplanv1.SubscriptionChanged).
-const EventPlanChanged = Name + ".plan_changed"
 
 // A subscription change is published, in the same transaction, as the contract's
 // subplanv1.SubscriptionChanged; the AI Gateway sends it to the organization's gateways.
@@ -58,11 +56,6 @@ const EventPlanChanged = Name + ".plan_changed"
 // Permissions, by their short names: the host names them ai_hub:<name>, and each action
 // has its own, so the audit trail names it.
 const (
-	PermPlanRead   = "plan:read"
-	PermPlanCreate = "plan:create"
-	PermPlanUpdate = "plan:update"
-	PermPlanDelete = "plan:delete"
-
 	PermWebhookSecretRead   = "webhook_secret:read"
 	PermWebhookSecretCreate = "webhook_secret:create"
 	PermWebhookSecretRotate = "webhook_secret:rotate"
@@ -96,14 +89,10 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "AI Hub",
-		Description: "AI Hub: subscription plans for MCP servers and agents, and the API portals they are published to",
+		Description: "AI Hub: subscriptions from developer portals, and publishing MCP servers to API portals",
 		CoreAPI:     modkit.CoreAPIVersion,
 		Settings:    append(append([]modkit.Setting{}, settings...), publishingManifestSettings...),
 		Permissions: append([]modkit.Permission{
-			{Name: PermPlanRead, DisplayName: "View Subscription Plans", Description: "View subscription plans"},
-			{Name: PermPlanCreate, DisplayName: "Create Subscription Plans", Description: "Create subscription plans"},
-			{Name: PermPlanUpdate, DisplayName: "Change Subscription Plans", Description: "Change subscription plans"},
-			{Name: PermPlanDelete, DisplayName: "Deprecate Subscription Plans", Description: "Deprecate (soft-delete) subscription plans"},
 			{Name: PermWebhookSecretRead, DisplayName: "View Webhook Secrets", Description: "View developer portal webhook secrets (masked)"},
 			{Name: PermWebhookSecretCreate, DisplayName: "Create Webhook Secrets", Description: "Create developer portal webhook secrets"},
 			{Name: PermWebhookSecretRotate, DisplayName: "Rotate Webhook Secrets", Description: "Rotate developer portal webhook secrets"},
@@ -111,18 +100,18 @@ func (module) Manifest() modkit.Manifest {
 		}, pubPerms...),
 		RoleGrants: mergeRoleGrants(map[string][]string{
 			"Agent Manager Admin": {
-				PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
 				PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
 			},
+			// Platform engineers add AI Hubs, so they also set up each hub's portal events:
+			// here the person adding a hub issues its webhook secret, where the API Control
+			// Plane issues it itself. Deleting stays with admins, as there.
 			"Platform Engineer": {
-				PermPlanRead, PermPlanCreate, PermPlanUpdate, PermPlanDelete,
-				PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate, PermWebhookSecretDelete,
+				PermWebhookSecretRead, PermWebhookSecretCreate, PermWebhookSecretRotate,
 			},
-			"AI Lead":   {PermPlanRead},
-			"Developer": {PermPlanRead},
+			"Developer": {PermWebhookSecretRead},
 		}, portalperm.RoleGrants),
+		Subscribes: []string{mcpcatalogv1.ProxyDeleted.Name()},
 		Events: []modkit.EventType{
-			{Name: EventPlanChanged, Description: "A subscription plan was created, changed or deprecated."},
 			{Name: subplanv1.SubscriptionChanged.Name(), Description: "A subscription was created, changed or deleted."},
 		},
 		AuditActions: append([]modkit.AuditAction{
@@ -179,24 +168,36 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// DeleteHooks registers none: plans and subscriptions belong to the organization, not to a project, agent or
-// environment.
-func (module) DeleteHooks(modkit.Hooks) {}
+// DeleteHooks keeps a plan with subscriptions from changing what its subscribers get while the module is off: the
+// core then has no subscription counter (subplanv1.Subscriptions), and asks this hook instead. Subscriptions belong
+// to the organization, not to a project, agent or environment, so no delete is hooked.
+func (module) DeleteHooks(h modkit.Hooks) {
+	h.OnDelete(modkit.ResourceSubscriptionPlan, modkit.Validate, planLockHook(h.DB))
+}
+
+// planLockHook refuses, with 409, an update of a plan's name, conditions or expiry while subscriptions are on it.
+func planLockHook(db func() *gorm.DB) modkit.HookFunc {
+	return func(ctx context.Context, req modkit.HookRequest) error {
+		if req.Action != modkit.ActionUpdate {
+			return nil
+		}
+		n, err := (&subscriptionService{db: db}).countOnPlan(ctx, nil, req.OrgID, req.ID)
+		if err != nil || n == 0 {
+			return err
+		}
+		name, _ := req.Object["name"].(string)
+		return &modkit.Error{
+			Status:  http.StatusConflict,
+			Message: "The plan " + name + " has subscriptions. To change its name, conditions or expiry, create a new plan.",
+		}
+	}
+}
 
 // Start registers the routes. It runs once, at boot, on every replica.
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	log := rt.Logger()
-	plans := &planService{
-		db: rt.DB,
-		publish: func(ctx context.Context, tx *gorm.DB, data planChanged) error {
-			return rt.PublishTx(ctx, tx, EventPlanChanged, data)
-		},
-		log: log,
-		now: time.Now,
-	}
-	plans.usage = plans.proxyUsage
-	// The AI Gateway counts the MCP proxies that offer a plan, while it is on.
-	plans.offers = func() (subplanv1.OfferCounter, bool) { return modkit.Lookup(rt, subplanv1.Offers) }
+	// Plans are core resources, read and copied in through rt.Core().
+	plans := corePlans{core: rt.Core}
 	subs := &subscriptionService{
 		db: rt.DB, secrets: rt.Secrets, plans: plans,
 		publish: func(ctx context.Context, tx *gorm.DB, data subplanv1.SubscriptionChange) error {
@@ -204,7 +205,6 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		},
 		log: log.With("component", "subscriptions"), now: time.Now,
 	}
-	a := &planController{plans: plans, core: rt.Core, log: log}
 	cfg, err := webhookConfigFrom(rt.Config)
 	if err != nil {
 		return err
@@ -236,12 +236,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	// Gateways pull the subscriptions, and the plans they are on, when they connect; the AI Gateway pushes each
 	// subscription change, after its plan, on subplanv1.SubscriptionChanged.
 	modkit.Provide(rt, subplanv1.ID, subplanv1.Source(planSource{plans: plans, subscriptions: subs}))
-	// The subscription plans API.
-	rt.Handle(http.MethodPost, "/subscription-plans", PermPlanCreate, a.createPlan)
-	rt.Handle(http.MethodGet, "/subscription-plans", PermPlanRead, a.listPlans)
-	rt.Handle(http.MethodGet, "/subscription-plans/{subscriptionPlanId}", PermPlanRead, a.getPlan)
-	rt.Handle(http.MethodPut, "/subscription-plans/{subscriptionPlanId}", PermPlanUpdate, a.updatePlan)
-	rt.Handle(http.MethodDelete, "/subscription-plans/{subscriptionPlanId}", PermPlanDelete, a.deprecatePlan)
-	// The API portals the organization publishes to, under /api/v1/api-portals.
+	// The core counts a plan's subscriptions, which keep its name, conditions and expiry from changing.
+	modkit.Provide(rt, subplanv1.Subscriptions, subplanv1.SubscriptionCounter(subs.countOnPlan))
+	// Publishing: API portals and listings, under /api/v1/api-portals and /api/v1/mcp-proxies/{proxyId}/publications.
 	return activatePublishing(rt, secrets)
 }

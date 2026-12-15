@@ -86,6 +86,8 @@ var serviceProviderSet = wire.NewSet(
 	repositories.NewEventOutboxRepository,
 	ProvideDestinationDrivers,
 	services.NewEventDestinationService,
+	services.NewIdentityProviderService,
+	services.NewOAuth2KeyService,
 	services.NewEventSubscriptionService,
 	wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)),
 	wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)),
@@ -93,6 +95,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewLLMProviderTemplateService,
 	services.NewLLMProviderService,
 	services.NewMCPServerService,
+	services.NewSubscriptionPlanService,
 	managed.NewService,
 	managed.NewLookup,
 	wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)),
@@ -104,11 +107,15 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewInfraResourceController,
 	controllers.NewAgentTokenController,
 	controllers.NewEnvironmentController,
+	controllers.NewIdentityProviderController,
+	controllers.NewSettingsController,
+	controllers.NewOAuth2KeyController,
 	controllers.NewIdentityController,
 	controllers.NewEventsController,
 	controllers.NewLLMProviderTemplateController,
 	controllers.NewLLMProviderController,
 	controllers.NewMCPServerController,
+	controllers.NewSubscriptionPlanController,
 )
 
 var testClientProviderSet = wire.NewSet(
@@ -174,6 +181,9 @@ var repositoryProviderSet = wire.NewSet(
 	repositories.NewLLMProviderTemplateRepo,
 	repositories.NewLLMProviderRepo,
 	repositories.NewMCPServerRepo,
+	repositories.NewIdentityProviderRepository,
+	repositories.NewOAuth2KeyRepository,
+	repositories.NewSubscriptionPlanRepo,
 )
 
 // Test client providers

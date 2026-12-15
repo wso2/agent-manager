@@ -19,6 +19,7 @@ package gwtest
 import (
 	"context"
 	"sync"
+	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"gorm.io/gorm"
@@ -34,9 +35,9 @@ type Core struct {
 	GetEnvironmentFunc   func(ctx context.Context, orgID, envName string) (*modkit.Environment, error)
 	ListEnvironmentsFunc func(ctx context.Context, orgID string) ([]*modkit.Environment, error)
 	EnsureOrgFunc        func(ctx context.Context, orgID string) (modkit.Org, error)
-	// DefaultOrg and IdP answer DefaultOrgID and IdentityProvider.
+	GetOrgFunc           func(ctx context.Context, orgID string) (modkit.Org, error)
+	// DefaultOrg answers DefaultOrgID.
 	DefaultOrg string
-	IdP        modkit.IdentityProvider
 	// GetLLMProviderTemplateFunc answers GetLLMProviderTemplate.
 	GetLLMProviderTemplateFunc func(ctx context.Context, orgID, handle string) (modkit.LLMProviderTemplate, error)
 
@@ -127,9 +128,6 @@ func (c *Core) DefaultOrgID(context.Context) string { return c.DefaultOrg }
 // Managed is not implemented by the test core.
 func (c *Core) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
 
-// IdentityProvider returns IdP.
-func (c *Core) IdentityProvider(context.Context) modkit.IdentityProvider { return c.IdP }
-
 func value[T any](p *T, err error) (T, error) {
 	var zero T
 	if err != nil || p == nil {
@@ -175,7 +173,12 @@ func (c *Core) EnsureOrg(ctx context.Context, orgID string) (modkit.Org, error) 
 	return c.EnsureOrgFunc(ctx, orgID)
 }
 
-func (c *Core) GetOrg(context.Context, string) (modkit.Org, error) { panic("gwtest.Core: GetOrg") }
+func (c *Core) GetOrg(ctx context.Context, orgID string) (modkit.Org, error) {
+	if c.GetOrgFunc == nil {
+		panic("gwtest.Core: GetOrg")
+	}
+	return c.GetOrgFunc(ctx, orgID)
+}
 
 func (c *Core) ListProjects(context.Context, string) ([]modkit.Project, error) {
 	panic("gwtest.Core: ListProjects")
@@ -239,6 +242,29 @@ func (c *Core) ReadCredential(_ context.Context, ref modkit.CredentialRef) (stri
 	return v, nil
 }
 
+// The gateway reads no subscription plans from the core: they reach it through subplanv1 from the subscriptions
+// module. The test core has none.
+
+func (c *Core) GetSubscriptionPlan(context.Context, string, string) (modkit.SubscriptionPlan, error) {
+	return modkit.SubscriptionPlan{}, modkit.ErrNotFound
+}
+
+func (c *Core) GetSubscriptionPlanByID(context.Context, string, string) (modkit.SubscriptionPlan, error) {
+	return modkit.SubscriptionPlan{}, modkit.ErrNotFound
+}
+
+func (c *Core) ListSubscriptionPlans(context.Context, string) ([]modkit.SubscriptionPlan, error) {
+	return nil, nil
+}
+
+func (c *Core) ApplySubscriptionPlanSourceChange(context.Context, modkit.SubscriptionPlanSourceChange) error {
+	panic("gwtest.Core: ApplySubscriptionPlanSourceChange")
+}
+
+func (c *Core) DeprecateSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+	panic("gwtest.Core: DeprecateSubscriptionPlanFromSource")
+}
+
 func (c *Core) LockAgent(context.Context, *gorm.DB, string, string) (modkit.Agent, error) {
 	panic("gwtest.Core: LockAgent")
 }
@@ -253,7 +279,7 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 	}
 	m := Core{
 		GetAgentFunc: next.GetAgentFunc, GetProjectFunc: next.GetProjectFunc, GetEnvironmentFunc: next.GetEnvironmentFunc,
-		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc,
+		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc, GetOrgFunc: next.GetOrgFunc,
 		GetLLMProviderTemplateFunc: next.GetLLMProviderTemplateFunc, providers: next.providers, servers: next.servers,
 		credentials: next.credentials,
 	}
@@ -277,6 +303,9 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 	}
 	if m.EnsureOrgFunc == nil {
 		m.EnsureOrgFunc = c.EnsureOrgFunc
+	}
+	if m.GetOrgFunc == nil {
+		m.GetOrgFunc = c.GetOrgFunc
 	}
 	return &m
 }

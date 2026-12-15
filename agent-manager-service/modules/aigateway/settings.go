@@ -26,6 +26,8 @@ var settings = []modkit.Setting{
 	{Key: "DEFAULT_GATEWAY_TYPE", Default: "BOTH", Description: "What the registered gateway handles: INGRESS, EGRESS or BOTH."},
 	{Key: "DEFAULT_GATEWAY_TOKEN", Description: "The registered gateway's registration token; generated and kept by amp init when unset.", Secret: true},
 	{Key: "DEFAULT_GATEWAY_TOKEN_FILE", Description: "A file holding the registration token, read when DEFAULT_GATEWAY_TOKEN is unset."},
+	{Key: "DEFAULT_GATEWAY_SPAN_KEY_FILE", Description: "Where the registered gateway's gateway key is written, as an OTEL_EXPORTER_OTLP_TRACES_HEADERS line; empty writes none."},
+	{Key: "SPAN_KEYS_FILE", Description: "Where the public keys of every gateway key are written, for the collector to check gateway spans with; empty writes none."},
 	{Key: "A2A_CARD_FETCH_DIAL_ADDR", Description: "host:port every A2A agent card fetch dials instead of the card URL's host."},
 	{Key: "MANIFEST_CACHE_BACKEND", Default: "memory", Description: "Where deployment manifests are cached: memory or redis."},
 	{Key: "MANIFEST_CACHE_REDIS_HOST", Description: "Redis host for the manifest cache."},
@@ -50,4 +52,6 @@ var settings = []modkit.Setting{
 	{Key: "AGENT_CORS_ALLOWED_METHODS", Default: "GET,POST,PUT,DELETE,PATCH,OPTIONS", Description: "CORS methods an agent's gateway route allows."},
 	{Key: "AGENT_CORS_ALLOWED_HEADERS", Default: "authorization,Content-Type,Origin,X-API-Key", Description: "CORS headers an agent's gateway route allows."},
 	{Key: "AGENT_CORS_ALLOW_CREDENTIALS", Default: "false", Description: "Whether an agent's gateway route allows credentials."},
+	{Key: "COST_MANAGEMENT_ENABLED", Default: "true", Description: "Whether cost management is on: budgets, AI costs and the price catalog. Off, their REST APIs answer 404 and gateways' usage and cost reports are ignored."},
+	{Key: "BUDGET_USAGE_FLUSH_SECONDS", Default: "5", Description: "How often gateways' budget usage and AI cost totals are written to the database."},
 }

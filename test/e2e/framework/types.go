@@ -1169,7 +1169,7 @@ type SubscriptionPlanResponse struct {
 	Usage     *SubscriptionPlanUsage
 	CreatedAt string
 	UpdatedAt string
-	// Origin is where the plan was made (metadata.origin).
+	// Origin is where the plan was made (status.origin).
 	Origin string
 	// Deprecated is status.deprecated: the plan is read only, kept for its subscriptions.
 	Deprecated bool
@@ -1184,7 +1184,6 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 			Name              string `json:"name"`
 			UID               string `json:"uid"`
 			CreationTimestamp string `json:"creationTimestamp"`
-			Origin            string `json:"origin"`
 		} `json:"metadata"`
 		Spec struct {
 			DisplayName string          `json:"displayName"`
@@ -1194,6 +1193,7 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 		} `json:"spec"`
 		Status *struct {
 			UpdateTimestamp string                 `json:"updateTimestamp"`
+			Origin          string                 `json:"origin"`
 			Usage           *SubscriptionPlanUsage `json:"usage"`
 			Deprecated      bool                   `json:"deprecated"`
 		} `json:"status"`
@@ -1205,10 +1205,9 @@ func (p *SubscriptionPlanResponse) UnmarshalJSON(b []byte) error {
 		APIVersion: doc.APIVersion, Kind: doc.Kind, ID: doc.Metadata.Name, UID: doc.Metadata.UID,
 		DisplayName: doc.Spec.DisplayName, Description: doc.Spec.Description, Status: doc.Spec.Status,
 		Conditions: doc.Spec.Conditions, CreatedAt: doc.Metadata.CreationTimestamp,
-		Origin: doc.Metadata.Origin,
 	}
 	if doc.Status != nil {
-		p.UpdatedAt = doc.Status.UpdateTimestamp
+		p.UpdatedAt, p.Origin = doc.Status.UpdateTimestamp, doc.Status.Origin
 		p.Usage, p.Deprecated = doc.Status.Usage, doc.Status.Deprecated
 	}
 	return nil

@@ -1,6 +1,0 @@
-dependencies:
-- name: gateway
-  repository: oci://ghcr.io/wso2/api-platform/helm-charts
-  version: 2026.11.29-r1
-digest: sha256:4c3926dbc8d9b1b778bcc8557177f7f827e3976f2fc8008bd7c2f8f093ccc6e9
-generated: "2026-12-13T19:47:42.251876+05:30"

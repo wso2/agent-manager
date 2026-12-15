@@ -49,6 +49,17 @@ export interface FeatureAccessConfig {
   gateway_write: boolean;
   /** Create and revoke self-hosted gateway registration tokens. */
   gateway_token_write: boolean;
+  /** Identity providers have separate create, update and delete permissions, so no `_write`. */
+  identity_provider_read: boolean;
+  identity_provider_create: boolean;
+  identity_provider_update: boolean;
+  identity_provider_delete: boolean;
+  /** OAuth2 keys: separate create, update and delete permissions, and one to get tokens. */
+  oauth2_key_read: boolean;
+  oauth2_key_create: boolean;
+  oauth2_key_update: boolean;
+  oauth2_key_delete: boolean;
+  oauth2_key_token_manage: boolean;
   llm_provider_read: boolean;
   llm_provider_write: boolean;
   /** Delete an LLM provider; also needed to release one a module manages. */
@@ -78,7 +89,7 @@ export interface FeatureAccessConfig {
   /** MCP proxies: MCP servers served through the AI Gateway. */
   mcp_proxy_read: boolean;
   mcp_proxy_write: boolean;
-  /** View subscription plans (the AI Hub module). */
+  /** View subscription plans (core resources). */
   subscription_plan_read: boolean;
   /** Create subscription plans. */
   subscription_plan_create: boolean;
@@ -94,6 +105,14 @@ export interface FeatureAccessConfig {
   api_portal_update: boolean;
   /** Remove an API portal. */
   api_portal_delete: boolean;
+  /** See where MCP servers and agents are listed on API portals. */
+  api_portal_publications_read: boolean;
+  /** See the draft listings of MCP servers and agents for API portals. */
+  api_portal_draft_read: boolean;
+  /** Save the draft listings of MCP servers and agents for API portals. */
+  api_portal_draft_update: boolean;
+  /** Publish MCP servers to API portals, deprecate and unpublish them. */
+  api_portal_mcp_proxy_publish: boolean;
   /** See an API portal's webhook secret (masked). */
   webhook_secret_read: boolean;
   /** Issue an API portal's webhook secret. */
@@ -121,6 +140,14 @@ export interface FeatureAccessConfig {
   agent_api_key_manage: boolean;
   /** Generate agent access tokens. */
   agent_token_manage: boolean;
+  /** View cost management: the cost dashboard and panels, budgets and the price list. */
+  cost_read: boolean;
+  /** Create a budget, and import budgets (with budget_update). */
+  budget_create: boolean;
+  /** Edit, disable and enable a budget, and import budgets (with budget_create). */
+  budget_update: boolean;
+  /** Delete a budget. */
+  budget_delete: boolean;
 }
 
 export type FeatureFlagKey = keyof FeatureFlags;

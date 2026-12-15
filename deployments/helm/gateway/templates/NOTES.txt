@@ -1,0 +1,48 @@
+{{- /*
+Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+
+Choreo Labs LLC licenses this file to you under the Apache License,
+Version 2.0 (the "License"); you may not use this file except
+in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/ -}}
+{{- include "gateway.resolve" . -}}
+The AI Gateway {{ .Release.Name }} is installed in {{ .Release.Namespace }}.
+
+Its controller connects to Agent Manager at {{ .Values.controller.controlPlane.host }}
+{{- if .Values.config.controller.controlplane.insecure_skip_verify }}, without verifying the certificate{{ end }},
+with the registration token in Secret {{ .Values.controller.controlPlane.token.secretName }}.
+Once it connects, the console shows the gateway as active.
+
+Agents call the runtime at {{ include "gateway.listenerHost" . }}: in the cluster through
+Service {{ include "gateway.runtimeName" . }} (HTTP {{ .Values.runtime.service.ports.http }}, HTTPS {{ .Values.runtime.service.ports.https }}).
+{{- if eq .Values.runtime.service.type "LoadBalancer" }}
+The Service's external address:
+  $ kubectl get svc {{ include "gateway.runtimeName" . }} -n {{ .Release.Namespace }} -o jsonpath='{.status.loadBalancer.ingress[0]}'
+{{- else if eq .Values.runtime.service.type "ClusterIP" }}
+To reach it from outside the cluster, set runtime.service.type=LoadBalancer or add an Ingress.
+{{- end }}
+
+{{- if .Values.controlPlane.token.value }}
+When the registration token changes, run helm upgrade with the new controlPlane.token.value:
+the hook rewrites the Secret and the controller restarts. Don't edit the Secret itself: the
+next upgrade writes the value back.
+{{- else }}
+When the registration token changes, update Secret {{ .Values.controller.controlPlane.token.secretName }} and restart the controller:
+  $ kubectl rollout restart deployment/{{ include "gateway.controllerName" . }} -n {{ .Release.Namespace }}
+{{- end }}
+{{- $ac := include "gateway.adminCredentials" . | fromYaml }}
+{{- if eq $ac.mode "generated" }}
+
+The management API's admin credential is in Secret {{ $ac.secretName }}
+{{- if $ac.offline }} (rendered without cluster access: each such render generates a new one; set controller.adminCredentials.existingSecret to keep one){{ end }}.
+{{- end }}

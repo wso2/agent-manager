@@ -89,6 +89,24 @@ const (
 	EnvironmentDelete Permission = "environment:delete"
 )
 
+// Identity provider permissions: the OAuth2 authorization servers registered for an organization.
+const (
+	IdentityProviderCreate Permission = "identity_provider:create"
+	IdentityProviderRead   Permission = "identity_provider:read"
+	IdentityProviderUpdate Permission = "identity_provider:update"
+	IdentityProviderDelete Permission = "identity_provider:delete"
+)
+
+// OAuth2 key permissions: OAuth2 clients on the organization's identity providers. Token manage gets an
+// access token with a client, which also takes its consumer secret.
+const (
+	OAuth2KeyCreate      Permission = "oauth2_key:create"
+	OAuth2KeyRead        Permission = "oauth2_key:read"
+	OAuth2KeyUpdate      Permission = "oauth2_key:update"
+	OAuth2KeyDelete      Permission = "oauth2_key:delete"
+	OAuth2KeyTokenManage Permission = "oauth2_key:token_manage"
+)
+
 // Agent permissions
 const (
 	AgentCreate      Permission = "agent:create"
@@ -116,6 +134,14 @@ const (
 	MCPServerRead   Permission = "mcp_server:read"
 	MCPServerUpdate Permission = "mcp_server:update"
 	MCPServerDelete Permission = "mcp_server:delete"
+)
+
+// Subscription plan permissions. A plan is never deleted: subscription_plan:delete deprecates it.
+const (
+	SubscriptionPlanCreate Permission = "subscription_plan:create"
+	SubscriptionPlanRead   Permission = "subscription_plan:read"
+	SubscriptionPlanUpdate Permission = "subscription_plan:update"
+	SubscriptionPlanDelete Permission = "subscription_plan:delete"
 )
 
 // Events permissions — event destinations, org subscriptions and the org's

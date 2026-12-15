@@ -40,6 +40,10 @@ jobs:
         with:
           log_route_hits: "true"
           private_events: "true"
+          # Every module on, so every suite runs: a suite whose module is off
+          # skips itself. The Compose smoke covers the other combinations.
+          observability: "true"
+          modules: "ai-gateway,ai-hub,observability"
 
       - name: Run e2e tests
         env:

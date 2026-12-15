@@ -60,9 +60,13 @@ type APIClient struct {
 
 	AgentIdentityAPI *AgentIdentityAPIService
 
+	BudgetsAPI *BudgetsAPIService
+
 	CatalogAPI *CatalogAPIService
 
 	ConfigAPI *ConfigAPIService
+
+	CostsAPI *CostsAPIService
 
 	DefaultAPI *DefaultAPIService
 
@@ -70,7 +74,7 @@ type APIClient struct {
 
 	EventsAPI *EventsAPIService
 
-	GatewayIdentityProvidersAPI *GatewayIdentityProvidersAPIService
+	GatewaySpanKeysAPI *GatewaySpanKeysAPIService
 
 	GatewayTokensAPI *GatewayTokensAPIService
 
@@ -79,6 +83,8 @@ type APIClient struct {
 	HealthAPI *HealthAPIService
 
 	IdentityGroupsAPI *IdentityGroupsAPIService
+
+	IdentityProvidersAPI *IdentityProvidersAPIService
 
 	IdentityRolesAPI *IdentityRolesAPIService
 
@@ -101,6 +107,10 @@ type APIClient struct {
 	MCPProxyScopesAPI *MCPProxyScopesAPIService
 
 	MCPServersAPI *MCPServersAPIService
+
+	OAuth2KeysAPI *OAuth2KeysAPIService
+
+	SettingsAPI *SettingsAPIService
 
 	SetupAPI *SetupAPIService
 
@@ -129,16 +139,19 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.AgentCardAPI = (*AgentCardAPIService)(&c.common)
 	c.AgentIdentitiesAPI = (*AgentIdentitiesAPIService)(&c.common)
 	c.AgentIdentityAPI = (*AgentIdentityAPIService)(&c.common)
+	c.BudgetsAPI = (*BudgetsAPIService)(&c.common)
 	c.CatalogAPI = (*CatalogAPIService)(&c.common)
 	c.ConfigAPI = (*ConfigAPIService)(&c.common)
+	c.CostsAPI = (*CostsAPIService)(&c.common)
 	c.DefaultAPI = (*DefaultAPIService)(&c.common)
 	c.EnvironmentsAPI = (*EnvironmentsAPIService)(&c.common)
 	c.EventsAPI = (*EventsAPIService)(&c.common)
-	c.GatewayIdentityProvidersAPI = (*GatewayIdentityProvidersAPIService)(&c.common)
+	c.GatewaySpanKeysAPI = (*GatewaySpanKeysAPIService)(&c.common)
 	c.GatewayTokensAPI = (*GatewayTokensAPIService)(&c.common)
 	c.GatewaysAPI = (*GatewaysAPIService)(&c.common)
 	c.HealthAPI = (*HealthAPIService)(&c.common)
 	c.IdentityGroupsAPI = (*IdentityGroupsAPIService)(&c.common)
+	c.IdentityProvidersAPI = (*IdentityProvidersAPIService)(&c.common)
 	c.IdentityRolesAPI = (*IdentityRolesAPIService)(&c.common)
 	c.IdentityUsersAPI = (*IdentityUsersAPIService)(&c.common)
 	c.LLMAPIKeysAPI = (*LLMAPIKeysAPIService)(&c.common)
@@ -150,6 +163,8 @@ func NewAPIClient(cfg *Configuration) *APIClient {
 	c.MCPProxiesAPI = (*MCPProxiesAPIService)(&c.common)
 	c.MCPProxyScopesAPI = (*MCPProxyScopesAPIService)(&c.common)
 	c.MCPServersAPI = (*MCPServersAPIService)(&c.common)
+	c.OAuth2KeysAPI = (*OAuth2KeysAPIService)(&c.common)
+	c.SettingsAPI = (*SettingsAPIService)(&c.common)
 	c.SetupAPI = (*SetupAPIService)(&c.common)
 	c.TelemetryAPI = (*TelemetryAPIService)(&c.common)
 
