@@ -97,7 +97,7 @@ const EXAMPLE_MODEL_BY_TEMPLATE: Record<string, string> = {
   openai: "gpt-4o-mini",
   "azure-openai": "gpt-4o-mini",
   "azureai-foundry": "gpt-4o-mini",
-  anthropic: "claude-sonnet-4-5",
+  anthropic: "claude-sonnet-4-6",
   gemini: "gemini-3.8-flash",
   mistralai: "mistral-small-latest",
 };
