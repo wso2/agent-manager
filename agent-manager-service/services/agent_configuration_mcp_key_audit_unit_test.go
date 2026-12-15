@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/driver/postgres"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
@@ -104,7 +105,9 @@ func TestCreateMCPConfig_RecordsTheKeyItMints(t *testing.T) {
 		APIKey:  &models.APIKeySecurity{Enabled: &enabled, Key: "x-api-key", In: "header"},
 	}
 	svc.envMCPMappingRepo = &repomocks.EnvAgentMCPMappingRepositoryMock{
-		ListByConfigFunc: func(context.Context, uuid.UUID) ([]models.EnvAgentMCPMapping, error) { return nil, nil },
+		ListByConfigFunc: func(context.Context, uuid.UUID) ([]models.EnvAgentMCPMapping, error) {
+			return []models.EnvAgentMCPMapping{}, nil
+		},
 		CreateFunc: func(context.Context, *gorm.DB, *models.EnvAgentMCPMapping, *models.MCPProxyMapping, string, string, string, string) error {
 			return nil
 		},
@@ -177,7 +180,7 @@ func mcpKeyAuditEnsureFixture(t *testing.T, storedKeys ...models.StoredAPIKey) (
 		apiKeyBroadcaster: broadcaster,
 		envVariableRepo: &repomocks.AgentEnvConfigVariableRepositoryMock{
 			ListByConfigAndEnvFunc: func(context.Context, uuid.UUID, uuid.UUID) ([]models.AgentEnvConfigVariable, error) {
-				return nil, nil
+				return []models.AgentEnvConfigVariable{}, nil
 			},
 		},
 		aiApplicationService: &AIApplicationService{appRepo: &repomocks.AIApplicationRepositoryMock{
@@ -260,7 +263,7 @@ func TestCleanupMCPMappingCredentials_RecordsEachRevoke(t *testing.T) {
 	svc.ocClient = &clientmocks.OpenChoreoClientMock{}
 	ctx, sink, flush := capturingAuditCtx(t)
 
-	svc.cleanupMCPMappingCredentials(ctx, config, mapping, "dev", config.OUID)
+	require.NoError(t, svc.cleanupMCPMappingCredentials(ctx, config, mapping, "dev", config.OUID))
 	flush()
 
 	revokes := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke)
@@ -270,6 +273,95 @@ func TestCleanupMCPMappingCredentials_RecordsEachRevoke(t *testing.T) {
 	for _, e := range revokes {
 		requireMCPKeyRecord(t, e, config, "dev", e.ResourceName, "")
 	}
+}
+
+// mcpKeyAuditTeardownFixture is mcpKeyAuditEnsureFixture with what tearing a mapping down
+// needs: a transaction, and repos and a secret client that count their deletes.
+func mcpKeyAuditTeardownFixture(t *testing.T) (*agentConfigurationService, *repomocks.EnvAgentMCPMappingRepositoryMock,
+	*clientmocks.SecretManagementClientMock, *models.AgentConfiguration, *models.EnvAgentMCPMapping,
+) {
+	t.Helper()
+	svc, _, config, mapping := mcpKeyAuditEnsureFixture(t, models.StoredAPIKey{Name: "key-a"})
+	database, err := gorm.Open(postgres.New(postgres.Config{Conn: &noopTxPool{}}), &gorm.Config{DisableAutomaticPing: true})
+	require.NoError(t, err)
+	svc.db = database
+	mappingRepo := &repomocks.EnvAgentMCPMappingRepositoryMock{
+		DeleteFunc: func(context.Context, *gorm.DB, uint) error { return nil },
+	}
+	svc.envMCPMappingRepo = mappingRepo
+	svc.envVariableRepo = &repomocks.AgentEnvConfigVariableRepositoryMock{
+		ListByConfigAndEnvFunc: func(context.Context, uuid.UUID, uuid.UUID) ([]models.AgentEnvConfigVariable, error) {
+			return []models.AgentEnvConfigVariable{}, nil
+		},
+		DeleteByConfigAndEnvFunc: func(context.Context, *gorm.DB, uuid.UUID, uuid.UUID) error { return nil },
+	}
+	secrets := &clientmocks.SecretManagementClientMock{
+		DeleteSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, string) error { return nil },
+	}
+	svc.secretClient = secrets
+	svc.ocClient = &clientmocks.OpenChoreoClientMock{}
+	return svc, mappingRepo, secrets, config, mapping
+}
+
+// Removing a mapping deletes its artifact, and with it the mapping's stored key rows. So
+// when a key revoke cannot be recorded, every teardown path must stop before that delete
+// and keep the mapping, its artifact and its key secret, leaving the key stored and
+// revocable rather than gone with no api-key:revoke record.
+func TestMCPMappingTeardown_KeepsTheMappingWhenARevokeIsRefused(t *testing.T) {
+	teardowns := map[string]func(*agentConfigurationService, context.Context, *models.AgentConfiguration, *models.EnvAgentMCPMapping) error{
+		"environment removal": func(svc *agentConfigurationService, ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping) error {
+			return svc.removeMCPMappingEnvironment(ctx, config, mapping, "dev", config.OUID, config.ProjectName, config.AgentID, nil, externalAgentPolicy, false)
+		},
+		"teardown keeping env vars": func(svc *agentConfigurationService, ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping) error {
+			return svc.teardownMCPMappingKeepEnvVars(ctx, config, mapping, "dev", config.OUID)
+		},
+		"partial activation rollback": func(svc *agentConfigurationService, ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping) error {
+			svc.cleanupNewMCPMapping(ctx, config, mapping, "dev", config.OUID, true)
+			return nil
+		},
+	}
+	for name, teardown := range teardowns {
+		t.Run(name, func(t *testing.T) {
+			svc, mappingRepo, secrets, config, mapping := mcpKeyAuditTeardownFixture(t)
+			mapping.ID = 7
+
+			err := teardown(svc, context.Background(), config, mapping)
+			if name != "partial activation rollback" {
+				require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
+			}
+			assert.Empty(t, mappingRepo.DeleteCalls(), "the mapping, and so its key rows, must be kept")
+			assert.Empty(t, secrets.DeleteSecretCalls(), "the key's secret must be kept with it")
+
+			ctx, sink, flush := capturingAuditCtx(t)
+			require.NoError(t, teardown(svc, ctx, config, mapping))
+			flush()
+			assert.Len(t, mappingRepo.DeleteCalls(), 1, "a recorded revoke lets the teardown go on")
+			assert.Len(t, mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke), 2)
+		})
+	}
+}
+
+// Deleting the agent deletes its MCP configs, and with them their artifacts and key rows.
+// A refused revoke must stop that delete too.
+func TestDeleteMCPConfigForAgentDeletion_KeepsTheConfigWhenARevokeIsRefused(t *testing.T) {
+	svc, mappingRepo, secrets, config, mapping := mcpKeyAuditTeardownFixture(t)
+	mappingRepo.ListByConfigFunc = func(context.Context, uuid.UUID) ([]models.EnvAgentMCPMapping, error) {
+		return []models.EnvAgentMCPMapping{*mapping}, nil
+	}
+	svc.ocClient = &clientmocks.OpenChoreoClientMock{
+		ListEnvironmentsFunc: func(context.Context, string) ([]*models.EnvironmentResponse, error) {
+			return []*models.EnvironmentResponse{{UUID: mapping.EnvironmentUUID.String(), Name: "dev"}}, nil
+		},
+	}
+	configRepo := &repomocks.AgentConfigurationRepositoryMock{
+		DeleteFunc: func(context.Context, *gorm.DB, uuid.UUID, string) error { return nil },
+	}
+	svc.agentConfigRepo = configRepo
+
+	err := svc.deleteMCPConfigForAgentDeletion(context.Background(), config, config.OUID)
+	require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
+	assert.Empty(t, configRepo.DeleteCalls(), "the config, and so its key rows, must be kept")
+	assert.Empty(t, secrets.DeleteSecretCalls())
 }
 
 // When the proxy no longer has an artifact in the environment, no gateway can be told

@@ -647,7 +647,7 @@ func (s *agentConfigurationService) createMCPMappingAPIKey(ctx context.Context, 
 	}
 	attempt, err := beginAPIKeyAudit(ctx, audit.ActionAPIKeyCreate, mcpMappingAPIKeyAuditTarget(ouID, config, envName, keyName))
 	if err != nil {
-		return nil, err
+		return nil, unrecordedMCPKeyChange(err)
 	}
 	resp, err := s.apiKeyBroadcaster.broadcastCreate(ctx, ouID, apiID.String(), storageUUID.String(), &models.CreateAPIKeyRequest{
 		Name: keyName,
@@ -673,7 +673,7 @@ func (s *agentConfigurationService) revokeMCPMappingAPIKey(ctx context.Context, 
 		}
 		attempt, err := beginAPIKeyAudit(ctx, audit.ActionAPIKeyRevoke, target, audit.Detail("gatewayCount", 0))
 		if err != nil {
-			return err
+			return unrecordedMCPKeyChange(err)
 		}
 		err = s.apiKeyBroadcaster.apiKeyRepo.Delete(storageUUID.String(), keyName)
 		attempt.Complete(ctx, err)
@@ -681,11 +681,20 @@ func (s *agentConfigurationService) revokeMCPMappingAPIKey(ctx context.Context, 
 	}
 	attempt, err := beginAPIKeyAudit(ctx, audit.ActionAPIKeyRevoke, target)
 	if err != nil {
-		return err
+		return unrecordedMCPKeyChange(err)
 	}
 	err = s.apiKeyBroadcaster.broadcastRevoke(ctx, ouID, apiID.String(), storageUUID.String(), keyName)
 	attempt.Complete(ctx, err)
 	return err
+}
+
+// unrecordedMCPKeyChange marks a refused key change with audit.ErrRecorderUnavailable, whatever
+// the recorder reported, so callers can tell a refusal apart from a gateway failure.
+func unrecordedMCPKeyChange(err error) error {
+	if errors.Is(err, audit.ErrRecorderUnavailable) {
+		return err
+	}
+	return fmt.Errorf("%w: %w", audit.ErrRecorderUnavailable, err)
 }
 
 // mcpMappingAPIKeyAuditTarget names a per-agent MCP key by its owning config, project and
@@ -3691,14 +3700,22 @@ func (s *agentConfigurationService) provisionUnconfiguredMCPEnv(ctx context.Cont
 	return nil
 }
 
-func (s *agentConfigurationService) cleanupMCPMappingCredentials(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, envName, ouID string) {
+// cleanupMCPMappingCredentials revokes a mapping's keys and deletes its key secret. Other
+// failures are logged and cleanup goes on, but a revoke that could not be recorded is
+// returned before anything else is removed: deleting the mapping's artifact deletes its key
+// rows too, so the caller must keep the mapping and its artifact, leaving the key stored and
+// revocable rather than gone with no record.
+func (s *agentConfigurationService) cleanupMCPMappingCredentials(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, envName, ouID string) error {
 	if config == nil || mapping == nil || envName == "" {
-		return
+		return nil
 	}
 	handle := mcpMappingProxyName(config.ProjectName, config.AgentID, config.Name, envName)
 	scopedID := scopedProxyIdentifier(config.ProjectName, config.AgentID, config.Name, envName)
 	keyName := fmt.Sprintf("%s-key", scopedID)
 	if err := s.revokeAllMCPMappingAPIKeys(ctx, ouID, config, envName, s.resolveMCPMappingAPIID(ctx, mapping, ouID), mapping.ArtifactUUID); err != nil {
+		if errors.Is(err, audit.ErrRecorderUnavailable) {
+			return fmt.Errorf("failed to revoke MCP API keys for environment %s: %w", envName, err)
+		}
 		s.logger.Warn("failed to revoke MCP mapping API key", "mappingHandle", handle, "keyName", keyName, "err", err)
 	}
 
@@ -3722,6 +3739,7 @@ func (s *agentConfigurationService) cleanupMCPMappingCredentials(ctx context.Con
 	if err := s.secretClient.DeleteSecret(ctx, proxySecretLoc, secretRefForDelete); err != nil {
 		s.logger.Warn("failed to delete MCP mapping API key secret", "mappingHandle", handle, "secretRef", secretRefForDelete, "err", err)
 	}
+	return nil
 }
 
 func (s *agentConfigurationService) removeMCPMappingEnvironment(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping,
@@ -3744,7 +3762,9 @@ func (s *agentConfigurationService) removeMCPMappingEnvironment(ctx context.Cont
 		}
 	}
 
-	s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID)
+	if err := s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID); err != nil {
+		return err
+	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := s.envVariableRepo.DeleteByConfigAndEnv(ctx, tx, config.UUID, mapping.EnvironmentUUID); err != nil {
 			return err
@@ -3790,7 +3810,9 @@ func mcpMappingArtifacts(mappings []models.EnvAgentMCPMapping) []uuid.UUID {
 func (s *agentConfigurationService) teardownMCPMappingKeepEnvVars(ctx context.Context, config *models.AgentConfiguration,
 	mapping *models.EnvAgentMCPMapping, envName, ouID string,
 ) error {
-	s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID)
+	if err := s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID); err != nil {
+		return err
+	}
 	return s.db.Transaction(func(tx *gorm.DB) error {
 		if err := s.envMCPMappingRepo.Delete(ctx, tx, mapping.ID); err != nil {
 			return err
@@ -4858,7 +4880,9 @@ func (s *agentConfigurationService) deleteMCPConfig(ctx context.Context, existin
 
 	for _, mapping := range mappings {
 		envName := envIDNameMap[mapping.EnvironmentUUID.String()]
-		s.cleanupMCPMappingCredentials(ctx, existingConfig, &mapping, envName, ouID)
+		if err := s.cleanupMCPMappingCredentials(ctx, existingConfig, &mapping, envName, ouID); err != nil {
+			return err
+		}
 	}
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -4909,7 +4933,9 @@ func (s *agentConfigurationService) deleteMCPConfigForAgentDeletion(ctx context.
 
 	for _, mapping := range mappings {
 		envName := envIDNameMap[mapping.EnvironmentUUID.String()]
-		s.cleanupMCPMappingCredentials(ctx, existingConfig, &mapping, envName, ouID)
+		if err := s.cleanupMCPMappingCredentials(ctx, existingConfig, &mapping, envName, ouID); err != nil {
+			return err
+		}
 	}
 
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
@@ -5967,7 +5993,9 @@ func (s *agentConfigurationService) reconcileMCPMappingCredentials(ctx context.C
 		return nil
 	}
 
-	s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID)
+	if err := s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID); err != nil {
+		return err
+	}
 	if err := s.updateMCPMappingSecretReference(ctx, config.UUID, mapping.EnvironmentUUID, ""); err != nil {
 		return fmt.Errorf("failed to clear MCP API key env reference for %s: %w", envName, err)
 	}
@@ -5981,8 +6009,15 @@ func (s *agentConfigurationService) reconcileMCPMappingCredentials(ctx context.C
 // false when the environment's env var rows predate this attempt — a backfill binds an
 // environment that was already promoted, and dropping its variable rows would strip the
 // agent's MCP variable names entirely, leaving it worse off than the failed binding.
+//
+// When the key revoke cannot be recorded the binding is left in place, so its key stays
+// stored and revocable instead of being deleted with the artifact unrecorded.
 func (s *agentConfigurationService) cleanupNewMCPMapping(ctx context.Context, config *models.AgentConfiguration, mapping *models.EnvAgentMCPMapping, envName, ouID string, deleteEnvVars bool) {
-	s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID)
+	if err := s.cleanupMCPMappingCredentials(ctx, config, mapping, envName, ouID); err != nil {
+		s.logger.Error("kept a partially created MCP mapping: its API key revoke could not be recorded",
+			"environment", envName, "artifactUUID", mapping.ArtifactUUID, "err", err)
+		return
+	}
 	if err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if deleteEnvVars {
 			if err := s.envVariableRepo.DeleteByConfigAndEnv(ctx, tx, config.UUID, mapping.EnvironmentUUID); err != nil {
