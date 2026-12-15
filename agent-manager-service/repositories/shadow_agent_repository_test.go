@@ -987,6 +987,55 @@ func TestShadowSearchAndConnectionCascade(t *testing.T) {
 	assert.Zero(t, total, "agents are deleted with their connection")
 }
 
+func TestShadowSearchMatchesConnectionAndPlatformNames(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	sales := newShadowConnection(t, repo, ou, "Sales team")
+	ops := newShadowConnection(t, repo, ou, "Ops")
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: sales.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_billing", "Billing", t0), agentInput("agent_shared", "Shared", t0)},
+	})
+	require.NoError(t, err)
+	// Ops saw the shared agent last, so its row is Ops' finding.
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: ops.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0.Add(time.Minute), Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_router", "Router", t0), agentInput("agent_shared", "Shared", t0)},
+	})
+	require.NoError(t, err)
+
+	names := func(rows []ShadowFindingRow) []string {
+		out := make([]string, 0, len(rows))
+		for _, r := range rows {
+			out = append(out, r.DisplayName)
+		}
+		return out
+	}
+	// A connection's name finds every agent it found, also one another connection saw last.
+	rows, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Search: "SALES", Limit: 10})
+	require.NoError(t, err)
+	assert.Equal(t, 2, total)
+	assert.ElementsMatch(t, []string{"Billing", "Shared"}, names(rows))
+
+	// A platform's name matches through the platforms the service maps it to.
+	rows, total, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{
+		Search: "openai", SearchProviders: []string{models.ShadowProviderOpenAI}, Limit: 10,
+	})
+	require.NoError(t, err)
+	assert.Equal(t, 3, total)
+	assert.ElementsMatch(t, []string{"Billing", "Router", "Shared"}, names(rows))
+	_, total, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{Search: "openai", Limit: 10})
+	require.NoError(t, err)
+	assert.Zero(t, total, "nothing else has the platform's name")
+	_, total, err = repo.ListFindings(ctx, ou, ShadowFindingFilter{
+		Search: "anthropic", SearchProviders: []string{models.ShadowProviderAnthropic}, Limit: 10,
+	})
+	require.NoError(t, err)
+	assert.Zero(t, total, "another platform's agents do not match")
+}
+
 func TestShadowCorrelationReplacesItsRelations(t *testing.T) {
 	ctx := context.Background()
 	repo := NewShadowAgentRepository(db.GetDB())

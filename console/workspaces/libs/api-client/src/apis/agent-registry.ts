@@ -31,9 +31,11 @@ import type {
   ListAgentRegistryPathParams,
   ShadowFindingSummary,
   ShadowProviderListResponse,
+  UnmanagedAgentListQuery,
+  UnmanagedAgentListResponse,
 } from "@agent-management-platform/types";
 import { httpGET, SERVICE_BASE } from "../utils";
-import { listShadowFindings, listShadowProviders } from "./shadowAgents";
+import { listShadowFindings } from "./shadowAgents";
 
 // "createdBy" stands in for the owner: owners do not exist yet.
 
@@ -91,9 +93,6 @@ export async function listAgentRegistry(
   return { agents: body.agents.map(managedEntry) };
 }
 
-/** The most findings the findings API returns in one page. */
-const FINDINGS_PAGE_SIZE = 200;
-
 /** An unmanaged agent's row, from its Shadow Agent Discovery finding. */
 function unmanagedEntry(
   finding: ShadowFindingSummary,
@@ -136,26 +135,22 @@ function unmanagedEntry(
 }
 
 /**
- * Every unmanaged agent: the Shadow Agent Discovery findings that are not onboarded.
- * Without a scan ID the findings API returns only the agents their platforms still list.
+ * One page of unmanaged agents: the Shadow Agent Discovery findings that are not onboarded,
+ * searched, filtered and paged by the findings API. Without a scan ID it returns only the
+ * agents their platforms still list. The providers name each agent's platform.
  */
 export async function listUnmanagedAgents(
   params: ListAgentRegistryPathParams,
+  query: UnmanagedAgentListQuery,
+  providers: ShadowProviderListResponse,
   getToken?: () => Promise<string>,
-): Promise<AgentRegistryListResponse> {
-  const providersRequest = listShadowProviders(params.orgName, getToken);
-  const findings: ShadowFindingSummary[] = [];
-  for (let offset = 0; ; offset += FINDINGS_PAGE_SIZE) {
-    const page = await listShadowFindings(
-      params.orgName,
-      { onboarded: "false", limit: FINDINGS_PAGE_SIZE, offset },
-      getToken,
-    );
-    findings.push(...page.findings);
-    if (page.findings.length === 0 || findings.length >= page.total) break;
-  }
-  const providerNames = providerNamesOf(await providersRequest);
-  return { agents: findings.map((finding) => unmanagedEntry(finding, providerNames)) };
+): Promise<UnmanagedAgentListResponse> {
+  const page = await listShadowFindings(params.orgName, { ...query, onboarded: "false" }, getToken);
+  const providerNames = providerNamesOf(providers);
+  return {
+    agents: page.findings.map((finding) => unmanagedEntry(finding, providerNames)),
+    total: page.total,
+  };
 }
 
 /** The display name of each Shadow Agent Discovery platform. */

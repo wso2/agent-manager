@@ -1532,11 +1532,28 @@ func (s *shadowAgentService) ListFindings(
 	if f.Offset < 0 {
 		f.Offset = 0
 	}
+	f.SearchProviders = providersNamed(f.Search)
 	rows, total, err := s.repo.ListFindings(ctx, ouID, f)
 	if err != nil {
 		return nil, 0, fmt.Errorf("failed to list agents: %w", err)
 	}
 	return rows, total, nil
+}
+
+// providersNamed returns the platforms whose name contains the search term,
+// ignoring case, so a search for a platform's name finds its agents.
+func providersNamed(search string) []string {
+	term := strings.ToLower(strings.TrimSpace(search))
+	if term == "" {
+		return nil
+	}
+	var out []string
+	for _, p := range sa.Providers() {
+		if strings.Contains(strings.ToLower(p.DisplayName), term) {
+			out = append(out, p.Provider)
+		}
+	}
+	return out
 }
 
 func (s *shadowAgentService) GetFinding(ctx context.Context, ouID string, id uuid.UUID) (*ShadowFindingView, error) {

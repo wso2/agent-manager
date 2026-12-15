@@ -125,9 +125,14 @@ type ShadowFindingFilter struct {
 	// ScanID keeps the agents that scan found, present or not. Without it,
 	// only the agents present now are listed.
 	ScanID *uuid.UUID
+	// Search matches the agent's name, platform ID and scope, and the name
+	// of the connection that found it.
 	Search string
-	Limit  int
-	Offset int
+	// SearchProviders are the platforms whose name matches Search: their
+	// agents match it too.
+	SearchProviders []string
+	Limit           int
+	Offset          int
 }
 
 // ShadowFindingSource is one connection that found an agent: the agent's
@@ -1733,9 +1738,14 @@ func (r *shadowAgentRepository) ListFindings(
 	}
 	if s := strings.TrimSpace(flt.Search); s != "" {
 		like := "%" + escapeLike(strings.ToLower(s)) + "%"
-		where = append(where, `(lower(f.display_name) LIKE ? ESCAPE '\' OR lower(f.external_id) LIKE ? ESCAPE '\'
-			OR lower(f.scope) LIKE ? ESCAPE '\')`)
-		args = append(args, like, like, like)
+		match := `lower(f.display_name) LIKE ? ESCAPE '\' OR lower(f.external_id) LIKE ? ESCAPE '\'
+			OR lower(f.scope) LIKE ? ESCAPE '\' OR lower(c.name) LIKE ? ESCAPE '\'`
+		args = append(args, like, like, like, like)
+		if len(flt.SearchProviders) > 0 {
+			match += " OR f.provider IN ?"
+			args = append(args, flt.SearchProviders)
+		}
+		where = append(where, "("+match+")")
 	}
 	base := `SELECT f.*, c.name AS connection_name FROM shadow_findings f
 		JOIN shadow_connections c ON c.id = f.connection_id WHERE ` + strings.Join(where, " AND ")
