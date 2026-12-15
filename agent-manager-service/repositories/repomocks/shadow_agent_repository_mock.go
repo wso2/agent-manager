@@ -115,7 +115,7 @@ import (
 //			UnlinkAgentFunc: func(ctx context.Context, ouID string, project string, agent string) (int64, error) {
 //				panic("mock out the UnlinkAgent method")
 //			},
-//			UpdateConnectionFunc: func(ctx context.Context, c *models.ShadowConnection) error {
+//			UpdateConnectionFunc: func(ctx context.Context, c *models.ShadowConnection, credentialChanged bool) error {
 //				panic("mock out the UpdateConnection method")
 //			},
 //			UpdateScanProgressFunc: func(ctx context.Context, id uuid.UUID, attempt int, results []models.ShadowScanConnectionResult) (bool, error) {
@@ -225,7 +225,7 @@ type ShadowAgentRepositoryMock struct {
 	UnlinkAgentFunc func(ctx context.Context, ouID string, project string, agent string) (int64, error)
 
 	// UpdateConnectionFunc mocks the UpdateConnection method.
-	UpdateConnectionFunc func(ctx context.Context, c *models.ShadowConnection) error
+	UpdateConnectionFunc func(ctx context.Context, c *models.ShadowConnection, credentialChanged bool) error
 
 	// UpdateScanProgressFunc mocks the UpdateScanProgress method.
 	UpdateScanProgressFunc func(ctx context.Context, id uuid.UUID, attempt int, results []models.ShadowScanConnectionResult) (bool, error)
@@ -534,6 +534,8 @@ type ShadowAgentRepositoryMock struct {
 			Ctx context.Context
 			// C is the c argument value.
 			C *models.ShadowConnection
+			// CredentialChanged is the credentialChanged argument value.
+			CredentialChanged bool
 		}
 		// UpdateScanProgress holds details about calls to the UpdateScanProgress method.
 		UpdateScanProgress []struct {
@@ -1880,21 +1882,23 @@ func (mock *ShadowAgentRepositoryMock) UnlinkAgentCalls() []struct {
 }
 
 // UpdateConnection calls UpdateConnectionFunc.
-func (mock *ShadowAgentRepositoryMock) UpdateConnection(ctx context.Context, c *models.ShadowConnection) error {
+func (mock *ShadowAgentRepositoryMock) UpdateConnection(ctx context.Context, c *models.ShadowConnection, credentialChanged bool) error {
 	if mock.UpdateConnectionFunc == nil {
 		panic("ShadowAgentRepositoryMock.UpdateConnectionFunc: method is nil but ShadowAgentRepository.UpdateConnection was just called")
 	}
 	callInfo := struct {
-		Ctx context.Context
-		C   *models.ShadowConnection
+		Ctx               context.Context
+		C                 *models.ShadowConnection
+		CredentialChanged bool
 	}{
-		Ctx: ctx,
-		C:   c,
+		Ctx:               ctx,
+		C:                 c,
+		CredentialChanged: credentialChanged,
 	}
 	mock.lockUpdateConnection.Lock()
 	mock.calls.UpdateConnection = append(mock.calls.UpdateConnection, callInfo)
 	mock.lockUpdateConnection.Unlock()
-	return mock.UpdateConnectionFunc(ctx, c)
+	return mock.UpdateConnectionFunc(ctx, c, credentialChanged)
 }
 
 // UpdateConnectionCalls gets all the calls that were made to UpdateConnection.
@@ -1902,12 +1906,14 @@ func (mock *ShadowAgentRepositoryMock) UpdateConnection(ctx context.Context, c *
 //
 //	len(mockedShadowAgentRepository.UpdateConnectionCalls())
 func (mock *ShadowAgentRepositoryMock) UpdateConnectionCalls() []struct {
-	Ctx context.Context
-	C   *models.ShadowConnection
+	Ctx               context.Context
+	C                 *models.ShadowConnection
+	CredentialChanged bool
 } {
 	var calls []struct {
-		Ctx context.Context
-		C   *models.ShadowConnection
+		Ctx               context.Context
+		C                 *models.ShadowConnection
+		CredentialChanged bool
 	}
 	mock.lockUpdateConnection.RLock()
 	calls = mock.calls.UpdateConnection

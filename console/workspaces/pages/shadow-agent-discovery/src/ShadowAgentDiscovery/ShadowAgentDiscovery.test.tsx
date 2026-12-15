@@ -235,6 +235,7 @@ const hoisted = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
+  isNotFoundError: (error: unknown) => (error as { status?: number } | null)?.status === 404,
   useShadowFindings: (_org: string | undefined, query: ShadowFindingListQuery) => {
     hoisted.queries.push(query);
     return {
@@ -1287,6 +1288,93 @@ describe("ConnectionsTab (Platforms)", () => {
     };
     renderTab();
     expect(screen.getByRole("button", { name: "Scan OpenAI prod" })).toBeDisabled();
+  });
+
+  it("disables Delete for a connector in a queued or running scan, finished or not", () => {
+    hoisted.connections = [
+      connection(),
+      connection({ id: "c2", name: "AWS prod", provider: "bedrock" }),
+    ];
+    for (const status of ["queued", "running"] as const) {
+      hoisted.summary = {
+        totalFindings: 0,
+        byProvider: {},
+        onboarded: 0,
+        connections: 2,
+        // c1 has finished, and still counts: the scan is running.
+        latestScan: scan({ status }),
+      };
+      const { unmount } = renderTab();
+      expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+      expect(screen.getByRole("button", { name: "Delete AWS prod" })).toBeEnabled();
+      expect(screen.getByRole("button", { name: "Edit OpenAI prod" })).toBeEnabled();
+      unmount();
+    }
+    hoisted.summary = {
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 2,
+      latestScan: scan({ status: "succeeded" }),
+    };
+    renderTab();
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+  });
+
+  it("follows the running scan by its ID when a newer scan replaces it in the summary", () => {
+    hoisted.connections = [connection()];
+    const withLatest = (latestScan: ShadowScanResponse) => ({
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 1,
+      latestScan,
+    });
+    const ui = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+      </MemoryRouter>
+    );
+    hoisted.summary = withLatest(scan({ status: "running" }));
+    const { rerender } = render(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    // A newer source code scan, cancelled meanwhile, is now the latest scan.
+    const newer = scan({ id: "s2", status: "failed", connectionIds: ["c9"], results: [] });
+    hoisted.summary = withLatest(newer);
+    hoisted.scanDetail = scan({ status: "running" });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    hoisted.scanDetail = scan({ status: "succeeded" });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+  });
+
+  it("stops following a replaced scan once it is deleted", () => {
+    hoisted.connections = [connection()];
+    const withLatest = (latestScan: ShadowScanResponse) => ({
+      totalFindings: 0,
+      byProvider: {},
+      onboarded: 0,
+      connections: 1,
+      latestScan,
+    });
+    const ui = () => (
+      <MemoryRouter future={{ v7_startTransition: true, v7_relativeSplatPath: true }}>
+        <ConnectionsTab orgName="acme" canManage onAdd={vi.fn()} onEdit={vi.fn()} />
+      </MemoryRouter>
+    );
+    hoisted.summary = withLatest(scan({ status: "running" }));
+    const { rerender } = render(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeDisabled();
+    // The scan finished and was deleted in another browser: the summary shows an older
+    // scan, and reading the watched scan by its ID gives 404.
+    hoisted.summary = withLatest(
+      scan({ id: "s0", status: "succeeded", connectionIds: ["c9"], results: [] }),
+    );
+    hoisted.scanError = Object.assign(new Error("Scan not found"), { status: 404 });
+    rerender(ui());
+    expect(screen.getByRole("button", { name: "Delete OpenAI prod" })).toBeEnabled();
+    expect(screen.queryByText(/^Scanning OpenAI prod/)).not.toBeInTheDocument();
   });
 
   it("says which connector a running scan covers, marks its row and links to the scan", () => {

@@ -229,7 +229,7 @@ func TestShadowUpdateConnection_EmptySecretKeepsStoredOne(t *testing.T) {
 			c := *existing
 			return &c, nil
 		},
-		UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection) error {
+		UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection, _ bool) error {
 			updated = c
 			return nil
 		},
@@ -297,7 +297,7 @@ func storedShadowConnection(t *testing.T, c models.ShadowConnection, secret mode
 			cp := *stored
 			return &cp, nil
 		},
-		UpdateConnectionFunc: func(_ context.Context, u *models.ShadowConnection) error {
+		UpdateConnectionFunc: func(_ context.Context, u *models.ShadowConnection, _ bool) error {
 			*stored = *u
 			return nil
 		},
@@ -557,7 +557,7 @@ func TestShadowUpdateConnection_RemoveSecrets(t *testing.T) {
 				c := *existing
 				return &c, nil
 			},
-			UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection) error {
+			UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection, _ bool) error {
 				updated = c
 				return nil
 			},
@@ -890,7 +890,7 @@ func TestShadowSourceHostConnection_UpdateWithoutStoredSecret(t *testing.T) {
 			c := *existing
 			return &c, nil
 		},
-		UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection) error {
+		UpdateConnectionFunc: func(_ context.Context, c *models.ShadowConnection, _ bool) error {
 			updated = c
 			return nil
 		},
@@ -1635,4 +1635,131 @@ func TestShadowCustomInventoryStoresNoSecret(t *testing.T) {
 	assert.Nil(t, saved.SecretEncrypted, "no secret is stored")
 	assert.Empty(t, saved.SecretHints)
 	assert.Empty(t, v.Settings)
+}
+
+// ---- a source in a queued or running scan ----
+
+// A source that a queued or running scan includes cannot be deleted: the
+// repository refuses it, the service passes the refusal on as it is, and the
+// audit trail records a failed delete.
+func TestShadowDeleteConnection_RefusedWhileScanned(t *testing.T) {
+	conn := models.ShadowConnection{
+		ID: uuid.New(), OUID: shadowTestOU, Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+		Config: models.ShadowConnectionConfig{Endpoints: sa.DefaultEndpoints(models.ShadowProviderOpenAI)},
+	}
+	repo := &repomocks.ShadowAgentRepositoryMock{
+		GetConnectionFunc: func(context.Context, string, uuid.UUID) (*models.ShadowConnection, error) {
+			c := conn
+			return &c, nil
+		},
+		DeleteConnectionFunc: func(context.Context, string, uuid.UUID) (bool, error) {
+			return false, utils.ErrShadowConnectionScanActive
+		},
+	}
+	rec := newCaptureRecorder()
+	err := newShadowSvc(repo).DeleteConnection(audit.WithRecorder(context.Background(), rec), shadowTestOU, conn.ID)
+	require.ErrorIs(t, err, utils.ErrShadowConnectionScanActive)
+	assert.NotErrorIs(t, err, utils.ErrShadowConnectionNotFound)
+	require.Len(t, rec.events, 2, "the intent record and its completion")
+	assert.Equal(t, audit.OutcomeFailure, rec.events[1].Outcome)
+}
+
+// While a queued or running scan includes a source, an update that changes
+// its credential or any endpoint is refused; a rename is not.
+func TestShadowUpdateConnection_CredentialChangeRefusedWhileScanned(t *testing.T) {
+	const storedKey = "sk-proj-AAAAAAAAAAAAAAAA"
+	// newConn holds one OpenAI connection that a running scan includes: the
+	// mock refuses what the repository refuses, a credential change.
+	newConn := func() (*repomocks.ShadowAgentRepositoryMock, *models.ShadowConnection, *[]bool) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Config: models.ShadowConnectionConfig{
+				Endpoints: sa.DefaultEndpoints(models.ShadowProviderOpenAI), ScopedKeyIDs: []string{"proj_a"},
+			},
+		}, models.ShadowConnectionSecret{ScopedKeys: map[string]string{"proj_a": storedKey}})
+		var asked []bool
+		save := repo.UpdateConnectionFunc
+		repo.UpdateConnectionFunc = func(ctx context.Context, u *models.ShadowConnection, credentialChanged bool) error {
+			asked = append(asked, credentialChanged)
+			if credentialChanged {
+				return utils.ErrShadowConnectionCredentialScanActive
+			}
+			return save(ctx, u, credentialChanged)
+		}
+		return repo, stored, &asked
+	}
+
+	refused := map[string]ShadowConnectionInput{
+		"a new key": {
+			Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Settings: map[string]any{"scopedKeys": map[string]any{"proj_a": "sk-proj-BBBBBBBBBBBBBBBB"}},
+		},
+		"an endpoint path on the same host": {
+			Name: "OpenAI", Provider: models.ShadowProviderOpenAI,
+			Endpoints: map[string]string{sa.EPOpenAIAPI: "https://api.openai.com/v2"},
+		},
+	}
+	for name, in := range refused {
+		t.Run(name+" is refused", func(t *testing.T) {
+			repo, stored, asked := newConn()
+			rec := newCaptureRecorder()
+			_, err := newShadowSvc(repo).UpdateConnection(
+				audit.WithRecorder(context.Background(), rec), shadowTestOU, stored.ID, in)
+			require.ErrorIs(t, err, utils.ErrShadowConnectionCredentialScanActive)
+			assert.Equal(t, []bool{true}, *asked)
+			assert.Equal(t, "https://api.openai.com/v1", stored.Config.Endpoints[sa.EPOpenAIAPI], "nothing is saved")
+			require.Len(t, rec.events, 2, "the intent record and its completion")
+			assert.Equal(t, audit.OutcomeFailure, rec.events[1].Outcome)
+		})
+	}
+
+	t.Run("a rename is saved", func(t *testing.T) {
+		repo, stored, asked := newConn()
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "OpenAI renamed", Provider: models.ShadowProviderOpenAI,
+			Settings: map[string]any{"scopedKeys": map[string]any{"proj_a": ""}},
+		})
+		require.NoError(t, err)
+		assert.Equal(t, []bool{false}, *asked)
+		assert.Equal(t, "OpenAI renamed", stored.Name)
+		secret, err := decryptShadowSecret(stored.SecretEncrypted, shadowTestKey)
+		require.NoError(t, err)
+		assert.Equal(t, storedKey, secret.ScopedKeys["proj_a"])
+	})
+}
+
+// The settings that name the identity a secret belongs to count as part of
+// the credential, and so does any endpoint change; scope settings do not.
+func TestShadowCredentialConfigChanged(t *testing.T) {
+	base := func() models.ShadowConnectionConfig {
+		return models.ShadowConnectionConfig{
+			Endpoints: map[string]string{"api": "https://example.com/v1"},
+			TenantID:  "t", ClientID: "c", AccessKeyID: "AKIA", RoleARN: "arn:r", ExternalID: "x",
+			Regions: []string{"us-east-1"}, SubscriptionIDs: []string{"s"},
+		}
+	}
+	changed := map[string]func(*models.ShadowConnectionConfig){
+		"endpoint path":  func(c *models.ShadowConnectionConfig) { c.Endpoints["api"] = "https://example.com/v2" },
+		"endpoint added": func(c *models.ShadowConnectionConfig) { c.Endpoints["other"] = "https://example.com" },
+		"tenant":         func(c *models.ShadowConnectionConfig) { c.TenantID = "t2" },
+		"client":         func(c *models.ShadowConnectionConfig) { c.ClientID = "c2" },
+		"access key ID":  func(c *models.ShadowConnectionConfig) { c.AccessKeyID = "AKIB" },
+		"role":           func(c *models.ShadowConnectionConfig) { c.RoleARN = "arn:r2" },
+		"external ID":    func(c *models.ShadowConnectionConfig) { c.ExternalID = "y" },
+	}
+	for name, edit := range changed {
+		after := base()
+		edit(&after)
+		assert.True(t, shadowCredentialConfigChanged(base(), after), name)
+	}
+	same := map[string]func(*models.ShadowConnectionConfig){
+		"nothing":       func(*models.ShadowConnectionConfig) {},
+		"regions":       func(c *models.ShadowConnectionConfig) { c.Regions = []string{"eu-west-1"} },
+		"subscriptions": func(c *models.ShadowConnectionConfig) { c.SubscriptionIDs = nil },
+	}
+	for name, edit := range same {
+		after := base()
+		edit(&after)
+		assert.False(t, shadowCredentialConfigChanged(base(), after), name)
+	}
 }

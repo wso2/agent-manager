@@ -52,10 +52,12 @@ import {
   X,
 } from "@wso2/oxygen-ui-icons-react";
 import {
+  isNotFoundError,
   isShadowScanActive,
   useDeleteShadowConnection,
   useShadowConnections,
   useShadowProviders,
+  useShadowScan,
   useShadowSummary,
   useStartShadowScan,
   useTestShadowConnection,
@@ -335,11 +337,25 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
   useEffect(() => {
     if (scanActive && latestScan) setWatchedScan((w) => (w?.id === latestScan.id ? w : latestScan));
   }, [scanActive, latestScan]);
+  // The summary has only the latest scan: once a newer one (a source code scan
+  // finished or cancelled meanwhile) replaces the watched scan, follow it by its ID.
+  const replaced =
+    !scanActive &&
+    !!watchedScan &&
+    latestScan?.id !== watchedScan.id &&
+    isShadowScanActive(watchedScan.status);
+  const followed = useShadowScan(orgName, replaced ? watchedScan.id : undefined);
+  // A followed scan that is gone was deleted, which only a finished scan can be: stop
+  // following it, so it no longer holds its connectors.
+  const followedGone = replaced && isNotFoundError(followed.error);
+  useEffect(() => {
+    if (followedGone) setWatchedScan(null);
+  }, [followedGone]);
   const showScan = scanActive
     ? latestScan
     : watchedScan && latestScan?.id === watchedScan.id
       ? latestScan
-      : (watchedScan ?? undefined);
+      : (followed.data ?? watchedScan ?? undefined);
   const scanRunning = !!showScan && isShadowScanActive(showScan.status);
   // The connectors of a scan this tab is starting, until the request returns.
   const [starting, setStarting] = useState<string[] | null>(null);
@@ -351,6 +367,9 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
       })
     : [];
   const scanning = new Set([...unfinished, ...(starting ?? [])]);
+  // A queued or running scan may hold a connector's credential until it ends, finished
+  // connectors included: the server refuses to delete one of its connectors meanwhile.
+  const inScan = new Set([...(scanRunning ? showScan.connectionIds : []), ...(starting ?? [])]);
   const navigate = useNavigate();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -572,14 +591,21 @@ export function ConnectionsTab({ orgName, canManage, onAdd, onEdit }: Connection
                         <Pencil size={18} />
                       </IconButton>
                     </Tooltip>
-                    <Tooltip title="Delete">
-                      <IconButton
-                        size="small"
-                        aria-label={`Delete ${c.name}`}
-                        onClick={() => handleDelete(c)}
-                      >
-                        <Trash2 size={18} />
-                      </IconButton>
+                    <Tooltip
+                      title={
+                        inScan.has(c.id) ? "Cancel the scan to delete this source" : "Delete"
+                      }
+                    >
+                      <span>
+                        <IconButton
+                          size="small"
+                          aria-label={`Delete ${c.name}`}
+                          disabled={inScan.has(c.id)}
+                          onClick={() => handleDelete(c)}
+                        >
+                          <Trash2 size={18} />
+                        </IconButton>
+                      </span>
                     </Tooltip>
                   </Stack>
                 )}
