@@ -102,7 +102,7 @@ func (c *AgentCatalog) Describe(ctx context.Context, orgID, projectName, agentNa
 		}
 		return nil, fmt.Errorf("failed to read the A2A proxy: %w", err)
 	}
-	gateway, err := findIngressGateway(c.gateways, orgID, envUUID)
+	gateway, err := c.ingressGateway(ctx, orgID, envUUID)
 	if err != nil {
 		return nil, err
 	}
@@ -152,7 +152,7 @@ func (c *AgentCatalog) describeDirect(
 	}
 	// Still the gateway's copy, kept from before the proxy was removed: the
 	// worker replaces it with the agent's own.
-	gateway, err := findIngressGateway(c.gateways, orgID, envUUID)
+	gateway, err := c.ingressGateway(ctx, orgID, envUUID)
 	if err != nil {
 		return nil, err
 	}
@@ -199,9 +199,15 @@ func cardServedBy(card json.RawMessage, gatewayURL string) bool {
 	if err := json.Unmarshal(card, &doc); err != nil || len(doc.SupportedInterfaces) == 0 {
 		return false
 	}
+	// The gateway serves the agent under its own path on the ingress host, so a direct agent on
+	// the same host but another path is not the gateway's copy.
+	prefix := strings.TrimRight(gw.Path, "/")
 	for _, iface := range doc.SupportedInterfaces {
 		u, err := url.Parse(iface.URL)
 		if err != nil || !strings.EqualFold(u.Host, gw.Host) {
+			return false
+		}
+		if p := strings.TrimRight(u.Path, "/"); p != prefix && !strings.HasPrefix(p, prefix+"/") {
 			return false
 		}
 	}
@@ -215,4 +221,24 @@ func cardPending(card *gwmodels.A2AAgentCard) error {
 		return agentcatalogv1.ErrCardFailed
 	}
 	return agentcatalogv1.ErrCardNotReady
+}
+
+// ingressGateway is findIngressGateway with the request's context, so a cancelled request stops
+// the query: the environment's first ingress gateway, or nil when none is mapped yet.
+func (c *AgentCatalog) ingressGateway(ctx context.Context, orgID string, envUUID uuid.UUID) (*gwmodels.Gateway, error) {
+	envID := envUUID.String()
+	gateways, err := c.gateways.ListWithFiltersCtx(ctx, gwrepo.GatewayFilterOptions{
+		OrganizationID:      orgID,
+		FunctionalityTypeIn: gwmodels.IngressGatewayRoles,
+		EnvironmentID:       &envID,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list gateways for environment %s: %w", envID, err)
+	}
+	for _, gw := range gateways {
+		if gw != nil {
+			return gw, nil
+		}
+	}
+	return nil, nil //nolint:nilnil // No ingress gateway is mapped yet; the callers treat it as not exposed.
 }

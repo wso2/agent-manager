@@ -1083,9 +1083,43 @@ func TestAgentUnpublishOnAPortalWithoutAgents(t *testing.T) {
 		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
 		f.pubs.DemoteFunc = func(context.Context, string, uuid.UUID, string) error { return nil }
 		require.NoError(t, f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{}))
-		assert.Len(t, f.client.ServesCalls(), 1)
+		assert.Len(t, f.client.ServesCalls(), 2, "asked before the delete and again after it")
 		assert.Len(t, f.client.DeleteCalls(), 1)
 		assert.Len(t, f.pubs.DemoteCalls(), 1)
+	})
+	// Agents switched off between the check and the delete: the delete's 404 read as done, but the
+	// listing is still there, so it is not recorded as removed.
+	afterDelete := func(t *testing.T, second func() (bool, error)) (*agentFixture, error) {
+		t.Helper()
+		f := newAgentFixture(t)
+		f.onlyLive(f.liveListing(StatusPublished))
+		calls := 0
+		f.client.ServesFunc = func(context.Context, portalclient.Target, portalclient.ListingKind) (bool, error) {
+			calls++
+			if calls == 1 {
+				return true, nil
+			}
+			return second()
+		}
+		f.client.DeleteFunc = func(context.Context, portalclient.Target, portalclient.ListingKind, string) error { return nil }
+		// DemoteFunc nil: the record is not touched.
+		err := f.service().Unpublish(context.Background(), testPortalOU, "partners", triage, ListingMatch{})
+		return f, err
+	}
+	t.Run("agents switched off during the delete", func(t *testing.T) {
+		f, err := afterDelete(t, func() (bool, error) { return false, nil })
+		assert.ErrorIs(t, err, ErrAgentsNotEnabled)
+		assert.Len(t, f.client.DeleteCalls(), 1)
+		assert.Len(t, f.client.ServesCalls(), 2)
+		assert.Empty(t, f.pubs.DemoteCalls(), "not demoted")
+	})
+	t.Run("the check after the delete fails", func(t *testing.T) {
+		f, err := afterDelete(t, func() (bool, error) {
+			return false, &portalclient.Error{Failure: portalclient.FailureUnauthorized, StatusCode: http.StatusForbidden}
+		})
+		require.ErrorIs(t, err, ErrPortalRejected)
+		assert.Contains(t, err.Error(), "agent scopes")
+		assert.Empty(t, f.pubs.DemoteCalls())
 	})
 }
 

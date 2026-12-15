@@ -485,6 +485,13 @@ func (s *agentPublishingService) Unpublish(
 	if err := s.client.Delete(pctx, target, portalclient.Agent, live.PortalRef); err != nil {
 		return s.agentPortalError(ctx, orgID, portal, "remove the listing", err, false)
 	}
+	// Agents may have been switched off between the two calls, and the delete's 404 then left
+	// the listing there: ask again before recording it as removed.
+	if serves, err := s.client.Serves(pctx, target, portalclient.Agent); err != nil {
+		return s.agentPortalError(ctx, orgID, portal, "check the portal's agents", err, false)
+	} else if !serves {
+		return ErrAgentsNotEnabled
+	}
 	rctx, recorded := recordContext(ctx)
 	defer recorded()
 	if err := s.publications.Demote(rctx, orgID, live.ID, valueOrEmpty(callerID(ctx))); err != nil {

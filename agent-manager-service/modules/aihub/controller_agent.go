@@ -71,11 +71,17 @@ func NewAgentController(publications AgentPublishingService) AgentController {
 }
 
 // agentPath reads the organization, portal and agent a publishing route is about. It answers 400
-// and reports false when the project is missing.
+// and reports false when the project is missing, or has spaces around it: the route's audit
+// record and event take the project as sent, so it must be the name itself.
 func agentPath(w http.ResponseWriter, r *http.Request) (string, string, AgentRef, bool) {
-	ref := AgentRef{Project: strings.TrimSpace(r.URL.Query().Get(QueryParamProject)), Name: r.PathValue(PathParamAgentName)}
+	raw := r.URL.Query().Get(QueryParamProject)
+	ref := AgentRef{Project: strings.TrimSpace(raw), Name: r.PathValue(PathParamAgentName)}
 	if ref.Project == "" {
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "project query parameter is required")
+		return "", "", ref, false
+	}
+	if ref.Project != raw {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "project query parameter must not have spaces around it")
 		return "", "", ref, false
 	}
 	return modkit.OrgID(r.Context()), r.PathValue(PathParamPortalHandle), ref, true

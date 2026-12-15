@@ -24,6 +24,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
 )
@@ -90,24 +91,60 @@ func TestAgentPublishingRoutesSplitDraftsFromPublishing(t *testing.T) {
 	assert.Equal(t, portalperm.PublicationRead, routes["GET "+agentPublicationBase+"/publication/definition"])
 }
 
-// Every agent route that changes something is audited under the action its MCP twin uses.
+// resolvedOptions applies a route's options, as the module host does.
+func resolvedOptions(pattern string) modkit.RouteOptions {
+	var o modkit.RouteOptions
+	for _, opt := range routeOptions[pattern] {
+		opt(&o)
+	}
+	return o
+}
+
+// Every agent route that changes something is audited under the action its MCP twin uses; reads
+// record nothing.
 func TestAgentRoutesAreAudited(t *testing.T) {
 	routes := routePerms{}
 	RegisterAgentRoutes(routes, NewAgentController(nil))
+	writes := 0
 	for pattern := range routes {
+		o := resolvedOptions(pattern)
 		method, _, _ := strings.Cut(pattern, " ")
 		if method == http.MethodGet {
-			for _, opt := range routeOptions[pattern] {
-				var o modkit.RouteOptions
-				opt(&o)
-				assert.False(t, o.AuditRead, "%s: reads record nothing", pattern)
-				assert.Empty(t, o.AuditAction, "%s: reads record nothing", pattern)
-			}
+			assert.False(t, o.AuditRead, "%s: reads record nothing", pattern)
+			assert.Empty(t, o.AuditAction, "%s: reads record nothing", pattern)
 			continue
 		}
-		assert.NotEmpty(t, routeOptions[pattern], "%s is not audited", pattern)
+		writes++
 		mcp := strings.Replace(pattern, agentPublicationBase, mcpPublicationBase, 1)
-		assert.Equal(t, len(routeOptions[mcp]), len(routeOptions[pattern]), pattern)
+		want := resolvedOptions(mcp).AuditAction
+		require.NotEmpty(t, want, "%s has no MCP twin with an action", pattern)
+		assert.Equal(t, want, o.AuditAction, pattern)
+	}
+	assert.Equal(t, 9, writes)
+	assert.Equal(t, ActionPublish, resolvedOptions("POST "+agentPublicationBase+"/publish").AuditAction)
+	assert.Equal(t, ActionReplaceDefinition, resolvedOptions("PUT "+agentPublicationBase+"/draft/definition").AuditAction)
+}
+
+// The draft save, publish and deprecate answers carry the listing's Agent Card summary, so those
+// writes also need the core's agent read; the other writes answer without one.
+func TestAgentWritesThatAnswerWithTheCardAlsoNeedAgentRead(t *testing.T) {
+	routes := routePerms{}
+	RegisterAgentRoutes(routes, NewAgentController(nil))
+	withCard := map[string]bool{
+		"PUT " + agentPublicationBase + "/draft":      true,
+		"POST " + agentPublicationBase + "/publish":   true,
+		"POST " + agentPublicationBase + "/deprecate": true,
+	}
+	for pattern := range routes {
+		if method, _, _ := strings.Cut(pattern, " "); method == http.MethodGet {
+			continue
+		}
+		o := resolvedOptions(pattern)
+		if withCard[pattern] {
+			assert.Equal(t, []string{"agent:read"}, o.AlsoRequires, pattern)
+		} else {
+			assert.Empty(t, o.AlsoRequires, pattern)
+		}
 	}
 }
 

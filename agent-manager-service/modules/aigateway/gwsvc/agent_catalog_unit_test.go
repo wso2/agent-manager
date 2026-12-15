@@ -71,9 +71,12 @@ func (f agentCatalogFixture) catalog() *AgentCatalog {
 		},
 	}
 	gateways := &gwrepomocks.GatewayRepositoryMock{
-		ListWithFiltersFunc: func(gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+		ListWithFiltersCtxFunc: func(_ context.Context, opts gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+			if opts.OrganizationID != catalogTestOrg || opts.EnvironmentID == nil || *opts.EnvironmentID != catalogTestEnvID {
+				return []*gwmodels.Gateway{}, nil
+			}
 			if f.gateway == nil {
-				return nil, nil
+				return []*gwmodels.Gateway{}, nil
 			}
 			return []*gwmodels.Gateway{f.gateway}, nil
 		},
@@ -345,6 +348,103 @@ func TestAgentCatalogDescribeFailedCards(t *testing.T) {
 		f.proxyErr = gwrepo.ErrA2AProxyNotFound
 		if _, err := f.catalog().Describe(ctx, catalogTestOrg, "finance", "triage"); !errors.Is(err, agentcatalogv1.ErrNotExposed) {
 			t.Errorf("direct: err = %v, want ErrNotExposed", err)
+		}
+	})
+}
+
+// The gateway serves an agent at its vhost plus "/<agent name>": a card on the gateway's host but
+// under another path is not the gateway's copy.
+func TestAgentCatalogCardServedByTheGatewaysPath(t *testing.T) {
+	ctx := context.Background()
+	gatewayPath := func(card string) agentCatalogFixture {
+		f := exposedAgentFixture()
+		f.card = &gwmodels.A2AAgentCard{Card: json.RawMessage(card), CardHash: "h1"}
+		return f
+	}
+	directPath := func(card string) agentCatalogFixture {
+		f := exposedAgentFixture()
+		f.proxyErr = gwrepo.ErrA2AProxyNotFound
+		f.card = &gwmodels.A2AAgentCard{
+			Source: gwmodels.A2AAgentCardSourceExternal, SourceURL: "https://gw.example.com/other/.well-known/agent-card.json",
+			Card: json.RawMessage(card), CardHash: "h2",
+		}
+		return f
+	}
+	iface := func(urls ...string) string {
+		out := `{"name":"Invoice Triage","supportedInterfaces":[`
+		for i, u := range urls {
+			if i > 0 {
+				out += ","
+			}
+			out += `{"url":"` + u + `","protocolBinding":"JSONRPC"}`
+		}
+		return out + "]}"
+	}
+	for _, tc := range []struct {
+		name string
+		card string
+		want error
+	}{
+		{"the gateway's path", iface("https://gw.example.com/triage"), nil},
+		{"the gateway's path with a slash", iface("https://gw.example.com/triage/"), nil},
+		{"under the gateway's path", iface("https://gw.example.com/triage/v1", "https://gw.example.com/triage/rest"), nil},
+		{"another path on the gateway's host", iface("https://gw.example.com/other"), agentcatalogv1.ErrCardNotReady},
+		{"a path that only starts like the gateway's", iface("https://gw.example.com/triage-v2"), agentcatalogv1.ErrCardNotReady},
+		{"one interface off the path", iface("https://gw.example.com/triage", "https://gw.example.com/other"), agentcatalogv1.ErrCardNotReady},
+	} {
+		t.Run("gateway, "+tc.name, func(t *testing.T) {
+			got, err := gatewayPath(tc.card).catalog().Describe(ctx, catalogTestOrg, "finance", "triage")
+			if !errors.Is(err, tc.want) || (tc.want == nil && err != nil) {
+				t.Fatalf("err = %v, want %v", err, tc.want)
+			}
+			if tc.want == nil && string(got.Card) != tc.card {
+				t.Errorf("card not listed: %+v", got)
+			}
+		})
+	}
+	t.Run("direct, an agent on the gateway's host under another path is its own card", func(t *testing.T) {
+		card := iface("https://gw.example.com/other/a2a")
+		got, err := directPath(card).catalog().Describe(ctx, catalogTestOrg, "finance", "triage")
+		if err != nil {
+			t.Fatalf("Describe: %v, want the card ready", err)
+		}
+		if !got.Direct || got.URL != "https://gw.example.com/other/a2a" || string(got.Card) != card {
+			t.Errorf("want the agent's own card and URL, got %+v", got)
+		}
+	})
+	t.Run("direct, still the gateway's copy under its path", func(t *testing.T) {
+		if _, err := directPath(iface("https://gw.example.com/triage/v1")).catalog().Describe(ctx, catalogTestOrg, "finance", "triage"); !errors.Is(err, agentcatalogv1.ErrCardNotReady) {
+			t.Fatalf("err = %v, want ErrCardNotReady", err)
+		}
+	})
+	t.Run("the gateway list fails", func(t *testing.T) {
+		f := exposedAgentFixture()
+		c := f.catalog()
+		down := errors.New("db down")
+		c.gateways = &gwrepomocks.GatewayRepositoryMock{
+			ListWithFiltersCtxFunc: func(context.Context, gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) { return nil, down },
+		}
+		if got, err := c.Describe(ctx, catalogTestOrg, "finance", "triage"); !errors.Is(err, down) || got != nil {
+			t.Fatalf("got %+v, %v; want the error", got, err)
+		}
+	})
+	t.Run("the request's context reaches the gateway query", func(t *testing.T) {
+		type key struct{}
+		reqCtx := context.WithValue(ctx, key{}, "request")
+		f := exposedAgentFixture()
+		c := f.catalog()
+		seen := false
+		c.gateways = &gwrepomocks.GatewayRepositoryMock{
+			ListWithFiltersCtxFunc: func(qctx context.Context, _ gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+				seen = qctx.Value(key{}) == "request"
+				return []*gwmodels.Gateway{f.gateway}, nil
+			},
+		}
+		if _, err := c.Describe(reqCtx, catalogTestOrg, "finance", "triage"); err != nil {
+			t.Fatalf("Describe: %v", err)
+		}
+		if !seen {
+			t.Error("the gateway query did not get the request's context")
 		}
 	})
 }

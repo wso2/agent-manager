@@ -42,7 +42,7 @@ const agentPublicationBase = "/api-portals/{portalHandle}/agents/{agentName}"
 // permission gates several operations name their action.
 var routeOptions = map[string][]modkit.RouteOption{
 	// These carry an Agent Card (the agent's own, or the listing's copy), which the core lets
-	// only agent readers see.
+	// only agent readers see; so do the draft save, publish and deprecate answers, below.
 	"GET /agents/{agentName}/publications":                    {modkit.AlsoRequires(coreAgentRead)},
 	"GET " + agentPublicationBase + "/draft":                  {modkit.AlsoRequires(coreAgentRead)},
 	"GET " + agentPublicationBase + "/draft/definition":       {modkit.AlsoRequires(coreAgentRead)},
@@ -64,11 +64,11 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"DELETE " + mcpPublicationBase + "/draft/thumbnail":      {modkit.Audit(ActionDeleteThumbnail)},
 	"PUT " + mcpPublicationBase + "/draft/landing-page":      {modkit.Audit(ActionSaveLandingPage)},
 	"DELETE " + mcpPublicationBase + "/draft/landing-page":   {modkit.Audit(ActionDeleteLandingPage)},
-	"PUT " + agentPublicationBase + "/draft":                 {modkit.Audit(ActionSaveDraft)},
+	"PUT " + agentPublicationBase + "/draft":                 {modkit.Audit(ActionSaveDraft), modkit.AlsoRequires(coreAgentRead)},
 	"PUT " + agentPublicationBase + "/draft/definition":      {modkit.Audit(ActionReplaceDefinition)},
-	"POST " + agentPublicationBase + "/publish":              {modkit.Audit(ActionPublish)},
+	"POST " + agentPublicationBase + "/publish":              {modkit.Audit(ActionPublish), modkit.AlsoRequires(coreAgentRead)},
 	"POST " + agentPublicationBase + "/unpublish":            {modkit.Audit(ActionUnpublish)},
-	"POST " + agentPublicationBase + "/deprecate":            {modkit.Audit(ActionDeprecate)},
+	"POST " + agentPublicationBase + "/deprecate":            {modkit.Audit(ActionDeprecate), modkit.AlsoRequires(coreAgentRead)},
 	"PUT " + agentPublicationBase + "/draft/thumbnail":       {modkit.Audit(ActionSaveThumbnail)},
 	"DELETE " + agentPublicationBase + "/draft/thumbnail":    {modkit.Audit(ActionDeleteThumbnail)},
 	"PUT " + agentPublicationBase + "/draft/landing-page":    {modkit.Audit(ActionSaveLandingPage)},

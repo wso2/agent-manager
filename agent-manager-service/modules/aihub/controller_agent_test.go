@@ -86,11 +86,21 @@ func TestAgentRoutesNeedTheProject(t *testing.T) {
 	assert.Empty(t, f.agents.asked, "the catalog is not asked")
 }
 
-// The project is trimmed before the catalog is asked.
-func TestAgentRoutesTrimTheProject(t *testing.T) {
+// A project with spaces around it is refused, not trimmed: the audit record and event take the
+// project as sent. The name itself works.
+func TestAgentRoutesRefuseAProjectWithSpacesAroundIt(t *testing.T) {
 	f := newAgentFixture(t)
 	f.onlyDraft(f.agentDraft(nil))
-	w := serveAgent(t, f.agentRoutes(), agentRequest(http.MethodGet, agentRoutesBase+"/draft?project=%20finance%20", ""))
+	mux := f.agentRoutes()
+	for _, q := range []string{"%20finance%20", "finance%20", "%09finance"} {
+		w := serveAgent(t, mux, agentRequest(http.MethodGet, agentRoutesBase+"/draft?project="+q, ""))
+		assert.Equal(t, http.StatusBadRequest, w.Code, q)
+		assert.Contains(t, w.Body.String(), "spaces around it", q)
+		w = serveAgent(t, mux, agentRequest(http.MethodPost, agentRoutesBase+"/publish?project="+q, ""))
+		assert.Equal(t, http.StatusBadRequest, w.Code, q)
+	}
+	assert.Empty(t, f.agents.asked, "the catalog is not asked")
+	w := serveAgent(t, mux, agentRequest(http.MethodGet, agentRoutesBase+"/draft?project=finance", ""))
 	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 	assert.Equal(t, [2]string{"finance", "triage"}, f.agents.asked[0])
 }
