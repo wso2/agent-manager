@@ -70,6 +70,21 @@ const Text = ({ children }: { children: ReactNode }) => (
   </Typography>
 );
 
+/** A first read that failed: says what failed and what to do. */
+const LoadFailure = ({ onRetry }: { onRetry: () => void }) => (
+  <StateNotice
+    icon={AlertTriangle}
+    tone="error"
+    title="Couldn't load the observability plane"
+    description="Agent Manager didn't answer. Try again in a moment."
+    actions={
+      <Button variant="contained" onClick={onRetry}>
+        Try again
+      </Button>
+    }
+  />
+);
+
 /** Whether the plane calls, and when it last did. */
 function callStatus(plane: ObservabilityPlane): string {
   if (plane.connected) return `Your plane called Agent Manager ${formatRelativeTime(plane.lastSeenAt)}.`;
@@ -242,34 +257,28 @@ export function PlaneOverview() {
     { orgId },
   );
   const showConnect = canManage && !!setup.data && !own;
+  const readsPlane = canManage && own;
+  // A failed refresh keeps what was read last on screen, and a new credential with it.
+  const setupStale = setup.isError && !!setup.data;
+  const planeStale = readsPlane && plane.isError && !!plane.data;
+  const retryStale = () => {
+    if (setupStale) void setup.refetch();
+    if (planeStale) void plane.refetch();
+  };
 
   let body: ReactNode;
-  if (setup.isLoading || (canManage && own && plane.isLoading) || (planeGone && setup.isFetching)) {
+  if (setup.isLoading || (readsPlane && plane.isLoading) || (planeGone && setup.isFetching)) {
     body = (
       <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 240 }}>
         <CircularProgress aria-label="Loading observability plane" />
       </Box>
     );
-  } else if (setup.isError || !setup.data || (canManage && own && (plane.isError || !plane.data))) {
-    const failed = setup.isError || !setup.data ? setup : plane;
-    body = (
-      <StateNotice
-        icon={AlertTriangle}
-        tone="error"
-        title="Couldn't load the observability plane"
-        description={
-          failed.error instanceof Error && failed.error.message
-            ? failed.error.message
-            : "Check your connection and try again."
-        }
-        actions={
-          <Button variant="contained" onClick={() => void failed.refetch()}>
-            Try again
-          </Button>
-        }
-      />
-    );
-  } else if (own && canManage && plane.data) {
+  } else if (!setup.data) {
+    body = <LoadFailure onRetry={() => void setup.refetch()} />;
+  } else if (readsPlane && !plane.data) {
+    // A plane that is gone while the setup still names it: the setup is read again too.
+    body = <LoadFailure onRetry={() => void (planeGone ? refetch() : plane.refetch())} />;
+  } else if (readsPlane && plane.data) {
     body = <OwnPlane plane={plane.data} />;
   } else if (own) {
     body = (
@@ -308,6 +317,19 @@ export function PlaneOverview() {
         ) : undefined
       }
     >
+      {(setupStale || planeStale) && (
+        <Alert
+          severity="warning"
+          sx={{ mb: 2 }}
+          action={
+            <Button color="inherit" size="small" onClick={retryStale}>
+              Try again
+            </Button>
+          }
+        >
+          Couldn&apos;t refresh this page just now. It shows what it read last.
+        </Alert>
+      )}
       {body}
     </PageLayout>
   );

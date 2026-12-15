@@ -101,6 +101,9 @@ const query = (data: unknown, extra: Partial<Query> = {}): Query => ({
   ...extra,
 });
 const mutation = (): Mutation => ({ mutate: vi.fn(), isPending: false });
+// What httpGET throws for a status that isn't OK.
+const httpError = (status: number) =>
+  Object.assign(new Error(`HTTP error! status: ${status}`), { status });
 
 const ownPlane = (extra: Record<string, unknown> = {}) => ({
   ...OWN_ADDRESSES,
@@ -218,10 +221,11 @@ describe("ObservabilityPlane: not connected", () => {
     const { rerender } = renderPage();
     expect(screen.getByRole("progressbar", { name: "Loading observability plane" })).toBeInTheDocument();
 
-    state.setup = query(undefined, { isError: true, error: new Error("observability is down") });
+    state.setup = query(undefined, { isError: true, error: httpError(503) });
     rerender(tree(true, PLANE_PATH));
     expect(screen.getByText("Couldn't load the observability plane")).toBeInTheDocument();
-    expect(screen.getByText("observability is down")).toBeInTheDocument();
+    expect(screen.getByText("Agent Manager didn't answer. Try again in a moment.")).toBeInTheDocument();
+    expect(screen.queryByText(/HTTP error/)).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Try again" }));
     expect(state.setup.refetch).toHaveBeenCalled();
   });
@@ -426,6 +430,40 @@ describe("ObservabilityPlane: connected", () => {
     expect(
       screen.getByText("The organization has no observability plane of its own"),
     ).toBeInTheDocument();
+  });
+
+  it("shows a plain error, with a retry, when the plane can't be read at first", () => {
+    state.plane = query(undefined, { isError: true, error: httpError(500) });
+    renderPage();
+
+    expect(screen.getByText("Agent Manager didn't answer. Try again in a moment.")).toBeInTheDocument();
+    expect(screen.queryByText(/HTTP error/)).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(state.plane.refetch).toHaveBeenCalled();
+  });
+
+  it("keeps a new credential on screen when a later read fails", () => {
+    state.rotate.mutate.mockImplementation((_v: unknown, cb: Callbacks) =>
+      cb.onSuccess?.({ plane: ownPlane(), credential: CREDENTIAL }),
+    );
+    const { rerender } = renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Make a new credential" }));
+    act(() => lastConfirmation().onConfirm());
+    expect(screen.getByText(CREDENTIAL)).toBeInTheDocument();
+
+    // The 15-second poll fails, then the setup's refresh does too: both keep their last answer.
+    state.plane = query(ownPlane(), { isError: true, error: httpError(502) });
+    rerender(tree(true, PLANE_PATH));
+    state.setup = query(OWN, { isError: true, error: httpError(503) });
+    rerender(tree(true, PLANE_PATH));
+
+    expect(screen.getByText(CREDENTIAL)).toBeInTheDocument();
+    expect(screen.getByText(OWN_ADDRESSES.otlpEndpoint)).toBeInTheDocument();
+    expect(screen.getByText(/Couldn't refresh this page just now/)).toBeInTheDocument();
+    expect(screen.queryByText("Couldn't load the observability plane")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(state.plane.refetch).toHaveBeenCalled();
+    expect(state.setup.refetch).toHaveBeenCalled();
   });
 
   it("reads the setup again when the plane is gone", () => {
