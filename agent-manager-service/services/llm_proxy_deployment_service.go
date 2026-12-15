@@ -516,11 +516,12 @@ func (s *LLMProxyDeploymentService) generateLLMProxyDeploymentYAML(proxy *models
 	if err != nil {
 		return "", fmt.Errorf("failed to get provider: %w", err)
 	}
-	return renderLLMProxy(proxy, provider)
+	return renderLLMProxy(proxy, provider, proxy.Configuration.Annotations)
 }
 
-// renderLLMProxy is the proxy's gateway configuration; provider is the one it fronts.
-func renderLLMProxy(proxy *models.LLMProxy, provider *models.LLMProvider) (string, error) {
+// renderLLMProxy is the proxy's gateway configuration; provider is the one it fronts. annotations, when given, are
+// set on the deployment's metadata.
+func renderLLMProxy(proxy *models.LLMProxy, provider *models.LLMProvider, annotations map[string]string) (string, error) {
 	if provider == nil {
 		return "", utils.ErrLLMProviderNotFound
 	}
@@ -602,7 +603,8 @@ func renderLLMProxy(proxy *models.LLMProxy, provider *models.LLMProvider) (strin
 		ApiVersion: apiVersionLLMProxy,
 		Kind:       kindLLMProxy,
 		Metadata: DeploymentMetadata{
-			Name: proxy.Handle, // Use handle (artifact identifier) for metadata.name
+			Name:        proxy.Handle, // Use handle (artifact identifier) for metadata.name
+			Annotations: annotations,
 		},
 		Spec: LLMProxyDeploymentSpec{
 			DisplayName: proxy.Configuration.Name,

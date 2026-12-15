@@ -99,3 +99,29 @@ func (s *GatewayEventsService) BroadcastAPIKeyUpdatedEvent(gatewayID string, eve
 func (s *GatewayEventsService) BroadcastApplicationUpdatedEvent(gatewayID string, event *models.ApplicationUpdatedEvent) error {
 	return s.broadcastEvent(gatewayID, "application.updated", "UPDATE", event.ApplicationUUID, event)
 }
+
+// Gateway events that carry control-plane budgets. A budget event's entity id is the budget's id,
+// so a gateway that reconnects is replayed only the latest event of each budget. They are not in
+// apiKeySyncEventTypes (eventhub): a gateway reads the budgets again on connect (GET /budgets), and
+// replaying the latest event of a budget is harmless because a gateway keeps the copy with the
+// newer updatedAt and ignores the other.
+const (
+	BudgetEventCreated = "budget.created"
+	BudgetEventUpdated = "budget.updated"
+	BudgetEventDeleted = "budget.deleted"
+)
+
+// BroadcastBudgetCreatedEvent sends a created budget to the gateway.
+func (s *GatewayEventsService) BroadcastBudgetCreatedEvent(gatewayID string, p *models.BudgetGatewayPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventCreated, "CREATE", p.BudgetID, p)
+}
+
+// BroadcastBudgetUpdatedEvent sends an updated budget to the gateway.
+func (s *GatewayEventsService) BroadcastBudgetUpdatedEvent(gatewayID string, p *models.BudgetGatewayPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventUpdated, "UPDATE", p.BudgetID, p)
+}
+
+// BroadcastBudgetDeletedEvent tells the gateway a budget was deleted.
+func (s *GatewayEventsService) BroadcastBudgetDeletedEvent(gatewayID string, p *models.BudgetDeletedPayload) error {
+	return s.broadcastEvent(gatewayID, BudgetEventDeleted, "DELETE", p.BudgetID, p)
+}

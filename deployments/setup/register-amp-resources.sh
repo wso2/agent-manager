@@ -196,7 +196,7 @@ register_amp_permissions() {
   local rs_id="$1" mode="$2" parent_id="${3:-}"
   local r_org r_project r_env r_gw r_dp r_pipe r_git r_llmt r_llm r_mcp \
         r_scope r_agentid r_proxy r_eval r_agent r_agent_kind r_mon r_obs \
-        r_role r_group r_cat r_repo r_profile
+        r_role r_group r_cat r_repo r_profile r_costs
 
   case "$mode" in
     full|amp-minus-observability|observability-only) ;;
@@ -231,6 +231,7 @@ register_amp_permissions() {
     r_cat=$(create_or_get_resource        "$rs_id" "Catalog"                  "catalog"                "Resource catalog"                     "$parent_id")
     r_repo=$(create_or_get_resource       "$rs_id" "Repository"               "repository"             "Source repository browsing"           "$parent_id")
     r_profile=$(create_or_get_resource    "$rs_id" "Profile"                  "profile"                "User profile management"              "$parent_id")
+    r_costs=$(create_or_get_resource      "$rs_id" "Costs"                    "costs"                  "Budgets, AI costs and the model price catalog" "$parent_id")
 
     log_info "Creating actions..."
 
@@ -385,6 +386,11 @@ register_amp_permissions() {
 
     # repository actions  → amp:repository:<action>
     create_action "$rs_id" "$r_repo"         "Read"                   "read"                   "Browse repository branches and commits"
+
+    # costs actions  → amp:costs:<action>
+    create_action "$rs_id" "$r_costs"        "Read"                   "read"                   "View AI costs, the model price catalog, and budgets with their spend"
+    create_action "$rs_id" "$r_costs"        "Write"                  "write"                  "Create, update, enable, disable and import budgets"
+    create_action "$rs_id" "$r_costs"        "Delete"                 "delete"                 "Delete budgets"
   fi
 
   if [[ "$mode" != "amp-minus-observability" ]]; then

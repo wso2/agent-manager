@@ -825,6 +825,10 @@ func (c *llmController) DeleteLLMProvider(w http.ResponseWriter, r *http.Request
 			log.Warn("DeleteLLMProvider: provider has associated proxies", "ouID", ouID, "providerID", providerID)
 			utils.WriteErrorResponse(w, http.StatusConflict, utils.ErrLLMProviderHasProxies.Error())
 			return
+		case errors.Is(err, utils.ErrLLMProviderUsedByBudgets):
+			log.Warn("DeleteLLMProvider: provider is used by budgets", "ouID", ouID, "providerID", providerID)
+			utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
+			return
 		case errors.Is(err, utils.ErrLLMProviderUndeployFailed):
 			log.Error("DeleteLLMProvider: undeployment failed", "ouID", ouID, "providerID", providerID, "error", err)
 			utils.WriteErrorResponse(w, http.StatusConflict, utils.ErrLLMProviderUndeployFailed.Error())
@@ -880,6 +884,7 @@ func (c *llmController) CreateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid UUID in request")
 		return
 	}
+	proxy.Configuration.Annotations = map[string]string{models.AnnotationProjectID: projectName}
 
 	created, err := c.proxyService.Create(ctx, ouID, "system", proxy)
 	if err != nil {
@@ -1112,6 +1117,7 @@ func (c *llmController) UpdateLLMProxy(w http.ResponseWriter, r *http.Request) {
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid UUID in request")
 		return
 	}
+	proxy.Configuration.Annotations = map[string]string{models.AnnotationProjectID: projectName}
 
 	updated, err := c.proxyService.Update(proxyID, ouID, proxy)
 	if err != nil {

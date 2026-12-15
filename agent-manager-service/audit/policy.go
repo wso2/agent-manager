@@ -234,23 +234,28 @@ var actionOverrides = map[string]Action{
 	// the scope they belong to (events, project or agent), which says nothing
 	// about the operation.
 	// Shadow Agent Discovery: one manage permission gates every operation.
-	"POST /orgs/{orgName}/shadow-agents/connections":                                                      "shadow-connection:create",
-	"PUT /orgs/{orgName}/shadow-agents/connections/{connectionId}":                                        "shadow-connection:update",
-	"DELETE /orgs/{orgName}/shadow-agents/connections/{connectionId}":                                     "shadow-connection:delete",
-	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/test":                                  "shadow-connection:test",
-	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/runner-scans":                          "shadow-scan-token:issue",
-	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory":                             "shadow-inventory:upload",
-	"POST /orgs/{orgName}/shadow-agents/scans":                                                            "shadow-scan:create",
-	"DELETE /orgs/{orgName}/shadow-agents/scans":                                                          "shadow-scan:clear",
-	"DELETE /orgs/{orgName}/shadow-agents/scans/{scanId}":                                                 "shadow-scan:delete",
-	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/results":                                           "shadow-scan:publish",
-	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/cancel":                                            "shadow-scan:cancel",
-	"POST /orgs/{orgName}/shadow-agents/findings/{findingId}/onboarding":                                  "shadow-finding:onboard",
-	"PUT /orgs/{orgName}/shadow-agents/findings/{findingId}/hidden":                                       "shadow-finding:hide",
-	"DELETE /orgs/{orgName}/shadow-agents/findings/{findingId}":                                           "shadow-finding:delete",
-	"DELETE /orgs/{orgName}/shadow-agents/findings":                                                       "shadow-finding:clear",
-	"POST /orgs/{orgName}/events/destinations":                                                            "event-destination:create",
-	"PUT /orgs/{orgName}/events/destinations/{destinationId}":                                             "event-destination:update",
+	"POST /orgs/{orgName}/shadow-agents/connections":                             "shadow-connection:create",
+	"PUT /orgs/{orgName}/shadow-agents/connections/{connectionId}":               "shadow-connection:update",
+	"DELETE /orgs/{orgName}/shadow-agents/connections/{connectionId}":            "shadow-connection:delete",
+	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/test":         "shadow-connection:test",
+	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/runner-scans": "shadow-scan-token:issue",
+	"POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory":    "shadow-inventory:upload",
+	"POST /orgs/{orgName}/shadow-agents/scans":                                   "shadow-scan:create",
+	"DELETE /orgs/{orgName}/shadow-agents/scans":                                 "shadow-scan:clear",
+	"DELETE /orgs/{orgName}/shadow-agents/scans/{scanId}":                        "shadow-scan:delete",
+	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/results":                  "shadow-scan:publish",
+	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/cancel":                   "shadow-scan:cancel",
+	"POST /orgs/{orgName}/shadow-agents/findings/{findingId}/onboarding":         "shadow-finding:onboard",
+	"PUT /orgs/{orgName}/shadow-agents/findings/{findingId}/hidden":              "shadow-finding:hide",
+	"DELETE /orgs/{orgName}/shadow-agents/findings/{findingId}":                  "shadow-finding:delete",
+	"DELETE /orgs/{orgName}/shadow-agents/findings":                              "shadow-finding:clear",
+	"POST /orgs/{orgName}/events/destinations":                                   "event-destination:create",
+	"PUT /orgs/{orgName}/events/destinations/{destinationId}":                    "event-destination:update",
+	// Budgets are gated by the cost permissions, which name no operation.
+	"POST /orgs/{orgName}/budgets":                                                                        "budget:create",
+	"PUT /orgs/{orgName}/budgets/{budgetName}":                                                            "budget:update",
+	"DELETE /orgs/{orgName}/budgets/{budgetName}":                                                         "budget:delete",
+	"POST /orgs/{orgName}/budgets/import":                                                                 "budget:import",
 	"DELETE /orgs/{orgName}/events/destinations/{destinationId}":                                          "event-destination:delete",
 	"POST /orgs/{orgName}/events/destinations/{destinationId}/rotate-secret":                              "event-destination:rotate-secret",
 	"POST /orgs/{orgName}/events/destinations/{destinationId}/test":                                       "event-destination:test",
@@ -383,9 +388,11 @@ var actionOverrides = map[string]Action{
 	// authenticates with an api-key header checked inside each handler — so
 	// each needs an explicit action.
 	"POST /gateways/{gatewayId}/manifest": "gateway:push-manifest",
-	"GET /llm-providers/api-keys":         "api-key:sync",
-	"GET /llm-proxies/api-keys":           "api-key:sync",
-	"GET /apis/api-keys":                  "api-key:sync",
+	// A gateway's model price file.
+	"POST /gateways/{gatewayId}/pricing": "gateway:push-pricing",
+	"GET /llm-providers/api-keys":        "api-key:sync",
+	"GET /llm-proxies/api-keys":          "api-key:sync",
+	"GET /apis/api-keys":                 "api-key:sync",
 	// The gateway's startup sync. Reads expressed as POST because the ids go in
 	// the body; the batch carries the same resolved secrets as the per-artifact
 	// pulls.

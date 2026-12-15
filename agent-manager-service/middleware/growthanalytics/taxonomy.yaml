@@ -91,6 +91,10 @@ categories:
     name: "Events & Webhooks"
     description: "Outbound event destinations and the org, project, and agent subscriptions that route platform events to them."
 
+  - id: "cost-management"
+    name: "Cost management"
+    description: "Spend limits (budgets) on LLM traffic, and the cost and price views built on the usage gateways report."
+
   - id: "console"
     name: "Console Experience"
     description: "UI-only behaviour reported by the console, none of which reaches an API route. The third code segment groups it: navigation, intent, onboarding, playground, observability, utility, friction (errors, empty states, permission denials, expired sessions), and session."
@@ -1408,6 +1412,31 @@ features:
         - type: "count_distinct"
           dimension: "scope"
           label: "Subscription Scopes Used"
+
+  # ============================================================
+  # COST MANAGEMENT
+  # ============================================================
+
+  - code: "amp.cost-management.manage-budget"
+    name: "Budget Management"
+    description: "Create, update, delete, or bulk import budgets: spend limits on LLM traffic that gateways enforce."
+    category: "cost-management"
+    tier: "core"
+    status: "beta"
+    availability:
+      introduced_in: "2026.12.0"
+    tracking:
+      event_name: "amp.cost-management.manage-budget"
+      event_category: "adoption"
+      platforms: ["web", "api"]
+      dimensions:
+        - name: "action"
+          type: "enum"
+          values: ["created-budget", "updated-budget", "deleted-budget", "imported-budgets"]
+          required: true
+      aggregations:
+        - type: "count"
+          label: "Budget Changes"
 
   # ============================================================
   # CONSOLE EXPERIENCE

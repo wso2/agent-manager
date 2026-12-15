@@ -431,4 +431,21 @@ var (
 	// bindings is out of date (409 CONFLICT).
 	ErrMCPProxyBindingsChanged = errors.New("the MCP proxy has a binding this request does not cover; read it again and retry")
 	ErrMCPProxyURLChanged      = errors.New("the MCP proxy's URL moved to another host while this binding was saved; read it again and retry")
+	// Budgets and AI cost management.
+	ErrBudgetNotFound      = errors.New("budget not found")
+	ErrBudgetAlreadyExists = errors.New("a budget with this name already exists")
+	// ErrReferenceNotFound means a budget names a project, agent, LLM provider or API key that does not exist (400).
+	ErrReferenceNotFound = errors.New("referenced resource not found")
+	// ErrUnsupportedConsumer means a budget filter, split or exemption names a type budgets do not support (400).
+	ErrUnsupportedConsumer = errors.New("unsupported consumer type")
+	// ErrInvalidExpression means a CEL expression does not compile, has the wrong type or is too costly (400).
+	ErrInvalidExpression = errors.New("invalid expression")
+	// ErrChannelNotAvailable means a warning channel does not exist or is not available to the budget (400).
+	ErrChannelNotAvailable = errors.New("notification channel not available")
+	// ErrInvalidCSV means a budget import file is not a readable CSV of budgets (400).
+	ErrInvalidCSV = errors.New("invalid CSV")
+	// ErrLLMProviderUsedByBudgets means budgets filter on the LLM provider, so deleting it is refused (409).
+	ErrLLMProviderUsedByBudgets = errors.New("the LLM provider is used by budgets")
+	// ErrInvalidPricing means a pushed price file is not a usable model price list (400).
+	ErrInvalidPricing = errors.New("invalid pricing file")
 )
