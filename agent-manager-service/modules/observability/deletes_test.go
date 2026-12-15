@@ -39,10 +39,10 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
 )
 
-// queueDB is a SQLite database with the module's tables.
+// queueDB is a SQLite database with the module's tables, foreign keys on as amp has them.
 func queueDB(t *testing.T) *gorm.DB {
 	t.Helper()
-	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
+	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=foreign_keys(1)&_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
 	db, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
 	files, err := fs.Glob(migrations, "migrations/sqlite/*.sql")
@@ -195,4 +195,31 @@ func TestLeaseTakesTheLeastTriedFirst(t *testing.T) {
 			Update("claimed_until", time.Now().UTC().Add(-time.Second)).Error)
 	}
 	assert.Len(t, seen, 3, "each delete is leased once before any is leased twice")
+}
+
+// TestAgentDeletedDeletesItsMonitors: a deleted agent's monitors go, with their evaluators; other agents' stay.
+func TestAgentDeletedDeletesItsMonitors(t *testing.T) {
+	w := newEvalWorld(t)
+	var a, b MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &a))
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("speed", eval("latency_performance", "Latency", nil)), nil))
+	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &b))
+
+	d := deletes{db: func() *gorm.DB { return w.db }, log: slog.New(slog.DiscardHandler)}
+	event := agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)
+	require.NoError(t, d.agentDeleted(context.Background(), event))
+	require.NoError(t, d.agentDeleted(context.Background(), event), "a redelivery")
+
+	var n int64
+	require.NoError(t, w.db.Table(monitorsTable).Where("org_id = ?", orgA).Count(&n).Error)
+	assert.Zero(t, n, "both of the agent's monitors are gone")
+	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("org_id = ?", orgA).Count(&n).Error)
+	assert.Zero(t, n)
+	require.NoError(t, w.db.Table(monitorsTable).Where("id = ?", b.ID).Count(&n).Error)
+	assert.Equal(t, int64(1), n, "orgB's agent keeps its monitor")
+	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("monitor_id = ?", b.ID).Count(&n).Error)
+	assert.Equal(t, int64(1), n)
+	require.NoError(t, w.db.Table(spanDeletesTable).Where("org_id = ? AND agent_id = ?", orgA, agent1).Count(&n).Error)
+	assert.Equal(t, int64(1), n, "the span delete is still queued, once")
+	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, nil))
 }

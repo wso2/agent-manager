@@ -15,7 +15,7 @@
 // under the License.
 
 // Package observability is an installable module for an organization's
-// traces. Their content is served by observability-query, outside amp.
+// traces and evaluation settings. Trace content is served by observability-query, outside amp.
 package observability
 
 import (
@@ -53,21 +53,26 @@ func (module) Manifest() modkit.Manifest {
 	return modkit.Manifest{
 		Name:        Name,
 		DisplayName: "Observability",
-		Description: "Traces of the organization's agents",
+		Description: "Traces of the organization's agents, and the evaluators and monitors that score them",
 		CoreAPI:     modkit.CoreAPIVersion,
-		Permissions: []modkit.Permission{
+		Permissions: append([]modkit.Permission{
 			{Name: PermTracesRead, DisplayName: "Read Traces", Description: "Read the organization's traces"},
-		},
-		Subscribes: []string{modkit.EventAgentDeleted},
-		RoleGrants: map[string][]string{
-			"Agent Manager Admin": {PermTracesRead},
-			"Developer":           {PermTracesRead},
-			"AI Lead":             {PermTracesRead},
-			"Platform Engineer":   {PermTracesRead},
-		},
-		Workloads: workloads,
-		Settings:  controlSettings,
+		}, evaluationPermissions...),
+		Subscribes:   []string{modkit.EventAgentDeleted},
+		RoleGrants:   roleGrants(),
+		AuditActions: evaluationAuditActions,
+		Workloads:    workloads,
+		Settings:     controlSettings,
 	}
+}
+
+// roleGrants gives every role trace:read and its evaluation permissions.
+func roleGrants() map[string][]string {
+	grants := map[string][]string{}
+	for role, perms := range evaluationGrants {
+		grants[role] = append([]string{PermTracesRead}, perms...)
+	}
+	return grants
 }
 
 // QueryWorkload is observability-query, the data plane's query service.
@@ -113,6 +118,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		return err
 	}
 	observabilityControlRoutes(rt, setup)
+	evaluationRoutes(rt)
 	d := deletes{db: rt.DB, log: rt.Logger()}
 	rt.Subscribe(modkit.EventAgentDeleted, d.agentDeleted)
 	rt.HandleInternal(http.MethodPost, obsproto.PathLease, obsproto.ScopeTracesDelete, d.lease)

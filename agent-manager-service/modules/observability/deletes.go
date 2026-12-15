@@ -67,7 +67,7 @@ type deletes struct {
 	log *slog.Logger
 }
 
-// agentDeleted handles agent.deleted by queuing the agent's span delete. The
+// agentDeleted handles agent.deleted by deleting the agent's monitors and queuing its span delete. The
 // core records the event in the delete's transaction and redelivers it until
 // this succeeds; a redelivery keeps the queued row. The organization comes
 // from the event, and from its data only when the event names none. An event
@@ -89,7 +89,11 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 		d.log.Error("observability: agent.deleted event names no org or agent UUID", "event", e.ID)
 		return nil
 	}
-	_, err := dbx.InsertIfAbsent(d.db().WithContext(ctx), &spanDelete{
+	db := d.db().WithContext(ctx)
+	if err := db.Where("org_id = ? AND agent_id = ?", org, agent.ID).Delete(&monitorRow{}).Error; err != nil {
+		return err
+	}
+	_, err := dbx.InsertIfAbsent(db, &spanDelete{
 		ID: uuid.NewString(), OrgID: org, AgentID: agent.ID, CreatedAt: dbx.Now(),
 	})
 	return err
