@@ -171,22 +171,30 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 2. Put a secret ID in `secrets/openbao-secret-id` next to `amp.yaml`. The secret ID lets anyone who reads it log in to OpenBao as AMP, so create the file readable by its owner only (`0600`) from the start, never world-readable. The folder is git-ignored and mounted read-only into `amp-init` and `amp-api` at `/run/secrets`; a read-only mount does not restrict who can read the file on the host.
 
    ```bash
-   # An earlier Docker run may have created this directory as root.
-   mkdir -p secrets
-   if [ ! -O secrets ]; then sudo chown "$(id -u):$(id -g)" secrets; fi
-   chmod 700 secrets
-   (umask 077 && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id)
+   write_secret_id() (
+     set -eu
+     umask 077
+     mkdir -p secrets
+     # An earlier Docker run may have created this directory as root.
+     if [ ! -O secrets ]; then sudo chown "$(id -u):$(id -g)" secrets; fi
+     if [ "$(uname -s)" = Linux ]; then
+       sudo chgrp 1000 secrets
+       chmod 0710 secrets
+     else
+       chmod 0700 secrets
+     fi
+     tmp=$(mktemp secrets/.secret-id.XXXXXX)
+     trap 'rm -f "$tmp"' EXIT
+     chmod 0600 "$tmp"
+     "$1" write -f -field=secret_id auth/approle/role/amp-api/secret-id > "$tmp"
+     grep -q '[^[:space:]]' "$tmp"
+     if [ "$(uname -s)" = Linux ]; then sudo chown 1000:1000 "$tmp"; fi
+     mv -f "$tmp" "secrets/$2"
+   )
+   write_secret_id bao openbao-secret-id
    ```
 
-   The API runs as UID and GID 1000. On Linux, let that group traverse the directory and give UID 1000 ownership of the file. Keep the file at mode `0600`. The directory stays owned by the installer so they can replace the file during rotation.
-
-   ```bash
-   sudo chgrp 1000 secrets
-   chmod 0710 secrets
-   sudo chown 1000:1000 secrets/openbao-secret-id
-   ```
-
-   On macOS with Colima or Docker Desktop, files you own appear as owned by the container user, so no `chown` is needed.
+   Run the function directly in Bash. Stop if it fails. It creates a private file in the same directory and replaces the destination only after the command succeeds and returns a nonempty ID. On Linux, UID 1000 owns the file and GID 1000 can traverse the directory. The installer owns the directory and can replace the file during rotation.
 
 3. Uncomment the OpenBao block in `amp.yaml` and set the address, role ID and mount:
 
@@ -203,19 +211,15 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 
 4. For a new stack, run `docker compose up -d`. If the stack is already running, run `docker compose up -d --force-recreate --no-deps amp-api` after changing the vault settings. The API reads `amp.yaml` at startup, and editing the mounted file alone leaves the running API on its previous provider.
 
-   Check `/healthz` after startup. It reports 503 while OpenBao is unreachable, sealed, refuses the login or token, the token lacks a capability in the policy, or the mount is not KV v2.
+   Check `/healthz` after startup. A vault check failure returns 503, for example when the server is sealed, the mount is incompatible, or the active token lacks the tested credential permissions. A 200 response can come from a cached token even after renewal and login fail, until its lease expires. The check does not test `renew-self` or guarantee that the next login will succeed.
 
 `addr` must be reachable from inside the container and use `https://`; plain `http://` is accepted only for `localhost`. For a disposable development server on the host (`http://host.docker.internal:8200`), also set `allow_insecure_http: true` under `openbao:`; it sends credentials unencrypted.
 
-AMP reads the secret ID file on every login. To rotate it, write the new secret ID to a file created with the same permissions, move it over the old one, wait for the next login (at most `token_max_ttl`), then destroy the old secret ID:
+AMP reads the secret ID file at each AppRole login. Rotate the ID before its TTL or use limit runs out.
 
-```bash
-(umask 077 && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id.new)
-sudo chown 1000:1000 secrets/openbao-secret-id.new   # Linux only
-mv secrets/openbao-secret-id.new secrets/openbao-secret-id
-bao write auth/approle/role/amp-api/secret-id/destroy secret_id=OLD_SECRET_ID
-```
- A secret ID with a TTL or use limit must be replaced before it runs out, or logins fail and `/healthz` reports 503 once the current token expires.
+1. Keep the old ID or its accessor in secure storage for rollback and revocation. Run `write_secret_id bao openbao-secret-id` from step 2 again. If it fails, stop and keep the old ID active.
+2. Restart `amp-api` to clear its token cache or wait for a fresh AppRole login. Confirm a successful login with the replacement in the vault audit log for each API instance. If login fails, restore the previous file securely and keep the old ID active.
+3. Only after every instance has logged in with the replacement, revoke the old ID using its accessor at `auth/approle/role/amp-api/secret-id-accessor/destroy`.
 
 For development you can use a fixed token instead: leave out `auth_method` and the `approle_*` keys and set `token: "${file:/run/secrets/openbao-token}"`, creating that file with the same permissions. AMP never renews a fixed token, so when it expires, replace the file and restart `amp-api`. [database-schema.md](../../docs/platform/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
 
