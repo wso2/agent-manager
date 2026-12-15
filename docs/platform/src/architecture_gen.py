@@ -117,10 +117,11 @@ reg("console", 318, 404, 190, 150)
 sub("core", 520, 404, 290, 234,
     "<b>Core</b><br/>one REST API under /api/v1, from one OpenAPI spec, and an MCP server<br/><br/>"
     "projects, external agents and their tokens, per org (from the token)<br/>"
-    "LLM providers, LLM provider templates and MCP servers<br/>"
+    "LLM providers, LLM provider templates, MCP servers and subscription plans<br/>"
     "RBAC, audit log, events, secrets<br/>"
     "a module's operations answer <b>501 module_disabled</b> while the module is off<br/>"
-    "provides identity.directory/v1 (the platform ThunderID)<br/>"
+    "<i>provides identity.directory/v1 (the platform ThunderID) · uses subscription.plan-offers/v1, "
+    "subscription.plan-subscriptions/v1</i><br/>"
     "at start on SQLite: migrates the database (one runner); with file sign-in, sets up the trial org",
     GREEN, "#F2FBF7")
 reg("core", 520, 404, 290, 234)
@@ -133,12 +134,12 @@ sub("modhost", 870, 404, 432, 356,
 reg("modhost", 870, 404, 432, 356)
 MODS = (
     ("mod_gw", 476, "<b>ai-gateway</b> · on by default<br/>"
-     "gateways, LLM and MCP proxies, A2A, agent API keys and identities; keeps each LLM provider's "
+     "gateways, LLM and MCP proxies, A2A, agent API keys and identities, gateway keys for spans; keeps each LLM provider's "
      "gateway configuration; its MCP proxies front the core's MCP servers<br/>"
      "<i>provides subscription.plan-offers/v1 · uses subscription.plans/v1, identity.directory/v1</i>"),
     ("mod_hub", 588, "<b>ai-hub</b> · on when COMPOSE_PROFILES names it<br/>"
-     "subscription plans for MCP servers and agents; developer portal webhook secrets<br/>"
-     "<i>provides subscription.plans/v1 · uses subscription.plan-offers/v1</i>"),
+     "developer portal subscriptions and webhook secrets; copies portal plans into the core<br/>"
+     "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
      "tells agents where to send spans and where to read traces, and queues a deleted agent's "
      "span deletes; never opens the trace store"),
@@ -164,7 +165,9 @@ comp("gw", 1400, 330, 580, 180, INDIGO, "AI Gateway",
      "• outbound: LLM and MCP proxies, guardrails, token and cost limits<br/>"
      "• gateway-controller connects to amp-api's internal port (:9243) with the registration token "
      "and receives its APIs over a WebSocket<br/>"
-     "• gateway-runtime (Envoy) serves the traffic on :19080",
+     "• gateway-runtime (Envoy) serves the traffic on :19080<br/>"
+     "• with observability on, gateway-runtime reads gateway-runtime.toml (tracing on) and sends each LLM call's "
+     "span, with the gateway key amp-api writes, to the collector",
      logos=[IMG["gw_logo0"]],
      prod="the ai-gateway module registers the default gateway at startup · more per org",
      prod_color=INDIGO)
@@ -175,13 +178,15 @@ text("obs_lbl", 1400, 598, 580, 20, "OBSERVABILITY DATA PLANE", size=13, color=O
 text("obs_sub", 1400, 620, 580, 18,
      "profile observability (COMPOSE_PROFILES) · also turns the module on · settings in observability.yaml", size=11)
 sub("o_query", 1400, 650, 280, 120,
-    "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here); "
+    "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
+    "with the AI Gateway's spans joined in by trace ID; "
     "heartbeats to amp-api's internal port, leases span deletes, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,
     "<b>otel-collector</b> · :4318 OTLP/HTTP<br/>checks each agent key against amp-api's public keys, "
-    "then writes the spans",
+    "then writes the spans<br/><br/>"
+    ":4319 OTLP/gRPC, internal: takes only gateway keys, checked against the keys file the ai-gateway module writes",
     ORANGE, "#FFFFFF")
 reg("o_coll", 1700, 650, 280, 120)
 comp("o_ch", 1400, 800, 580, 74, BLUE, "ClickHouse · trace store",
@@ -212,7 +217,7 @@ chip("s_init", 300, 1040, 260, 140,
 chip("s_tsetup", 600, 1040, 260, 66,
      "<b>thunder-setup</b> · one-shot<br/>renders ThunderID's own configuration and applies the bootstrap")
 chip("s_gwcfg", 600, 1114, 260, 66,
-     "<b>gateway-config</b> · one-shot<br/>renders the gateway's config.toml, keys and certificate, with the token")
+     "<b>gateway-config</b> · one-shot<br/>renders the gateway's two settings files, keys and certificate, with the token")
 chip("s_thunder", 900, 1040, 230, 66, "<b>thunder</b><br/>ThunderID, :8080")
 chip("s_api", 1170, 1040, 230, 66, "<b>amp-api</b><br/>API, console and modules; registers the default gateway")
 chip("s_ctl", 1440, 1040, 250, 66, "<b>gateway-controller</b><br/>connects with the registration token")
@@ -257,6 +262,8 @@ label("l_llm", 1344, 256, 90, "LLM, MCP,<br/>to agents", INDIGO, align="right", 
 edge("f_ext_obs", [(2020, 190), (2020, 221)], ORANGE, "a_ext", "lb_obs")
 edge("f_obs_coll", [(2020, 239), (2020, 710), (1980, 710)], ORANGE, "lb_obs", "o_coll")
 label("l_spans", 1880, 256, 132, "spans (OTLP)", ORANGE, align="right")
+edge("f_gw_coll", [(1930, 510), (1930, 650)], ORANGE, "gw", "o_coll")
+label("l_gwspans", 1814, 546, 108, "gateway spans<br/>internal :4319", ORANGE, align="right", h=28)
 
 # control plane
 edge("f_core_mod", [(810, 560), (870, 560)], GREEN, "core", "modhost")

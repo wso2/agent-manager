@@ -1,13 +1,13 @@
 # Subscription plans for MCP proxies
 
-How an MCP proxy limits its agents with subscription plans, and what has to be in place for a plan to be enforced. The `ai-hub` module holds the plans and the subscriptions; the `ai-gateway` module offers plans on MCP proxies and sends both to the gateways; the gateway enforces them.
+How an MCP proxy limits its agents with subscription plans, and what has to be in place for a plan to be enforced. Plans are core resources, like projects and MCP servers: the core keeps them and serves their API whichever modules are on. The `ai-hub` module copies in a developer portal's plans and keeps the subscriptions made there; the `ai-gateway` module offers plans on MCP proxies and sends plans and subscriptions to the gateways; the gateway enforces them.
 
 ## The pieces
 
 | Piece | Where | What it is |
 |---|---|---|
-| Plan | `ai-hub`, **Manage › Subscription Plans** or `/api/v1/subscription-plans` | A set of conditions: `tool-call-count`, `request-count` and `token-count`, each with limit windows and `onExceed` (`reject` answers 429, `allow` only logs), and `custom` conditions, each with its own id and key-value settings for a custom policy |
-| Offer | `ai-gateway`, the MCP proxy's **Subscription Plans** tab, or `subscriptionPlans` on the MCP proxy API | The plans an MCP proxy offers, for every endpoint |
+| Plan | The core, **Manage › Subscription Plans** or `/api/v1/subscription-plans` (permissions `subscription_plan:read`, `:create`, `:update` and `:delete`, which deprecates) | A set of conditions: `tool-call-count`, `request-count` and `token-count`, each with limit windows and `onExceed` (`reject` answers 429, `allow` only logs), and `custom` conditions, each with its own id and key-value settings for a custom policy |
+| Offer | `ai-gateway`, the MCP proxy's **Subscription Plans** tab, or `subscriptionPlans` on the MCP proxy API; the tab is there while `ai-hub` is on, which brings the subscriptions | The plans an MCP proxy offers, for every endpoint |
 | Subscription | `ai-hub`, copied in from the developer portal | A subscriber's subscription to an MCP proxy on one of its plans, with a subscription key |
 | Policies | The MCP proxy's endpoint policies | `subscription-validation` v2 checks the key; `subscription-tool-ratelimit` v1 holds the subscriber to the plan's tool-call limits |
 
@@ -42,23 +42,39 @@ status:                      # observed by the server, ignored on input
 - A list is `{list, count, pagination}`, each item a whole document; its `status` has no `usage`. Current plans come first, then deprecated ones, each newest first, on every page.
 - The older single-limit form is still taken as `spec.limits`, and read as a request-count condition; it isn't returned.
 
+## Default plans
+
+A new organization starts with seven plans, made here (origin `ai-control-plane`) and active, which can be changed or deprecated like any other:
+
+| Plan (handle) | Condition |
+|---|---|
+| Tool Calls Bronze (`tool-calls-bronze`) | 100 tool calls per minute |
+| Tool Calls Silver (`tool-calls-silver`) | 200 tool calls per minute |
+| Tool Calls Gold (`tool-calls-gold`) | 500 tool calls per minute |
+| Tokens Bronze (`tokens-bronze`) | 10,000 tokens (total) per minute |
+| Tokens Silver (`tokens-silver`) | 20,000 tokens per minute |
+| Tokens Gold (`tokens-gold`) | 50,000 tokens per minute |
+| Unlimited (`tool-calls-and-tokens-unlimited`) | none |
+
+Each limit rejects over it (`onExceed: reject`). Their handles are ones a developer portal doesn't send (a portal's own plans are named, for example, `Unlimited` or `requests-gold`), so a portal's plan is still copied in rather than refused as a handle made here. They are created with the organization (with its default environment, on its first request), so an organization that exists already never gets them. `DEFAULT_SUBSCRIPTION_PLANS_ENABLED=false` turns them off.
+
 ## Changing and deprecating a plan
 
-- **In use.** A plan with subscriptions is in use: it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change, and are only saved here. Offering a plan on an MCP proxy doesn't put it in use. To change what subscribers get, make a new plan.
+- **In use.** A plan with subscriptions is in use (the core counts them through the AI Hub's `subscription.plan-subscriptions/v1` capability; while `ai-hub` is off, its plan hook still refuses these changes for a plan with subscriptions, though the usage shows none): it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change, and are only saved here. Offering a plan on an MCP proxy doesn't put it in use. To change what subscribers get, make a new plan.
 - **No delete, only deprecate.** `DELETE /subscription-plans/{name}` (the console's **Deprecate**) is a soft delete, allowed in use or not, and answers with the deprecated plan. A deprecated plan stays, read only, for the subscriptions on it:
   - it can't be changed, its status included (`409 SUBSCRIPTION_PLAN_DEPRECATED`), and its handle can't be used again;
-  - it can't be offered on an MCP proxy. An MCP proxy that already offers it keeps it, but its plans can't change otherwise until it is removed (unticked); saving the proxy's other settings still works;
+  - it can't be offered on an MCP proxy anew. An MCP proxy that already offers it keeps it whatever else its plans change, until it is removed (unticked); once removed it can't be added back. The console's **Deprecate** dialog says how many MCP proxies offer the plan;
   - it takes no new subscriptions, and no subscription can move onto it; the developer portal's delivery is refused with `409 SUBSCRIPTION_PLAN_DEPRECATED`, which it doesn't retry. Subscriptions already on it keep working and can still change;
   - gateways still get it, with its subscriptions, and pull it when they connect.
 - **Origin.** A plan made here has the origin `ai-control-plane`; one the developer portal copies in has the portal's name, `developer-portal` unless the module's `webhook_source_name` setting (`MODULE_AI_HUB_WEBHOOK_SOURCE_NAME`) names it. The portal can't create a plan with the handle of a plan made elsewhere (`409 SUBSCRIPTION_PLAN_ORIGIN_CONFLICT`).
-- **From the developer portal.** The portal creates, changes and deletes its plans by webhook (`subscription_plan.*`). A deletion there deprecates the plan here; a later change of it is ignored, and a plan made there again with its handle is refused (`409`).
+- **From the developer portal.** The portal creates, changes and deletes its plans by webhook (`subscription_plan.*`), which the `ai-hub` module receives and copies into the core (`rt.Core().ApplySubscriptionPlanSourceChange` and `DeprecateSubscriptionPlanFromSource`), with the same rules as a plan made here. A deletion there deprecates the plan here; a later change of it is ignored, and a plan made there again with its handle is refused (`409`).
 
 ## End to end
 
 ```
  developer portal                      AI Control Plane                                   AI gateway
  ───────────────                       ────────────────                                   ──────────
- plan (refId = ACP plan handle) ──webhook subscription_plan.*──▶ ai-hub plan
+ plan (refId = ACP plan handle) ──webhook subscription_plan.*──▶ ai-hub ──▶ core plan
  MCP server (referenceId = ACP MCP proxy handle, offering the plan)
                                        MCP proxy offers the plan, policies attached ──deploy──▶ MCP route
  subscribe ─▶ subscription key
@@ -68,9 +84,9 @@ status:                      # observed by the server, ignored on input
 ```
 
 1. **The plan.** Make it in the ACP, or in the developer portal, which copies it in by webhook (the portal plan's `refId` is the ACP plan's handle). A plan doesn't reach the gateways when it is made or changed: it reaches them with its first subscription.
-2. **The offer.** On the MCP proxy, tick the plans it offers. Only an active plan that isn't deprecated can be added; the tab marks an offered plan that has since been deactivated or deprecated.
+2. **The offer.** On the MCP proxy, tick the plans it offers. Only an active plan that isn't deprecated can be added. An offered plan since deactivated or deprecated stays ticked, marked with an **Inactive** or **Deprecated** status chip, and the offer can still change around it; once it is unticked it leaves the list.
 3. **The policies.** Attach `subscription-validation` v2 and `subscription-tool-ratelimit` v1 to every endpoint (the tab offers to when a plan is ticked), and save to deploy them.
-4. **The portal's MCP server.** Its `referenceId` is the ACP MCP proxy's handle, and it offers the same plans (by the portal plan's id). The portal lets only one MCP server use a `referenceId`.
+4. **The portal's MCP server.** Publish the MCP proxy to the AI Hub (save its draft listing with `PUT /api/v1/api-portals/{portalHandle}/mcp-proxies/{proxyId}/draft`, then `POST .../publish`), or set it up in the portal: its `referenceId` is the ACP MCP proxy's handle, and it offers the same plans (by the portal plan's id). The portal lets only one MCP server use a `referenceId`. Publishing creates each plan the listing offers on the portal when the portal lacks it, and updates its name and request limits when they differ.
 5. **Subscribe** in the portal. The portal sends `subscription.created` to the ACP with the key sealed; the ACP stores it (the key in the core's secret store) and sends its plan, then the subscription, to the gateways. A subscribed plan is in use. A subscription to a deprecated plan is refused.
 6. **Call** the MCP proxy with the key in the `Subscription-Key` header.
 
@@ -95,7 +111,7 @@ So one organization can take deliveries from several portals (a secret each), ea
 | A plan has **request** limits | They aren't enforced on MCP proxies: every MCP protocol message (`initialize`, `tools/list`, pings) is a request. Only tool-call limits are. |
 | A plan has **token** conditions | Not enforced on MCP proxies: MCP calls carry no LLM tokens. |
 | A plan has **custom** conditions | Enforced by a custom policy you provide and attach to the endpoint after `subscription-validation` v2, which puts the subscriber's plan conditions, custom ones included, in the request's metadata (`x-wso2-subscription-plan-conditions`) for the policy to read. Without such a policy, a custom condition limits nothing. |
-| The `ai-hub` module is off | The gateways keep what they have until they reconnect, then pull no plans and no subscriptions, and calls get 403 while `subscription-validation` is attached. |
+| The `ai-hub` module is off | Plans can still be made, changed and deprecated (they are the core's), but no developer portal delivery is taken, plans count no subscriptions, and the MCP proxy's **Subscription Plans** tab is gone. The gateways keep what they have until they reconnect, then pull no plans and no subscriptions, and calls get 403 while `subscription-validation` is attached. |
 
 ## Which MCP proxies
 
@@ -103,7 +119,7 @@ An MCP server is registered in the core (**MCP Servers** in the console, `/api/v
 
 ## The policy catalog
 
-The console lists an MCP proxy's policies from the policy hub, keeping those every gateway of the organization reports. The policy hub doesn't list `subscription-validation` or `subscription-tool-ratelimit` under MCP yet, so the console adds them, with their gateway version, while every gateway reports them. Once the policy hub lists them, its entries are used.
+The console lists every MCP policy the policy hub named by `CONSOLE_GUARDRAILS_CATALOG_URL` has, each saved at its major version. A policy every gateway of the organization runs at that major version can be added, and its settings are those of the minor version the gateways run. The others are listed with the reason they can't be added. The policy hub doesn't list `subscription-validation` or `subscription-tool-ratelimit` under MCP yet, so the console adds them, with their gateway version, while every gateway reports them. Once the policy hub lists them, its entries are used.
 
 ## What the gateways get
 

@@ -16,14 +16,14 @@ W, H = 2880, 1720
 AREAS = {
     "tenancy": dict(name="Tenancy", color="#2563eb", fill="#eff6ff"),
     "agents": dict(name="Agents and identity", color="#059669", fill="#ecfdf5"),
-    "providers": dict(name="LLM providers and MCP servers", color="#be185d", fill="#fdf2f8"),
-    "gateway": dict(name="Gateway module: gateways, artifacts, LLM and MCP", color="#7c3aed", fill="#f5f3ff",
+    "providers": dict(name="LLM providers, MCP servers, plans", color="#be185d", fill="#fdf2f8"),
+    "gateway": dict(name="Gateway module: gateways, artifacts, LLM, MCP, budgets and cost", color="#7c3aed", fill="#f5f3ff",
                     module="ai_gateway"),
-    "secrets": dict(name="Secrets", color="#dc2626", fill="#fef2f2"),
+    "secrets": dict(name="Secrets and identity providers", color="#dc2626", fill="#fef2f2"),
     "events": dict(name="Events and webhooks", color="#0891b2", fill="#ecfeff"),
     "audit": dict(name="Audit log and console usage", color="#b45309", fill="#fffbeb"),
     "internal": dict(name="Internals (workers)", color="#475569", fill="#f8fafc"),
-    "hub": dict(name="AI Hub module: subscription plans, API portals and portal webhooks", color="#c2410c", fill="#fff7ed",
+    "hub": dict(name="AI Hub module: subscriptions, API portals and portal webhooks", color="#c2410c", fill="#fff7ed",
                 module="ai_hub"),
     "obs": dict(name="Observability module: control part", color="#4d7c0f", fill="#f7fee7",
                 module="observability"),
@@ -45,7 +45,7 @@ ORG_ID = {
     "project": "org's id, no FK", "env": "org's id, no FK", "secret": "org's id, no FK",
     "cprov": "org's id, no FK", "ctmpl": "org's id, no FK", "cmcp": "org's id, no FK",
     "dest": "org's id, no FK", "outbox": "org's id, no FK", "modev": "org's id, no FK",
-    "wlcred": "org's id, optional",
+    "wlcred": "org's id, optional", "idp": "org's id, no FK", "okey": "org's id, no FK",
     "agent": "same org as its parent", "labels": "same org as its parent",
     "identity": "same org as its parent", "sub": "same org as its parent",
     "subfilt": "same org as its parent", "destproj": "same org as its parent",
@@ -256,10 +256,12 @@ card("agent", "agents", 60, AY, 250, "Agent", "agents",
 card("labels", "agents", 360, AY, 240, "Agent label", "agent_labels",
      "Key/value tags for filtering agents.",
      [("label_key", ""), ("label_value", "")], rel="Up to 10 per agent.")
-card("identity", "agents", 360, 0, 240, "Agent identity", "agent_identities",
-     "The agent's identity in Thunder, plus the queue that provisions it.",
-     [("thunder_agent_id", ""), ("thunder_client_id", ""), ("status", "pending ... completed | failed"),
-      ("next_retry_at", "")],
+card("identity", "agents", 360, 0, 240, "Agent identity",
+     "agent_identities, agent_external_identities, agent_external_identity_issuers",
+     "The agent's identity in Thunder and the queue that provisions it, or the identity it has in a trusted IdP.",
+     [("source", "trusted IdP"), ("issuer", "token issuer"), ("claims", "agent identifiers"),
+      ("thunder_agent_id", "Thunder binding"), ("thunder_client_id", "Thunder binding"),
+      ("status", "pending ... completed | failed"), ("next_retry_at", "")],
      rel="Client secrets are never stored.", chips=["env", "queue"])
 card("gwset", "agents", 360, 0, 240, "Agent gateway settings", "agent_gateway_settings",
      "How the gateway protects calls to this agent.",
@@ -321,6 +323,12 @@ card("cmanaged", "providers", 420, 0, 220, "Managed resource", "managed_resource
      [("kind", "+ resource_id, the row"), ("manager", "the module"), ("revision", "last applied")],
      rel="Locks the row for users until it is released.")
 cards["cmanaged"].y = cards["cmcp"].y + cards["cmcp"].h + 70
+card("cplan", "providers", 420, 0, 220, "Subscription plan", "subscription_plans, subscription_plan_conditions",
+     "An org's plans for MCP proxies, with their conditions in order. A developer portal's are copied in by the AI Hub.",
+     [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
+      ("condition_type", "request, tool-call or token count | custom")],
+     rel="Deprecated, never deleted.")
+cards["cplan"].y = cards["cmanaged"].y + cards["cmanaged"].h + 70
 
 # ---------------------------------------------------------------- Gateway area
 GY = TOP
@@ -333,10 +341,10 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
      "An AI gateway that serves agent, LLM and MCP traffic. Any number per org.",
      [("name", "unique per org"), ("functionality_type", "ingress | egress | both"),
       ("hosting", "managed | self_hosted"), ("vhost", ""), ("runtime_url", "")])
-card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens, IdPs and sync",
-     "gateway_tokens, gateway_identity_providers, gateway_events, gateway_event_states",
-     "How the gateway authenticates, which token issuers it trusts, and the change feed it syncs from.",
-     [("token_prefix", "unique"), ("status", "active | revoked"), ("issuer, jwks_uri", "trusted IdP"),
+card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
+     "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
+     "How the gateway authenticates, the keys it sends spans with, and the change feed it syncs from.",
+     [("token_prefix", "unique"), ("status", "active | revoked"), ("public_key", "gateway key, spans only"),
       ("seq, action", "change-feed entry")])
 RY = 620
 card("apikeys", "gateway", 975, RY, 245, "API key", "api_keys",
@@ -384,6 +392,25 @@ card("endpoint", "gateway", 1745, BY, 232, "MCP endpoint", "mcp_proxy_endpoints,
      [("configuration", "policies, security"), ("artifact_id", "per env")],
      chips=["env"])
 
+UY = max(cards[k].y + cards[k].h for k in ("tmpl", "scopes", "endpoint")) + 70
+card("budget", "gateway", 975, UY, PW, "Budget", "budgets",
+     "A limit on LLM spend in a period: what it covers, who is exempt, and who is warned.",
+     [("name", "unique per org"), ("budget_key", "unique per org; gateways count under it"),
+      ("limit_config", "amount, period, action; JSON"), ("filters, exemptions", "JSON"),
+      ("thresholds, channels", "warnings; JSON")])
+card("busage", "gateway", 975, 0, PW, "Budget usage", "budget_usage",
+     "What gateways report a budget has spent in a period, one row per source.",
+     [("budget_id", "the budget"), ("budget_usage_id", "what is counted"), ("period_start", ""),
+      ("source", "a gateway's counter"), ("spent", "USD, as text")])
+cards["busage"].y = cards["budget"].y + cards["budget"].h + 60
+card("cost", "gateway", 1500, UY, TW, "Cost usage", "cost_usage",
+     "What LLM traffic cost per month and combination, as gateways report it. Kept 3 months.",
+     [("month", ""), ("cost_key", "the combination"), ("source", "a gateway's counter"),
+      ("dimensions", "JSON: project, user, model"), ("cost", "USD, as text")])
+card("prices", "gateway", 1745, UY, 232, "Model price", "model_prices",
+     "The org's catalog of model prices, filled from the price files gateways post. Read-only in the API.",
+     [("model", "unique per org"), ("provider", ""), ("*_per_million", "input, output, cached input; USD")])
+
 # ---------------------------------------------------------------- Right column
 RX = 2050
 card("secret", "secrets", RX, TOP, 300, "Secret", "secrets, secret_jobs",
@@ -391,8 +418,19 @@ card("secret", "secrets", RX, TOP, 300, "Secret", "secrets, secret_jobs",
      [("owner_kind, owner_id", "who uses it; mod:<module> for modules"), ("provider", "db | vault name"),
       ("ciphertext", "AES-256-GCM"), ("key_id", "for key rotation"), ("external_ref", "vault path"),
       ("action", "job: promote | destroy")], chips=["queue"])
+SY2 = cards["secret"].y + cards["secret"].h + 40
+card("idp", "secrets", RX, SY2, 300, "Identity provider", "identity_providers",
+     "An OAuth2 server that issues the org's tokens. The platform registers clients on it, or records ones made there.",
+     [("name", "unique per org"), ("type", "fixed once created"), ("config", "JSON: endpoints, issuer, JWKS URI"),
+      ("credential_ref", "its provisioning credential's secret")], chips=["secret"])
+card("okey", "secrets", RX + 400, SY2, 300, "OAuth2 key", "oauth2_keys",
+     "An OAuth2 client on an identity provider. Its consumer secret is never stored.",
+     [("name", "unique per org"), ("consumer_key", "unique per identity provider"),
+      ("registration_token_ref", "its RFC 7592 token's secret")],
+     rel="Its identity provider can't be deleted while it has keys.", chips=["secret"])
+SECRET_CARDS = ["secret", "idp", "okey"]
 
-EY = cards["secret"].y + cards["secret"].h + 36 + 22 + 58 + 40
+EY = max(cards[k].y + cards[k].h for k in SECRET_CARDS) + 36 + 22 + 58 + 40
 ECW, ESP = 240, 265
 card("sub", "events", RX, EY, ECW, "Event subscription", "event_subscriptions",
      "Which events to send where, for the org, a project or an agent.",
@@ -477,22 +515,21 @@ for key, t, tb, p in outside:
 # ---------------------------------------------------------------- AI Hub and observability modules
 # Placed in their own row, below the areas above, in the Areas section.
 HW = 300
-card("hplan", "hub", 60, 0, HW, "Subscription plan", "subscription_plans, subscription_plan_conditions",
-     "An org's plans for MCP proxies, with their conditions in order. Deprecated, never deleted.",
-     [("handle", "unique per org"), ("status", "ACTIVE | INACTIVE"), ("origin", "here or a developer portal"),
-      ("condition_type", "request, tool-call or token count | custom")])
-card("hsub", "hub", 400, 0, HW, "Subscription", "subscriptions",
+card("hsub", "hub", 60, 0, HW, "Subscription", "subscriptions",
      "A subscriber's subscription to an MCP proxy on a plan, copied in from a developer portal.",
      [("source_id", "its id at the portal"), ("artifact_handle", "the MCP proxy"), ("plan_id", "the plan"),
       ("subscriber_id", "")], chips=["secret"])
-card("hwhs", "hub", 740, 0, HW, "Webhook secret", "webhook_secrets, webhook_secret_versions",
+card("hwhs", "hub", 400, 0, HW, "Webhook secret", "webhook_secrets, webhook_secret_versions",
      "What developer portals sign their webhook deliveries with, and the versions still accepted.",
      [("handle", "unique per org"), ("type", "PORTAL"), ("secret_hash", "names the secret in a delivery"),
       ("version", "a few kept per secret")], chips=["secret"])
-card("hportal", "hub", 1080, 0, HW, "API portal", "portals",
+card("hportal", "hub", 740, 0, HW, "API portal", "portals",
      "An API Portal & AI Hub instance the org publishes to: its address and its connection status.",
      [("handle", "unique per org"), ("url", "unique per org"), ("public_url", "shown to developers"),
       ("status", "pending | active | failed")])
+card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
+     "An MCP proxy's draft or live listing on a portal, with its thumbnail and landing page.",
+     [("item_id", "the MCP proxy"), ("is_draft", "one draft, one live"), ("status", "PUBLISHED | DEPRECATED")])
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Span delete", "span_deletes",
      "A deleted agent whose spans observability-query is to delete. Queued by the agent.deleted handler.",
@@ -525,13 +562,13 @@ t_b = bbox(["project", "org", "env"])
 area_boxes["tenancy"] = [LEFT_X0, t_b[1], LEFT_X1, t_b[3] + 104]
 ag_b = bbox(["agent", "labels", "identity", "gwset", "aiapp", "exposure", "acard", "a2a", "mconf", "mlinks"])
 gw_b = bbox(["gwenv", "gateway", "gwkids", "apikeys", "artifact", "deploy", "status", "prov", "lproxy",
-             "mproxy", "mmap", "tmpl", "scopes", "endpoint"])
-p_b = bbox(["cmcp", "cprov", "ctmpl"])
+             "mproxy", "mmap", "tmpl", "scopes", "endpoint", "budget", "busage", "cost", "prices"])
+p_b = bbox(["cmcp", "cprov", "ctmpl", "cplan"])
 MID_BOTTOM = max(p_b[3] + 70, gw_b[3]) + 70
 area_boxes["agents"] = [LEFT_X0, area_boxes["tenancy"][3] + 22, LEFT_X1, ag_b[3] + 30]
 area_boxes["providers"] = [LEFT_X0, area_boxes["agents"][3] + 22, LEFT_X1, MID_BOTTOM]
 area_boxes["gateway"] = [GW_X0, area_boxes["tenancy"][1], GW_X1, MID_BOTTOM]
-s_b = bbox(["secret"])
+s_b = bbox(SECRET_CARDS)
 area_boxes["secrets"] = [R_X0, s_b[1], R_X1, s_b[3] + 6]
 e_b = bbox(["sub", "dest", "delivery", "subfilt", "destproj", "outbox"])
 area_boxes["events"] = [R_X0, area_boxes["secrets"][3] + 22, R_X1, e_b[3]]
@@ -552,9 +589,10 @@ area_boxes["modules"] = [R_X0, m_b[1], R_X1, bottom]
 area_boxes["providers"][3] = area_boxes["gateway"][3] = bottom
 MID_BOTTOM = bottom
 HY = bottom + 22 + 58
-for k in ("hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"):
+for k in ("hsub", "hwhs", "hportal", "obsdel", "obsrep"):
     cards[k].y = HY
-h_b = bbox(["hplan", "hsub", "hwhs", "hportal", "obsdel", "obsrep"])
+cards["hpub"].y = HY + cards["hportal"].h + 44
+h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -664,6 +702,10 @@ exx = c["mproxy"].x + c["mproxy"].w - 30
 emid = c["scopes"].y - 22
 enx = c["endpoint"].x + 60
 arrow([(exx, c["mproxy"].y + c["mproxy"].h), (exx, emid), (enx, emid), (enx, c["endpoint"].y)])
+# budget -> usage
+bux = c["budget"].x + 70
+arrow([(bux, c["budget"].y + c["budget"].h), (bux, c["busage"].y)], "has",
+      (bux + 8, (c["budget"].y + c["budget"].h + c["busage"].y) / 2 + 4, "start"), "own")
 # config bindings -> proxies (bottom route)
 R1 = MID_BOTTOM - 46
 R2 = MID_BOTTOM - 24
@@ -690,10 +732,21 @@ ox_ = c["outbox"].x + 50
 arrow([(ox_, c["outbox"].y), (ox_, c["delivery"].y + c["delivery"].h)], "becomes",
       (ox_ + 8, (c["delivery"].y + c["delivery"].h + c["outbox"].y) / 2 + 4, "start"), "flow")
 
-# AI Hub: a subscription is on a plan (plan_id, no FK)
-hy = c["hsub"].y + 50
-arrow([(c["hsub"].x, hy), (c["hplan"].x + c["hplan"].w, hy)], "on",
-      ((c["hsub"].x + c["hplan"].x + c["hplan"].w) / 2, hy - 8, "middle"), "ref")
+# AI Hub: a portal's listings
+px = c["hportal"].x + 50
+arrow([(px, c["hportal"].y + c["hportal"].h), (px, c["hpub"].y)], "lists",
+      (px + 8, (c["hportal"].y + c["hportal"].h + c["hpub"].y) / 2 + 4, "start"), "ref")
+
+# OAuth2 key -> its identity provider
+ky = c["okey"].y + 60
+arrow([(c["okey"].x, ky), (c["idp"].x + c["idp"].w, ky)], "on",
+      ((c["okey"].x + c["idp"].x + c["idp"].w) / 2, ky - 8, "middle"), "ref")
+
+# AI Hub: a subscription is on the core's plan (plan_id, no FK)
+sx_, px_ = c["hsub"].x + c["hsub"].w - 50, c["cplan"].x + 50
+my_ = c["cplan"].y + c["cplan"].h + 24
+arrow([(sx_, c["hsub"].y), (sx_, my_), (px_, my_), (px_, c["cplan"].y + c["cplan"].h)], "on",
+      (px_ + 8, my_ - 6, "start"), "ref")
 
 # ---------------------------------------------------------------- Render
 STYLE = {

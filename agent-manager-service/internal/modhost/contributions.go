@@ -23,6 +23,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
@@ -386,6 +387,26 @@ func (unimplementedCore) ListMCPServers(context.Context, string) ([]modkit.MCPSe
 	return nil, modkit.ErrNotImplemented
 }
 
+func (unimplementedCore) GetSubscriptionPlan(context.Context, string, string) (modkit.SubscriptionPlan, error) {
+	return modkit.SubscriptionPlan{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) GetSubscriptionPlanByID(context.Context, string, string) (modkit.SubscriptionPlan, error) {
+	return modkit.SubscriptionPlan{}, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ListSubscriptionPlans(context.Context, string) ([]modkit.SubscriptionPlan, error) {
+	return nil, modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) ApplySubscriptionPlanSourceChange(context.Context, modkit.SubscriptionPlanSourceChange) error {
+	return modkit.ErrNotImplemented
+}
+
+func (unimplementedCore) DeprecateSubscriptionPlanFromSource(context.Context, string, string, time.Time) error {
+	return modkit.ErrNotImplemented
+}
+
 func (unimplementedCore) ReadCredential(context.Context, modkit.CredentialRef) (string, error) {
 	return "", modkit.ErrNotImplemented
 }
@@ -397,7 +418,3 @@ func (unimplementedCore) EnsureOrg(context.Context, string) (modkit.Org, error) 
 func (unimplementedCore) DefaultOrgID(context.Context) string { return "" }
 
 func (unimplementedCore) Managed() modkit.ManagedResources { return modkit.UnimplementedManaged{} }
-
-func (unimplementedCore) IdentityProvider(context.Context) modkit.IdentityProvider {
-	return modkit.IdentityProvider{}
-}

@@ -1,53 +1,11 @@
 module: ai-hub
-# The AI Hub's tables: subscription plans, the subscriptions copied in from developer portals, the secrets
-# those portals sign their webhook deliveries with, and the API portals (AI Hubs) an organization publishes to. They reference the organization by id (org_id) without
-# foreign keys into the core. Secret values (subscription keys, webhook secrets) are kept in the module's secret
+# The AI Hub's tables: the subscriptions copied in from developer portals, the secrets those portals sign their
+# webhook deliveries with, the API portals (AI Hubs) an organization publishes to, and the listings published
+# there. Subscription plans are core tables (subscription_plans); a subscription names its plan by id (plan_id). They reference the organization by id (org_id) without foreign keys into the core. Secret values (subscription keys, webhook secrets) are kept in the module's secret
 # store under paths named after their rows, not in these tables.
 tables:
-  # Subscription plans, one row per plan of an organization. The handle is the plan's id in the API,
-  # unique in its organization. org_id is the core organization's id; modules hold no foreign keys into
-  # the core, so a plan outlives nothing it points at.
-  - name: mod_ai_hub_subscription_plans
-    columns:
-      - {name: id, type: id}
-      - {name: org_id, type: id}
-      - {name: handle, type: text, size: 40}
-      - {name: display_name, type: text, size: 255}
-      - {name: description, type: text, size: 1023, nullable: true}
-      - {name: status, type: text, size: 20}
-      - {name: expiry_time, type: time, nullable: true}
-      - {name: created_by, type: text, size: 200, nullable: true}
-      - {name: updated_by, type: text, size: 200, nullable: true}
-      - {name: created_at, type: time}
-      - {name: updated_at, type: time}
-      # When the plan last changed at the developer portal it was copied from, by the portal's clock: a webhook
-      # delivery that happened earlier is out of date and changes nothing. Null for a plan made here.
-      - {name: source_changed_at, type: time, nullable: true}
-      # Where the plan was made: ai-control-plane for a plan made here, or the name of the developer portal that
-      # copied it in by webhook.
-      - {name: origin, type: text, size: 255}
-      # When the plan was deprecated. A deprecated plan is kept for the subscriptions on it, and gateways still
-      # get it, but it can't be changed, offered or subscribed to again. Null while the plan is current.
-      - {name: deprecated_at, type: time, nullable: true}
-    primary_key: [id]
-    unique: [[org_id, handle], [org_id, id]]
-
-  # The conditions of a plan, in order. A built-in condition (request-count, tool-call-count, token-count) has a
-  # fixed id; a custom condition has its own.
-  - name: mod_ai_hub_subscription_plan_conditions
-    columns:
-      - {name: org_id, type: id}
-      - {name: plan_id, type: id}
-      - {name: condition_id, type: text, size: 63}
-      - {name: condition_type, type: text, size: 40}
-      - {name: params, type: binary}
-      - {name: sort_order, type: int}
-    primary_key: [plan_id, condition_id]
-    foreign_keys:
-      - {columns: [org_id, plan_id], references: mod_ai_hub_subscription_plans, ref_columns: [org_id, id], on_delete: cascade}
-
-  # Subscriptions to an artifact (an MCP proxy) on a plan, copied in from the developer portal where the
-  # subscriber subscribed. One per subscriber and artifact. The subscription key itself is kept in the
+  # Subscriptions to an artifact (an MCP proxy) on a plan (the core's subscription_plans.id), copied in from the
+  # developer portal where the subscriber subscribed. One per subscriber and artifact. The subscription key itself is kept in the
   # core's secret store (subscriptions/<id>/token), encrypted with the core's key; gateways get it to hash.
   - name: mod_ai_hub_subscriptions
     columns:
@@ -132,3 +90,73 @@ tables:
     unique: [[org_id, handle], [org_id, id], [org_id, url]]
     checks:
       - "status IN ('pending', 'active', 'failed')"
+  # One draft and at most one live listing per published item and portal.
+  # item_id is the item's id where it is owned (an MCP proxy's id in the AI
+  # Gateway, or an agent's id in the core); kind says which.
+  - name: mod_ai_hub_publications
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: portal_id, type: id}
+      - {name: item_id, type: id}
+      - {name: kind, type: text, size: 20}
+      - {name: is_draft, type: bool}
+      - {name: status, type: text, size: 16, nullable: true}
+      - {name: portal_ref, type: text, size: 255}
+      - {name: display_name, type: text, size: 255}
+      - {name: version, type: text, size: 30}
+      - {name: description, type: text, size: 1023, nullable: true}
+      - {name: endpoint_url, type: text, size: 2048}
+      # The URLs the listing shows; NULL shows none.
+      - {name: production_url, type: text, size: 255, nullable: true}
+      - {name: sandbox_url, type: text, size: 255, nullable: true}
+      # Agents: where A2A clients read the listing's card. NULL means endpoint_url's
+      # /.well-known/agent-card.json (the gateway's); set for an agent listed directly.
+      - {name: card_url, type: text, size: 2048, nullable: true}
+      - {name: definition, type: longtext, nullable: true}
+      # MCP proxies: the proxy's whole definition as the listing was last synced with it,
+      # so changes on the server since then can be shown. NULL: not known (read as definition).
+      - {name: synced_definition, type: longtext, nullable: true}
+      # Listing details sent to the portal as Platform API sends them.
+      - {name: agent_visibility, type: text, size: 10}
+      - {name: tags, type: json, nullable: true}
+      - {name: labels, type: json, nullable: true}
+      # Handles of the subscription plans the listing offers (MCP proxies only); NULL offers none.
+      - {name: subscription_plans, type: json, nullable: true}
+      - {name: business_owner, type: text, size: 255, nullable: true}
+      - {name: business_owner_email, type: text, size: 255, nullable: true}
+      - {name: technical_owner, type: text, size: 255, nullable: true}
+      - {name: technical_owner_email, type: text, size: 255, nullable: true}
+      - {name: created_by, type: text, size: 255, nullable: true}
+      - {name: created_at, type: time}
+      - {name: updated_by, type: text, size: 255, nullable: true}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, item_id, portal_id, is_draft], [org_id, id]]
+    foreign_keys:
+      - {columns: [org_id, portal_id], references: mod_ai_hub_portals, ref_columns: [org_id, id]}
+    checks:
+      - "kind IN ('mcp-proxy', 'agent')"
+      - "status IS NULL OR status IN ('PUBLISHED', 'DEPRECATED')"
+      - "agent_visibility IN ('VISIBLE', 'HIDDEN')"
+    indexes: [[portal_id], [item_id]]
+
+  # A listing's thumbnail and landing page, at most one of each per draft or
+  # live listing. Publishing moves the draft's to the live listing.
+  - name: mod_ai_hub_publication_contents
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: publication_id, type: id}
+      - {name: kind, type: text, size: 20}
+      - {name: media_type, type: text, size: 64}
+      - {name: file_name, type: text, size: 255, nullable: true}
+      - {name: content, type: binary}
+      - {name: updated_by, type: text, size: 255, nullable: true}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, publication_id, kind]]
+    foreign_keys:
+      - {columns: [org_id, publication_id], references: mod_ai_hub_publications, ref_columns: [org_id, id], on_delete: cascade}
+    checks:
+      - "kind IN ('THUMBNAIL', 'LANDING_PAGE')"

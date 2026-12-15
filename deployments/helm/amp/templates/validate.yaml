@@ -1,0 +1,2 @@
+{{- /* Renders nothing: refuses a bad mode before anything installs. */ -}}
+{{- include "amp.validateMode" . -}}

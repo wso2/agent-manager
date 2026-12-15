@@ -60,6 +60,22 @@ erDiagram
         time created_at
         time updated_at
     }
+    agent_external_identities {
+        id id PK
+        id org_id FK
+        id agent_id FK
+        text source
+        text issuer
+        json claims
+        text claims_hash
+        time created_at
+        time updated_at
+    }
+    agent_external_identity_issuers {
+        id org_id PK
+        text issuer PK
+        time created_at
+    }
     llm_provider_templates {
         id id PK
         id org_id
@@ -104,6 +120,30 @@ erDiagram
         time created_at
         time updated_at
     }
+    subscription_plans {
+        id id PK
+        id org_id
+        text handle
+        text display_name
+        text description "nullable"
+        text status
+        time expiry_time "nullable"
+        text created_by "nullable"
+        text updated_by "nullable"
+        time created_at
+        time updated_at
+        time source_changed_at "nullable"
+        text origin
+        time deprecated_at "nullable"
+    }
+    subscription_plan_conditions {
+        id org_id FK
+        id plan_id PK,FK
+        text condition_id PK
+        text condition_type
+        binary params
+        int sort_order
+    }
     managed_resources {
         text kind PK
         id resource_id PK
@@ -143,6 +183,34 @@ erDiagram
         text claimed_by "nullable"
         time claimed_until "nullable"
         time created_at
+    }
+    identity_providers {
+        id id PK
+        id org_id FK
+        text handle
+        text display_name
+        text description "nullable"
+        text type
+        json config
+        id credential_ref FK "nullable"
+        text created_by "nullable"
+        text updated_by "nullable"
+        time created_at
+        time updated_at
+    }
+    oauth2_keys {
+        id id PK
+        id org_id FK
+        text handle
+        id identity_provider_id FK
+        text display_name
+        text consumer_key
+        json config
+        id registration_token_ref FK "nullable"
+        text created_by "nullable"
+        text updated_by "nullable"
+        time created_at
+        time updated_at
     }
     event_destinations {
         id id PK
@@ -310,6 +378,11 @@ erDiagram
     agents ||--o{ agent_labels : owns
     agents ||--o{ agent_identities : owns
     environments ||--o{ agent_identities : has
+    agents ||--o| agent_external_identities : owns
+    subscription_plans ||--o{ subscription_plan_conditions : owns
+    secrets ||--o{ identity_providers : has
+    identity_providers ||--o{ oauth2_keys : has
+    secrets ||--o{ oauth2_keys : has
     secrets ||--o{ event_destinations : has
     event_destinations ||--o{ event_destination_projects : owns
     projects ||--o{ event_destination_projects : has

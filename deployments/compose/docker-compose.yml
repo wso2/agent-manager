@@ -105,6 +105,10 @@ services:
       - amp-shared-secrets:/out/shared-secrets
       - thunder-config:/out/thunder
       - gateway-config:/out/gateway
+      # The gateway key folders, which it gives to amp-api, with a keys file
+      # no gateway key matches until amp-api writes its own.
+      - gateway-keys:/out/gateway/gateway-keys
+      - gateway-span-key:/out/gateway/gateway-span-key
       - fileauth-config:/out/fileauth
     networks: [amp]
 
@@ -176,16 +180,28 @@ services:
       STACK_GATEWAY_VHOST: http://${GATEWAY_HOST:-default-default.gateway.localhost}:${GATEWAY_PORT:-19080}
       # The internal server as self-hosted gateways and API portals reach it.
       STACK_INTERNAL_URL: https://localhost:${AMP_INTERNAL_PORT:-9243}
+      # Its certificate, when AMP_INTERNAL_TLS_DIR names one (amp.yaml).
+      STACK_INTERNAL_CERT_DIR: ${AMP_INTERNAL_TLS_DIR:+/etc/amp-internal-tls}
       # Where agents send spans, and where observability-query serves traces.
       STACK_OTLP_URL: http://localhost:${AMP_OTLP_PORT:-4318}
       STACK_QUERY_URL: http://localhost:${AMP_QUERY_PORT:-9098}
+      # Where the AI Gateway module writes the gateways' public keys, which
+      # the collector reads, and the bundled gateway's key, which
+      # gateway-runtime reads.
+      STACK_GATEWAY_SPAN_KEYS_FILE: /amp/gateway-keys/jwks.json
+      STACK_GATEWAY_SPAN_KEY_FILE: /amp/gateway-span-key/span-key
     volumes:
       - ./amp.yaml:/etc/amp/amp.yaml:ro
       - ./secrets:/run/secrets:ro
       - amp-data:/var/lib/agent-manager
       - amp-secrets:/var/lib/agent-manager/secrets
       - gateway-config:/amp/gw:ro
+      - gateway-keys:/amp/gateway-keys
+      - gateway-span-key:/amp/gateway-span-key
       - fileauth-config:/amp/fileauth:ro
+      # AMP_INTERNAL_TLS_DIR, a folder with cert.pem and key.pem; unset, an
+      # empty volume that nothing reads.
+      - ${AMP_INTERNAL_TLS_DIR:-amp-internal-tls}:/etc/amp-internal-tls:ro
     depends_on:
       thunder:
         condition: service_healthy
@@ -215,8 +231,10 @@ services:
     environment:
       # amp-api's internal server (internal.server_port in amp.yaml) and its
       # API's key set, on the API's port in the container (8080): change them
-      # with amp.yaml.
-      GATEWAY_CONTROLPLANE_HOST: amp-api:9243
+      # with amp.yaml. Its certificate is self-signed for localhost unless
+      # AMP_INTERNAL_TLS_DIR gives one, so the bundled gateway does not verify it.
+      GATEWAY_CONTROLPLANE_URL: https://amp-api:9243
+      GATEWAY_CONTROLPLANE_INSECURE: "true"
       GATEWAY_AMP_JWKS_URL: http://amp-api:8080/auth/external/jwks.json
       GATEWAY_HOST: ${GATEWAY_HOST:-default-default.gateway.localhost}
       # The platform ThunderID, trusted for agent identities as
@@ -244,6 +262,8 @@ services:
     volumes:
       - gateway-config:/amp/gw:ro
       - gateway-data:/app/data
+      # The model prices the controller posts to Agent Manager's price catalog after it connects.
+      - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-config:
         condition: service_completed_successfully
@@ -256,17 +276,49 @@ services:
     networks: [amp]
     restart: unless-stopped
 
+  # With the observability profile, the policy engine reads
+  # gateway-runtime.toml, with its tracing on, and sends its spans with the
+  # bundled gateway's key to the collector's port 4319; it waits up to a
+  # minute for amp-api to write the key, and with none by then starts as
+  # without the profile until it is restarted. Otherwise it reads config.toml,
+  # with tracing off.
   gateway-runtime:
     image: ${GATEWAY_RUNTIME_IMAGE:-ghcr.io/wso2/api-platform/gateway-runtime:2026.09.24}
+    entrypoint:
+      - /usr/bin/tini
+      - --
+      - /bin/sh
+      - -c
+      - |
+        case ",$$(echo "$$AMP_PROFILES" | tr -d ' ')," in
+          *,observability,*)
+            i=0
+            while [ ! -s /amp/gateway-span-key/span-key ] && [ $$i -lt 60 ]; do i=$$((i+1)); sleep 1; done
+            if key="$$(cat /amp/gateway-span-key/span-key 2>/dev/null)" && [ -n "$$key" ]; then
+              export OTEL_EXPORTER_OTLP_TRACES_HEADERS="$$key"
+              set -- --pol.config /amp/gw/gateway-runtime.toml
+            else
+              echo "gateway-runtime: no gateway key in /amp/gateway-span-key/span-key, so gateway spans are off until gateway-runtime is restarted" >&2
+            fi
+            ;;
+        esac
+        exec /usr/local/bin/docker-entrypoint.sh "$$@"
+      - gateway-runtime
     command: ["--pol.config", "/amp/gw/config.toml"]
     deploy: *bundled-gateway
     ports:
       - "${GATEWAY_PORT:-19080}:19080"
+    # amp-api's group, the only one besides amp-api that may read the bundled
+    # gateway's key.
+    group_add: ["1000"]
     environment:
       GATEWAY_CONTROLLER_HOST: gateway-controller
       ROUTER_ADMIN_ENABLED: "false"
+      # The optional modules whose containers run here.
+      AMP_PROFILES: ${COMPOSE_PROFILES:-}
     volumes:
       - gateway-config:/amp/gw:ro
+      - gateway-span-key:/amp/gateway-span-key:ro
       - ./gateway/model_prices.json:/etc/policy-engine/llm-pricing/model_prices.json:ro
     depends_on:
       gateway-controller:
@@ -278,6 +330,7 @@ services:
     networks:
       amp:
         aliases: ["${GATEWAY_HOST:-default-default.gateway.localhost}"]
+      observability-gateway: {}
     restart: unless-stopped
 
   # --- Observability data plane (profile: observability) -------------------------
@@ -310,7 +363,8 @@ services:
     user: "0:0"
     command: ["init", "/out", "--config", "/etc/amp/observability.yaml"]
     environment:
-      # Who reads each folder, and where amp-api is: what only Compose knows.
+      # Who reads each folder, where amp-api is and where the collector mounts
+      # the gateways' keys file amp-api writes: what only Compose knows.
       MODULE_OBSERVABILITY_QUERY_FILE_OWNER: &query-user "1000:1000"
       MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER: &migrate-user "65532:65532"
       MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER: "10001:10001"
@@ -318,6 +372,11 @@ services:
       MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL: https://amp-api:9243/api/internal/v1/workloads/heartbeat
       MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://amp-api:8080/auth/external/jwks.json
       MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /amp/credential/observability-query
+      MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE: /amp/gateway-keys/jwks.json
+      # The consoles that may read traces: the ones ThunderID takes sign-ins from.
+      MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS: ${THUNDER_CORS_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
+      # amp-api's internal certificate is self-signed for localhost.
+      MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY: "true"
     volumes:
       - ./observability.yaml:/etc/amp/observability.yaml:ro
       - observability-query-files:/out/query
@@ -454,7 +513,9 @@ services:
   # Checks each agent key against the keys file observability-query keeps,
   # and writes spans as the writer login; its config and password are in its
   # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
-  # (AMP_OTLP_PORT, 4318 by default).
+  # (AMP_OTLP_PORT, 4318 by default). AI gateways send theirs with their
+  # gateway key to its OTLP/gRPC port 4319 on the observability-gateway
+  # network, which is never published.
   otel-collector:
     image: ${OTEL_COLLECTOR_IMAGE:-otel/opentelemetry-collector-contrib:0.166.0}
     profiles: [observability]
@@ -463,6 +524,7 @@ services:
     volumes:
       - observability-collector-files:/etc/otelcol-contrib:ro
       - observability-keys:/amp/keys:ro
+      - gateway-keys:/amp/gateway-keys:ro
     depends_on:
       observability-query:
         condition: service_started
@@ -471,7 +533,7 @@ services:
       clickhouse:
         condition: service_healthy
         required: false
-    networks: [observability-otlp, observability-collector]
+    networks: [observability-otlp, observability-collector, observability-gateway]
     restart: unless-stopped
 
 volumes:
@@ -484,7 +546,10 @@ volumes:
   amp-shared-secrets:
   gateway-config:
   gateway-data:
+  gateway-keys:
+  gateway-span-key:
   fileauth-config:
+  amp-internal-tls:
   observability-query-credential:
   observability-query-files:
   observability-migrate-files:
@@ -514,4 +579,7 @@ networks:
     internal: true
   # The collector and the bundled ClickHouse only. Internal.
   observability-collector:
+    internal: true
+  # The collector's port 4319 and the gateways that send to it. Internal.
+  observability-gateway:
     internal: true

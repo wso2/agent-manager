@@ -31,9 +31,9 @@ import (
 	. "github.com/onsi/gomega"
 
 	"github.com/wso2/agent-manager/test/e2e/framework"
-	aihubop "github.com/wso2/agent-manager/test/e2e/operations/aihub"
 	"github.com/wso2/agent-manager/test/e2e/operations/gateway"
 	mcpproxyop "github.com/wso2/agent-manager/test/e2e/operations/mcpproxy"
+	planop "github.com/wso2/agent-manager/test/e2e/operations/subscriptionplan"
 )
 
 var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "subscription-plans", "mcp-proxy"), Ordered, func() {
@@ -70,7 +70,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 			DisplayName: "E2E Plans Server " + suffix,
 			Upstream:    framework.MCPServerUpstream{URL: framework.TestMCPServerURL},
 		})
-		aihubop.CreatePlan(Default, Client, framework.SubscriptionPlanRequest{ID: planID, DisplayName: "E2E Offered " + suffix})
+		planop.CreatePlan(Default, Client, framework.SubscriptionPlanRequest{ID: planID, DisplayName: "E2E Offered " + suffix})
 	})
 
 	AfterAll(func() {
@@ -81,7 +81,7 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 		}
 		mcpproxyop.DeleteMCPServerBestEffort(context.Background(), Client, serverID)
 		if planID != "" {
-			aihubop.DeprecatePlanBestEffort(Client, planID)
+			planop.DeprecatePlanBestEffort(Client, planID)
 		}
 	})
 
@@ -100,16 +100,16 @@ var _ = Describe("Subscription Plans offered by an MCP proxy", Label("ai-hub", "
 	})
 
 	It("should count the offer without locking the plan", func() {
-		plan := aihubop.GetPlan(Default, Client, planID)
+		plan := planop.GetPlan(Default, Client, planID)
 		Expect(plan.Usage).NotTo(BeNil())
 		Expect(plan.Usage.MCPProxies).To(Equal(1))
 		Expect(plan.Usage.InUse).To(BeFalse(), "only subscriptions lock a plan")
-		renamed := aihubop.UpdatePlan(Default, Client, planID, framework.SubscriptionPlanRequest{DisplayName: "E2E Offered renamed"})
+		renamed := planop.UpdatePlan(Default, Client, planID, framework.SubscriptionPlanRequest{DisplayName: "E2E Offered renamed"})
 		Expect(renamed.DisplayName).To(Equal("E2E Offered renamed"))
 	})
 
 	It("should keep a deprecated plan where it is offered, and refuse to offer it again", func() {
-		Expect(aihubop.DeprecatePlan(Default, Client, planID).Deprecated).To(BeTrue())
+		Expect(planop.DeprecatePlan(Default, Client, planID).Deprecated).To(BeTrue())
 		Expect(mcpproxyop.GetMCPProxy(Default, Client, proxyID).Spec.SubscriptionPlans).To(ConsistOf(planID))
 
 		resp, err := Client.Post("/api/v1/mcp-proxies", proxyDocument(otherProxyID, planID))
