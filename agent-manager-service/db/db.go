@@ -97,7 +97,7 @@ func Open(dbCfg config.DatabaseConfig, cfg config.DBServer) (*gorm.DB, error) {
 		}
 	case config.DBDriverSQLServer:
 		driverName, dsn = "sqlserver", makeSQLServerConnString(cfg)
-		poolOpts = append(poolOpts, connpool.WithJSONAsText())
+		poolOpts = append(poolOpts, connpool.WithJSONAsText(), connpool.WithMicrosecondTimes())
 		dialector = func(dsn string, conn gorm.ConnPool) gorm.Dialector {
 			return sqlserver.New(sqlserver.Config{DSN: dsn, Conn: conn})
 		}

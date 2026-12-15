@@ -347,6 +347,17 @@ func runTimeRoundTrip(t *testing.T, db *gorm.DB) {
 	require.NoError(t, db.Table("projects").Where("id = ? AND created_at < ? AND updated_at > ?", id, written.Add(time.Microsecond), written).
 		Count(&n).Error)
 	assert.Equal(t, int64(1), n, "compares as written")
+
+	// A time finer than the column (Linux clocks tick in nanoseconds) never reads back later than it was: SQL Server
+	// would round 999 ns up to the next microsecond, so a later event dated the same instant would look older.
+	fine := written.Add(time.Second + 999*time.Nanosecond)
+	fineID := newID()
+	require.NoError(t, db.Exec("INSERT INTO projects (id, org_id, name, display_name, created_at, updated_at) VALUES (?, ?, 'fine', 'P', ?, ?)",
+		fineID, org, fine, fine).Error)
+	require.NoError(t, db.Table("projects").Select("created_at, updated_at").Where("id = ?", fineID).Scan(&got).Error)
+	assert.False(t, got.CreatedAt.After(fine), "wrote %s, read %s", fine, got.CreatedAt)
+	require.NoError(t, db.Table("projects").Where("id = ? AND created_at <= ?", fineID, fine).Count(&n).Error)
+	assert.Equal(t, int64(1), n, "not later than the time it came from")
 }
 
 // Text at its column's full size in characters, not ASCII, stores and compares exactly.
