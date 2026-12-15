@@ -120,7 +120,7 @@ func TestCreate_FileMode_Internal(t *testing.T) {
 func TestCreate_FileMode_External_TokenFlow(t *testing.T) {
 	ios, _, errOut := newTestIO(false)
 	routes := map[string]routeResponse{
-		"/agents/testing/token": {
+		"/observability/agents/testing/span-key": {
 			Status: 200,
 			Body:   amsvc.TokenResponse{Token: "tok-abc", ExpiresAt: 1700000000, IssuedAt: 1690000000, TokenType: "Bearer"},
 		},
@@ -149,8 +149,8 @@ spec:
 		t.Fatalf("unexpected error: %v", err)
 	}
 
-	if _, ok := captured["/agents/testing/token"]; !ok {
-		t.Error("no token request captured — external flow must run for file mode")
+	if _, ok := captured["/observability/agents/testing/span-key"]; !ok {
+		t.Error("no span key request captured — external flow must run for file mode")
 	}
 	if !strings.Contains(errOut.String(), "tok-abc") {
 		t.Errorf("missing the agent key:\n%s", errOut.String())
