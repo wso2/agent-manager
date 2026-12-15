@@ -166,7 +166,7 @@ export function GenerateCommandDialog({
           </Button>
         ) : (
           <>
-            {/* The command needs the platform's spec (its default server address). */}
+            {/* The command is built once the platform's spec has loaded. */}
             <Button variant="contained" onClick={submit} disabled={isPending || !spec}>
               Generate
             </Button>

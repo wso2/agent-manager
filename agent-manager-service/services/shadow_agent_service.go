@@ -136,9 +136,6 @@ type ShadowAgentService interface {
 	// Onboard links the agent to the externally-hosted agent registered for
 	// it (projectName/agentName, which must exist in the org).
 	Onboard(ctx context.Context, ouID string, id uuid.UUID, projectName, agentName string) (*ShadowFindingView, error)
-	// SetFindingHidden removes an onboarded agent from the unmanaged
-	// agents list (hidden true), or puts it back. Later scans keep the choice.
-	SetFindingHidden(ctx context.Context, ouID string, id uuid.UUID, hidden bool) (*ShadowFindingView, error)
 	// DeleteFinding deletes an agent, on every connection that found it. A
 	// later scan lists it again if a platform still has it.
 	DeleteFinding(ctx context.Context, ouID string, id uuid.UUID) error
@@ -388,8 +385,8 @@ func applyConnectionUpdate(
 // checkEndpointSchemes refuses http:// endpoints on a platform that holds a
 // credential, since the credential would travel in cleartext, unless the
 // install allows private endpoints (SHADOW_AGENTS_ALLOW_PRIVATE_ENDPOINTS),
-// such as a plain-http gateway on its own network. A source host holds no
-// credential, so its self-hosted server may use http://.
+// such as a plain-http gateway on its own network. A source host or an
+// uploaded inventory holds no credential, so it is not checked.
 func checkEndpointSchemes(spec sa.ProviderSpec, endpoints map[string]string) error {
 	if !spec.HoldsCredential() || shadowPrivateEndpointsAllowed() {
 		return nil
@@ -552,9 +549,35 @@ func validateConnectionBasics(in ShadowConnectionInput) (sa.ProviderSpec, error)
 	return spec, nil
 }
 
+// withoutGitHubAPI drops a GitHub connection's API URL when it is blank (as if
+// not given) or github.com's, which clients sent back as the default before
+// self-hosted servers were removed, and refuses any other: only github.com is
+// scanned.
+func withoutGitHubAPI(spec sa.ProviderSpec, given map[string]string) (map[string]string, error) {
+	v, ok := given[sa.EPGitHubAPI]
+	if spec.Provider != models.ShadowProviderGitHub || !ok {
+		return given, nil
+	}
+	if strings.TrimSpace(v) != "" && !sa.IsGitHubComAPI(v) {
+		return nil, fmt.Errorf("%w: self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer supported; "+
+			"only organizations on github.com can be scanned", utils.ErrInvalidInput)
+	}
+	out := make(map[string]string, len(given)-1)
+	for k, e := range given {
+		if k != sa.EPGitHubAPI {
+			out[k] = e
+		}
+	}
+	return out, nil
+}
+
 // resolveEndpoints merges the given endpoints over the current ones (or the
 // official defaults) and validates every one.
 func resolveEndpoints(spec sa.ProviderSpec, current, given map[string]string) (map[string]string, error) {
+	given, err := withoutGitHubAPI(spec, given)
+	if err != nil {
+		return nil, err
+	}
 	known := map[string]sa.EndpointSpec{}
 	for _, e := range spec.Endpoints {
 		known[e.Key] = e
@@ -698,6 +721,9 @@ func connectionAuditOpts(ouID string, c *models.ShadowConnection, secretChanged 
 		// Scheme and host only.
 		ep := strings.NewReplacer("{", "", "}", "").Replace(c.Config.Endpoints[spec.Endpoints[0].Key])
 		opts = append(opts, audit.Detail("endpoint", sa.Origin(ep)))
+	} else if c.Provider == models.ShadowProviderGitHub {
+		// github.com only: recorded as when its API URL was a stored endpoint.
+		opts = append(opts, audit.Detail("endpoint", sa.GitHubAPIURL))
 	}
 	if c.ID != uuid.Nil {
 		opts = append(opts, audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name))
@@ -1413,25 +1439,6 @@ func (s *shadowAgentService) DeleteFinding(ctx context.Context, ouID string, id 
 		return utils.ErrShadowFindingNotFound
 	}
 	return nil
-}
-
-// SetFindingHidden removes an onboarded agent from the unmanaged agents
-// list, or puts it back, on every connection that found it.
-func (s *shadowAgentService) SetFindingHidden(
-	ctx context.Context, ouID string, id uuid.UUID, hidden bool,
-) (*ShadowFindingView, error) {
-	by := audit.BuildEvent(ctx, audit.ActionShadowFindingHide).ActorID
-	if err := s.repo.SetFindingHidden(ctx, ouID, id, hidden, by, s.now().UTC()); err != nil {
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			return nil, utils.ErrShadowFindingNotFound
-		case errors.Is(err, utils.ErrShadowNotOnboarded):
-			return nil, err
-		default:
-			return nil, fmt.Errorf("failed to change the agent's listing: %w", err)
-		}
-	}
-	return s.GetFinding(ctx, ouID, id)
 }
 
 func (s *shadowAgentService) DeleteFindings(ctx context.Context, ouID string) (int, error) {

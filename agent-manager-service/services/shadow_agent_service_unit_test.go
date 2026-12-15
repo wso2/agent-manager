@@ -407,7 +407,7 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		assert.Equal(t, storedSecret, secret.SecretAccessKey)
 	})
 
-	t.Run("a source host has no credential, so its server can change", func(t *testing.T) {
+	t.Run("a GitHub source has no server URL to change", func(t *testing.T) {
 		repo, stored := storedShadowConnection(t, models.ShadowConnection{
 			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
 			Config: models.ShadowConnectionConfig{
@@ -417,12 +417,69 @@ func TestShadowUpdateConnection_EndpointHostChangeNeedsTheCredentialAgain(t *tes
 		stored.SecretEncrypted = nil
 		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
 			Name: "GitHub", Provider: models.ShadowProviderGitHub,
-			// A self-hosted server over plain http is supported.
-			Endpoints: map[string]string{sa.EPGitHubAPI: "http://ghes.example.com/api/v3"},
+			// Self-hosted servers are no longer supported.
+			Endpoints: map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.ErrorIs(t, err, utils.ErrInvalidInput)
+		assert.Contains(t, err.Error(), "self-hosted GitHub servers (GitHub Enterprise Server and GHE.com) are no longer supported")
+	})
+
+	t.Run("the github.com API URL, the old default, is accepted and not stored", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints:    map[string]string{sa.EPGitHubAPI: sa.GitHubAPIURL},
+				Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		// A client that sends back what it read.
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Endpoints: map[string]string{sa.EPGitHubAPI: "https://API.github.com/"},
 			Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
 		})
 		require.NoError(t, err)
-		assert.Equal(t, "http://ghes.example.com/api/v3", stored.Config.Endpoints[sa.EPGitHubAPI])
+		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+	})
+
+	t.Run("a blank API URL is taken as not given", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints: sa.DefaultEndpoints(models.ShadowProviderGitHub), Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		for _, blank := range []string{"", "   "} {
+			_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+				Name: "GitHub", Provider: models.ShadowProviderGitHub,
+				Endpoints: map[string]string{sa.EPGitHubAPI: blank},
+				Settings:  map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+			})
+			require.NoError(t, err, "api %q", blank)
+			assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+		}
+	})
+
+	t.Run("saving a source stored with a self-hosted server drops its URL", func(t *testing.T) {
+		repo, stored := storedShadowConnection(t, models.ShadowConnection{
+			ID: uuid.New(), Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Config: models.ShadowConnectionConfig{
+				Endpoints:    map[string]string{sa.EPGitHubAPI: "https://ghes.example.com/api/v3"},
+				Organization: "acme", AllRepositories: true,
+			},
+		}, models.ShadowConnectionSecret{})
+		stored.SecretEncrypted = nil
+		require.True(t, sa.SelfHostedGitHub(stored.Config))
+		_, err := newShadowSvc(repo).UpdateConnection(auditableCtx(t), shadowTestOU, stored.ID, ShadowConnectionInput{
+			Name: "GitHub", Provider: models.ShadowProviderGitHub,
+			Settings: map[string]any{"organization": "acme", sa.OptAllRepositories: true},
+		})
+		require.NoError(t, err)
+		assert.NotContains(t, stored.Config.Endpoints, sa.EPGitHubAPI)
+		assert.False(t, sa.SelfHostedGitHub(stored.Config))
 	})
 }
 
@@ -1556,53 +1613,6 @@ func TestShadowGoogleProjectIDs(t *testing.T) {
 		require.ErrorIs(t, err, utils.ErrInvalidInput, bad)
 		assert.Contains(t, err.Error(), "is not a Google Cloud project ID", bad)
 	}
-}
-
-// An onboarded agent can be removed from the unmanaged agents list and put
-// back; an agent that is not onboarded cannot be removed.
-func TestShadowSetFindingHidden(t *testing.T) {
-	id := uuid.New()
-	row := &repositories.ShadowFindingRow{ShadowFinding: models.ShadowFinding{
-		ID: id, OUID: shadowTestOU, Provider: models.ShadowProviderCustom, Kind: models.ShadowKindPlatformAgent, ExternalID: "inv-1",
-	}}
-	repo := &repomocks.ShadowAgentRepositoryMock{
-		GetFindingFunc: func(_ context.Context, ou string, got uuid.UUID) (*repositories.ShadowFindingRow, error) {
-			if ou != shadowTestOU || got != id {
-				return nil, gorm.ErrRecordNotFound
-			}
-			r := *row
-			return &r, nil
-		},
-		ListSignalsFunc: func(context.Context, string, uuid.UUID) ([]models.ShadowFindingSignal, error) { return nil, nil },
-		SetFindingHiddenFunc: func(_ context.Context, ou string, got uuid.UUID, hidden bool, _ string, at time.Time) error {
-			if ou != shadowTestOU || got != id {
-				return gorm.ErrRecordNotFound
-			}
-			if hidden && row.LinkedAgent == "" {
-				return utils.ErrShadowNotOnboarded
-			}
-			row.HiddenAt = nil
-			if hidden {
-				row.HiddenAt = &at
-			}
-			return nil
-		},
-	}
-	svc := newShadowSvc(repo)
-	ctx := auditableCtx(t)
-
-	_, err := svc.SetFindingHidden(ctx, shadowTestOU, id, true)
-	assert.ErrorIs(t, err, utils.ErrShadowNotOnboarded, "only an onboarded agent can be removed from the list")
-	_, err = svc.SetFindingHidden(ctx, shadowTestOU, uuid.New(), true)
-	assert.ErrorIs(t, err, utils.ErrShadowFindingNotFound)
-
-	row.LinkedProject, row.LinkedAgent = "default", "support-agent"
-	v, err := svc.SetFindingHidden(ctx, shadowTestOU, id, true)
-	require.NoError(t, err)
-	assert.NotNil(t, v.Row.HiddenAt, "removed from the list")
-	v, err = svc.SetFindingHidden(ctx, shadowTestOU, id, false)
-	require.NoError(t, err)
-	assert.Nil(t, v.Row.HiddenAt, "back in the list")
 }
 
 // Bring your own inventory is saved with no setting and no secret: its
