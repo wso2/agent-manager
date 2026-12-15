@@ -221,7 +221,7 @@ func (c *Channel) open(ctx context.Context) (*websocket.Conn, error) {
 		c.tally(credential || notFound)
 		return nil, err
 	}
-	c.log.Info("observability-query: connected to amp-api", "instance", c.instance)
+	c.log.Info("observability-query: connected to the core", "instance", c.instance)
 	c.conn, c.refused, c.missing, c.refusals = ws, false, false, 0
 	if c.off {
 		c.log.Info("observability-query: amp-api accepts observability-query again; accepting agent keys and reads")
