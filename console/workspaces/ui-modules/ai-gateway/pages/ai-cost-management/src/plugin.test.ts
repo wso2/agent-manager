@@ -18,12 +18,17 @@
 
 import { describe, expect, it, vi } from "vitest";
 
-const hoisted = vi.hoisted(() => ({ access: new Set<string>() }));
+const hoisted = vi.hoisted(() => ({ access: new Set<string>(), costOn: true }));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureManagement: () => ({
     hasAccess: (feature: string) => hoisted.access.has(feature),
   }),
+}));
+
+vi.mock("@agent-management-platform/api-client", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useCostManagementEnabled: () => hoisted.costOn,
 }));
 
 import { PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
@@ -50,6 +55,15 @@ describe("aiCostManagementPlugin", () => {
     expect(activation()).toBe(false);
     hoisted.access.add("cost_read");
     expect(activation()).toBe(true);
+    hoisted.access.clear();
+  });
+
+  it("stays off while the deployment has cost management off", () => {
+    const activation = aiCostManagementPlugin.useActivation as () => boolean;
+    hoisted.access.add("cost_read");
+    hoisted.costOn = false;
+    expect(activation()).toBe(false);
+    hoisted.costOn = true;
     hoisted.access.clear();
   });
 

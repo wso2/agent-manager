@@ -20,7 +20,6 @@ import { useMemo, useState, type ReactNode } from "react";
 import { Box, Button, Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { LockOpen, Server, Trash } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useNavigate, useParams } from "react-router-dom";
-import { OverflowTooltip } from "./OverflowTooltip";
 import {
   useDeleteMCPServer,
   useListMCPServers,
@@ -35,6 +34,7 @@ import {
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
+  OverflowTooltip,
   RESOURCE_ROW_ACTIONS,
   RESOURCE_ROW_ACTIONS_SX,
   RESOURCE_ROW_TIME,

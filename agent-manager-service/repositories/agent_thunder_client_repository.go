@@ -28,6 +28,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // ErrAgentThunderClientNotFound is returned when no binding exists for the given
@@ -213,10 +214,36 @@ func (r *AgentThunderClientRepo) Upsert(ctx context.Context, c *models.AgentThun
 		c.Status = models.AgentThunderStatusPending
 	}
 	c.CreatedAt, c.UpdatedAt = now, now
-	if _, err := dbx.InsertIfAbsent(r.db.WithContext(ctx), c); err != nil {
-		return fmt.Errorf("upsert agent thunder client: %w", err)
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// An agent whose identity source excludes Thunder (trusted_idp) gets no
+		// Thunder binding. Lock the agent's row (agent names are unique per org)
+		// and check for that identity in this transaction: writing an external
+		// identity locks the same row and checks for bindings, so the two cannot
+		// both succeed. A missing agent is left to the insert to report, as before.
+		err := dbx.LockRow(tx, models.Agent{}.TableName(), "id", "org_id = ? AND name = ?", c.OUID, c.AgentName)
+		if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
+			return fmt.Errorf("lock the agent for its thunder binding: %w", err)
+		}
+		if err == nil {
+			// Only a source that excludes Thunder refuses: identity_only and
+			// acp_managed identities are Thunder-backed.
+			var sources []string
+			if err := tx.Model(&models.AgentIdentityRow{}).Where("org_id = ? AND agent_id IN (?)", c.OUID,
+				tx.Model(&models.Agent{}).Select("id").Where("org_id = ? AND name = ?", c.OUID, c.AgentName)).
+				Pluck("source", &sources).Error; err != nil {
+				return fmt.Errorf("check the agent's external identity: %w", err)
+			}
+			for _, source := range sources {
+				if models.AgentIdentitySource(source).ExcludesThunder() {
+					return utils.ErrAgentAccessDecidedByIdP
+				}
+			}
+		}
+		if _, err := dbx.InsertIfAbsent(tx, c); err != nil {
+			return fmt.Errorf("upsert agent thunder client: %w", err)
+		}
+		return nil
+	})
 }
 
 func (r *AgentThunderClientRepo) FindByAgent(ctx context.Context, ouID, projectName, agentName string) ([]models.AgentThunderClient, error) {

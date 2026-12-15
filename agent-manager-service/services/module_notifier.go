@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"fmt"
 	"slices"
 	"time"
 
@@ -59,7 +60,7 @@ func (n *moduleNotifier) Notify(ctx context.Context, tx *gorm.DB, in notifyv1.No
 	}
 	all, err := n.destinations(tx).ListDestinations(ctx, in.OrgID)
 	if err != nil {
-		return err
+		return fmt.Errorf("failed to list the notification channels: %w", err)
 	}
 	var ids []string
 	for i := range all {
@@ -84,7 +85,10 @@ func (n *moduleNotifier) Notify(ctx context.Context, tx *gorm.DB, in notifyv1.No
 		e.Data = in.Data
 	}
 	e.Destinations = ids
-	return n.outbox(tx).Put(ctx, e)
+	if err := n.outbox(tx).Put(ctx, e); err != nil {
+		return fmt.Errorf("failed to queue a notification: %w", err)
+	}
+	return nil
 }
 
 func (n *moduleNotifier) Unusable(ctx context.Context, orgID, project string, names []string) ([]notifyv1.Unusable, error) {
@@ -93,7 +97,7 @@ func (n *moduleNotifier) Unusable(ctx context.Context, orgID, project string, na
 	}
 	all, err := n.destinations(n.db).ListDestinations(ctx, orgID)
 	if err != nil {
-		return nil, err
+		return nil, fmt.Errorf("failed to list the notification channels: %w", err)
 	}
 	byName := make(map[string]*models.EventDestination, len(all))
 	for i := range all {

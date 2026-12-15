@@ -27,7 +27,7 @@ vi.mock("./telemetry", () => ({
 }));
 vi.mock("../apis/runtime-config", () => ({ getRuntimeConfig }));
 
-import { useRuntimeConfig } from "./runtime-config";
+import { useCostManagementEnabled, useRuntimeConfig } from "./runtime-config";
 
 let rendered: RenderedHook<unknown> | undefined;
 afterEach(() => {
@@ -57,5 +57,22 @@ describe("useRuntimeConfig", () => {
     rendered = hook as RenderedHook<unknown>;
     await waitFor(() => hook.result.current.isError);
     expect(getRuntimeConfig).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("useCostManagementEnabled", () => {
+  it.each([
+    [{}, true],
+    [{ costManagementEnabled: true }, true],
+    [{ costManagementEnabled: false }, false],
+  ])("reads %o as %s once the config is in", async (config, expected) => {
+    getRuntimeConfig.mockResolvedValue(config);
+    const hook = await renderHook(() => ({
+      on: useCostManagementEnabled(),
+      data: useRuntimeConfig().data,
+    }));
+    rendered = hook as RenderedHook<unknown>;
+    await waitFor(() => hook.result.current.data !== undefined);
+    expect(hook.result.current.on).toBe(expected);
   });
 });

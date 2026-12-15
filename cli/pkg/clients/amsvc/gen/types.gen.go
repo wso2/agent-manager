@@ -11,6 +11,7 @@ import (
 
 	"github.com/oapi-codegen/runtime"
 	openapi_types "github.com/oapi-codegen/runtime/types"
+	nullable "github.com/wso2/agent-manager/cli/pkg/clients/amsvc/nullable"
 )
 
 const (
@@ -152,6 +153,21 @@ const (
 func (e AgentDocumentKind) Valid() bool {
 	switch e {
 	case AgentDocumentKindAgent:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for AgentIdentitySource.
+const (
+	TrustedIdp AgentIdentitySource = "trusted_idp"
+)
+
+// Valid indicates whether the value is a known member of the AgentIdentitySource enum.
+func (e AgentIdentitySource) Valid() bool {
+	switch e {
+	case TrustedIdp:
 		return true
 	default:
 		return false
@@ -2193,7 +2209,7 @@ type APIKeyInfo struct {
 	DisplayName string `json:"displayName"`
 
 	// ExpiresAt Optional expiration timestamp if set.
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	ExpiresAt nullable.Nullable[time.Time] `json:"expiresAt,omitempty"`
 
 	// MaskedApiKey Masked representation of the API key (full value is shown only once at creation).
 	MaskedApiKey string `json:"maskedApiKey"`
@@ -2357,6 +2373,21 @@ type AgentDocumentApiVersion string
 // AgentDocumentKind Must match the route; never ignored.
 type AgentDocumentKind string
 
+// AgentIdentity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+type AgentIdentity struct {
+	// Claims The claims that identify the agent in tokens from the issuer, all of which must match. Access and time claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups, permissions) cannot be used, and a claim can appear once.
+	Claims []AgentIdentityClaim `json:"claims"`
+
+	// Issuer Exact issuer (iss) of the agent's tokens, kept as given (a trailing slash matters): an absolute https URL with no user info, query, fragment, quotes, backslashes, spaces or control characters.
+	Issuer string `json:"issuer"`
+
+	// Source The agent's tokens come from a trusted IdP, and that IdP's claims decide its access; ACP creates nothing in Thunder for it. Other sources need the AgentID module.
+	Source AgentIdentitySource `json:"source"`
+}
+
+// AgentIdentitySource The agent's tokens come from a trusted IdP, and that IdP's claims decide its access; ACP creates nothing in Thunder for it. Other sources need the AgentID module.
+type AgentIdentitySource string
+
 // AgentIdentityActionRequest Request body for regenerating an AgentID secret
 type AgentIdentityActionRequest struct {
 	// Environment Environment name; omitted means the organization's only environment
@@ -2390,6 +2421,15 @@ type AgentIdentityAssignmentEntryType string
 // AgentIdentityAssignmentsRequest defines model for AgentIdentityAssignmentsRequest.
 type AgentIdentityAssignmentsRequest struct {
 	Assignments []AgentIdentityAssignmentEntry `json:"assignments"`
+}
+
+// AgentIdentityClaim defines model for AgentIdentityClaim.
+type AgentIdentityClaim struct {
+	// Claim Name of the claim, for example sub or tid.
+	Claim string `json:"claim"`
+
+	// Value Value the claim must have; surrounding spaces are removed.
+	Value string `json:"value"`
 }
 
 // AgentIdentityEnvironmentView One environment's AgentID binding. This is a safe view that never
@@ -2475,7 +2515,7 @@ type AgentIdentityScopeListResponse struct {
 // AgentKindConfigSchemaItem defines model for AgentKindConfigSchemaItem.
 type AgentKindConfigSchemaItem struct {
 	// DefaultValue Default value if not provided by the user (plain text for input; for a secret item, responses never carry the real value, only a masked placeholder if a default exists, or nothing if it doesn't)
-	DefaultValue *string `json:"defaultValue,omitempty"`
+	DefaultValue nullable.Nullable[string] `json:"defaultValue,omitempty"`
 
 	// Description Description of the configuration item
 	Description *string `json:"description,omitempty"`
@@ -2533,7 +2573,7 @@ type AgentKindVersionResponse struct {
 	ImageId string `json:"imageId"`
 
 	// Metadata Optional interface metadata for this version (e.g. OpenAPI spec). Only returned on single-version fetch.
-	Metadata *map[string]interface{} `json:"metadata,omitempty"`
+	Metadata nullable.Nullable[map[string]interface{}] `json:"metadata,omitempty"`
 
 	// SourceAgentName Name of the agent this version was published from
 	SourceAgentName string `json:"sourceAgentName"`
@@ -2740,6 +2780,9 @@ type AgentSpec struct {
 
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
+
+	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+	Identity nullable.Nullable[AgentIdentity] `json:"identity,omitempty"`
 
 	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
 	Labels *Labels `json:"labels,omitempty"`
@@ -2990,7 +3033,7 @@ type BudgetLimit struct {
 	// Period UTC calendar periods; a week starts on Monday
 	Period BudgetLimitPeriod `json:"period"`
 
-	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+	// SplitBy Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 	SplitBy *BudgetSplit `json:"splitBy,omitempty"`
 }
 
@@ -3045,7 +3088,7 @@ type BudgetSpec struct {
 	// Exemptions Traffic not counted or blocked by this budget
 	Exemptions *[]BudgetExemption `json:"exemptions,omitempty"`
 
-	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. An llmProvider, project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
+	// Filters Which LLM usage the budget counts. Filters of different types must all match (AND); filters of the same type are alternatives (OR): list the type again for each value, e.g. two project filters count either project. A project, agent or apiKey filter without an id (any value) is its type's only filter, and no entry is listed twice. attribute filters all must match (write an OR inside the expression). Omitted or empty: all LLM usage. At most 20 entries in all. Fixed after creation.
 	Filters *[]BudgetFilter `json:"filters,omitempty"`
 	Limit   BudgetLimit     `json:"limit"`
 
@@ -3059,7 +3102,7 @@ type BudgetSpec struct {
 // BudgetSpecStatus An inactive budget is stored and listed but not enforced
 type BudgetSpecStatus string
 
-// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be a filter's type, except attribute. Fixed after creation.
+// BudgetSplit Gives each value of this type its own limit of the full amount. Omitted: one shared limit for all matching usage. Cannot be the type of a filter that names an id (one without an id is fine), except attribute. Fixed after creation.
 type BudgetSplit struct {
 	// Expression attribute only, required: CEL returning a string or list(string)
 	Expression *string         `json:"expression,omitempty"`
@@ -3277,6 +3320,11 @@ type ConfigResponse struct {
 	// one half of it. Absent is treated as false.
 	ConsoleAnalyticsEnabled *bool `json:"consoleAnalyticsEnabled,omitempty"`
 
+	// CostManagementEnabled Whether cost management is on (the AI gateway module's
+	// COST_MANAGEMENT_ENABLED). The console hides the Cost pages when
+	// false. Absent is treated as true.
+	CostManagementEnabled *bool `json:"costManagementEnabled,omitempty"`
+
 	// EventsEnabled Whether this deployment delivers platform events to event
 	// destinations, that is, whether it runs an event bus (EVENTS_MODE is
 	// not off). The console hides Events when false. Absent is treated as
@@ -3346,7 +3394,7 @@ type CostByGroup struct {
 	Cost string `json:"cost"`
 
 	// Id The groupBy value (a project, agent, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user).
-	Id *string `json:"id"`
+	Id nullable.Nullable[string] `json:"id"`
 
 	// Monthly The 3 kept months, oldest first; the last is the current month so far
 	Monthly []MonthlyCost `json:"monthly"`
@@ -3390,6 +3438,9 @@ type CreateAgentRequest struct {
 
 	// HealthChecks Startup, readiness and liveness checks for the agent's container. A check that is not set uses the default: startup and readiness are TCP checks on the agent's port, and there is no liveness check.
 	HealthChecks *HealthChecks `json:"healthChecks,omitempty"`
+
+	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+	Identity nullable.Nullable[AgentIdentity] `json:"identity,omitempty"`
 
 	// InputInterface Endpoint configurations
 	InputInterface *InputInterface `json:"inputInterface,omitempty"`
@@ -4209,7 +4260,7 @@ type GatewayTokenInfo struct {
 	Prefix string `json:"prefix"`
 
 	// RevokedAt Timestamp when the token was revoked (null if still active)
-	RevokedAt *time.Time `json:"revokedAt,omitempty"`
+	RevokedAt nullable.Nullable[time.Time] `json:"revokedAt,omitempty"`
 
 	// Status Current token status
 	Status GatewayTokenInfoStatus `json:"status"`
@@ -5545,11 +5596,11 @@ type McpServerUpstream struct {
 
 // ModelPrice One model's price. Prices are USD per 1M tokens as exact decimal strings; null where the price file had none.
 type ModelPrice struct {
-	CachedInputPer1M *string `json:"cachedInputPer1M,omitempty"`
-	InputPer1M       *string `json:"inputPer1M,omitempty"`
-	Model            string  `json:"model"`
-	OutputPer1M      *string `json:"outputPer1M,omitempty"`
-	Provider         *string `json:"provider,omitempty"`
+	CachedInputPer1M nullable.Nullable[string] `json:"cachedInputPer1M,omitempty"`
+	InputPer1M       nullable.Nullable[string] `json:"inputPer1M,omitempty"`
+	Model            string                    `json:"model"`
+	OutputPer1M      nullable.Nullable[string] `json:"outputPer1M,omitempty"`
+	Provider         nullable.Nullable[string] `json:"provider,omitempty"`
 }
 
 // ModelPriceList A page of the model price catalog
@@ -5565,7 +5616,7 @@ type ModelPriceList struct {
 	Total int `json:"total"`
 
 	// UpdatedAt When a price was last added or changed; null with no prices
-	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+	UpdatedAt nullable.Nullable[time.Time] `json:"updatedAt,omitempty"`
 }
 
 // ModuleDisabledResponse defines model for ModuleDisabledResponse.
@@ -5924,7 +5975,7 @@ type RepositoryConfig struct {
 	Branch string `json:"branch"`
 
 	// SecretRef Name of the git secret to use for authentication. Set to null for public repositories.
-	SecretRef *string `json:"secretRef"`
+	SecretRef nullable.Nullable[string] `json:"secretRef"`
 
 	// Url URL of the git repository
 	Url string `json:"url"`
@@ -6133,7 +6184,7 @@ type StoredAPIKey struct {
 	DisplayName string `json:"displayName"`
 
 	// ExpiresAt Expiration timestamp if set.
-	ExpiresAt *time.Time `json:"expiresAt,omitempty"`
+	ExpiresAt nullable.Nullable[time.Time] `json:"expiresAt,omitempty"`
 
 	// MaskedApiKey Masked representation of the API key (full value is shown only once at creation).
 	MaskedApiKey string `json:"maskedApiKey"`
@@ -6241,7 +6292,7 @@ type SubscriptionPlanSpec struct {
 	Conditions  *[]SubscriptionPlanCondition `json:"conditions,omitempty"`
 	Description *string                      `json:"description,omitempty"`
 	DisplayName string                       `json:"displayName"`
-	ExpiryTime  *time.Time                   `json:"expiryTime,omitempty"`
+	ExpiryTime  nullable.Nullable[time.Time] `json:"expiryTime,omitempty"`
 
 	// Limits The older single-limit form, read as a request-count condition. Send conditions or limits, not both.
 	Limits *[]SubscriptionPlanLimit `json:"limits,omitempty"`
@@ -6338,7 +6389,7 @@ type UpdateAgentDeploySettingsRequest struct {
 	// with auto-instrumentation enabled. Omit (or send null) to keep the
 	// currently-pinned version. Must be one of the versions supported by
 	// the deployment; unknown or python-incompatible values are rejected.
-	InstrumentationVersion *string `json:"instrumentationVersion,omitempty"`
+	InstrumentationVersion nullable.Nullable[string] `json:"instrumentationVersion,omitempty"`
 
 	// OauthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 	OauthConfig *OAuthConfig `json:"oauthConfig,omitempty"`
@@ -6989,7 +7040,7 @@ type UnpublishMCPProxyParams struct {
 
 // ListBudgetsParams defines parameters for ListBudgets.
 type ListBudgetsParams struct {
-	// Filter type:id, with type project, agent, apiKey or llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent. Repeat for AND.
+	// Filter type:id, with type project, agent, apiKey or llmProvider. For project, apiKey and llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent, unless they exempt it. Repeat for AND.
 	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Search Budgets whose name, display name or a label contains this text, ignoring case.

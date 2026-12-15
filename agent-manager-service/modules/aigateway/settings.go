@@ -52,6 +52,6 @@ var settings = []modkit.Setting{
 	{Key: "AGENT_CORS_ALLOWED_METHODS", Default: "GET,POST,PUT,DELETE,PATCH,OPTIONS", Description: "CORS methods an agent's gateway route allows."},
 	{Key: "AGENT_CORS_ALLOWED_HEADERS", Default: "authorization,Content-Type,Origin,X-API-Key", Description: "CORS headers an agent's gateway route allows."},
 	{Key: "AGENT_CORS_ALLOW_CREDENTIALS", Default: "false", Description: "Whether an agent's gateway route allows credentials."},
-	{Key: "COST_MANAGEMENT_ENABLED", Default: "true", Description: "Whether cost management is on: budgets, AI costs and the price catalog. Off, their REST APIs answer 404 and gateways' usage and cost reports are ignored."},
+	{Key: "COST_MANAGEMENT_ENABLED", Default: "true", Description: "Whether cost management is on: budgets, AI costs and the price catalog. Off, the console hides their pages, their REST APIs answer 404 and gateways' usage and cost reports are ignored. Gateways keep enforcing the budgets they already have from the control plane; those can be changed or deleted only when it is on again."},
 	{Key: "BUDGET_USAGE_FLUSH_SECONDS", Default: "5", Description: "How often gateways' budget usage and AI cost totals are written to the database."},
 }
