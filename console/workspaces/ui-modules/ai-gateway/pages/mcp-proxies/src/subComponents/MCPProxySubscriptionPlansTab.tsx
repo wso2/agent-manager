@@ -16,8 +16,13 @@
  * under the License.
  */
 
-
-import { useEffect, useMemo, useState, type MouseEvent } from "react";
+import {
+  useEffect,
+  useMemo,
+  useState,
+  type ChangeEvent,
+  type MouseEvent,
+} from "react";
 import { Link as RouterLink, generatePath } from "react-router-dom";
 import {
   alpha,
@@ -32,12 +37,18 @@ import {
   DialogTitle,
   Form,
   Grid,
+  SearchBar,
   Skeleton,
   Stack,
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Check, Layers, ShieldCheck } from "@wso2/oxygen-ui-icons-react";
+import {
+  Check,
+  Layers,
+  SearchX,
+  ShieldCheck,
+} from "@wso2/oxygen-ui-icons-react";
 import {
   extractServerErrorMessage,
   useListAllSubscriptionPlans,
@@ -95,12 +106,16 @@ export function planOptions(
   plans: SubscriptionPlan[],
   selected: string[],
   now: number = Date.now(),
+  offered: string[] = [],
 ): PlanOption[] {
   const byId = new Map(plans.map((p) => [p.id, p]));
   const options: PlanOption[] = plans
     .filter(
       (p) =>
-        (p.status === "ACTIVE" && !p.deprecated && !isExpired(p, now)) || selected.includes(p.id),
+        (p.status === "ACTIVE" && !p.deprecated && !isExpired(p, now)) ||
+        selected.includes(p.id) ||
+        // An offered plan unticked here stays listed, greyed out, until the removal is saved.
+        offered.includes(p.id),
     )
     .map((p) => ({
       id: p.id,
@@ -115,6 +130,96 @@ export function planOptions(
     if (!byId.has(id)) options.push({ id, displayName: id, unknown: true });
   }
   return options;
+}
+
+/**
+ * Why unticking an offered plan needs confirming, as the management console words it: a plan that
+ * can't be offered anew can't come back once its removal is saved.
+ */
+export function removalMessage(option: PlanOption): string {
+  const name = `\u201c${option.displayName}\u201d`;
+  if (option.deprecated) {
+    return `${name} is deprecated. If you remove it and save, you can\u2019t offer it on this MCP proxy again.`;
+  }
+  if (option.status === "INACTIVE") {
+    return `${name} is inactive. If you remove it and save, you can\u2019t offer it on this MCP proxy again unless the plan is activated.`;
+  }
+  return `${name} has expired. If you remove it and save, you can\u2019t offer it on this MCP proxy again.`;
+}
+
+/**
+ * The options whose name, description or id holds the search, case aside, as the management
+ * console's plan search; the order (and so the selection) is kept.
+ */
+export function matchingPlans(
+  options: PlanOption[],
+  search: string,
+): PlanOption[] {
+  const term = search.trim().toLowerCase();
+  if (term === "") return options;
+  return options.filter((o) =>
+    [o.displayName, o.description ?? "", o.id].some((text) =>
+      text.toLowerCase().includes(term),
+    ),
+  );
+}
+
+/** What the Deprecated or Expired chip of a plan means, worded as the management console's. */
+export function statusHint(option: PlanOption): string {
+  return option.deprecated
+    ? "This plan is deprecated. It keeps serving this MCP proxy\u2019s subscribers, but once removed it can\u2019t be offered again."
+    : "This plan has expired. It keeps serving this MCP proxy\u2019s subscribers, but once removed it can\u2019t be offered again.";
+}
+
+/**
+ * The count over the cards, as the management console's: "3 of 9 plans offered" while editable,
+ * with the number in the primary colour; "3 plans offered" in green when read only.
+ */
+function OfferedSummary({
+  count,
+  readOnly,
+  total,
+}: {
+  count: number;
+  readOnly: boolean;
+  total: number;
+}) {
+  const number = (
+    <Typography
+      component="span"
+      sx={{
+        color: readOnly ? "success.main" : "primary.main",
+        fontSize: 20,
+        fontWeight: 500,
+      }}
+    >
+      {count}
+    </Typography>
+  );
+  return (
+    <Typography
+      color="text.secondary"
+      data-testid="offered-summary"
+      variant="body2"
+    >
+      {number}
+      {readOnly
+        ? ` ${count === 1 ? "plan" : "plans"} offered`
+        : ` of ${total} ${total === 1 ? "plan" : "plans"} offered`}
+    </Typography>
+  );
+}
+
+/** The options with the offered plans first, each group keeping its order (a stable sort). */
+export function offeredFirst(
+  options: PlanOption[],
+  offered: string[],
+): PlanOption[] {
+  const isOffered = (o: PlanOption) => offered.includes(o.id);
+  return [
+    ...options.filter(isOffered),
+    ...options.filter((o) => !isOffered(o)),
+  ];
 }
 
 /**
@@ -263,12 +368,15 @@ function PlanCard({
   option,
   selected,
   onToggle,
+  removing = false,
 }: {
   option: PlanOption;
   selected: boolean;
   onToggle?: () => void;
+  /** Unticked here and offered: removed on save, greyed out and unselectable until then. */
+  removing?: boolean;
 }) {
-  const readOnly = !onToggle;
+  const readOnly = !onToggle || removing;
   return (
     <Form.CardButton
       role="checkbox"
@@ -276,7 +384,7 @@ function PlanCard({
       aria-disabled={readOnly}
       aria-label={option.displayName}
       data-testid={`plan-card-${option.id}`}
-      onClick={onToggle}
+      onClick={readOnly ? undefined : onToggle}
       selected={selected}
       tabIndex={readOnly ? -1 : 0}
       sx={(theme) => ({
@@ -290,6 +398,7 @@ function PlanCard({
         width: "100%",
         ...(selected && { backgroundColor: alpha(theme.palette.primary.main, 0.06) }),
         ...(readOnly && { cursor: "default" }),
+        ...(removing && { opacity: 0.5 }),
       })}
     >
       <Box sx={{ alignItems: "flex-start", display: "flex", gap: 1.5, minWidth: 0, width: "100%" }}>
@@ -300,18 +409,36 @@ function PlanCard({
           <Box
             sx={{ alignItems: "center", display: "flex", gap: 1, minHeight: NAME_LINE_HEIGHT }}
           >
-            <PlanName name={option.displayName} unavailable={!isAvailable(option)} />
-            {/* A state: the status chip, in the Pending colour. */}
+            <PlanName
+              name={option.displayName}
+              unavailable={!isAvailable(option)}
+            />
+            {/* A state, coloured as the management console's: Deprecated red, Inactive and
+                Expired yellow. */}
             {!isAvailable(option) && option.status !== undefined && (
-              <Chip
-                color="warning"
-                label={
-                  option.deprecated ? "Deprecated" : option.status === "INACTIVE" ? "Inactive" : "Expired"
+              <Tooltip
+                describeChild
+                // As the management console's: Deprecated and Expired explain what removing does;
+                // Inactive says it all (it can be activated again).
+                disableHoverListener={
+                  !option.deprecated && option.status === "INACTIVE"
                 }
-                size="small"
-                sx={{ flexShrink: 0 }}
-                variant="outlined"
-              />
+                title={statusHint(option)}
+              >
+                <Chip
+                  color={option.deprecated ? "error" : "warning"}
+                  label={
+                    option.deprecated
+                      ? "Deprecated"
+                      : option.status === "INACTIVE"
+                        ? "Inactive"
+                        : "Expired"
+                  }
+                  size="small"
+                  sx={{ flexShrink: 0 }}
+                  variant="outlined"
+                />
+              </Tooltip>
             )}
           </Box>
           {option.expiryTime && (
@@ -393,23 +520,38 @@ export type MCPProxySubscriptionPlansTabProps = {
   /** Saves the proxy with these plans, and the endpoints when their policies changed. */
   onSave: (subscriptionPlans: string[], endpoints?: MCPProxyEndpoint[]) => Promise<unknown>;
   isSaving: boolean;
+  /** Offers to attach the policies the plans need; ATTACH_POLICIES_ENABLED when left out. */
+  attachPolicies?: boolean;
 };
+
+// Will enable attaching once attaching subscription-validation v2 together with other policies
+// works (see #2742). Until then, the attach popup and the missing-policies warning are hidden,
+// and the user attaches the policies on the endpoints.
+export const ATTACH_POLICIES_ENABLED = false;
 
 type AttachPrompt = { plan: string; policies: MCPProxyPolicy[] } | null;
 
-/** The plans an MCP proxy offers, for every endpoint. Shown only with the AI Hub module. */
+/**
+ * The plans an MCP proxy offers, for every endpoint. Plans are the core's, so it needs no other
+ * module.
+ */
 export function MCPProxySubscriptionPlansTab({
   proxy,
   orgName,
   onSave,
   isSaving,
+  attachPolicies = ATTACH_POLICIES_ENABLED,
 }: MCPProxySubscriptionPlansTabProps) {
   const { canWrite } = useResourceAccess("mcp_proxy");
   const canReadPlans = useFeatureAccess("subscription_plan_read");
   const offered = useMemo(() => proxy.subscriptionPlans ?? [], [proxy.subscriptionPlans]);
   const savedEndpoints = useMemo(() => proxy.endpoints ?? [], [proxy.endpoints]);
   const [selected, setSelected] = useState<string[]>(offered);
-  const [endpoints, setEndpoints] = useState<MCPProxyEndpoint[]>(savedEndpoints);
+  // An offered plan that can't be offered anew, waiting for the user to confirm its untick.
+  const [pendingRemoval, setPendingRemoval] = useState<PlanOption | null>(null);
+  const [search, setSearch] = useState("");
+  const [endpoints, setEndpoints] =
+    useState<MCPProxyEndpoint[]>(savedEndpoints);
   const [prompt, setPrompt] = useState<AttachPrompt>(null);
   const [saveError, setSaveError] = useState<string>();
   // Saved data arriving resets the edit, and with it any open prompt to attach policies, which
@@ -437,15 +579,23 @@ export function MCPProxySubscriptionPlansTab({
     return () => clearTimeout(timer);
   }, [data, now]);
   const options = useMemo(
-    () => planOptions(data?.list ?? [], selected, now),
-    [data, selected, now],
+    () => planOptions(data?.list ?? [], selected, now, offered),
+    [data, selected, now, offered],
   );
   const byId = useMemo(() => new Map(options.map((o) => [o.id, o])), [options]);
   const plansOf = (ids: string[]) =>
     ids.flatMap((id) => byId.get(id) ?? []).map((o) => ({ conditions: o.conditions ?? [] }));
 
   const editable = canWrite && canReadPlans && !proxy.projectName;
-  const shown = editable ? options : options.filter((o) => offered.includes(o.id));
+  // The plans the proxy offers come first, in the list's order, then the rest. Sorted by what is
+  // saved, not by the ticks, so a card doesn't move from under the pointer when it is clicked.
+  const shown = useMemo(() => {
+    const visible = editable
+      ? options
+      : options.filter((o) => offered.includes(o.id));
+    return offeredFirst(visible, offered);
+  }, [editable, options, offered]);
+  const matching = useMemo(() => matchingPlans(shown, search), [shown, search]);
   const policiesChanged = endpoints !== savedEndpoints;
   const dirty = !samePlans(selected, offered) || policiesChanged;
   // A selected plan missing from the list (a refetch failed after it was offered) has unknown
@@ -462,17 +612,32 @@ export function MCPProxySubscriptionPlansTab({
   const toggle = (option: PlanOption) => {
     // A plan since deactivated or deprecated can be unticked, never ticked anew.
     if (!selected.includes(option.id) && !isAvailable(option)) return;
+    // Unticking one asks first: once the removal is saved, it can't be offered again.
+    if (
+      selected.includes(option.id) &&
+      !isAvailable(option) &&
+      !option.unknown
+    ) {
+      setPendingRemoval(option);
+      return;
+    }
     const next = togglePlan(selected, option.id);
     setSelected(next);
     if (next.length < selected.length) return;
     // A newly picked plan offers the policies it needs that some endpoint still lacks.
     // No prompt while any selected plan's conditions are unknown: its policies can't be worked out.
     if (option.unknown || !conditionsKnown(next, options)) return;
-    const needed = missingPolicies(requiredPolicies(plansOf([option.id])), endpoints);
-    if (needed.length > 0) setPrompt({ plan: option.displayName, policies: needed });
+    const needed = missingPolicies(
+      requiredPolicies(plansOf([option.id])),
+      endpoints,
+    );
+    if (attachPolicies && needed.length > 0) {
+      setPrompt({ plan: option.displayName, policies: needed });
+    }
   };
 
   const discard = () => {
+    setPendingRemoval(null);
     setSelected(offered);
     setEndpoints(savedEndpoints);
     setPrompt(null);
@@ -506,18 +671,51 @@ export function MCPProxySubscriptionPlansTab({
 
   return (
     <Stack spacing={2.5} data-testid="mcp-proxy-subscription-plans">
-      <Typography variant="body2">
-        Plans agents can subscribe to on this MCP proxy, across all its endpoints.
-      </Typography>
+      <Stack
+        alignItems="center"
+        direction="row"
+        justifyContent="space-between"
+        spacing={2}
+      >
+        <Typography variant="body2">
+          Plans agents can subscribe to on this MCP proxy, across all its
+          endpoints.
+        </Typography>
+        {data && shown.length > 0 && (
+          <Box sx={{ flexShrink: 0 }}>
+            <OfferedSummary
+              // Only the plans the list has: one it is missing is not counted.
+              count={
+                selected.filter((id) => byId.has(id) && !byId.get(id)?.unknown)
+                  .length
+              }
+              readOnly={!editable}
+              total={shown.length}
+            />
+          </Box>
+        )}
+      </Stack>
+      {/* Only with plans to search; it narrows the cards, keeping their order and ticks. */}
+      {shown.length > 0 && !(isLoading && canReadPlans) && (
+        <SearchBar
+          onChange={(e: ChangeEvent<HTMLInputElement>) =>
+            setSearch(e.target.value)
+          }
+          placeholder="Search plans"
+          size="small"
+          value={search}
+          width="standard"
+        />
+      )}
 
-      {data && !known && (
+      {attachPolicies && data && !known && (
         <Alert severity="warning">
           Some selected plans couldn&apos;t be loaded, so the policies they need are unknown. Reload
           the plans before attaching policies.
         </Alert>
       )}
       {/* Hidden while the attach dialog is open; shown once it is skipped. */}
-      {missing.length > 0 && prompt === null && (
+      {attachPolicies && missing.length > 0 && prompt === null && (
         <Alert
           severity="warning"
           action={
@@ -550,7 +748,8 @@ export function MCPProxySubscriptionPlansTab({
             </Grid>
           ))}
         </Grid>
-      ) : shown.length === 0 ? (
+      ) : shown.length === 0 && !error ? (
+        // A failed read shows only its error: the plans may well exist.
         <StateNotice
           icon={Layers}
           compact
@@ -568,12 +767,29 @@ export function MCPProxySubscriptionPlansTab({
             ) : undefined
           }
         />
+      ) : matching.length === 0 && shown.length > 0 ? (
+        <StateNotice
+          icon={SearchX}
+          compact
+          title="No plans match your search"
+          description="Try a different search term."
+          actions={
+            <Button onClick={() => setSearch("")} variant="outlined">
+              Clear search
+            </Button>
+          }
+        />
       ) : (
         <Grid container spacing={2}>
-          {shown.map((option) => (
+          {matching.map((option) => (
             <Grid key={option.id} size={{ xs: 12, sm: 6, md: 4 }}>
               <PlanCard
                 option={option}
+                removing={
+                  offered.includes(option.id) &&
+                  !selected.includes(option.id) &&
+                  !isAvailable(option)
+                }
                 selected={selected.includes(option.id)}
                 onToggle={editable && !isSaving ? () => toggle(option) : undefined}
               />
@@ -598,7 +814,47 @@ export function MCPProxySubscriptionPlansTab({
         </Stack>
       )}
 
-      <Dialog open={prompt !== null} onClose={() => setPrompt(null)} maxWidth="sm" fullWidth>
+      {/* Cancel keeps the plan offered, as it was. */}
+      <Dialog
+        aria-labelledby="remove-plan-title"
+        fullWidth
+        maxWidth="sm"
+        onClose={() => setPendingRemoval(null)}
+        open={pendingRemoval !== null}
+      >
+        <DialogTitle id="remove-plan-title">Remove this plan?</DialogTitle>
+        <DialogContent>
+          <DialogContentText>
+            {pendingRemoval && removalMessage(pendingRemoval)}
+          </DialogContentText>
+          <Typography color="text.secondary" variant="caption">
+            Until you save, Discard brings it back.
+          </Typography>
+        </DialogContent>
+        <DialogActions sx={{ gap: 1, px: 3, pb: 2.5 }}>
+          <Button onClick={() => setPendingRemoval(null)} variant="outlined">
+            Cancel
+          </Button>
+          <Button
+            color="warning"
+            onClick={() => {
+              if (pendingRemoval)
+                setSelected((s) => togglePlan(s, pendingRemoval.id));
+              setPendingRemoval(null);
+            }}
+            variant="contained"
+          >
+            Remove
+          </Button>
+        </DialogActions>
+      </Dialog>
+
+      <Dialog
+        open={prompt !== null}
+        onClose={() => setPrompt(null)}
+        maxWidth="sm"
+        fullWidth
+      >
         <DialogTitle sx={{ alignItems: "center", display: "flex", gap: 1.5 }}>
           <Box
             sx={(theme) => ({

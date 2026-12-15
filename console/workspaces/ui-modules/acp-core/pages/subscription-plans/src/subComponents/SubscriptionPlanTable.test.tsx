@@ -447,6 +447,11 @@ describe("SubscriptionPlanTable: row actions", () => {
       renderTable();
       fireEvent.click(screen.getByRole("button", { name: "Deprecate Gold" }));
       expect(state.addConfirmation).not.toHaveBeenCalled();
+      // While the usage is read, the row's Deprecate shows it is busy and takes no second click.
+      const button = screen.getByRole("button", { name: "Deprecate Gold" });
+      expect(button).toBeDisabled();
+      expect(button).toHaveAttribute("aria-busy", "true");
+      expect(within(button).getByRole("progressbar")).toBeInTheDocument();
       act(() => {
         vi.advanceTimersByTime(3000);
       });
@@ -483,6 +488,52 @@ describe("SubscriptionPlanTable: row actions", () => {
     expect(screen.queryByLabelText(/^Old, /)).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Edit Old" })).not.toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Deprecate Old" })).not.toBeInTheDocument();
+    // It can still be opened, read only.
+    fireEvent.click(screen.getByRole("button", { name: "View Old" }));
+    expect(
+      screen.getByText(
+        "Editing /org/acme/subscription-plans/edit/old from /org/acme/subscription-plans",
+      ),
+    ).toBeInTheDocument();
+  });
+
+  it("explains the switch and Deprecate on hover, as the management console does", async () => {
+    state.plans = [plan("gold", "Gold"), plan("silver", "Silver", { status: "INACTIVE" })];
+    state.total = 2;
+    renderTable();
+    const hover = async (el: HTMLElement) => {
+      fireEvent.mouseOver(el);
+      const tip = await screen.findByRole("tooltip");
+      const text = tip.textContent;
+      fireEvent.mouseLeave(el);
+      await waitFor(() => expect(screen.queryByRole("tooltip")).not.toBeInTheDocument());
+      return text;
+    };
+    const switchOf = (name: string) =>
+      screen.getByRole("checkbox", { name: new RegExp(`^${name},`) }).closest(".MuiSwitch-root")!
+        .parentElement as HTMLElement;
+    expect(await hover(switchOf("Gold"))).toMatch(/^Deactivate: temporarily stops this plan/);
+    expect(await hover(switchOf("Silver"))).toBe(
+      "Activate: lets this plan be offered on MCP proxies again.",
+    );
+    const deprecate = screen.getByRole("button", { name: "Deprecate Gold" }).parentElement!;
+    expect(await hover(deprecate)).toMatch(
+      /^Deprecate: permanently stops this plan.*can.t be undone\.$/,
+    );
+  });
+
+  it("shows each plan's status in its colour: Active green, Inactive yellow, Deprecated red", () => {
+    state.plans = [
+      plan("gold", "Gold"),
+      plan("silver", "Silver", { status: "INACTIVE" }),
+      plan("old", "Old", { deprecated: true }),
+    ];
+    state.total = 3;
+    renderTable();
+    const chip = (label: string) => screen.getByText(label).closest(".MuiChip-root");
+    expect(chip("Active")).toHaveClass("MuiChip-colorSuccess");
+    expect(chip("Inactive")).toHaveClass("MuiChip-colorWarning");
+    expect(chip("Deprecated")).toHaveClass("MuiChip-colorError");
   });
 
   it("offers only the actions the user may take", () => {

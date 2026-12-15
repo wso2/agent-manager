@@ -359,9 +359,9 @@ describe("ViewMCPProxy", () => {
     );
   });
 
-  it("has no Subscription Plans tab without the AI Hub", () => {
+  it("has the Subscription Plans tab without the AI Hub: plans are the core's", () => {
     renderPage("?tab=subscription-plans");
-    expect(screen.queryByRole("tab", { name: "Subscription Plans" })).not.toBeInTheDocument();
+    expect(screen.getByRole("tab", { name: "Subscription Plans" })).toBeInTheDocument();
   });
 
   it("saves the offered plans, and the endpoints when their policies changed", async () => {

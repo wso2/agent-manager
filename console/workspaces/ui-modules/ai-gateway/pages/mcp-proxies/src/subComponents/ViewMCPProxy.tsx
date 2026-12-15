@@ -78,7 +78,6 @@ import {
   CreatedMetadata,
   LockedPageTab,
   PageLayout,
-  useIsUIModuleInstalled,
   usePageTabs,
 } from "@agent-management-platform/views";
 import { MCPProxyManageToolsTab } from "./MCPProxyManageToolsTab";
@@ -105,17 +104,15 @@ const BASE_TABS = [
 // Plans are core resources, but an MCP proxy offers them for the subscriptions the AI Hub module
 // copies in from developer portals: the tab is there only while that module is.
 const PLANS_TAB = { label: "Subscription Plans", slug: "subscription-plans" };
+const TABS = [...BASE_TABS, PLANS_TAB];
 
 export function ViewMCPProxy() {
   const { orgId, proxyId } = useParams<{ orgId: string; proxyId: string }>();
   const routeProxyId = proxyId ?? "";
   const [searchParams, setSearchParams] = useSearchParams();
 
-  const aihubPresent = useIsUIModuleInstalled("ai-hub") === true;
-  const tabDefs = useMemo(
-    () => (aihubPresent ? [...BASE_TABS, PLANS_TAB] : BASE_TABS),
-    [aihubPresent],
-  );
+  // Plans are the core's, so the Subscription Plans tab needs only this (the AI Gateway's) module.
+  const tabDefs = TABS;
   const {
     data: proxy,
     isLoading,

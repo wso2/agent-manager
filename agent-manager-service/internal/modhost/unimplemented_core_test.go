@@ -51,3 +51,15 @@ func TestPlanEventsAreCoreEvents(t *testing.T) {
 		assert.True(t, h.knownEvent(e), e)
 	}
 }
+
+// A subscription plan takes only Validate hooks, which a locked-field update runs.
+func TestPlanHooksAreValidateOnly(t *testing.T) {
+	noop := func(context.Context, modkit.HookRequest) error { return nil }
+	d := &deleteHooks{module: "m"}
+	d.OnDelete(modkit.ResourceSubscriptionPlan, modkit.Validate, noop)
+	assert.Empty(t, d.errs)
+	assert.Len(t, d.entries, 1)
+	d.OnDelete(modkit.ResourceSubscriptionPlan, modkit.Finalize, noop)
+	require.Len(t, d.errs, 1)
+	assert.Contains(t, d.errs[0].Error(), "subscription plans take only")
+}
