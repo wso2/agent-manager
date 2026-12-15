@@ -2,11 +2,12 @@
 # stamp-release.sh — stamp a release version into the Compose bundle.
 #
 # Pins deployments/compose/.env.example and the Helm chart to the release's
-# images and points the console's documentation links (console.docs_url in
-# deployments/compose/amp.yaml, console.docsUrl in the chart's values.yaml)
-# at the docs version this release ships
-# with (release candidates and nightlies keep following /docs/latest), after
-# checking that docs version is published.
+# images, writes the AI Gateway tag (deployments/gateway-version) into every
+# file that runs the gateway, sets both Helm charts' version to the release's,
+# and points the console's documentation links (console.docs_url in
+# deployments/compose/amp.yaml, console.docsUrl in the chart's values.yaml) at
+# the docs version this release ships with (release candidates and nightlies
+# keep following /docs/latest), after checking that docs version is published.
 #
 # Usage: stamp-release.sh <target-version> <registry/org>   (run from the repo root)
 set -euo pipefail
@@ -21,6 +22,11 @@ DOCS_VERSION="$(bash "$SCRIPT_DIR/resolve-docs-version.sh" "$TARGET_VERSION")"
 bash "$SCRIPT_DIR/assert-docs-version-published.sh" "$DOCS_VERSION" "$TARGET_VERSION"
 
 bash "$SCRIPT_DIR/pin-compose-images.sh" "v${TARGET_VERSION}" "$PREFIX"
+# A release tree from before the gateway chart has no gateway tag file.
+if [ -f deployments/gateway-version ]; then
+    bash "$SCRIPT_DIR/stamp-gateway-version.sh"
+    bash "$SCRIPT_DIR/stamp-chart-versions.sh" "$TARGET_VERSION"
+fi
 
 DOCS_URL="https://choreolabs.com/agent-platform/docs/${DOCS_VERSION:-latest}"
 tmp="$(mktemp)"

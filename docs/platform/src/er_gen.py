@@ -24,7 +24,7 @@ def parse(path):
     for line in open(path):
         m = re.match(r"^  - name: (\w+)", line)
         if m:
-            cur = dict(name=m.group(1), cols=[], pk=[], fks=[])
+            cur = dict(name=m.group(1), cols=[], pk=[], unique=[], fks=[])
             tables.append(cur)
             section = None
             continue
@@ -35,6 +35,9 @@ def parse(path):
             section, rest = m.group(1), m.group(2).strip()
             if section == "primary_key":
                 cur["pk"] = [x.strip() for x in rest.strip("[]").split(",")]
+            elif section == "unique":
+                cur["unique"] = [set(x.strip() for x in group.split(","))
+                                 for group in re.findall(r"\[([^\[\]]+)\]", rest)]
             continue
         m = re.match(r"^      - (\{.*\})\s*$", line)
         if m and section == "columns":
@@ -64,7 +67,10 @@ def main(src, out):
                 continue
             seen.add((ref, t["name"]))
             label = "owns" if fk.get("on_delete") == "cascade" else "has"
-            lines.append(f"    {ref} ||--o{{ {t['name']} : {label}")
+            fkcols = set(fk["columns"])
+            at_most_one = any(key <= fkcols for key in t["unique"] + [set(t["pk"])])
+            child = "o|" if at_most_one else "o{"
+            lines.append(f"    {ref} ||--{child} {t['name']} : {label}")
 
     doc = f"""# Database ER diagram
 

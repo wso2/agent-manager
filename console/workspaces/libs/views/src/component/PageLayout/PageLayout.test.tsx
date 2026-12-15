@@ -80,6 +80,38 @@ describe('PageLayout', () => {
     expect(screen.getByTestId('location')).toHaveTextContent('/list|{"from":"/x"}');
   });
 
+  it('shows a breadcrumb trail instead of the back link, linking every step but the last', () => {
+    renderWithProviders(
+      <Routes>
+        <Route
+          path="/publish/dev"
+          element={
+            <PageLayout
+              title="Publish"
+              backHref="/never"
+              breadcrumbs={[
+                { label: 'Agents', href: '/agents' },
+                { label: 'Weather Agent', href: '/agents/weather/publish', state: { from: '/x' } },
+                { label: 'Publish to Dev Portal' },
+              ]}
+            >
+              body
+            </PageLayout>
+          }
+        />
+        <Route path="/agents/weather/publish" element={<LocationProbe />} />
+      </Routes>,
+      { initialEntries: ['/publish/dev'] },
+    );
+    const trail = screen.getByRole('navigation', { name: 'Breadcrumb' });
+    expect(trail).toHaveTextContent('AgentsWeather AgentPublish to Dev Portal');
+    expect(screen.getByRole('link', { name: 'Agents' })).toHaveAttribute('href', '/agents');
+    expect(screen.queryByRole('link', { name: 'Publish to Dev Portal' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Back')).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole('link', { name: 'Weather Agent' }));
+    expect(screen.getByTestId('location')).toHaveTextContent('/agents/weather/publish|{"from":"/x"}');
+  });
+
   it('labels the back link "Back" by default', () => {
     renderWithProviders(
       <PageLayout title="Edit" backHref="/list">

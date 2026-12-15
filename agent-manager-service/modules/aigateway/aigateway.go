@@ -227,6 +227,7 @@ func run(ctx context.Context, gw *gwwire.Gateway) error {
 		{"A2A card reconciler", gw.A2ACardReconciler.Start, gw.A2ACardReconciler.Stop},
 		{"deployment timeout sweeper", gw.DeploymentTimeoutSweeper.Start, gw.DeploymentTimeoutSweeper.Stop},
 		{"reconcile worker", gw.ReconcileWorker.Start, gw.ReconcileWorker.Stop},
+		{"gateway keys file writer", gw.SpanKeys.Start, gw.SpanKeys.Stop},
 	}
 	if gw.BudgetWarnings != nil {
 		// A worker because it writes the usage and cost totals gateways report every BUDGET_USAGE_FLUSH_SECONDS.

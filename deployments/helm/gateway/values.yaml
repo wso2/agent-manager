@@ -1,0 +1,1435 @@
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs LLC licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
+# The AI Gateway of the Choreo AI Management Platform: a gateway controller
+# that connects to Agent Manager, and a gateway runtime (router and policy
+# engine) that serves agents' traffic. README.md describes the settings; the
+# first block below is what a gateway needs, the rest tunes it.
+
+nameOverride: ""
+fullnameOverride: ""
+
+imagePullSecrets: []
+
+commonLabels: {}
+commonAnnotations: {}
+
+serviceAccount:
+  create: true
+  annotations: {}
+  name: ""
+  # Mount the service account token into pods by default (Kubernetes default: true).
+  # Individual pods can override via gateway.<component>.deployment.automountServiceAccountToken.
+  automountServiceAccountToken: true
+
+# Agent Manager's internal server, which the gateway controller connects to.
+controlPlane:
+  # https://<host>:<port>, for example https://amp.example.com:9243. Required.
+  # Passed through tpl, so a parent chart can set it from its release.
+  url: ""
+  # The registration token the console shows when you add the gateway.
+  token:
+    # A Secret in the release namespace holding the token (recommended):
+    #   kubectl create secret generic <release>-token --from-literal=token=<token>
+    existingSecret: ""
+    key: token
+    # The token itself, for a quick start only: it lands in the Helm release
+    # record. The chart's hook writes it to the Secret <fullname>-token and
+    # rewrites that Secret when the value changes.
+    value: ""
+  # A Secret with the CA bundle (key ca.crt) that signed Agent Manager's
+  # internal certificate, for a private CA. Empty trusts the system store,
+  # which covers a publicly trusted certificate.
+  caSecret: ""
+  # Skip verifying Agent Manager's certificate (the internal server's and the
+  # key set's). Only for a self-signed certificate you cannot replace. Ignored
+  # when caSecret is set. A template is rendered first, so a parent chart can
+  # decide it from other values.
+  insecureSkipVerify: false
+
+amp:
+  # Where the runtime fetches the keys Agent Manager signs agents' tokens with:
+  # <Agent Manager's public URL>/auth/external/jwks.json. Required.
+  jwksUrl: ""
+
+# Also trust a ThunderID for agent identities. Set both or neither.
+thunder:
+  issuer: ""
+  jwksUrl: ""
+
+listener:
+  # The host name agents call the gateway at; the listener certificate is
+  # issued for it (and localhost). Required.
+  host: ""
+  tls:
+    # A kubernetes.io/tls Secret with your own listener certificate. Empty
+    # has the chart's hook write a self-signed one into <fullname>-listener-tls.
+    existingSecret: ""
+
+# The pre-install/pre-upgrade hook that writes the gateway's Secrets: the
+# encryption key and listener certificate while missing, and the token from
+# controlPlane.token.value. openssl runs in the controller image; kubectl in
+# this one.
+secretsJob:
+  image:
+    repository: docker.io/alpine/k8s
+    tag: "1.33.4"
+    pullPolicy: IfNotPresent
+  resources: {}
+
+# Issue the listener certificate with cert-manager instead of the hook.
+certManager:
+  enabled: false
+  # Empty name: a self-signed Issuer the chart creates. Otherwise your Issuer
+  # or ClusterIssuer.
+  issuerRef:
+    name: ""
+    kind: Issuer
+  duration: 2160h
+  renewBefore: 720h
+
+# Shared configuration mounted as:
+#   - gateway-controller: /etc/gateway-controller/config.toml
+#   - gateway-runtime (policy engine): /etc/policy-engine/config.toml
+config:
+  controller:
+    auth:
+      basic:
+        enabled: true
+        # Each user sets either password or passwordSecretRef, never both.
+        # passwordSecretRef reads the password from a Kubernetes Secret instead of
+        # writing it into the ConfigMap. source: env (default) injects it as
+        # APIP_GW_CONTROLLER_AUTH_BASIC_USER_<index>_PASSWORD; source: file mounts the
+        # key read-only at <mountPath>/<key> and reads it with a {{ file }} token
+        # (see "Admin users with a password from a Secret" in README.md):
+        #   - username: "admin"
+        #     passwordSecretRef:
+        #       name: gateway-admin        # required
+        #       key: password              # default "password"
+        #       source: file               # env | file
+        #       mountPath: ""              # file only; default /secrets/gateway-controller/basic-auth/user-<index>
+        #     password_hashed: false       # true when the Secret holds a bcrypt hash
+        #     roles: ["admin"]
+        # Leave users empty to let the chart provide the admin user from
+        # controller.adminCredentials: a password generated on install and kept
+        # in a Secret, or one read from your own Secret.
+        users: []
+      idp:
+        enabled: false
+        jwks_url: ""
+        issuer: ""
+        roles_claim: "scope"
+        role_mapping: {}
+    # Server configuration
+    server:
+      # REST API port for gateway management
+      api_port: 9090
+
+      # xDS gRPC port for Envoy communication
+      xds_port: 18000
+
+      # Graceful shutdown timeout
+      shutdown_timeout: 15s
+
+      # Unique identifier for the gateway instance
+      gateway_id: "platform-gateway-id"
+
+      # Skip API deployments that fail to load at startup (log and continue)
+      # instead of blocking gateway startup entirely. Off by default: an invalid
+      # deployment fails startup loudly so the issue can't go unnoticed.
+      skip_invalid_deployments_on_startup: false
+
+      # HTTPS for the REST management API. When enabled, the controller serves
+      # the API over TLS on `port` ONLY — the plaintext api_port listener is not
+      # started. The Service publishes this port as "rest-tls" in place of "rest".
+      # Mount the certificate with controller.deployment.extraVolumes and
+      # extraVolumeMounts at /app/rest-api-certs (matching cert_path/key_path).
+      tls:
+        enabled: false
+        port: 9093
+        cert_path: "./rest-api-certs/tls.crt"
+        key_path: "./rest-api-certs/tls.key"
+        # TLS1_0 | TLS1_1 | TLS1_2 | TLS1_3
+        minimum_protocol_version: TLS1_2
+        maximum_protocol_version: TLS1_3
+        # Comma-separated Go crypto/tls cipher suite names (TLS 1.2 and below).
+        # Empty = Go's secure defaults.
+        ciphers: ""
+        # TLS 1.3 key-exchange groups, most preferred first. Hybrid post-quantum
+        # first, with classical fallbacks for clients that don't offer it.
+        ecdh_curves: "X25519MLKEM768,X25519,P-256"
+
+    # Dedicated admin/debug HTTP server (config dump, xDS sync status). Already
+    # effectively active today even though this block was previously absent from
+    # config.toml — see defaultConfig() in pkg/config/config.go. Adding it here
+    # only makes the existing implicit default explicit and overridable.
+    admin_server:
+      # Kept enabled: it serves the health endpoint (/api/admin/v1/health) the chart's
+      # probes call. Gate the sensitive /config_dump route via config_dump.enabled below.
+      enabled: true
+      port: 9092
+      allowed_ips: ["*"]
+      config_dump:
+        # The /config_dump route returns a full snapshot of deployed APIs,
+        # policies, and resolved configuration. Off by default — enable only
+        # when needed for debugging, and prefer reaching it via
+        # `kubectl port-forward` over exposing the admin Service port
+        # (see controller.service.expose.admin).
+        enabled: false
+      pprof:
+        # Go runtime profiling (net/http/pprof) served on the admin server, off by
+        # default. When enabling, also restrict allowed_ips above or reach it via
+        # `kubectl port-forward` (see controller.service.expose.admin).
+        enabled: false
+        block_profile_rate: 0
+        mutex_profile_fraction: 0
+
+    # Policy xDS Server configuration
+    policy_server:
+      # Policy xDS gRPC port for policy distribution
+      port: 18001
+
+      # TLS configuration for secure policy xDS communication
+      tls:
+        # Enable or disable TLS
+        enabled: false
+
+        # Path to TLS certificate file (required if TLS is enabled)
+        cert_file: "./certs/server.crt"
+
+        # Path to TLS private key file (required if TLS is enabled)
+        key_file: "./certs/server.key"
+
+    # Storage configuration
+    storage:
+      # Storage type: "sqlite", "postgres", "sqlserver"
+      # - sqlite: Single-instance embedded database backed by a PersistentVolumeClaim
+      # - postgres: External PostgreSQL database; enables multi-replica controller deployments
+      # - sqlserver: External SQL Server database; enables multi-replica controller deployments
+      type: sqlite
+
+      # SQLite configuration (used when type=sqlite)
+      sqlite:
+        path: ./data/gateway.db
+
+      # PostgreSQL configuration (used when type=postgres). Configure EITHER the
+      # individual fields (host/port/database/user) with the password injected from a
+      # Secret via controller.postgres.passwordSecretRef, OR a full dsn below —
+      # the two are mutually exclusive, not complementary.
+      postgres:
+        # Full DSN. When set, the individual fields below are ignored and the DSN is
+        # used VERBATIM — the passwordSecretRef password is NOT merged in, so the DSN
+        # must carry its own credentials. A literal password here is written into the
+        # ConfigMap in plaintext; to keep it in a Secret while using a DSN, reference
+        # the injected token in the DSN and keep passwordSecretRef set, e.g.:
+        #   dsn: 'postgres://user:{{ env "APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD" }}@host:5432/dbname?sslmode=require'
+        # or, with controller.postgres.passwordSecretRef.source=file, the mounted file:
+        #   dsn: 'postgres://user:{{ file "/secrets/gateway-controller/postgres/password" }}@host:5432/dbname?sslmode=require'
+        # The password is inserted into the URL as it is: a password with URL-reserved
+        # characters (@ : / ? # %) must be stored URL-encoded, or use the individual fields.
+        # (The chart fails to render if a DSN is set alongside passwordSecretRef but
+        # does not reference the token for its source.)
+        dsn: ""
+
+        host: ""
+        port: 5432
+        database: ""
+        user: ""
+
+        # SSL mode: disable, allow, prefer, require, verify-ca, verify-full
+        # Use "require" or stronger in production.
+        sslmode: require
+
+        connect_timeout: 5s
+        max_open_conns: 25
+        max_idle_conns: 5
+        conn_max_lifetime: 30m
+        conn_max_idle_time: 5m
+        application_name: gateway-controller
+
+      # Global database configuration (used for type=sqlserver). Configure EITHER the
+      # individual fields (host/port/database/user) with the password injected from a
+      # Secret via controller.sqlserver.passwordSecretRef, OR a full dsn below —
+      # the two are mutually exclusive. This shape maps to [controller.storage.database]
+      # in config.toml.
+      database:
+        driver: sqlserver
+        # Full DSN. When set, the individual fields below are ignored and the DSN is
+        # used VERBATIM — the passwordSecretRef password is NOT merged in, so the DSN
+        # must carry its own credentials. A literal password here is written into the
+        # ConfigMap in plaintext; to keep it in a Secret while using a DSN, reference
+        # the injected token in the DSN and keep passwordSecretRef set, e.g.:
+        #   dsn: 'sqlserver://user:{{ env "APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD" }}@host:1433?database=gateway'
+        # or, with controller.sqlserver.passwordSecretRef.source=file, the mounted file:
+        #   dsn: 'sqlserver://user:{{ file "/secrets/gateway-controller/sqlserver/password" }}@host:1433?database=gateway'
+        # The password is inserted into the URL as it is: a password with URL-reserved
+        # characters (@ : / ? # %) must be stored URL-encoded, or use the individual fields.
+        # (The chart fails to render if a DSN is set alongside passwordSecretRef but
+        # does not reference the token for its source.)
+        dsn: ""
+
+        host: ""
+        port: 1433
+        database: ""
+        user: ""
+
+        connect_timeout: 5s
+        max_open_conns: 25
+        max_idle_conns: 5
+        conn_max_lifetime: 30m
+        conn_max_idle_time: 5m
+        application_name: gateway-controller
+
+        options:
+          # Encryption mode for the connection to SQL Server: disable, false, true, strict.
+          # Defaults to "true" (encrypted). Only set "disable"/"false" for a local/dev SQL Server without TLS.
+          encrypt: "true"
+          trust_server_certificate: "false"
+
+    # Policy configuration
+    policies:
+      # Directory containing policy definitions
+      definitions_path: ./default-policies
+      # Path to build-manifest.yaml for custom policy detection
+      build_manifest_path: ./build-manifest.yaml
+
+    # LLM provider template configuration
+    llm:
+      # Directory containing default LLM provider prompt templates
+      template_definitions_path: ./default-llm-provider-templates
+
+    # Models (kind Model) and the model endpoints that serve them (kind ModelEndpoint).
+    # A model endpoint is the client-facing API: an OpenAI, Anthropic or Gemini shaped
+    # endpoint that dispatches each request to the Model it names.
+    models:
+      endpoint:
+        # Provision the default endpoint "openai" (OpenAI format, api-key-auth, and the
+        # transformers for the supported provider templates) at startup. While on, "openai"
+        # cannot be created or deleted through the management API.
+        provision: true
+        # Context of the default endpoint, "openai". If another artifact already serves it,
+        # the controller logs a warning and does not provision or move the endpoint; the
+        # artifact keeps serving.
+        context: /openai/v1
+        # Largest request body any model endpoint accepts for dispatch. 0 means
+        # router.http_listener.per_connection_buffer_limit_bytes; a larger value is rejected.
+        max_request_body_bytes: 0
+
+    # Control plane connection configuration.
+    controlplane:
+      # The host, the token and insecure_skip_verify come from controlPlane.* above.
+
+      # Initial delay before retrying a failed control plane connection
+      reconnect_initial: 1s
+
+      # Maximum delay between reconnection attempts (exponential backoff cap)
+      reconnect_max: 5m
+
+      # How often to reconcile state with the control plane
+      polling_interval: 15m
+
+      # Push API deployment events to the control plane
+      deployment_sync_enabled: true
+
+      # Number of deployments to fetch per batch during startup sync
+      sync_batch_size: 50
+
+      # Friendly name shown for this gateway in the APIM control plane
+      gateway_name: ""
+
+      # OAuth2 Option 1: Client Credentials flow
+      apim_oauth2_client_id: ""
+      apim_oauth2_client_secret: ""
+
+      # OAuth2 Option 2: Resource Owner Password Credentials flow
+      apim_oauth2_username: ""
+      apim_oauth2_password: ""
+
+    # EventHub: poll-based eventual-consistency layer used to sync state across
+    # multiple controller replicas (only relevant when storage.type is postgres or
+    # sqlserver and replicaCount > 1, but always configured/valid).
+    event_hub:
+      # Interval at which events are polled from the database
+      poll_interval: 3s
+      # Interval at which old events are cleaned up
+      cleanup_interval: 10m
+      # How long events are retained before being deleted
+      retention_period: 1h
+      # Connection pool settings for the EventHub database connection
+      database:
+        max_open_conns: 5
+        max_idle_conns: 2
+        conn_max_lifetime: 30m
+        conn_max_idle_time: 5m
+
+    # Encryption provider configuration for secret management.
+    # The chart mounts the key Secret <fullname>-encryption-key at /app/data/aesgcm-keys.
+    encryption:
+      providers:
+        - type: aesgcm
+          keys:
+            - version: aesgcm256-v1
+              # Path to the binary key file — must match the mounted secret key filename
+              file: /app/data/aesgcm-keys/default-aesgcm256-v1.bin
+
+    # Logging configuration
+    logging:
+      # Log level: "debug", "info", "warn", or "error"
+      level: info
+
+      # Log format: "json" or "text"
+      # - json: Structured JSON format (recommended for production)
+      # - text: Human-readable text format (recommended for development)
+      format: json
+
+    # Health checks behind the admin health (liveness) and ready (readiness) endpoints.
+    # Health events go to stdout: one line when a check starts failing and one when it
+    # recovers.
+    health:
+      # How often the checks run in the background. Probes are answered from the latest
+      # result and never wait on the database; a result older than
+      # 2 x cache_ttl + database.check_timeout is reported as stalled (503).
+      cache_ttl: 3s
+      # Clients (IPs or CIDRs) allowed to call the admin health and ready endpoints. The
+      # default, "*", allows every client. To restrict access, list addresses or ranges; any
+      # other client then gets 403. Keep the cluster's pod and node ranges in the list, or
+      # kubelet probes are refused and the pods never become Ready, and add external load
+      # balancers (or clients whose address is preserved, externalTrafficPolicy: Local). For
+      # example:
+      #   ["127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
+      allowed_clients:
+        - "*"
+      # Database check. It decides from the outcomes of the controller's own database
+      # operations; when they are too few to decide from, it pings the database at most
+      # once per idle_period.
+      # Unknown keys in this table fail startup.
+      database:
+        check_timeout: 2s     # deadline for the check's own ping
+        # How long startup waits for the database before the controller exits. Keep it
+        # below the controller.deployment.startupProbe allowance (6 minutes).
+        startup_wait: 5m
+        failure_window: 30s   # sliding window of operation outcomes the check decides from
+        failure_ratio: 0.5    # share of failed operations in the window that marks the database down
+        min_attempts: 5       # operations the window needs before the ratio decides
+        idle_period: 10s      # with too few operations to decide, the check pings once per period
+        pool_saturation: 0.9  # share of the pool in use, with callers waiting, that counts as saturated
+        pool_wait_limit: 5s   # how long the pool may stay saturated before the check reports a warning
+
+  # Router (Envoy) configuration
+  router:
+    # Gateway host for incoming requests
+    gateway_host: "*"
+
+    # Virtual-host domain configuration
+    vhosts:
+      main:
+        # Explicit domain list for the main vhost (e.g. ["api.example.com"]).
+        # Empty (default) relies on the `default` pattern below.
+        domains: []
+        default: "*"
+      sandbox:
+        domains: []
+        default: "sandbox-*"
+
+    # Access logs configuration
+    access_logs:
+      # Enable or disable access logs
+      enabled: true
+
+      # Log format: "json" or "text"
+      # - json: Structured JSON format (recommended for log aggregation)
+      # - text: Human-readable text format
+      format: json
+
+      # JSON format fields - key-value pairs for structured logging
+      # Uses Envoy command operators: https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage
+      json_fields:
+        t: "%START_TIME%"
+        meth: "%REQ(:METHOD)%"
+        path: "%REQ(X-ENVOY-ORIGINAL-PATH?:PATH)%"
+        proto: "%PROTOCOL%"
+        respCd: "%RESPONSE_CODE%"
+        respFlg: "%RESPONSE_FLAGS%"
+        bytesRx: "%BYTES_RECEIVED%"
+        bytesTx: "%BYTES_SENT%"
+        dur: "%DURATION%"
+        upSvcT: "%RESP(X-ENVOY-UPSTREAM-SERVICE-TIME)%"
+        xff: "%REQ(X-FORWARDED-FOR)%"
+        ua: "%REQ(USER-AGENT)%"
+        reqId: "%REQ(X-REQUEST-ID)%"
+        host: "%REQ(:AUTHORITY)%"
+        upHost: "%UPSTREAM_HOST%"
+        upProto: "%UPSTREAM_PROTOCOL%"
+        upPath: "%REQ(:PATH)%"
+        respCdDtl: "%RESPONSE_CODE_DETAILS%"
+        connTrmDtl: "%CONNECTION_TERMINATION_DETAILS%"
+        reqTxDur: "%REQUEST_TX_DURATION%"
+        respTxDur: "%RESPONSE_TX_DURATION%"
+        reqDur: "%REQUEST_DURATION%"
+        respDur: "%RESPONSE_DURATION%"
+
+      # Text format template - used when format is "text"
+      # Uses Envoy command operators: https://www.envoyproxy.io/docs/envoy/latest/configuration/observability/access_log/usage
+      text_format: |
+        [%START_TIME%] "%REQ(:METHOD)% %REQ(X-ENVOY-ORIGINAL-PATH?:PATH)% %PROTOCOL%" %REQ(:PATH)% %UPSTREAM_PROTOCOL% %RESPONSE_CODE% %RESPONSE_FLAGS% %RESPONSE_CODE_DETAILS% %CONNECTION_TERMINATION_DETAILS% %BYTES_RECEIVED% %BYTES_SENT% %DURATION% %REQUEST_TX_DURATION% %RESPONSE_TX_DURATION% %REQUEST_DURATION% %RESPONSE_DURATION% "%REQ(X-FORWARDED-FOR)%" "%REQ(USER-AGENT)%" "%REQ(X-REQUEST-ID)%" "%REQ(:AUTHORITY)%" "%UPSTREAM_HOST%"
+
+    # Listener port for incoming HTTP traffic (Envoy proxy port)
+    listener_port: 8080
+
+    # HTTPS listener configuration
+    https_enabled: true  # Enable/disable HTTPS listener
+    https_port: 8443      # HTTPS listener port
+
+    # Downstream TLS configuration (for HTTPS listener)
+    downstream_tls:
+      # Path to server certificate (PEM format)
+      cert_path: "./listener-certs/default-listener.crt"
+
+      # Path to server private key (PEM format)
+      key_path: "./listener-certs/default-listener.key"
+
+      # Minimum TLS protocol version (TLS1_0, TLS1_1, TLS1_2, TLS1_3)
+      minimum_protocol_version: TLS1_2
+
+      # Maximum TLS protocol version (TLS1_0, TLS1_1, TLS1_2, TLS1_3)
+      maximum_protocol_version: TLS1_3
+
+      # Cipher suites (comma-separated)
+      ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256,ECDHE-RSA-AES128-GCM-SHA256,ECDHE-ECDSA-AES128-SHA,ECDHE-RSA-AES128-SHA,AES128-GCM-SHA256,AES128-SHA,ECDHE-ECDSA-AES256-GCM-SHA384,ECDHE-RSA-AES256-GCM-SHA384,ECDHE-ECDSA-AES256-SHA,ECDHE-RSA-AES256-SHA,AES256-GCM-SHA384,AES256-SHA"
+
+      # HTTPS connections asked for a client certificate while an API attaches mtls-auth:
+      # mtls_hostnames (default; every connection while one has no own hostname or a relay entry exists) | all_connections
+      client_certificate_request: mtls_hostnames
+      # Refuse (HTTP 400) to deploy an mtls-auth API without its own hostname. Only with mtls_hostnames. true | false (default)
+      mtls_requires_dedicated_hostname: false
+
+    # Upstream configuration (TLS and timeouts for Envoy upstream)
+    upstream:
+      # TLS configuration for upstream connections
+      tls:
+        minimum_protocol_version: TLS1_2
+        maximum_protocol_version: TLS1_3
+        ciphers: "ECDHE-ECDSA-AES128-GCM-SHA256,ECDHE-RSA-AES128-GCM-SHA256,ECDHE-ECDSA-AES128-SHA,ECDHE-RSA-AES128-SHA,AES128-GCM-SHA256,AES128-SHA,ECDHE-ECDSA-AES256-GCM-SHA384,ECDHE-RSA-AES256-GCM-SHA384,ECDHE-ECDSA-AES256-SHA,ECDHE-RSA-AES256-SHA,AES256-GCM-SHA384,AES256-SHA"
+        trusted_cert_path: /etc/ssl/certs/ca-certificates.crt
+        custom_certs_path: ./certificates  # Directory containing custom trusted certificates (e.g., self-signed certs)
+        verify_host_name: true
+        disable_ssl_verification: false
+        # Present a client certificate to HTTPS backends whose upstream names no tls.identity:
+        # the role "default" identity, else the HTTPS listener certificate. true (default) | false
+        present_default_identity: true
+
+      # Timeout configurations for upstream connections (milliseconds)
+      timeouts:
+        route_timeout_ms: 60000
+        route_idle_timeout_ms: 300000
+        connect_timeout_ms: 5000
+
+    # HTTP Connection Manager (downstream) configuration: server-header, path handling, and timeouts
+    http_listener:
+      # Server header handling: APPEND_IF_ABSENT | OVERWRITE | PASS_THROUGH
+      server_header_transformation: OVERWRITE
+      # Value written for the Server response header
+      server_header_value: "WSO2 API Platform"
+      # Downstream per-connection buffer limit in bytes
+      per_connection_buffer_limit_bytes: 1048576
+      # Disable RFC 3986 dot-segment normalization and duplicate-slash merging
+      disable_path_normalization: false
+      # Return the request ID in the x-request-id response header
+      return_request_id_in_response: true
+      # Escaped slash handling: KEEP_UNCHANGED | REJECT_REQUEST |
+      # UNESCAPE_AND_REDIRECT | UNESCAPE_AND_FORWARD
+      path_with_escaped_slashes_action: KEEP_UNCHANGED
+      # Let a request whose path matches a route only case-insensitively fall through to a
+      # broader route instead of getting a 404
+      allow_path_case_variants: false
+
+      # Downstream (client-facing) timeouts. A value of "0s" disables the timeout.
+      timeouts:
+        # Max duration for the entire downstream request (0s = disabled)
+        request_timeout: "0s"
+        # Max duration to receive the complete request headers (0s = disabled)
+        request_headers_timeout: "0s"
+        # Idle timeout for a single HTTP stream/request
+        stream_idle_timeout: "5m"
+        # Idle timeout for the downstream connection
+        idle_timeout: "1h"
+
+    tracing_service_name: router
+
+    # Lua script configuration
+    lua:
+      request_transformation:
+        # Do NOT set the deprecated top-level lua_script_path alias — use this
+        # nested path only (config.go documents lua_script_path as deprecated).
+        script_path: ./lua/request_transformation.lua
+
+    # Policy Engine ext_proc filter configuration
+    policy_engine:
+      # Connection mode: "uds" (Unix domain socket, default) or "tcp"
+      mode: uds
+
+      # Timeout for gRPC service connection (in milliseconds)
+      timeout_ms: 60000
+
+      # Route cache action: DEFAULT, RETAIN, or CLEAR
+      # RETAIN: Maintain the route cache across requests (recommended for performance)
+      route_cache_action: RETAIN
+
+      # Message timeout for policy engine processing (in milliseconds)
+      message_timeout_ms: 60000
+
+      # TLS configuration for policy engine connection
+      tls:
+        # Enable TLS for secure communication with policy engine
+        enabled: false
+
+        # Client certificate path (for mutual TLS authentication)
+        cert_path: ""
+
+        # Client private key path (for mutual TLS authentication)
+        key_path: ""
+
+        # CA certificate path (for server certificate validation)
+        ca_path: ""
+
+        # Server name for SNI (optional, defaults to host)
+        server_name: ""
+
+        # Skip server certificate verification (insecure, development only)
+        skip_verify: false
+
+    # Access to the gateway health routes (/_gateway-health/healthy and
+    # /_gateway-health/ready) on the traffic listeners.
+    health:
+      # Clients (IPs or CIDRs) allowed to call the health routes. The default, "*", allows
+      # every client. To restrict access, list addresses or ranges; any other client then
+      # gets 403. Keep the cluster's pod and node ranges in the list, or kubelet probes are
+      # refused and the pods never become Ready, and add external load balancers (or clients
+      # whose address is preserved, externalTrafficPolicy: Local). For example:
+      #   ["127.0.0.1", "::1", "10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "fc00::/7"]
+      allowed_clients:
+        - "*"
+
+  policy_engine:
+    # Service name reported to the tracing backend
+    tracing_service_name: policy-engine
+
+    # Restrict which environment variables {{ env "NAME" }} in API / LLM / MCP /
+    # agent artifact specs (e.g. policy params, upstream URLs) may read; the
+    # gateway-controller resolves them when it renders an artifact. When
+    # allow_list is not set, any variable is readable (earlier behaviour). When
+    # set, only the listed names are: exact names, or a prefix ending in "*"
+    # (e.g. "BACKEND_*"). An empty list permits none.
+    env_access: {}
+      # allow_list: ["BACKEND_URL", "BACKEND_*"]
+
+    # Which failures reach an API's fault policies
+    fault_policies:
+      # Route a failure the UPSTREAM or the ROUTER produced through the fault
+      # flow instead of the ordinary response policies.
+      #
+      # Off by default: every previous generation of this gateway ran an
+      # upstream error through the response policies, so enabling this moves
+      # where existing mediation runs — a backend 503 that reaches a response
+      # transformer or a response guardrail would stop reaching it.
+      #
+      # A policy's OWN rejection always reaches its fault policies and is not
+      # affected by this setting.
+      handle_upstream_faults: false
+
+    # Caps decompressed bytes buffered per body (buffered mode) or per chunk
+    # (streaming)
+    request_body:
+      max_decompressed_bytes: 10485760
+
+    response_body:
+      max_decompressed_bytes: 10485760
+
+    server:
+      # ext_proc port for gRPC server
+      extproc_port: 9001
+
+    # Admin HTTP server configuration
+    admin:
+      # Kept enabled by default because it also serves /health, used for local
+      # diagnostics and by the health-check script in docker-compose setups. The
+      # Kubernetes probes do not use it: they call the gateway health routes on the
+      # traffic listener (see runtime.deployment). Gate the sensitive
+      # /config_dump route specifically via config_dump.enabled below instead.
+      enabled: true
+
+      # Port for admin HTTP server
+      port: 9002
+
+      # IP addresses allowed to access the admin API
+      # Defaults to localhost only for security
+      allowed_ips:
+        - "*"
+        - "127.0.0.1"
+
+      config_dump:
+        # The /config_dump route returns the resolved policy chain and route
+        # configuration. Off by default — enable only when needed for
+        # debugging, and prefer reaching it via `kubectl port-forward` over
+        # exposing the admin Service port (see
+        # runtime.service.expose.policyEngineAdmin).
+        enabled: false
+
+      pprof:
+        # Go runtime profiling (net/http/pprof), off by default. When enabling,
+        # also restrict allowed_ips above or reach it via port-forward.
+        enabled: false
+        block_profile_rate: 0
+        mutex_profile_fraction: 0
+
+    config_mode:
+      # Configuration mode: "file" or "xds"
+      # - file: Load policy chains from static YAML file
+      # - xds: Subscribe to xDS server for dynamic configuration updates
+      mode: xds
+
+    # xDS client configuration
+    xds:
+      # server_address is set via -xds-server flag (from GATEWAY_CONTROLLER_HOST env var)
+
+      # Connection timeout for establishing initial connection
+      connect_timeout: 10s
+
+      # Request timeout for individual xDS requests
+      request_timeout: 5s
+
+      # Initial delay before reconnecting after connection failure
+      initial_reconnect_delay: 1s
+
+      # Maximum delay between reconnection attempts (exponential backoff)
+      max_reconnect_delay: 60s
+
+      # TLS configuration for xDS connection
+      tls:
+        enabled: false
+        # cert_path: /path/to/client-cert.pem
+        # key_path: /path/to/client-key.pem
+        # ca_path: /path/to/ca-cert.pem
+
+    # File-based configuration (not used in xDS mode)
+    file_config:
+      path: ""
+
+    # Logging configuration
+    logging:
+      # Log level: debug, info, warn, error
+      level: info
+
+      # Log format: json, text
+      format: json
+
+    # Health checks behind the gateway health routes. Health events go to stdout: one
+    # line when a check starts failing and one when it recovers. Who may call the routes
+    # is set in config.router.health.allowed_clients.
+    health:
+      cache_ttl: 3s           # how long an evaluated health result is reused
+      xds_connection:
+        # How long the controller link may be down before readiness fails. Liveness
+        # never depends on it.
+        grace: 5m
+      python_executor:
+        check_timeout: 2s     # deadline for each run of the check
+
+    # Prometheus metrics server (policy-engine side)
+    metrics:
+      # Defaults to false to match the policy-engine binary's own code default
+      # (MetricsConfig.Enabled in its defaultConfig()) — NOT config-template.toml's
+      # shipped default of true — so behavior for existing deployments is unchanged.
+      enabled: false
+      # NOTE: keep in sync with runtime.service.ports.policyEngineMetrics
+      port: 9003
+
+    # Python policy executor bridge
+    python_executor:
+      # Timeout for a single Python policy execution
+      timeout: 30s
+      server:
+        # Connection mode: "uds" (default) or "tcp"
+        mode: uds
+        # Port (only used when mode=tcp)
+        port: 9010
+        # Host (only used when mode=tcp)
+        host: localhost
+
+  # Static API artifacts bundled with the gateway (see docs/gateway/immutable-gateway.md)
+  immutable_gateway:
+    enabled: false
+    artifacts_dir: "/etc/api-platform-gateway/immutable_gateway/artifacts"
+
+  # Application-level API-key subscription validation. Absent by default — the
+  # subscriptionValidation system policy stays uninjected. Uncomment to enable:
+  # subscriptions:
+  #   enable_validation: true
+
+  # API key configuration (used by the api-key-auth policy)
+  api_key:
+    # Number of active API keys allowed per user per API
+    api_keys_per_user_per_api: 10
+    # Hashing algorithm used to store API keys (currently only "sha256")
+    algorithm: sha256
+    # Minimum / maximum accepted length for an external API key value
+    min_key_length: 36
+    max_key_length: 128
+    # When non-empty, only API keys whose issuer claim matches (or is unset) are
+    # accepted by the api-key-auth policy. Defaults to "" (accept any issuer) to
+    # match the gateway-controller's own code default. config-template.toml ships
+    # "api-platform-devportal" instead; set this explicitly to that value if this
+    # gateway should only accept keys minted by the bundled WSO2 API Portal —
+    # do not adopt it as the chart default, or existing deployments minting/accepting
+    # keys with a different or absent issuer would start being rejected.
+    issuer: ""
+
+  # MCP (Model Context Protocol) proxy configuration
+  mcp:
+    # Restore legacy behaviour of appending "/mcp" to the backend upstream path.
+    # Default (false) forwards to exactly the configured upstream path.
+    append_resource_path_to_backend: false
+
+  # LLM cost tracking and budgets ([ai_cost.*]), both on: Agent Manager uses them, as the
+  # Compose gateway does. Without redis below they count in the controller's memory and
+  # start from zero when it restarts.
+  ai_cost:
+    tracking:
+      # Count every LLM request's cost and report it to the control plane.
+      enabled: true
+    budgets:
+      # Enforce budgets, serve the gateway budget APIs and sync them with the control plane.
+      enabled: true
+
+  # The Redis (or Valkey) of the gateway-controller and the gateway runtime ([redis]).
+  # Budgets and cost tracking count in it when enabled; without it in the controller's
+  # memory: shared only by its own policy engines and lost on restart. Every gateway of one
+  # organization must use the same one. Unsent AI cost waits there: keep persistence on and
+  # eviction off. Gateways of different organizations must not share a Redis with the same
+  # key_prefix: give each its own. The password comes from
+  # controller.redis.passwordSecretRef, never from here.
+  redis:
+    enabled: false
+    address: localhost:6379
+    username: ""
+    db: 0
+    key_prefix: "{apip}:"
+    # [redis.tls], as the rate-limit policies' Redis has it. The files are read by both the
+    # controller and the runtime: mount them at the same path in both, with
+    # controller.deployment.extraVolumes / extraVolumeMounts and
+    # runtime.deployment.extraVolumes / extraVolumeMounts.
+    tls:
+      enabled: false
+      ca_file: ""               # PEM CA bundle; empty = system trust store
+      server_name: ""           # empty = host of address
+      insecure_skip_verify: false
+      cert_file: ""             # client certificate for mTLS; with key_file
+      key_file: ""
+
+  # Gateway signing. The JWKS endpoint (/.well-known/jwks on every virtual
+  # host) is on by default; set jwks_endpoint_enabled: false to free that path,
+  # e.g. when an existing API already serves it. Left unset, no [signing] table
+  # is rendered and the gateway default (enabled) applies.
+  # signing:
+  #   jwks_endpoint_enabled: true
+
+  # The policies' gateway-wide settings ([policy_configurations] in config.toml),
+  # Agent Manager's defaults. The chart puts Agent Manager's key manager (amp.jwksUrl)
+  # and ThunderID's (thunder.*) ahead of any jwtauth_v1.keymanagers given here, and mcpauth_v1.gatewayhost from listener.host when it is
+  # empty. Numbers are left to the policies' own defaults: this table is written
+  # with toToml, which writes them as floats. Keep in step with
+  # deployments/compose/gateway/config.toml.tmpl.
+  policy_configurations:
+    jwtauth_v1:
+      allowedalgorithms: [RS256, ES256]
+      authheaderscheme: ""
+      errormessage: Authentication failed
+      errormessageformat: json
+      jwkscachettl: 5m
+      jwksfetchretryinterval: 2s
+      jwksfetchtimeout: 5s
+      leeway: 30s
+      validateissuer: true
+    mcpauth_v1:
+      gatewayhost: ""
+    ratelimit_v1:
+      algorithm: fixed-window
+      backend: memory
+      memory:
+        cleanup_interval: 5m
+
+# Raw TOML injected at the TOP of the generated config.toml, above every [table]
+# section. Use it for configuration the chart doesn't model as structured values.
+# Because it leads the file, it can carry BARE ROOT keys — e.g. policy "system
+# parameters" that policies read as ${config.<key>} — which TOML requires to
+# appear before any [table] header. Whole [table] sections work here too. Do NOT
+# redefine a table the chart already emits (that's a TOML duplicate-table error).
+#
+# config.toml renders into a ConfigMap, not a Secret. For any secret value, supply
+# a `{{ env "VAR" }}` or `{{ file "/path" }}` interpolation token (the policy
+# engine resolves it at load time) instead of a literal — the two tokens read
+# from different sources, so back each with the matching mechanism:
+#   - `{{ env "VAR" }}` reads an environment variable — inject it via
+#     runtime.deployment.extraEnv.
+#   - `{{ file "/path" }}` reads a mounted file — mount the Secret via
+#     runtime.deployment.extraVolumes / extraVolumeMounts and
+#     point the token at that mount path.
+#
+# Do not redefine a table the chart already renders (for example [controller.health],
+# [controller.health.database], [policy_engine.health] or its sub-tables; use
+# config.controller.health and
+# config.policy_engine.health instead): a second copy of a table is a TOML
+# error and the controller and runtime will not start.
+#
+# Example — a [custom_section] table:
+#   configToml: |
+#     [custom_section]
+#     key = "value"
+#
+# Example — bare root keys (Azure Content Safety policy; endpoint literal, key a token):
+#   configToml: |
+#     azurecontentsafety_endpoint = "https://your-resource.cognitiveservices.azure.com"
+#     azurecontentsafety_key = '{{ env "APIP_GW_AZURE_CONTENT_SAFETY_KEY" }}'
+configToml: ""
+
+# metadata for the generated shared ConfigMap (annotations / labels)
+configMap:
+  annotations: {}
+  labels: {}
+
+controller:
+  image:
+    repository: ghcr.io/wso2/api-platform/gateway-controller
+    tag: "2026.09.24"
+    pullPolicy: IfNotPresent
+  imagePullSecrets: []
+  service:
+    type: ClusterIP
+    annotations: {}
+    labels: {}
+    ports:
+      rest: 9090
+      # Published instead of `rest` when config.controller.server.tls.enabled
+      restTls: 9093
+      xds: 18000
+      policy: 18001
+      admin: 9092
+      metrics: 9091
+    # Publish admin/debug ports on the controller Service. Off by default — the admin
+    # server serves config_dump and xds_sync_status, so keep it pod-internal (reach it
+    # via `kubectl port-forward`) unless you need in-cluster Service access. Liveness/
+    # readiness probes are unaffected: they hit the container port directly, not the Service.
+    # Independent of config.controller.admin_server.config_dump.enabled, which
+    # gates whether /config_dump responds at all (off by default) rather than whether
+    # the Service publishes the port.
+    expose:
+      admin: false
+    # Static cluster IP (e.g. "None" for a headless Service). Empty = auto-assign.
+    clusterIP: ""
+    # External traffic policy: "Cluster" or "Local".
+    # Only rendered when type is LoadBalancer or NodePort.
+    externalTrafficPolicy: ""
+    # Load balancer implementation class. Only rendered when type is LoadBalancer.
+    loadBalancerClass: ""
+    # CIDR ranges allowed to reach the load balancer. Only rendered when type is LoadBalancer.
+    loadBalancerSourceRanges: []
+    # IP family policy: SingleStack, PreferDualStack or RequireDualStack. Empty = cluster default.
+    ipFamilyPolicy: ""
+    # IP families, e.g. ["IPv4"], ["IPv6"] or ["IPv4", "IPv6"]. Empty = cluster default.
+    ipFamilies: []
+    # Static nodePort per named service port. Only rendered when type is NodePort or
+    # LoadBalancer; empty = auto-allocate.
+    nodePorts:
+      rest: ""
+      restTls: ""
+      xds: ""
+      policy: ""
+      admin: ""
+      metrics: ""
+  # The management API admin user, used only when config.controller.auth.basic
+  # is enabled and its users list is empty. The password is always read from a Secret
+  # mounted as a file, never an environment variable or the ConfigMap.
+  #   - existingSecret set: the password is read from that Secret's existingSecretKey.
+  #   - otherwise, on install, the chart generates a random password into the Secret
+  #     <fullname>-admin-credentials (keys username, password). Upgrades reuse it and
+  #     helm uninstall keeps it. If that Secret is deleted, upgrades fail rather than
+  #     generate a different credential.
+  # Rendering without cluster access (helm template, Argo CD, --dry-run=client)
+  # cannot read the existing Secret and generates a new password every time; set
+  # existingSecret for those tools.
+  adminCredentials:
+    # false disables generation; then basic auth needs users, existingSecret or IDP auth.
+    generate: true
+    username: admin
+    existingSecret: ""
+    existingSecretKey: password
+  # Upstream certificate configuration for backend TLS verification
+  upstreamCerts:
+    # Enable custom upstream certificates
+    enabled: false
+    # Existing secret containing custom CA certificates
+    # Secret should contain one or more keys with PEM-encoded certificates
+    secretName: ""
+    # Existing ConfigMap containing custom CA certificates
+    # ConfigMap should contain one or more keys with PEM-encoded certificates
+    configMapName: ""
+  # PostgreSQL password secret reference (used when config.controller.storage.type=postgres
+  # and config.controller.storage.postgres.dsn is NOT set). The password is read from
+  # this Secret rather than stored in the ConfigMap (see README), in one of two ways (source):
+  #   env  (default) - injected as the env var APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD
+  #   file - the Secret key is mounted read-only at <mountPath>/<key> and the controller reads it
+  #          with a {{ file }} token (in controller-secrets.toml, which also takes the dsn line),
+  #          so the password never enters the pod environment
+  # It has NO effect when a dsn is set unless the dsn references the password: with source env,
+  # {{ env "APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD" }}; with source file,
+  # {{ file "/secrets/gateway-controller/postgres/password" }} (that is, <mountPath>/<key>).
+  # The chart fails to render if a dsn is set alongside this without referencing it.
+  postgres:
+    passwordSecretRef:
+      name: ""
+      key: password
+      source: env
+      # Used when source is file. Must be inside a directory the controller's {{ file }} token
+      # may read (/secrets/gateway-controller by default).
+      mountPath: /secrets/gateway-controller/postgres
+  # SQL Server password secret reference (used when config.controller.storage.type=sqlserver
+  # and config.controller.storage.database.dsn is NOT set). The password is read from
+  # this Secret rather than stored in the ConfigMap (see README), in one of two ways (source):
+  #   env  (default) - injected as the env var APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD
+  #   file - the Secret key is mounted read-only at <mountPath>/<key> and the controller reads it
+  #          with a {{ file }} token (in controller-secrets.toml, which also takes the dsn line),
+  #          so the password never enters the pod environment
+  # It has NO effect when a dsn is set unless the dsn references the password: with source env,
+  # {{ env "APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD" }}; with source file,
+  # {{ file "/secrets/gateway-controller/sqlserver/password" }} (that is, <mountPath>/<key>).
+  # The chart fails to render if a dsn is set alongside this without referencing it.
+  sqlserver:
+    passwordSecretRef:
+      name: ""
+      key: password
+      source: env
+      # Used when source is file. Must be inside a directory the controller's {{ file }} token
+      # may read (/secrets/gateway-controller by default).
+      mountPath: /secrets/gateway-controller/sqlserver
+  # Redis password secret reference (used when
+  # config.redis.enabled is true and the Redis needs a password), in one of
+  # two ways (source), like the database passwords above. The controller and the gateway
+  # runtime both get it:
+  #   env  (default) - injected into both as the env var APIP_GW_REDIS_PASSWORD
+  #   file - the Secret key is mounted read-only at <mountPath>/<key> in the controller and
+  #          at /secrets/gateway-runtime/redis/<key> in the runtime, and each reads its own
+  #          with a {{ file }} token
+  redis:
+    passwordSecretRef:
+      name: ""
+      key: password
+      source: env
+      # Used when source is file. Must be inside a directory the controller's {{ file }} token
+      # may read (/secrets/gateway-controller by default).
+      mountPath: /secrets/gateway-controller/redis
+  metrics:
+    # Whether the controller's own Prometheus metrics HTTP server actually starts.
+    # Defaults to false to match the gateway-controller binary's own code default
+    # (Controller.Metrics.Enabled in defaultConfig()) — NOT config-template.toml's
+    # shipped default of true — so this chart's behavior does not silently change
+    # for existing deployments upgrading past this release. Set to true to expose
+    # Prometheus metrics on `port` below.
+    enabled: false
+    port: 9091
+  # Persistent volume backing the controller's SQLite database file.
+  # Only used when config.controller.storage.type=sqlite
+  persistence:
+    enabled: true
+    existingClaim: ""
+    accessModes:
+      - ReadWriteOnce
+    size: 100Mi
+    storageClass: ""
+    # Extra labels for the PersistentVolumeClaim.
+    labels: {}
+    # Extra annotations for the PersistentVolumeClaim (merged with commonAnnotations;
+    # these win on conflict). Example — keep the claim across helm uninstall:
+    #   annotations:
+    #     helm.sh/resource-policy: keep
+    annotations: {}
+  deployment:
+    enabled: true
+    replicaCount: 1
+    volumeMountPath: /app/data
+    extraEnv: []
+    # extraEnvFrom:
+    #   - secretRef:
+    #       name: my-secret
+    extraEnvFrom: []
+    env:
+      xdsServerAddress: ""
+    extraVolumeMounts: []
+    extraVolumes: []
+    labels: {}
+    annotations: {}
+    podAnnotations: {}
+    podLabels: {}
+    priorityClassName: ""
+    # The probes call the admin server's health endpoint, which the controller image this
+    # chart runs answers (the Compose stack checks it the same way). A probe without a port
+    # gets the management listener instead: "rest" over HTTP, or "rest-tls" over HTTPS when
+    # config.controller.server.tls.enabled is true.
+    # Readiness takes the pod out of the Service after about 15 s of failed answers;
+    # liveness restarts it only after about 2 minutes.
+    # To remove a probe, set it to null (for example --set controller.deployment.livenessProbe=null).
+    # An empty map ({}) does not remove it: Helm merges it with the default probe.
+    livenessProbe:
+      httpGet:
+        path: /api/admin/v1/health
+        port: admin
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 12
+    readinessProbe:
+      httpGet:
+        path: /api/admin/v1/health
+        port: admin
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 3
+    # Holds off the liveness probe while the controller starts. It allows 6 minutes;
+    # keep this above config.controller.health.database.startup_wait so the controller,
+    # not the probe, decides when a database wait gives up. Set to null to disable.
+    startupProbe:
+      httpGet:
+        path: /api/admin/v1/health
+        port: admin
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 72
+    # Resource limits and requests
+    # Uncomment and adjust based on your workload
+    resources: {}
+      # limits:
+      #   cpu: 500m
+      #   memory: 512Mi
+      # requests:
+      #   cpu: 250m
+      #   memory: 256Mi
+    podSecurityContext: {}
+    securityContext: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    # Topology spread constraints (list of topologySpreadConstraint objects).
+    # Example:
+    #   - maxSkew: 1
+    #     topologyKey: topology.kubernetes.io/zone
+    #     whenUnsatisfiable: ScheduleAnyway
+    #     labelSelector:
+    #       matchLabels:
+    #         app.kubernetes.io/component: controller
+    topologySpreadConstraints: []
+    # Deployment update strategy (full apps/v1 DeploymentStrategy object).
+    # Empty = Kubernetes default (RollingUpdate, 25% maxSurge / 25% maxUnavailable).
+    # Example:
+    #   type: RollingUpdate
+    #   rollingUpdate:
+    #     maxSurge: 1
+    #     maxUnavailable: 0
+    strategy: {}
+    # Seconds the pod is given to terminate gracefully. Uncomment to override the
+    # Kubernetes default (30).
+    # terminationGracePeriodSeconds: 30
+    # Additional /etc/hosts entries (list of hostAlias objects).
+    hostAliases: []
+    # Pod DNS policy: ClusterFirst, Default, ClusterFirstWithHostNet or None.
+    # Empty = Kubernetes default.
+    dnsPolicy: ""
+    # Pod DNS configuration (nameservers / searches / options); used with dnsPolicy.
+    dnsConfig: {}
+    # Override service account token automounting for this pod (takes precedence
+    # over serviceAccount.automountServiceAccountToken). Uncomment to set.
+    # automountServiceAccountToken: false
+  # Horizontal Pod Autoscaler for the controller.
+  # Requires config.controller.storage.type=postgres or sqlserver — SQLite does not
+  # support multiple replicas
+  # When enabled, replicaCount is managed by HPA and the Deployment's replicas field is omitted.
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 3
+    # Target average CPU utilization (percentage). Unset or 0 to disable.
+    targetCPUUtilizationPercentage: 80
+    # Target average memory utilization (percentage). Unset or 0 to disable.
+    targetMemoryUtilizationPercentage: ""
+    # Additional custom metrics (autoscaling/v2 MetricSpec objects).
+    customMetrics: []
+    # Scale-up / scale-down behavior tuning (autoscaling/v2 HorizontalPodAutoscalerBehavior).
+    behavior: {}
+  # Pod Disruption Budget for the controller.
+  # minAvailable and maxUnavailable are mutually exclusive; set only one (0 counts).
+  # With neither, minAvailable is 1.
+  podDisruptionBudget:
+    enabled: false
+    # Minimum number of pods that must remain available during a disruption.
+    # Accepts an integer or a percentage string (e.g. "50%").
+    minAvailable: ""
+    # Maximum number of pods that may be unavailable during a disruption.
+    # Accepts an integer or a percentage string (e.g. "25%").
+    maxUnavailable: ""
+
+# Gateway Runtime - Router (Envoy) and Policy Engine in a single container,
+# communicating via Unix domain socket (UDS)
+runtime:
+  image:
+    repository: ghcr.io/wso2/api-platform/gateway-runtime
+    tag: "2026.09.24"
+    pullPolicy: IfNotPresent
+  imagePullSecrets: []
+
+  # Writable volume backing the traffic_logging "file" sink.
+  #
+  # A shared RWX volume, hostPath, or NFS mount written by more
+  # than one gateway replica is not supported and will silently break traffic logging.
+  # When one pod rotates the file the others keep writing to the descriptor they
+  # already hold, so their lines land in the backup and are clobbered by the next
+  # rotation; each pod also tracks the file size in memory, so with several
+  # writers the ceiling triggers late or never. The default emptyDir below is
+  # per-pod and therefore correct. Scale out by giving each replica its own
+  # volume, not by sharing one.
+  #
+  # An emptyDir lives outside the /var/log/pods glob node-level collectors
+  # read, which is the point — bodies written here are invisible to both
+  # `kubectl logs` and any DaemonSet shipping container logs onward.
+  #
+  # Keep sizeLimit above 2 x traffic_logging.file.max_size_mb so rotation
+  # bounds the file, not the kubelet — the kubelet's limit EVICTS the pod.
+  trafficLogVolume:
+    # enabled is auto-derived from whether traffic_logging.outputs contains "file".
+    # The file output also needs config.traffic_logging.file.path, a path under mountPath
+    # (for example /var/log/wso2/traffic.log): the chart refuses it without one.
+    # Uncomment only to override; leaving it commented is what keeps the auto-provisioning working.
+    # enabled: true
+    mountPath: /var/log/wso2
+    sizeLimit: 512Mi
+    # medium: "Memory"         # tmpfs — off disk entirely, but counts against
+                               # the container's memory limit.
+
+  service:
+    # ClusterIP: agents in the cluster call <fullname>-runtime. LoadBalancer or
+    # NodePort (or an Ingress) to reach it from outside.
+    type: ClusterIP
+    annotations: {}
+    labels: {}
+    ports:
+      http: 8080
+      https: 8443
+      routerAdmin: 9901
+      policyEngineAdmin: 9002
+      policyEngineMetrics: 9003
+    # Publish the runtime admin/debug ports on the Service. Off by default — these serve
+    # config_dump and health; keep them pod-internal unless needed. Probes are unaffected.
+    # This is independent of, and in addition to, the process-level defaults: Envoy's
+    # admin interface itself is off unless deployment.env.routerAdminEnabled=true (and
+    # even then binds loopback-only), and policy-engine's /config_dump route is off
+    # unless config.policy_engine.admin.config_dump.enabled=true. Leave both
+    # OFF here regardless of those flags — this toggle controls k8s Service/network
+    # reachability, not the admin interface's own enablement.
+    expose:
+      # Router (Envoy) admin: exposes MUTATING endpoints (/quitquitquit, /healthcheck/fail,
+      # /runtime_modify) — leave OFF unless you fully trust in-cluster network access.
+      routerAdmin: false
+      # Policy-engine admin: config_dump + health.
+      policyEngineAdmin: false
+    # Static cluster IP (e.g. "None" for a headless Service). Empty = auto-assign.
+    clusterIP: ""
+    # External traffic policy: "Cluster" or "Local". "Local" preserves client source IPs.
+    # Only rendered when type is LoadBalancer or NodePort.
+    externalTrafficPolicy: ""
+    # Load balancer implementation class. Only rendered when type is LoadBalancer.
+    loadBalancerClass: ""
+    # CIDR ranges allowed to reach the load balancer. Only rendered when type is LoadBalancer.
+    loadBalancerSourceRanges: []
+    # IP family policy: SingleStack, PreferDualStack or RequireDualStack. Empty = cluster default.
+    ipFamilyPolicy: ""
+    # IP families, e.g. ["IPv4"], ["IPv6"] or ["IPv4", "IPv6"]. Empty = cluster default.
+    ipFamilies: []
+    # Static nodePort per named service port. Only rendered when type is NodePort or
+    # LoadBalancer; empty = auto-allocate.
+    nodePorts:
+      http: ""
+      https: ""
+      routerAdmin: ""
+      policyEngineAdmin: ""
+      policyEngineMetrics: ""
+  # Policy-related file mounts for the gateway runtime
+  policies:
+    # LLM pricing data for the llm_cost_v1 policy.
+    # Mounted read-only at /etc/policy-engine/llm-pricing/model_prices.json.
+    # A built-in model_prices.json is bundled with this chart and used by default.
+    # Reference in config.toml: [policy_configurations.llm_cost_v1] pricing_file = "/etc/policy-engine/llm-pricing/model_prices.json"
+    llmPricing:
+      enabled: true
+      # Override with an existing ConfigMap containing a key "model_prices.json".
+      # When set, the built-in ConfigMap is not created and this one is used instead.
+      # The pods mount the file with subPath, so they don't see a change to your
+      # ConfigMap: restart both after changing it (kubectl rollout restart
+      # deployment/<fullname>-controller deployment/<fullname>-runtime).
+      configMapName: ""
+
+  deployment:
+    enabled: true
+    replicaCount: 1
+    env:
+      gatewayControllerHost: ""
+      logLevel: info
+      # Moesif collector key (application ID), passed to the gateway runtime as the
+      # MOESIF_KEY env var. Set it either as a plaintext value (moesifKey) or as a
+      # reference to a key in an existing Kubernetes Secret in the release namespace
+      # (moesifKeySecretRef). When moesifKeySecretRef.name is set it takes precedence
+      # and moesifKey is ignored.
+      moesifKey: ""
+      moesifKeySecretRef:
+        name: ""
+        key: moesif-key
+      # Router (Envoy) admin interface (config_dump, stats, /runtime_modify, etc.).
+      # Off by default — it isn't even present in the static Envoy bootstrap unless
+      # this is true, and is bound to loopback-only when enabled, so it's never
+      # reachable outside the pod's network namespace either way. Enabling it also
+      # restores graceful-drain-on-SIGTERM (see docker-entrypoint.sh). It does not affect
+      # the Kubernetes probes, which use the gateway health routes; only the legacy mode
+      # of the compose health-check script falls back to a raw TCP check instead of
+      # Envoy's own /ready when this is off. See also runtime.service.expose.routerAdmin
+      # to control whether the port is published on the k8s Service (separate concern).
+      routerAdminEnabled: false
+    extraEnv: []
+    # extraEnvFrom:
+    #   - configMapRef:
+    #       name: my-config-map
+    extraEnvFrom: []
+    extraVolumeMounts: []
+    extraVolumes: []
+    labels: {}
+    annotations: {}
+    podAnnotations: {}
+    podLabels: {}
+    priorityClassName: ""
+    # Both routes are served on the main traffic listener and answered by the policy
+    # engine through the router, so they fail when the policy engine is down. The port
+    # and scheme below are replaced by the template to follow the router listener
+    # configuration. Liveness answers 200 whenever the policy engine answers, so once a
+    # runtime has its configuration, a controller outage takes it out of the Service but
+    # never restarts it. The traffic listener itself comes with the first configuration
+    # from the controller, so a runtime that never receives one is restarted when the
+    # startup probe gives up.
+    # Readiness fails until the first configuration arrives and once the controller link
+    # has been down longer than config.policy_engine.health.xds_connection.grace, and takes
+    # the pod out of the Service after about 15 s of failed answers; liveness restarts
+    # it only after about 2 minutes of no answer.
+    livenessProbe:
+      httpGet:
+        # See constants.GatewayHealthyPath.
+        path: /_gateway-health/healthy
+        port: https
+        scheme: HTTPS
+      periodSeconds: 10
+      timeoutSeconds: 5
+      failureThreshold: 12
+    readinessProbe:
+      httpGet:
+        # See constants.GatewayReadyPath.
+        path: /_gateway-health/ready
+        port: https
+        scheme: HTTPS
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 3
+    # Holds off the liveness probe until the router and policy engine answer, which
+    # needs the traffic listener from the controller's first configuration. It allows
+    # 5 minutes; set to null to disable.
+    startupProbe:
+      httpGet:
+        path: /_gateway-health/healthy
+        port: https
+        scheme: HTTPS
+      periodSeconds: 5
+      timeoutSeconds: 3
+      failureThreshold: 60
+    # Resource limits and requests
+    # Uncomment and adjust based on your workload
+    resources: {}
+      # limits:
+      #   cpu: 1000m
+      #   memory: 1Gi
+      # requests:
+      #   cpu: 500m
+      #   memory: 512Mi
+    podSecurityContext: {}
+    securityContext: {}
+    nodeSelector: {}
+    tolerations: []
+    affinity: {}
+    # Topology spread constraints (list of topologySpreadConstraint objects).
+    # Example:
+    #   - maxSkew: 1
+    #     topologyKey: topology.kubernetes.io/zone
+    #     whenUnsatisfiable: ScheduleAnyway
+    #     labelSelector:
+    #       matchLabels:
+    #         app.kubernetes.io/component: gateway-runtime
+    topologySpreadConstraints: []
+    # Deployment update strategy (full apps/v1 DeploymentStrategy object).
+    # Empty = Kubernetes default (RollingUpdate, 25% maxSurge / 25% maxUnavailable).
+    # Example:
+    #   type: RollingUpdate
+    #   rollingUpdate:
+    #     maxSurge: 1
+    #     maxUnavailable: 0
+    strategy: {}
+    # Seconds the pod is given to terminate gracefully — allow time for Envoy to
+    # drain in-flight connections. Uncomment to override the Kubernetes default (30).
+    # terminationGracePeriodSeconds: 30
+    # Additional /etc/hosts entries (list of hostAlias objects).
+    hostAliases: []
+    # Pod DNS policy: ClusterFirst, Default, ClusterFirstWithHostNet or None.
+    # Empty = Kubernetes default.
+    dnsPolicy: ""
+    # Pod DNS configuration (nameservers / searches / options); used with dnsPolicy.
+    dnsConfig: {}
+    # Override service account token automounting for this pod (takes precedence
+    # over serviceAccount.automountServiceAccountToken). Uncomment to set.
+    # automountServiceAccountToken: false
+  # Horizontal Pod Autoscaler for the gateway runtime.
+  # When enabled, replicaCount is managed by HPA and the Deployment's replicas field is omitted.
+  hpa:
+    enabled: false
+    minReplicas: 1
+    maxReplicas: 5
+    # Target average CPU utilization (percentage). Unset or 0 to disable.
+    targetCPUUtilizationPercentage: 70
+    # Target average memory utilization (percentage). Unset or 0 to disable.
+    targetMemoryUtilizationPercentage: ""
+    # Additional custom metrics (autoscaling/v2 MetricSpec objects).
+    customMetrics: []
+    # Scale-up / scale-down behavior tuning (autoscaling/v2 HorizontalPodAutoscalerBehavior).
+    behavior: {}
+  # Pod Disruption Budget for the gateway runtime.
+  # minAvailable and maxUnavailable are mutually exclusive; set only one (0 counts).
+  # With neither, minAvailable is 1.
+  podDisruptionBudget:
+    enabled: false
+    # Minimum number of pods that must remain available during a disruption.
+    # Accepts an integer or a percentage string (e.g. "50%").
+    minAvailable: ""
+    # Maximum number of pods that may be unavailable during a disruption.
+    # Accepts an integer or a percentage string (e.g. "25%").
+    maxUnavailable: ""

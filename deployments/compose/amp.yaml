@@ -25,6 +25,10 @@ internal:
   # container. docker-compose.yml publishes it as AMP_INTERNAL_PORT and
   # names it as amp-api:9243 (gateway-config, observability-init).
   server_port: 9243
+  # The internal server's certificate: cert.pem and key.pem from
+  # AMP_INTERNAL_TLS_DIR in .env, for gateways that verify it. Unset: a
+  # self-signed one, generated into amp-api's data.
+  server_cert_dir: ${env:STACK_INTERNAL_CERT_DIR:-}
 
 db:
   # sqlite (in the amp-data volume). For PostgreSQL, create its tables first
@@ -110,6 +114,11 @@ modules:
       default_gateway_token: ${file:/amp/gw/registration-token:-}
       # Agent card fetches dial the gateway's service.
       a2a_card_fetch_dial_addr: gateway-runtime:19080
+      # Gateway spans: where the module writes the gateways' public keys for
+      # the collector and the bundled gateway's key for gateway-runtime
+      # (docker-compose.yml sets both). Empty writes none.
+      span_keys_file: ${env:STACK_GATEWAY_SPAN_KEYS_FILE:-}
+      default_gateway_span_key_file: ${env:STACK_GATEWAY_SPAN_KEY_FILE:-}
   # Traces: agents send spans to the OTel collector and the console reads
   # them from observability-query (AMP_OTLP_PORT and AMP_QUERY_PORT). The
   # data plane's own settings are in observability.yaml.
