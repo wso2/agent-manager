@@ -25,6 +25,8 @@ type ConfigResponse struct {
 	ConsoleAnalyticsEnabled *bool `json:"consoleAnalyticsEnabled,omitempty"`
 	// Whether this deployment delivers platform events to event destinations, that is, whether it runs an event bus (EVENTS_MODE is not off). The console hides Events when false. Absent is treated as false.
 	EventsEnabled *bool `json:"eventsEnabled,omitempty"`
+	// Whether cost management is on (the AI gateway module's COST_MANAGEMENT_ENABLED). The console hides the Cost pages when false. Absent is treated as true.
+	CostManagementEnabled *bool `json:"costManagementEnabled,omitempty"`
 }
 
 // NewConfigResponse instantiates a new ConfigResponse object
@@ -133,6 +135,38 @@ func (o *ConfigResponse) SetEventsEnabled(v bool) {
 	o.EventsEnabled = &v
 }
 
+// GetCostManagementEnabled returns the CostManagementEnabled field value if set, zero value otherwise.
+func (o *ConfigResponse) GetCostManagementEnabled() bool {
+	if o == nil || IsNil(o.CostManagementEnabled) {
+		var ret bool
+		return ret
+	}
+	return *o.CostManagementEnabled
+}
+
+// GetCostManagementEnabledOk returns a tuple with the CostManagementEnabled field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ConfigResponse) GetCostManagementEnabledOk() (*bool, bool) {
+	if o == nil || IsNil(o.CostManagementEnabled) {
+		return nil, false
+	}
+	return o.CostManagementEnabled, true
+}
+
+// HasCostManagementEnabled returns a boolean if a field has been set.
+func (o *ConfigResponse) HasCostManagementEnabled() bool {
+	if o != nil && !IsNil(o.CostManagementEnabled) {
+		return true
+	}
+
+	return false
+}
+
+// SetCostManagementEnabled gets a reference to the given bool and assigns it to the CostManagementEnabled field.
+func (o *ConfigResponse) SetCostManagementEnabled(v bool) {
+	o.CostManagementEnabled = &v
+}
+
 func (o ConfigResponse) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -149,6 +183,9 @@ func (o ConfigResponse) ToMap() (map[string]interface{}, error) {
 	}
 	if !IsNil(o.EventsEnabled) {
 		toSerialize["eventsEnabled"] = o.EventsEnabled
+	}
+	if !IsNil(o.CostManagementEnabled) {
+		toSerialize["costManagementEnabled"] = o.CostManagementEnabled
 	}
 	return toSerialize, nil
 }

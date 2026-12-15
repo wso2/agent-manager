@@ -41,7 +41,8 @@ type Notification struct {
 	// Type is the event type, "<module>.<event>".
 	Type string
 	// ID identifies the event. The same ID reaches a channel once, so a module that
-	// derives it from what happened can send again without duplicates.
+	// derives it from what happened can send again without duplicates, for as long as the
+	// delivery log keeps the first one (EVENTS_DELIVERY_RETENTION_DAYS, 14 days by default).
 	ID string
 	// Project and Agent are what the event is about; Project also limits it to channels
 	// available to that project. Both are optional.

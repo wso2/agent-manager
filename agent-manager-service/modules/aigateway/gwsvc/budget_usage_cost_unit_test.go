@@ -172,7 +172,7 @@ func (n *failingNotifier) Notify(_ context.Context, _ *gorm.DB, in notifyv1.Noti
 }
 
 func (*failingNotifier) Unusable(context.Context, string, string, []string) ([]notifyv1.Unusable, error) {
-	return nil, nil
+	return []notifyv1.Unusable{}, nil
 }
 
 func usagePayload(t *testing.T, usages ...GatewayUsageEntry) json.RawMessage {
@@ -1234,8 +1234,12 @@ func TestBudgetWarnings_StopWritesAfterTheParentIsCanceled(t *testing.T) {
 	env.svc.flush = time.Hour // only Stop writes
 	record := env.usage.RecordFunc
 	var writeErr error
+	var wait time.Duration
 	env.usage.RecordFunc = func(ctx context.Context, rows []gwmodels.BudgetUsage, warn gwrepo.WarnFunc, publish gwrepo.WarningPublisher) error {
 		writeErr = ctx.Err()
+		if deadline, ok := ctx.Deadline(); ok {
+			wait = time.Until(deadline)
+		}
 		return record(ctx, rows, warn, publish)
 	}
 	require.NoError(t, env.svc.Start(canceledUnseen{context.Background()}))
@@ -1245,6 +1249,8 @@ func TestBudgetWarnings_StopWritesAfterTheParentIsCanceled(t *testing.T) {
 
 	require.Len(t, env.usage.RecordCalls(), 1)
 	assert.NoError(t, writeErr, "written on a context that is still live")
+	assert.Positive(t, wait, "the final write has a deadline")
+	assert.Less(t, wait, 10*time.Second, "within the 10 s the module host waits for a stopping worker")
 }
 
 const budgetTestProjectID = "0193f1c2-0000-7000-8000-0000000000a1"
@@ -3811,3 +3817,78 @@ func assertGenericMessage(t *testing.T, message, label string) {
 var apiWording = regexp.MustCompile(
 	`\b(?:spec\.)?(?:limit|filters|exemptions|warnings|metadata)(?:\.[a-z]|\[\d)` +
 		`|\bspec\.|\bCEL\b(?:[^ ]| [^e]|$)|\bsplitBy\b|\bgroupBy\b|\bapiVersion\b|\bblockAt\b|\bllmProvider\b|\bapiKey\b`)
+
+// Text the database cannot store is refused on create, update and CSV import.
+func TestBudgetService_RefusesTextThatCannotBeStored(t *testing.T) {
+	for name, text := range map[string]string{"NUL": "a\x00b", "invalid UTF-8": "a\xffb"} {
+		env := newBudgetTestEnv(t)
+		ctx := context.Background()
+		createTestBudget(t, env, "existing")
+
+		req := budgetTestRequest()
+		req.Description = &text
+		_, err := env.create(ctx, budgetTestOrg, "alice", req)
+		assert.Equal(t, httpx.ErrCodeValidation, budgetErrorCode(t, err), "create, %s in the description", name)
+		req = budgetTestRequest()
+		req.DisplayName = &text
+		_, err = env.create(ctx, budgetTestOrg, "alice", req)
+		assert.Equal(t, httpx.ErrCodeValidation, budgetErrorCode(t, err), "create, %s in the display name", name)
+
+		_, err = env.update(ctx, budgetTestOrg, "existing", budgetUpdateRequest{
+			Limit: budgetUpdateLimit{Amount: "100", Action: "block"}, Description: &text,
+		})
+		assert.Equal(t, httpx.ErrCodeValidation, budgetErrorCode(t, err), "update, %s in the description", name)
+
+		result := importBudgets(t, env, "name,amount,period,action,description\nteam,100,month,block,"+text+"\n", true)
+		assert.Equal(t, apiv1.BudgetImportSummary{Error: 1}, result.Summary, "CSV, %s", name)
+	}
+}
+
+// Spend is shown to six decimals; whether the limit is reached is decided on the exact amount.
+func TestBudgetList_LimitReachedComparesExactSpend(t *testing.T) {
+	for spent, want := range map[string]int32{"99.9999996": 0, "100": 1} {
+		env := newBudgetTestEnv(t)
+		ctx := context.Background()
+		_, err := env.create(ctx, budgetTestOrg, "alice", guardRequest("near-limit"))
+		require.NoError(t, err)
+		b := env.created[0]
+		b.Configuration.Limit.Amount = "100"
+		env.store[b.Name] = b
+		env.usage = []gwmodels.BudgetUsage{{
+			BudgetID: b.ID, Spent: spent,
+			PeriodStart: budgetPeriodStart(b.Configuration.Limit.Period, budgetTestNow),
+		}}
+		list, err := env.svc.List(ctx, budgetTestOrg, nil, nil, "", budgetListStatusLimitReached, 10, 0)
+		require.NoError(t, err)
+		assert.Equal(t, want, list.Total, "spent %s of 100", spent)
+	}
+}
+
+// The audit record of an import names the budgets it created and the ones it updated.
+func TestBudgetImport_AuditRecordNamesTheBudgets(t *testing.T) {
+	env := newBudgetTestEnv(t)
+	_, err := env.create(context.Background(), budgetTestOrg, "alice", budgetRequest{
+		Name:  "team-a",
+		Limit: apiv1.BudgetLimit{Amount: "100", Period: "month", Action: "block"},
+	})
+	require.NoError(t, err)
+
+	ctx, record := scopedCtx(context.Background())
+	file := "name,amount,period,action\nteam-a,250,month,allow\nnew-one,10,day,block\n"
+	result, err := env.svc.Import(ctx, budgetTestOrg, "alice", strings.NewReader(file), false, OnExistingUpdate)
+	require.NoError(t, err)
+	require.True(t, result.Applied, "%+v", result.Results)
+
+	details := record("ai_gateway:budget:import").Details
+	assert.Equal(t, []string{"new-one"}, details["createdNames"])
+	assert.Equal(t, []string{"team-a"}, details["updatedNames"])
+	// A key the action does not declare is dropped when the record is written.
+	for _, action := range gwaudit.Actions {
+		if action.Name == "budget:import" {
+			assert.Equal(t, "name-list", action.Details["createdNames"])
+			assert.Equal(t, "name-list", action.Details["updatedNames"])
+			return
+		}
+	}
+	t.Fatal("budget:import is not declared")
+}

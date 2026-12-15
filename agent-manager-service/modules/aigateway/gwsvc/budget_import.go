@@ -238,13 +238,13 @@ func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file
 		return result, nil
 	}
 	var creates, updates []*gwmodels.Budget
-	var names []string
+	var names, updatedNames []string
 	for _, row := range rows {
 		switch row.action {
 		case importCreate:
 			creates, names = append(creates, row.budget), append(names, row.name)
 		case importUpdate:
-			updates = append(updates, row.budget)
+			updates, updatedNames = append(updates, row.budget), append(updatedNames, row.name)
 		}
 	}
 	if err := s.budgetRepo.CreateManyForControlPlane(ctx, creates, names, updates); err != nil {
@@ -263,6 +263,9 @@ func (s *budgetService) Import(ctx context.Context, ouID, createdBy string, file
 	result.Applied = true
 	modkit.AuditDetail(ctx, "createdCount", len(creates))
 	modkit.AuditDetail(ctx, "updatedCount", len(updates))
+	// A record lists at most 64 names; the counts above are of all.
+	modkit.AuditDetail(ctx, "createdNames", names)
+	modkit.AuditDetail(ctx, "updatedNames", updatedNames)
 	for _, b := range creates {
 		s.gateways.SendBudget(ctx, b, true)
 	}

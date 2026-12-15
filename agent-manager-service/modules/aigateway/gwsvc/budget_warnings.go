@@ -175,10 +175,14 @@ func (s *BudgetWarningService) Start(ctx context.Context) error {
 	return nil
 }
 
+// finalFlushTimeout bounds the flush on the way out. It is under the time the module host waits
+// for a stopping worker (10 s), so that the rest of the module's shutdown still runs.
+const finalFlushTimeout = 5 * time.Second
+
 // writeLast is the flush on the way out, on a context that outlives ctx but not for ever: a
 // stalled database must not hold up the shutdown.
 func (s *BudgetWarningService) writeLast(ctx context.Context) {
-	final, cancel := context.WithTimeout(context.WithoutCancel(ctx), costWriteTimeout)
+	final, cancel := context.WithTimeout(context.WithoutCancel(ctx), finalFlushTimeout)
 	defer cancel()
 	s.writePending(final)
 }
@@ -515,7 +519,6 @@ func (s *BudgetWarningService) record(ctx context.Context, budgets map[uuid.UUID
 // held is not kept twice.
 func (s *BudgetWarningService) holdWarnings(warnings []notifyv1.Notification, log *slog.Logger) {
 	s.warnMu.Lock()
-	defer s.warnMu.Unlock()
 	dropped := 0
 	for _, w := range warnings {
 		switch {
@@ -526,6 +529,7 @@ func (s *BudgetWarningService) holdWarnings(warnings []notifyv1.Notification, lo
 			s.unsent = append(s.unsent, w)
 		}
 	}
+	s.warnMu.Unlock()
 	if dropped > 0 {
 		log.Error("Budget warnings dropped: too many are waiting to be sent", "dropped", dropped)
 	}

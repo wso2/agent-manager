@@ -196,6 +196,13 @@ func TestBudgetRepository_CreateManyIsAllOrNothing(t *testing.T) {
 	require.NoError(t, repo.CreateManyForControlPlane(ctx, []*gwmodels.Budget{newBudget("3")}, []string{"team-c"}, []*gwmodels.Budget{&teamA}))
 	assert.Equal(t, "99", budgetsByName(t, repo, ou)["team-a"].Configuration.Limit.Amount)
 	assert.Len(t, budgetsByName(t, repo, ou), 4)
+
+	// And a failed update leaves the creates before it undone.
+	gone := teamA
+	gone.ID = uuid.Must(uuid.NewV7())
+	err = repo.CreateManyForControlPlane(ctx, []*gwmodels.Budget{newBudget("4")}, []string{"team-d"}, []*gwmodels.Budget{&gone})
+	require.ErrorIs(t, err, gwerr.ErrBudgetNotFound)
+	assert.NotContains(t, budgetsByName(t, repo, ou), "team-d", "rolled back")
 }
 
 // Each field of the kind has its own column, the limit and the lists as JSON, and what is not set is

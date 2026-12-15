@@ -126,7 +126,10 @@ func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, orgID s
 		deleted = res.RowsAffected
 		return res.Error
 	})
-	return deleted, err
+	if err != nil {
+		return 0, fmt.Errorf("failed to delete a budget's old usage: %w", err)
+	}
+	return deleted, nil
 }
 
 func (r *budgetUsageRepository) Record(ctx context.Context, rows []gwmodels.BudgetUsage,
@@ -343,7 +346,7 @@ func writeUsageBatch(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]usageChange, 
 	}
 	sums := newSpendSums(stored)
 	var inserts []gwmodels.BudgetUsage
-	type update struct{ current, merged gwmodels.BudgetUsage }
+	type update struct{ current, merged, report gwmodels.BudgetUsage }
 	var updates []update
 	for _, u := range batch {
 		current, ok := stored[usageRowKeyOf(u)]
@@ -352,7 +355,7 @@ func writeUsageBatch(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]usageChange, 
 			continue
 		}
 		if merged, changed := mergeUsage(current, u); changed {
-			updates = append(updates, update{current, merged})
+			updates = append(updates, update{current, merged, u})
 		}
 	}
 	var changed []usageChange
@@ -402,7 +405,8 @@ func writeUsageBatch(tx *gorm.DB, batch []gwmodels.BudgetUsage) ([]usageChange, 
 			changed = append(changed, usageChange{before: before, after: after})
 			continue
 		}
-		current, merged, ok, err := mergeUsageRetrying(tx, up.merged)
+		// The report, not the merged row: that row holds labels read before the other write.
+		current, merged, ok, err := mergeUsageRetrying(tx, up.report)
 		if err != nil {
 			return nil, err
 		}
@@ -524,7 +528,10 @@ func (r *budgetUsageRepository) ForBudget(ctx context.Context, orgID string, bud
 	}
 	var rows []gwmodels.BudgetUsage
 	err := r.db.WithContext(ctx).Where("budget_id = ? AND org_id = ?", budgetID, orgID).Order("budget_usage_id").Find(&rows).Error
-	return latestPeriods(rows), err
+	if err != nil {
+		return nil, fmt.Errorf("failed to read a budget's usage: %w", err)
+	}
+	return latestPeriods(rows), nil
 }
 
 // latestPeriods keeps each usage's latest period, in the order the usages came, as one row with

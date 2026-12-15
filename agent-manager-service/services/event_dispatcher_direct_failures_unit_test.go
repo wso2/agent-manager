@@ -18,6 +18,7 @@ package services
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"testing"
 
@@ -141,4 +142,22 @@ func TestEventDispatcher_DeliveryIsTriedAgainWhenItsSubscriptionsCannotBeRead(t 
 
 	assert.Equal(t, "retry", delivery.outcome)
 	assert.Zero(t, f.driver.sends())
+}
+
+// What is queued for a named channel carries the event's numbers as they were written, and
+// not the list of destinations.
+func TestEventDispatcher_DirectEventKeepsItsNumbers(t *testing.T) {
+	f := newDispatcherFixture(t)
+	named := f.destination(models.DestinationAvailableAll)
+	e := f.directEvent(named.ID.String())
+	e.Data = map[string]any{"count": json.Number("9007199254740993")}
+
+	msg := publish(t, e)
+	f.dispatcher.handleEvent(context.Background(), msg)
+
+	require.Len(t, f.bus.enqueued, 1)
+	for _, body := range f.bus.enqueued {
+		assert.Contains(t, string(body), "9007199254740993")
+		assert.NotContains(t, string(body), "destinations")
+	}
 }

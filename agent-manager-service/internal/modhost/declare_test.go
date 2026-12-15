@@ -101,8 +101,11 @@ func TestDeleteHooksRejectOtherPhases(t *testing.T) {
 	for name, register := range map[string]func(h modkit.Hooks){
 		"validate on a project": func(h modkit.Hooks) { h.OnDelete(modkit.ResourceProject, modkit.Validate, nopHook) },
 		"unknown phase":         func(h modkit.Hooks) { h.OnDelete(modkit.ResourceAgent, "apply", nopHook) },
-		"unknown resource":      func(h modkit.Hooks) { h.OnDelete("widget", modkit.Finalize, nopHook) },
-		"nil hook":              func(h modkit.Hooks) { h.OnDelete(modkit.ResourceAgent, modkit.Finalize, nil) },
+		"finalize on a channel": func(h modkit.Hooks) {
+			h.OnDelete(modkit.ResourceEventDestination, modkit.Finalize, nopHook)
+		},
+		"unknown resource": func(h modkit.Hooks) { h.OnDelete("widget", modkit.Finalize, nopHook) },
+		"nil hook":         func(h modkit.Hooks) { h.OnDelete(modkit.ResourceAgent, modkit.Finalize, nil) },
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx, cancel := context.WithCancel(context.Background())
