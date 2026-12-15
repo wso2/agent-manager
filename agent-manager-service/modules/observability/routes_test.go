@@ -88,6 +88,7 @@ func TestGatewayEndpointIsHostAndPortOnly(t *testing.T) {
 		{"https://user:s3cret@gateway-otel.example.com:4319", ""},
 		{"https://gateway-otel.example.com:4319?token=s3cret", ""},
 		{"https://gateway-otel.example.com:4319#s3cret", ""},
+		{"https://gateway-otel.example.com:4319#", ""},
 	} {
 		got, err := gatewayEndpoint(func(string) string { return tc.value })
 		switch {
@@ -106,6 +107,8 @@ func TestBaseURLRefusals(t *testing.T) {
 		{"query-url", "https://user:s3cret@traces.example.com"},
 		{"query-url", "https://traces.example.com/?token=s3cret"},
 		{"query-url", "https://traces.example.com/#s3cret"},
+		{"query-url", "https://traces.example.com/#"},
+		{"otlp-endpoint", "https://otel.example.com/#"},
 		{"otlp-endpoint", "http://localhost:4318/v1/traces"},
 	} {
 		_, err := baseURL(func(string) string { return tc.value }, tc.key, "")

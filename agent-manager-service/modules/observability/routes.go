@@ -60,11 +60,12 @@ func baseURL(config func(string) string, key, def string) (string, error) {
 }
 
 // checkBaseURL is raw, a URL as setting key holds it, with no trailing
-// slash. The error says what is wrong, never the URL.
+// slash. The error says what is wrong, never the URL; an empty fragment is a
+// fragment too.
 func checkBaseURL(key, raw string) (string, error) {
 	u, err := url.Parse(strings.TrimRight(raw, "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" || u.User != nil ||
-		u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
 		return "", errors.New("must be an http(s) URL with no login, query or fragment")
 	}
 	if key == "otlp-endpoint" && strings.HasSuffix(u.Path, "/v1/traces") {
@@ -112,7 +113,7 @@ func gatewayEndpoint(config func(string) string) (string, error) {
 func checkGatewayURL(raw string) (string, error) {
 	u, err := url.Parse(strings.TrimSuffix(raw, "/"))
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" || u.Port() == "" ||
-		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || u.Fragment != "" {
+		u.User != nil || u.Path != "" || u.RawQuery != "" || u.ForceQuery || strings.Contains(raw, "#") {
 		return "", errors.New("must be http(s)://<host>:<port>, with no path, login, query or fragment")
 	}
 	return u.String(), nil
