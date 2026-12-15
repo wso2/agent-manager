@@ -42,8 +42,10 @@ func (r ApiCreateBudgetRequest) Execute() (*Budget, *http.Response, error) {
 /*
 CreateBudget Create a budget
 
-Creates a spend limit on LLM traffic in the organization from a Budget kind (JSON or YAML),
-the same kind the gateway's API accepts. A new budget is active unless spec.status says otherwise.
+Creates a spend limit on LLM traffic in the organization from a Budget kind (JSON or YAML)
+with apiVersion ai-control-plane.choreolabs.com/v1. It has the fields of the gateway's Budget
+kind (gateway.choreolabs.com/v1) plus the ones only the control plane uses; see the Budget
+schema. A new budget is active unless spec.status says otherwise.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name

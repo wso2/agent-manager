@@ -21,6 +21,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"math/big"
 	"slices"
 	"sort"
@@ -95,12 +96,24 @@ func (r *budgetUsageRepository) DeletePeriodsBefore(ctx context.Context, ouID st
 	if before.After(time.Now().UTC().Add(usageClockTolerance)) {
 		return 0, nil
 	}
-	res := r.db.WithContext(ctx).Where("ou_id = ? AND budget_id = ? AND period_start < ?", ouID, budgetID, before.UTC()).
-		Delete(&models.BudgetUsage{})
-	if res.Error != nil {
-		return 0, fmt.Errorf("failed to delete old budget usage: %w", res.Error)
+	var deleted int64
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Under the budget's lock, as a write of its usage is, so that no row a write has read and is
+		// adding up goes in between.
+		var locked []uuid.UUID
+		if err := tx.Table("budgets").Clauses(clause.Locking{Strength: "NO KEY UPDATE"}).
+			Select("id").Where("id = ? AND ou_id = ?", budgetID, ouID).Scan(&locked).Error; err != nil {
+			return fmt.Errorf("failed to lock a budget for cleanup: %w", err)
+		}
+		res := tx.Where("ou_id = ? AND budget_id = ? AND period_start < ?", ouID, budgetID, before.UTC()).
+			Delete(&models.BudgetUsage{})
+		deleted = res.RowsAffected
+		return res.Error
+	})
+	if err != nil {
+		return 0, fmt.Errorf("failed to delete old budget usage: %w", err)
 	}
-	return res.RowsAffected, nil
+	return deleted, nil
 }
 
 func (r *budgetUsageRepository) Record(ctx context.Context, rows []models.BudgetUsage, onChange BudgetUsageChangeHook) error {
@@ -244,9 +257,14 @@ func sumOf(rows map[string]models.BudgetUsage) string {
 	return utils.CanonicalDecimal(total)
 }
 
+// unpricedOf adds up the counts of a limit's sources; a sum that does not fit is the largest count
+// instead of a negative one.
 func unpricedOf(rows map[string]models.BudgetUsage) int64 {
 	var n int64
 	for _, r := range rows {
+		if r.UnpricedRequests > math.MaxInt64-n {
+			return math.MaxInt64
+		}
 		n += r.UnpricedRequests
 	}
 	return n
