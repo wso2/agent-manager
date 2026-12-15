@@ -31,7 +31,7 @@ import {
   type ResourceSummaryState,
 } from "@agent-management-platform/types";
 import { generatePath, useParams } from "react-router-dom";
-import { useListEvaluators, useUIManifest } from "@agent-management-platform/api-client";
+import { useListEvaluators, useRuntimeConfig } from "@agent-management-platform/api-client";
 
 // Route-map shorthands (absolute paths, used for both routes and links).
 const orgNav = absoluteRouteMap.children.org.children;
@@ -43,9 +43,9 @@ const monitor = agentNav.environment.children.evaluation.children.monitor;
 
 /** Whether the server's observability module, which serves evaluators and monitors, is on. */
 function useObservabilityModule(): PluginActivationState {
-  const { data, isLoading } = useUIManifest();
+  const { data, isLoading } = useRuntimeConfig();
   if (isLoading) return undefined;
-  return data?.modules.some((m) => m.name === "observability") ?? false;
+  return data?.modules?.includes("observability") ?? false;
 }
 
 const useEvaluatorAccess = () => useFeatureAccess("evaluator_read");
