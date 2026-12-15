@@ -154,6 +154,8 @@ func TestKindVersionBuildFailsOnALookupError(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, build)
 
-	_, err = kindVersionBuildWith(errors.New("503 service unavailable"))
-	require.Error(t, err)
+	lookupErr := errors.New("503 service unavailable")
+	_, err = kindVersionBuildWith(lookupErr)
+	require.ErrorIs(t, err, lookupErr)
+	assert.NotErrorIs(t, err, utils.ErrNotFound)
 }

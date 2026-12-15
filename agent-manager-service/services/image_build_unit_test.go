@@ -121,12 +121,16 @@ func TestImageBuilds_Find(t *testing.T) {
 	})
 
 	t.Run("a failed build list is an error", func(t *testing.T) {
-		_, err := find(newBuilds(errors.New("openchoreo unavailable"), nil), "", ownImage)
-		require.Error(t, err)
+		listErr := errors.New("openchoreo unavailable")
+		_, err := find(newBuilds(listErr, nil), "", ownImage)
+		require.ErrorIs(t, err, listErr)
+		assert.NotErrorIs(t, err, utils.ErrNotFound)
 	})
 
 	t.Run("a failed kind read is an error", func(t *testing.T) {
-		_, err := find(newBuilds(nil, errors.New("db down")), "my-kind", versionImage)
-		require.Error(t, err)
+		kindErr := errors.New("db down")
+		_, err := find(newBuilds(nil, kindErr), "my-kind", versionImage)
+		require.ErrorIs(t, err, kindErr)
+		assert.NotErrorIs(t, err, utils.ErrAgentKindNotFound)
 	})
 }
