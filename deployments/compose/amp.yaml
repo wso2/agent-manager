@@ -25,6 +25,10 @@ internal:
   # container. docker-compose.yml publishes it as AMP_INTERNAL_PORT and
   # names it as amp-api:9243 (gateway-config, observability-init).
   server_port: 9243
+  # The internal server's certificate: cert.pem and key.pem from
+  # AMP_INTERNAL_TLS_DIR in .env, for gateways that verify it. Unset: a
+  # self-signed one, generated into amp-api's data.
+  server_cert_dir: ${env:STACK_INTERNAL_CERT_DIR:-}
 
 db:
   # sqlite (in the amp-data volume). For PostgreSQL, create its tables first

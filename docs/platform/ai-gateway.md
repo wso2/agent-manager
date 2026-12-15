@@ -48,14 +48,16 @@ What it already does as a module:
 
   | Variable | What it sets |
   |---|---|
-  | `GATEWAY_CONTROLPLANE_HOST` | Agent Manager's internal server as the controller dials it (`amp-api:9243`, `internal.server_port`). Required. |
+  | `GATEWAY_CONTROLPLANE_URL` | Agent Manager's internal server, `https://<host>:<port>` (`https://amp-api:9243`, `internal.server_port`). Required. |
+  | `GATEWAY_CONTROLPLANE_INSECURE` | `true` skips verifying Agent Manager's certificates (its internal server's and its key set's); `false` by default. The bundled gateway sets it, since the internal server's own certificate is self-signed for `localhost` unless `AMP_INTERNAL_TLS_DIR` gives one. |
+  | `GATEWAY_TOKEN` | The registration token; unset, the one `amp init` wrote (below). The standalone gateway (`gateway-standalone/`) sets it. |
   | `GATEWAY_AMP_JWKS_URL` | Agent Manager's public key set, which the gateway checks the tokens Agent Manager issues against. Required. |
   | `GATEWAY_HOST`, `GATEWAY_LISTENER_PORT` | The host agents reach the gateway at, which its listener certificate and MCP authorization name, and the runtime's port (`19080`). The host is required. |
   | `GATEWAY_THUNDER_ISSUER`, `GATEWAY_THUNDER_JWKS_URL` | The platform ThunderID, trusted for agent identities as the `ThunderKeyManager` key manager. Optional, but set together; Compose sets the issuer from `THUNDER_PUBLIC_URL`, ThunderID's own public URL, which `amp-api` also takes as `thunder.base_url`, so the three cannot drift. Without them the gateway trusts no platform identity provider, so Agent Identity on MCP proxies is unavailable there, as on any self-hosted gateway. |
   | `GATEWAY_ADMIN_PASSWORD` | The gateway's admin password; generated on the first run and kept when unset. |
   | `GATEWAY_FILE_OWNER` | The `uid:gid` every file is given (`10001:10001`, the gateway's user). |
 
-  `gateway-config` also generates the gateway's encryption key and listener certificate on the first run and keeps them. Agent Manager hands the gateway one thing, its registration token: `amp init ai-gateway DIR` writes it to `DIR/registration-token`, from `default_gateway_token`, or generated on the first run and kept when unset, and `gateway-config` renders it into `config.toml`. The server reads none of the gateway's settings.
+  `gateway-config` also generates the gateway's encryption key and listener certificate on the first run and keeps them. Agent Manager hands the bundled gateway one thing, its registration token: `amp init ai-gateway DIR` writes it to `DIR/registration-token`, from `default_gateway_token`, or generated on the first run and kept when unset, and `gateway-config` renders it into `config.toml`. The server reads none of the gateway's settings.
 
   Identity providers a gateway trusts for agent OAuth live in its `config.toml` (`[[policy_configurations.jwtauth_v1.keymanagers]]`), which the gateway reads at start. An agent's OAuth settings name the issuers it accepts, those of the organization's identity providers; the gateway trusts each through the key manager with that issuer.
 
@@ -98,7 +100,7 @@ sequenceDiagram
     API-->>Ctl: deployed LLM providers, proxies and policies
 ```
 
-1. **The token** (`gwinit`). `amp init ai-gateway DIR` uses `default_gateway_token` when it is set, and otherwise generates a token on the first run and keeps it: a UUID, a dash and 43 base64url characters, where the UUID is the prefix the token is looked up by. It writes the token to `DIR/registration-token`. A token set later replaces the kept one. The deployment puts the token into the gateway's `config.toml`, next to the control plane's address (in the Compose stack, `gateway-config` from `GATEWAY_CONTROLPLANE_HOST`).
+1. **The token** (`gwinit`). `amp init ai-gateway DIR` uses `default_gateway_token` when it is set, and otherwise generates a token on the first run and keeps it: a UUID, a dash and 43 base64url characters, where the UUID is the prefix the token is looked up by. It writes the token to `DIR/registration-token`. A token set later replaces the kept one. The deployment puts the token into the gateway's `config.toml`, next to the control plane's address (in the Compose stack, `gateway-config` from `GATEWAY_CONTROLPLANE_URL`).
 2. **The registration** (`gwsvc.DefaultGatewaySeeder`, run by the module before its workers start). It reads the token from `default_gateway_token`, else from the file `default_gateway_token_file` names, and resolves the default environment of the core's default organization (`default.org_ou_id`, the trial organization unless set; the module ensures that organization's default environment first). A gateway not yet registered under `default_gateway_name` is registered as a managed gateway with `default_gateway_display_name`, `default_gateway_vhost` and `default_gateway_type`, attached to that environment. It then stores the token's salted hash as an active token of the gateway.
 3. **The connection.** The controller opens its WebSocket at `/api/internal/v1/ws/gateways/connect` on the internal port with the token in the `api-key` header. The module finds the stored token by its prefix, checks the hash, and from then on pushes the gateway everything deployed to it. A controller that connects before step 2 is done is refused and retries; a failed step 2 restarts the module's worker with backoff.
 

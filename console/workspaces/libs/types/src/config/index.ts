@@ -55,8 +55,6 @@ export interface AppConfig {
    * reach the control plane differently).
    */
   portalControlPlaneUrl?: string;
-  /** Gateway version used in setup commands (default: v2026.09.24). */
-  gatewayVersion?: string;
   /**
    * Agent Manager release version (e.g. v0.15.0); pins links to files published
    * from this release (git tag amp/vX.Y.Z).

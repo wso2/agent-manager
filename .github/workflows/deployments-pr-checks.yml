@@ -30,6 +30,20 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
+      # The Helm the release packages with (.github/actions/setup-helm-k3d),
+      # for the chart checks below.
+      - uses: azure/setup-helm@v4
+        with:
+          version: v4.0.5
+
+      - name: Check every file runs the same gateway tag
+        run: bash .github/scripts/check-gateway-version.sh
+        shell: bash
+
+      - name: Check Docker and Helm write the same gateway policy defaults
+        run: bash .github/scripts/check-gateway-policy-defaults.sh
+        shell: bash
+
       - name: Assert no raw-GitHub fetches of this repository
         run: bash .github/scripts/check-no-raw-github-fetches.sh
         shell: bash
@@ -50,7 +64,7 @@ jobs:
           set -euo pipefail
           out="$(mktemp -d)"
           echo token > "$out/registration-token"
-          OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_HOST=amp-api:9243 \
+          OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_URL=https://amp-api:9243 \
             GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost \
             sh deployments/compose/gateway/render.sh
           test "$(diff "$out/config.toml" "$out/gateway-runtime.toml" | grep '^[<>] [^#]' || true)" = \
@@ -72,6 +86,10 @@ jobs:
       - name: Setup Go
         uses: ./.github/actions/setup-go
 
+      - name: Test that a release stamps and packages both Helm charts
+        run: bash .github/scripts/test-stamp-release-charts.sh
+        shell: bash
+
       - name: Test that a product stamps and names the Compose bundle
         run: bash .github/scripts/test-stamp-product.sh
         shell: bash
@@ -84,6 +102,9 @@ jobs:
           test -z "$(docker compose config -q 2>&1)"
           cp .env.example .env
           docker compose config -q
+          # The standalone gateway, with its example settings.
+          (cd gateway-standalone && cp .env.example .env && sed -i 's/^GATEWAY_TOKEN=$/GATEWAY_TOKEN=x/' .env &&
+            docker compose config -q && rm .env)
           # Every overlay, with and without the observability profile, as the
           # make targets combine them.
           for overlays in "" \
