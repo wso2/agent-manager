@@ -138,12 +138,13 @@ jobs:
             db: sqlserver
             key: sqlserver-2022
             image: mcr.microsoft.com/mssql/server:2022-latest
+            # SQL Server on Linux crashes on the CodeBuild hosts' Amazon Linux 2 kernel (4.14), older than any host
+            # it supports: 2025 on start, 2022 under load. Both SQL Server legs run on GitHub-hosted Ubuntu.
+            runner: ubuntu-24.04
           - name: SQL Server 2025
             db: sqlserver
             key: sqlserver-2025
             image: mcr.microsoft.com/mssql/server:2025-latest
-            # SQL Server 2025 supports hosts from kernel 5.14 (RHEL 9, Ubuntu 22.04) and crashes on start on the
-            # CodeBuild hosts' 4.14 kernel; SQL Server 2022 runs there.
             runner: ubuntu-24.04
 
     steps:
