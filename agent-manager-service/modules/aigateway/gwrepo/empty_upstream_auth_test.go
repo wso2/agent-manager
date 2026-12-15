@@ -41,9 +41,10 @@ func valueAuth(v string) *gwmodels.UpstreamAuth {
 
 func requireNoCredential(t *testing.T, auth *gwmodels.UpstreamAuth) {
 	t.Helper()
-	if auth == nil {
-		return
-	}
+	require.NotNil(t, auth)
+	require.NotNil(t, auth.Type)
+	require.Equal(t, "none", *auth.Type)
+	require.Nil(t, auth.Header)
 	require.Nil(t, auth.Value, "the empty value is not serialized")
 	require.Nil(t, auth.SecretRef, "no reference is left dangling")
 }
@@ -70,7 +71,7 @@ func TestLLMProxyRepo_EmptyUpstreamAuth(t *testing.T) {
 	require.Zero(t, secrets.Len())
 
 	update := func(auth *gwmodels.UpstreamAuth) {
-		require.NoError(t, repo.Update(&gwmodels.LLMProxy{
+		require.NoError(t, repo.Update(t.Context(), &gwmodels.LLMProxy{
 			ProjectUUID: base.ProjectUUID, ProviderUUID: base.ProviderUUID,
 			Configuration: gwmodels.LLMProxyConfig{Name: "p", Version: "v1", UpstreamAuth: auth},
 		}, handle, org))

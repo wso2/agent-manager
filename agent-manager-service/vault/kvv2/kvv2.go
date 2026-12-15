@@ -413,9 +413,12 @@ func (v *Vault) CheckWrite(ctx context.Context) error {
 	if err := v.Check(ctx); err != nil {
 		return err
 	}
+	// Probe a representative credential without writing it. A policy granting
+	// only the health key must not advertise a writable store.
+	sample := "amp/" + uuid.NewString() + "/" + uuid.NewString() + "/" + uuid.NewString()
 	paths := make([]string, len(writeCapabilities))
 	for i, c := range writeCapabilities {
-		paths[i] = v.mount + "/" + c.kind + "/" + healthPath
+		paths[i] = v.mount + "/" + c.kind + "/" + sample
 	}
 	var out map[string]json.RawMessage
 	if err := v.send(ctx, http.MethodPost, "/sys/capabilities-self", map[string][]string{"paths": paths}, &out); err != nil {

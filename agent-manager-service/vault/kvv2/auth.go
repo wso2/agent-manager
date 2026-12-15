@@ -85,10 +85,13 @@ type AppRoleConfig struct {
 type appRole struct {
 	cfg AppRoleConfig
 	now func() time.Time
-	// lock is a one-slot semaphore, so only one request logs in or renews at a
-	// time and waiting requests still honor their context.
-	lock chan struct{}
+	// lock protects the cache and the refresh notification, never network or file I/O.
+	lock       chan struct{}
+	refreshing chan struct{}
+	tokenLease
+}
 
+type tokenLease struct {
 	cached    string
 	renewable bool
 	// loginLease is the lease of the last login. A renewal that returns much
@@ -116,6 +119,9 @@ func AppRole(f Flavor, cfg AppRoleConfig) (Auth, error) {
 	if strings.TrimSpace(cfg.SecretIDFile) == "" {
 		return nil, errors.New(f.key("APPROLE_SECRET_ID_FILE") + " must name the file holding the secret ID")
 	}
+	if _, err := readSecretID(cfg.SecretIDFile); err != nil {
+		return nil, err
+	}
 	return &appRole{cfg: cfg, now: time.Now, lock: make(chan struct{}, 1)}, nil
 }
 
@@ -126,17 +132,50 @@ func (a *appRole) forClient() Auth {
 func (*appRole) method() string { return AuthAppRole }
 
 func (a *appRole) token(ctx context.Context, v *Vault) (string, error) {
-	select {
-	case a.lock <- struct{}{}:
-	case <-ctx.Done():
-		return "", fmt.Errorf("waiting for %s login: %w", v.flavor.Product, ctx.Err())
-	}
-	defer func() { <-a.lock }()
+	for {
+		select {
+		case a.lock <- struct{}{}:
+		case <-ctx.Done():
+			return "", ctx.Err()
+		}
+		now := a.now()
+		if a.cached != "" && (a.refreshAt.IsZero() || now.Before(a.refreshAt) || (a.refreshing != nil && now.Before(a.expiresAt))) {
+			tok := a.cached
+			<-a.lock
+			return tok, nil
+		}
+		if done := a.refreshing; done != nil {
+			<-a.lock
+			select {
+			case <-done:
+				continue
+			case <-ctx.Done():
+				return "", ctx.Err()
+			}
+		}
+		a.refreshing = make(chan struct{})
+		previous := a.cached
+		next := appRole{cfg: a.cfg, now: a.now, tokenLease: a.tokenLease}
+		<-a.lock
 
-	now := a.now()
-	if a.cached != "" && (a.refreshAt.IsZero() || now.Before(a.refreshAt)) {
-		return a.cached, nil
+		tok, err := next.refresh(ctx, v)
+		a.lock <- struct{}{}
+		// A concurrent 403 may have invalidated the token being renewed.
+		stale := a.cached != previous && tok == previous
+		if !stale {
+			a.tokenLease = next.tokenLease
+		}
+		close(a.refreshing)
+		a.refreshing = nil
+		<-a.lock
+		if !stale {
+			return tok, err
+		}
 	}
+}
+
+func (a *appRole) refresh(ctx context.Context, v *Vault) (string, error) {
+	now := a.now()
 	if a.cached != "" && a.renewable && now.Before(a.expiresAt) {
 		if err := a.renew(ctx, v); err == nil {
 			return a.cached, nil
@@ -148,6 +187,7 @@ func (a *appRole) token(ctx context.Context, v *Vault) (string, error) {
 	if err == nil {
 		return a.cached, nil
 	}
+	now = a.now()
 	if a.cached != "" && now.Before(a.expiresAt) {
 		slog.Warn(v.flavor.Product+" AppRole login failed; using the cached token until its lease ends",
 			"error", err, "lease_ends", a.expiresAt)
@@ -179,14 +219,22 @@ type authResponse struct {
 	} `json:"auth"`
 }
 
-func (a *appRole) login(ctx context.Context, v *Vault) error {
-	raw, err := os.ReadFile(a.cfg.SecretIDFile)
+func readSecretID(path string) (string, error) {
+	raw, err := os.ReadFile(path)
 	if err != nil {
-		return fmt.Errorf("read the %s AppRole secret ID file: %w", v.flavor.Product, err)
+		return "", fmt.Errorf("read the AppRole secret ID file: %w", err)
 	}
-	secretID := strings.TrimSpace(string(raw))
-	if secretID == "" {
-		return errors.New("the " + v.flavor.Product + " AppRole secret ID file is empty")
+	id := strings.TrimSpace(string(raw))
+	if id == "" {
+		return "", errors.New("the AppRole secret ID file is empty")
+	}
+	return id, nil
+}
+
+func (a *appRole) login(ctx context.Context, v *Vault) error {
+	secretID, err := readSecretID(a.cfg.SecretIDFile)
+	if err != nil {
+		return err
 	}
 	var out authResponse
 	body := map[string]string{"role_id": a.cfg.RoleID, "secret_id": secretID}

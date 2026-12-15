@@ -156,9 +156,11 @@ func TestFromConfigReadsTheNamespaceOnlyWhereTheFlavorHasOne(t *testing.T) {
 	assert.Empty(t, v.namespace, "OPENBAO_NAMESPACE is not a setting")
 }
 
+var registerTestProvider sync.Once
+
 func TestRegisterAddsTheProvider(t *testing.T) {
 	flavor := Flavor{Provider: "kvv2-test", Product: "Test KV", EnvPrefix: "KVV2_TEST", PolicyFile: "policy.hcl", Namespaces: true}
-	Register(flavor)
+	registerTestProvider.Do(func() { Register(flavor) })
 	assert.Contains(t, vault.Providers(), "kvv2-test")
 	t.Setenv("KVV2_TEST_ADDR", "https://kv.example.com")
 	t.Setenv("KVV2_TEST_TOKEN", "tok")

@@ -24,6 +24,7 @@ The base stack keeps no traces. `COMPOSE_PROFILES=observability` in `.env` adds 
 From a release bundle (this folder, unpacked), the images are already pinned in `.env.example`. Each release attaches the bundle as a `.tar.gz` and as a `.zip`; on Linux and macOS:
 
 ```bash
+mkdir -p -m 700 secrets
 cp .env.example .env
 docker compose up -d --wait
 ```
@@ -170,7 +171,10 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 2. Put a secret ID in `secrets/openbao-secret-id` next to `amp.yaml`. The secret ID lets anyone who reads it log in to OpenBao as AMP, so create the file readable by its owner only (`0600`) from the start, never world-readable. The folder is git-ignored and mounted read-only into `amp-init` and `amp-api` at `/run/secrets`; a read-only mount does not restrict who can read the file on the host.
 
    ```bash
-   mkdir -p secrets && chmod 700 secrets
+   # An earlier Docker run may have created this directory as root.
+   mkdir -p secrets
+   if [ ! -O secrets ]; then sudo chown "$(id -u):$(id -g)" secrets; fi
+   chmod 700 secrets
    (umask 077 && bao write -f -field=secret_id auth/approle/role/amp-api/secret-id > secrets/openbao-secret-id)
    ```
 

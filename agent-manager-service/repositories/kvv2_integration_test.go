@@ -47,7 +47,7 @@ import (
 
 // kvAdminClient bounds every policy, token and mount request the test
 // sends, response body included: Client.Timeout covers reading the body.
-var kvAdminClient = &http.Client{Timeout: 15 * time.Second}
+var kvAdminClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // kvServer is one KV v2 server product the tests run against. Both share the
 // Vault HTTP API, so each test below runs unchanged for each of them.
@@ -109,6 +109,7 @@ func TestStandaloneHashiCorpVaultAppRole(t *testing.T) { testKVAppRole(t, hcVaul
 func testKVReferenceOnly(t *testing.T, k kvServer) {
 	k.skipUnlessConfigured(t)
 	adminToken := k.env("TOKEN")
+	k.newVault(t, k.staticToken(t, adminToken), k.env("KV_MOUNT")) // Validate transport before privileged setup.
 	t.Setenv(k.key("TOKEN"), k.tokenWithDocumentedPolicy(t))
 	ctx := t.Context()
 	gdb := db.GetDB()
@@ -239,7 +240,7 @@ path "sys/capabilities-self" { capabilities = ["update"] }`)), k.env("KV_MOUNT")
 
 	// A KV v1 mount answers a missing key exactly as KV v2 does, and the documented policy lets the token create and
 	// read there too, but it lacks the CAS and versioned cleanup this vault relies on.
-	kv1 := "amp-kv1-" + strings.ReplaceAll(NewID().String(), "-", "")[:8]
+	kv1 := "amp-kv1-" + NewID().String()
 	k.adminCall(t, t.Context(), adminToken, http.MethodPost, "sys/mounts/"+kv1, map[string]any{"type": "kv", "options": map[string]string{"version": "1"}})
 	// Cleanup runs after the test context is canceled, so it has its own bound.
 	t.Cleanup(func() {
@@ -366,10 +367,11 @@ func (k kvServer) adminCall(t *testing.T, ctx context.Context, token, method, pa
 func testKVAppRole(t *testing.T, k kvServer) {
 	k.skipUnlessConfigured(t)
 	adminToken := k.env("TOKEN")
+	k.newVault(t, k.staticToken(t, adminToken), k.env("KV_MOUNT")) // Validate transport before privileged setup.
 	ctx := t.Context()
 	k.tokenWithDocumentedPolicy(t) // installs the amp-api-test policy
 
-	mount := "amp-approle-" + strings.ReplaceAll(NewID().String(), "-", "")[:8]
+	mount := "amp-approle-" + NewID().String()
 	k.adminCall(t, ctx, adminToken, http.MethodPost, "sys/auth/"+mount, map[string]any{"type": "approle"})
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
