@@ -6981,7 +6981,7 @@ type UnpublishMCPProxyParams struct {
 
 // ListBudgetsParams defines parameters for ListBudgets.
 type ListBudgetsParams struct {
-	// Filter type:id, with type project, agent, apiKey or llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent. Repeat for AND.
+	// Filter type:id, with type project, agent, apiKey or llmProvider. For project, apiKey and llmProvider: budgets whose filters or exemptions name it (project also matches an agent filter or exemption of that project, and budgets on any agent that name no project). agent:<project>/<agent> lists the budgets that count that agent: those naming it, and those naming its project and no agent, unless they exempt it. Repeat for AND.
 	Filter *[]string `form:"filter,omitempty" json:"filter,omitempty"`
 
 	// Search Budgets whose name, display name or a label contains this text, ignoring case.

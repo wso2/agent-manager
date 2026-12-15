@@ -180,9 +180,11 @@ func TestMultiOrg_BudgetUsageStaysWithItsBudget(t *testing.T) {
 	forged := rep(idA, b, "1")
 	forged.BudgetUsageID = uuid.New()
 	require.NoError(t, repo.Record(ctx, []gwmodels.BudgetUsage{forged}, nil, nil))
-	rowsA, _ = repo.ForBudgets(ctx, a, []uuid.UUID{idA})
+	rowsA, err = repo.ForBudgets(ctx, a, []uuid.UUID{idA})
+	require.NoError(t, err)
 	assert.Len(t, rowsA, 1, "usage of org A's budget filed under org B must not be stored")
-	rowsB, _ = repo.ForBudgets(ctx, b, []uuid.UUID{idA})
+	rowsB, err = repo.ForBudgets(ctx, b, []uuid.UUID{idA})
+	require.NoError(t, err)
 	assert.Empty(t, rowsB)
 
 	// Deleting A's budget removes only A's usage.
