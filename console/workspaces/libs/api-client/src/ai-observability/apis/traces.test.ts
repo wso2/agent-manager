@@ -350,3 +350,55 @@ describe("module list responses", () => {
     });
   });
 });
+
+describe("score filter and scores", () => {
+  const SCORE_FILTERS: TraceFilters = {
+    minScore: 0.5,
+    maxScore: 0.9,
+    evaluator: "Helpfulness",
+    scoreLevel: "span",
+  };
+
+  it("sends the score filter and asks for scores on the list", async () => {
+    expect(await sentQuery({ ...BASE, filters: SCORE_FILTERS, includeScores: true })).toEqual({
+      ...BASE_QUERY,
+      minScore: "0.5",
+      maxScore: "0.9",
+      evaluator: "Helpfulness",
+      scoreLevel: "span",
+      includeScores: "true",
+    });
+  });
+
+  it("keeps a zero bound and doesn't ask for scores unless told to", async () => {
+    expect(await sentQuery({ ...BASE, filters: { minScore: 0 } })).toEqual({
+      ...BASE_QUERY,
+      minScore: "0",
+    });
+  });
+
+  it("exports with the same score filter, without scores", async () => {
+    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ traces: [] })));
+    await exportTraces({ ...BASE, filters: SCORE_FILTERS }, reader);
+    const { url } = sent();
+    expect(url.pathname).toBe("/traces/export");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      ...BASE_QUERY,
+      minScore: "0.5",
+      maxScore: "0.9",
+      evaluator: "Helpfulness",
+      scoreLevel: "span",
+    });
+  });
+
+  it("asks for a trace's scores with its spans and keeps them", async () => {
+    const scores = { traceId: "t", monitors: [] };
+    mockFetch.mockResolvedValueOnce(new Response(JSON.stringify({ spans: [], scores })));
+    const got = await listTraceSpans(
+      { traceId: "t", startTime: BASE.startTime, endTime: BASE.endTime, includeScores: true },
+      reader,
+    );
+    expect(sent().url.searchParams.get("includeScores")).toBe("true");
+    expect(got.scores).toEqual(scores);
+  });
+});
