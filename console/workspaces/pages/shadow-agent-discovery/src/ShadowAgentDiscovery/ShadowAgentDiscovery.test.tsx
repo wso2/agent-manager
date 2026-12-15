@@ -17,7 +17,7 @@
  */
 
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import { act, fireEvent, render, screen, within } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import type {
   ShadowAgentSummary,
@@ -216,6 +216,9 @@ const hoisted = vi.hoisted(() => ({
   deleteAgent: vi.fn(),
   deleteAll: vi.fn(),
   test: vi.fn(),
+  testDraft: vi.fn(),
+  resetTestDraft: vi.fn(),
+  testDraftPending: false,
   generate: vi.fn(),
   resetGenerate: vi.fn(),
   addConfirmation: vi.fn(),
@@ -329,6 +332,11 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useStartShadowScan: () => ({ mutate: hoisted.start, isPending: false }),
   useDeleteShadowConnection: () => ({ mutate: vi.fn(), isPending: false }),
   useTestShadowConnection: () => ({ mutate: hoisted.test, isPending: false }),
+  useTestShadowConnectionDraft: () => ({
+    mutate: hoisted.testDraft,
+    reset: hoisted.resetTestDraft,
+    isPending: hoisted.testDraftPending,
+  }),
   useCreateShadowRunnerScan: () => ({
     mutate: hoisted.generate,
     reset: hoisted.resetGenerate,
@@ -497,6 +505,7 @@ beforeEach(() => {
   hoisted.scanLoading = false;
   hoisted.scanError = null;
   hoisted.providers = [];
+  hoisted.testDraftPending = false;
   hoisted.guardDirty = false;
 });
 
@@ -3475,6 +3484,180 @@ describe("inventory file helpers", () => {
     expect(exampleCsv(fields).split("\n")[0]).toBe("id,name,owner,labels");
     expect(csvValue("plain")).toBe("plain");
     expect(csvValue('a "b"')).toBe('"a ""b"""');
+  });
+});
+
+describe("ConnectionEditor (AI platforms)", () => {
+  const openaiSpec = (): ShadowProviderSpec => ({
+    provider: "openai",
+    displayName: "OpenAI",
+    description: "Assistants in your OpenAI organization.",
+    endpoints: [
+      {
+        key: "api",
+        label: "API URL",
+        default: "https://api.openai.com/v1",
+        placeholders: [],
+        advanced: true,
+      },
+    ],
+    fields: [
+      { key: "adminKey", label: "Admin API key", kind: "secret", required: true },
+      { key: "note", label: "Note", kind: "text", required: false },
+    ],
+    permissions: [],
+    docs: [],
+    capabilities: [],
+  });
+  const passed = { ok: true, checks: [{ name: "List assistants", outcome: "ok" }] };
+  const openNew = () => {
+    hoisted.providers = [openaiSpec()];
+    router(
+      <Routes>
+        <Route path="/new" element={<ConnectionEditor orgName="acme" listPath="/list" />} />
+        <Route path="/list" element={<div>Platforms list</div>} />
+      </Routes>,
+      "/new",
+    );
+    fireEvent.click(screen.getByRole("button", { name: "Connect OpenAI" }));
+  };
+  const openEdit = () => {
+    hoisted.providers = [openaiSpec()];
+    hoisted.connection = connection({
+      id: "c1",
+      name: "OpenAI prod",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      secretHints: { adminKey: "…abcd" },
+    });
+    router(
+      <Routes>
+        <Route
+          path="/:connectionId/edit"
+          element={<ConnectionEditor orgName="acme" listPath="/list" />}
+        />
+        <Route path="/list" element={<div>Platforms list</div>} />
+      </Routes>,
+      "/c1/edit",
+    );
+  };
+  const setName = (v: string) =>
+    fireEvent.change(screen.getByRole("textbox", { name: "Name" }), { target: { value: v } });
+
+  it("adding: tests the form's values without saving them", async () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.change(screen.getByLabelText(/^Admin API key/, { selector: "input" }), {
+      target: { value: "sk-admin" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(1);
+    const [body, opts] = hoisted.testDraft.mock.calls[0];
+    expect(body).toMatchObject({
+      name: "OpenAI prod",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      settings: { adminKey: "sk-admin" },
+    });
+    expect(body).not.toHaveProperty("connectionId");
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+    act(() => opts.onSuccess(passed));
+    const dialog = screen.getByRole("dialog");
+    expect(within(dialog).getByText("Test results for OpenAI prod")).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("The tested agent listings were readable."),
+    ).toBeInTheDocument();
+    fireEvent.click(within(dialog).getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByRole("dialog")).not.toBeInTheDocument());
+    expect(hoisted.createConnection).not.toHaveBeenCalled();
+    // What was tested is what Add source saves.
+    fireEvent.click(screen.getByRole("button", { name: "Add source" }));
+    expect(hoisted.createConnection.mock.calls[0][0]).toEqual(body);
+  });
+
+  it("does not test a form with missing values", () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).not.toHaveBeenCalled();
+    expect(screen.getByText("Admin API key is required")).toBeInTheDocument();
+  });
+
+  it("shows why a test could not run", () => {
+    openNew();
+    setName("OpenAI prod");
+    fireEvent.change(screen.getByLabelText(/^Admin API key/, { selector: "input" }), {
+      target: { value: "sk-admin" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    act(() => hoisted.testDraft.mock.calls[0][1].onError(new Error("unknown endpoint \"x\"")));
+    expect(screen.getByText('unknown endpoint "x"')).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+  });
+
+  it("drops a test's error once the values change or the test is tried again", () => {
+    openNew();
+    setName("OpenAI prod");
+    const key = () => screen.getByLabelText(/^Admin API key/, { selector: "input" });
+    const error = 'unknown endpoint "x"';
+    const fail = (n: number) =>
+      act(() => hoisted.testDraft.mock.calls[n][1].onError(new Error(error)));
+    fireEvent.change(key(), { target: { value: "sk-admin" } });
+    // An edit: the error was about other values.
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fail(0);
+    expect(screen.getByText(error)).toBeInTheDocument();
+    fireEvent.change(key(), { target: { value: "sk-admin-2" } });
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+    // A retry the form stops before it reaches the service: the error arrives after the
+    // key was cleared, then Test connection is clicked again.
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    fireEvent.change(key(), { target: { value: "" } });
+    fail(1);
+    expect(screen.getByText(error)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(2);
+    expect(screen.getByText("Admin API key is required")).toBeInTheDocument();
+    expect(screen.queryByText(error)).not.toBeInTheDocument();
+  });
+
+  it("editing: tests the unsaved values against the saved source", () => {
+    openEdit();
+    setName("OpenAI renamed");
+    fireEvent.click(screen.getByRole("button", { name: "Test connection" }));
+    expect(hoisted.testDraft).toHaveBeenCalledTimes(1);
+    const [body] = hoisted.testDraft.mock.calls[0];
+    // An empty secret keeps the stored one: the service fills it in.
+    expect(body).toEqual({
+      connectionId: "c1",
+      name: "OpenAI renamed",
+      provider: "openai",
+      endpoints: { api: "https://api.openai.com/v1" },
+      settings: { note: "" },
+    });
+    expect(hoisted.updateConnection).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    expect({ connectionId: "c1", ...hoisted.updateConnection.mock.calls[0][0] }).toEqual(body);
+  });
+
+  it("disables saving, testing and the form while a test runs", () => {
+    hoisted.testDraftPending = true;
+    openNew();
+    expect(screen.getByRole("button", { name: "Testing…" })).toBeDisabled();
+    expect(screen.getByRole("button", { name: "Add source" })).toBeDisabled();
+    expect(screen.getByRole("textbox", { name: "Name" })).toBeDisabled();
+  });
+
+  it("says what the test does, also to screen readers", () => {
+    openNew();
+    expect(screen.getByRole("button", { name: "Test connection" })).toHaveAccessibleDescription(
+      "Check the credential and endpoints before you add the source. Nothing is saved.",
+    );
+  });
+
+  it("drops a test still running for an earlier form", () => {
+    openNew();
+    expect(hoisted.resetTestDraft).toHaveBeenCalled();
   });
 });
 

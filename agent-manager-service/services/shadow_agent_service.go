@@ -94,6 +94,11 @@ type ShadowAgentService interface {
 	UpdateConnection(ctx context.Context, ouID string, id uuid.UUID, in ShadowConnectionInput) (*ShadowConnectionView, error)
 	DeleteConnection(ctx context.Context, ouID string, id uuid.UUID) error
 	TestConnection(ctx context.Context, ouID string, id uuid.UUID) (*models.ShadowConnectionTestInfo, error)
+	// TestConnectionDraft tests a connection form before it is saved: a new
+	// connection (id nil), or the unsaved changes to a saved one, whose stored
+	// secrets fill the empty secret fields as an update would. Nothing is
+	// stored, not even the test result.
+	TestConnectionDraft(ctx context.Context, ouID string, id *uuid.UUID, in ShadowConnectionInput) (*models.ShadowConnectionTestInfo, error)
 	// CreateRunnerScan creates a pending scan of a GitHub connection and,
 	// with opts.DirectUpload, the scan token its scan command publishes with.
 	CreateRunnerScan(ctx context.Context, ouID string, id uuid.UUID, opts models.ShadowScanOptions) (*ShadowRunnerScan, error)
@@ -468,35 +473,158 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, ouID string, id
 	if err != nil {
 		return nil, err
 	}
-	if spec, ok := sa.Provider(c.Provider); ok && !spec.CloudScanned() {
-		instead := "the scan command checks the token when it runs"
-		if spec.FileUpload {
-			instead = "its agents come from the inventory files you upload"
+	if spec, ok := sa.Provider(c.Provider); ok {
+		if err := noCredentialToTest(spec); err != nil {
+			return nil, err
 		}
-		return nil, fmt.Errorf("%w: %s connections have no credential to test; %s",
-			utils.ErrInvalidInput, spec.DisplayName, instead)
 	}
 	conn, err := s.runtimeConnection(c)
 	if err != nil {
 		return nil, err
 	}
-	connector, ok := s.connectors[c.Provider]
-	if !ok {
-		return nil, fmt.Errorf("no connector for provider %q", c.Provider)
+	connector, err := s.testConnector(conn.Provider)
+	if err != nil {
+		return nil, err
 	}
 	// Limit how often tests are run, before the platform is called.
 	if err := s.tests.take(ouID, c.ID, s.now()); err != nil {
 		return nil, err
 	}
+	result := runConnectionTest(ctx, connector, conn)
+	if err := s.repo.SaveConnectionTest(ctx, ouID, id, s.now().UTC(), result); err != nil {
+		return nil, fmt.Errorf("failed to save the test result: %w", err)
+	}
+	return &result, nil
+}
+
+// noCredentialToTest refuses a test of a source code repository host or an
+// uploaded inventory: neither holds a credential.
+func noCredentialToTest(spec sa.ProviderSpec) error {
+	if spec.CloudScanned() {
+		return nil
+	}
+	instead := "the scan command checks the token when it runs"
+	if spec.FileUpload {
+		instead = "its agents come from the inventory files you upload"
+	}
+	return fmt.Errorf("%w: %s connections have no credential to test; %s",
+		utils.ErrInvalidInput, spec.DisplayName, instead)
+}
+
+// testConnector is the platform connector that tests a provider's connections.
+func (s *shadowAgentService) testConnector(provider string) (sa.Connector, error) {
+	connector, ok := s.connectors[provider]
+	if !ok {
+		return nil, fmt.Errorf("no connector for provider %q", provider)
+	}
+	return connector, nil
+}
+
+// runConnectionTest runs a connector's test of a connection, with the test
+// timeout, and scrubs what the checks say.
+func runConnectionTest(ctx context.Context, connector sa.Connector, conn sa.Connection) models.ShadowConnectionTestInfo {
 	tctx, cancel := context.WithTimeout(ctx, shadowConnectionTestTimeout)
 	defer cancel()
 	result := connector.Test(tctx, conn)
 	for i := range result.Checks {
 		result.Checks[i].Message = sa.ScrubText(result.Checks[i].Message)
 	}
-	if err := s.repo.SaveConnectionTest(ctx, ouID, id, s.now().UTC(), result); err != nil {
-		return nil, fmt.Errorf("failed to save the test result: %w", err)
+	return result
+}
+
+func (s *shadowAgentService) TestConnectionDraft(
+	ctx context.Context, ouID string, id *uuid.UUID, in ShadowConnectionInput,
+) (*models.ShadowConnectionTestInfo, error) {
+	var stored *models.ShadowConnection
+	if id != nil {
+		c, err := s.loadConnection(ctx, ouID, *id)
+		if err != nil {
+			return nil, err
+		}
+		if in.Provider == "" {
+			in.Provider = c.Provider
+		}
+		if in.Provider != c.Provider {
+			return nil, fmt.Errorf("%w: the platform of a connection cannot be changed", utils.ErrInvalidInput)
+		}
+		stored = c
+		// The audit record names the saved connection the test used.
+		audit.Annotate(ctx, audit.ResourceShadowConnection, c.ID.String(), c.Name)
 	}
+	spec, ok := sa.Provider(in.Provider)
+	if !ok {
+		return nil, fmt.Errorf("%w: unknown platform %q", utils.ErrInvalidInput, in.Provider)
+	}
+	if err := noCredentialToTest(spec); err != nil {
+		return nil, err
+	}
+	// The name is optional here, but held to the same limit as saving it.
+	name := strings.TrimSpace(in.Name)
+	if len([]rune(name)) > maxShadowNameLength {
+		return nil, fmt.Errorf("%w: name must be at most %d characters", utils.ErrInvalidInput, maxShadowNameLength)
+	}
+	conn := sa.Connection{OUID: ouID, Name: name, Provider: spec.Provider}
+	if stored == nil {
+		// As creating it would: every required credential must be given.
+		if len(in.RemoveSecrets) > 0 {
+			return nil, fmt.Errorf("%w: removeSecrets applies only when testing a saved connection", utils.ErrInvalidInput)
+		}
+		endpoints, err := resolveEndpoints(spec, nil, in.Endpoints)
+		if err != nil {
+			return nil, err
+		}
+		cfg, secret, err := applyConnectionUpdate(spec, in, endpoints, models.ShadowConnectionSecret{}, true)
+		if err != nil {
+			return nil, err
+		}
+		conn.Config, conn.Secret = cfg, secret
+	} else {
+		// As updating it would, so the stored credential is never sent to an
+		// endpoint on another host: after a host change it must be entered again.
+		endpoints, err := resolveEndpoints(spec, stored.Config.Endpoints, in.Endpoints)
+		if err != nil {
+			return nil, err
+		}
+		storedSecret, err := s.decryptSecret(stored.SecretEncrypted)
+		if err != nil {
+			return nil, err
+		}
+		endpointsChanged := sa.EndpointOriginsChanged(spec, stored.Config.Endpoints, endpoints)
+		start := storedSecret
+		if endpointsChanged {
+			start = models.ShadowConnectionSecret{}
+		}
+		cfg, secret, err := applyConnectionUpdate(spec, in, endpoints, start, endpointsChanged)
+		if err != nil {
+			if endpointsChanged {
+				if _, _, kept := applyConnectionUpdate(spec, in, endpoints, storedSecret, false); kept == nil {
+					return nil, fmt.Errorf("%w: the endpoint host changed, so enter the credential again", utils.ErrInvalidInput)
+				}
+			}
+			return nil, err
+		}
+		conn.ID = stored.ID
+		if conn.Name == "" {
+			conn.Name = stored.Name
+		}
+		conn.Config, conn.Secret = cfg, secret
+	}
+	connector, err := s.testConnector(conn.Provider)
+	if err != nil {
+		return nil, err
+	}
+	// The same limit as testing a saved connection, before the platform is
+	// called: a saved connection's test counts for it and the organization, a
+	// new connection's for the organization only.
+	if stored != nil {
+		err = s.tests.take(ouID, stored.ID, s.now())
+	} else {
+		err = s.tests.takeOrg(ouID, s.now())
+	}
+	if err != nil {
+		return nil, err
+	}
+	result := runConnectionTest(ctx, connector, conn)
 	return &result, nil
 }
 

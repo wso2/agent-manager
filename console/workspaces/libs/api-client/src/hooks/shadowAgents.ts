@@ -39,6 +39,7 @@ import {
   listShadowScans,
   onboardShadowFinding,
   testShadowConnection,
+  testShadowConnectionDraft,
   updateShadowConnection,
   uploadShadowInventory,
   uploadShadowScanResults,
@@ -49,6 +50,7 @@ import type {
   ShadowConnectionRequest,
   ShadowConnectionResponse,
   ShadowConnectionTest,
+  ShadowConnectionTestRequest,
   ShadowFindingDetail,
   ShadowFindingListQuery,
   ShadowFindingListResponse,
@@ -275,6 +277,19 @@ export function useTestShadowConnection(orgName: string | undefined) {
     showSuccess: false,
     mutationFn: (connectionId) => testShadowConnection(orgName, connectionId, getToken),
     onSuccess: () => invalidate(),
+  });
+}
+
+/**
+ * Tests a connection form before it is saved. Nothing is stored, so no query is
+ * refreshed. A failure is shown by the form, not by a notice.
+ */
+export function useTestShadowConnectionDraft(orgName: string | undefined) {
+  const { getToken } = useAuthHooks();
+  return useApiMutation<ShadowConnectionTest, unknown, ShadowConnectionTestRequest>({
+    showSuccess: false,
+    showError: false,
+    mutationFn: (body) => testShadowConnectionDraft(orgName, body, getToken),
   });
 }
 
