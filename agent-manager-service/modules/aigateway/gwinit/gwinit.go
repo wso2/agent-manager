@@ -21,10 +21,12 @@ package gwinit
 
 import (
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gatewaytoken"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
@@ -32,15 +34,37 @@ import (
 // with; Agent Manager reads it to register the default gateway.
 const RegistrationTokenFile = "registration-token"
 
+// KeysDir is the folder amp-api writes the gateways' public keys file in, which the collector
+// reads; SpanKeyDir is the one for the bundled gateway's key, which gateway-runtime reads.
+const (
+	KeysDir    = "gateway-keys"
+	SpanKeyDir = "gateway-span-key"
+)
+
+// KeysFile is the gateways' public keys file in KeysDir.
+const KeysFile = "jwks.json"
+
 // WriteGateway writes the gateway's registration token into dir: the configured one, or one
-// generated on the first run and kept afterwards. A configured token replaces a kept one.
+// generated on the first run and kept afterwards. A configured token replaces a kept one. It gives
+// the gateway key folders to amp-api, and writes a keys file no gateway key matches when there is
+// none.
 func WriteGateway(cfg *GatewayConfig, dir string) error {
 	owner, err := initfiles.ParseOwner(cfg.CoreOwner)
 	if err != nil {
 		return fmt.Errorf("AMP_FILE_OWNER: %w", err)
 	}
-	if err := initfiles.ChownDir(dir, owner); err != nil {
-		return err
+	for _, sub := range []string{".", KeysDir, SpanKeyDir} {
+		if err := initfiles.ChownDir(filepath.Join(dir, sub), owner); err != nil {
+			return err
+		}
+	}
+	// gateway-runtime reaches the bundled gateway's key through amp-api's group; others cannot list it.
+	if err := os.Chmod(filepath.Join(dir, SpanKeyDir), 0o750); err != nil {
+		return fmt.Errorf("gateway key folder: %w", err)
+	}
+	// The collector needs the file to start, also before amp-api writes it or with the module off.
+	if _, err := initfiles.WriteOnce(filepath.Join(dir, KeysDir, KeysFile), 0o644, owner, gwspankey.PlaceholderKeySet); err != nil {
+		return fmt.Errorf("gateway public keys: %w", err)
 	}
 	tokenPath := filepath.Join(dir, RegistrationTokenFile)
 	if cfg.RegistrationToken != "" {

@@ -256,10 +256,12 @@ card("agent", "agents", 60, AY, 250, "Agent", "agents",
 card("labels", "agents", 360, AY, 240, "Agent label", "agent_labels",
      "Key/value tags for filtering agents.",
      [("label_key", ""), ("label_value", "")], rel="Up to 10 per agent.")
-card("identity", "agents", 360, 0, 240, "Agent identity", "agent_identities",
-     "The agent's identity in Thunder, plus the queue that provisions it.",
-     [("thunder_agent_id", ""), ("thunder_client_id", ""), ("status", "pending ... completed | failed"),
-      ("next_retry_at", "")],
+card("identity", "agents", 360, 0, 240, "Agent identity",
+     "agent_identities, agent_external_identities, agent_external_identity_issuers",
+     "The agent's identity in Thunder and the queue that provisions it, or the identity it has in a trusted IdP.",
+     [("source", "trusted IdP"), ("issuer", "token issuer"), ("claims", "agent identifiers"),
+      ("thunder_agent_id", "Thunder binding"), ("thunder_client_id", "Thunder binding"),
+      ("status", "pending ... completed | failed"), ("next_retry_at", "")],
      rel="Client secrets are never stored.", chips=["env", "queue"])
 card("gwset", "agents", 360, 0, 240, "Agent gateway settings", "agent_gateway_settings",
      "How the gateway protects calls to this agent.",
@@ -340,9 +342,10 @@ card("gateway", "gateway", 1280, GY, 250, "Gateway", "gateways",
      [("name", "unique per org"), ("functionality_type", "ingress | egress | both"),
       ("hosting", "managed | self_hosted"), ("vhost", ""), ("runtime_url", "")])
 card("gwkids", "gateway", 1590, GY, 270, "Gateway tokens and sync",
-     "gateway_tokens, gateway_events, gateway_event_states",
-     "How the gateway authenticates, and the change feed it syncs from.",
-     [("token_prefix", "unique"), ("status", "active | revoked"), ("seq, action", "change-feed entry")])
+     "gateway_tokens, gateway_span_keys, gateway_events, gateway_event_states",
+     "How the gateway authenticates, the keys it sends spans with, and the change feed it syncs from.",
+     [("token_prefix", "unique"), ("status", "active | revoked"), ("public_key", "gateway key, spans only"),
+      ("seq, action", "change-feed entry")])
 RY = 620
 card("apikeys", "gateway", 975, RY, 245, "API key", "api_keys",
      "Keys that let clients call a deployed artifact.",

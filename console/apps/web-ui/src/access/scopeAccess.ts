@@ -113,6 +113,10 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   api_portal_create: apiPortal.create,
   api_portal_update: apiPortal.update,
   api_portal_delete: apiPortal.delete,
+  api_portal_publications_read: { anyOf: [portalScope('publication', 'read')] },
+  api_portal_draft_read: { anyOf: [portalScope('publication', 'draft_read')] },
+  api_portal_draft_update: { anyOf: [portalScope('publication', 'draft_update')] },
+  api_portal_mcp_proxy_publish: { anyOf: [portalScope('publication', 'mcp_proxy_publish')] },
   // Webhook secrets: the AI Hub's own scopes (amp:ai_hub:webhook_secret:<action>).
   webhook_secret_read: { anyOf: ['amp:ai_hub:webhook_secret:read'] },
   webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },

@@ -1,0 +1,1123 @@
+{{- /*
+Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+
+Choreo Labs LLC licenses this file to you under the Apache License,
+Version 2.0 (the "License"); you may not use this file except
+in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/ -}}
+{{- include "gateway.resolve" . -}}
+{{- $gc := .Values.config.controller -}}
+{{- $controller := .Values.controller -}}
+{{- $router := .Values.config.router -}}
+{{- $pe := .Values.config.policy_engine -}}
+{{- $pg := $gc.storage.postgres -}}
+{{- $db := default (dict) $gc.storage.database -}}
+{{- $dbOpts := default (dict) $db.options -}}
+{{- if $gc.storage.sqlserver -}}
+{{- fail "config.controller.storage.sqlserver has been removed — move these settings to config.controller.storage.database (encrypt/trust_server_certificate now live under storage.database.options)." -}}
+{{- end -}}
+{{- $controllerHost := include "gateway.controllerName" . -}}
+{{- /* How each controller secret reaches config.toml: an env token (default) or a
+       file token for a mounted Secret. See gateway.controllerSecret. */ -}}
+{{- $cpTokenSecret := include "gateway.controllerSecret" (dict "root" . "which" "token") | fromYaml -}}
+{{- $pgSecret := include "gateway.controllerSecret" (dict "root" . "which" "postgres") | fromYaml -}}
+{{- $sqlSecret := include "gateway.controllerSecret" (dict "root" . "which" "sqlserver") | fromYaml -}}
+{{- $redisSecret := include "gateway.controllerSecret" (dict "root" . "which" "redis") | fromYaml -}}
+{{- $secretMounts := (include "gateway.controllerSecretMounts" . | fromYaml).mounts -}}
+{{- /* Basic-auth users with a file-mounted password move the whole [controller.auth.basic]
+       block into controller-secrets.toml. See gateway.basicAuthInSecretsFile. */ -}}
+{{- $basicAuthInSecretsFile := include "gateway.basicAuthInSecretsFile" . -}}
+{{- $adminCredentials := include "gateway.adminCredentials" . | fromYaml -}}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: {{ include "gateway.fullname" . }}-config
+  labels:
+    {{- include "gateway.resourceLabels" (list . .Values.configMap.labels) | nindent 4 }}
+  annotations:
+    {{- /* Read back on upgrade by gateway.adminCredentials; do not remove. */}}
+    gateway.api-platform.wso2.com/admin-credentials: {{ $adminCredentials.mode | quote }}
+    {{- with (include "gateway.annotations" (list . (omit (default (dict) .Values.configMap.annotations) "gateway.api-platform.wso2.com/admin-credentials"))) | fromYaml | default (dict) }}
+    {{- with omit . "gateway.api-platform.wso2.com/admin-credentials" }}
+    {{- include "gateway.renderStringMap" . | nindent 4 }}
+    {{- end }}
+    {{- end }}
+data:
+  config.toml: |
+    {{- /*
+      config_toml is the raw TOML passthrough for configuration the chart doesn't
+      model as structured values. It leads the file (above [controller.server]) so
+      it can carry BARE ROOT keys — e.g. policy "system parameters" that policies
+      read as ${config.<key>} — which TOML requires to precede every [table]
+      section. Whole [table] sections work here too (tables are order-independent).
+      Do not redefine a table the chart already emits below (TOML duplicate-table
+      error).
+
+      config.toml renders into a ConfigMap, not a Secret. For any secret value,
+      supply an {{ env "VAR" }} / {{ file "/path" }} interpolation token (resolved
+      by the policy engine at load time via common/configinterpolate) instead of a
+      literal, and inject the backing env var via
+      runtime.deployment.extraEnv.
+    */ -}}
+    {{- if .Values.configToml }}
+{{ .Values.configToml | indent 4 }}
+    {{- end }}
+    [controller.server]
+    api_port = {{ $gc.server.api_port }}
+    xds_port = {{ $gc.server.xds_port }}
+    shutdown_timeout = {{ $gc.server.shutdown_timeout | quote }}
+    gateway_id = {{ $gc.server.gateway_id | quote }}
+    skip_invalid_deployments_on_startup = {{ $gc.server.skip_invalid_deployments_on_startup }}
+    {{- $serverTls := default (dict) $gc.server.tls }}
+
+    [controller.server.tls]
+    enabled = {{ $serverTls.enabled | default false }}
+    port = {{ $serverTls.port | default 9093 }}
+    cert_path = {{ $serverTls.cert_path | default "" | quote }}
+    key_path = {{ $serverTls.key_path | default "" | quote }}
+    minimum_protocol_version = {{ $serverTls.minimum_protocol_version | default "TLS1_2" | quote }}
+    maximum_protocol_version = {{ $serverTls.maximum_protocol_version | default "TLS1_3" | quote }}
+    ciphers = {{ $serverTls.ciphers | default "" | quote }}
+    ecdh_curves = {{ $serverTls.ecdh_curves | default "X25519MLKEM768,X25519,P-256" | quote }}
+
+    [controller.admin_server]
+    enabled = {{ $gc.admin_server.enabled }}
+    port = {{ $gc.admin_server.port }}
+    allowed_ips = [{{- range $i, $ip := $gc.admin_server.allowed_ips }}{{- if gt $i 0 }}, {{ end }}{{ $ip | quote }}{{- end }}]
+
+    [controller.admin_server.config_dump]
+    enabled = {{ $gc.admin_server.config_dump.enabled }}
+
+    [controller.admin_server.pprof]
+    enabled = {{ $gc.admin_server.pprof.enabled }}
+    block_profile_rate = {{ $gc.admin_server.pprof.block_profile_rate }}
+    mutex_profile_fraction = {{ $gc.admin_server.pprof.mutex_profile_fraction }}
+
+    [controller.policy_server]
+    port = {{ $gc.policy_server.port }}
+
+    [controller.policy_server.tls]
+    enabled = {{ $gc.policy_server.tls.enabled }}
+    cert_file = {{ $gc.policy_server.tls.cert_file | quote }}
+    key_file = {{ $gc.policy_server.tls.key_file | quote }}
+
+    [controller.storage]
+    type = {{ $gc.storage.type | quote }}
+
+    [controller.storage.sqlite]
+    path = {{ $gc.storage.sqlite.path | quote }}
+
+    {{- if eq $gc.storage.type "postgres" }}
+    [controller.storage.postgres]
+    {{- if $pg.dsn }}
+    {{- /*
+      A full DSN is used verbatim by the controller (buildPostgresDSN returns it
+      as-is when set) — the password from controller.postgres.passwordSecretRef
+      is NOT merged into it. Setting both, unless the DSN itself references the
+      injected password env token, means the secret is silently ignored and the
+      controller connects with no password. Fail loudly instead. The secure way to
+      combine a DSN with the secret is to embed the token in the DSN. Match the full
+      `{{ env "VAR" }}` interpolation token (tolerating the {{- trim marker, spacing,
+      and the "" default arg), not just the bare variable name, so a DSN that merely
+      mentions the name elsewhere (e.g. in the dbname) still fails the guard. With
+      passwordSecretRef.source=file the DSN must instead reference the mounted file
+      with a {{ file "<mountPath>/<key>" }} token for exactly that path: the closing
+      quote and }} are part of the match, so "<path>-old" does not pass.
+    */ -}}
+    {{- if and $controller.postgres.passwordSecretRef.name (eq $pgSecret.source "file") (not (regexMatch (printf `\{\{-? *file +"%s" *-?\}\}` (regexQuoteMeta $pgSecret.path)) $pg.dsn)) }}
+    {{- fail (printf "config.controller.storage.postgres.dsn is set together with controller.postgres.passwordSecretRef (source: file), but the DSN does not reference the mounted password file. A full DSN is used verbatim; the mounted password is ignored. Either embed the file token in the DSN, e.g. dsn: 'postgres://user:{{ file \"%s\" }}@host:5432/db?sslmode=require', or unset controller.postgres.passwordSecretRef and put the password directly in the DSN." $pgSecret.path) }}
+    {{- end }}
+    {{- if and $controller.postgres.passwordSecretRef.name (eq $pgSecret.source "env") (not (regexMatch `\{\{-? *env +"APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD"` $pg.dsn)) }}
+    {{- fail "config.controller.storage.postgres.dsn is set together with controller.postgres.passwordSecretRef, but the DSN does not reference the injected password. A full DSN is used verbatim; the separately-injected password is ignored. Either embed the token in the DSN, e.g. dsn: 'postgres://user:{{ env \"APIP_GW_CONTROLLER_STORAGE_POSTGRES_PASSWORD\" }}@host:5432/db?sslmode=require', or unset controller.postgres.passwordSecretRef and put the password directly in the DSN." }}
+    {{- end }}
+    {{- if eq $pgSecret.source "env" }}
+    dsn = {{ $pg.dsn | quote }}
+    {{- end }}
+    {{- else }}
+    host = {{ required "config.controller.storage.postgres.host is required when storage.type is \"postgres\" and dsn is unset" $pg.host | quote }}
+    port = {{ $pg.port | int }}
+    database = {{ required "config.controller.storage.postgres.database is required when storage.type is \"postgres\" and dsn is unset" $pg.database | quote }}
+    user = {{ required "config.controller.storage.postgres.user is required when storage.type is \"postgres\" and dsn is unset" $pg.user | quote }}
+    {{- if eq $pgSecret.source "env" }}
+    password = {{ $pgSecret.token }}
+    {{- end }}
+    sslmode = {{ $pg.sslmode | default "require" | quote }}
+    connect_timeout = {{ $pg.connect_timeout | default "5s" | quote }}
+    max_open_conns = {{ $pg.max_open_conns | default 25 | int }}
+    max_idle_conns = {{ $pg.max_idle_conns | default 5 | int }}
+    conn_max_lifetime = {{ $pg.conn_max_lifetime | default "30m" | quote }}
+    conn_max_idle_time = {{ $pg.conn_max_idle_time | default "5m" | quote }}
+    application_name = {{ $pg.application_name | default "gateway-controller" | quote }}
+    {{- end }}
+    {{- end }}
+
+    {{- if eq $gc.storage.type "sqlserver" }}
+    [controller.storage.database]
+    driver = {{ default "sqlserver" $db.driver | quote }}
+    {{- if $db.dsn }}
+    {{- /*
+      A full DSN is used verbatim by the controller (buildSQLServerDSN returns it
+      as-is when set) — the password from controller.sqlserver.passwordSecretRef
+      is NOT merged into it. Setting both, unless the DSN itself references the
+      injected password env token, means the secret is silently ignored. Fail loudly
+      instead; embed the token in the DSN to combine a DSN with the secret. Match the
+      full `{{ env "VAR" }}` interpolation token (tolerating the {{- trim marker,
+      spacing, and the "" default arg), not just the bare variable name, so a DSN that
+      merely mentions the name elsewhere (e.g. in the dbname) still fails the guard.
+      With passwordSecretRef.source=file the DSN must instead reference the mounted
+      file with a {{ file "<mountPath>/<key>" }} token for exactly that path: the
+      closing quote and }} are part of the match, so "<path>-old" does not pass.
+    */ -}}
+    {{- if and $controller.sqlserver.passwordSecretRef.name (eq $sqlSecret.source "file") (not (regexMatch (printf `\{\{-? *file +"%s" *-?\}\}` (regexQuoteMeta $sqlSecret.path)) $db.dsn)) }}
+    {{- fail (printf "config.controller.storage.database.dsn is set together with controller.sqlserver.passwordSecretRef (source: file), but the DSN does not reference the mounted password file. A full DSN is used verbatim; the mounted password is ignored. Either embed the file token in the DSN, e.g. dsn: 'sqlserver://user:{{ file \"%s\" }}@host:1433?database=gateway', or unset controller.sqlserver.passwordSecretRef and put the password directly in the DSN." $sqlSecret.path) }}
+    {{- end }}
+    {{- if and $controller.sqlserver.passwordSecretRef.name (eq $sqlSecret.source "env") (not (regexMatch `\{\{-? *env +"APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD"` $db.dsn)) }}
+    {{- fail "config.controller.storage.database.dsn is set together with controller.sqlserver.passwordSecretRef, but the DSN does not reference the injected password. A full DSN is used verbatim; the separately-injected password is ignored. Either embed the token in the DSN, e.g. dsn: 'sqlserver://user:{{ env \"APIP_GW_CONTROLLER_STORAGE_DATABASE_PASSWORD\" }}@host:1433?database=gateway', or unset controller.sqlserver.passwordSecretRef and put the password directly in the DSN." }}
+    {{- end }}
+    {{- if eq $sqlSecret.source "env" }}
+    dsn = {{ $db.dsn | quote }}
+    {{- end }}
+    {{- else }}
+    host = {{ required "config.controller.storage.database.host is required when storage.type is \"sqlserver\" and dsn is unset" $db.host | quote }}
+    port = {{ default 1433 $db.port | int }}
+    database = {{ required "config.controller.storage.database.database is required when storage.type is \"sqlserver\" and dsn is unset" $db.database | quote }}
+    user = {{ required "config.controller.storage.database.user is required when storage.type is \"sqlserver\" and dsn is unset" $db.user | quote }}
+    {{- if eq $sqlSecret.source "env" }}
+    password = {{ $sqlSecret.token }}
+    {{- end }}
+    connect_timeout = {{ default "5s" $db.connect_timeout | quote }}
+    max_open_conns = {{ default 25 $db.max_open_conns | int }}
+    max_idle_conns = {{ default 5 $db.max_idle_conns | int }}
+    conn_max_lifetime = {{ default "30m" $db.conn_max_lifetime | quote }}
+    conn_max_idle_time = {{ default "5m" $db.conn_max_idle_time | quote }}
+    application_name = {{ default "gateway-controller" $db.application_name | quote }}
+    {{- $encrypt := "true" }}
+    {{- if hasKey $dbOpts "encrypt" }}{{- $v := toString (index $dbOpts "encrypt") }}{{- if $v }}{{- $encrypt = $v }}{{- end }}{{- end }}
+    {{- if not (has $encrypt (list "disable" "false" "true" "strict")) }}
+    {{- fail (printf "config.controller.storage.database.options.encrypt must be one of disable, false, true, strict — got %q" $encrypt) }}
+    {{- end }}
+    {{- $trust := "false" }}
+    {{- if hasKey $dbOpts "trust_server_certificate" }}{{- $v := toString (index $dbOpts "trust_server_certificate") }}{{- if $v }}{{- $trust = $v }}{{- end }}{{- end }}
+    [controller.storage.database.options]
+    encrypt = {{ $encrypt | quote }}
+    trust_server_certificate = {{ $trust | quote }}
+    {{- end }}
+    {{- end }}
+
+    [controller.policies]
+    definitions_path = {{ printf "{{ env \"APIP_GW_CONTROLLER_POLICIES_DEFINITIONS_PATH\" %s }}" (printf "%q" $gc.policies.definitions_path) | quote }}
+    {{- if $gc.policies.build_manifest_path }}
+    build_manifest_path = {{ $gc.policies.build_manifest_path | quote }}
+    {{- end }}
+
+    {{- if $gc.llm }}
+    [controller.llm]
+    {{- if $gc.llm.template_definitions_path }}
+    template_definitions_path = {{ $gc.llm.template_definitions_path | quote }}
+    {{- end }}
+    {{- end }}
+
+    {{- with $gc.models }}
+    {{- with .endpoint }}
+
+    [controller.models.endpoint]
+    {{- if hasKey . "provision" }}
+    provision = {{ .provision }}
+    {{- end }}
+    {{- if .context }}
+    context = {{ .context | quote }}
+    {{- end }}
+    {{- if hasKey . "max_request_body_bytes" }}
+    max_request_body_bytes = {{ .max_request_body_bytes | int64 }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+
+    [controller.controlplane]
+    host = {{ .Values.controller.controlPlane.host | default "" | quote }}
+    {{- if eq $cpTokenSecret.source "env" }}
+    token = {{ $cpTokenSecret.token }}
+    {{- end }}
+    insecure_skip_verify = {{ $gc.controlplane.insecure_skip_verify }}
+    reconnect_initial = {{ $gc.controlplane.reconnect_initial | quote }}
+    reconnect_max = {{ $gc.controlplane.reconnect_max | quote }}
+    polling_interval = {{ $gc.controlplane.polling_interval | quote }}
+    deployment_sync_enabled = {{ $gc.controlplane.deployment_sync_enabled }}
+    sync_batch_size = {{ $gc.controlplane.sync_batch_size }}
+    gateway_name = {{ $gc.controlplane.gateway_name | quote }}
+    apim_oauth2_client_id = {{ $gc.controlplane.apim_oauth2_client_id | quote }}
+    apim_oauth2_client_secret = {{ $gc.controlplane.apim_oauth2_client_secret | quote }}
+    apim_oauth2_username = {{ $gc.controlplane.apim_oauth2_username | quote }}
+    apim_oauth2_password = {{ $gc.controlplane.apim_oauth2_password | quote }}
+
+    {{- if $gc.event_hub }}
+    [controller.event_hub]
+    poll_interval = {{ $gc.event_hub.poll_interval | quote }}
+    cleanup_interval = {{ $gc.event_hub.cleanup_interval | quote }}
+    retention_period = {{ $gc.event_hub.retention_period | quote }}
+
+    [controller.event_hub.database]
+    max_open_conns = {{ $gc.event_hub.database.max_open_conns }}
+    max_idle_conns = {{ $gc.event_hub.database.max_idle_conns }}
+    conn_max_lifetime = {{ $gc.event_hub.database.conn_max_lifetime | quote }}
+    conn_max_idle_time = {{ $gc.event_hub.database.conn_max_idle_time | quote }}
+    {{- end }}
+
+    {{- range $gc.encryption.providers }}
+    [[controller.encryption.providers]]
+    type = {{ .type | quote }}
+    {{- range .keys }}
+    [[controller.encryption.providers.keys]]
+    version = {{ .version | quote }}
+    file = {{ .file | quote }}
+    {{- end }}
+    {{- end }}
+
+    [router]
+    gateway_host = {{ $router.gateway_host | quote }}
+    listener_port = {{ $router.listener_port }}
+    https_enabled = {{ $router.https_enabled }}
+    https_port = {{ $router.https_port }}
+    tracing_service_name = {{ $router.tracing_service_name | default "" | quote }}
+
+    [router.vhosts.main]
+    {{- if $router.vhosts.main.domains }}
+    domains = [{{- range $i, $d := $router.vhosts.main.domains }}{{- if gt $i 0 }}, {{ end }}{{ $d | quote }}{{- end }}]
+    {{- end }}
+    default = {{ $router.vhosts.main.default | quote }}
+
+    [router.vhosts.sandbox]
+    {{- if $router.vhosts.sandbox.domains }}
+    domains = [{{- range $i, $d := $router.vhosts.sandbox.domains }}{{- if gt $i 0 }}, {{ end }}{{ $d | quote }}{{- end }}]
+    {{- end }}
+    default = {{ $router.vhosts.sandbox.default | quote }}
+
+    [router.access_logs]
+    enabled = {{ $router.access_logs.enabled }}
+    format = {{ $router.access_logs.format | quote }}
+    {{- if eq $router.access_logs.format "json" }}
+    json_fields = { {{- $first := true }}{{- range $key, $value := $router.access_logs.json_fields }}{{- if not $first }}, {{ end }}{{- $first = false }}{{ $key }} = {{ $value | quote }}{{- end }} }
+    {{- end }}
+    {{- if eq $router.access_logs.format "text" }}
+    text_format = {{ $router.access_logs.text_format | quote }}
+    {{- end }}
+
+    [router.downstream_tls]
+    cert_path = {{ $router.downstream_tls.cert_path | quote }}
+    key_path = {{ $router.downstream_tls.key_path | quote }}
+    minimum_protocol_version = {{ $router.downstream_tls.minimum_protocol_version | quote }}
+    maximum_protocol_version = {{ $router.downstream_tls.maximum_protocol_version | quote }}
+    ciphers = {{ $router.downstream_tls.ciphers | quote }}
+    mtls_requires_dedicated_hostname = {{ $router.downstream_tls.mtls_requires_dedicated_hostname | default false }}
+    client_certificate_request = {{ $router.downstream_tls.client_certificate_request | default "mtls_hostnames" | quote }}
+
+    [router.upstream.tls]
+    minimum_protocol_version = {{ $router.upstream.tls.minimum_protocol_version | quote }}
+    maximum_protocol_version = {{ $router.upstream.tls.maximum_protocol_version | quote }}
+    ciphers = {{ $router.upstream.tls.ciphers | quote }}
+    trusted_cert_path = {{ $router.upstream.tls.trusted_cert_path | quote }}
+    custom_certs_path = {{ $router.upstream.tls.custom_certs_path | quote }}
+    verify_host_name = {{ $router.upstream.tls.verify_host_name }}
+    disable_ssl_verification = {{ $router.upstream.tls.disable_ssl_verification }}
+    present_default_identity = {{ if hasKey $router.upstream.tls "present_default_identity" }}{{ $router.upstream.tls.present_default_identity }}{{ else }}true{{ end }}
+
+    [router.upstream.timeouts]
+    route_timeout_ms = {{ $router.upstream.timeouts.route_timeout_ms }}
+    route_idle_timeout_ms = {{ $router.upstream.timeouts.route_idle_timeout_ms }}
+    connect_timeout_ms = {{ $router.upstream.timeouts.connect_timeout_ms }}
+
+    {{- if $router.lua }}
+    [router.lua.request_transformation]
+    {{- if $router.lua.request_transformation.script_path }}
+    script_path = {{ $router.lua.request_transformation.script_path | quote }}
+    {{- end }}
+    {{- end }}
+
+    [router.http_listener]
+    server_header_transformation = {{ $router.http_listener.server_header_transformation | quote }}
+    server_header_value = {{ $router.http_listener.server_header_value | quote }}
+    per_connection_buffer_limit_bytes = {{ $router.http_listener.per_connection_buffer_limit_bytes | int64 }}
+    disable_path_normalization = {{ $router.http_listener.disable_path_normalization }}
+    return_request_id_in_response = {{ $router.http_listener.return_request_id_in_response }}
+    path_with_escaped_slashes_action = {{ $router.http_listener.path_with_escaped_slashes_action | quote }}
+    allow_path_case_variants = {{ $router.http_listener.allow_path_case_variants | default false }}
+
+    [router.http_listener.timeouts]
+    request_timeout = {{ $router.http_listener.timeouts.request_timeout | quote }}
+    request_headers_timeout = {{ $router.http_listener.timeouts.request_headers_timeout | quote }}
+    stream_idle_timeout = {{ $router.http_listener.timeouts.stream_idle_timeout | quote }}
+    idle_timeout = {{ $router.http_listener.timeouts.idle_timeout | quote }}
+
+    [router.policy_engine]
+    mode = {{ $router.policy_engine.mode | quote }}
+    host = {{ $router.policy_engine.host | default "" | quote }}
+    port = {{ $router.policy_engine.port | default 9001 }}
+    timeout_ms = {{ $router.policy_engine.timeout_ms }}
+    route_cache_action = {{ $router.policy_engine.route_cache_action | quote }}
+    message_timeout_ms = {{ $router.policy_engine.message_timeout_ms }}
+
+    {{- if $router.policy_engine.tls }}
+    [router.policy_engine.tls]
+    enabled = {{ $router.policy_engine.tls.enabled }}
+    {{- if $router.policy_engine.tls.enabled }}
+    cert_path = {{ $router.policy_engine.tls.cert_path | quote }}
+    key_path = {{ $router.policy_engine.tls.key_path | quote }}
+    ca_path = {{ $router.policy_engine.tls.ca_path | quote }}
+    server_name = {{ $router.policy_engine.tls.server_name | quote }}
+    skip_verify = {{ $router.policy_engine.tls.skip_verify }}
+    {{- end }}
+    {{- end }}
+
+    [router.health]
+    allowed_clients = [{{ range $i, $c := ($router.health).allowed_clients }}{{ if $i }}, {{ end }}{{ $c | toString | quote }}{{ end }}]
+
+    {{- if $gc.auth }}
+    {{- if and $gc.auth.basic (not $basicAuthInSecretsFile) }}
+    {{- include "gateway.basicAuthToml" . | nindent 4 }}
+    {{- end }}
+    {{- if $gc.auth.idp }}
+    [controller.auth.idp]
+    enabled = {{ $gc.auth.idp.enabled }}
+    jwks_url = {{ $gc.auth.idp.jwks_url | quote }}
+    issuer = {{ $gc.auth.idp.issuer | quote }}
+    roles_claim = {{ $gc.auth.idp.roles_claim | quote }}
+    {{- if $gc.auth.idp.role_mapping }}
+    [controller.auth.idp.role_mapping]
+    {{- range $key, $value := $gc.auth.idp.role_mapping }}
+    {{- if kindIs "slice" $value }}
+    {{ $key }} = [{{- range $i, $v := $value }}{{- if gt $i 0 }}, {{ end }}{{ $v | quote }}{{- end }}]
+    {{- else }}
+    {{ $key }} = {{ $value | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+
+    [controller.logging]
+    level = {{ $gc.logging.level | quote }}
+    format = {{ $gc.logging.format | quote }}
+    {{- with $gc.audit }}
+
+    [controller.audit]
+    enabled = {{ and (kindIs "bool" .enabled) .enabled }}
+    {{- if kindIs "bool" .mask_sensitive_fields }}
+    mask_sensitive_fields = {{ .mask_sensitive_fields }}
+    {{- end }}
+    {{- if .outputs }}
+    outputs = [{{- range $i, $o := .outputs }}{{- if gt $i 0 }}, {{ end }}{{ $o | quote }}{{- end }}]
+    {{- end }}
+    {{- with .file }}
+
+    [controller.audit.file]
+    {{- if .path }}
+    path = {{ .path | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .max_size_mb) }}
+    max_size_mb = {{ .max_size_mb | int64 }}
+    {{- end }}
+    {{- end }}
+    {{- with .http }}
+
+    [controller.audit.http]
+    {{- if .endpoint }}
+    endpoint = {{ .endpoint | quote }}
+    {{- end }}
+    {{- if .content_type }}
+    content_type = {{ .content_type | quote }}
+    {{- end }}
+    {{- if kindIs "bool" .allow_insecure_transport }}
+    allow_insecure_transport = {{ .allow_insecure_transport }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .batch_max_events) }}
+    batch_max_events = {{ .batch_max_events | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .batch_max_bytes) }}
+    batch_max_bytes = {{ .batch_max_bytes | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .flush_interval) }}
+    flush_interval = {{ .flush_interval | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .queue_capacity) }}
+    queue_capacity = {{ .queue_capacity | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .request_timeout) }}
+    request_timeout = {{ .request_timeout | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .max_retries) }}
+    max_retries = {{ .max_retries | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .retry_backoff) }}
+    retry_backoff = {{ .retry_backoff | quote }}
+    {{- end }}
+    {{- with .auth }}
+    {{- /*
+      config.toml is a ConfigMap that the gateway runtime loads too, so a credential
+      must be an {{ env "VAR" "" }} token: a literal or a non-empty default would sit
+      in the ConfigMap in plaintext, and a {{ file }} token or a missing default
+      fails the runtime, which cannot see the controller's secrets. Only a real true
+      opts out, as in traffic_logging.http.auth.
+    */ -}}
+    {{- $allowPlain := false -}}
+    {{- if hasKey . "allow_plaintext_credentials" -}}
+      {{- $allowPlain = eq (toString .allow_plaintext_credentials) "true" -}}
+    {{- end -}}
+    {{- if not $allowPlain -}}
+      {{- $whole := "^\\{\\{-? *env +\"[^\"{}]*\" +\"\" *-?\\}\\}$" -}}
+      {{- $suffixed := "^[^{}]*\\{\\{-? *env +\"[^\"{}]*\" +\"\" *-?\\}\\}$" -}}
+      {{- $sensitive := dict -}}
+      {{- with .bearer }}{{- if .token }}{{- $sensitive = set $sensitive "auth.bearer.token" (dict "v" .token "re" $whole) }}{{- end }}{{- end -}}
+      {{- with .basic }}{{- if .password }}{{- $sensitive = set $sensitive "auth.basic.password" (dict "v" .password "re" $whole) }}{{- end }}{{- end -}}
+      {{- with .header }}{{- if .value }}{{- $sensitive = set $sensitive "auth.header.value" (dict "v" .value "re" $suffixed) }}{{- end }}{{- end -}}
+      {{- range $field, $spec := $sensitive -}}
+        {{- $val := toString $spec.v -}}
+        {{- if not (regexMatch $spec.re (trim $val)) -}}
+          {{- fail (printf "config.controller.audit.http.%s must be an {{ env }} token with an empty default, e.g. '{{ env \"APIP_GW_AUDIT_HTTP_TOKEN\" \"\" }}'. A literal value or a non-empty default would be written in plaintext into the gateway ConfigMap, and the gateway runtime reads the same config, where a {{ file }} token or a variable it cannot resolve fails it. Inject the variable via controller.deployment.extraEnv or extraEnvFrom. Set config.controller.audit.http.auth.allow_plaintext_credentials=true only for local development." $field) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end }}
+
+    [controller.audit.http.auth]
+    type = {{ .type | default "none" | quote }}
+    {{- with .bearer }}
+
+    [controller.audit.http.auth.bearer]
+    {{- if .token }}
+    token = {{ .token | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .basic }}
+
+    [controller.audit.http.auth.basic]
+    {{- if .username }}
+    username = {{ .username | quote }}
+    {{- end }}
+    {{- if .password }}
+    password = {{ .password | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .header }}
+
+    [controller.audit.http.auth.header]
+    {{- if .name }}
+    name = {{ .name | quote }}
+    {{- end }}
+    {{- if .value }}
+    value = {{ .value | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- with .tls }}
+
+    [controller.audit.http.tls]
+    {{- if .ca_file }}
+    ca_file = {{ .ca_file | quote }}
+    {{- end }}
+    {{- if .cert_file }}
+    cert_file = {{ .cert_file | quote }}
+    {{- end }}
+    {{- if .key_file }}
+    key_file = {{ .key_file | quote }}
+    {{- end }}
+    {{- if kindIs "bool" .insecure_skip_verify }}
+    insecure_skip_verify = {{ .insecure_skip_verify }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+
+    [controller.health]
+    cache_ttl = {{ $gc.health.cache_ttl | quote }}
+    allowed_clients = [{{ range $i, $c := $gc.health.allowed_clients }}{{ if $i }}, {{ end }}{{ $c | toString | quote }}{{ end }}]
+
+    {{- $gcdb := $gc.health.database }}
+
+    [controller.health.database]
+    check_timeout = {{ $gcdb.check_timeout | quote }}
+    startup_wait = {{ $gcdb.startup_wait | quote }}
+    failure_window = {{ $gcdb.failure_window | quote }}
+    failure_ratio = {{ $gcdb.failure_ratio }}
+    min_attempts = {{ $gcdb.min_attempts | int }}
+    idle_period = {{ $gcdb.idle_period | quote }}
+    pool_saturation = {{ $gcdb.pool_saturation }}
+    pool_wait_limit = {{ $gcdb.pool_wait_limit | quote }}
+
+    [controller.metrics]
+    enabled = {{ .Values.controller.metrics.enabled }}
+    port = {{ .Values.controller.metrics.port }}
+
+    [policy_engine]
+    tracing_service_name = {{ $pe.tracing_service_name | default "" | quote }}
+
+    [policy_engine.fault_policies]
+    handle_upstream_faults = {{ dig "fault_policies" "handle_upstream_faults" false $pe }}
+
+    {{- $envAccess := default (dict) $pe.env_access }}
+    {{- if hasKey $envAccess "allow_list" }}
+
+    [policy_engine.env_access]
+    allow_list = [{{- range $i, $name := $envAccess.allow_list }}{{- if gt $i 0 }}, {{ end }}{{ $name | quote }}{{- end }}]
+    {{- end }}
+
+    [policy_engine.request_body]
+    max_decompressed_bytes = {{ $pe.request_body.max_decompressed_bytes | int64 }}
+
+    [policy_engine.response_body]
+    max_decompressed_bytes = {{ $pe.response_body.max_decompressed_bytes | int64 }}
+
+    [policy_engine.server]
+    extproc_port = {{ $pe.server.extproc_port }}
+
+    [policy_engine.admin]
+    enabled = {{ $pe.admin.enabled }}
+    port = {{ $pe.admin.port }}
+    allowed_ips = [{{- range $i, $ip := $pe.admin.allowed_ips }}{{- if gt $i 0 }}, {{ end }}{{ $ip | quote }}{{- end }}]
+
+    [policy_engine.admin.config_dump]
+    enabled = {{ $pe.admin.config_dump.enabled }}
+
+    [policy_engine.admin.pprof]
+    enabled = {{ $pe.admin.pprof.enabled }}
+    block_profile_rate = {{ $pe.admin.pprof.block_profile_rate }}
+    mutex_profile_fraction = {{ $pe.admin.pprof.mutex_profile_fraction }}
+
+    [policy_engine.config_mode]
+    mode = {{ $pe.config_mode.mode | quote }}
+
+    [policy_engine.xds]
+    # server_address is set via -xds-server flag (injected by gateway-runtime entrypoint)
+    connect_timeout = {{ $pe.xds.connect_timeout | quote }}
+    request_timeout = {{ $pe.xds.request_timeout | quote }}
+    initial_reconnect_delay = {{ $pe.xds.initial_reconnect_delay | quote }}
+    max_reconnect_delay = {{ $pe.xds.max_reconnect_delay | quote }}
+
+    [policy_engine.xds.tls]
+    enabled = {{ $pe.xds.tls.enabled }}
+
+    [policy_engine.file_config]
+    path = {{ $pe.file_config.path | quote }}
+
+    [policy_engine.logging]
+    level = {{ $pe.logging.level | quote }}
+    format = {{ $pe.logging.format | quote }}
+
+    [policy_engine.health]
+    cache_ttl = {{ $pe.health.cache_ttl | quote }}
+
+    [policy_engine.health.xds_connection]
+    grace = {{ $pe.health.xds_connection.grace | quote }}
+
+    [policy_engine.health.python_executor]
+    check_timeout = {{ $pe.health.python_executor.check_timeout | quote }}
+
+    [policy_engine.metrics]
+    enabled = {{ $pe.metrics.enabled }}
+    port = {{ $pe.metrics.port }}
+
+    [policy_engine.python_executor]
+    timeout = {{ $pe.python_executor.timeout | quote }}
+
+    [policy_engine.python_executor.server]
+    mode = {{ $pe.python_executor.server.mode | quote }}
+    port = {{ $pe.python_executor.server.port }}
+    host = {{ $pe.python_executor.server.host | quote }}
+
+    {{- if .Values.config.analytics }}
+    {{- $analyticsEnabled := and (kindIs "bool" .Values.config.analytics.enabled) .Values.config.analytics.enabled }}
+    [analytics]
+    enabled = {{ $analyticsEnabled }}
+    {{- if hasKey .Values.config.analytics "enabled_publishers" }}
+    enabled_publishers = [{{- range $i, $p := .Values.config.analytics.enabled_publishers }}{{- if gt $i 0 }}, {{ end }}{{ $p | quote }}{{- end }}]
+    {{- end }}
+    {{- if .Values.config.analytics.publishers }}
+    {{- range $name, $publisher := .Values.config.analytics.publishers }}
+    {{- if eq $name "otel" }}
+    {{- with $publisher }}
+    {{- /* headers carry the intake credential and config.toml renders into a ConfigMap, not a Secret — require an {{ env }}/{{ file }} token, as traffic_logging.http.auth does. */ -}}
+    {{- $allowPlain := false -}}
+    {{- if hasKey . "allow_plaintext_credentials" -}}
+      {{- $allowPlain = eq (toString .allow_plaintext_credentials) "true" -}}
+    {{- end -}}
+    {{- if not $allowPlain -}}
+      {{- $suffixed := "^[^{}]*\\{\\{-? *(env|file) [^{}]*\\}\\}$" -}}
+      {{- range $header, $value := .headers -}}
+        {{- if not (regexMatch $suffixed (trim (toString $value))) -}}
+          {{- fail (printf "config.analytics.publishers.otel.headers.%s holds a literal value, which would be written in plaintext into the gateway ConfigMap. Supply it as an interpolation token resolved at runtime instead, e.g. '{{ env \"APIP_GW_OTEL_INTAKE_TOKEN\" }}' or '{{ file \"/secrets/gateway-runtime/otel-token\" }}' (allowed source dirs: /etc/gateway-runtime, /secrets/gateway-runtime). Set config.analytics.publishers.otel.allow_plaintext_credentials=true only for local development." $header) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end }}
+    [analytics.publishers.otel]
+    {{- if .endpoint }}
+    endpoint = {{ .endpoint | quote }}
+    {{- end }}
+    {{- if kindIs "bool" .allow_insecure_transport }}
+    allow_insecure_transport = {{ .allow_insecure_transport }}
+    {{- end }}
+    {{- if .service_name }}
+    service_name = {{ .service_name | quote }}
+    {{- end }}
+    {{- if .service_version }}
+    service_version = {{ .service_version | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .batch_size) }}
+    batch_size = {{ .batch_size | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .flush_interval) }}
+    flush_interval = {{ .flush_interval | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .queue_capacity) }}
+    queue_capacity = {{ .queue_capacity | int64 }}
+    {{- end }}
+    {{- if .on_queue_full }}
+    on_queue_full = {{ .on_queue_full | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .timeout) }}
+    timeout = {{ .timeout | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .max_retries) }}
+    max_retries = {{ .max_retries | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .retry_backoff) }}
+    retry_backoff = {{ .retry_backoff | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .retry_abort_queue_ratio) }}
+    retry_abort_queue_ratio = {{ .retry_abort_queue_ratio }}
+    {{- end }}
+    {{- if .compression }}
+    compression = {{ .compression | quote }}
+    {{- end }}
+    {{- with .headers }}
+
+    [analytics.publishers.otel.headers]
+    {{- range $key, $value := . }}
+    {{ $key | quote }} = {{ $value | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .resource_attributes }}
+
+    [analytics.publishers.otel.resource_attributes]
+    {{- range $key, $value := . }}
+    {{ $key | quote }} = {{ $value | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .tls }}
+
+    [analytics.publishers.otel.tls]
+    {{- if .ca_file }}
+    ca_file = {{ .ca_file | quote }}
+    {{- end }}
+    {{- if .cert_file }}
+    cert_file = {{ .cert_file | quote }}
+    {{- end }}
+    {{- if .key_file }}
+    key_file = {{ .key_file | quote }}
+    {{- end }}
+    {{- if kindIs "bool" .insecure_skip_verify }}
+    insecure_skip_verify = {{ .insecure_skip_verify }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- else }}
+    [analytics.publishers.{{ $name }}]
+    {{- range $key, $value := $publisher }}
+    {{ $key }} = {{ kindIs "string" $value | ternary ($value | quote) $value }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- if .Values.config.analytics.grpc_event_server }}
+    [analytics.grpc_event_server]
+    host = "127.0.0.1"
+    buffer_flush_interval = {{ .Values.config.analytics.grpc_event_server.buffer_flush_interval | quote }}
+    buffer_size_bytes = {{ .Values.config.analytics.grpc_event_server.buffer_size_bytes }}
+    grpc_request_timeout = {{ .Values.config.analytics.grpc_event_server.grpc_request_timeout | quote }}
+    server_port = {{ .Values.config.analytics.grpc_event_server.server_port }}
+    shutdown_timeout = {{ .Values.config.analytics.grpc_event_server.shutdown_timeout | quote }}
+    public_key_path = {{ .Values.config.analytics.grpc_event_server.public_key_path | quote }}
+    private_key_path = {{ .Values.config.analytics.grpc_event_server.private_key_path | quote }}
+    als_plain_text = {{ .Values.config.analytics.grpc_event_server.als_plain_text }}
+    max_message_size = {{ .Values.config.analytics.grpc_event_server.max_message_size }}
+    max_header_limit = {{ .Values.config.analytics.grpc_event_server.max_header_limit }}
+    {{- end }}
+    {{- end }}
+
+    {{- if .Values.config.collector }}
+    [collector]
+    {{- if .Values.config.collector.request_body }}
+    request_body = {{ .Values.config.collector.request_body }}
+    {{- end }}
+    {{- if .Values.config.collector.response_body }}
+    response_body = {{ .Values.config.collector.response_body }}
+    {{- end }}
+    {{- if .Values.config.collector.request_headers }}
+    request_headers = {{ .Values.config.collector.request_headers }}
+    {{- end }}
+    {{- if .Values.config.collector.response_headers }}
+    response_headers = {{ .Values.config.collector.response_headers }}
+    {{- end }}
+    {{- if .Values.config.collector.ignore_path_prefixes }}
+    ignore_path_prefixes = [{{- range $i, $p := .Values.config.collector.ignore_path_prefixes }}{{- if gt $i 0 }}, {{ end }}{{ $p | quote }}{{- end }}]
+    {{- end }}
+
+    {{- if .Values.config.collector.server }}
+    [collector.server]
+    {{- if .Values.config.collector.server.mode }}
+    mode = {{ .Values.config.collector.server.mode | quote }}
+    {{- end }}
+    {{- if .Values.config.collector.server.buffer_flush_interval }}
+    buffer_flush_interval = {{ .Values.config.collector.server.buffer_flush_interval | int64 }}
+    {{- end }}
+    {{- if .Values.config.collector.server.buffer_size_bytes }}
+    buffer_size_bytes = {{ .Values.config.collector.server.buffer_size_bytes | int64 }}
+    {{- end }}
+    {{- if .Values.config.collector.server.grpc_request_timeout }}
+    grpc_request_timeout = {{ .Values.config.collector.server.grpc_request_timeout | int64 }}
+    {{- end }}
+    {{- if .Values.config.collector.server.shutdown_timeout }}
+    shutdown_timeout = {{ .Values.config.collector.server.shutdown_timeout | quote }}
+    {{- end }}
+    {{- if .Values.config.collector.server.public_key_path }}
+    public_key_path = {{ .Values.config.collector.server.public_key_path | quote }}
+    {{- end }}
+    {{- if .Values.config.collector.server.private_key_path }}
+    private_key_path = {{ .Values.config.collector.server.private_key_path | quote }}
+    {{- end }}
+    {{- if kindIs "bool" .Values.config.collector.server.als_plain_text }}
+    als_plain_text = {{ .Values.config.collector.server.als_plain_text }}
+    {{- end }}
+    {{- if .Values.config.collector.server.max_message_size }}
+    max_message_size = {{ .Values.config.collector.server.max_message_size | int64 }}
+    {{- end }}
+    {{- if .Values.config.collector.server.max_header_limit }}
+    max_header_limit = {{ .Values.config.collector.server.max_header_limit | int64 }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+
+    {{- if .Values.config.traffic_logging }}
+    {{- $trafficLoggingEnabled := and (kindIs "bool" .Values.config.traffic_logging.enabled) .Values.config.traffic_logging.enabled }}
+    [traffic_logging]
+    enabled = {{ $trafficLoggingEnabled }}
+    {{- if .Values.config.traffic_logging.masked_headers }}
+    masked_headers = [{{- range $i, $h := .Values.config.traffic_logging.masked_headers }}{{- if gt $i 0 }}, {{ end }}{{ $h | quote }}{{- end }}]
+    {{- end }}
+    {{- if not (kindIs "invalid" .Values.config.traffic_logging.max_payload_size) }}
+    max_payload_size = {{ .Values.config.traffic_logging.max_payload_size | int64 }}
+    {{- end }}
+    {{- if .Values.config.traffic_logging.request_headers }}
+    request_headers = {{ .Values.config.traffic_logging.request_headers }}
+    {{- end }}
+    {{- if .Values.config.traffic_logging.request_body }}
+    request_body = {{ .Values.config.traffic_logging.request_body }}
+    {{- end }}
+    {{- if .Values.config.traffic_logging.response_headers }}
+    response_headers = {{ .Values.config.traffic_logging.response_headers }}
+    {{- end }}
+    {{- if .Values.config.traffic_logging.response_body }}
+    response_body = {{ .Values.config.traffic_logging.response_body }}
+    {{- end }}
+    {{- if .Values.config.traffic_logging.exclude_fields }}
+    exclude_fields = [{{- range $i, $f := .Values.config.traffic_logging.exclude_fields }}{{- if gt $i 0 }}, {{ end }}{{ $f | quote }}{{- end }}]
+    {{- end }}
+    {{- if .Values.config.traffic_logging.outputs }}
+    outputs = [{{- range $i, $o := .Values.config.traffic_logging.outputs }}{{- if gt $i 0 }}, {{ end }}{{ $o | quote }}{{- end }}]
+    {{- end }}
+    {{- if not (kindIs "invalid" .Values.config.traffic_logging.shutdown_timeout) }}
+    shutdown_timeout = {{ .Values.config.traffic_logging.shutdown_timeout | quote }}
+    {{- end }}
+    {{- if .Values.config.traffic_logging.properties }}
+
+    [traffic_logging.properties]
+    {{- range $key, $value := .Values.config.traffic_logging.properties }}
+    {{ $key }} = {{ $value | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .Values.config.traffic_logging.file }}
+
+    [traffic_logging.file]
+    {{- if .path }}
+    path = {{ .path | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .max_size_mb) }}
+    max_size_mb = {{ .max_size_mb | int64 }}
+    {{- end }}
+    {{- end }}
+    {{- with .Values.config.traffic_logging.http }}
+
+    [traffic_logging.http]
+    {{- if .endpoint }}
+    endpoint = {{ .endpoint | quote }}
+    {{- end }}
+    {{- if .content_type }}
+    content_type = {{ .content_type | quote }}
+    {{- end }}
+    {{- if kindIs "bool" .allow_insecure_transport }}
+    allow_insecure_transport = {{ .allow_insecure_transport }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .batch_max_events) }}
+    batch_max_events = {{ .batch_max_events | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .batch_max_bytes) }}
+    batch_max_bytes = {{ .batch_max_bytes | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .flush_interval) }}
+    flush_interval = {{ .flush_interval | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .queue_capacity) }}
+    queue_capacity = {{ .queue_capacity | int64 }}
+    {{- end }}
+    {{- if .on_queue_full }}
+    on_queue_full = {{ .on_queue_full | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .request_timeout) }}
+    request_timeout = {{ .request_timeout | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .max_retries) }}
+    max_retries = {{ .max_retries | int64 }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .retry_backoff) }}
+    retry_backoff = {{ .retry_backoff | quote }}
+    {{- end }}
+    {{- if not (kindIs "invalid" .retry_abort_queue_ratio) }}
+    retry_abort_queue_ratio = {{ .retry_abort_queue_ratio }}
+    {{- end }}
+    {{- with .auth }}
+    {{- /*
+      config.toml is rendered into a ConfigMap, which is not a Secret: it is
+      readable by anything with configmap read access in the namespace, stored
+      unencrypted in etcd by default, and echoed by `helm get values`. Every
+      other credential in this file (postgres/database password, controlplane
+      token) is therefore rendered as an `{{ env ... }}` interpolation token and
+      injected from a Secret at runtime, never as a literal.
+
+      Hold the traffic-log credentials to the same standard: require an
+      `{{ env }}` or `{{ file }}` token, which the policy engine resolves at load
+      time and never logs. Fail rather than quietly writing the secret into the
+      ConfigMap. allow_plaintext_credentials exists as a deliberate, off-by-default
+      escape hatch for local development.
+    */ -}}
+    {{- /*
+      Compare as a string: any non-empty string is truthy in a Go template, so a
+      quoted `allow_plaintext_credentials: "false"` would otherwise DISABLE this
+      guard and leak the credential — the opposite of what it says. Only a real
+      true (bare or quoted) opts out; anything else stays default-deny.
+    */ -}}
+    {{- $allowPlain := false -}}
+    {{- if hasKey . "allow_plaintext_credentials" -}}
+      {{- $allowPlain = eq (toString .allow_plaintext_credentials) "true" -}}
+    {{- end -}}
+    {{- if not $allowPlain -}}
+      {{- $whole := "^\\{\\{-? *(env|file) [^{}]*\\}\\}$" -}}
+      {{- $suffixed := "^[^{}]*\\{\\{-? *(env|file) [^{}]*\\}\\}$" -}}
+      {{- $sensitive := dict -}}
+      {{- with .bearer }}{{- if .token }}{{- $sensitive = set $sensitive "auth.bearer.token" (dict "v" .token "re" $whole) }}{{- end }}{{- end -}}
+      {{- with .basic }}{{- if .password }}{{- $sensitive = set $sensitive "auth.basic.password" (dict "v" .password "re" $whole) }}{{- end }}{{- end -}}
+      {{- with .header }}{{- if .value }}{{- $sensitive = set $sensitive "auth.header.value" (dict "v" .value "re" $suffixed) }}{{- end }}{{- end -}}
+      {{- range $field, $spec := $sensitive -}}
+        {{- $val := toString $spec.v -}}
+        {{- if not (regexMatch $spec.re (trim $val)) -}}
+          {{- fail (printf "config.traffic_logging.http.%s holds a literal value, which would be written in plaintext into the gateway ConfigMap. Supply it as an interpolation token resolved at runtime instead, e.g. '{{ env \"APIP_GW_TRAFFIC_LOG_TOKEN\" }}' or '{{ file \"/secrets/gateway-runtime/hec-token\" }}' (allowed source dirs: /etc/gateway-runtime, /secrets/gateway-runtime). Set config.traffic_logging.http.auth.allow_plaintext_credentials=true only for local development." $field) -}}
+        {{- end -}}
+      {{- end -}}
+    {{- end }}
+
+    [traffic_logging.http.auth]
+    type = {{ .type | default "none" | quote }}
+    {{- with .bearer }}
+
+    [traffic_logging.http.auth.bearer]
+    {{- if .token }}
+    token = {{ .token | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .basic }}
+
+    [traffic_logging.http.auth.basic]
+    {{- if .username }}
+    username = {{ .username | quote }}
+    {{- end }}
+    {{- if .password }}
+    password = {{ .password | quote }}
+    {{- end }}
+    {{- end }}
+    {{- with .header }}
+
+    [traffic_logging.http.auth.header]
+    {{- if .name }}
+    name = {{ .name | quote }}
+    {{- end }}
+    {{- if .value }}
+    value = {{ .value | quote }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- with .tls }}
+
+    [traffic_logging.http.tls]
+    {{- if .ca_file }}
+    ca_file = {{ .ca_file | quote }}
+    {{- end }}
+    {{- if .cert_file }}
+    cert_file = {{ .cert_file | quote }}
+    {{- end }}
+    {{- if .key_file }}
+    key_file = {{ .key_file | quote }}
+    {{- end }}
+    {{- if kindIs "bool" .insecure_skip_verify }}
+    insecure_skip_verify = {{ .insecure_skip_verify }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+    {{- end }}
+
+    {{- if .Values.config.tracing }}
+    [tracing]
+    enabled = {{ .Values.config.tracing.enabled }}
+    endpoint = {{ .Values.config.tracing.endpoint | quote }}
+    insecure = {{ .Values.config.tracing.insecure }}
+    service_version = {{ .Values.config.tracing.service_version | quote }}
+    batch_timeout = {{ .Values.config.tracing.batch_timeout | quote }}
+    max_export_batch_size = {{ .Values.config.tracing.max_export_batch_size }}
+    sampling_rate = {{ .Values.config.tracing.sampling_rate }}
+    {{- if .Values.config.tracing.resource_attributes }}
+    resource_attributes = { {{- $first := true }}{{- range $key, $value := .Values.config.tracing.resource_attributes }}{{- if not $first }}, {{ end }}{{- $first = false }}{{ $key | quote }} = {{ $value | quote }}{{- end }} }
+    {{- end }}
+    {{- end }}
+
+    {{- if .Values.config.subscriptions }}
+    [subscriptions]
+    enable_validation = {{ .Values.config.subscriptions.enable_validation }}
+    {{- end }}
+
+    {{- $policies := deepCopy (default (dict) .Values.config.policy_configurations) }}
+    {{- if .Values.runtime.policies.llmPricing.enabled }}
+    {{- /* The bundled price file, unless llm_cost_v1 sets its own: one table either way. */}}
+    {{- $llmCost := default (dict) (get $policies "llm_cost_v1") }}
+    {{- if not (hasKey $llmCost "pricing_file") }}
+    {{- $_ := set $llmCost "pricing_file" "/etc/policy-engine/llm-pricing/model_prices.json" }}
+    {{- end }}
+    {{- $_ := set $policies "llm_cost_v1" $llmCost }}
+    {{- end }}
+
+    {{- if $policies }}
+    {{- $policyConfigToml := dict "policy_configurations" $policies | toToml }}
+    {{- $policyConfigToml = regexReplaceAll "(?m)^[ \t]+" $policyConfigToml "" }}
+    {{- range $i := until 6 }}
+    {{- $policyConfigToml = regexReplaceAll "(?m)^\\[[^\\]\r\n]+\\]\r?\n(\\[)" $policyConfigToml "$1" }}
+    {{- end }}
+{{ $policyConfigToml | indent 4 }}
+    {{- end }}
+
+    {{- if .Values.config.api_key }}
+    [api_key]
+    api_keys_per_user_per_api = {{ .Values.config.api_key.api_keys_per_user_per_api }}
+    algorithm = {{ .Values.config.api_key.algorithm | quote }}
+    min_key_length = {{ .Values.config.api_key.min_key_length }}
+    max_key_length = {{ .Values.config.api_key.max_key_length }}
+    issuer = {{ .Values.config.api_key.issuer | quote }}
+    {{- end }}
+
+    {{- if .Values.config.immutable_gateway }}
+    [immutable_gateway]
+    enabled = {{ .Values.config.immutable_gateway.enabled }}
+    artifacts_dir = {{ .Values.config.immutable_gateway.artifacts_dir | quote }}
+    {{- end }}
+
+    {{- if .Values.config.mcp }}
+    [mcp]
+    append_resource_path_to_backend = {{ .Values.config.mcp.append_resource_path_to_backend }}
+    {{- end }}
+
+    {{- with .Values.config.ai_cost }}
+
+    [ai_cost.tracking]
+    enabled = {{ (default (dict) .tracking).enabled | default false }}
+
+    [ai_cost.budgets]
+    enabled = {{ (default (dict) .budgets).enabled | default false }}
+    {{- end }}
+
+    {{- with .Values.config.redis }}
+
+    [redis]
+    enabled = {{ .enabled | default false }}
+    address = {{ .address | default "localhost:6379" | quote }}
+    username = {{ .username | default "" | quote }}
+    {{- if and $redisSecret.inUse (eq $redisSecret.source "env") }}
+    password = {{ $redisSecret.token }}
+    {{- else if $redisSecret.inUse }}
+    # The gateway runtime's mount; controller-secrets.toml replaces it for the controller.
+    password = '{{ "{{" }} file "/secrets/gateway-runtime/redis/{{ $redisSecret.key }}" {{ "}}" }}'
+    {{- end }}
+    db = {{ .db | default 0 | int }}
+    key_prefix = {{ .key_prefix | default "{apip}:" | quote }}
+    {{- $redisTls := default (dict) .tls }}
+
+    [redis.tls]
+    enabled = {{ $redisTls.enabled | default false }}
+    ca_file = {{ $redisTls.ca_file | default "" | quote }}
+    server_name = {{ $redisTls.server_name | default "" | quote }}
+    insecure_skip_verify = {{ $redisTls.insecure_skip_verify | default false }}
+    cert_file = {{ $redisTls.cert_file | default "" | quote }}
+    key_file = {{ $redisTls.key_file | default "" | quote }}
+    {{- end }}
+
+    {{- with .Values.config.signing }}
+    [signing]
+    {{- if hasKey . "jwks_endpoint_enabled" }}
+    jwks_endpoint_enabled = {{ .jwks_endpoint_enabled }}
+    {{- end }}
+    {{- end }}
+  {{- if $secretMounts }}
+  {{- /*
+    Controller-only overlay for secrets delivered as mounted files (source: file).
+    Their {{ file }} tokens must not be in config.toml: the policy engine loads that
+    file too and interpolates every string in it, and the controller's secret files
+    are not mounted in the gateway-runtime pod, so it would refuse to start. Only the
+    controller mounts this key and loads it with a second -config, merged over
+    config.toml before interpolation.
+  */}}
+  controller-secrets.toml: |
+    # Controller-only overlay, merged over config.toml. Rendered by the Helm chart.
+    {{- if eq $cpTokenSecret.source "file" }}
+
+    [controller.controlplane]
+    token = {{ $cpTokenSecret.token }}
+    {{- end }}
+    {{- if and $pgSecret.inUse (eq $pgSecret.source "file") }}
+
+    [controller.storage.postgres]
+    {{- if $pg.dsn }}
+    dsn = {{ $pg.dsn | quote }}
+    {{- else }}
+    password = {{ $pgSecret.token }}
+    {{- end }}
+    {{- end }}
+    {{- if and $sqlSecret.inUse (eq $sqlSecret.source "file") }}
+
+    [controller.storage.database]
+    {{- if $db.dsn }}
+    dsn = {{ $db.dsn | quote }}
+    {{- else }}
+    password = {{ $sqlSecret.token }}
+    {{- end }}
+    {{- end }}
+    {{- if and $redisSecret.inUse (eq $redisSecret.source "file") }}
+
+    [redis]
+    password = {{ $redisSecret.token }}
+    {{- end }}
+    {{- if $basicAuthInSecretsFile }}
+{{ include "gateway.basicAuthToml" . | nindent 4 }}
+    {{- end }}
+  {{- end }}

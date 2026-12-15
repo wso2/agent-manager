@@ -1,5 +1,21 @@
 //go:build wireinject
 
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
 package gwwire
 
 import (
@@ -17,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwctl"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwspankey"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/websocket"
@@ -120,7 +137,15 @@ var controllerProviderSet = wire.NewSet(
 	gwctl.NewBudgetController,
 	gwctl.NewCostController,
 	gwctl.NewPricingController,
+	gwctl.NewGatewaySpanKeyController,
+	ProvideSpanKeys,
+	wire.Bind(new(gwctl.GatewaySpanKeyService), new(*gwspankey.Service)),
 )
+
+// ProvideSpanKeys builds the gateway key service of the module's settings.
+func ProvideSpanKeys(db *gorm.DB, s gwconfig.Settings, core modkit.CoreAPI, logger *slog.Logger) *gwspankey.Service {
+	return gwspankey.NewService(db, s, core, logger)
+}
 
 // Initialize builds the gateway on the module's database handle and logger,
 // reading core resources through coreAPI.

@@ -15,6 +15,8 @@ on:
       - 'agent-manager-service/**'
       - 'deployments/compose/scripts/smoke.sh'
       - '.github/scripts/helm-smoke.sh'
+      - '.github/scripts/test-gateway-chart.sh'
+      - '.github/scripts/test-amp-chart.sh'
       - '.github/actions/setup-helm-k3d/**'
       - '.github/workflows/helm-smoke.yaml'
   schedule:
@@ -42,44 +44,38 @@ jobs:
 
       - name: Lint
         run: |
+          helm lint --strict deployments/helm/gateway -f deployments/helm/gateway/ci/remote-values.yaml
           helm dependency build deployments/helm/amp
           helm lint --strict deployments/helm/amp
           helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/observability-values.yaml
+          helm lint --strict deployments/helm/amp -f deployments/helm/amp/ci/gateway-values.yaml
+        shell: bash
+
+      # What the gateway chart renders and refuses.
+      - name: Gateway chart
+        run: bash .github/scripts/test-gateway-chart.sh
         shell: bash
 
       # For kubeconform.
       - uses: ./.github/actions/setup-go
 
-      # The modules each set of values turns on, and the settings that are
-      # refused.
+      # The modules each set of values turns on, the bundled gateway's names
+      # and settings, and the settings that are refused.
       - name: Render
         run: |
           set -euo pipefail
+          bash .github/scripts/test-amp-chart.sh
           chart=deployments/helm/amp
-          modules() { helm template amp "$chart" "$@" | grep -A1 'name: AMP_MODULES' | sed -n 's/^ *value: "\(.*\)"$/\1/p'; }
-          test "$(modules)" = ai-gateway
-          test "$(modules -f "$chart/ci/observability-values.yaml")" = ai-gateway,observability
-          test "$(modules --set modules.ai-hub.enabled=true)" = ai-gateway,ai-hub
-          test "$(modules --set modules.ai-gateway.enabled=false)" = none
-          # The bundled gateway left out: no gateway workload, no default
-          # gateway registered.
-          out="$(helm template amp "$chart" --set gateway.enabled=false)"
-          test -z "$(grep -E 'name: amp-gateway-(controller|gateway-runtime)$' <<<"$out" || true)"
-          grep -q 'default_gateway_name: ""' <<<"$out"
-          # Observability needs its data plane's URLs.
-          if helm template amp "$chart" --set modules.observability.enabled=true >/dev/null 2>&1; then
-            echo "observability without its URLs rendered" >&2
-            exit 1
-          fi
           # Every resource is valid Kubernetes.
           helm template amp "$chart" -f "$chart/ci/observability-values.yaml" > "$RUNNER_TEMP/chart.yaml"
+          helm template gw "$chart" -n gw -f "$chart/ci/gateway-values.yaml" >> "$RUNNER_TEMP/chart.yaml"
           go run github.com/yannh/kubeconform/cmd/kubeconform@v0.6.7 -strict -summary "$RUNNER_TEMP/chart.yaml"
         shell: bash
 
   smoke:
     name: Install and upgrade on k3d
     runs-on: ubuntu-24.04
-    timeout-minutes: 40
+    timeout-minutes: 50
     steps:
       - uses: actions/checkout@v6
         with:

@@ -95,6 +95,38 @@ tables:
       - "status IN ('pending', 'in_progress', 'completed', 'failed')"
     indexes: [[status, next_retry_at]]
 
+  # The identity an agent already has in a trusted identity provider: the issuer and the claims that name it in that
+  # issuer's tokens. claims is the canonical set (sorted by claim, then value); claims_hash is the hex SHA-256 of the
+  # issuer and that set, so an exact duplicate in an organization is refused by the key. Overlapping claim sets of one
+  # issuer are refused by the follow-up API service, which first locks the (org_id, issuer) row of agent_external_identity_issuers.
+  - name: agent_external_identities
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: agent_id, type: id}
+      - {name: source, type: text, size: 32}
+      - {name: issuer, type: text, size: 512}
+      - {name: claims, type: json}
+      - {name: claims_hash, type: text, size: 64}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[agent_id], [org_id, claims_hash]]
+    foreign_keys:
+      - {columns: [org_id, agent_id], references: agents, ref_columns: [org_id, id], on_delete: cascade}
+    checks:
+      - "source IN ('trusted_idp')"
+    indexes: [[org_id, issuer]]
+
+  # One row per issuer an organization's agent identities have used: the row a write locks (rule 10) before it checks
+  # and changes that issuer's identities, so two writes cannot both pass the overlap check. Never deleted by the app.
+  - name: agent_external_identity_issuers
+    columns:
+      - {name: org_id, type: id}
+      - {name: issuer, type: text, size: 512}
+      - {name: created_at, type: time}
+    primary_key: [org_id, issuer]
+
   # --- LLM provider templates -----------------------------------------------------------------
 
   # An organization's own templates. The built-in ones ship with the server and are not stored.

@@ -551,10 +551,11 @@ jobs:
             echo "::notice::amp/v${SOURCE_VERSION} has no Helm chart; the promotion publishes none."
             exit 0
           fi
-          helm dependency build deployments/helm/amp
-          helm package deployments/helm/amp --version "$TARGET_RELEASE" --app-version "$TARGET_RELEASE" -d "$RUNNER_TEMP/chart"
+          bash .promotion-tools/.github/scripts/package-charts.sh "$TARGET_RELEASE" "$RUNNER_TEMP/chart"
           echo "$REGISTRY_PASSWORD" | helm registry login "$REGISTRY" -u "$REGISTRY_USERNAME" --password-stdin
-          helm push "$RUNNER_TEMP"/chart/*.tgz "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+          for chart in "$RUNNER_TEMP"/chart/*.tgz; do
+            helm push "$chart" "oci://${REGISTRY}/${REGISTRY_ORG}/agent-manager/helm-charts"
+          done
         env:
           SOURCE_VERSION: ${{ inputs.source_version }}
           TARGET_RELEASE: ${{ inputs.target_version }}
