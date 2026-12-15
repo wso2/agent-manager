@@ -269,4 +269,6 @@ type SpanDetails struct {
 	ResourceAttributes map[string]any
 	// Source is the span's AttrSpanSource attribute.
 	Source string
+	// ScopeName is the span's instrumentation scope; ScoreScope for a score span.
+	ScopeName string
 }

@@ -37,6 +37,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
 // signingKeyPEM is the PEM block type of the private key file.
@@ -258,6 +259,39 @@ func (s *Signer) SignAgentKey(k AgentKey, lifetime time.Duration) (string, error
 		},
 		ComponentUID: k.AgentID, EnvironmentUID: k.EnvironmentID, ProjectUID: k.ProjectID, OrgID: k.OrgID,
 		Organization: k.Organization, Project: k.Project, Agent: k.Agent,
+	})
+	tok.Header["kid"] = s.kid
+	return tok.SignedString(s.key)
+}
+
+// scoreKeySubject is the subject of the keys score spans are sent with.
+const scoreKeySubject = "amp-evaluation"
+
+// scoreKeyClaims are a score key's claims: the scored agent's, as an agent's span key names them, and the mark the
+// collector sets a score span's label from. No key signed for an agent holds the mark.
+type scoreKeyClaims struct {
+	jwt.RegisteredClaims
+	ComponentUID string `json:"component_uid"`
+	ProjectUID   string `json:"project_uid"`
+	OrgID        string `json:"org_id"`
+	Evaluation   string `json:"evaluation"`
+}
+
+// SignScoreKey signs a key the run worker sends one agent's score spans with, which lives for lifetime.
+func (s *Signer) SignScoreKey(sc store.Scope, lifetime time.Duration) (string, error) {
+	if lifetime <= 0 || lifetime > obsproto.MaxKeyLifetime {
+		return "", errLifetime
+	}
+	if sc.OrgID == "" || sc.ProjectID == "" || sc.AgentID == "" {
+		return "", errors.New("a score key needs the organization, project and agent")
+	}
+	now := s.now()
+	tok := jwt.NewWithClaims(jwt.SigningMethodES256, scoreKeyClaims{
+		RegisteredClaims: jwt.RegisteredClaims{
+			Issuer: obsproto.AgentKeyIssuer, Subject: scoreKeySubject, ID: uuid.NewString(),
+			IssuedAt: jwt.NewNumericDate(now), NotBefore: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(now.Add(lifetime)),
+		},
+		ComponentUID: sc.AgentID, ProjectUID: sc.ProjectID, OrgID: sc.OrgID, Evaluation: store.ScoreLabelValue,
 	})
 	tok.Header["kid"] = s.kid
 	return tok.SignedString(s.key)

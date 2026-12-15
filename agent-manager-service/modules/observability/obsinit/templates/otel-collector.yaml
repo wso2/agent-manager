@@ -58,7 +58,9 @@ receivers:
 
 processors:
 {{- /* The labels the collector sets, each from the verified agent key's claim
-       beside it. Drop-identity deletes exactly these. */}}
+       beside it. Drop-identity deletes exactly these. The last marks a score
+       span: only the keys observability-query signs for its own score spans
+       hold that claim, so no agent can set the label. */}}
 {{- $identity := labelClaims
       "agent-manager/org-id" "org_id"
       "agent-manager/project-uid" "project_uid"
@@ -66,7 +68,8 @@ processors:
       "agent-manager/environment-uid" "environment_uid"
       "agent-manager/organization" "organization"
       "agent-manager/project" "project"
-      "agent-manager/agent" "agent" }}
+      "agent-manager/agent" "agent"
+      (score).Label (score).Claim }}
 {{- /* The labels the gateway intake also sets, each from the verified
        gateway key's claim beside it: the gateway and the key itself.
        Drop-identity deletes these too. */}}

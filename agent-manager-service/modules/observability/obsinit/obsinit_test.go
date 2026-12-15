@@ -342,6 +342,8 @@ func TestCollectorConfig(t *testing.T) {
 		"agent-manager/agent-uid": "auth.claims.component_uid", "agent-manager/environment-uid": "auth.claims.environment_uid",
 		"agent-manager/organization": "auth.claims.organization", "agent-manager/project": "auth.claims.project",
 		"agent-manager/agent": "auth.claims.agent",
+		// Only a score key holds this claim, so a score span's label can't be set by an agent.
+		store.ScoreLabel: "auth.claims." + store.ScoreClaim,
 	}, claims)
 	conditions := fmt.Sprint(dig(t, c, "processors", "filter/no-identity", "traces", "resource"))
 	for _, required := range []string{"org-id", "project-uid", "agent-uid"} {

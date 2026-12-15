@@ -37,6 +37,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 )
 
@@ -312,6 +313,46 @@ func TestAgentKeyVerifiesAndNamesTheAgent(t *testing.T) {
 	}
 	if c.Header["alg"] != "ES256" || c.Header["kid"] != s.kid {
 		t.Errorf("header = %v", c.Header)
+	}
+}
+
+// TestScoreKeyNamesTheAgentAndHoldsTheScoreMark: a score key verifies against the keys URL, names the scored agent as
+// an agent's key does, lives as long as asked, and holds the claim the collector marks score spans from, which
+// TestAgentKeyVerifiesAndNamesTheAgent shows no agent's key has.
+func TestScoreKeyNamesTheAgentAndHoldsTheScoreMark(t *testing.T) {
+	s, _ := newSigner(t)
+	now := time.Now().Truncate(time.Second)
+	s.now = func() time.Time { return now }
+	scope := store.Scope{OrgID: "org-id", ProjectID: "project-id", AgentID: "agent-id"}
+	key, err := s.SignScoreKey(scope, 5*time.Minute)
+	if err != nil {
+		t.Fatal(err)
+	}
+	_, body := keysURL(t, s)
+	if _, err := verifyAgentKey(key, publicKeys(t, body)); err != nil {
+		t.Fatalf("the key doesn't verify against the keys URL: %v", err)
+	}
+	c, _, err := jwt.NewParser(jwt.WithoutClaimsValidation()).ParseUnverified(key, jwt.MapClaims{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	claims := c.Claims.(jwt.MapClaims)
+	delete(claims, "jti")
+	want := jwt.MapClaims{
+		"iss": obsproto.AgentKeyIssuer, "sub": scoreKeySubject,
+		"iat": float64(now.Unix()), "nbf": float64(now.Unix()), "exp": float64(now.Add(5 * time.Minute).Unix()),
+		"component_uid": "agent-id", "project_uid": "project-id", "org_id": "org-id", store.ScoreClaim: store.ScoreLabelValue,
+	}
+	if !reflect.DeepEqual(claims, want) {
+		t.Errorf("claims = %v\nwant     %v", claims, want)
+	}
+	for _, bad := range []store.Scope{{ProjectID: "p", AgentID: "a"}, {OrgID: "o", AgentID: "a"}, {OrgID: "o", ProjectID: "p"}} {
+		if _, err := s.SignScoreKey(bad, time.Minute); err == nil {
+			t.Errorf("a score key was signed for %+v", bad)
+		}
+	}
+	if _, err := s.SignScoreKey(scope, 0); !errors.Is(err, errLifetime) {
+		t.Errorf("a score key with no lifetime: %v", err)
 	}
 }
 

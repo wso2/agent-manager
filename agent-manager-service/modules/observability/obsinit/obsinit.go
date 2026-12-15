@@ -233,6 +233,7 @@ func render(name, text string, data any) ([]byte, error) {
 		"q": initfiles.Quote, "indent": indent, "labelClaims": labelClaims,
 		"agentKeyIssuer": func() string { return obsproto.AgentKeyIssuer },
 		"gateway":        func() gatewayKey { return gatewayKeySpec },
+		"score":          func() labelClaim { return labelClaim{Label: store.ScoreLabel, Claim: store.ScoreClaim} },
 	}).Parse(text)
 	if err != nil {
 		return nil, err
