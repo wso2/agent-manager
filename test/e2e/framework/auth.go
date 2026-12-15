@@ -55,6 +55,7 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:project:create amp:project:delete amp:project:read amp:project:update " +
 	"amp:role:create amp:role:delete amp:role:read amp:role:update " +
 	"amp:profile:read amp:profile:update_attributes " +
+	"amp:subscription_plan:read amp:subscription_plan:create amp:subscription_plan:update amp:subscription_plan:delete " +
 	// The AI Gateway module's permissions.
 	"amp:ai_gateway:cost:read amp:ai_gateway:budget:create amp:ai_gateway:budget:update amp:ai_gateway:budget:delete " +
 	"amp:ai_gateway:gateway:create amp:ai_gateway:gateway:read amp:ai_gateway:gateway:update amp:ai_gateway:gateway:delete amp:ai_gateway:gateway:token_manage " +
@@ -71,7 +72,6 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	// The observability module's permissions.
 	"amp:observability:trace:read " +
 	// The AI Hub module's permissions.
-	"amp:subscription_plan:read amp:subscription_plan:create amp:subscription_plan:update amp:subscription_plan:delete " +
 	"amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete " +
 	"amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete " +
 	"amp:ai_hub:publication:read amp:ai_hub:publication:draft_read amp:ai_hub:publication:draft_update amp:ai_hub:publication:mcp_proxy_publish"

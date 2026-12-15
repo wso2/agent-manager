@@ -43,8 +43,8 @@ import (
 
 // With the AI Hub on beside the real AI Gateway, an MCP proxy offers the AI Hub's plans and the AI Gateway
 // counts the MCP proxies that offer a plan, which the plan reports as its usage. A deprecated plan can't be
-// offered, and an MCP proxy that offers one can't change its plans until it is removed. With the AI Hub off, an
-// MCP proxy can't offer plans.
+// offered, and an MCP proxy that offers one can't change its plans until it is removed. Plans are the core's, so
+// an MCP proxy offers them with the AI Hub off too.
 func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	clients := wiring.TestClients{
 		PlatformRepository: apitestutils.CreateMockPlatformRepository(),
@@ -97,10 +97,12 @@ func TestGatewayTakesPlansFromTheAIHub(t *testing.T) {
 	}
 	plan := "gw-plan-" + suffix
 
-	t.Run("without the AI Hub, an MCP proxy can't offer plans", func(t *testing.T) {
-		code, body := call(http.MethodPost, proxies, proxy("no-hub-"+suffix, []string{plan}))
-		assert.Equal(t, http.StatusBadRequest, code, string(body))
-		assert.Contains(t, string(body), "AI Hub module is not on")
+	t.Run("without the AI Hub, an MCP proxy offers the core's plans", func(t *testing.T) {
+		coreOnly := "no-hub-plan-" + suffix
+		code, body := call(http.MethodPost, plansPath, planDoc(coreOnly, map[string]any{"displayName": "Core only"}))
+		require.Equal(t, http.StatusCreated, code, string(body))
+		code, body = call(http.MethodPost, proxies, proxy("no-hub-"+suffix, []string{coreOnly}))
+		assert.Equal(t, http.StatusCreated, code, string(body))
 	})
 
 	app, _ = apitestutils.MakeAppClientWithModules(t, clients, jwtassertion.NewMockMiddleware(t), aihub.Name)

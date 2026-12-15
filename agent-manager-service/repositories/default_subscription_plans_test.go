@@ -67,8 +67,8 @@ func TestDefaultSubscriptionPlans(t *testing.T) {
 		require.NotNil(t, tokens)
 		assert.JSONEq(t, `{"limits":[{"count":10000,"timeAmount":1,"timeUnit":"MINUTE"}],"onExceed":"reject","tokenType":"total"}`,
 			string(tokens.Conditions[0].Params))
-		require.NotNil(t, handles["unlimited"])
-		assert.Empty(t, handles["unlimited"].Conditions)
+		require.NotNil(t, handles["tool-calls-and-tokens-unlimited"])
+		assert.Empty(t, handles["tool-calls-and-tokens-unlimited"].Conditions)
 
 		_, err = EnsureOrg(ctx, db.GetDB(), ou)
 		require.NoError(t, err)

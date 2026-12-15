@@ -24,25 +24,21 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
 
 func TestOfferedPlans(t *testing.T) {
 	ctx := context.Background()
 	past, future := time.Now().Add(-time.Hour), time.Now().Add(24*time.Hour)
-	plans := NewSubscriptionPlans()
-	plans.Use(func() (subplanv1.Source, bool) {
-		return planList{
-			{ID: "1", Handle: "gold", Status: "ACTIVE"},
-			{ID: "2", Handle: "silver", Status: "ACTIVE"},
-			{ID: "3", Handle: "old", Status: "INACTIVE"},
-			{ID: "4", Handle: "retired", Status: "ACTIVE", Deprecated: true},
-			{ID: "5", Handle: "lapsed", Status: "ACTIVE", ExpiryTime: &past},
-			{ID: "6", Handle: "later", Status: "ACTIVE", ExpiryTime: &future},
-		}, true
-	})
-	svc := &MCPProxyService{plans: plans}
+	svc := &MCPProxyService{coreAPI: planCore{plans: []modkit.SubscriptionPlan{
+		{ID: "1", Handle: "gold", Status: "ACTIVE"},
+		{ID: "2", Handle: "silver", Status: "ACTIVE"},
+		{ID: "3", Handle: "old", Status: "INACTIVE"},
+		{ID: "4", Handle: "retired", Status: "ACTIVE", DeprecatedAt: &past},
+		{ID: "5", Handle: "lapsed", Status: "ACTIVE", ExpiryTime: &past},
+		{ID: "6", Handle: "later", Status: "ACTIVE", ExpiryTime: &future},
+	}}}
 	list := func(h ...string) *[]string { return &h }
 
 	t.Run("left out keeps the stored list; empty offers none", func(t *testing.T) {
@@ -115,17 +111,15 @@ func TestOfferedPlans(t *testing.T) {
 		assert.Equal(t, []string{"old", "gold"}, got)
 	})
 
-	t.Run("without the ai-hub module plans can still be removed", func(t *testing.T) {
-		off := &MCPProxyService{plans: NewSubscriptionPlans()}
+	t.Run("removing plans reads none", func(t *testing.T) {
+		off := &MCPProxyService{coreAPI: planCore{fail: true}}
 		got, err := off.offeredPlans(ctx, "org", list("gold"), []string{"gold", "silver"})
 		require.NoError(t, err)
 		assert.Equal(t, []string{"gold"}, got)
 	})
 
 	t.Run("a failed plan read is an error, not a refusal", func(t *testing.T) {
-		broken := NewSubscriptionPlans()
-		broken.Use(func() (subplanv1.Source, bool) { return failingPlans{}, true })
-		_, err := (&MCPProxyService{plans: broken}).offeredPlans(ctx, "org", list("gold"), nil)
+		_, err := (&MCPProxyService{coreAPI: planCore{fail: true}}).offeredPlans(ctx, "org", list("gold"), nil)
 		require.Error(t, err)
 		assert.False(t, errors.Is(err, httpx.ErrInvalidInput), "a server fault: %v", err)
 	})
@@ -141,21 +135,31 @@ func TestOfferedPlans(t *testing.T) {
 		assert.True(t, errors.Is(err, httpx.ErrInvalidInput))
 	})
 
-	t.Run("without the ai-hub module no plan can be added, but offered ones stay", func(t *testing.T) {
-		off := &MCPProxyService{plans: NewSubscriptionPlans()}
-		_, err := off.offeredPlans(ctx, "org", list("gold"), nil)
-		assert.True(t, errors.Is(err, httpx.ErrInvalidInput))
-		got, err := off.offeredPlans(ctx, "org", list("gold"), []string{"gold"})
+	t.Run("plans are the core's: one can be added whether or not the AI Hub is on", func(t *testing.T) {
+		// The service holds no AI Hub plan source at all: the plan is read from the core.
+		got, err := svc.offeredPlans(ctx, "org", list("gold"), nil)
 		require.NoError(t, err)
 		assert.Equal(t, []string{"gold"}, got)
 	})
 }
 
-// failingPlans is a plans module whose list read fails.
-type failingPlans struct{ planList }
+// planCore is the core's read API with the organization's plans; fail makes every plan read fail.
+type planCore struct {
+	modkit.CoreAPI
+	plans []modkit.SubscriptionPlan
+	fail  bool
+}
 
-func (failingPlans) ListPlans(context.Context, string) ([]subplanv1.Plan, error) {
-	return nil, errors.New("database unavailable")
+func (c planCore) GetSubscriptionPlan(_ context.Context, _, handle string) (modkit.SubscriptionPlan, error) {
+	if c.fail {
+		return modkit.SubscriptionPlan{}, errors.New("database unavailable")
+	}
+	for _, p := range c.plans {
+		if p.Handle == handle {
+			return p, nil
+		}
+	}
+	return modkit.SubscriptionPlan{}, modkit.ErrNotFound
 }
 
 func TestUnretainablePlan(t *testing.T) {

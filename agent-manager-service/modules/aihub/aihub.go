@@ -168,8 +168,30 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// DeleteHooks registers none: subscriptions belong to the organization, not to a project, agent or environment.
-func (module) DeleteHooks(modkit.Hooks) {}
+// DeleteHooks keeps a plan with subscriptions from changing what its subscribers get while the module is off: the
+// core then has no subscription counter (subplanv1.Subscriptions), and asks this hook instead. Subscriptions belong
+// to the organization, not to a project, agent or environment, so no delete is hooked.
+func (module) DeleteHooks(h modkit.Hooks) {
+	h.OnDelete(modkit.ResourceSubscriptionPlan, modkit.Validate, planLockHook(h.DB))
+}
+
+// planLockHook refuses, with 409, an update of a plan's name, conditions or expiry while subscriptions are on it.
+func planLockHook(db func() *gorm.DB) modkit.HookFunc {
+	return func(ctx context.Context, req modkit.HookRequest) error {
+		if req.Action != modkit.ActionUpdate {
+			return nil
+		}
+		n, err := (&subscriptionService{db: db}).countOnPlan(ctx, nil, req.OrgID, req.ID)
+		if err != nil || n == 0 {
+			return err
+		}
+		name, _ := req.Object["name"].(string)
+		return &modkit.Error{
+			Status:  http.StatusConflict,
+			Message: "The plan " + name + " has subscriptions. To change its name, conditions or expiry, create a new plan.",
+		}
+	}
+}
 
 // Start registers the routes. It runs once, at boot, on every replica.
 func (module) Start(_ context.Context, rt modkit.Runtime) error {

@@ -1215,6 +1215,32 @@ func TestSubscriptionsFromThePortal(t *testing.T) {
 		assert.Len(t, list(t), 1)
 	})
 
+	t.Run("with the AI Hub off, its subscriptions still lock the plan", func(t *testing.T) {
+		// The core has no subscription counter then; the AI Hub's hook, which runs on or off, refuses instead.
+		w = w.restart()
+		for name, spec := range map[string]map[string]any{
+			"name":       {"displayName": "Renamed"},
+			"conditions": {"displayName": gold, "conditions": []any{}},
+			"expiry":     {"displayName": gold, "expiryTime": "2099-01-31T23:59:59Z"},
+		} {
+			code, resp := w.call(t, w.full, http.MethodPut, plansPath+"/"+gold, planDoc(gold, spec))
+			assert.Equal(t, http.StatusConflict, code, "a subscribed plan keeps its %s: %s", name, resp)
+			assert.Equal(t, "SUBSCRIPTION_PLAN_IN_USE", decodeAs[errBody](t, resp).Code, name)
+		}
+		free := "sub-free-" + uuid.NewString()[:6]
+		code, resp := w.call(t, w.full, http.MethodPost, plansPath, planDoc(free, map[string]any{"displayName": free}))
+		require.Equal(t, http.StatusCreated, code, string(resp))
+		code, resp = w.call(t, w.full, http.MethodPut, plansPath+"/"+free,
+			planDoc(free, map[string]any{"displayName": free + " renamed"}))
+		assert.Equal(t, http.StatusOK, code, "a plan with no subscription can change: "+string(resp))
+		code, resp = w.call(t, w.full, http.MethodPut, plansPath+"/"+gold,
+			planDoc(gold, map[string]any{"displayName": gold, "description": "edited while off"}))
+		assert.Equal(t, http.StatusOK, code, "its description can change: "+string(resp))
+		w = installPlans(t, w, planGatewayModuleName)
+		eventually(t, "the stand-in gateway", func() bool { _, ok := coreext.Capability(planGatewayReady); return ok })
+		assert.Len(t, list(t), 1, "the subscription stayed while the module was off")
+	})
+
 	t.Run("deleted: gone with its key, published, and its plan free again", func(t *testing.T) {
 		code, body := send(t, w.internal, subscriptionDelivery(t, w.org, "subscription.deleted", nil, "", now.Add(8*time.Second)))
 		require.Equal(t, http.StatusOK, code, body)

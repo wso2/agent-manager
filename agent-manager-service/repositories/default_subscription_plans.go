@@ -46,7 +46,7 @@ var DefaultSubscriptionPlans = []defaultPlan{
 	{"tokens-bronze", "Tokens Bronze", "Allows 10000 tokens per minute.", subscriptionplan.ConditionTypeTokenCount, 10000},
 	{"tokens-silver", "Tokens Silver", "Allows 20000 tokens per minute.", subscriptionplan.ConditionTypeTokenCount, 20000},
 	{"tokens-gold", "Tokens Gold", "Allows 50000 tokens per minute.", subscriptionplan.ConditionTypeTokenCount, 50000},
-	{"unlimited", "Unlimited", "Allows unlimited tool calls and tokens.", "", 0},
+	{"tool-calls-and-tokens-unlimited", "Unlimited", "Allows unlimited tool calls and tokens.", "", 0},
 }
 
 // plan is the default plan as a stored plan made here, active, with no creator.
