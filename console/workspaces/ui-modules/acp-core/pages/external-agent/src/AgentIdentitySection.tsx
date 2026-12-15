@@ -343,7 +343,16 @@ export function AgentIdentitySection({
                       }}
                     />
                   ))}
-                  <Box sx={{ alignSelf: "flex-end", mb: 0.5 }}>
+                  {/* Same height as a small input (40px), so the icon centres on the input. */}
+                  <Box
+                    sx={{
+                      alignSelf: "flex-end",
+                      mb: 0.5,
+                      height: 40,
+                      display: "flex",
+                      alignItems: "center",
+                    }}
+                  >
                     <Tooltip title={`Remove claim ${index + 1}`}>
                       <span>
                         <IconButton
