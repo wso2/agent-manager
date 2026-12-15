@@ -136,9 +136,6 @@ type ShadowAgentService interface {
 	// Onboard links the agent to the externally-hosted agent registered for
 	// it (projectName/agentName, which must exist in the org).
 	Onboard(ctx context.Context, ouID string, id uuid.UUID, projectName, agentName string) (*ShadowFindingView, error)
-	// SetFindingHidden removes an onboarded agent from the unmanaged
-	// agents list (hidden true), or puts it back. Later scans keep the choice.
-	SetFindingHidden(ctx context.Context, ouID string, id uuid.UUID, hidden bool) (*ShadowFindingView, error)
 	// DeleteFinding deletes an agent, on every connection that found it. A
 	// later scan lists it again if a platform still has it.
 	DeleteFinding(ctx context.Context, ouID string, id uuid.UUID) error
@@ -1442,25 +1439,6 @@ func (s *shadowAgentService) DeleteFinding(ctx context.Context, ouID string, id 
 		return utils.ErrShadowFindingNotFound
 	}
 	return nil
-}
-
-// SetFindingHidden removes an onboarded agent from the unmanaged agents
-// list, or puts it back, on every connection that found it.
-func (s *shadowAgentService) SetFindingHidden(
-	ctx context.Context, ouID string, id uuid.UUID, hidden bool,
-) (*ShadowFindingView, error) {
-	by := audit.BuildEvent(ctx, audit.ActionShadowFindingHide).ActorID
-	if err := s.repo.SetFindingHidden(ctx, ouID, id, hidden, by, s.now().UTC()); err != nil {
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			return nil, utils.ErrShadowFindingNotFound
-		case errors.Is(err, utils.ErrShadowNotOnboarded):
-			return nil, err
-		default:
-			return nil, fmt.Errorf("failed to change the agent's listing: %w", err)
-		}
-	}
-	return s.GetFinding(ctx, ouID, id)
 }
 
 func (s *shadowAgentService) DeleteFindings(ctx context.Context, ouID string) (int, error) {

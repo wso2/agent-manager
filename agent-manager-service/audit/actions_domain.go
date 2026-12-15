@@ -76,7 +76,6 @@ const (
 	ActionShadowScanCancel       Action = "shadow-scan:cancel"
 	ActionShadowScanDelete       Action = "shadow-scan:delete"
 	ActionShadowFindingOnboard   Action = "shadow-finding:onboard"
-	ActionShadowFindingHide      Action = "shadow-finding:hide"
 	ActionShadowFindingDelete    Action = "shadow-finding:delete"
 	ActionShadowFindingClear     Action = "shadow-finding:clear"
 	// A source code scan command: a pending scan and the organization-scoped
@@ -366,8 +365,6 @@ func init() {
 	RegisterDetailSchema(ActionShadowScanDelete, nil)
 	Register(ActionShadowFindingOnboard, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionShadowFindingOnboard, nil)
-	Register(ActionShadowFindingHide, ClassConfig, SeverityNotice)
-	RegisterDetailSchema(ActionShadowFindingHide, nil)
 	Register(ActionShadowFindingDelete, ClassConfig, SeverityNotice)
 	RegisterDetailSchema(ActionShadowFindingDelete, nil)
 	Register(ActionShadowFindingClear, ClassConfig, SeverityNotice)

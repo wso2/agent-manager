@@ -1615,53 +1615,6 @@ func TestShadowGoogleProjectIDs(t *testing.T) {
 	}
 }
 
-// An onboarded agent can be removed from the unmanaged agents list and put
-// back; an agent that is not onboarded cannot be removed.
-func TestShadowSetFindingHidden(t *testing.T) {
-	id := uuid.New()
-	row := &repositories.ShadowFindingRow{ShadowFinding: models.ShadowFinding{
-		ID: id, OUID: shadowTestOU, Provider: models.ShadowProviderCustom, Kind: models.ShadowKindPlatformAgent, ExternalID: "inv-1",
-	}}
-	repo := &repomocks.ShadowAgentRepositoryMock{
-		GetFindingFunc: func(_ context.Context, ou string, got uuid.UUID) (*repositories.ShadowFindingRow, error) {
-			if ou != shadowTestOU || got != id {
-				return nil, gorm.ErrRecordNotFound
-			}
-			r := *row
-			return &r, nil
-		},
-		ListSignalsFunc: func(context.Context, string, uuid.UUID) ([]models.ShadowFindingSignal, error) { return nil, nil },
-		SetFindingHiddenFunc: func(_ context.Context, ou string, got uuid.UUID, hidden bool, _ string, at time.Time) error {
-			if ou != shadowTestOU || got != id {
-				return gorm.ErrRecordNotFound
-			}
-			if hidden && row.LinkedAgent == "" {
-				return utils.ErrShadowNotOnboarded
-			}
-			row.HiddenAt = nil
-			if hidden {
-				row.HiddenAt = &at
-			}
-			return nil
-		},
-	}
-	svc := newShadowSvc(repo)
-	ctx := auditableCtx(t)
-
-	_, err := svc.SetFindingHidden(ctx, shadowTestOU, id, true)
-	assert.ErrorIs(t, err, utils.ErrShadowNotOnboarded, "only an onboarded agent can be removed from the list")
-	_, err = svc.SetFindingHidden(ctx, shadowTestOU, uuid.New(), true)
-	assert.ErrorIs(t, err, utils.ErrShadowFindingNotFound)
-
-	row.LinkedProject, row.LinkedAgent = "default", "support-agent"
-	v, err := svc.SetFindingHidden(ctx, shadowTestOU, id, true)
-	require.NoError(t, err)
-	assert.NotNil(t, v.Row.HiddenAt, "removed from the list")
-	v, err = svc.SetFindingHidden(ctx, shadowTestOU, id, false)
-	require.NoError(t, err)
-	assert.Nil(t, v.Row.HiddenAt, "back in the list")
-}
-
 // Bring your own inventory is saved with no setting and no secret: its
 // agents come from uploaded files. An Agents URL or API key is refused.
 func TestShadowCustomInventoryStoresNoSecret(t *testing.T) {

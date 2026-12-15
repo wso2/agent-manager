@@ -246,7 +246,6 @@ var actionOverrides = map[string]Action{
 	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/results":                                           "shadow-scan:publish",
 	"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/cancel":                                            "shadow-scan:cancel",
 	"POST /orgs/{orgName}/shadow-agents/findings/{findingId}/onboarding":                                  "shadow-finding:onboard",
-	"PUT /orgs/{orgName}/shadow-agents/findings/{findingId}/hidden":                                       "shadow-finding:hide",
 	"DELETE /orgs/{orgName}/shadow-agents/findings/{findingId}":                                           "shadow-finding:delete",
 	"DELETE /orgs/{orgName}/shadow-agents/findings":                                                       "shadow-finding:clear",
 	"POST /orgs/{orgName}/events/destinations":                                                            "event-destination:create",
