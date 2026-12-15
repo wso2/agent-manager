@@ -73,6 +73,9 @@ type LLMProviderService struct {
 	apiKeyService      *LLMProviderAPIKeyService
 	// policyHub supplies the public policy catalog merged into the guardrail listing; nil disables it.
 	policyHub PolicyHubClient
+	// budgetGuard names the budgets that filter on a provider, so deleting it is refused; nil
+	// disables the check.
+	budgetGuard BudgetReferenceGuard
 
 	// proxySyncLocks serialises dependent-proxy syncs per provider. Zero value is
 	// usable, so it needs no wiring in the constructor.
@@ -125,6 +128,7 @@ func NewLLMProviderService(
 	monitorMappingRepo repositories.MonitorLLMMappingRepository,
 	apiKeyService *LLMProviderAPIKeyService,
 	policyHub PolicyHubClient,
+	budgetGuard BudgetReferenceGuard,
 ) *LLMProviderService {
 	svc := &LLMProviderService{
 		db:                 db,
@@ -140,6 +144,7 @@ func NewLLMProviderService(
 		monitorMappingRepo: monitorMappingRepo,
 		apiKeyService:      apiKeyService,
 		policyHub:          policyHub,
+		budgetGuard:        budgetGuard,
 	}
 	if locker, ok := providerRepo.(repositories.LLMProviderSyncLocker); ok {
 		svc.proxySyncDBLocker = locker
@@ -736,6 +741,26 @@ func (s *LLMProviderService) Update(ctx context.Context, providerID, ouID string
 	return updated, nil
 }
 
+// checkNoBudgetsUse refuses the deletion of a provider that budgets filter on, naming them.
+func (s *LLMProviderService) checkNoBudgetsUse(ctx context.Context, ouID string, provider *models.LLMProvider) error {
+	if s.budgetGuard == nil {
+		return nil
+	}
+	handle := provider.Configuration.Handle
+	if provider.Artifact != nil && provider.Artifact.Handle != "" {
+		handle = provider.Artifact.Handle
+	}
+	names, err := s.budgetGuard.BudgetsFilteringOnLLMProvider(ctx, ouID, handle)
+	if err != nil {
+		return fmt.Errorf("failed to check budgets using the provider: %w", err)
+	}
+	if len(names) > 0 {
+		slog.Warn("LLMProviderService.Delete: provider is used by budgets", "ouID", ouID, "handle", handle, "budgets", names)
+		return fmt.Errorf("%w: delete or change %s first", utils.ErrLLMProviderUsedByBudgets, describeBudgets(names))
+	}
+	return nil
+}
+
 // Delete deletes an LLM provider after undeploying from all gateways
 func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string, deploymentService *LLMProviderDeploymentService) error {
 	slog.Info("LLMProviderService.Delete: starting", "ouID", utils.SanitizeForLog(ouID), "providerID", utils.SanitizeForLog(providerID))
@@ -758,6 +783,11 @@ func (s *LLMProviderService) Delete(ctx context.Context, providerID, ouID string
 	if provider == nil {
 		slog.Warn("LLMProviderService.Delete: provider not found", "ouID", utils.SanitizeForLog(ouID), "providerID", utils.SanitizeForLog(providerID))
 		return utils.ErrLLMProviderNotFound
+	}
+
+	// Budgets that filter on the provider would silently count nothing once it is gone.
+	if err := s.checkNoBudgetsUse(ctx, ouID, provider); err != nil {
+		return err
 	}
 
 	// Get all deployed gateways for this provider. providerID may be a handle, so

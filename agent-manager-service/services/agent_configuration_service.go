@@ -306,6 +306,23 @@ func agentAppIdentifier(projectName, agentID, envName string) string {
 // from the config name and a hash of all scoping segments (project, agent, config, env).
 // Format: "<configPrefix>-<16-hex-chars>" where configPrefix is the first 10 chars
 // of the sanitized config name.
+// agentProxyAnnotations names an agent proxy's project, agent and environment for the gateway. The proxy is per
+// environment, so the environment is the proxy's own. Project and agent go together (an agent is project/agent).
+func agentProxyAnnotations(projectName, agentName, envName string) map[string]string {
+	annotations := map[string]string{}
+	if projectName != "" && agentName != "" {
+		annotations[models.AnnotationProjectID] = projectName
+		annotations[models.AnnotationAgentID] = agentName
+	}
+	if envName != "" {
+		annotations[models.AnnotationEnvironmentID] = envName
+	}
+	if len(annotations) == 0 {
+		return nil
+	}
+	return annotations
+}
+
 func scopedProxyIdentifier(projectName, agentName, configName, envName string) string {
 	return hashSuffixedName(configName, fmt.Sprintf("%s/%s/%s/%s", projectName, agentName, configName, envName))
 }
@@ -2327,7 +2344,7 @@ func (s *agentConfigurationService) processEnvProxyUpdate(
 		return rollbackResource{}, fmt.Errorf("failed to resolve gateway for environment %s: %w", envName, err)
 	}
 
-	proxyConfig, providerUUID, err := s.buildLLMProxyUpdateConfig(config, envMapping, existingMapping.LLMProxy)
+	proxyConfig, providerUUID, err := s.buildLLMProxyUpdateConfig(config, envName, envMapping, existingMapping.LLMProxy)
 	if err != nil {
 		return rollbackResource{}, fmt.Errorf("failed to build proxy config for environment %s: %w", envName, err)
 	}
@@ -5170,13 +5187,14 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 		Description: fmt.Sprintf("LLM proxy for agent %s", config.AgentID),
 		ProjectUUID: projectUUID,
 		Configuration: models.LLMProxyConfig{
-			Name:       proxyName,
-			Version:    models.DefaultProxyVersion,
-			Context:    &contextPath,
-			Provider:   provider.UUID.String(),
-			Security:   newProxyIngressSecurity(provider),
-			Policies:   envMapping.Configuration.Policies,
-			Resilience: envMapping.Configuration.Resilience,
+			Name:        proxyName,
+			Version:     models.DefaultProxyVersion,
+			Context:     &contextPath,
+			Provider:    provider.UUID.String(),
+			Security:    newProxyIngressSecurity(provider),
+			Policies:    envMapping.Configuration.Policies,
+			Resilience:  envMapping.Configuration.Resilience,
+			Annotations: agentProxyAnnotations(config.ProjectName, config.AgentID, envName),
 		},
 	}
 
@@ -5239,6 +5257,7 @@ func (s *agentConfigurationService) buildLLMProxyConfig(
 // only mutable fields (Provider, UpstreamAuth, Policies) are updated.
 func (s *agentConfigurationService) buildLLMProxyUpdateConfig(
 	config *models.AgentConfiguration,
+	envName string,
 	envMapping models.EnvModelConfigRequest,
 	existingProxy *models.LLMProxy,
 ) (*models.LLMProxy, string, error) {
@@ -5260,6 +5279,7 @@ func (s *agentConfigurationService) buildLLMProxyUpdateConfig(
 			Policies:     envMapping.Configuration.Policies,
 			UpstreamAuth: existingProxy.Configuration.UpstreamAuth,
 			Resilience:   envMapping.Configuration.Resilience,
+			Annotations:  agentProxyAnnotations(config.ProjectName, config.AgentID, envName),
 		},
 	}
 

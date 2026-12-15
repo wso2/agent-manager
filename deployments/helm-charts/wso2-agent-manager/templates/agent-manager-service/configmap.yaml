@@ -15,6 +15,7 @@ data:
   SERVER_PORT: {{ .Values.agentManagerService.service.targetPort | quote }}
   LOG_LEVEL: {{ .Values.agentManagerService.config.logLevel | quote }}
   AUTO_MAX_PROCS_ENABLED: {{ .Values.agentManagerService.config.autoMaxProcsEnabled | quote }}
+  COST_MANAGEMENT_ENABLED: {{ .Values.agentManagerService.config.costManagementEnabled | quote }}
   AUTH_HEADER: {{ .Values.agentManagerService.config.authHeader | default "Authorization" | quote }}
   DB_OPERATION_TIMEOUT_SECONDS: {{ .Values.agentManagerService.config.dbOperationTimeout | quote }}
   HEALTH_CHECK_TIMEOUT_SECONDS: {{ .Values.agentManagerService.config.healthCheckTimeout | quote }}

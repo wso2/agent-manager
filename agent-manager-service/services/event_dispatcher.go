@@ -420,6 +420,12 @@ func eventFanoutDelay(attempt int) time.Duration {
 func (d *eventDispatcher) stillWanted(
 	ctx context.Context, delivery *models.EventDelivery, dest *models.EventDestination, e events.Event,
 ) (bool, error) {
+	if delivery.MonitorAlertID == nil && delivery.EventType == events.TypeBudgetThresholdCrossed {
+		// A budget's warning is queued for the channels the budget names, with no subscription:
+		// it stays wanted once queued, as the destination is org-wide and cannot be renamed or
+		// deleted while a budget names it.
+		return dest.UsableBy(models.EventScopeOrg, ""), nil
+	}
 	if delivery.MonitorAlertID != nil {
 		if !dest.UsableBy(models.EventScopeAgent, delivery.ProjectName) {
 			return false, nil

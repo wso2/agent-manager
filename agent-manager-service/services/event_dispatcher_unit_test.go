@@ -192,7 +192,7 @@ func newDispatcherFixture(t *testing.T) *dispatcherFixture {
 			return 0, nil
 		},
 	}
-	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(f.driver), testEventKey, discardSlog())
+	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(f.driver), testEventKey, discardSlog(), nil)
 	f.dispatcher = NewEventDispatcherService(f.bus, f.repo, resolver,
 		config.Config{Events: config.EventsConfig{DeliveryMaxAttempts: 3}}, discardSlog()).(*eventDispatcher)
 	return f
@@ -607,7 +607,7 @@ func TestEventDispatcher_EndToEndOverNATS(t *testing.T) {
 	require.NoError(t, bus.Setup(ctx))
 
 	cfg := config.Config{Events: config.EventsConfig{DeliveryMaxAttempts: 3, AllowPrivateDestinations: true}}
-	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(webhook.New(true)), testEventKey, discardSlog())
+	resolver := NewEventDestinationService(f.repo, eventdestinations.NewRegistry(webhook.New(true)), testEventKey, discardSlog(), nil)
 	d := NewEventDispatcherService(bus, f.repo, resolver, cfg, discardSlog())
 	require.NoError(t, d.Start(ctx))
 	defer func() { _ = d.Stop() }()
@@ -776,6 +776,35 @@ func TestEventDispatcher_MonitorAlertDeliveryEligibility(t *testing.T) {
 					assert.Equal(t, models.EventDeliveryDelivered, f.recorded[0].Status)
 				}
 			}
+		})
+	}
+}
+
+// A budget's warning is queued to the channels the budget names, with no subscription and no
+// monitor alert behind it: it is sent, whatever the destination's availability for projects.
+func TestEventDispatcher_BudgetWarningDeliveryNeedsNoSubscription(t *testing.T) {
+	for _, availability := range []string{models.DestinationAvailableOrg, models.DestinationAvailableAll} {
+		t.Run(availability, func(t *testing.T) {
+			f := newDispatcherFixture(t)
+			dest := f.destination(availability)
+			evt := events.New("budget:b:2026-11-01:u:800.00", events.TypeBudgetThresholdCrossed, events.ScopeOrg, dest.OUID, "", "", time.Now())
+			payload, err := json.Marshal(evt)
+			require.NoError(t, err)
+			body, err := json.Marshal(eventDeliveryJob{DestinationID: dest.ID.String(), Event: payload})
+			require.NoError(t, err)
+			f.deliveries[deliveryKey(dest.ID, evt.ID)] = models.EventDelivery{
+				ID: uuid.New(), OUID: dest.OUID, DestinationID: dest.ID, SubscriptionIDs: []string{},
+				EventID: evt.ID, EventType: evt.Name(), EventScope: string(evt.Scope), Status: models.EventDeliveryPending,
+			}
+			f.repo.SubscriptionsByIDFunc = nil // no subscription is loaded for it
+			msg := &answeredMessage{data: body, attempt: 1}
+
+			f.dispatcher.handleDelivery(context.Background(), msg)
+
+			assert.Equal(t, "ack", msg.outcome)
+			assert.Equal(t, 1, f.driver.sends())
+			require.Len(t, f.recorded, 1)
+			assert.Equal(t, models.EventDeliveryDelivered, f.recorded[0].Status)
 		})
 	}
 }

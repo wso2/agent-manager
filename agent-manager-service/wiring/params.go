@@ -85,6 +85,9 @@ type AppParams struct {
 	AgentIdentityController          controllers.AgentIdentityController
 	EventsController                 controllers.EventsController
 	ShadowAgentController            controllers.ShadowAgentController
+	BudgetController                 controllers.BudgetController
+	CostController                   controllers.CostController
+	PricingController                controllers.PricingController
 	MonitorAlertController           controllers.MonitorAlertController
 	MonitorScheduler                 services.MonitorSchedulerService
 	AgentThunderReconciler           services.AgentThunderReconcilerService
@@ -92,6 +95,8 @@ type AppParams struct {
 	MCPCapabilityDiscovery           services.ProjectMCPCapabilityDiscoveryService
 	ShadowAgentScanner               services.ShadowAgentScanner
 	DeploymentTimeoutSweeper         services.DeploymentTimeoutSweeper
+	BudgetUsage                      services.BudgetUsageService
+	CostReports                      services.CostReportService
 	ReconcileWorker                  *reconcile.Worker
 
 	// Services

@@ -30,6 +30,8 @@ import (
 type DeploymentAckHandler struct {
 	deploymentRepo repositories.DeploymentRepository
 	afterLive      repositories.AfterLiveFunc
+	// handlers take the other message types a gateway sends (budget.usage), by type.
+	handlers map[string]GatewayMessageHandler
 }
 
 // NewDeploymentAckHandler creates a new deployment ack handler. afterLive runs in the ack's transaction when a row
@@ -39,6 +41,15 @@ func NewDeploymentAckHandler(deploymentRepo repositories.DeploymentRepository, a
 		deploymentRepo: deploymentRepo,
 		afterLive:      afterLive,
 	}
+}
+
+// RegisterMessageHandler hands a gateway's messages of msgType to handler, beside deployment.ack. It
+// is called while the application is wired, before any gateway connects.
+func (h *DeploymentAckHandler) RegisterMessageHandler(msgType string, handler GatewayMessageHandler) {
+	if h.handlers == nil {
+		h.handlers = map[string]GatewayMessageHandler{}
+	}
+	h.handlers[msgType] = handler
 }
 
 // HandleMessage parses a raw WebSocket message and processes it if it's a known event type.
@@ -55,6 +66,10 @@ func (h *DeploymentAckHandler) HandleMessage(gatewayID string, data []byte) bool
 		h.handleDeploymentAck(gatewayID, msg.Payload)
 		return true
 	default:
+		if handler, ok := h.handlers[msg.Type]; ok {
+			handler.HandleGatewayMessage(context.Background(), gatewayID, msg.Payload)
+			return true
+		}
 		slog.Debug("DeploymentAckHandler: unhandled message type", "gatewayID", utils.SanitizeForLog(gatewayID), "type", utils.SanitizeForLog(msg.Type))
 		return false
 	}

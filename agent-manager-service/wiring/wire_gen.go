@@ -26,6 +26,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/instrumentation"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/reconcile"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/services"
@@ -106,7 +107,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	readSystemClientFunc := ProvideEnvThunderSecretReader(envThunderSystemClientRepository, v)
 	envThunderResolver := ProvideEnvThunderResolverWithEndpoints(readSystemClientFunc, readThunderURLFunc, endpointResolver)
 	llmProviderKind := services.NewLLMProviderKind()
-	llmProxyKind := services.NewLLMProxyKind(gatewayRepository, deploymentRepository)
+	llmProxyKind := services.NewLLMProxyKind(gatewayRepository, deploymentRepository, openChoreoClient)
 	mcpCapabilityDiscoveryRepository := repositories.NewMCPCapabilityDiscoveryRepository(db)
 	mcpProxyKind := services.NewMCPProxyKind(gatewayRepository, deploymentRepository, mcpCapabilityDiscoveryRepository)
 	txRunner := ProvideTxRunner(db)
@@ -169,7 +170,12 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	llmProviderTemplateRepository := ProvideLLMProviderTemplateRepository(db)
 	llmTemplateStore := services.NewLLMTemplateStore()
 	llmProviderTemplateService := services.NewLLMProviderTemplateService(llmProviderTemplateRepository, llmTemplateStore)
-	llmProviderService := services.NewLLMProviderService(db, llmProviderRepository, llmProviderTemplateRepository, llmTemplateStore, llmProxyRepository, artifactRepository, v, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, monitorLLMMappingRepository, llmProviderAPIKeyService, policyHubClient)
+	budgetRepository := repositories.NewBudgetRepository(db)
+	budgetUsageRepository := repositories.NewBudgetUsageRepository(db)
+	orgHandleLookup := ProvideBudgetOrgHandleLookup(ouHandleLookup)
+	budgetGatewayService := services.NewBudgetGatewayService(budgetRepository, gatewayRepository, gatewayEventsService, orgHandleLookup)
+	budgetService := services.NewBudgetService(budgetRepository, budgetUsageRepository, llmProviderRepository, apiKeyRepository, eventRepository, openChoreoClient, budgetGatewayService)
+	llmProviderService := services.NewLLMProviderService(db, llmProviderRepository, llmProviderTemplateRepository, llmTemplateStore, llmProxyRepository, artifactRepository, v, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, monitorLLMMappingRepository, llmProviderAPIKeyService, policyHubClient, budgetService)
 	llmProviderDeploymentService := services.NewLLMProviderDeploymentService(txRunner, deploymentRepository, llmProviderRepository, llmProviderTemplateRepository, gatewayRepository, gatewayEventsService, core)
 	llmController := controllers.NewLLMController(llmProviderTemplateService, llmProviderService, llmProxyService, llmProviderDeploymentService, llmProxyDeploymentService, artifactRepository, openChoreoClient)
 	llmDeploymentController := controllers.NewLLMDeploymentController(llmProviderDeploymentService)
@@ -189,10 +195,23 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	projectMCPProxyService := services.NewProjectMCPProxyService(mcpProxyService, openChoreoClient, mcpCapabilityDiscoveryRepository)
 	mcpProxyScopeService := services.NewMCPProxyScopeService(mcpProxyScopeRepository, mcpProxyRepository, infraResourceManager, envThunderResolver, mcpProxyService, logger)
 	projectMCPProxyController := controllers.NewProjectMCPProxyController(projectMCPProxyService, mcpProxyScopeService, openChoreoClient)
-	deploymentAckHandler := ProvideDeploymentAckHandler(deploymentRepository, core)
+	budgetWarningRepository := repositories.NewBudgetWarningRepository()
+	bus, err := ProvideEventBus(configConfig, logger)
+	if err != nil {
+		return nil, err
+	}
+	budgetWarningService := services.NewBudgetWarningService(budgetWarningRepository, eventRepository, bus, orgHandleLookup, logger)
+	budgetUsageChangeHook := services.NewBudgetUsageChangeHook(budgetWarningService)
+	budgetUsageWrittenHook := services.NewBudgetUsageWrittenHook(budgetWarningService)
+	budgetUsageService := services.NewConfiguredBudgetUsageService(budgetRepository, budgetUsageRepository, gatewayRepository, budgetUsageChangeHook, budgetUsageWrittenHook, cfg)
+	costUsageRepository := repositories.NewCostUsageRepository(db)
+	costReportService := services.NewConfiguredCostReportService(costUsageRepository, gatewayRepository, cfg)
+	deploymentAckHandler := ProvideDeploymentAckHandler(deploymentRepository, core, budgetUsageService, costReportService)
 	webSocketController := ProvideWebSocketController(manager, eventHub, platformGatewayService, deploymentAckHandler, configConfig)
 	gatewayInternalAPIService := services.NewGatewayInternalAPIService(llmProviderRepository, llmProxyRepository, deploymentRepository, artifactRepository, gatewayRepository, infraResourceManager, v, core)
-	gatewayInternalController := controllers.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository)
+	modelPriceRepository := repositories.NewModelPriceRepository(db)
+	pricingService := services.NewPricingService(modelPriceRepository)
+	gatewayInternalController := controllers.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, budgetGatewayService, pricingService)
 	monitorController := controllers.NewMonitorController(monitorManagerService)
 	monitorScoresService := services.NewMonitorScoresService(scoreRepository, monitorRepository, logger)
 	monitorScoresController := controllers.NewMonitorScoresController(monitorScoresService)
@@ -217,19 +236,19 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	mcpProxyScopeController := controllers.NewMCPProxyScopeController(mcpProxyScopeService)
 	agentIdentityController := controllers.NewAgentIdentityController(envThunderResolver, agentThunderClientRepository, mcpProxyRepository, mcpProxyScopeRepository, mcpProxyService)
 	registry := ProvideDestinationDrivers(configConfig)
-	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, v, logger)
+	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, v, logger, budgetService)
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
 	shadowAgentRepository := repositories.NewShadowAgentRepository(db)
 	shadowConnectors := ProvideShadowConnectors(configConfig, logger)
 	shadowScanRunner := services.NewShadowScanRunner(configConfig, logger)
 	shadowAgentService := services.NewShadowAgentServiceWithScanRunner(shadowAgentRepository, shadowConnectors, agentManagerService, v, logger, shadowScanRunner)
 	shadowAgentController := controllers.NewShadowAgentController(shadowAgentService)
+	budgetController := controllers.NewBudgetController(budgetService)
+	costService := services.NewCostService(costUsageRepository)
+	costController := controllers.NewCostController(costService)
+	pricingController := controllers.NewPricingController(pricingService)
 	monitorAlertService := services.NewMonitorAlertService(monitorAlertRepository, monitorRepository, eventRepository)
 	monitorAlertController := controllers.NewMonitorAlertController(monitorAlertService)
-	bus, err := ProvideEventBus(configConfig, logger)
-	if err != nil {
-		return nil, err
-	}
 	outbox := repositories.NewEventOutboxRepository(db)
 	publisher := ProvideEventPublisher(bus, outbox, logger)
 	monitorRunObserver := services.NewMonitorRunEvents(publisher, scoreRepository, monitorRepository, logger)
@@ -280,6 +299,9 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		AgentIdentityController:          agentIdentityController,
 		EventsController:                 eventsController,
 		ShadowAgentController:            shadowAgentController,
+		BudgetController:                 budgetController,
+		CostController:                   costController,
+		PricingController:                pricingController,
 		MonitorAlertController:           monitorAlertController,
 		MonitorScheduler:                 monitorSchedulerService,
 		AgentThunderReconciler:           agentThunderReconcilerService,
@@ -287,6 +309,8 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		MCPCapabilityDiscovery:           projectMCPCapabilityDiscoveryService,
 		ShadowAgentScanner:               shadowAgentScanner,
 		DeploymentTimeoutSweeper:         deploymentTimeoutSweeper,
+		BudgetUsage:                      budgetUsageService,
+		CostReports:                      costReportService,
 		ReconcileWorker:                  worker,
 		LLMTemplateStore:                 llmTemplateStore,
 		InfraResourceManager:             infraResourceManager,
@@ -370,7 +394,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	readSystemClientFunc := ProvideEnvThunderSecretReader(envThunderSystemClientRepository, v)
 	envThunderResolver := ProvideEnvThunderResolver(readSystemClientFunc, readThunderURLFunc)
 	llmProviderKind := services.NewLLMProviderKind()
-	llmProxyKind := services.NewLLMProxyKind(gatewayRepository, deploymentRepository)
+	llmProxyKind := services.NewLLMProxyKind(gatewayRepository, deploymentRepository, openChoreoClient)
 	mcpCapabilityDiscoveryRepository := repositories.NewMCPCapabilityDiscoveryRepository(db)
 	mcpProxyKind := services.NewMCPProxyKind(gatewayRepository, deploymentRepository, mcpCapabilityDiscoveryRepository)
 	txRunner := ProvideTxRunner(db)
@@ -432,7 +456,12 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	llmProviderTemplateRepository := ProvideLLMProviderTemplateRepository(db)
 	llmTemplateStore := services.NewLLMTemplateStore()
 	llmProviderTemplateService := services.NewLLMProviderTemplateService(llmProviderTemplateRepository, llmTemplateStore)
-	llmProviderService := services.NewLLMProviderService(db, llmProviderRepository, llmProviderTemplateRepository, llmTemplateStore, llmProxyRepository, artifactRepository, v, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, monitorLLMMappingRepository, llmProviderAPIKeyService, policyHubClient)
+	budgetRepository := repositories.NewBudgetRepository(db)
+	budgetUsageRepository := repositories.NewBudgetUsageRepository(db)
+	orgHandleLookup := ProvideBudgetOrgHandleLookup(ouHandleLookup)
+	budgetGatewayService := services.NewBudgetGatewayService(budgetRepository, gatewayRepository, gatewayEventsService, orgHandleLookup)
+	budgetService := services.NewBudgetService(budgetRepository, budgetUsageRepository, llmProviderRepository, apiKeyRepository, eventRepository, openChoreoClient, budgetGatewayService)
+	llmProviderService := services.NewLLMProviderService(db, llmProviderRepository, llmProviderTemplateRepository, llmTemplateStore, llmProxyRepository, artifactRepository, v, gatewayRepository, deploymentRepository, envAgentModelMappingRepository, monitorLLMMappingRepository, llmProviderAPIKeyService, policyHubClient, budgetService)
 	llmProviderDeploymentService := services.NewLLMProviderDeploymentService(txRunner, deploymentRepository, llmProviderRepository, llmProviderTemplateRepository, gatewayRepository, gatewayEventsService, core)
 	llmController := controllers.NewLLMController(llmProviderTemplateService, llmProviderService, llmProxyService, llmProviderDeploymentService, llmProxyDeploymentService, artifactRepository, openChoreoClient)
 	llmDeploymentController := controllers.NewLLMDeploymentController(llmProviderDeploymentService)
@@ -452,10 +481,23 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	projectMCPProxyService := services.NewProjectMCPProxyService(mcpProxyService, openChoreoClient, mcpCapabilityDiscoveryRepository)
 	mcpProxyScopeService := services.NewMCPProxyScopeService(mcpProxyScopeRepository, mcpProxyRepository, infraResourceManager, envThunderResolver, mcpProxyService, logger)
 	projectMCPProxyController := controllers.NewProjectMCPProxyController(projectMCPProxyService, mcpProxyScopeService, openChoreoClient)
-	deploymentAckHandler := ProvideDeploymentAckHandler(deploymentRepository, core)
+	budgetWarningRepository := repositories.NewBudgetWarningRepository()
+	bus, err := ProvideEventBus(configConfig, logger)
+	if err != nil {
+		return nil, err
+	}
+	budgetWarningService := services.NewBudgetWarningService(budgetWarningRepository, eventRepository, bus, orgHandleLookup, logger)
+	budgetUsageChangeHook := services.NewBudgetUsageChangeHook(budgetWarningService)
+	budgetUsageWrittenHook := services.NewBudgetUsageWrittenHook(budgetWarningService)
+	budgetUsageService := services.NewConfiguredBudgetUsageService(budgetRepository, budgetUsageRepository, gatewayRepository, budgetUsageChangeHook, budgetUsageWrittenHook, cfg)
+	costUsageRepository := repositories.NewCostUsageRepository(db)
+	costReportService := services.NewConfiguredCostReportService(costUsageRepository, gatewayRepository, cfg)
+	deploymentAckHandler := ProvideDeploymentAckHandler(deploymentRepository, core, budgetUsageService, costReportService)
 	webSocketController := ProvideWebSocketController(manager, eventHub, platformGatewayService, deploymentAckHandler, configConfig)
 	gatewayInternalAPIService := services.NewGatewayInternalAPIService(llmProviderRepository, llmProxyRepository, deploymentRepository, artifactRepository, gatewayRepository, infraResourceManager, v, core)
-	gatewayInternalController := controllers.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository)
+	modelPriceRepository := repositories.NewModelPriceRepository(db)
+	pricingService := services.NewPricingService(modelPriceRepository)
+	gatewayInternalController := controllers.NewGatewayInternalController(platformGatewayService, gatewayInternalAPIService, apiKeyRepository, aiApplicationRepository, budgetGatewayService, pricingService)
 	monitorController := controllers.NewMonitorController(monitorManagerService)
 	monitorScoresService := services.NewMonitorScoresService(scoreRepository, monitorRepository, logger)
 	monitorScoresController := controllers.NewMonitorScoresController(monitorScoresService)
@@ -480,19 +522,19 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	mcpProxyScopeController := controllers.NewMCPProxyScopeController(mcpProxyScopeService)
 	agentIdentityController := controllers.NewAgentIdentityController(envThunderResolver, agentThunderClientRepository, mcpProxyRepository, mcpProxyScopeRepository, mcpProxyService)
 	registry := ProvideDestinationDrivers(configConfig)
-	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, v, logger)
+	eventDestinationService := services.NewEventDestinationService(eventRepository, registry, v, logger, budgetService)
 	eventsController := controllers.NewEventsController(eventDestinationService, eventSubscriptionService)
 	shadowAgentRepository := repositories.NewShadowAgentRepository(db)
 	shadowConnectors := ProvideShadowConnectors(configConfig, logger)
 	shadowScanRunner := services.NewShadowScanRunner(configConfig, logger)
 	shadowAgentService := services.NewShadowAgentServiceWithScanRunner(shadowAgentRepository, shadowConnectors, agentManagerService, v, logger, shadowScanRunner)
 	shadowAgentController := controllers.NewShadowAgentController(shadowAgentService)
+	budgetController := controllers.NewBudgetController(budgetService)
+	costService := services.NewCostService(costUsageRepository)
+	costController := controllers.NewCostController(costService)
+	pricingController := controllers.NewPricingController(pricingService)
 	monitorAlertService := services.NewMonitorAlertService(monitorAlertRepository, monitorRepository, eventRepository)
 	monitorAlertController := controllers.NewMonitorAlertController(monitorAlertService)
-	bus, err := ProvideEventBus(configConfig, logger)
-	if err != nil {
-		return nil, err
-	}
 	outbox := repositories.NewEventOutboxRepository(db)
 	publisher := ProvideEventPublisher(bus, outbox, logger)
 	monitorRunObserver := services.NewMonitorRunEvents(publisher, scoreRepository, monitorRepository, logger)
@@ -543,6 +585,9 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		AgentIdentityController:          agentIdentityController,
 		EventsController:                 eventsController,
 		ShadowAgentController:            shadowAgentController,
+		BudgetController:                 budgetController,
+		CostController:                   costController,
+		PricingController:                pricingController,
 		MonitorAlertController:           monitorAlertController,
 		MonitorScheduler:                 monitorSchedulerService,
 		AgentThunderReconciler:           agentThunderReconcilerService,
@@ -550,6 +595,8 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		MCPCapabilityDiscovery:           projectMCPCapabilityDiscoveryService,
 		ShadowAgentScanner:               shadowAgentScanner,
 		DeploymentTimeoutSweeper:         deploymentTimeoutSweeper,
+		BudgetUsage:                      budgetUsageService,
+		CostReports:                      costReportService,
 		ReconcileWorker:                  worker,
 		LLMTemplateStore:                 llmTemplateStore,
 		InfraResourceManager:             infraResourceManager,
@@ -601,7 +648,7 @@ var clientProviderSet = wire.NewSet(
 )
 
 var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewAgentKindService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, ProvideGitCredentialsService, services.NewRepositoryService, services.NewMonitorExecutor, services.NewMonitorManagerService, ProvideThunderConfig, services.NewMonitorSchedulerService, ProvideAgentIdentityInjectionServiceWithEndpointResolver, services.NewAgentThunderReconcilerService, services.NewA2ACardFetcher, services.NewA2ACardReconcilerService, services.NewProjectMCPCapabilityDiscoveryService, services.NewConfiguredDeploymentTimeoutSweeper, services.NewA2AAgentCardService, ProvideTxRunner, services.NewAgentExposurePublisher, services.NewA2APublisher, services.NewA2AProxyService, ProvideA2AProxyHooks, services.NewEvaluatorManagerService, services.NewEnvironmentService, ProvidePlatformGatewayService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewLLMProxyService, services.NewLLMProviderDeploymentService, services.NewLLMProviderAPIKeyService, services.NewLLMProxyAPIKeyService, services.NewAgentAPIKeyService, services.NewLLMProxyDeploymentService, services.NewMCPProxyService, ProvidePolicyHubClient, services.NewProjectMCPProxyService, services.NewMCPProxyScopeService, wire.Bind(new(services.MCPProxyRedeployer), new(*services.MCPProxyService)), wire.Bind(new(controllers.MCPResourceServerIdentifierResolver), new(*services.MCPProxyService)), services.NewGatewayInternalAPIService, services.NewMonitorScoresService, services.NewBuildPublisherService, services.NewCatalogService, services.NewLLMProxyProvisioner, services.NewAgentConfigurationService, services.NewLLMTemplateStore, services.NewGitSecretService, services.NewAIApplicationService, ProvideEventBus,
-	ProvideEventPublisher, repositories.NewEventOutboxRepository, services.NewMonitorRunEvents, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewMonitorAlertService, services.NewMonitorAlertProcessor, ProvideShadowConnectors, services.NewShadowScanRunner, services.NewShadowAgentServiceWithScanRunner, wire.Bind(new(services.ShadowAgentLookup), new(services.AgentManagerService)), services.NewShadowAgentScanner,
+	ProvideEventPublisher, repositories.NewEventOutboxRepository, services.NewMonitorRunEvents, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewMonitorAlertService, services.NewMonitorAlertProcessor, ProvideShadowConnectors, services.NewShadowScanRunner, services.NewShadowAgentServiceWithScanRunner, wire.Bind(new(services.ShadowAgentLookup), new(services.AgentManagerService)), services.NewShadowAgentScanner, services.NewBudgetService, ProvideBudgetOrgHandleLookup, services.NewBudgetGatewayService, wire.Bind(new(services.BudgetGatewayNotifier), new(services.BudgetGatewayService)), services.NewPricingService, services.NewCostService, services.NewConfiguredBudgetUsageService, services.NewConfiguredCostReportService, services.NewBudgetWarningService, services.NewBudgetUsageChangeHook, services.NewBudgetUsageWrittenHook, wire.Bind(new(services.BudgetReferenceGuard), new(services.BudgetService)),
 )
 
 var instrumentationProviderSet = wire.NewSet(
@@ -610,7 +657,7 @@ var instrumentationProviderSet = wire.NewSet(
 	ProvideDefaultPythonVersion,
 )
 
-var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewAgentKindController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewRepositoryController, controllers.NewEnvironmentController, controllers.NewGatewayController, controllers.NewLLMController, controllers.NewLLMDeploymentController, controllers.NewLLMProviderAPIKeyController, controllers.NewLLMProxyAPIKeyController, controllers.NewAgentAPIKeyController, controllers.NewA2AAgentCardController, controllers.NewA2AProxyController, controllers.NewLLMProxyDeploymentController, controllers.NewMCPProxyController, controllers.NewProjectMCPProxyController, ProvideWebSocketController, controllers.NewGatewayInternalController, controllers.NewMonitorController, controllers.NewMonitorScoresController, controllers.NewMonitorScoresPublisherController, controllers.NewBuildPublisherController, controllers.NewEvaluatorController, controllers.NewCatalogController, ProvideAgentBuildOptionsController, controllers.NewAgentConfigurationController, controllers.NewGitSecretController, controllers.NewIdentityController, controllers.NewMCPProxyScopeController, controllers.NewAgentIdentityController, controllers.NewEventsController, controllers.NewMonitorAlertController, controllers.NewShadowAgentController)
+var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewAgentKindController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewRepositoryController, controllers.NewEnvironmentController, controllers.NewGatewayController, controllers.NewLLMController, controllers.NewLLMDeploymentController, controllers.NewLLMProviderAPIKeyController, controllers.NewLLMProxyAPIKeyController, controllers.NewAgentAPIKeyController, controllers.NewA2AAgentCardController, controllers.NewA2AProxyController, controllers.NewLLMProxyDeploymentController, controllers.NewMCPProxyController, controllers.NewProjectMCPProxyController, ProvideWebSocketController, controllers.NewGatewayInternalController, controllers.NewMonitorController, controllers.NewMonitorScoresController, controllers.NewMonitorScoresPublisherController, controllers.NewBuildPublisherController, controllers.NewEvaluatorController, controllers.NewCatalogController, ProvideAgentBuildOptionsController, controllers.NewAgentConfigurationController, controllers.NewGitSecretController, controllers.NewIdentityController, controllers.NewMCPProxyScopeController, controllers.NewAgentIdentityController, controllers.NewEventsController, controllers.NewMonitorAlertController, controllers.NewShadowAgentController, controllers.NewBudgetController, controllers.NewCostController, controllers.NewPricingController)
 
 var testClientProviderSet = wire.NewSet(
 	ProvideTestOpenChoreoClient,
@@ -858,7 +905,7 @@ var repositoryProviderSet = wire.NewSet(
 	ProvideAIApplicationRepository,
 	ProvideAgentThunderClientRepository,
 	ProvideEnvThunderSystemClientRepository,
-	ProvideEnvThunderURLRepository, repositories.NewMCPProxyScopeRepository, repositories.NewEventRepository, repositories.NewMonitorAlertRepository, repositories.NewShadowAgentRepository,
+	ProvideEnvThunderURLRepository, repositories.NewMCPProxyScopeRepository, repositories.NewEventRepository, repositories.NewMonitorAlertRepository, repositories.NewShadowAgentRepository, repositories.NewBudgetRepository, repositories.NewBudgetUsageRepository, repositories.NewBudgetWarningRepository, repositories.NewCostUsageRepository, repositories.NewModelPriceRepository,
 )
 
 var reconcileProviderSet = wire.NewSet(services.NewLLMProviderKind, services.NewLLMProxyKind, services.NewMCPProxyKind, services.NewPlatformAgentExposures, services.NewA2AAgentKind, services.NewRestAgentKind, ProvideReconcileKinds,
@@ -926,9 +973,17 @@ func ProvideWebSocketController(
 	return controllers.NewWebSocketController(manager, hub, gatewayService, ackHandler, rateLimitCount)
 }
 
-// ProvideDeploymentAckHandler creates a new deployment ack handler that runs the reconcile kinds' after-live hooks.
-func ProvideDeploymentAckHandler(deploymentRepo repositories.DeploymentRepository, core *reconcile.Core) *services.DeploymentAckHandler {
-	return services.NewDeploymentAckHandler(deploymentRepo, core.AfterLive())
+// ProvideDeploymentAckHandler creates a new deployment ack handler that runs the reconcile kinds' after-live hooks
+// and hands the usage gateways report (budget.usage) to the budget usage service and their cost
+// batches (cost.report) to the cost report service.
+func ProvideDeploymentAckHandler(
+	deploymentRepo repositories.DeploymentRepository, core *reconcile.Core, usage services.BudgetUsageService,
+	costs services.CostReportService,
+) *services.DeploymentAckHandler {
+	h := services.NewDeploymentAckHandler(deploymentRepo, core.AfterLive())
+	h.RegisterMessageHandler(models.GatewayMessageBudgetUsage, usage)
+	h.RegisterMessageHandler(models.GatewayMessageCostReport, costs)
+	return h
 }
 
 // ProvideReconcileKinds lists the gateway artifact kinds the reconcile core deploys.
@@ -1223,6 +1278,12 @@ func ProvideOUHandleLookup(client2 thundersvc.IdentityClient) middleware.OUHandl
 		}
 		return handle, err
 	}
+}
+
+// ProvideBudgetOrgHandleLookup gives the budget services the organization lookup, for the handle in
+// the organization annotation of the budgets gateways get and push.
+func ProvideBudgetOrgHandleLookup(lookup middleware.OUHandleLookup) services.OrgHandleLookup {
+	return services.OrgHandleLookup(lookup)
 }
 
 // ProvideTestOUHandleLookup uses the test's lookup when it supplies one, and
