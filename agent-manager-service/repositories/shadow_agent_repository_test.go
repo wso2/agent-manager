@@ -492,7 +492,7 @@ func TestShadowScansOneActivePerOrgAndLeases(t *testing.T) {
 	ok, err := repo.FinishScan(ctx, s1)
 	require.NoError(t, err)
 	assert.True(t, ok, "a running scan is finished")
-	s2 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{"c"}}
+	s2 := &models.ShadowScan{ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued, ConnectionIDs: []string{}}
 	require.NoError(t, repo.CreateScan(ctx, s2), "a new scan can be queued once the last one finished")
 	latest, err := repo.LatestScan(ctx, ou)
 	require.NoError(t, err)
@@ -1422,6 +1422,144 @@ func TestShadowDeleteConnectionEndsItsPendingScans(t *testing.T) {
 	got, err = repo.GetScan(ctx, ou, otherScan.ID)
 	require.NoError(t, err)
 	assert.Equal(t, models.ShadowScanPending, got.Status)
+}
+
+func TestShadowCreateScanRefusesAConnectionThatNoLongerExists(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newShadowConnection(t, repo, ou, "OpenAI")
+	gone := newShadowConnection(t, repo, ou, "Anthropic")
+	deleted, err := repo.DeleteConnection(ctx, ou, gone.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+
+	s := &models.ShadowScan{
+		ID: uuid.New(), OUID: ou, Status: models.ShadowScanQueued,
+		ConnectionIDs: []string{c.ID.String(), gone.ID.String()},
+	}
+	err = repo.CreateScan(ctx, s)
+	require.ErrorIs(t, err, utils.ErrInvalidInput)
+	var n int64
+	require.NoError(t, db.GetDB().Model(&models.ShadowScan{}).Where("ou_id = ?", ou).Count(&n).Error)
+	assert.Zero(t, n, "no scan is saved")
+
+	// Another org's connection counts as missing too.
+	other := &models.ShadowScan{
+		ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Status: models.ShadowScanQueued,
+		ConnectionIDs: []string{c.ID.String()},
+	}
+	require.ErrorIs(t, repo.CreateScan(ctx, other), utils.ErrInvalidInput)
+}
+
+// newCloudScan records a scan of the connections with status, removed when
+// the test ends, before the connections are.
+func newCloudScan(t *testing.T, repo ShadowAgentRepository, ouID, status string, connIDs ...uuid.UUID) uuid.UUID {
+	t.Helper()
+	ids := make([]string, 0, len(connIDs))
+	for _, id := range connIDs {
+		ids = append(ids, id.String())
+	}
+	s := &models.ShadowScan{ID: uuid.New(), OUID: ouID, Status: status, ConnectionIDs: ids}
+	require.NoError(t, repo.CreateScan(context.Background(), s))
+	t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", s.ID) })
+	return s.ID
+}
+
+// A queued or running scan may hold a connection's credential, so the
+// connection cannot be deleted, nor its credential or endpoints changed,
+// until the scan ends. A finished scan, a scan of other connections and a
+// pending source code scan do not stop either.
+func TestShadowConnectionLockedWhileScanned(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+
+	for _, status := range []string{models.ShadowScanQueued, models.ShadowScanRunning} {
+		t.Run(status+" scan blocks", func(t *testing.T) {
+			ou := "ou-" + uuid.NewString()
+			c := newShadowConnection(t, repo, ou, "OpenAI")
+			other := newShadowConnection(t, repo, ou, "Anthropic")
+			newCloudScan(t, repo, ou, status, other.ID, c.ID)
+
+			deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+			require.ErrorIs(t, err, utils.ErrShadowConnectionScanActive)
+			assert.False(t, deleted)
+			_, err = repo.GetConnection(ctx, ou, c.ID)
+			require.NoError(t, err, "the connection is kept")
+
+			changed := *c
+			changed.SecretEncrypted = []byte("new ciphertext")
+			err = repo.UpdateConnection(ctx, &changed, true)
+			require.ErrorIs(t, err, utils.ErrShadowConnectionCredentialScanActive)
+			got, err := repo.GetConnection(ctx, ou, c.ID)
+			require.NoError(t, err)
+			assert.Equal(t, []byte("ciphertext"), got.SecretEncrypted, "the credential is kept")
+
+			renamed := *c
+			renamed.Name = "OpenAI renamed"
+			require.NoError(t, repo.UpdateConnection(ctx, &renamed, false), "a rename is not refused")
+			got, err = repo.GetConnection(ctx, ou, c.ID)
+			require.NoError(t, err)
+			assert.Equal(t, "OpenAI renamed", got.Name)
+		})
+	}
+
+	t.Run("a finished scan or another connection's scan does not block", func(t *testing.T) {
+		ou := "ou-" + uuid.NewString()
+		c := newShadowConnection(t, repo, ou, "OpenAI")
+		other := newShadowConnection(t, repo, ou, "Anthropic")
+		newCloudScan(t, repo, ou, models.ShadowScanSucceeded, c.ID)
+		newCloudScan(t, repo, ou, models.ShadowScanFailed, c.ID)
+		newCloudScan(t, repo, ou, models.ShadowScanRunning, other.ID)
+		// Another org's running scan naming the same connection ID, written
+		// directly: CreateScan refuses a connection of another org.
+		foreign := &models.ShadowScan{
+			ID: uuid.New(), OUID: "ou-" + uuid.NewString(),
+			Status: models.ShadowScanRunning, ConnectionIDs: []string{c.ID.String()},
+			Results: []models.ShadowScanConnectionResult{},
+		}
+		require.NoError(t, db.GetDB().Create(foreign).Error)
+		t.Cleanup(func() { db.GetDB().Exec("DELETE FROM shadow_scans WHERE id = ?", foreign.ID) })
+
+		changed := *c
+		changed.SecretEncrypted = []byte("new ciphertext")
+		require.NoError(t, repo.UpdateConnection(ctx, &changed, true))
+		got, err := repo.GetConnection(ctx, ou, c.ID)
+		require.NoError(t, err)
+		assert.Equal(t, []byte("new ciphertext"), got.SecretEncrypted)
+
+		deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+		require.NoError(t, err)
+		assert.True(t, deleted)
+	})
+
+	t.Run("a pending source code scan does not block, and is failed by the delete", func(t *testing.T) {
+		ou := "ou-" + uuid.NewString()
+		c := newSourceConnection(t, repo, ou, "repos")
+		pending := newPendingScan(t, repo, ou, c.ID)
+
+		changed := *c
+		changed.Config.Endpoints = map[string]string{"api": "https://api.github.com/v2"}
+		require.NoError(t, repo.UpdateConnection(ctx, &changed, true))
+
+		deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+		require.NoError(t, err)
+		assert.True(t, deleted)
+		got, err := repo.GetScan(ctx, ou, pending.ID)
+		require.NoError(t, err)
+		assert.Equal(t, models.ShadowScanFailed, got.Status)
+		require.Len(t, got.Results, 1)
+		assert.Equal(t, models.ShadowScanPlatformDeletedMessage, got.Results[0].Message)
+	})
+
+	t.Run("a credential change of a missing connection is not found", func(t *testing.T) {
+		missing := models.ShadowConnection{
+			ID: uuid.New(), OUID: "ou-" + uuid.NewString(), Name: "gone",
+			Config: models.ShadowConnectionConfig{Endpoints: map[string]string{}}, SecretHints: map[string]string{},
+		}
+		assert.True(t, IsShadowNotFound(repo.UpdateConnection(ctx, &missing, true)))
+		assert.True(t, IsShadowNotFound(repo.UpdateConnection(ctx, &missing, false)))
+	})
 }
 
 // A pending scan older than the life of its token takes no publish with a
