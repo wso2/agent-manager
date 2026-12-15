@@ -32,7 +32,7 @@ import { useSelectedEnvironmentParam } from "./useSelectedEnvironmentParam";
 
 export const ExternalAgentOverview = () => {
   const { agentId, orgId, projectId } = useParams();
-  // Opened by modules' overview actions, such as observability's "Configure observability".
+  // Opened by modules' overview actions, such as observability's "Configure instrumentation".
   const setupDrawer = useSetupAgentDrawer();
 
   const {

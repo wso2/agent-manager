@@ -19,7 +19,7 @@
 import { fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, useLocation } from "react-router-dom";
 import { describe, expect, it } from "vitest";
-import { ConfigureObservabilityButton } from "./ConfigureObservabilityButton";
+import { SetupInstrumentationButton } from "./SetupInstrumentationButton";
 
 const BASE = "/org/o/project/p/agents/a";
 const ids = { orgId: "o", projectId: "p", agentId: "a", envId: "dev" };
@@ -32,16 +32,16 @@ const Where = () => {
 const renderButton = (external: boolean, variant: "text" | "outlined" = "text") =>
   render(
     <MemoryRouter initialEntries={[`${BASE}?env=dev`]}>
-      <ConfigureObservabilityButton {...ids} external={external} variant={variant} />
+      <SetupInstrumentationButton {...ids} external={external} variant={variant} />
       <Where />
     </MemoryRouter>,
   );
 
-describe("ConfigureObservabilityButton", () => {
+describe("SetupInstrumentationButton", () => {
   it("opens the Set up agent drawer for an external agent, keeping the URL's other params", () => {
     renderButton(true);
 
-    fireEvent.click(screen.getByRole("button", { name: "Configure observability" }));
+    fireEvent.click(screen.getByRole("button", { name: "Configure instrumentation" }));
 
     expect(screen.getByTestId("where")).toHaveTextContent(`${BASE}?env=dev&setup=true`);
   });
@@ -50,14 +50,14 @@ describe("ConfigureObservabilityButton", () => {
     renderButton(false);
 
     expect(
-      screen.queryByRole("button", { name: "Configure observability" }),
+      screen.queryByRole("button", { name: "Configure instrumentation" }),
     ).not.toBeInTheDocument();
   });
 
   it("takes the header's variant", () => {
     renderButton(true, "outlined");
 
-    expect(screen.getByRole("button", { name: "Configure observability" })).toHaveClass(
+    expect(screen.getByRole("button", { name: "Configure instrumentation" })).toHaveClass(
       "MuiButton-outlined",
     );
   });

@@ -97,13 +97,13 @@ export const tracesPlugin: PluginManifest = {
     {
       // External agent overview headers: opens the Set up agent drawer above.
       type: "panel",
-      id: "overview-configure-observability",
+      id: "overview-setup-instrumentation",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewActions,
       order: 10,
       useActivation: useObservabilityModule,
       load: () =>
         import("./index").then((m) => ({
-          default: m.ConfigureObservabilityButton as ComponentType,
+          default: m.SetupInstrumentationButton as ComponentType,
         })),
     },
     {

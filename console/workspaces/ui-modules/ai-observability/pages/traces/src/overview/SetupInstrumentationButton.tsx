@@ -28,7 +28,7 @@ import {
  * agent's key and shows how to send traces with it (this module's setup steps). A
  * platform-hosted agent is traced by the platform, so it gets no button.
  */
-export function ConfigureObservabilityButton({ external, variant }: AgentOverviewActionProps) {
+export function SetupInstrumentationButton({ external, variant }: AgentOverviewActionProps) {
   const setupDrawer = useSetupAgentDrawer();
   if (!external) return null;
   return (
@@ -39,7 +39,7 @@ export function ConfigureObservabilityButton({ external, variant }: AgentOvervie
       onClick={setupDrawer.open}
       sx={variant === "outlined" ? { borderRadius: 999 } : undefined}
     >
-      Configure observability
+      Configure instrumentation
     </Button>
   );
 }

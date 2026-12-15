@@ -91,7 +91,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
   const navigate = useNavigate();
   const { canWrite } = useResourceAccess("agent");
   const { status } = useAgentSetupState(orgId, projectId, agentId, envId);
-  // Buttons other modules add, such as observability's "Configure observability".
+  // Buttons other modules add, such as observability's "Configure instrumentation".
   const actions = useAgentOverviewActions({
     orgId, projectId, agentId, envId, external, variant: "outlined",
   });

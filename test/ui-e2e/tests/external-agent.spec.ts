@@ -30,5 +30,5 @@ test('register an external agent and copy its connection token', async ({ page, 
 
   await drawer.close.click();
   await expect(drawer.root).toBeHidden();
-  await expect(new AgentOverviewPage(page).configureObservability).toBeVisible();
+  await expect(new AgentOverviewPage(page).setupInstrumentation).toBeVisible();
 });

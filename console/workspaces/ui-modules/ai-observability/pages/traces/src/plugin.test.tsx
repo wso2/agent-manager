@@ -25,7 +25,7 @@ import {
   type PluginRouteContribution,
 } from "@agent-management-platform/types";
 import { tracesPlugin } from "./plugin";
-import { ConfigureObservabilityButton } from "./overview/ConfigureObservabilityButton";
+import { SetupInstrumentationButton } from "./overview/SetupInstrumentationButton";
 
 describe("tracesPlugin", () => {
   const byId = Object.fromEntries(tracesPlugin.contributions.map((c) => [c.id, c]));
@@ -48,8 +48,8 @@ describe("tracesPlugin", () => {
     });
   });
 
-  it("adds Configure observability to agent overviews only while the module is on", async () => {
-    const action = byId["overview-configure-observability"] as PluginPanelContribution;
+  it("adds Configure instrumentation to agent overviews only while the module is on", async () => {
+    const action = byId["overview-setup-instrumentation"] as PluginPanelContribution;
     expect(action).toMatchObject({
       type: "panel",
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewActions,
@@ -59,7 +59,7 @@ describe("tracesPlugin", () => {
       (byId["setup-agent-steps"] as PluginPanelContribution).useActivation,
     );
     const { default: Button } = await action.load();
-    expect(Button).toBe(ConfigureObservabilityButton);
+    expect(Button).toBe(SetupInstrumentationButton);
   });
 
   it("loads the coming-soon page without a further chunk", async () => {

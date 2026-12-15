@@ -32,10 +32,10 @@ export class RegisterAgentPage {
 export class AgentOverviewPage {
   // Reopens the setup drawer (?setup=true): in the setup checklist's title row while
   // nothing is configured, then in the agent map's header.
-  readonly configureObservability: Locator;
+  readonly setupInstrumentation: Locator;
 
   constructor(readonly page: Page) {
-    this.configureObservability = page.getByRole('button', { name: 'Configure observability' });
+    this.setupInstrumentation = page.getByRole('button', { name: 'Configure instrumentation' });
   }
 
   async goto(project: string, agent: string): Promise<void> {

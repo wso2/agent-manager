@@ -55,7 +55,7 @@ export interface AgentMapProps extends AgentMapData, AgentMapAddActions {
   title?: ReactNode;
   /** Shown beside the title. Defaults to the counts ("5 interfaces · 7 skills · …"). */
   summary?: ReactNode;
-  /** Header actions, top right (e.g. "Configure observability"). */
+  /** Header actions, top right (e.g. "Configure instrumentation"). */
   actions?: ReactNode;
   /** Height of the canvas in px. Defaults to 640. */
   height?: number;

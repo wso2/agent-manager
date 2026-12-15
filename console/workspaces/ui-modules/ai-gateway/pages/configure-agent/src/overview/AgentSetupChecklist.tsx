@@ -105,7 +105,7 @@ export function AgentSetupChecklist({
   orgId, projectId, agentId, envId, external,
 }: AgentSetupChecklistProps) {
   const { status, isA2A } = useAgentSetupState(orgId, projectId, agentId, envId);
-  // Buttons other modules add, such as observability's "Configure observability".
+  // Buttons other modules add, such as observability's "Configure instrumentation".
   const actions = useAgentOverviewActions({
     orgId, projectId, agentId, envId, external, variant: "text",
   });
