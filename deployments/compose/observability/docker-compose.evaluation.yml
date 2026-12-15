@@ -1,0 +1,84 @@
+# Evaluation in hybrid mode: adds an evaluation runner to the data plane on
+# its own machine, so monitor runs are scored. Not in the release bundle: the
+# runner's image is built from a checkout, with
+# `make -C evaluation-job docker-build TAG=dev`, or named in
+# AMP_EVALUATION_RUNNER_IMAGE. Add this file from this directory:
+#
+#   docker compose -f docker-compose.yml -f docker-compose.evaluation.yml up -d --wait
+#
+# Without this file no runner starts, and monitor runs wait until they fail
+# after 30 minutes. More runners score more batches at once:
+# `--scale evaluation-runner=3`.
+#
+# The runner asks observability-query for work on its runner port (8081),
+# which is published nowhere, with the runner token observability-init makes.
+
+services:
+  # Scores one batch at a time: built-in evaluators and LLM judges in the
+  # harness, custom code in its sandbox (see evaluation-job/README.md). It has
+  # no published port and no fixed name, so it scales.
+  evaluation-runner:
+    image: ${AMP_EVALUATION_RUNNER_IMAGE:-amp-evaluation-runner:dev}
+    environment:
+      # observability-query's runner port, on the network the two alone share.
+      EVALUATION_CONTROLLER_URL: http://observability-query:8081
+      EVALUATION_RUNNER_TOKEN_FILE: /amp/runner/runner-token
+      # off turns custom code off for the whole install; built-ins and judges
+      # still run.
+      EVALUATION_RUNNER_CUSTOM_CODE: ${EVALUATION_RUNNER_CUSTOM_CODE:-on}
+    # The harness changes user for each sandbox call, so it keeps SETUID and
+    # SETGID, and KILL to end a call's processes; nothing else.
+    cap_drop: [ALL]
+    cap_add: [SETUID, SETGID, KILL]
+    security_opt: [no-new-privileges:true]
+    read_only: true
+    ipc: none
+    mem_limit: 1g
+    memswap_limit: 1g
+    pids_limit: 256
+    cpus: 1
+    tmpfs:
+      - /tmp:size=16m,mode=0700
+      # The sandbox's working folders, owned by its user.
+      - /sandbox:size=64m,mode=0755,uid=47110,gid=47110,nr_inodes=4096
+      # No POSIX message queues for the sandbox.
+      - /dev/mqueue:ro,size=4k,mode=0755
+    volumes:
+      # The runners' copy of the runner token: the runner's own, mode 0600 in
+      # a folder only it opens, so the sandbox user can't read it.
+      - observability-runner-files:/amp/runner:ro
+    depends_on:
+      observability-init:
+        condition: service_completed_successfully
+      observability-query:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python3", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8080/healthz', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+    networks: [observability-evaluation, observability-judge]
+    restart: unless-stopped
+
+  # Writes the runners' copy of the runner token into a volume only the
+  # runners mount. It stays root's, the user the runner runs as.
+  observability-init:
+    volumes:
+      - observability-runner-files:/out/runner
+
+  # Its runner port, 8081, is reachable on this network only.
+  observability-query:
+    networks: [observability-evaluation]
+
+volumes:
+  observability-runner-files:
+
+networks:
+  # The runners and observability-query only: batches out, scores in.
+  # Internal: no route out, and nothing else on it.
+  observability-evaluation:
+    internal: true
+  # The runners' route out to the AI Gateway, which is on Agent Manager's
+  # machine: judge calls go there. Nothing else is on this network. Allow the
+  # runner out only to the gateway's host, in this machine's firewall.
+  observability-judge: {}

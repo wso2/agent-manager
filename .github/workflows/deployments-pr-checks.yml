@@ -321,6 +321,58 @@ jobs:
             <(jq -S '.services["observability-setup-sql"] | del(.command, .entrypoint, .profiles)' <<<"$sql")
         shell: bash
 
+      # The evaluation overlays, on one machine and in hybrid mode: one
+      # runner with no published port and no fixed name, so it scales; the
+      # runner port published by nothing; the runner token's volume mounted
+      # by the runner, read-only, and by init alone; a network only the
+      # runner and observability-query share; and judge calls through the AI
+      # Gateway on one machine, or a route out in hybrid mode.
+      - name: Check the evaluation overlays
+        working-directory: deployments/compose
+        run: |
+          set -euo pipefail
+          # Without the profile, or without the overlay, no runner is there.
+          test -z "$(docker compose -f docker-compose.yml -f docker-compose.evaluation.yml config --services | grep -x evaluation-runner || true)"
+          test -z "$(docker compose --profile observability config --services | grep -x evaluation-runner || true)"
+          main="$(docker compose -f docker-compose.yml -f docker-compose.evaluation.yml --profile observability config --format json)"
+          hybrid="$(cd observability && OBSERVABILITY_QUERY_CREDENTIAL=sample-credential \
+            docker compose -f docker-compose.yml -f docker-compose.evaluation.yml config --format json)"
+          for cfg in "$main" "$hybrid"; do
+            runner() { jq -r ".services[\"evaluation-runner\"] | $1" <<<"$cfg"; }
+            test "$(runner '.ports // [] | length')" = 0
+            test "$(runner '.container_name // ""')" = ""
+            test "$(runner '.deploy.replicas // 1')" = 1
+            # Nothing publishes the runner port, and the runner calls it.
+            test -z "$(jq -r '.services[].ports[]? | select(.target == 8081) | .target' <<<"$cfg")"
+            test "$(runner '.environment.EVALUATION_CONTROLLER_URL')" = http://observability-query:8081
+            # The token is a file, in no container's environment.
+            test "$(runner '.environment.EVALUATION_RUNNER_TOKEN_FILE')" = /amp/runner/runner-token
+            test -z "$(jq -r '.services[].environment // {} | keys[] | select(test("RUNNER_TOKEN$"))' <<<"$cfg")"
+            test "$(jq -r '[.services | to_entries[] | select(any(.value.volumes[]?; .source == "observability-runner-files"))
+              | "\(.key)=\([.value.volumes[] | select(.source == "observability-runner-files") | "\(.target):\(.read_only // false)"] | join(","))"] | sort | join(" ")' <<<"$cfg")" = \
+              "evaluation-runner=/amp/runner:true observability-init=/out/runner:false"
+            # The old container settings.
+            test "$(runner '[.read_only, (.cap_drop | join(",")), (.cap_add | sort | join(",")), .mem_limit, .memswap_limit, .pids_limit, .ipc] | join(" ")')" = \
+              "true ALL KILL,SETGID,SETUID 1073741824 1073741824 256 none"
+            test "$(runner '.security_opt | join(",")')" = no-new-privileges:true
+            test "$(runner '.healthcheck.test | join(" ")' | grep -c healthz)" = 1
+            # The runner and observability-query alone share a network, which is internal.
+            test "$(jq -r '[.services | to_entries[] | select(.value.networks | has("observability-evaluation")) | .key] | sort | join(",")' <<<"$cfg")" = \
+              evaluation-runner,observability-query
+            test "$(jq -r '.networks["observability-evaluation"].internal' <<<"$cfg")" = true
+            test "$(runner '.networks | keys | join(",")')" = observability-evaluation,observability-judge
+          done
+          # On one machine judge calls reach the AI Gateway alone, on an
+          # internal network; in hybrid mode the runner has a route out.
+          test "$(jq -r '[.services | to_entries[] | select(.value.networks | has("observability-judge")) | .key] | sort | join(",")' <<<"$main")" = \
+            evaluation-runner,gateway-runtime
+          test "$(jq -r '.networks["observability-judge"].internal' <<<"$main")" = true
+          test "$(jq -r '[.services | to_entries[] | select(.value.networks | has("observability-judge")) | .key] | join(",")' <<<"$hybrid")" = evaluation-runner
+          test "$(jq -r '.networks["observability-judge"].internal // false' <<<"$hybrid")" = false
+          # The same runner in both, but for its profile.
+          diff <(jq -S '.services["evaluation-runner"] | del(.profiles)' <<<"$main") <(jq -S '.services["evaluation-runner"] | del(.profiles)' <<<"$hybrid")
+        shell: bash
+
       # The stop targets name every profile, so they stop the optional
       # modules' containers too; their Compose commands load, -core's included.
       - name: Check the stop targets' Compose commands
@@ -353,6 +405,8 @@ jobs:
           cd unpacked/choreo-ai-gateway-0.0.0-check
           test ! -e secrets
           test ! -e docker-compose.build.yml && test ! -e docker-compose.dev.yml && test ! -e docker-compose.core.yml
+          # The evaluation runner's image is built from source, so its overlays stay out.
+          test ! -e docker-compose.evaluation.yml && test ! -e observability/docker-compose.evaluation.yml
           # One Compose file, with the bundled ClickHouse and the data plane's
           # settings file.
           test -z "$(ls docker-compose.observability*.yml 2>/dev/null || true)"
@@ -436,10 +490,19 @@ jobs:
           # certificate, for observability-query alone.
           grep -qx 'query.core-insecure-skip-verify: "true"' "$query"
           test -z "$(grep core-insecure "$migrate" || true)"
-          # No key names a password; values, such as URLs, are not read.
+          # No key names a password; values, such as URLs, are not read. A key
+          # that names a secret's file, such as the runner token's, is fine.
           for f in "$migrate" "$query"; do
-            test -z "$(grep -v '^#' "$f" | cut -d: -f1 | grep -iE 'password|secret|token' || true)"
+            test -z "$(grep -v '^#' "$f" | cut -d: -f1 | grep -iE 'password|secret|token' | grep -v -- '-file$' || true)"
           done
+          # The runner port and the runner token's file, and the token itself,
+          # 0600, the same in observability-query's folder and the runners'.
+          grep -qx 'query.runner-listen: :8081' "$query"
+          grep -qx 'query.runner-token-file: /amp/query/runner-token' "$query"
+          test "$(wc -c < "$work/out/query/runner-token")" -ge 64
+          cmp "$work/out/query/runner-token" "$work/out/runner/runner-token"
+          test "$(stat -c %a "$work/out/query/runner-token" "$work/out/runner/runner-token" | sort -u)" = 600
+          test -z "$(grep -rl "$(cat "$work/out/query/runner-token")" "$work/out" | grep -v '/runner-token$' || true)"
           # The collector checks agent keys at observability-query's keys URL.
           grep -q 'jwks_url: .*http://observability-query:8080/keys' "$work/out/collector/config.yaml"
           grep -q 'issuer_url: .*amp-obs-plane' "$work/out/collector/config.yaml"

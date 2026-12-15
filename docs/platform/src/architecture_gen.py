@@ -202,7 +202,9 @@ text("obs_helpers", 1400, 886, 580, 76,
      "once amp-api is healthy, <b>observability-credential</b> mints observability-query's workload "
      "credential; observability-query makes its signing key on a first start, and with file sign-in "
      "fetches amp-api's public keys every 5 minutes · it schedules and serves monitor runs from "
-     "<b>its own database</b> (SQLite in the observability-data volume, or your PostgreSQL)",
+     "<b>its own database</b> (SQLite in the observability-data volume, or your PostgreSQL) · "
+     "with docker-compose.evaluation.yml, <b>evaluation-runner</b> asks its runner port for runs to score, "
+     "and each score goes through the collector as a score span",
      size=11)
 
 # ---------------------------------------------------------------- startup order

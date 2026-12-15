@@ -148,7 +148,7 @@ kubectl -n amp rollout restart deployment/amp-gateway-controller deployment/amp-
 helm upgrade amp <chart> -n amp --reuse-values --set modules.ai-hub.enabled=true
 ```
 
-The observability module tells agents where to send spans and the console where to read traces. Its data plane (the OTel collector, `observability-query` and ClickHouse) runs outside this chart, for example as [`deployments/compose/observability`](../../compose/observability/docker-compose.yml) on a host of its own. `observability-query` keeps a database of its own there, a SQLite file in its volume or your PostgreSQL, which this chart doesn't create. Give the module both of its URLs:
+The observability module tells agents where to send spans and the console where to read traces. Its data plane (the OTel collector, `observability-query` and ClickHouse) runs outside this chart, for example as [`deployments/compose/observability`](../../compose/observability/docker-compose.yml) on a host of its own. `observability-query` keeps a database of its own there, a SQLite file in its volume or your PostgreSQL, which this chart doesn't create. The evaluation runners that score monitor runs run there too, beside `observability-query`: its runner port (8081) is in no Service or Ingress of this chart. Give the module both of its URLs:
 
 ```bash
 helm upgrade amp <chart> -n amp --reuse-values \
