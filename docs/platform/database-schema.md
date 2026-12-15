@@ -240,7 +240,7 @@ Which module manages a core row it keeps in sync with an outside system, such as
 Primary key: (kind, resource_id). Index: (org_id, kind, manager).
 
 - Written only through `CoreAPI.Managed()` (see [modules](modules.md#managed-resources)), in the module's unit of work with the core row and the module's own rows.
-- While a row is managed, the REST API refuses users' changes to fields other than the description (409 `MANAGED_FIELD_LOCKED`) and its delete (409 `MANAGED_BY_MODULE`); releasing it, by the module or an administrator, deletes its record here and leaves the row to users.
+- While a row is managed, the REST API refuses users' changes to fields other than the description (409 `MANAGED_FIELD_LOCKED`) and its delete (409 `MANAGED_BY_MODULE`); detaching it, by the module or an administrator, deletes its record here and leaves the row to users.
 
 ## Agents and secrets
 

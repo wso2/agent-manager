@@ -110,14 +110,14 @@ export async function deleteLLMProviderTemplate(
 }
 
 /** Ends a module's management of the template: it stays, as one users may change or delete. */
-export async function releaseLLMProviderTemplate(
+export async function detachLLMProviderTemplate(
   params: DeleteLLMProviderTemplatePathParams,
   getToken?: () => Promise<string>,
 ): Promise<LLMProviderTemplateResponse> {
   const id = encodeRequired(params.templateId, "templateId");
   const token = getToken ? await getToken() : undefined;
 
-  const res = await httpPOST(`${TEMPLATES}/${id}/release`, {}, { token });
+  const res = await httpPOST(`${TEMPLATES}/${id}/detach`, {}, { token });
   if (!res.ok) throw await res.json();
   return templateFromDocument((await res.json()) as LLMProviderTemplateDocument);
 }

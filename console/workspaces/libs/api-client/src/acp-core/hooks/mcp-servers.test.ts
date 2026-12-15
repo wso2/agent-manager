@@ -37,7 +37,7 @@ vi.mock("../apis/mcp-servers", async (importOriginal) => ({
   fetchMCPServerInfo: vi.fn(),
   getMCPServer: vi.fn(),
   listMCPServers: vi.fn(),
-  releaseMCPServer: vi.fn(),
+  detachMCPServer: vi.fn(),
   updateMCPServer: vi.fn(),
 }));
 
@@ -49,7 +49,7 @@ import {
   useFetchMCPServerInfo,
   useGetMCPServer,
   useListMCPServers,
-  useReleaseMCPServer,
+  useDetachMCPServer,
   useUpdateMCPServer,
 } from "./mcp-servers";
 
@@ -104,7 +104,7 @@ describeMutationHooks("MCP server mutations", SEEDED, [
     variables: server, args: [server], invalidates: ["servers"],
   },
   {
-    name: "useReleaseMCPServer", use: useReleaseMCPServer, api: m.releaseMCPServer,
+    name: "useDetachMCPServer", use: useDetachMCPServer, api: m.detachMCPServer,
     variables: server, args: [server], response: flat, expected: flat, invalidates: ["servers", "server"],
   },
   {
