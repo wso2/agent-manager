@@ -7,8 +7,9 @@ waits. The server never calls the runner. `main.py` is the runner's side of this
 
 | Variable | Meaning |
 |---|---|
-| `EVALUATION_CONTROLLER_URL` | The server's address, `http://` or `https://`. It may end in a path. |
+| `EVALUATION_CONTROLLER_URL` | The server's address, `http://` or `https://`: observability-query's runner port. It may end in a path. |
 | `EVALUATION_RUNNER_TOKEN` | The runner token. |
+| `EVALUATION_RUNNER_TOKEN_FILE` | Instead of `EVALUATION_RUNNER_TOKEN`: the path of a file that holds the runner token. |
 
 Every call is a `POST` under `{EVALUATION_CONTROLLER_URL}/runner/v1/jobs` and sends
 `Authorization: Bearer <token>`. Bodies are JSON. The runner follows no redirect and uses no proxy.

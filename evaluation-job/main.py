@@ -142,10 +142,10 @@ def renew_every(pace: Pace, lease_seconds: float) -> float:
 
 
 def scorer_env() -> Dict[str, str]:
-    """The scorer's environment: PATH, the log level and the runner's settings, so no other key and no runner token."""
+    """PATH, the log level and the runner's settings: no other key, no proxy, no runner token and not its file."""
     keep = ("PATH", "LOG_LEVEL")
-    prefix, token = runner_settings.PREFIX, runner_settings.TOKEN
-    return {k: v for k, v in os.environ.items() if k in keep or (k.startswith(prefix) and k != token)}
+    prefix, token = runner_settings.PREFIX, (runner_settings.TOKEN, runner_settings.TOKEN_FILE)
+    return {k: v for k, v in os.environ.items() if k in keep or (k.startswith(prefix) and k not in token)}
 
 
 class Jobs:
@@ -519,8 +519,9 @@ def main() -> None:
     except ValueError as e:
         logger.error("bad setting", extra={"fields": {"error": str(e)}})
         sys.exit(1)
-    # Nothing the runner starts may inherit the token.
+    # Nothing the runner starts may inherit the token or learn where its file is.
     os.environ.pop(runner_settings.TOKEN, None)
+    os.environ.pop(runner_settings.TOKEN_FILE, None)
     runner = Runner(cfg, logger)
     runner.start_up()
     Handler.runner = runner

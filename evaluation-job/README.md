@@ -15,7 +15,8 @@ It runs three kinds of evaluator:
 
 ## How it gets work
 
-The runner calls the server at `EVALUATION_CONTROLLER_URL` and sends `EVALUATION_RUNNER_TOKEN` as
+The runner calls the server at `EVALUATION_CONTROLLER_URL`, observability-query's runner port, and
+sends the runner token (`EVALUATION_RUNNER_TOKEN`, or the file `EVALUATION_RUNNER_TOKEN_FILE` names) as
 a bearer token. The server never calls the runner. [PROTOCOL.md](PROTOCOL.md) states the calls and
 the bodies in full.
 
@@ -105,8 +106,9 @@ At start the runner checks that all of this holds. If it doesn't, custom code is
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `EVALUATION_CONTROLLER_URL` | none, required | Where the runner asks for work: observability-query's address, `http://` or `https://` |
-| `EVALUATION_RUNNER_TOKEN` | none, required | The runner token, sent as a bearer token with every call |
+| `EVALUATION_CONTROLLER_URL` | none, required | Where the runner asks for work: observability-query's runner port, `http://` or `https://`. A runner on another machine needs `https://` |
+| `EVALUATION_RUNNER_TOKEN` | none | The runner token, sent as a bearer token with every call |
+| `EVALUATION_RUNNER_TOKEN_FILE` | none | The path of a file that holds the runner token, mode 0600 and owned by the runner's user. Set this or `EVALUATION_RUNNER_TOKEN`: both, neither, or a blank file stops the runner at start |
 | `EVALUATION_RUNNER_ID` | the host name | The runner's name in its job requests |
 | `EVALUATION_RUNNER_PORT` | `8080` | Port of `/healthz` |
 | `EVALUATION_RUNNER_CUSTOM_CODE` | `on` | `off` turns custom code off |
@@ -143,15 +145,23 @@ docker run -d --name evaluation-runner \
   --tmpfs /tmp:size=16m,mode=0700 \
   --tmpfs /sandbox:size=64m,mode=0755,uid=47110,gid=47110,nr_inodes=4096 \
   --tmpfs /dev/mqueue:ro,size=4k,mode=0755 \
-  -e EVALUATION_CONTROLLER_URL=http://observability-query:8080 \
+  -e EVALUATION_CONTROLLER_URL=http://observability-query:8081 \
   -e EVALUATION_RUNNER_TOKEN \
   amp-evaluation-runner:0.0.0-dev
 ```
 
 `-e EVALUATION_RUNNER_TOKEN` takes the token from your shell, so it is not written in the command.
-Put the runner on a network that reaches observability-query and the judge's address, and nothing
-else. Nothing needs to reach the runner but the health check. To score more batches at once, run
-more runners with the same settings.
+Agent Manager's Compose files mount the token as a file instead and set `EVALUATION_RUNNER_TOKEN_FILE`.
+The file is the runner's own, mode 0600, so custom code, which runs as another user, can't read it;
+the runner refuses a file that others can read.
+
+Put the runner on a network that reaches observability-query's runner port and the AI Gateway, where
+judge calls go, and nothing else. Nothing needs to reach the runner but the health check. To score
+more batches at once, run more runners with the same settings.
+
+Judge calls don't use `HTTPS_PROXY`: the process that calls the judge starts with only `PATH`,
+`LOG_LEVEL` and the `EVALUATION_RUNNER_*` settings, so proxy variables never reach it. The calls to
+observability-query use no proxy either.
 
 ## Make targets
 

@@ -30,6 +30,7 @@ LOGGER_NAME = "evaluation_runner"
 PREFIX = "EVALUATION_RUNNER_"
 CONTROLLER_URL = "EVALUATION_CONTROLLER_URL"
 TOKEN = PREFIX + "TOKEN"
+TOKEN_FILE = TOKEN + "_FILE"
 RUNNER_ID = PREFIX + "ID"
 TOKEN_LIMIT = 4096
 RUNNER_ID_LIMIT = 128
@@ -110,6 +111,26 @@ def load(env: Optional[Mapping[str, str]] = None) -> Settings:
     return Settings(custom_code=switch == "on", limits=Limits(**limits), **runner)
 
 
+def _token(env: Mapping[str, str]) -> str:
+    """The runner token from EVALUATION_RUNNER_TOKEN, or from the file EVALUATION_RUNNER_TOKEN_FILE names."""
+    token, path = env.get(TOKEN, "").strip(), env.get(TOKEN_FILE, "").strip()
+    if not path:
+        return token
+    if token:
+        raise ValueError(f"set {TOKEN} or {TOKEN_FILE}, not both")
+    try:
+        # Only its owner may read the file, so custom code, which runs as another user, can't.
+        if os.stat(path).st_mode & 0o077:
+            raise ValueError(f"the file {TOKEN_FILE} names must be readable by its owner only (mode 0600)")
+        with open(path, encoding="utf-8") as f:
+            token = f.read(TOKEN_LIMIT + 2).strip()
+    except (OSError, UnicodeDecodeError) as e:
+        raise ValueError(f"the file {TOKEN_FILE} names can't be read: {type(e).__name__}") from None
+    if not token:
+        raise ValueError(f"the file {TOKEN_FILE} names is blank")
+    return token
+
+
 def load_connection(env: Optional[Mapping[str, str]] = None) -> Connection:
     """Reads where to ask for work and the runner token; a bad setting raises ValueError without its value."""
     env = os.environ if env is None else env
@@ -123,7 +144,7 @@ def load_connection(env: Optional[Mapping[str, str]] = None) -> Connection:
         bad = True
     if bad or "@" in parts.netloc or parts.query or parts.fragment:
         raise ValueError(f"{CONTROLLER_URL} must be an http or https address with no user, query or fragment")
-    token = env.get(TOKEN, "").strip()
+    token = _token(env)
     if not token or len(token) > TOKEN_LIMIT or not all("!" <= c <= "~" for c in token):
         raise ValueError(f"{TOKEN} must be set, with no spaces and at most {TOKEN_LIMIT} characters")
     runner_id = env.get(RUNNER_ID, "").strip() or socket.gethostname()

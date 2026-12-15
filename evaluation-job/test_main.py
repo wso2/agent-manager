@@ -492,6 +492,46 @@ def test_the_runner_process_asks_for_work_answers_healthz_and_exits_cleanly_on_s
     assert TOKEN not in printed
 
 
+def test_the_runner_starts_with_its_token_in_a_file_and_stops_with_both_forms_or_a_blank_file(tmp_path):
+    holding = FakeController(TOKEN, hold=30)
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    token_file, blank = tmp_path / "runner-token", tmp_path / "blank"
+    token_file.write_text(TOKEN + "\n")
+    blank.write_text("\n")
+    for path in (token_file, blank):
+        path.chmod(0o600)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("EVALUATION_")}
+    env["EVALUATION_CONTROLLER_URL"] = holding.url
+    env["EVALUATION_RUNNER_PORT"] = str(port)
+    for extra, error in (
+        ({"EVALUATION_RUNNER_TOKEN_FILE": str(blank)}, "the file EVALUATION_RUNNER_TOKEN_FILE names is blank"),
+        (
+            {"EVALUATION_RUNNER_TOKEN_FILE": str(token_file), "EVALUATION_RUNNER_TOKEN": TOKEN},
+            "set EVALUATION_RUNNER_TOKEN or EVALUATION_RUNNER_TOKEN_FILE, not both",
+        ),
+    ):
+        done = subprocess.run([sys.executable, main.__file__], env={**env, **extra}, capture_output=True, timeout=60)
+        lines = done.stderr.decode().splitlines()
+        assert done.returncode == 1 and len(lines) == 1, done.stderr
+        line = json.loads(lines[0])
+        assert line["msg"] == "bad setting" and line["error"] == error and TOKEN not in lines[0]
+    errors = tmp_path / "stderr"
+    with errors.open("wb") as stderr:
+        started = {**env, "EVALUATION_RUNNER_TOKEN_FILE": str(token_file)}
+        runner = subprocess.Popen([sys.executable, main.__file__], env=started, stderr=stderr)
+        try:
+            # The fake server answers only a call that carries the token.
+            assert holding.wait(lambda: len(holding.of("asked")) == 1, 60)
+            runner.send_signal(signal.SIGTERM)
+            assert runner.wait(20) == 0
+        finally:
+            runner.kill()
+            holding.close()
+    assert TOKEN not in errors.read_text()
+
+
 def test_a_missing_token_stops_the_runner_at_start(tmp_path):
     env = {k: v for k, v in os.environ.items() if k != "EVALUATION_RUNNER_TOKEN"}
     env["EVALUATION_CONTROLLER_URL"] = "http://127.0.0.1:9"
@@ -558,10 +598,14 @@ def test_the_scorer_gets_only_the_runner_settings_from_the_environment(tmp_path,
     monkeypatch.setenv("OPENAI_API_KEY", KEY)
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
     monkeypatch.setenv("EVALUATION_RUNNER_TOKEN", TOKEN)
+    monkeypatch.setenv("EVALUATION_RUNNER_TOKEN_FILE", str(tmp_path / "runner-token"))
     monkeypatch.setenv("EVALUATION_RUNNER_MAX_TRACES", "7")
+    # The judge is called from the scorer, so a proxy set for the runner is not used for judge calls.
+    for name in ("HTTPS_PROXY", "https_proxy", "HTTP_PROXY", "ALL_PROXY", "NO_PROXY"):
+        monkeypatch.setenv(name, "http://proxy.invalid:3128")
     status, env = runner().score(b"{}", threading.Event())
     assert status == 200 and env["EVALUATION_RUNNER_MAX_TRACES"] == "7" and "PATH" in env
-    assert not [name for name in env if "KEY" in name or "TOKEN" in name]
+    assert not [name for name in env if "KEY" in name or "TOKEN" in name or "PROXY" in name.upper()]
 
 
 def test_a_batch_given_up_before_it_starts_is_not_scored(fake_scorer):

@@ -104,14 +104,64 @@ def test_a_bad_token_stops_the_runner_and_is_not_shown(make):
     token = make(secrets.token_hex(16))
     with pytest.raises(ValueError, match="EVALUATION_RUNNER_TOKEN must be set") as raised:
         settings.load_connection(
-            {"EVALUATION_CONTROLLER_URL": "http://observability-query:8080", "EVALUATION_RUNNER_TOKEN": token}
+            {"EVALUATION_CONTROLLER_URL": "http://observability-query:8081", "EVALUATION_RUNNER_TOKEN": token}
         )
     assert not token or token not in str(raised.value)
 
 
+def test_the_token_is_read_from_its_file(tmp_path):
+    token = secrets.token_hex(16)
+    path = tmp_path / "runner-token"
+    path.write_text(f"{token}\n")
+    path.chmod(0o600)
+    env = {"EVALUATION_CONTROLLER_URL": "http://observability-query:8081", "EVALUATION_RUNNER_TOKEN_FILE": str(path)}
+    conn = settings.load_connection(env)
+    assert conn.token == token and token not in repr(conn)
+
+
+def test_a_token_and_a_token_file_together_stop_the_runner(tmp_path):
+    token = secrets.token_hex(16)
+    path = tmp_path / "runner-token"
+    path.write_text(token)
+    path.chmod(0o600)
+    env = {
+        "EVALUATION_CONTROLLER_URL": "http://observability-query:8081",
+        "EVALUATION_RUNNER_TOKEN": token,
+        "EVALUATION_RUNNER_TOKEN_FILE": str(path),
+    }
+    with pytest.raises(
+        ValueError, match="set EVALUATION_RUNNER_TOKEN or EVALUATION_RUNNER_TOKEN_FILE, not both"
+    ) as raised:
+        settings.load_connection(env)
+    assert token not in str(raised.value)
+
+
+@pytest.mark.parametrize(
+    "content, mode, error",
+    [
+        ("", 0o600, "is blank"),
+        (" \n\t\n", 0o600, "is blank"),
+        (None, 0o600, "can't be read"),
+        ("{token}", 0o644, "readable by its owner only"),
+        ("{token}", 0o640, "readable by its owner only"),
+        ("{token} {token}", 0o600, "EVALUATION_RUNNER_TOKEN must be set"),
+    ],
+)
+def test_a_bad_token_file_stops_the_runner_and_is_not_shown(tmp_path, content, mode, error):
+    token = secrets.token_hex(16)
+    path = tmp_path / "runner-token"
+    if content is not None:
+        path.write_text(content.format(token=token))
+        path.chmod(mode)
+    env = {"EVALUATION_CONTROLLER_URL": "http://observability-query:8081", "EVALUATION_RUNNER_TOKEN_FILE": str(path)}
+    with pytest.raises(ValueError, match=error) as raised:
+        settings.load_connection(env)
+    assert token not in str(raised.value)
+
+
 def test_a_runner_name_that_is_too_long_stops_the_runner():
     env = {
-        "EVALUATION_CONTROLLER_URL": "http://observability-query:8080",
+        "EVALUATION_CONTROLLER_URL": "http://observability-query:8081",
         "EVALUATION_RUNNER_TOKEN": secrets.token_hex(16),
     }
     with pytest.raises(ValueError, match="EVALUATION_RUNNER_ID must be"):
