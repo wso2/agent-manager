@@ -161,6 +161,7 @@ export function EnvAgentMap({ orgId, projectId, agentId, envId, external }: EnvA
     return {
       name: agent?.displayName ?? agentId,
       subtitle: [kind, subType].filter(Boolean).join(" · ") || undefined,
+      ...(agent?.identity ? { hasIdentity: true } : {}),
     };
   }, [agent, agentId, isA2A]);
 

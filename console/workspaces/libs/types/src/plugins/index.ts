@@ -387,6 +387,8 @@ export const PLUGIN_MOUNT_POINTS = {
    * `width: "half"` panels pair up. Props: AgentOverviewPanelProps.
    */
   agentOverviewEnvironment: "agent-overview-environment",
+  /** Agent identity access contributions. No props; use route-scoped agent hooks. */
+  agentIdentityAccess: "agent-identity-access",
   /**
    * An LLM provider's Overview tab, below the provider's own details: what a module adds
    * about the provider (e.g. where the gateway serves it). Props: LLMProviderTabProps.

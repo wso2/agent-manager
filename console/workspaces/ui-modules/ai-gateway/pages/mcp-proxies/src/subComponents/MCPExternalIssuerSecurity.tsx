@@ -20,18 +20,23 @@ import { useEffect, useRef, useState, type RefObject } from "react";
 import {
   Alert,
   Autocomplete,
-  Box,
   Button,
   Checkbox,
   CircularProgress,
-  Drawer,
+  FormControl,
+  FormLabel,
+  IconButton,
   FormControlLabel,
   ListingTable,
+  Tooltip,
   Stack,
+  Tab,
+  Tabs,
   TextField,
   Typography,
 } from "@wso2/oxygen-ui";
-import { TextInput, useFormValidation } from "@agent-management-platform/views";
+import { Edit, Plus, Trash2 } from "@wso2/oxygen-ui-icons-react";
+import { DrawerContent, DrawerHeader, DrawerWrapper, TextInput, useFormValidation } from "@agent-management-platform/views";
 import { mcpIssuerSpecSchema } from "@agent-management-platform/shared-component";
 import {
   extractServerErrorMessage,
@@ -50,6 +55,7 @@ import {
   type MCPProxyIssuerDocument,
   type MCPProxyIssuerTool,
 } from "@agent-management-platform/types";
+import { MCPTokenTestDrawer } from "./MCPTokenTestDrawer";
 
 type ClaimOption = { claim: string; value: string };
 type Draft = {
@@ -57,6 +63,7 @@ type Draft = {
   audience: string | null;
   audienceChanged: boolean;
   tools: MCPProxyIssuerTool[];
+  claimOptions: ClaimOption[];
   shared: boolean;
   thunder: boolean;
 };
@@ -101,11 +108,26 @@ const snapshot = (docs: MCPProxyIssuerDocument[]) =>
       ]),
   );
 const optionKey = (o: ClaimOption) => JSON.stringify([o.claim, o.value]);
-const seed = (docs: MCPProxyIssuerDocument[], legacy: boolean): Draft => ({
+const optionsFromTools = (rows: MCPProxyIssuerTool[], visibleTools: readonly string[]) => [
+  ...new Map(
+    rows.filter((tool) => visibleTools.includes(tool.name)).flatMap((tool) =>
+      tool.claims.flatMap((claim) => claim.values.map((value) => {
+        const option = { claim: claim.claim, value };
+        return [optionKey(option), option] as const;
+      })),
+    ),
+  ).values(),
+];
+const seed = (
+  docs: MCPProxyIssuerDocument[],
+  legacy: boolean,
+  visibleTools: readonly string[],
+): Draft => ({
   issuers: docs.map((d) => d.spec.issuer!).sort(),
   audience: docs[0]?.spec.audience ?? null,
   audienceChanged: false,
   tools: structuredClone(docs[0]?.spec.tools ?? []),
+  claimOptions: optionsFromTools(docs[0]?.spec.tools ?? [], visibleTools),
   shared: false,
   thunder: docs.length === 0 && legacy,
 });
@@ -152,7 +174,7 @@ export function MCPExternalIssuerSecurity({
     remove = useDeleteMCPProxyIssuer();
   const baseline = useRef<MCPProxyIssuerDocument[] | null>(null);
   const [saved, setSaved] = useState<MCPProxyIssuerDocument[] | null>(null);
-  const [draft, setDraft] = useState<Draft>(() => seed([], legacyAvailable));
+  const [draft, setDraft] = useState<Draft>(() => seed([], legacyAvailable, tools));
   const [pending, setPending] = useState(false),
     [saving, setSaving] = useState(false);
   const lock = useRef(false);
@@ -164,6 +186,8 @@ export function MCPExternalIssuerSecurity({
     [editing, setEditing] = useState<ClaimOption | null>(null);
   const { errors, validateForm, clearErrors } =
     useFormValidation(mcpIssuerSpecSchema);
+  const [testing, setTesting] = useState(false);
+  const [authorizationTab, setAuthorizationTab] = useState<"tools" | "claims">("tools");
   const visibleRules = (rows: MCPProxyIssuerTool[] = []) =>
     rows.filter((t) => tools.includes(t.name));
   const differing = !!saved?.some(
@@ -206,7 +230,7 @@ export function MCPExternalIssuerSecurity({
   const adopt = (docs: MCPProxyIssuerDocument[]) => {
     baseline.current = structuredClone(docs);
     setSaved(structuredClone(docs));
-    setDraft(seed(docs, legacyAvailable));
+    setDraft(seed(docs, legacyAvailable, tools));
     setPending(false);
     setFailure("");
   };
@@ -262,21 +286,22 @@ export function MCPExternalIssuerSecurity({
   const loadError = list.error || providers.error || gateways.error;
   const blocked = disabled || saving || !canWrite;
   const editable = !(differing && !draft.shared);
+  // Keep temporarily unassigned claims, while also picking up tools that arrive
+  // after issuer settings have loaded.
   const options = [
     ...new Map(
-      visibleRules(draft.tools).flatMap((t) =>
-        t.claims.flatMap((c) =>
-          c.values.map((v) => {
-            const option = { claim: c.claim, value: v };
-            return [optionKey(option), option] as const;
-          }),
-        ),
+      [...draft.claimOptions, ...optionsFromTools(draft.tools, tools)].map(
+        (option) => [optionKey(option), option] as const,
       ),
     ).values(),
   ];
   const getToolOptions = (name: string) =>
     (draft.tools.find((t) => t.name === name)?.claims ?? []).flatMap((c) =>
       c.values.map((v) => ({ claim: c.claim, value: v })),
+    );
+  const assignedTools = (option: ClaimOption) =>
+    tools.filter((name) =>
+      getToolOptions(name).some((row) => optionKey(row) === optionKey(option)),
     );
   const assign = (name: string, pairs: ClaimOption[]) => {
     const groups = new Map<string, string[]>();
@@ -346,6 +371,11 @@ export function MCPExternalIssuerSecurity({
     setDraft({
       ...draft,
       shared: true,
+      claimOptions: editing
+        ? [...options.filter((option) => optionKey(option) !== oldKey), pair]
+        : options.some((option) => optionKey(option) === newKey)
+          ? options
+          : [...options, pair],
       tools: [
         ...draft.tools.filter((t) => !tools.includes(t.name)),
         ...tools.flatMap((name) => {
@@ -355,6 +385,24 @@ export function MCPExternalIssuerSecurity({
       ],
     });
     setDrawer(false);
+  };
+  const deleteClaim = (pair: ClaimOption) => {
+    const key = optionKey(pair);
+    setDraft({
+      ...draft,
+      shared: true,
+      claimOptions: options.filter((option) => optionKey(option) !== key),
+      tools: draft.tools.flatMap((tool) => {
+        if (!tools.includes(tool.name)) return [tool];
+        const claims = tool.claims.flatMap((row) => {
+          const values = row.values.filter(
+            (entry) => optionKey({ claim: row.claim, value: entry }) !== key,
+          );
+          return values.length ? [{ ...row, values }] : [];
+        });
+        return claims.length ? [{ ...tool, claims }] : [];
+      }),
+    });
   };
   const refresh = async () => {
     const result = await list.refetch();
@@ -520,7 +568,12 @@ export function MCPExternalIssuerSecurity({
     save,
     complete: () => {
       setPending(false);
-      setDraft({ ...draft, shared: false, audienceChanged: false });
+      setDraft({
+        ...draft,
+        shared: false,
+        audienceChanged: false,
+        claimOptions: optionsFromTools(draft.tools, tools),
+      });
       setFailure("");
     },
     discard: async () => {
@@ -533,6 +586,35 @@ export function MCPExternalIssuerSecurity({
       }
     },
   };
+  const tokenAudiences = (issuer: string) => {
+    const existing = saved?.find((d) => d.spec.issuer === issuer);
+    return draft.audienceChanged || !existing
+      ? draft.audience
+        ? [draft.audience]
+        : defaultValues
+      : (existing.status?.effectiveAudiences?.map((a) => a.audience) ??
+          (existing.spec.audience ? [existing.spec.audience] : defaultValues));
+  };
+  const tokenIssuer = (issuer: string): MCPProxyIssuerDocument => ({
+    apiVersion: "ai-control-plane.choreolabs.com/v1",
+    kind: "MCPProxyIssuer",
+    metadata: { name: issuer },
+    spec: {
+      issuer,
+      audience: draft.audience,
+      tools: draft.shared
+        ? visibleRules(draft.tools)
+        : (saved?.find((d) => d.spec.issuer === issuer)?.spec.tools ??
+          visibleRules(draft.tools)),
+    },
+    status: {
+      trusted: trusted.some((p) => p.issuer === issuer),
+      effectiveAudiences: tokenAudiences(issuer).map((audience) => ({
+        environment: "",
+        audience,
+      })),
+    },
+  });
   if (list.error || (!draft.thunder && loadError))
     return (
       <Alert severity="error">
@@ -633,6 +715,11 @@ export function MCPExternalIssuerSecurity({
       )}
       {!draft.thunder && (
         <>
+          {selectedGateways.map((gateway) => (
+            <Typography key={gateway.uuid} variant="body2" color="text.secondary">
+              Registered public URL for {gateway.name}: {gateway.vhost}
+            </Typography>
+          ))}
           <TextInput
             label="Audience"
             placeholder="e.g. https://gateway.example.com/mcp"
@@ -651,7 +738,7 @@ export function MCPExternalIssuerSecurity({
             helperText={
               errors.audience ??
               (draft.audience === null
-                ? "Default public MCP URL"
+                ? "Deployed MCP URL on this gateway (public URL + proxy path). Check the gateway's Public URL if this is wrong."
                 : "Custom audience")
             }
           />
@@ -689,31 +776,69 @@ export function MCPExternalIssuerSecurity({
               </Button>
             </Alert>
           )}
-          <Button
-            variant="outlined"
-            disabled={blocked || !editable}
-            onClick={() => openClaim()}
-          >
-            Create claim
-          </Button>
-          {!!options.length && (
-            <Stack spacing={1}>
-              {options.map((option) => (
-                <Stack key={optionKey(option)} direction="row" spacing={1} alignItems="center">
-                  <Typography variant="body2">{option.claim}: {option.value}</Typography>
-                  <Button size="small" disabled={blocked || !editable} onClick={() => openClaim(option)}>
-                    Edit
-                  </Button>
-                </Stack>
-              ))}
+          <Stack spacing={1}>
+            <Stack direction="row" justifyContent="flex-end" spacing={1}>
+              <Button
+                variant="outlined"
+                disabled={blocked || !draft.issuers.length}
+                onClick={() => setTesting(true)}
+              >
+                Test a token
+              </Button>
+            <Button
+              variant="outlined"
+              disabled={blocked || !editable}
+              onClick={() => openClaim()}
+              startIcon={<Plus size={16} />}
+            >
+              Create claim
+            </Button>
             </Stack>
-          )}
-          <ListingTable.Container>
-            <ListingTable density="compact">
+            <Tabs
+              value={authorizationTab}
+              onChange={(_event, next) => setAuthorizationTab(next)}
+              aria-label="Authorization view"
+              sx={{ width: "100%", borderBottom: 1, borderColor: "divider" }}
+            >
+              <Tab label="Tools" value="tools" />
+              <Tab label="Claims" value="claims" />
+            </Tabs>
+          </Stack>
+          {authorizationTab === "claims" ? (
+            options.length ? (
+              <><Alert severity="warning">
+                Removing a claim removes it from every assigned tool when you save.
+                A tool with no remaining claims accepts any valid token from the selected issuer.
+              </Alert><ListingTable.Container>
+                <ListingTable density="compact">
+                  <ListingTable.Head><ListingTable.Row>
+                    <ListingTable.Cell>Claim</ListingTable.Cell>
+                    <ListingTable.Cell>Tools</ListingTable.Cell>
+                    <ListingTable.Cell>Actions</ListingTable.Cell>
+                  </ListingTable.Row></ListingTable.Head>
+                  <ListingTable.Body>
+                    {options.map((option) => (
+                      <ListingTable.Row key={optionKey(option)}>
+                        <ListingTable.Cell>{option.claim}: {option.value}</ListingTable.Cell>
+                        <ListingTable.Cell>
+                          {assignedTools(option).join(", ") || "Unassigned (removed on save)"}
+                        </ListingTable.Cell>
+                        <ListingTable.Cell>
+                          <Tooltip title="Edit claim"><span><IconButton size="small" aria-label={`Edit ${option.claim}: ${option.value}`} disabled={blocked || !editable} onClick={() => openClaim(option)}><Edit size={16} /></IconButton></span></Tooltip>
+                          <Tooltip title="Delete claim"><span><IconButton size="small" aria-label={`Delete ${option.claim}: ${option.value}`} color="error" disabled={blocked || !editable} onClick={() => deleteClaim(option)}><Trash2 size={16} /></IconButton></span></Tooltip>
+                        </ListingTable.Cell>
+                      </ListingTable.Row>
+                    ))}
+                  </ListingTable.Body>
+                </ListingTable>
+              </ListingTable.Container></>
+            ) : <Typography color="text.secondary">No claims yet. Create a claim and assign it to at least one tool.</Typography>
+          ) : <><ListingTable.Container>
+            <ListingTable density="compact" sx={{ width: "100%", tableLayout: "fixed" }}>
               <ListingTable.Head>
                 <ListingTable.Row>
-                  <ListingTable.Cell>Tool</ListingTable.Cell>
-                  <ListingTable.Cell>Claims</ListingTable.Cell>
+                  <ListingTable.Cell width="32%">Tool</ListingTable.Cell>
+                  <ListingTable.Cell width="68%">Claims</ListingTable.Cell>
                 </ListingTable.Row>
               </ListingTable.Head>
               <ListingTable.Body>
@@ -723,6 +848,8 @@ export function MCPExternalIssuerSecurity({
                     <ListingTable.Cell>
                       <Autocomplete
                         multiple
+                        fullWidth
+                        sx={{ minWidth: 0 }}
                         size="small"
                         disableCloseOnSelect
                         disabled={blocked || !editable}
@@ -750,17 +877,21 @@ export function MCPExternalIssuerSecurity({
               </ListingTable.Body>
             </ListingTable>
           </ListingTable.Container>
-          {!tools.length && <Typography>No tools available.</Typography>}
+          {!tools.length && <Typography>No tools available.</Typography>}</>}
         </>
       )}
       {!drawer && errors.tools && (
         <Alert severity="error">{errors.tools}</Alert>
       )}
       {failure && <Alert severity="error">{failure}</Alert>}
-      <Drawer anchor="right" open={drawer} onClose={() => setDrawer(false)}>
-        <Box sx={{ p: 3, width: { xs: "100vw", sm: 420 } }}>
+      <DrawerWrapper open={drawer} onClose={() => setDrawer(false)} minWidth={520}>
+        <DrawerHeader icon={<Plus size={24} />} title={editing ? "Edit claim" : "Create claim"} onClose={() => setDrawer(false)} />
+        <DrawerContent>
           <Stack spacing={2}>
-            <Typography variant="h5">{editing ? "Edit claim" : "Create claim"}</Typography>
+            <Typography variant="body2" color="text.secondary">
+              A claim is a token key and value required by its selected tools.
+              Select one or more tools; each tool can require several claims.
+            </Typography>
             <TextInput
               label="Claim key"
               placeholder="e.g. scope"
@@ -777,26 +908,26 @@ export function MCPExternalIssuerSecurity({
               onChange={(e) => setValue(e.target.value)}
               disabled={blocked}
             />
+            <FormControl>
+              <FormLabel htmlFor="claim-tools">Tools</FormLabel>
             <Autocomplete
+              id="claim-tools"
               multiple
-              disablePortal
               size="small"
               options={tools}
               value={selectedTools}
               onChange={(_, names) => setSelectedTools(names)}
               renderInput={(inputParams) => (
-                <TextField {...inputParams} label="Tools" placeholder="Select tools" />
+                <TextField {...inputParams} placeholder="Select tools" />
               )}
               disabled={blocked}
             />
+            </FormControl>
             {!selectedTools.length && (
               <Typography variant="body2" color="text.secondary">Select at least one tool.</Typography>
             )}
             {errors.tools && <Alert severity="error">{errors.tools}</Alert>}
-            <Stack direction="row" spacing={1}>
-              <Button variant="outlined" onClick={() => setDrawer(false)}>
-                Cancel
-              </Button>
+            <Stack direction="row" spacing={1} justifyContent="flex-end">
               <Button
                 variant="contained"
                 disabled={blocked || !selectedTools.length}
@@ -806,8 +937,18 @@ export function MCPExternalIssuerSecurity({
               </Button>
             </Stack>
           </Stack>
-        </Box>
-      </Drawer>
+        </DrawerContent>
+      </DrawerWrapper>
+      {testing && draft.issuers.length > 0 && (
+        <MCPTokenTestDrawer
+          open
+          onClose={() => setTesting(false)}
+          issuer={tokenIssuer(draft.issuers[0])}
+          issuerOptions={draft.issuers.map(tokenIssuer)}
+          tools={tools}
+          audiences={tokenAudiences(draft.issuers[0])}
+        />
+      )}
     </Stack>
   );
 }

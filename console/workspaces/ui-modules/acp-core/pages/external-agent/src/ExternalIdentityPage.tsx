@@ -56,10 +56,12 @@ import {
 } from "@agent-management-platform/views";
 import {
   agentExternalIdentitySchema,
+  OverviewPanels,
   useUnsavedChangesGuard,
 } from "@agent-management-platform/shared-component";
 import {
   absoluteRouteMap,
+  PLUGIN_MOUNT_POINTS,
   type AgentExternalIdentity,
   type AgentResponse,
 } from "@agent-management-platform/types";
@@ -365,6 +367,9 @@ export function ExternalIdentityPage({ edit = false }: { edit?: boolean }) {
           )}
         </Stack>
       </Form.Section>
+      <Box sx={{ mt: 2 }}>
+        <OverviewPanels mountPoint={PLUGIN_MOUNT_POINTS.agentIdentityAccess} props={{}} />
+      </Box>
     </PageLayout>
   );
 }

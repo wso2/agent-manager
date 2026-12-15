@@ -27,7 +27,7 @@ import {
   type NodeProps,
 } from "@xyflow/react";
 import { Avatar, Box, Chip, IconButton, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
-import { Check, Copy, Cpu, Plus, Sparkles, Wrench, X } from "@wso2/oxygen-ui-icons-react";
+import { Check, Copy, Cpu, IdCard, Plus, Sparkles, Wrench, X } from "@wso2/oxygen-ui-icons-react";
 import { getAvatarInitials, SecondaryText } from "@agent-management-platform/views";
 import type { AgentMapResource } from "./types";
 import {
@@ -216,6 +216,12 @@ export const AgentNode = memo(function AgentNode({ data }: Props<"agent">) {
             {agent.name}
           </Typography>
           {agent.subtitle && <SecondaryText noWrap>{agent.subtitle}</SecondaryText>}
+          {agent.hasIdentity && (
+            <Stack direction="row" spacing={0.5} alignItems="center" sx={{ color: "text.secondary" }}>
+              <IdCard size={14} aria-hidden="true" />
+              <Typography variant="caption">Agent ID configured</Typography>
+            </Stack>
+          )}
         </Box>
       </Stack>
       {hasModelsOrTools && (

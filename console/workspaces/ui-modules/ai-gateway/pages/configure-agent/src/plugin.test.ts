@@ -28,18 +28,36 @@ type Loadable = {
   load?: () => Promise<{ default: unknown }>;
 };
 
-const contributions = configureAgentPlugin.contributions as unknown as Loadable[];
+const contributions =
+  configureAgentPlugin.contributions as unknown as Loadable[];
 const byId = (id: string) => contributions.find((c) => c.id === id) as Loadable;
 const configure =
-  absoluteRouteMap.children.org.children.projects.children.agents.children.configure;
+  absoluteRouteMap.children.org.children.projects.children.agents.children
+    .configure;
 
 describe("configureAgentPlugin", () => {
   it.each([
     ["page", configure.path, pages.ConfigureComponent],
-    ["add-llm-provider-page", configure.children.llmProviders.children.add.path, pages.AddLLMProviderComponent],
-    ["edit-llm-provider-page", configure.children.llmProviders.children.edit.path, pages.AddLLMProviderComponent],
-    ["view-llm-provider-page", configure.children.llmProviders.children.view.path, pages.ViewLLMProviderComponent],
-    ["view-mcp-server-page", configure.children.mcpProxies.children.view.path, pages.ViewMCPServerComponent],
+    [
+      "add-llm-provider-page",
+      configure.children.llmProviders.children.add.path,
+      pages.AddLLMProviderComponent,
+    ],
+    [
+      "edit-llm-provider-page",
+      configure.children.llmProviders.children.edit.path,
+      pages.AddLLMProviderComponent,
+    ],
+    [
+      "view-llm-provider-page",
+      configure.children.llmProviders.children.view.path,
+      pages.ViewLLMProviderComponent,
+    ],
+    [
+      "view-mcp-server-page",
+      configure.children.mcpProxies.children.view.path,
+      pages.ViewMCPServerComponent,
+    ],
   ])("routes %s to its page", async (id, path, component) => {
     const route = byId(id);
     expect(route.type).toBe("route");
@@ -48,6 +66,7 @@ describe("configureAgentPlugin", () => {
   });
 
   it.each([
+    ["agent-identity-access", pages.AgentIdentityAccess],
     ["overview-setup-checklist", pages.AgentSetupChecklist],
     ["overview-agent-map", pages.EnvAgentMap],
   ])("mounts the %s panel on the agent overview", async (id, component) => {
@@ -57,6 +76,10 @@ describe("configureAgentPlugin", () => {
   });
 
   it("adds a Configure agent tab", () => {
-    expect(byId("nav")).toMatchObject({ type: "agent-tab", label: "Configure", route: configure });
+    expect(byId("nav")).toMatchObject({
+      type: "agent-tab",
+      label: "Configure",
+      route: configure,
+    });
   });
 });

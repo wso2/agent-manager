@@ -70,6 +70,7 @@ const h = vi.hoisted(() => ({
   update: vi.fn(),
   remove: vi.fn(),
   endpoint: vi.fn(),
+  testing: vi.fn(),
   dirty: vi.fn(),
 }));
 vi.mock("@agent-management-platform/api-client", async (orig) => ({
@@ -81,6 +82,12 @@ vi.mock("@agent-management-platform/api-client", async (orig) => ({
   useCreateMCPProxyIssuer: () => ({ mutateAsync: h.create }),
   useUpdateMCPProxyIssuer: () => ({ mutateAsync: h.update }),
   useDeleteMCPProxyIssuer: () => ({ mutateAsync: h.remove }),
+}));
+vi.mock("./MCPTokenTestDrawer", () => ({
+  MCPTokenTestDrawer: (props: unknown) => {
+    h.testing(props);
+    return <div>Token test</div>;
+  },
 }));
 
 const doc = (
@@ -98,7 +105,15 @@ const doc = (
     ],
   },
 });
-function Harness({ readonly = false, legacy = false }: { readonly?: boolean; legacy?: boolean }) {
+function Harness({
+  readonly = false,
+  legacy = false,
+  toolNames = ["read", "write"],
+}: {
+  readonly?: boolean;
+  legacy?: boolean;
+  toolNames?: string[];
+}) {
   const controller = useRef<MCPExternalIssuerController | null>(null);
   const [failure, setFailure] = useState("");
   return (
@@ -108,7 +123,7 @@ function Harness({ readonly = false, legacy = false }: { readonly?: boolean; leg
         proxyId="ledger"
         selectedEndpointId="edge"
         gatewayNames={["edge"]}
-        tools={["read", "write"]}
+        tools={toolNames}
         canWrite={!readonly}
         legacyAvailable={legacy}
         controllerRef={controller}
@@ -160,6 +175,7 @@ beforeEach(() => {
     {
       uuid: "gw-edge",
       name: "edge",
+      vhost: "https://gateway.example.com",
       environments: [{ id: "dev", name: "dev" }],
     } as GatewayResponse,
   ];
@@ -187,6 +203,18 @@ beforeEach(() => {
   h.endpoint.mockResolvedValue(undefined);
 });
 describe("unified OAuth draft", () => {
+  it("shows saved claim options when tools load after issuer settings", async () => {
+    const existing = doc();
+    existing.spec.tools = [
+      { name: "read", claims: [{ claim: "scope", values: ["read"] }] },
+    ];
+    h.list.data.list = [existing];
+    const view = render(<Harness toolNames={[]} />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    view.rerender(<Harness toolNames={["read", "write"]} />);
+    fireEvent.click(screen.getByRole("tab", { name: "Claims" }));
+    expect(screen.getByText("scope: read")).toBeInTheDocument();
+  });
   it("hydrates async data without writes or dirty state", async () => {
     h.list.isLoading = true;
     const view = render(<Harness />);
@@ -195,6 +223,8 @@ describe("unified OAuth draft", () => {
     h.list.data.list = [doc()];
     view.rerender(<Harness />);
     expect(await screen.findByRole("checkbox", { name: "Corp" })).toBeChecked();
+    expect(screen.getByText("Registered public URL for edge: https://gateway.example.com")).toBeInTheDocument();
+    expect(screen.getByLabelText("Audience")).toHaveValue("https://mcp.example.com/ledger/mcp");
     expect(h.dirty).toHaveBeenLastCalledWith(false);
     expect(h.create).not.toHaveBeenCalled();
   });
@@ -225,7 +255,8 @@ describe("unified OAuth draft", () => {
     render(<Harness />);
     fireEvent.click(await screen.findByRole("checkbox", { name: "Corp" }));
     addClaim("roles", "reader", ["read", "write"]);
-    fireEvent.click(screen.getByRole("button", { name: "Edit" }));
+    fireEvent.click(screen.getByRole("tab", { name: "Claims" }));
+    fireEvent.click(screen.getByRole("button", { name: /Edit roles: reader/ }));
     fireEvent.change(screen.getByLabelText("Claim key"), { target: { value: "team" } });
     fireEvent.change(screen.getByLabelText("Value", { exact: true }), { target: { value: "finance" } });
     click("Save claim");
@@ -234,6 +265,85 @@ describe("unified OAuth draft", () => {
     expect(h.create.mock.calls[0][0].body.spec.tools).toEqual([
       { name: "read", claims: [{ claim: "team", values: ["finance"] }] },
       { name: "write", claims: [{ claim: "team", values: ["finance"] }] },
+    ]);
+  });
+  it("edits a claim loaded from an existing issuer", async () => {
+    const existing = doc();
+    existing.spec.tools = [
+      { name: "read", claims: [{ claim: "roles", values: ["reader"] }] },
+      { name: "write", claims: [{ claim: "roles", values: ["reader"] }] },
+    ];
+    h.list.data.list = [existing];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    fireEvent.click(screen.getByRole("tab", { name: "Claims" }));
+    fireEvent.click(screen.getByRole("button", { name: /Edit roles: reader/ }));
+    expect(screen.getByLabelText("Value", { exact: true })).toHaveValue("reader");
+    fireEvent.change(screen.getByLabelText("Value", { exact: true }), {
+      target: { value: "admin" },
+    });
+    click("Save claim");
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update.mock.calls[0][0].body.spec.tools).toEqual([
+      { name: "read", claims: [{ claim: "roles", values: ["admin"] }] },
+      { name: "write", claims: [{ claim: "roles", values: ["admin"] }] },
+    ]);
+  });
+  it("deletes a claim from every assigned tool", async () => {
+    const existing = doc();
+    existing.spec.tools = [
+      { name: "read", claims: [{ claim: "scope", values: ["read", "admin"] }] },
+      { name: "write", claims: [{ claim: "scope", values: ["read"] }] },
+    ];
+    h.list.data.list = [existing];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    fireEvent.click(screen.getByRole("tab", { name: "Claims" }));
+    fireEvent.click(screen.getByRole("button", { name: "Delete scope: read" }));
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update.mock.calls[0][0].body.spec.tools).toEqual([
+      { name: "read", claims: [{ claim: "scope", values: ["admin"] }] },
+    ]);
+  });
+  it("keeps a claim available after its last tool assignment is removed, then prunes it on save", async () => {
+    const existing = doc();
+    existing.spec.tools = [
+      { name: "read", claims: [{ claim: "scope", values: ["read"] }] },
+    ];
+    h.list.data.list = [existing];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Claims for read" }), {
+      key: "Backspace",
+    });
+    fireEvent.click(screen.getByRole("tab", { name: "Claims" }));
+    expect(screen.getByText("scope: read")).toBeInTheDocument();
+    expect(screen.getByText("Unassigned (removed on save)")).toBeInTheDocument();
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update.mock.calls[0][0].body.spec.tools).toEqual([]);
+    expect(screen.queryByText("scope: read")).not.toBeInTheDocument();
+  });
+  it("can reassign an unassigned claim to another tool before saving", async () => {
+    const existing = doc();
+    existing.spec.tools = [
+      { name: "read", claims: [{ claim: "scope", values: ["read"] }] },
+    ];
+    h.list.data.list = [existing];
+    render(<Harness />);
+    await screen.findByRole("checkbox", { name: "Corp" });
+    fireEvent.keyDown(screen.getByRole("combobox", { name: "Claims for read" }), {
+      key: "Backspace",
+    });
+    const target = screen.getByRole("combobox", { name: "Claims for write" });
+    fireEvent.change(target, { target: { value: "scope" } });
+    fireEvent.click(screen.getByRole("option", { name: "scope: read" }));
+    click("Save");
+    await waitFor(() => expect(h.endpoint).toHaveBeenCalledOnce());
+    expect(h.update.mock.calls[0][0].body.spec.tools).toEqual([
+      { name: "write", claims: [{ claim: "scope", values: ["read"] }] },
     ]);
   });
   it("offers each organization issuer once, on every selected gateway", async () => {
@@ -299,7 +409,7 @@ describe("unified OAuth draft", () => {
       claims: [{ claim: "team", values: ["B"] }],
     });
   });
-  it("never silently flattens inherited audiences", async () => {
+  it("never silently flattens inherited audiences and tests each issuer's real audience", async () => {
     h.list.data.list = [
       doc("corp", "https://corp.example.com", "api://A"),
       doc("partner", "https://partner.example.com", "api://B"),
@@ -307,6 +417,9 @@ describe("unified OAuth draft", () => {
     render(<Harness />);
     await screen.findByRole("checkbox", { name: "Corp" });
     expect(h.dirty).toHaveBeenLastCalledWith(false);
+    click("Test a token");
+    const props = h.testing.mock.calls[h.testing.mock.calls.length - 1]![0];
+    expect(props.issuerOptions[1].status.effectiveAudiences[0].audience).toBe("api://B");
     click("Save");
     await waitFor(() =>
       expect(screen.getByTestId("result")).toHaveTextContent("Edit or reset Audience"),

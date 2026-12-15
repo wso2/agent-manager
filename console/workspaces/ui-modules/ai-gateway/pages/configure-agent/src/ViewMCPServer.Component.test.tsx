@@ -33,7 +33,9 @@ const configResult = {
 };
 const envsResult = { data: [], isError: false };
 const proxiesResult = {
-  data: { list: [{ id: "proj-proxy", name: "Project Proxy Display", projectName: "p1" }] },
+  data: {
+    list: [{ id: "proj-proxy", name: "Project Proxy Display", projectName: "p1" }],
+  },
   isLoading: false,
 };
 const orgProxiesResult = {
@@ -50,6 +52,12 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useGetProjectMCPProxy: vi.fn(() => idle),
   useListEnvironments: vi.fn(() => envsResult),
   useListMCPProxies: vi.fn(() => proxiesResult),
+  useListMCPProxyIssuers: () => ({
+    data: { list: [] },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useListMCPProxyScopes: vi.fn(() => idle),
   useUpdateAgentMCPConfig: vi.fn(() => mutationResult),
 }));
@@ -98,9 +106,7 @@ describe("ViewMCPServerComponent", () => {
   it("does not link a project proxy to the organization's MCP proxy page", () => {
     renderPage();
     expect(screen.getAllByText(/Project Proxy Display/).length).toBeGreaterThan(0);
-    expect(
-      screen.queryByRole("button", { name: /in the organization/ }),
-    ).toBeNull();
+    expect(screen.queryByRole("button", { name: /in the organization/ })).toBeNull();
   });
 
   it("links an org proxy to the organization's MCP proxy page", () => {
@@ -109,13 +115,20 @@ describe("ViewMCPServerComponent", () => {
     );
     renderPage();
     expect(
-      screen.getByRole("button", { name: /Org Proxy Display in the organization/ }),
+      screen.getByRole("button", {
+        name: /Org Proxy Display in the organization/,
+      }),
     ).toBeTruthy();
   });
 
   it("reads a project proxy's security from its project route", () => {
     const projectProxyResult = {
-      data: { id: "proj-proxy", name: "Project Proxy Display", version: "v1", projectName: "p1" },
+      data: {
+        id: "proj-proxy",
+        name: "Project Proxy Display",
+        version: "v1",
+        projectName: "p1",
+      },
       isLoading: false,
       isError: false,
     };

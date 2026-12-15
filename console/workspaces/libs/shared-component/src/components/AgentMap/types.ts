@@ -51,6 +51,8 @@ export interface AgentMapAgent {
   name: string;
   /** Second line, e.g. "External · A2A". */
   subtitle?: string;
+  /** Core identity is configured for this agent. */
+  hasIdentity?: boolean;
 }
 
 /** Everything the map draws; the component lays it out itself. */

@@ -147,6 +147,11 @@ beforeEach(() => {
 });
 
 describe("EnvAgentMap", () => {
+  it("marks an agent with a configured identity", () => {
+    state.agent = { ...EXTERNAL, identity: { source: "trusted_idp", issuer: "https://idp.example", claims: [{ claim: "sub", value: "agent" }] } };
+    renderPanel();
+    expect(map().agent).toMatchObject({ hasIdentity: true });
+  });
   it("draws the agent with its card's interfaces and skills", () => {
     renderPanel();
     expect(map().agent).toEqual({ name: "Notes Agent", subtitle: "External · A2A" });
