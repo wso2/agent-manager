@@ -345,20 +345,27 @@ During an upgrade or rollback involving a pre-vault binary, keep the local vault
 
 ### Standalone OpenBao
 
-Run OpenBao independently of AMP and enable a KV v2 secrets engine. Configure AMP with `SECRET_VAULT_PROVIDER=openbao`, `OPENBAO_ADDR` (the server origin), `OPENBAO_TOKEN` (a scoped token), and optionally `OPENBAO_KV_MOUNT` (defaults to `secret`); the [configuration reference](configuration.md#secrets-and-state) lists them. On standalone Compose, set them in `amp.yaml`:
+Run OpenBao independently of AMP and enable a dedicated KV v2 mount. Follow the [Compose setup](../../deployments/compose/README.md#store-secrets-in-openbao) to install the policy, create an AppRole and provision its secret ID file. For a custom mount, replace the `secret/` prefix on all three KV policy paths with the mount name followed by `/`. Leave the auth and system paths unchanged.
+
+Use AppRole for production. Set `SECRET_VAULT_PROVIDER=openbao`, `OPENBAO_ADDR`, `OPENBAO_AUTH_METHOD=approle`, `OPENBAO_APPROLE_ROLE_ID` and `OPENBAO_APPROLE_SECRET_ID_FILE`. Leave `OPENBAO_TOKEN` unset. The [configuration reference](configuration.md#secrets-and-state) distinguishes the auth mount (`OPENBAO_APPROLE_MOUNT`) from the KV mount (`OPENBAO_KV_MOUNT`). In Compose, set these in `amp.yaml`.
 
 ```yaml
 secret:
   vault_provider: openbao
 openbao:
   addr: https://openbao.example.com:8200
-  token: "${file:/run/secrets/openbao-token}"
+  auth_method: approle
+  approle_mount: approle
+  approle_role_id: YOUR_ROLE_ID
+  approle_secret_id_file: /run/secrets/openbao-secret-id
   kv_mount: secret
 ```
 
-For a server on the host, `OPENBAO_ADDR` must be reachable from inside the API container. The API accepts an `https://` origin, or plain `http://` only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); certificates are verified and redirects are refused. A dev server on the host reached from the container (for example `http://host.docker.internal:8200`) or on a Docker bridge IP is not loopback: set `OPENBAO_ALLOW_INSECURE_HTTP=true` only for such a disposable development or test server, since it sends the token unencrypted. Use HTTPS and a trusted CA outside local development. The health check creates one nonsecret probe value at `amp/healthz` in the mount and reads it back, and reports unhealthy unless the mount answers as KV v2 and the token may create, read, destroy and delete values under `amp/`. Give the token as a `${file:...}` or `${env:...}` reference rather than writing it into `amp.yaml`, and use a separate mount per AMP deployment.
+For development with a fixed token, omit `auth_method` and all `approle_*` keys and use `token: "${file:/run/secrets/openbao-token}"` instead.
 
-For a mount named `secret`, the API token needs this OpenBao policy. It is kept in `agent-manager-service/vault/openbao/policy.hcl`, and the standalone bundle ships a copy as `openbao-policy.hcl`; CI runs the OpenBao tests with tokens limited to it. The last three paths let an AppRole token renew itself, let AMP tell an expired token from a denied operation, and let `/healthz` confirm the token may write and clean up values; tokens otherwise get them from OpenBao's `default` policy:
+For a server on the host, `OPENBAO_ADDR` must be reachable from inside the API container. The API accepts an `https://` origin, or plain `http://` only on a loopback host (`localhost`, `127.0.0.1`, `[::1]`); certificates are verified and redirects are refused. A dev server on the host reached from the container (for example `http://host.docker.internal:8200`) or on a Docker bridge IP is not loopback: set `OPENBAO_ALLOW_INSECURE_HTTP=true` only for such a disposable development or test server, since it sends the token unencrypted. Use HTTPS and a trusted CA outside local development. The separate `GET /healthz/vault` check creates one nonsecret probe value at `amp/healthz` in the mount and reads it back, and reports unhealthy unless the mount answers as KV v2 and the token may create, read, destroy and delete values under `amp/`. Give the token as a `${file:...}` or `${env:...}` reference rather than writing it into `amp.yaml`, and use a separate mount per AMP deployment.
+
+For a mount named `secret`, the API token needs this OpenBao policy. It is kept in `agent-manager-service/vault/openbao/policy.hcl`, and the standalone bundle ships a copy as `openbao-policy.hcl`; CI runs the OpenBao tests with tokens limited to it. The last three paths let an AppRole token renew itself, let AMP tell an expired token from a denied operation, and let `/healthz/vault` confirm the token may write and clean up values; tokens otherwise get them from OpenBao's `default` policy:
 
 ```hcl
 path "secret/data/amp/*" {
@@ -383,7 +390,7 @@ path "sys/capabilities-self" {
 
 The API writes each credential to its own immutable OpenBao path and commits only its reference in SQL. The `ciphertext` and `key_id` columns are null for OpenBao rows, and no promotion job stages the value in SQL. Old locally encrypted credentials stay readable and move to OpenBao when rewritten. Keep `OPENBAO_ADDR` and `OPENBAO_KV_MOUNT` pointed at the original mount while it holds referenced values. If you switch back to local writes, set `SECRET_VAULT_READERS=openbao` to keep existing references readable and allow cleanup.
 
-The API reserves a cleanup job before staging a credential in OpenBao, outside the owning SQL transaction. Committing the reference cancels the cleanup job atomically. If the write fails, SQL rolls back, or the API exits before commit, the previous committed credential remains readable and the worker permanently destroys the abandoned value after the staging window. OpenBao retains a metadata tombstone to prevent delayed writes from recreating the value. Replaced and deleted committed credentials are reclaimed by the normal job worker. `/healthz` reports 503 when OpenBao is unreachable, sealed or refuses the token.
+The API reserves a cleanup job before staging a credential in OpenBao, outside the owning SQL transaction. Committing the reference cancels the cleanup job atomically. If the write fails, SQL rolls back, or the API exits before commit, the previous committed credential remains readable and the worker permanently destroys the abandoned value after the staging window. OpenBao retains a metadata tombstone to prevent delayed writes from recreating the value. Replaced and deleted committed credentials are reclaimed by the normal job worker. A failed vault check returns 503 from `/healthz/vault`. The database readiness endpoint `/healthz` remains independent of vault availability.
 
 Module code writes through `rt.Secrets()`. Under OpenBao, a `Put` inside a transaction (`In(tx)`) needs the context returned by `Prepare` for the same path and value, called before the transaction opens. Hooks run inside the core's transaction, so they can read and delete module secrets but cannot write them under OpenBao.
 

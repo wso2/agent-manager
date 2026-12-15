@@ -162,6 +162,7 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 
    ```bash
    bao secrets enable -path=secret kv-v2
+   # For a custom mount, replace secret/ in all three KV policy paths before installing.
    bao policy write amp-api openbao-policy.hcl
    bao auth enable approle
    bao write auth/approle/role/amp-api token_policies=amp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
@@ -196,7 +197,7 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 
    Run the function directly in Bash. Stop if it fails. It creates a private file in the same directory and replaces the destination only after the command succeeds and returns a nonempty ID. On Linux, UID 1000 owns the file and GID 1000 can traverse the directory. The installer owns the directory and can replace the file during rotation.
 
-3. Uncomment the OpenBao block in `amp.yaml` and set the address, role ID and mount:
+3. Uncomment the OpenBao block in `amp.yaml`. Set `kv_mount` to the mount enabled in step 1. For example, a mount named `team-a` requires `team-a/data/amp/*`, `team-a/destroy/amp/*` and `team-a/metadata/amp/*` in the policy. Leave `auth/` and `sys/` paths unchanged.
 
    ```yaml
    secret:
@@ -211,7 +212,7 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 
 4. For a new stack, run `docker compose up -d`. If the stack is already running, run `docker compose up -d --force-recreate --no-deps amp-api` after changing the vault settings. The API reads `amp.yaml` at startup, and editing the mounted file alone leaves the running API on its previous provider.
 
-   Check `/healthz` after startup. A vault check failure returns 503, for example when the server is sealed, the mount is incompatible, or the active token lacks the tested credential permissions. A 200 response can come from a cached token even after renewal and login fail, until its lease expires. The check does not test `renew-self` or guarantee that the next login will succeed.
+   Monitor `GET /healthz/vault` separately after startup. The database readiness probe at `/healthz` makes no vault requests, so a vault outage leaves unrelated traffic available. A vault check failure returns 503, for example when the server is sealed, the mount is incompatible, or the active token lacks the tested credential permissions. A 200 response can come from a cached token even after renewal and login fail, until its lease expires. The check does not test `renew-self` or guarantee that the next login will succeed.
 
 `addr` must be reachable from inside the container and use `https://`; plain `http://` is accepted only for `localhost`. For a disposable development server on the host (`http://host.docker.internal:8200`), also set `allow_insecure_http: true` under `openbao:`; it sends credentials unencrypted.
 
