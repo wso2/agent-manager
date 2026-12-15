@@ -1,3 +1,5 @@
+//go:build integration
+
 // Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
 //
 // Choreo Labs LLC licenses this file to you under the Apache License,

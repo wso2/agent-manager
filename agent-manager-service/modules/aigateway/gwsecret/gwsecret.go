@@ -157,7 +157,8 @@ func (st *Store) Prepare(ctx context.Context, orgID, path, value string) (contex
 func Seal(ctx context.Context, s modkit.Secrets, orgID, path string, auth *gwmodels.UpstreamAuth) error {
 	switch {
 	case clearsCredential(auth):
-		auth.SecretRef, auth.Value = nil, nil
+		none := "none"
+		*auth = gwmodels.UpstreamAuth{Type: &none}
 		return s.Delete(ctx, orgID, path)
 	case auth != nil && auth.Value != nil:
 		if err := s.Put(ctx, orgID, path, *auth.Value); err != nil {

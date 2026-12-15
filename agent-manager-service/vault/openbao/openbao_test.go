@@ -24,6 +24,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -352,7 +353,7 @@ func capabilitiesServer(t *testing.T, caps map[string][]string) http.HandlerFunc
 		out := map[string][]string{}
 		for _, p := range body.Paths {
 			for kind, granted := range caps {
-				if p == "secret/"+kind+"/"+healthPath {
+				if strings.HasPrefix(p, "secret/"+kind+"/amp/") && strings.Count(p, "/") == 5 {
 					out[p] = granted
 				}
 			}

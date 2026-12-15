@@ -235,3 +235,45 @@ func TestIdentityProviderRepositoryReportsWhatItCannotDo(t *testing.T) {
 		assert.True(t, stored.UpdatedAt.After(ahead), "the revision moves past the stored one")
 	})
 }
+
+// referenceWriter exercises the synchronous staging path with an in-memory vault.
+type referenceWriter struct{ *vaulttest.External }
+
+func (w referenceWriter) Reserve(ref vault.Ref) (string, error) { return w.PromotionReference(ref) }
+func (w referenceWriter) Abandon(ctx context.Context, ref vault.Ref, path string) error {
+	return w.Destroy(ctx, ref, vault.Sealed{ExternalRef: path})
+}
+
+func TestIdentityProviderStagesRegistrationCredentials(t *testing.T) {
+	ctx := t.Context()
+	writer := referenceWriter{vaulttest.NewExternal()}
+	store := NewSecretStore(vault.Of(writer))
+	gdb := db.GetDB()
+	org := newOrg(t)
+	_, err := store.PrepareWrite(ctx, gdb, org, identityProviderSecretOwner, NewID(), nil)
+	require.ErrorContains(t, err, "empty")
+	require.Zero(t, writer.Len())
+	providers := NewIdentityProviderRepository(gdb, store)
+	keys := NewOAuth2KeyRepository(gdb, store)
+	idp := registeringIdentityProvider(org, "example")
+	require.NoError(t, providers.Create(ctx, idp))
+	got, err := providers.GetWithSecret(ctx, org, idp.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "secret-1", got.Credential)
+	got.Credential = "secret-2"
+	require.NoError(t, providers.Update(ctx, got))
+	updated, err := providers.GetWithSecret(ctx, org, idp.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "secret-2", updated.Credential)
+	key := &models.OAuth2Key{OUID: org, Handle: "orders", IdentityProviderID: idp.ID, RegisteredAt: idp.Config.RegistrationEndpoint, DisplayName: "Orders", ConsumerKey: "client", RegistrationToken: "first"}
+	require.NoError(t, keys.Create(ctx, key))
+	saved, err := keys.GetWithSecret(ctx, org, key.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "first", saved.RegistrationToken)
+	saved.RegistrationToken = "second"
+	require.NoError(t, keys.SetRegistration(ctx, saved))
+	rotated, err := keys.GetWithSecret(ctx, org, key.Handle)
+	require.NoError(t, err)
+	require.Equal(t, "second", rotated.RegistrationToken)
+	require.Equal(t, key.RegistrationTokenRef, rotated.RegistrationTokenRef)
+}

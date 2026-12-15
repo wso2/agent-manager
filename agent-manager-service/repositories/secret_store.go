@@ -141,6 +141,9 @@ func (s *SecretStore) PrepareWrite(ctx context.Context, db *gorm.DB, orgID, kind
 	if !external {
 		return ctx, nil
 	}
+	if len(value) == 0 {
+		return ctx, errors.New("external secret value must not be empty")
+	}
 	if _, active := db.Statement.ConnPool.(gorm.TxCommitter); active {
 		return ctx, errors.New("external secret must be staged before the transaction")
 	}

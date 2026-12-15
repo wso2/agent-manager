@@ -114,7 +114,7 @@ func WithCredentialStaging(ctx context.Context, db *gorm.DB, run func(context.Co
 // putCredential stores a core resource credential, keeping the id of an existing secret. Repeated writes to a
 // slot in one transaction are staged separately, even when their values match.
 func (s *SecretStore) putCredential(tx *gorm.DB, slot credentialSlot, ownerID uuid.UUID, current *uuid.UUID, value string) (*uuid.UUID, error) {
-	if !s.StagesWrites() {
+	if value == "" || !s.StagesWrites() {
 		return s.Put(tx, slot.org, slot.kind, ownerID, current, value)
 	}
 	var currentID uuid.UUID

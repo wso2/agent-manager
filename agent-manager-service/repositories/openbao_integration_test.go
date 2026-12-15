@@ -45,7 +45,7 @@ import (
 
 // openBaoAdminClient bounds every policy, token and mount request the test
 // sends, response body included: Client.Timeout covers reading the body.
-var openBaoAdminClient = &http.Client{Timeout: 15 * time.Second}
+var openBaoAdminClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
 // openBaoOptions mirrors the server's OPENBAO_ALLOW_INSECURE_HTTP opt-in for
 // the vaults the test builds directly, as CI reaches OpenBao by a bridge IP.
@@ -61,6 +61,9 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 		t.Skip("set OPENBAO_ADDR and OPENBAO_TOKEN to test a standalone OpenBao KV v2 server")
 	}
 	adminToken := os.Getenv("OPENBAO_TOKEN")
+	// Validate the transport before any privileged setup request.
+	_, validationErr := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
+	require.NoError(t, validationErr)
 	t.Setenv("OPENBAO_TOKEN", tokenWithDocumentedPolicy(t))
 	ctx := t.Context()
 	gdb := db.GetDB()
@@ -194,7 +197,7 @@ path "sys/capabilities-self" { capabilities = ["update"] }`)), os.Getenv("OPENBA
 
 	// A KV v1 mount answers a missing key exactly as KV v2 does, and the documented policy lets the token create and
 	// read there too, but it lacks the CAS and versioned cleanup this vault relies on.
-	kv1 := "amp-kv1-" + strings.ReplaceAll(NewID().String(), "-", "")[:8]
+	kv1 := "amp-kv1-" + NewID().String()
 	adminCall(t, t.Context(), adminToken, http.MethodPost, "sys/mounts/"+kv1, map[string]any{"type": "kv", "options": map[string]string{"version": "1"}})
 	// Cleanup runs after the test context is canceled, so it has its own bound.
 	t.Cleanup(func() {
@@ -313,10 +316,13 @@ func TestStandaloneOpenBaoAppRole(t *testing.T) {
 		t.Skip("set OPENBAO_ADDR and OPENBAO_TOKEN to test a standalone OpenBao KV v2 server")
 	}
 	adminToken := os.Getenv("OPENBAO_TOKEN")
+	// Validate the transport before any privileged setup request.
+	_, validationErr := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
+	require.NoError(t, validationErr)
 	ctx := t.Context()
 	tokenWithDocumentedPolicy(t) // installs the amp-api-test policy
 
-	mount := "amp-approle-" + strings.ReplaceAll(NewID().String(), "-", "")[:8]
+	mount := "amp-approle-" + NewID().String()
 	adminCall(t, ctx, adminToken, http.MethodPost, "sys/auth/"+mount, map[string]any{"type": "approle"})
 	t.Cleanup(func() {
 		cleanupCtx, cancel := context.WithTimeout(context.Background(), openBaoAdminClient.Timeout)

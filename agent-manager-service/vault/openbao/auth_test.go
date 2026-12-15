@@ -285,7 +285,14 @@ func TestAppRoleConfigValidation(t *testing.T) {
 	require.ErrorContains(t, err, "SECRET_ID_FILE")
 	_, err = AppRole(AppRoleConfig{Mount: "bad mount", RoleID: "role", SecretIDFile: "/f"})
 	require.ErrorContains(t, err, "MOUNT")
-	auth, err := AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: "/f"})
+	secretFile := filepath.Join(t.TempDir(), "secret-id")
+	_, err = AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: secretFile})
+	require.Error(t, err)
+	writeSecretID(t, secretFile, "  ")
+	_, err = AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: secretFile})
+	require.ErrorContains(t, err, "empty")
+	writeSecretID(t, secretFile, "id")
+	auth, err := AppRole(AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: secretFile})
 	require.NoError(t, err)
 	assert.Equal(t, "team/approle", auth.(*appRole).cfg.Mount)
 	_, err = New("http://127.0.0.1:8200", nil, "")
@@ -293,6 +300,8 @@ func TestAppRoleConfigValidation(t *testing.T) {
 }
 
 func TestAuthFromConfig(t *testing.T) {
+	secretFile := filepath.Join(t.TempDir(), "secret-id")
+	writeSecretID(t, secretFile, "id")
 	for _, tt := range []struct {
 		name               string
 		method, token, rid string
@@ -308,7 +317,7 @@ func TestAuthFromConfig(t *testing.T) {
 			t.Setenv("OPENBAO_AUTH_METHOD", tt.method)
 			t.Setenv("OPENBAO_TOKEN", tt.token)
 			t.Setenv("OPENBAO_APPROLE_ROLE_ID", tt.rid)
-			t.Setenv("OPENBAO_APPROLE_SECRET_ID_FILE", map[bool]string{true: "/run/secrets/id"}[tt.rid != ""])
+			t.Setenv("OPENBAO_APPROLE_SECRET_ID_FILE", map[bool]string{true: secretFile}[tt.rid != ""])
 			auth, err := authFromConfig()
 			if tt.errSub != "" {
 				require.ErrorContains(t, err, tt.errSub)
@@ -347,4 +356,32 @@ func TestAppRoleConfigurationCreatesIndependentClientCaches(t *testing.T) {
 	require.NoError(t, other.Check(t.Context()))
 	assert.Equal(t, 1, first.count("POST /v1/auth/approle/login"))
 	assert.Equal(t, 1, second.count("POST /v1/auth/approle/login"))
+}
+
+func TestAppRoleCacheDuringRefresh(t *testing.T) {
+	now := time.Now()
+	a := &appRole{now: func() time.Time { return now }, lock: make(chan struct{}, 1), refreshing: make(chan struct{})}
+	a.cached = "cached"
+	a.refreshAt = now.Add(-time.Second)
+	a.expiresAt = now.Add(time.Minute)
+	ctx, cancel := context.WithTimeout(t.Context(), time.Second)
+	defer cancel()
+	tok, err := a.token(ctx, nil)
+	require.NoError(t, err)
+	require.Equal(t, "cached", tok)
+	require.True(t, a.invalidate(ctx, tok))
+	require.Empty(t, a.cached)
+}
+
+func TestAppRoleDoesNotFallBackAfterLeaseExpiry(t *testing.T) {
+	now := time.Now()
+	a := &appRole{cfg: AppRoleConfig{SecretIDFile: filepath.Join(t.TempDir(), "missing")}, now: func() time.Time {
+		now = now.Add(time.Second)
+		return now
+	}}
+	a.cached = "cached"
+	a.expiresAt = now.Add(2 * time.Second)
+	tok, err := a.refresh(t.Context(), &Vault{})
+	require.Error(t, err)
+	require.Empty(t, tok)
 }
