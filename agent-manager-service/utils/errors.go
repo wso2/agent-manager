@@ -191,6 +191,17 @@ var (
 	// ErrShadowScanActive is a delete of a scan that is pending, queued or
 	// running: it must be cancelled first.
 	ErrShadowScanActive = errors.New("the scan is still pending, queued or running; cancel it before deleting it")
+	// ErrShadowConnectionScanActive is a delete of a connection that a queued
+	// or running scan includes: the worker may hold its credential, so the
+	// scan must be cancelled first. Maps to 409.
+	ErrShadowConnectionScanActive = errors.New(
+		"a scan that includes this source is queued or running; cancel the scan before deleting the source")
+	// ErrShadowConnectionCredentialScanActive is an update of the credential
+	// or endpoints of a connection that a queued or running scan includes: the
+	// worker may hold the old ones, so the scan must be cancelled first. Maps
+	// to 409.
+	ErrShadowConnectionCredentialScanActive = errors.New(
+		"a scan that includes this source is queued or running; cancel the scan before changing its credentials or endpoints")
 	// ErrShadowScanNotRunning is a cloud scan's connection result saved after
 	// the scan stopped running: the user cancelled it, or another worker took
 	// it over.

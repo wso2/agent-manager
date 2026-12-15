@@ -776,7 +776,9 @@ DeleteShadowConnection Delete a platform connection
 Deletes the connection and everything its scans found. Its scans are
 kept. A pending source code scan of the connection fails with the
 message "platform deleted: no results uploaded", and results
-published or uploaded for it later are refused.
+published or uploaded for it later are refused. While a queued or
+running scan includes the connection, the delete is refused (409):
+cancel the scan first.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name
@@ -853,6 +855,17 @@ func (a *ShadowAgentDiscoveryAPIService) DeleteShadowConnectionExecute(r ApiDele
 			error: localVarHTTPResponse.Status,
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
+			var v ErrorResponse
+			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
+			if err != nil {
+				newErr.error = err.Error()
+				return localVarHTTPResponse, newErr
+			}
+			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
+			newErr.model = v
+			return localVarHTTPResponse, newErr
+		}
+		if localVarHTTPResponse.StatusCode == 409 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {
@@ -2921,6 +2934,8 @@ func (r ApiUpdateShadowConnectionRequest) Execute() (*ShadowConnectionResponse, 
 UpdateShadowConnection Update a platform connection
 
 A secret left empty keeps the stored one. The platform cannot change.
+While a queued or running scan includes the connection, a change of
+its credential or endpoints is refused (409): cancel the scan first.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name

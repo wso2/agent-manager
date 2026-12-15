@@ -623,6 +623,46 @@ func TestShadowDeleteScan(t *testing.T) {
 	assert.False(t, notCalled.called)
 }
 
+// connectionChangeService answers UpdateConnection and DeleteConnection with
+// err.
+type connectionChangeService struct {
+	services.ShadowAgentService
+	err error
+}
+
+func (s *connectionChangeService) UpdateConnection(
+	context.Context, string, uuid.UUID, services.ShadowConnectionInput,
+) (*services.ShadowConnectionView, error) {
+	return nil, s.err
+}
+
+func (s *connectionChangeService) DeleteConnection(context.Context, string, uuid.UUID) error {
+	return s.err
+}
+
+// A source that a queued or running scan includes cannot be deleted, nor its
+// credentials or endpoints changed: the answer is 409 and names the next step.
+func TestShadowConnectionChangeWhileScanned(t *testing.T) {
+	id := uuid.NewString()
+	request := func(method, body string) *http.Request {
+		r := httptest.NewRequest(method, "/orgs/acme/shadow-agents/connections/"+id, strings.NewReader(body))
+		r.SetPathValue(PathParamShadowConnectionID, id)
+		return r
+	}
+
+	w := httptest.NewRecorder()
+	NewShadowAgentController(&connectionChangeService{err: utils.ErrShadowConnectionScanActive}).
+		DeleteConnection(w, request(http.MethodDelete, ""))
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "Cancel the scan first, then try again.")
+
+	w = httptest.NewRecorder()
+	NewShadowAgentController(&connectionChangeService{err: utils.ErrShadowConnectionCredentialScanActive}).
+		UpdateConnection(w, request(http.MethodPut, `{"name":"OpenAI","provider":"openai","settings":{}}`))
+	assert.Equal(t, http.StatusConflict, w.Code)
+	assert.Contains(t, w.Body.String(), "Cancel the scan first, then change its credentials or endpoints.")
+}
+
 // findingListService answers ListFindings only.
 type findingListService struct {
 	services.ShadowAgentService

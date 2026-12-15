@@ -14987,6 +14987,8 @@ paths:
       summary: Update a platform connection
       description: |
         A secret left empty keeps the stored one. The platform cannot change.
+        While a queued or running scan includes the connection, a change of
+        its credential or endpoints is refused (409): cancel the scan first.
       operationId: updateShadowConnection
       requestBody:
         required: true
@@ -15014,7 +15016,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The name is taken
+          description: |
+            The name is taken, or a queued or running scan includes the
+            connection and the update changes its credential or endpoints
           content:
             application/json:
               schema:
@@ -15033,13 +15037,21 @@ paths:
         Deletes the connection and everything its scans found. Its scans are
         kept. A pending source code scan of the connection fails with the
         message "platform deleted: no results uploaded", and results
-        published or uploaded for it later are refused.
+        published or uploaded for it later are refused. While a queued or
+        running scan includes the connection, the delete is refused (409):
+        cancel the scan first.
       operationId: deleteShadowConnection
       responses:
         "204":
           description: Connection deleted
         "404":
           description: Not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: A queued or running scan includes the connection
           content:
             application/json:
               schema:
