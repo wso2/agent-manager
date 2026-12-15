@@ -4361,7 +4361,7 @@ func (s *agentConfigurationService) recordConfigUpdate(ctx context.Context, conf
 	case existingConfig != nil:
 		opts = append(opts,
 			audit.Detail("environmentCount", boundEnvironmentCount(existingConfig)),
-			audit.Detail("providerNames", s.boundProviderNames(existingConfig)))
+			audit.Detail("providerNames", s.boundProviderNames(ctx, ouID, existingConfig)))
 	}
 	if existingConfig != nil {
 		opts = append(opts, audit.Detail("configType", models.AgentConfigTypeFromID(existingConfig.TypeID)))
@@ -4421,7 +4421,7 @@ func (s *agentConfigurationService) recordConfigDelete(ctx context.Context, ouID
 		audit.Detail("configName", config.Name),
 		audit.Detail("configType", models.AgentConfigTypeFromID(config.TypeID)),
 		audit.Detail("environmentCount", environmentCount),
-		audit.Detail("providerNames", s.boundProviderNames(config)),
+		audit.Detail("providerNames", s.boundProviderNames(ctx, ouID, config)),
 	)
 }
 
@@ -4434,19 +4434,21 @@ func boundEnvironmentCount(config *models.AgentConfiguration) int {
 }
 
 // boundProviderNames names the LLM providers (by handle) or MCP proxies a stored
-// config's mappings bind, as configProviderNames does for a request. A provider
-// whose lookup fails is left out rather than failing the operation it records.
-func (s *agentConfigurationService) boundProviderNames(config *models.AgentConfiguration) []string {
+// config binds, as configProviderNames does for a request. An MCP config names the
+// proxy of each environment mapping and the environment-agnostic proxy it references
+// (MCPProxyRef), which is all it has when the proxy is not deployable anywhere yet. A
+// lookup that fails leaves that name out rather than failing the operation it records.
+func (s *agentConfigurationService) boundProviderNames(ctx context.Context, ouID string, config *models.AgentConfiguration) []string {
 	mappings := make(map[string]models.EnvModelConfigRequest)
 	for _, m := range config.EnvMCPMappings {
-		if m.MCPProxy == nil {
-			continue
+		if m.MCPProxy != nil {
+			mappings["mcp:"+m.EnvironmentUUID.String()] = models.EnvModelConfigRequest{ProviderName: mcpProxyAuditName(m.MCPProxy)}
 		}
-		name := m.MCPProxy.Configuration.Name
-		if m.MCPProxy.Artifact != nil && m.MCPProxy.Artifact.Handle != "" {
-			name = m.MCPProxy.Artifact.Handle
+	}
+	if config.MCPProxyRef != nil && s.mcpProxyRepo != nil {
+		if proxy, err := s.mcpProxyRepo.GetByUUID(ctx, config.MCPProxyRef.MCPProxyUUID.String(), ouID); err == nil && proxy != nil {
+			mappings["mcp-ref"] = models.EnvModelConfigRequest{ProviderName: mcpProxyAuditName(proxy)}
 		}
-		mappings["mcp:"+m.EnvironmentUUID.String()] = models.EnvModelConfigRequest{ProviderName: name}
 	}
 	handles := make(map[uuid.UUID]string)
 	for _, m := range config.EnvMappings {
@@ -4455,7 +4457,7 @@ func (s *agentConfigurationService) boundProviderNames(config *models.AgentConfi
 		}
 		handle, seen := handles[m.LLMProxy.ProviderUUID]
 		if !seen {
-			if provider, err := s.llmProviderRepo.GetByUUID(m.LLMProxy.ProviderUUID.String(), config.OUID); err == nil && provider != nil && provider.Artifact != nil {
+			if provider, err := s.llmProviderRepo.GetByUUID(m.LLMProxy.ProviderUUID.String(), ouID); err == nil && provider != nil && provider.Artifact != nil {
 				handle = provider.Artifact.Handle
 			}
 			handles[m.LLMProxy.ProviderUUID] = handle
@@ -4463,6 +4465,15 @@ func (s *agentConfigurationService) boundProviderNames(config *models.AgentConfi
 		mappings["llm:"+m.EnvironmentUUID.String()] = models.EnvModelConfigRequest{ProviderName: handle}
 	}
 	return configProviderNames(mappings)
+}
+
+// mcpProxyAuditName is the name an MCP proxy is shown under, as in the config response:
+// its handle, or its configured name when it has no artifact.
+func mcpProxyAuditName(proxy *models.MCPProxy) string {
+	if proxy.Artifact != nil && proxy.Artifact.Handle != "" {
+		return proxy.Artifact.Handle
+	}
+	return proxy.Configuration.Name
 }
 
 // configProviderNames returns the distinct provider (LLM) or proxy (MCP) names

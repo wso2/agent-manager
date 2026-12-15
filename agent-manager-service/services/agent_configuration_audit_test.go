@@ -266,6 +266,39 @@ func TestConfigDeleteRecordSaysWhichKindOfConfig(t *testing.T) {
 		"the deleted config's proxy is named, once")
 }
 
+// TestConfigDeleteRecordNamesAReferencedProxyWithNoMappings covers an MCP config whose
+// proxy is not deployable in any environment yet: it has no environment mappings, only
+// the config-level proxy reference, and the record still names that proxy.
+func TestConfigDeleteRecordNamesAReferencedProxyWithNoMappings(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	proxyUUID := uuid.New()
+	proxies := &repomocks.MCPProxyRepositoryMock{
+		GetByUUIDFunc: func(_ context.Context, id, ouID string) (*models.MCPProxy, error) {
+			require.Equal(t, proxyUUID.String(), id)
+			require.Equal(t, "ou-1", ouID)
+			return &models.MCPProxy{Artifact: &models.Artifact{Handle: "github-mcp"}}, nil
+		},
+	}
+	svc := &agentConfigurationService{logger: discardLogger(), mcpProxyRepo: proxies}
+	config := &models.AgentConfiguration{
+		UUID: uuid.New(), Name: "github-tools", TypeID: models.AgentConfigTypeIDMCP,
+		MCPProxyRef: &models.AgentMCPConfigProxy{MCPProxyUUID: proxyUUID},
+	}
+	svc.recordConfigDelete(ctx, "ou-1", "proj", "agent", config, 0)
+	svc.recordConfigUpdate(ctx, config.UUID, "ou-1", "proj", "agent", config,
+		models.UpdateAgentModelConfigRequest{Description: "new description"})
+	flush()
+
+	deleted, ok := findEvent(sink.captured(), audit.ActionAgentConfigDelete)
+	require.True(t, ok)
+	require.Equal(t, []string{"github-mcp"}, deleted.Details["providerNames"])
+	updated, ok := findEvent(sink.captured(), audit.ActionAgentConfigUpdate)
+	require.True(t, ok)
+	require.Equal(t, []string{"github-mcp"}, updated.Details["providerNames"])
+	require.EqualValues(t, 0, updated.Details["environmentCount"])
+}
+
 // TestConfigDeleteRecordNamesTheLLMProviders names an LLM config's providers by
 // handle, looked up from the proxies its mappings hold.
 func TestConfigDeleteRecordNamesTheLLMProviders(t *testing.T) {
