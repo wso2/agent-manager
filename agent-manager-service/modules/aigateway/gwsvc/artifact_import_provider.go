@@ -31,6 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
 
 const (
@@ -228,12 +229,17 @@ func (i *providerImporter) apply(ctx context.Context, in importInput) importOutc
 		if err != nil {
 			return fmt.Errorf("failed to apply provider %q: %w", in.Handle, err)
 		}
+		id = res.ID
 		if err := i.record(ctx, u.Tx(), in, res, gwConfig, content); err != nil {
 			return err
 		}
-		id, won = res.ID, res.Outcome != modkit.OutcomeStale
+		won = res.Outcome != modkit.OutcomeStale
 		return nil
 	})
+	if errors.Is(err, gwrepo.ErrImportRemoved) {
+		// The gateway removed the provider while this older push ran, so the unit rolled back: it changed nothing.
+		return importOutcome{ID: id}
+	}
 	if err != nil {
 		return importOutcome{Err: err}
 	}
