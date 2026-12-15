@@ -432,4 +432,5 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 	assert.Zero(t, count("mod_observability_monitor_evaluators", w.a.id))
 	assert.Equal(t, int64(1), count("mod_observability_monitors", w.b.id), "another organization's agent keeps its monitor")
 	assert.Equal(t, int64(1), count("mod_observability_monitor_evaluators", w.b.id))
+	eventually(t, "the span delete queued", func() bool { return count("mod_observability_span_deletes", w.a.id) == 1 })
 }
