@@ -102,12 +102,14 @@ func (rt *testRuntime) Core() modkit.CoreAPI    { return rt.core }
 func (rt *testRuntime) Logger() *slog.Logger    { return slog.New(slog.NewTextHandler(rt.logs, nil)) }
 func (rt *testRuntime) Secrets() modkit.Secrets { return rt.secrets }
 
-// memSecrets is the module's secret store in memory; Put stores only a value Prepare staged, and fail fails every call.
+// memSecrets is the module's secret store in memory; Put stores only a value Prepare staged, fail fails every call,
+// and Get gives no secret of the organization unreadable names.
 type memSecrets struct {
-	mu     sync.Mutex
-	m      map[string]string
-	staged map[string]string
-	fail   error
+	mu         sync.Mutex
+	m          map[string]string
+	staged     map[string]string
+	fail       error
+	unreadable string
 }
 
 func (s *memSecrets) Prepare(ctx context.Context, orgID, path, value string) (context.Context, error) {
@@ -138,6 +140,9 @@ func (s *memSecrets) Get(_ context.Context, orgID, path string) (string, error) 
 	defer s.mu.Unlock()
 	if s.fail != nil {
 		return "", s.fail
+	}
+	if orgID == s.unreadable {
+		return "", errors.New("the secret is not readable")
 	}
 	v, ok := s.m[orgID+"/"+path]
 	if !ok {
@@ -196,6 +201,8 @@ type evalWorld struct {
 	core    *twoOrgCore
 	secrets *memSecrets
 	logs    *syncBuffer
+	// copy is what tells the plane of each change; its hub sends nothing until a test serves it.
+	copy settingsCopy
 }
 
 func newEvalWorld(t *testing.T) evalWorld {
@@ -204,8 +211,9 @@ func newEvalWorld(t *testing.T) evalWorld {
 		db: queueDB(t), mux: http.NewServeMux(), core: &twoOrgCore{},
 		secrets: &memSecrets{m: map[string]string{}, staged: map[string]string{}}, logs: &syncBuffer{},
 	}
-	evaluationRoutes(rt)
-	return evalWorld{db: rt.db, mux: rt.mux, rt: rt, core: rt.core, secrets: rt.secrets, logs: rt.logs}
+	copy := settingsCopy{db: rt.DB, secrets: rt.Secrets, hub: newHub(rt.DB, rt.Logger(), nil)}
+	evaluationRoutes(rt, copy)
+	return evalWorld{db: rt.db, mux: rt.mux, rt: rt, core: rt.core, secrets: rt.secrets, logs: rt.logs, copy: copy}
 }
 
 // admin holds every evaluation permission; lead lacks writing code, as AI Lead does.
@@ -575,7 +583,7 @@ func monitorState(t *testing.T, db *gorm.DB, id string) (monitorRow, []monitorEv
 	return row, evals
 }
 
-// TestStartAndStopChangeOnlyTheStoredState: stop and start write only the monitor's started flag and change time.
+// TestStartAndStopChangeOnlyTheStoredState: stop and start write only the monitor's started flag and change time, and one message for the plane.
 func TestStartAndStopChangeOnlyTheStoredState(t *testing.T) {
 	w := newEvalWorld(t)
 	var m, other MonitorResponse
@@ -614,7 +622,8 @@ func TestStartAndStopChangeOnlyTheStoredState(t *testing.T) {
 		assert.Equal(t, evalsBefore, evalsAfter, "%s changed the evaluators", step.path)
 		otherAfter, _ := monitorState(t, w.db, other.ID)
 		assert.Equal(t, otherBefore, otherAfter, "%s changed another monitor", step.path)
-		assert.Equal(t, rows, counts(), "%s added or removed a row", step.path)
+		rows[planeMessage{}.TableName()]++
+		assert.Equal(t, rows, counts(), "%s added or removed a row besides its message for the plane", step.path)
 	}
 }
 

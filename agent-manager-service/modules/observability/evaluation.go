@@ -119,11 +119,13 @@ type evaluation struct {
 	can     func(ctx context.Context, perm string) bool
 	secrets func() modkit.Secrets
 	log     *slog.Logger
+	// copy tells the organization's plane of each change, in the change's transaction.
+	copy settingsCopy
 }
 
-// evaluationRoutes mounts the evaluator, monitor and judge connection routes.
-func evaluationRoutes(rt modkit.Runtime) {
-	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger()}
+// evaluationRoutes mounts the evaluator, monitor and judge connection routes; each change is also queued for the plane through copy.
+func evaluationRoutes(rt modkit.Runtime, copy settingsCopy) {
+	e := evaluation{db: rt.DB, core: rt.Core, can: rt.Can, secrets: rt.Secrets, log: rt.Logger(), copy: copy}
 	const evaluators = "/observability/evaluators"
 	const monitors = "/observability/agents/{agentName}/monitors"
 	const monitor = monitors + "/{monitorName}"

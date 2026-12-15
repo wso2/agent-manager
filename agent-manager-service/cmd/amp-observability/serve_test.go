@@ -51,6 +51,9 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"clickhouse.user":                 "amp_reader",
 		"query.listen":                    ":8080",
 		"query.signing-key-file":          "/amp/signing/signing-key.pem",
+		"query.encryption-key-file":       "/amp/signing/encryption-key",
+		"query.database-file":             "/amp/data/observability.db",
+		"query.database-password":         "",
 		"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
 		"query.channel-url":               "wss://amp-api:9243/api/internal/v1/ws/observability/connect",
 		"query.keys-url":                  "http://amp-api:8080/auth/external/jwks.json",
@@ -198,10 +201,12 @@ func TestServeRefusals(t *testing.T) {
 	}
 	base := map[string]string{
 		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
-		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE": filepath.Join(dir, "signing-key.pem"),
-		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":         "http://127.0.0.1:1/jwks.json",
-		"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":      "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect",
-		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":  credential,
+		"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE":    filepath.Join(dir, "signing-key.pem"),
+		"MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE": filepath.Join(dir, "encryption-key"),
+		"MODULE_OBSERVABILITY_QUERY_DATABASE_FILE":       filepath.Join(dir, "data", "observability.db"),
+		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":            "http://127.0.0.1:1/jwks.json",
+		"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":         "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect",
+		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE":     credential,
 	}
 	for name, tc := range map[string]struct {
 		env  map[string]string
@@ -260,6 +265,15 @@ func TestServeRefusals(t *testing.T) {
 		"a signing key folder that is missing": {
 			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE": filepath.Join(dir, "missing", "signing-key.pem")}, want: "saving the signing key",
 		},
+		"an encryption key others may read": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE": shared}, want: "MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE",
+		},
+		"a database URL with a login": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_DATABASE_URL": "postgres://plane:cred-id.secret@db:5432/plane"}, want: "MODULE_OBSERVABILITY_QUERY_DATABASE_URL",
+		},
+		"a database URL without its user": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_DATABASE_URL": "postgres://db:5432/plane"}, want: "the database user is not set",
+		},
 		"no credential file":  {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": filepath.Join(dir, "missing")}, want: "MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE"},
 		"an empty credential": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": empty}, want: "is empty"},
 		"a channel URL with a login": {
@@ -300,6 +314,8 @@ func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", "http://127.0.0.1:1")
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", signingKey)
+		t.Setenv("MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE", filepath.Join(filepath.Dir(signingKey), "encryption-key"))
+		t.Setenv("MODULE_OBSERVABILITY_QUERY_DATABASE_FILE", filepath.Join(filepath.Dir(signingKey), "observability.db"))
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", "http://127.0.0.1:1/jwks.json")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_CHANNEL_URL", "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", "cred-id.secret\n"))

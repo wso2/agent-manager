@@ -51,7 +51,7 @@ const (
 	silentFor = 45 * time.Second
 	// writeWait bounds one write to amp-api.
 	writeWait = 10 * time.Second
-	// maxMessageBytes caps a message from amp-api; a full copy is the largest.
+	// maxMessageBytes caps a message from amp-api; a piece of the full copy, about 1 MiB, is the largest.
 	maxMessageBytes = 32 << 20
 	// keepHandled is how long a handled message's ID is remembered, to confirm a repeat without doing it again.
 	keepHandled = 30 * time.Minute
@@ -66,8 +66,15 @@ var errNotConnected = errors.New("not connected to amp-api")
 // Handler does what a message from amp-api asks; nil confirms the message, an error has it tried again later.
 type Handler func(ctx context.Context, msg obsproto.Message) error
 
-// CopyHandler replaces what the plane holds of one part of the full copy, read at message number seq.
-type CopyHandler func(ctx context.Context, seq int64, part json.RawMessage) error
+// CopyHandler replaces what the plane holds of one part of the full copy, which amp-api sends in pieces.
+type CopyHandler interface {
+	// BeginCopy starts a full copy read at message number seq; the pieces of one that never ended are forgotten.
+	BeginCopy(ctx context.Context, seq int64) error
+	// CopyPiece keeps one piece of the part.
+	CopyPiece(ctx context.Context, piece json.RawMessage) error
+	// EndCopy is called after the last piece: what the plane holds of the part and no piece held is dropped.
+	EndCopy(ctx context.Context) error
+}
 
 // Channel is observability-query's end of the one WebSocket to amp-api: it keeps it open and handles each message once.
 type Channel struct {
@@ -84,6 +91,9 @@ type Channel struct {
 	// workers and copies are set before Run.
 	workers map[string]*worker
 	copies  map[string]CopyHandler
+
+	// copying is set between the first and the last message of a full copy; only serve uses it.
+	copying bool
 
 	// write serializes frames: the WebSocket takes one writer at a time.
 	write sync.Mutex
@@ -130,6 +140,16 @@ func (c *Channel) Off() bool {
 
 // Changed is signalled each time Off changes.
 func (c *Channel) Changed() <-chan struct{} { return c.changed }
+
+// Reopen closes the open connection, if any; Run opens it again, and amp-api sends a new full copy first.
+func (c *Channel) Reopen() {
+	c.mu.Lock()
+	ws := c.conn
+	c.mu.Unlock()
+	if ws != nil {
+		_ = ws.Close()
+	}
+}
 
 // ready reports whether the channel is open.
 func (c *Channel) ready() bool {
@@ -264,6 +284,7 @@ func (c *Channel) serve(ctx context.Context, ws *websocket.Conn) {
 		_ = ws.Close()
 	}()
 	alive := func() { _ = ws.SetReadDeadline(time.Now().Add(silentFor)) }
+	c.copying = false
 	ws.SetReadLimit(maxMessageBytes)
 	ws.SetPingHandler(func(data string) error {
 		alive()
@@ -325,20 +346,49 @@ func (c *Channel) take(ctx context.Context, msg obsproto.Message) bool {
 	return true
 }
 
-// applyCopy hands each part of the full copy to its handler.
+// applyCopy hands one message of the full copy to the parts' handlers; false when it can't be kept.
 func (c *Channel) applyCopy(ctx context.Context, msg obsproto.Message) bool {
 	var full obsproto.Copy
 	if err := json.Unmarshal(msg.Body, &full); err != nil {
 		c.log.Warn("observability-query: amp-api's full copy is not readable")
 		return false
 	}
-	for part, apply := range c.copies {
-		if err := apply(ctx, full.Seq, full.Parts[part]); err != nil {
-			c.log.Warn("observability-query: keeping amp-api's full copy failed; opening the channel again", "part", part, "error", err)
-			return false
-		}
+	if err := c.keepCopy(ctx, full); err != nil {
+		c.log.Warn("observability-query: keeping amp-api's full copy failed; opening the channel again", "error", err)
+		return false
 	}
 	return true
+}
+
+// keepCopy begins the full copy at its first message, keeps the message's pieces, and ends the copy at its last.
+func (c *Channel) keepCopy(ctx context.Context, full obsproto.Copy) error {
+	if !c.copying {
+		for part, h := range c.copies {
+			if err := h.BeginCopy(ctx, full.Seq); err != nil {
+				return fmt.Errorf("%s: %w", part, err)
+			}
+		}
+		c.copying = true
+	}
+	for part, piece := range full.Parts {
+		h := c.copies[part]
+		if h == nil {
+			continue
+		}
+		if err := h.CopyPiece(ctx, piece); err != nil {
+			return fmt.Errorf("%s: %w", part, err)
+		}
+	}
+	if full.More {
+		return nil
+	}
+	c.copying = false
+	for part, h := range c.copies {
+		if err := h.EndCopy(ctx); err != nil {
+			return fmt.Errorf("%s: %w", part, err)
+		}
+	}
+	return nil
 }
 
 // finished marks a message handled, forgets those handled long ago, and confirms it.

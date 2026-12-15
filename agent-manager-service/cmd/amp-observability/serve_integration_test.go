@@ -67,6 +67,8 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "signing-key.pem"))
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_ENCRYPTION_KEY_FILE", filepath.Join(t.TempDir(), "encryption-key"))
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_DATABASE_FILE", filepath.Join(t.TempDir(), "observability.db"))
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", keys.URL)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_LISTEN", addr)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
@@ -98,7 +100,7 @@ func startCore(t *testing.T) *coreFake {
 			return
 		}
 		defer ws.Close()
-		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane})
+		body, _ := json.Marshal(obsproto.Copy{Plane: obsproto.SharedPlane, Parts: map[string]json.RawMessage{obsproto.CopySettings: json.RawMessage("{}")}})
 		_ = ws.WriteJSON(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
 		for {
 			var msg obsproto.Message

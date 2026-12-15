@@ -23,6 +23,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"slices"
@@ -54,10 +55,12 @@ type fakeAmp struct {
 	srv *httptest.Server
 	url string
 
-	mu      sync.Mutex
-	status  int
-	code    string
-	copy    obsproto.Copy
+	mu     sync.Mutex
+	status int
+	code   string
+	copy   obsproto.Copy
+	// rest are the messages of the full copy after the first.
+	rest    []obsproto.Copy
 	headers []http.Header
 	queries []string
 	// opened are the accepted connections, and got the messages the plane sent on any of them.
@@ -74,7 +77,7 @@ func newFakeAmp(t *testing.T) (*fakeAmp, *Channel, *lockedBuffer) {
 	mux.HandleFunc("GET "+obsproto.PathChannel, func(w http.ResponseWriter, r *http.Request) {
 		f.mu.Lock()
 		f.headers, f.queries = append(f.headers, r.Header.Clone()), append(f.queries, r.URL.RawQuery)
-		status, code, full := f.status, f.code, f.copy
+		status, code, copies := f.status, f.code, append([]obsproto.Copy{f.copy}, f.rest...)
 		f.mu.Unlock()
 		if status != 0 {
 			w.WriteHeader(status)
@@ -86,8 +89,10 @@ func newFakeAmp(t *testing.T) (*fakeAmp, *Channel, *lockedBuffer) {
 			return
 		}
 		defer func() { _ = ws.Close() }()
-		body, _ := json.Marshal(full)
-		_ = ws.WriteJSON(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
+		for _, full := range copies {
+			body, _ := json.Marshal(full)
+			_ = ws.WriteJSON(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
+		}
 		f.opened <- ws
 		for {
 			var msg obsproto.Message
@@ -445,42 +450,62 @@ func TestChannelTriesAFailedMessageAgain(t *testing.T) {
 	}
 }
 
-// TestChannelAppliesTheFullCopyOfEachConnection: each connection's first message replaces what the plane holds, and a copy it can't keep reopens the channel.
+// copyRecorder is a CopyHandler that records its calls and fails the piece numbered fail.
+type copyRecorder struct {
+	got    chan string
+	pieces atomic.Int32
+	fail   atomic.Int32
+}
+
+func (r *copyRecorder) BeginCopy(_ context.Context, seq int64) error {
+	r.got <- fmt.Sprintf("begin %d", seq)
+	return nil
+}
+
+func (r *copyRecorder) CopyPiece(_ context.Context, piece json.RawMessage) error {
+	r.got <- "piece " + string(piece)
+	if r.pieces.Add(1) == r.fail.Load() {
+		return errors.New("disk full")
+	}
+	return nil
+}
+
+func (r *copyRecorder) EndCopy(context.Context) error {
+	r.got <- "end"
+	return nil
+}
+
+// TestChannelAppliesTheFullCopyOfEachConnection: each connection starts with the full copy, which a part's handler
+// gets as a begin, the piece of each message and an end; a copy it can't keep reopens the channel for a new one.
 func TestChannelAppliesTheFullCopyOfEachConnection(t *testing.T) {
 	f, c, _ := newFakeAmp(t)
-	f.copy = obsproto.Copy{Plane: obsproto.SharedPlane, Seq: 7, Parts: map[string]json.RawMessage{"limits": json.RawMessage(`{"n":1}`)}}
-	type applied struct {
-		seq  int64
-		part string
+	piece := func(n string) obsproto.Copy {
+		return obsproto.Copy{Plane: obsproto.SharedPlane, Seq: 7, Parts: map[string]json.RawMessage{"limits": json.RawMessage(n)}, More: true}
 	}
-	got := make(chan applied, 10)
-	var calls atomic.Int32
-	c.HandleCopy("limits", func(_ context.Context, seq int64, part json.RawMessage) error {
-		n := calls.Add(1)
-		got <- applied{seq, string(part)}
-		if n == 2 {
-			return errors.New("disk full")
-		}
-		return nil
-	})
+	f.copy, f.rest = piece(`{"n":1}`), []obsproto.Copy{piece(`{"n":2}`), {Plane: obsproto.SharedPlane, Seq: 7}}
+	r := &copyRecorder{got: make(chan string, 20)}
+	c.HandleCopy("limits", r)
 	run(t, c)
 	ws := f.accepted(t)
-	if a := <-got; a != (applied{7, `{"n":1}`}) {
-		t.Fatalf("applied %+v, want the copy's number and part", a)
+	want := func(why string, calls ...string) {
+		t.Helper()
+		for _, call := range calls {
+			select {
+			case got := <-r.got:
+				if got != call {
+					t.Fatalf("%s: the handler got %q, want %q", why, got, call)
+				}
+			case <-time.After(5 * time.Second):
+				t.Fatalf("%s: no %q within 5 seconds", why, call)
+			}
+		}
 	}
+	want("a copy in three messages", "begin 7", `piece {"n":1}`, `piece {"n":2}`, "end")
 
-	f.mu.Lock()
-	f.copy.Seq = 9
-	f.mu.Unlock()
+	r.fail.Store(3)
 	_ = ws.Close()
-	f.accepted(t)
-	if a := <-got; a.seq != 9 {
-		t.Fatalf("applied %+v after a reconnect, want the new copy", a)
-	}
-	f.accepted(t)
-	if a := <-got; a.seq != 9 || calls.Load() != 3 {
-		t.Fatalf("applied %+v on call %d, want the copy asked for again after the one it couldn't keep", a, calls.Load())
-	}
+	want("a piece that can't be kept", "begin 7", `piece {"n":1}`)
+	want("the copy asked for again, from its start", "begin 7", `piece {"n":1}`, `piece {"n":2}`, "end")
 }
 
 func TestBackoffGrowsToTheCap(t *testing.T) {

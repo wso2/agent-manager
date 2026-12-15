@@ -29,3 +29,11 @@ clickhouse.url: http://clickhouse:8123
 #query.key-manager-jwks-url: https://idp.example.com/oauth2/jwks
 #query.key-manager-issuer: https://idp.example.com/oauth2/token
 #query.key-manager-audience: urn:wso2:amp
+
+# observability-query's own database: its copy of the evaluation settings,
+# when each monitor runs next, and the runs. A SQLite file in a volume only
+# it mounts, unless a PostgreSQL database is named here; give its password to
+# observability-query as MODULE_OBSERVABILITY_QUERY_DATABASE_PASSWORD_FILE.
+# More than one observability-query needs PostgreSQL. Back it up.
+#query.database-url: postgres://db.example.com:5432/observability?sslmode=verify-full
+#query.database-user: amp_observability

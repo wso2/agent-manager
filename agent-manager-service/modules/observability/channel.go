@@ -78,8 +78,11 @@ type outbound struct {
 // inbound handles a message a plane sent; one with an ID is confirmed when it returns nil.
 type inbound func(ctx context.Context, from *planeConn, msg obsproto.Message) error
 
-// copySource reads one part of the full copy a plane gets when it connects.
-type copySource func(ctx context.Context, plane string) (any, error)
+// copySource reads one part of the full copy a plane gets when it connects, and sends it in pieces small enough for one message each.
+type copySource func(ctx context.Context, plane string, send func(piece any) error) error
+
+// completer writes a waiting message's body when the message is sent, so what it adds is never kept in the table.
+type completer func(ctx context.Context, plane string, body json.RawMessage) (json.RawMessage, error)
 
 // planeConns are a plane's connections to this amp-api copy, oldest first.
 type planeConns struct {
@@ -100,9 +103,10 @@ type hub struct {
 	pingEvery time.Duration
 	pongWait  time.Duration
 
-	// copies and handlers are set before the hub serves.
-	copies   map[string]copySource
-	handlers map[string]inbound
+	// copies, handlers and completers are set before the hub serves.
+	copies     map[string]copySource
+	handlers   map[string]inbound
+	completers map[string]completer
 
 	mu     sync.Mutex
 	planes map[string]*planeConns
@@ -114,7 +118,7 @@ type hub struct {
 func newHub(db func() *gorm.DB, log *slog.Logger, checkIn func(context.Context, modkit.CheckIn) (modkit.Workload, error)) *hub {
 	return &hub{
 		db: db, log: log, checkIn: checkIn, planeOf: planeOf, poll: channelPoll, pingEvery: pingEvery, pongWait: pongWait,
-		copies: map[string]copySource{}, handlers: map[string]inbound{},
+		copies: map[string]copySource{}, handlers: map[string]inbound{}, completers: map[string]completer{},
 		planes: map[string]*planeConns{}, tries: map[string][]time.Time{}, wake: make(chan struct{}, 1),
 	}
 }
@@ -132,6 +136,9 @@ func (h *hub) on(kind string, handle inbound) { h.handlers[kind] = handle }
 
 // addCopy adds a part to the full copy.
 func (h *hub) addCopy(part string, source copySource) { h.copies[part] = source }
+
+// completeOnSend has a kind's messages completed each time one is sent.
+func (h *hub) completeOnSend(kind string, complete completer) { h.completers[kind] = complete }
 
 // queue is queueTx in a transaction of its own; the message is sent at once when its plane is connected here.
 func (h *hub) queue(ctx context.Context, plane string, out outbound) error {
@@ -262,20 +269,35 @@ func (h *hub) deliverTo(ctx context.Context, state planeState) {
 		return
 	}
 	now := dbx.Now()
+	// stuck is a message that could not be completed: it and those after it are tried again at the next read.
+	more, stuck := len(rows) == deliverBatch, false
 	for _, row := range rows {
 		if row.ExpiresAt != nil && !row.ExpiresAt.After(now) {
 			if err := db.Where("id = ?", row.ID).Delete(&planeMessage{}).Error; err != nil {
 				h.log.WarnContext(ctx, "observability: dropping an expired message failed", "message", row.ID, "error", err)
 			}
-		} else if err := c.send(obsproto.Message{ID: row.ID, Kind: row.Kind, Seq: row.Seq, Body: json.RawMessage(row.Body)}); err != nil {
+			sent = row.Seq
+			continue
+		}
+		body := json.RawMessage(row.Body)
+		if complete := h.completers[row.Kind]; complete != nil {
+			var err error
+			if body, err = complete(ctx, state.PlaneID, body); err != nil {
+				if ctx.Err() == nil {
+					h.log.WarnContext(ctx, "observability: completing a message failed; trying it again", "plane", state.PlaneID, "kind", row.Kind, "message", row.ID, "error", err)
+				}
+				stuck = true
+				break
+			}
+		}
+		if err := c.send(obsproto.Message{ID: row.ID, Kind: row.Kind, Seq: row.Seq, Body: body}); err != nil {
 			h.log.WarnContext(ctx, "observability: sending to a plane failed; closing its connection", "plane", c.plane, "instance", c.instance, "error", err)
 			c.close(closeGoingAway, "send failed")
 			return
 		}
 		sent = row.Seq
 	}
-	more := len(rows) == deliverBatch
-	if !more {
+	if !more && !stuck {
 		sent = max(sent, state.Seq)
 	}
 	h.mu.Lock()
@@ -283,7 +305,7 @@ func (h *hub) deliverTo(ctx context.Context, state planeState) {
 		p.sent = sent
 	}
 	h.mu.Unlock()
-	if more {
+	if more && !stuck {
 		h.nudge()
 	}
 }
@@ -352,30 +374,33 @@ func (h *hub) closeAll() {
 	}
 }
 
-// fullCopy is the first message a plane gets on a connection: every part, read after the plane's message number.
-func (h *hub) fullCopy(ctx context.Context, plane string) (obsproto.Message, error) {
-	db := h.db().WithContext(ctx)
+// sendFullCopy sends a connection its first messages: each part's pieces, read after the plane's message number, and
+// then the message that ends the copy.
+func (h *hub) sendFullCopy(ctx context.Context, c *planeConn) error {
 	var state planeState
-	if err := db.Select("seq").Where("plane_id = ?", plane).Limit(1).Find(&state).Error; err != nil {
-		return obsproto.Message{}, fmt.Errorf("reading the plane's message number: %w", err)
+	if err := h.db().WithContext(ctx).Select("seq").Where("plane_id = ?", c.plane).Limit(1).Find(&state).Error; err != nil {
+		return fmt.Errorf("reading the plane's message number: %w", err)
 	}
-	full := obsproto.Copy{Plane: plane, Seq: state.Seq, Parts: map[string]json.RawMessage{}}
+	send := func(parts map[string]json.RawMessage, more bool) error {
+		body, err := json.Marshal(obsproto.Copy{Plane: c.plane, Seq: state.Seq, Parts: parts, More: more})
+		if err != nil {
+			return err
+		}
+		return c.send(obsproto.Message{Kind: obsproto.KindCopy, Body: body})
+	}
 	for part, source := range h.copies {
-		v, err := source(ctx, plane)
+		err := source(ctx, c.plane, func(piece any) error {
+			raw, err := json.Marshal(piece)
+			if err != nil {
+				return err
+			}
+			return send(map[string]json.RawMessage{part: raw}, true)
+		})
 		if err != nil {
-			return obsproto.Message{}, fmt.Errorf("reading the copy's %s: %w", part, err)
+			return fmt.Errorf("the copy's %s: %w", part, err)
 		}
-		raw, err := json.Marshal(v)
-		if err != nil {
-			return obsproto.Message{}, fmt.Errorf("encoding the copy's %s: %w", part, err)
-		}
-		full.Parts[part] = raw
 	}
-	body, err := json.Marshal(full)
-	if err != nil {
-		return obsproto.Message{}, err
-	}
-	return obsproto.Message{Kind: obsproto.KindCopy, Body: body}, nil
+	return send(nil, false)
 }
 
 // seen records that plane is connected now, or, with connected false, that its last connection here closed.

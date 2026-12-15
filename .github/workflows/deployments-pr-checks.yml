@@ -209,13 +209,15 @@ jobs:
             test -z "$(mounts observability-init | grep '^observability-signing:' || true)"
             # Who mounts what: each folder by its reader, read-only; the
             # credential step alone writes the credential, and
-            # observability-query alone mounts its signing key folder.
+            # observability-query alone mounts its signing key folder and its
+            # database's.
             test "$(jq -r '.services | to_entries[] | .key as $s | .value.volumes[]?
               | select(.type == "volume" and ((.source // "") | startswith("observability-")))
               | "\($s) \(.source) \(.read_only // false)"' <<<"$cfg" | grep -v '^observability-init ' | grep -v '^clickhouse observability-store-files true$' | sort)" = \
               "$(printf '%s\n' \
                 'observability-credential observability-query-credential false' \
                 'observability-migrate observability-migrate-files true' \
+                'observability-query observability-data false' \
                 'observability-query observability-query-credential true' \
                 'observability-query observability-query-files true' \
                 'observability-query observability-signing false' \
@@ -294,6 +296,8 @@ jobs:
           test "$(jq -r '.services["observability-query"].secrets[0] | "\(.source) \(.uid):\(.gid) \(.mode)"' <<<"$cfg")" = "observability-query-credential 1000:1000 0400"
           # Only observability-query mounts its signing key folder, which its image makes.
           test "$(jq -r '.services | to_entries[] | select(any(.value.volumes[]?; .source == "observability-signing")) | .key' <<<"$cfg")" = observability-query
+          # And its own database's folder.
+          test "$(jq -r '.services | to_entries[] | select(any(.value.volumes[]?; .source == "observability-data")) | .key' <<<"$cfg")" = observability-query
           test -z "$(jq -r '.services[].environment // {} | tostring' <<<"$cfg" | grep sample-credential || true)"
           test "$(jq -r '[.services[].ports[]?.host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
           # The same services as the main stack's, but for their mounts,

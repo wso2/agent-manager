@@ -493,6 +493,10 @@ services:
       # Its signing key folder: the image makes it 0700 for its user, and no
       # other container mounts it.
       - observability-signing:/amp/signing
+      # Its own database, a SQLite file unless query.database-url names a
+      # PostgreSQL one: the copy of the evaluation settings, the schedule and
+      # the runs. No other container mounts it. Back it up.
+      - observability-data:/amp/data
       - observability-query-credential:/amp/credential:ro
     depends_on:
       observability-migrate:
@@ -556,6 +560,7 @@ volumes:
   observability-store-files:
   observability-collector-files:
   observability-signing:
+  observability-data:
   clickhouse-data:
 
 networks:

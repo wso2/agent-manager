@@ -28,14 +28,14 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
-// deletes removes a deleted agent's monitors and tells the organization's plane, so the plane deletes its spans.
+// deletes removes a deleted agent's monitors and tells the organization's plane, so the plane drops them and deletes the agent's spans.
 type deletes struct {
-	db  func() *gorm.DB
-	hub *hub
-	log *slog.Logger
+	db   func() *gorm.DB
+	copy settingsCopy
+	log  *slog.Logger
 }
 
-// agentDeleted handles agent.deleted by deleting the agent's monitors and queuing one message per agent for its plane; an event it can never queue is dropped.
+// agentDeleted handles agent.deleted in one transaction: it deletes the agent's monitors, queues each one's change and one agent.deleted message for the plane; an event it can never queue is dropped.
 func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 	var agent struct {
 		ID    string `json:"id"`
@@ -53,13 +53,29 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 		d.log.Error("observability: agent.deleted event names no org or agent UUID", "event", e.ID)
 		return nil
 	}
-	if err := d.db().WithContext(ctx).Where("org_id = ? AND agent_id = ?", org, agent.ID).Delete(&monitorRow{}).Error; err != nil {
-		return err
-	}
-	return d.hub.queue(ctx, planeFor(org), outbound{
-		ID: agentDeletedID(org, agent.ID), Kind: obsproto.KindAgentDeleted,
-		Body: obsproto.AgentDeleted{OrgID: org, AgentID: agent.ID},
+	err := d.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		var monitors []string
+		q := tx.Model(&monitorRow{}).Where("org_id = ? AND agent_id = ?", org, agent.ID)
+		if err := q.Order("id").Pluck("id", &monitors).Error; err != nil {
+			return err
+		}
+		if err := tx.Where("org_id = ? AND agent_id = ?", org, agent.ID).Delete(&monitorRow{}).Error; err != nil {
+			return err
+		}
+		for _, id := range monitors {
+			if err := d.copy.changed(ctx, tx, org, obsproto.SettingMonitor, id); err != nil {
+				return err
+			}
+		}
+		return d.copy.hub.queueTx(ctx, tx, planeFor(org), outbound{
+			ID: agentDeletedID(org, agent.ID), Kind: obsproto.KindAgentDeleted,
+			Body: obsproto.AgentDeleted{OrgID: org, AgentID: agent.ID},
+		})
 	})
+	if err == nil {
+		d.copy.hub.nudge()
+	}
+	return err
 }
 
 // agentDeletedID is the ID of an agent's delete message, the same on every redelivery of its event.

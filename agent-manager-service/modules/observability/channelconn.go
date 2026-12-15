@@ -147,11 +147,7 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		c.pong.Store(time.Now().UnixNano())
 		return nil
 	})
-	first, err := h.fullCopy(ctx, plane)
-	if err == nil {
-		err = c.send(first)
-	}
-	if err != nil {
+	if err := h.sendFullCopy(ctx, c); err != nil {
 		h.log.ErrorContext(ctx, "observability: sending a plane its full copy failed", "plane", plane, "instance", c.instance, "error", err)
 		c.close(websocket.CloseInternalServerErr, "the full copy could not be sent")
 		return

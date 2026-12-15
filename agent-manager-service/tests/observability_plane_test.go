@@ -1,0 +1,259 @@
+//go:build integration
+
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package tests
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"path/filepath"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/planedb"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
+)
+
+// obsPlane is observability-query's own database and encryption key, which outlast its restarts.
+type obsPlane struct {
+	db     *gorm.DB
+	sealer *query.Sealer
+	logs   *logBuffer
+}
+
+// newObsPlane makes the plane's database, a SQLite file, and its encryption key.
+func newObsPlane(t *testing.T) obsPlane {
+	t.Helper()
+	logs := &logBuffer{}
+	dir := t.TempDir()
+	database, err := planedb.Open(context.Background(), planedb.Config{File: filepath.Join(dir, "observability.db")}, slog.New(slog.NewTextHandler(logs, nil)))
+	require.NoError(t, err)
+	t.Cleanup(func() { planedb.Close(database) })
+	sealer, err := query.LoadSealer(filepath.Join(dir, "encryption-key"))
+	require.NoError(t, err)
+	return obsPlane{db: database, sealer: sealer, logs: logs}
+}
+
+// start runs observability-query's evaluation work on w's channel, as serve does, until the returned stop is called or the test ends.
+func (p obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
+	t.Helper()
+	target, cfg := w.channelServer(t)
+	log := slog.New(slog.NewTextHandler(p.logs, nil))
+	c := query.NewChannel(target, w.credential(t), "q-0", "test", cfg, log)
+	settings := query.NewSettings(p.db, p.sealer, c.Reopen, log)
+	c.HandleCopy(obsproto.CopySettings, settings)
+	c.Handle(obsproto.KindSettingChanged, settings.Changed)
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Run(ctx)
+	}()
+	var once sync.Once
+	stop = func() {
+		once.Do(func() {
+			cancel()
+			<-done
+		})
+	}
+	t.Cleanup(stop)
+	return stop
+}
+
+// copied are the plane's rows of table for an organization, by ID (the organization's, for its judge connection).
+func (p obsPlane) copied(t *testing.T, table, org string) map[string]map[string]any {
+	t.Helper()
+	var rows []map[string]any
+	require.NoError(t, p.db.Table(table).Where("org_id = ?", org).Find(&rows).Error)
+	out := map[string]map[string]any{}
+	for _, row := range rows {
+		id, ok := row["id"].(string)
+		if !ok {
+			id = org
+		}
+		out[id] = row
+	}
+	return out
+}
+
+// planeMessages counts the messages of a kind that wait for the plane in amp-api.
+func (w obsWorld) planeMessages(t *testing.T, kind string) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, w.db.Table("mod_observability_plane_messages").Where("kind = ?", kind).Count(&n).Error)
+	return n
+}
+
+// The plane's tables of the settings copy.
+const (
+	planeEvaluators = "mod_observability_copy_evaluators"
+	planeMonitors   = "mod_observability_copy_monitors"
+	planeJudges     = "mod_observability_copy_judges"
+)
+
+// TestObservabilitySettingsReachThePlane: a setting created, edited or deleted in amp-api is the same in the plane's
+// copy; changes made while the plane is away arrive when it connects, and what was deleted meanwhile is gone. The
+// judge key is in the plane's database only sealed, and in no waiting message or log line.
+func TestObservabilitySettingsReachThePlane(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	a, b := w.as(w.a, evaluationScopes...), w.as(w.b, evaluationScopes...)
+	p := newObsPlane(t)
+	stop := p.start(t, w)
+	post := func(h http.Handler, method, path string, body any, want int) map[string]any {
+		t.Helper()
+		code, raw := w.call(t, h, method, path, body)
+		require.Equal(t, want, code, "%s %s: %s", method, path, raw)
+		var out map[string]any
+		if len(raw) > 0 {
+			require.NoError(t, json.Unmarshal(raw, &out))
+		}
+		return out
+	}
+	const evaluators = "/api/v1/observability/evaluators"
+	monitor := func(name string, evals ...string) map[string]any {
+		list := []any{}
+		for _, e := range evals {
+			list = append(list, map[string]any{"identifier": e, "displayName": e})
+		}
+		return map[string]any{"name": name, "displayName": name, "type": "future", "evaluators": list}
+	}
+	monitorPath := func(name, suffix string) string { return evalMonitors + "/" + name + suffix + evalProject }
+
+	// Created.
+	post(a, http.MethodPost, evaluators, map[string]any{"displayName": "Polite", "type": "llm_judge", "level": "trace", "source": "Is it polite? {trace.output}"}, http.StatusCreated)
+	quality := post(a, http.MethodPost, evalMonitors+evalProject, monitor("quality", "polite", "accuracy"), http.StatusCreated)["id"].(string)
+	other := post(b, http.MethodPost, evalMonitors+evalProject, monitor("quality", "accuracy"), http.StatusCreated)["id"].(string)
+	key := "judge-" + uuid.NewString()
+	post(a, http.MethodPut, "/api/v1/observability/judge-connection", map[string]any{"baseUrl": "https://llm.example.com/v1", "model": "gpt-4o-mini", "apiKey": key}, http.StatusOK)
+	eventually(t, "the plane's copy of what was created", func() bool {
+		return len(p.copied(t, planeEvaluators, w.a.id)) == 1 && len(p.copied(t, planeMonitors, w.a.id)) == 1 &&
+			len(p.copied(t, planeMonitors, w.b.id)) == 1 && len(p.copied(t, planeJudges, w.a.id)) == 1
+	})
+	row := p.copied(t, planeMonitors, w.a.id)[quality]
+	assert.Equal(t, []any{w.a.projectID, w.a.agentID, "quality", "future", int64(60), int64(1_000_000)},
+		[]any{row["project_id"], row["agent_id"], row["name"], row["kind"], row["interval_minutes"], row["sampling_ppm"]})
+	assert.NotNil(t, row["next_run_at"], "a started monitor is scheduled")
+	var evals []obsproto.MonitorEvaluator
+	require.NoError(t, json.Unmarshal([]byte(row["evaluators"].(string)), &evals))
+	require.Len(t, evals, 2)
+	assert.Equal(t, []string{"polite", "accuracy"}, []string{evals[0].Identifier, evals[1].Identifier})
+	for _, ev := range p.copied(t, planeEvaluators, w.a.id) {
+		assert.Equal(t, []any{"polite", "llm_judge", "trace", "Is it polite? {trace.output}"}, []any{ev["identifier"], ev["kind"], ev["level"], ev["source"]})
+	}
+	judge := p.copied(t, planeJudges, w.a.id)[w.a.id]
+	assert.Equal(t, []any{"https://llm.example.com/v1", "gpt-4o-mini"}, []any{judge["base_url"], judge["model"]})
+	sealed, _ := judge["sealed_api_key"].(string)
+	require.NotEmpty(t, sealed)
+	assert.NotContains(t, sealed, key)
+	opened, err := p.sealer.Open(sealed)
+	require.NoError(t, err)
+	assert.Equal(t, key, opened, "the plane's own key opens it")
+	assert.Empty(t, p.copied(t, planeEvaluators, w.b.id), "another organization's copy holds only its own")
+
+	// Edited and stopped.
+	post(a, http.MethodPut, evaluators+"/polite", map[string]any{"source": "Is it very polite? {trace.output}"}, http.StatusOK)
+	post(a, http.MethodPatch, monitorPath("quality", ""), map[string]any{"intervalMinutes": 15, "samplingRate": 0.5}, http.StatusOK)
+	post(a, http.MethodPost, monitorPath("quality", "/stop"), nil, http.StatusOK)
+	eventually(t, "the plane's copy of what was edited", func() bool {
+		m := p.copied(t, planeMonitors, w.a.id)[quality]
+		edited := false
+		for _, ev := range p.copied(t, planeEvaluators, w.a.id) {
+			edited = ev["source"] == "Is it very polite? {trace.output}"
+		}
+		return edited && m["interval_minutes"] == int64(15) && m["sampling_ppm"] == int64(500_000) && m["next_run_at"] == nil
+	})
+	eventually(t, "every change confirmed", func() bool { return w.planeMessages(t, obsproto.KindSettingChanged) == 0 })
+
+	// Changed while the plane is away.
+	stop()
+	eventually(t, "the channel shown as closed", func() bool { return w.channelLine(t) != "connected" })
+	post(a, http.MethodDelete, monitorPath("quality", ""), nil, http.StatusNoContent)
+	post(a, http.MethodDelete, evaluators+"/polite", nil, http.StatusNoContent)
+	post(a, http.MethodPost, evaluators, map[string]any{"displayName": "Kind", "type": "llm_judge", "level": "trace", "source": "Is it kind? {trace.output}"}, http.StatusCreated)
+	speed := post(a, http.MethodPost, evalMonitors+evalProject, monitor("speed", "kind"), http.StatusCreated)["id"].(string)
+	post(b, http.MethodPatch, monitorPath("quality", ""), map[string]any{"intervalMinutes": 30}, http.StatusOK)
+	assert.Equal(t, int64(5), w.planeMessages(t, obsproto.KindSettingChanged), "each change waits for the plane")
+	var waiting []string
+	require.NoError(t, w.db.Table("mod_observability_plane_messages").Pluck("body", &waiting).Error)
+	for _, body := range waiting {
+		assert.NotContains(t, body, "Is it kind?", "a waiting message names the setting and holds none of it")
+	}
+	assert.Len(t, p.copied(t, planeMonitors, w.a.id), 1, "the plane still holds what it had")
+
+	p.start(t, w)
+	eventually(t, "the plane's copy after it connected again", func() bool {
+		mine, theirs := p.copied(t, planeMonitors, w.a.id), p.copied(t, planeMonitors, w.b.id)
+		return len(mine) == 1 && mine[speed] != nil && theirs[other]["interval_minutes"] == int64(30)
+	})
+	kept := p.copied(t, planeEvaluators, w.a.id)
+	require.Len(t, kept, 1, "the evaluator deleted meanwhile is gone")
+	for _, ev := range kept {
+		assert.Equal(t, "kind", ev["identifier"])
+	}
+	assert.Len(t, p.copied(t, planeJudges, w.a.id), 1)
+	eventually(t, "the changes that waited confirmed", func() bool { return w.planeMessages(t, obsproto.KindSettingChanged) == 0 })
+
+	for name, text := range map[string]string{"amp-api's log": w.logs.String(), "the plane's log": p.logs.String()} {
+		assert.NotContains(t, text, key, name)
+	}
+}
+
+// TestObservabilityLargeSettingsReachThePlane: settings larger than one piece of the full copy all reach a plane that
+// connects, beside another organization's.
+func TestObservabilityLargeSettingsReachThePlane(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	a, b := w.as(w.a, evaluationScopes...), w.as(w.b, evaluationScopes...)
+	create := func(h http.Handler, name, source string) {
+		t.Helper()
+		body := map[string]any{"displayName": name, "type": "llm_judge", "level": "trace", "source": source}
+		code, raw := w.call(t, h, http.MethodPost, "/api/v1/observability/evaluators", body)
+		require.Equal(t, http.StatusCreated, code, "%s", raw)
+	}
+	// 40 evaluators of 60 KiB each are more than two pieces of 1 MiB.
+	const many = 40
+	source := "Is it polite? {trace.output}" + strings.Repeat(" Be strict.", 60<<10/len(" Be strict."))
+	for i := range many {
+		create(a, fmt.Sprintf("Polite %02d", i), source)
+	}
+	create(b, "Kind", "Is it kind? {trace.output}")
+
+	p := newObsPlane(t)
+	p.start(t, w)
+	eventually(t, "the plane's copy of every evaluator", func() bool {
+		return len(p.copied(t, planeEvaluators, w.a.id)) == many && len(p.copied(t, planeEvaluators, w.b.id)) == 1
+	})
+	for _, ev := range p.copied(t, planeEvaluators, w.a.id) {
+		assert.Equal(t, source, ev["source"])
+	}
+	eventually(t, "the changes that waited confirmed", func() bool { return w.planeMessages(t, obsproto.KindSettingChanged) == 0 })
+}

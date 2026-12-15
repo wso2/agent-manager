@@ -227,14 +227,31 @@ func (p *testPlane) next() obsproto.Message {
 	}
 }
 
-// fullCopy is the next message, which must be the full copy.
-func (p *testPlane) fullCopy() obsproto.Copy {
+// testCopy is a full copy as a plane got it: its last message, with the last piece of each part, and every piece.
+type testCopy struct {
+	obsproto.Copy
+	pieces map[string][]json.RawMessage
+}
+
+// fullCopy is the next messages, which must be the full copy up to its last message.
+func (p *testPlane) fullCopy() testCopy {
 	p.t.Helper()
-	msg := p.next()
-	require.Equal(p.t, obsproto.KindCopy, msg.Kind)
-	require.Empty(p.t, msg.ID, "the full copy asks for no confirmation")
-	var full obsproto.Copy
-	require.NoError(p.t, json.Unmarshal(msg.Body, &full))
+	full := testCopy{pieces: map[string][]json.RawMessage{}}
+	parts := map[string]json.RawMessage{}
+	for more := true; more; more = full.More {
+		msg := p.next()
+		require.Equal(p.t, obsproto.KindCopy, msg.Kind)
+		require.Empty(p.t, msg.ID, "the full copy asks for no confirmation")
+		full.Copy = obsproto.Copy{}
+		require.NoError(p.t, json.Unmarshal(msg.Body, &full.Copy))
+		for part, piece := range full.Parts {
+			parts[part] = piece
+			full.pieces[part] = append(full.pieces[part], piece)
+		}
+	}
+	if len(parts) > 0 {
+		full.Parts = parts
+	}
 	return full
 }
 
@@ -373,7 +390,7 @@ func TestChannelOpensOnlyForThePlanesCredential(t *testing.T) {
 	assert.Zero(t, h.connected(), "a refused request opens no channel")
 
 	p := h.connect(t, good, "q-0", true)
-	assert.Equal(t, obsproto.Copy{Plane: obsproto.SharedPlane}, p.fullCopy())
+	assert.Equal(t, obsproto.Copy{Plane: obsproto.SharedPlane}, p.fullCopy().Copy)
 	require.Eventually(t, func() bool { return h.connected() == 1 }, 5*time.Second, 10*time.Millisecond)
 	healthBecomes(t, db, channelConnected)
 	for _, credential := range []string{good, otherPlane, otherWorkload, wrong} {
@@ -531,13 +548,13 @@ func TestChannelSendsTheFullCopyFirst(t *testing.T) {
 	var mu sync.Mutex
 	limit, failing := 1, false
 	h := startHub(t, db, core, func(h *hub) {
-		h.addCopy("limits", func(_ context.Context, plane string) (any, error) {
+		h.addCopy("limits", func(_ context.Context, plane string, send func(any) error) error {
 			mu.Lock()
 			defer mu.Unlock()
 			if failing {
-				return nil, errors.New("reading the limits failed")
+				return errors.New("reading the limits failed")
 			}
-			return map[string]any{"plane": plane, "limit": limit}, nil
+			return send(map[string]any{"plane": plane, "limit": limit})
 		})
 	})
 

@@ -33,6 +33,9 @@ import (
 //
 // A module embeds its migrations directory and returns it from Migrations(). Each file names its module and may
 // only create tables named mod_<module>_<table>; it may reference tables from the module's earlier files.
+//
+// A module whose data plane keeps a database of its own puts that database's schema in the same layout under
+// modules/<dir>/planedb. It is rendered for PlaneDialects only and is never part of the core's schema.
 
 // ModulesDir is the directory holding the modules, relative to the service's module root.
 const ModulesDir = "modules"
@@ -40,6 +43,12 @@ const ModulesDir = "modules"
 // TestModulesDir holds modules that only tests link. Their schemas are
 // rendered the same way, so the tests run real module migrations.
 const TestModulesDir = "tests/modules"
+
+// PlaneDir is the directory, inside a module's, of its data plane's own database.
+const PlaneDir = "planedb"
+
+// PlaneDialects are the databases a data plane's own database may be.
+var PlaneDialects = []string{DialectSQLite, DialectPostgres}
 
 // modulePrefix starts every module table name. Core tables may not use it.
 const modulePrefix = "mod_"
@@ -115,6 +124,8 @@ type ModuleSchema struct {
 	// Dir is the module's directory relative to the service's module root, e.g. modules/aigateway.
 	Dir   string
 	Files []ModuleFile
+	// Dialects are the databases the schema is rendered for.
+	Dialects []string
 }
 
 // ModuleSchemas finds every module directory under root/modules and
@@ -122,7 +133,7 @@ type ModuleSchema struct {
 func ModuleSchemas(root string) ([]ModuleSchema, error) {
 	var out []ModuleSchema
 	for _, parent := range []string{ModulesDir, TestModulesDir} {
-		found, err := moduleSchemasIn(root, parent)
+		found, err := moduleSchemasIn(root, parent, "", Dialects)
 		if err != nil {
 			return nil, err
 		}
@@ -131,7 +142,13 @@ func ModuleSchemas(root string) ([]ModuleSchema, error) {
 	return out, nil
 }
 
-func moduleSchemasIn(root, parent string) ([]ModuleSchema, error) {
+// PlaneSchemas finds every module directory under root/modules whose planedb directory has a schema directory.
+func PlaneSchemas(root string) ([]ModuleSchema, error) {
+	return moduleSchemasIn(root, ModulesDir, PlaneDir, PlaneDialects)
+}
+
+// moduleSchemasIn finds the schema directories at root/parent/<module>/sub/schema.
+func moduleSchemasIn(root, parent, sub string, dialects []string) ([]ModuleSchema, error) {
 	entries, err := os.ReadDir(filepath.Join(root, parent))
 	if os.IsNotExist(err) {
 		return nil, nil
@@ -144,7 +161,7 @@ func moduleSchemasIn(root, parent string) ([]ModuleSchema, error) {
 		if !e.IsDir() {
 			continue
 		}
-		dir := path.Join(parent, e.Name())
+		dir := path.Join(parent, e.Name(), sub)
 		files, err := filepath.Glob(filepath.Join(root, dir, "schema", "*.yaml"))
 		if err != nil {
 			return nil, err
@@ -152,7 +169,7 @@ func moduleSchemasIn(root, parent string) ([]ModuleSchema, error) {
 		if len(files) == 0 {
 			continue
 		}
-		ms := ModuleSchema{Dir: dir}
+		ms := ModuleSchema{Dir: dir, Dialects: dialects}
 		for _, f := range files {
 			data, err := os.ReadFile(f)
 			if err != nil {

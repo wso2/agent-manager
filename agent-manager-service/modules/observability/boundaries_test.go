@@ -37,7 +37,7 @@ const (
 // Packages under moduleDir: the data plane's, which only amp-observability
 // links, and the test-only ones, which only tests link.
 var (
-	dataPlane = []string{"query", "store", "obsinit"}
+	dataPlane = []string{"query", "store", "obsinit", "planedb"}
 	testOnly  = []string{"store/memory", "query/querytest"}
 )
 
@@ -77,14 +77,14 @@ func TestAmpLinksNoDataPlane(t *testing.T) {
 	}
 }
 
-// TestDataPlaneLinksNoAmp: amp-observability links only its own packages and
-// pkg/: not the control part, nothing of amp's server, and no test-only
-// package.
+// TestDataPlaneLinksNoAmp: amp-observability links only its own packages,
+// pkg/ and the connection pool pkg/dbx names an error of: not the control
+// part, nothing of amp's server, and no test-only package.
 func TestDataPlaneLinksNoAmp(t *testing.T) {
 	for _, p := range deps(t, "./cmd/amp-observability") {
 		switch {
 		case !strings.HasPrefix(p, modulePath):
-		case under(p, "pkg"), under(p, "cmd/amp-observability"):
+		case under(p, "pkg"), under(p, "cmd/amp-observability"), under(p, "db/connpool"):
 		case p == modulePath+moduleDir:
 			t.Errorf("amp-observability links the control part")
 		case slices.ContainsFunc(testOnly, func(dir string) bool { return under(p, moduleDir+"/"+dir) }):

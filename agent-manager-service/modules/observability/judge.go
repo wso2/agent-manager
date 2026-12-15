@@ -27,6 +27,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
@@ -143,11 +144,15 @@ func (e evaluation) putJudge(w http.ResponseWriter, r *http.Request) {
 		}); err != nil {
 			return err
 		}
-		return tx.Where("org_id = ?", orgID).Take(&row).Error
+		if err := tx.Where("org_id = ?", orgID).Take(&row).Error; err != nil {
+			return err
+		}
+		return e.copy.changed(ctx, tx, orgID, obsproto.SettingJudge, "")
 	})
 	if e.refused(w, r, "setting the judge connection", err) {
 		return
 	}
+	e.copy.hub.nudge()
 	modkit.AuditResource(ctx, "judge_connection", orgID, "judge connection")
 	modkit.AuditDetail(ctx, "baseUrl", row.BaseURL)
 	modkit.AuditDetail(ctx, "model", row.Model)

@@ -32,6 +32,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/planedb"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
@@ -119,6 +120,20 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
 	}
 	signer.RefuseWhileOff(channel)
+	sealer, err := query.LoadSealer(cmp.Or(config("query.encryption-key-file"), obsinit.EncryptionKeyFile))
+	if err != nil {
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.encryption-key-file"), err)
+	}
+	database := planedb.Config{
+		URL: config("query.database-url"), User: config("query.database-user"), Password: config("query.database-password"),
+		File: cmp.Or(config("query.database-file"), obsinit.DatabaseFile),
+	}
+	db, err := planedb.Open(ctx, database, log)
+	if err != nil {
+		return fmt.Errorf("observability: observability-query's own database (%s, %s): %w", backends.EnvName("query.database-url"), backends.EnvName("query.database-file"), err)
+	}
+	defer planedb.Close(db)
+	settings := query.NewSettings(db, sealer, channel.Reopen, log)
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
@@ -144,6 +159,8 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	}
 	channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
 	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
+	channel.HandleCopy(obsproto.CopySettings, settings)
+	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
 	go channel.Run(ctx)
 	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
