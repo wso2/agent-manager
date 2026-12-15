@@ -23,6 +23,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/http"
 	"slices"
 	"strings"
 	"time"
@@ -381,6 +382,9 @@ func (s *planService) Create(ctx context.Context, orgID, actor string, p *models
 // update changes a plan. The name, conditions and expiry can change only while no subscription uses the plan;
 // the description and status can always change. A deprecated plan can't change (subscriptionplan.ErrDeprecated).
 func (s *planService) Update(ctx context.Context, orgID, handle, actor string, u *models.SubscriptionPlanUpdate) (*models.SubscriptionPlan, error) {
+	if err := s.askModulesToLock(ctx, orgID, handle, u); err != nil {
+		return nil, err
+	}
 	var updated *models.SubscriptionPlan
 	err := s.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := lockPlan(tx, orgID, handle); err != nil {
@@ -658,8 +662,53 @@ func (s *planService) Usage(ctx context.Context, p *models.SubscriptionPlan) (mo
 	return models.SubscriptionPlanUsage{MCPProxies: n, Subscriptions: subs}, nil
 }
 
+// askModulesToLock asks the modules whether an update may change what the plan's subscribers get, while no module
+// that is on counts its subscriptions (subplanv1.Subscriptions): a module that is off keeps its subscriptions, and
+// its hook (modkit.ResourceSubscriptionPlan) refuses while any are on the plan. It runs before the update's
+// transaction, as a hook reads through its own connection; while the module is off no subscription can be added
+// in between. A plan that is deprecated, or an update that changes nothing locked, is left to the update.
+func (s *planService) askModulesToLock(ctx context.Context, orgID, handle string, u *models.SubscriptionPlanUpdate) error {
+	if u.FromSource || s.counterAvailable() {
+		return nil
+	}
+	var existing *models.SubscriptionPlan
+	var conditions []subscriptionplan.Condition
+	err := s.read(ctx, func(tx *gorm.DB) error {
+		var err error
+		if existing, err = s.getTx(tx, orgID, handle); err != nil {
+			return err
+		}
+		conditions, err = updatedConditions(existing, u)
+		return err
+	})
+	if err != nil {
+		return err
+	}
+	if existing.Deprecated() || !changesLockedValues(existing, u, conditions) {
+		return nil
+	}
+	err = coreext.Begin(ctx, resourceSubscriptionPlan).Run(ctx, nil, modkit.Validate, modkit.HookRequest{
+		Action: modkit.ActionUpdate, OrgID: orgID, ID: existing.UUID,
+		Object: map[string]any{"handle": existing.Handle, "name": existing.Name},
+	})
+	var refused *modkit.Error
+	if errors.As(err, &refused) && refused.Status == http.StatusConflict {
+		return subscriptionplan.EditInUse(existing.Name)
+	}
+	return err
+}
+
+// counterAvailable reports whether a module that is on counts the subscriptions on a plan.
+func (s *planService) counterAvailable() bool {
+	if s.subscriptions == nil {
+		return false
+	}
+	count, _ := s.subscriptions()
+	return count != nil
+}
+
 // countSubscriptions counts the subscriptions on a plan, which keep it in use. The AI Hub keeps subscriptions; while
-// it is off none are counted.
+// it is off none are counted here, and its hook guards updates instead (askModulesToLock).
 func (s *planService) countSubscriptions(ctx context.Context, tx *gorm.DB, orgID, planID string) (int, error) {
 	var count subplanv1.SubscriptionCounter
 	if s.subscriptions != nil {

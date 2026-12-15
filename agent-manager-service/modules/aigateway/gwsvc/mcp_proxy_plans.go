@@ -18,6 +18,7 @@ package gwsvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -25,7 +26,7 @@ import (
 
 	"gorm.io/gorm"
 
-	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/subplanv1"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 )
@@ -39,7 +40,7 @@ const planStatusActive = "ACTIVE"
 //   - A plan the proxy already offers is kept, even one since deactivated, expired or deprecated, whatever else the list
 //     changes: it can be removed, but not added back.
 //
-// Plans come from the module that owns them (subscription.plans/v1), so without it no plan can be added.
+// Plans are the core's (rt.Core()), so a proxy can offer them whether or not the AI Hub is on.
 func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requested *[]string, current []string) ([]string, error) {
 	if requested == nil {
 		return nil, nil
@@ -61,31 +62,20 @@ func (s *MCPProxyService) offeredPlans(ctx context.Context, orgUUID string, requ
 		return handles, nil
 	}
 	added := slices.DeleteFunc(slices.Clone(handles), func(h string) bool { return slices.Contains(current, h) })
-	source, ok := s.planSource()
-	if !ok {
-		if len(added) == 0 {
-			// Only removals, which need no plan: allowed while the AI Hub is off.
-			return handles, nil
-		}
-		return nil, fmt.Errorf("%w: subscription plans are not available, as the AI Hub module is not on",
-			httpx.ErrInvalidInput)
-	}
-	plans, err := source.ListPlans(ctx, orgUUID)
-	if err != nil {
-		return nil, fmt.Errorf("failed to list subscription plans: %w", err)
-	}
-	byHandle := make(map[string]subplanv1.Plan, len(plans))
-	for _, p := range plans {
-		byHandle[p.Handle] = p
-	}
 	for _, h := range added {
-		if p, found := byHandle[h]; found && p.Deprecated {
-			return nil, fmt.Errorf("%w: subscription plan %q is deprecated and can't be offered", httpx.ErrInvalidInput, h)
-		}
-		if p, found := byHandle[h]; !found || p.Status != planStatusActive {
+		p, err := s.coreAPI.GetSubscriptionPlan(ctx, orgUUID, h)
+		if errors.Is(err, modkit.ErrNotFound) {
 			return nil, fmt.Errorf("%w: subscription plan %q was not found or is not active", httpx.ErrInvalidInput, h)
 		}
-		if p := byHandle[h]; p.ExpiryTime != nil && !time.Now().Before(*p.ExpiryTime) {
+		if err != nil {
+			return nil, fmt.Errorf("failed to read subscription plan %s: %w", h, err)
+		}
+		switch {
+		case p.DeprecatedAt != nil:
+			return nil, fmt.Errorf("%w: subscription plan %q is deprecated and can't be offered", httpx.ErrInvalidInput, h)
+		case p.Status != planStatusActive:
+			return nil, fmt.Errorf("%w: subscription plan %q was not found or is not active", httpx.ErrInvalidInput, h)
+		case p.ExpiryTime != nil && !time.Now().Before(*p.ExpiryTime):
 			return nil, fmt.Errorf("%w: subscription plan %q has expired and can't be offered", httpx.ErrInvalidInput, h)
 		}
 	}
@@ -102,14 +92,6 @@ func unretainablePlan(handles, recorded, locked []string) string {
 		}
 	}
 	return ""
-}
-
-// planSource is the module that owns plans, when one is active.
-func (s *MCPProxyService) planSource() (subplanv1.Source, bool) {
-	if s.plans == nil {
-		return nil, false
-	}
-	return s.plans.Source()
 }
 
 // sameHandles reports whether two lists name the same plans, in any order.

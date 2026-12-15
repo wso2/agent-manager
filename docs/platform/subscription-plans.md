@@ -54,13 +54,13 @@ A new organization starts with seven plans, made here (origin `ai-control-plane`
 | Tokens Bronze (`tokens-bronze`) | 10,000 tokens (total) per minute |
 | Tokens Silver (`tokens-silver`) | 20,000 tokens per minute |
 | Tokens Gold (`tokens-gold`) | 50,000 tokens per minute |
-| Unlimited (`unlimited`) | none |
+| Unlimited (`tool-calls-and-tokens-unlimited`) | none |
 
-Each limit rejects over it (`onExceed: reject`). They are created with the organization (with its default environment, on its first request), so an organization that exists already never gets them. `DEFAULT_SUBSCRIPTION_PLANS_ENABLED=false` turns them off.
+Each limit rejects over it (`onExceed: reject`). Their handles are ones a developer portal doesn't send (a portal's own plans are named, for example, `Unlimited` or `requests-gold`), so a portal's plan is still copied in rather than refused as a handle made here. They are created with the organization (with its default environment, on its first request), so an organization that exists already never gets them. `DEFAULT_SUBSCRIPTION_PLANS_ENABLED=false` turns them off.
 
 ## Changing and deprecating a plan
 
-- **In use.** A plan with subscriptions is in use (the core counts them through the AI Hub's `subscription.plan-subscriptions/v1` capability; while `ai-hub` is off none are counted): it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change, and are only saved here. Offering a plan on an MCP proxy doesn't put it in use. To change what subscribers get, make a new plan.
+- **In use.** A plan with subscriptions is in use (the core counts them through the AI Hub's `subscription.plan-subscriptions/v1` capability; while `ai-hub` is off, its plan hook still refuses these changes for a plan with subscriptions, though the usage shows none): it keeps its name, conditions and expiry (`409 SUBSCRIPTION_PLAN_IN_USE`); its description and status (`ACTIVE`/`INACTIVE`) can still change, and are only saved here. Offering a plan on an MCP proxy doesn't put it in use. To change what subscribers get, make a new plan.
 - **No delete, only deprecate.** `DELETE /subscription-plans/{name}` (the console's **Deprecate**) is a soft delete, allowed in use or not, and answers with the deprecated plan. A deprecated plan stays, read only, for the subscriptions on it:
   - it can't be changed, its status included (`409 SUBSCRIPTION_PLAN_DEPRECATED`), and its handle can't be used again;
   - it can't be offered on an MCP proxy anew. An MCP proxy that already offers it keeps it whatever else its plans change, until it is removed (unticked); once removed it can't be added back. The console's **Deprecate** dialog says how many MCP proxies offer the plan;

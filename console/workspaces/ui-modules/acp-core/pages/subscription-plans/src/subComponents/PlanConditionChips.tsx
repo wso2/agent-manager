@@ -16,10 +16,16 @@
  * under the License.
  */
 
-import { Fragment, useLayoutEffect, useRef, useState } from "react";
+import { forwardRef, Fragment, useLayoutEffect, useRef, useState } from "react";
 import { Box, Chip, Stack, Tooltip, Typography } from "@wso2/oxygen-ui";
 
-import { isBuiltInType, type ConditionLimits, type PlanCondition } from "./planConditions";
+import {
+  CUSTOM_POLICY_KEY,
+  customPolicyOf,
+  isBuiltInType,
+  type ConditionLimits,
+  type PlanCondition,
+} from "./planConditions";
 
 /** The plans table shows a plan's first three condition windows as chips; a "+N" chip lists the
  * rest. */
@@ -58,9 +64,17 @@ export const conditionChips = (conditions: PlanCondition[]): ConditionChip[] =>
   conditions.flatMap((condition): ConditionChip[] => {
     const params = (condition.params ?? {}) as Record<string, unknown>;
     if (!isBuiltInType(condition.type)) {
-      const values = Object.entries(params).map(
-        ([name, value]) => `${name} = ${typeof value === "string" ? value : JSON.stringify(value)}`,
-      );
+      // The policy reads as its name and version, not as the JSON it is stored as.
+      const policy = customPolicyOf(condition);
+      const values = [
+        ...(policy ? [`policy = ${policy.name} ${policy.version}`] : []),
+        ...Object.entries(params)
+          .filter(([name]) => !(policy && name === CUSTOM_POLICY_KEY))
+          .map(
+            ([name, value]) =>
+              `${name} = ${typeof value === "string" ? value : JSON.stringify(value)}`,
+          ),
+      ];
       return [
         {
           custom: true,
@@ -157,8 +171,14 @@ const chipGapPx = 6; // gap={0.75}
 const moreChipPx = 44; // room kept for the "+N" chip
 
 /** One condition chip: what it counts in bold, then its limit in monospace. */
-const ConditionChipView = ({ chip, shrink = false }: { chip: ConditionChip; shrink?: boolean }) => (
+const ConditionChipView = forwardRef<
+  HTMLDivElement,
+  { chip: ConditionChip; focusable?: boolean; shrink?: boolean }
+>(({ chip, focusable = false, shrink = false, ...rest }, ref) => (
   <Chip
+    {...rest}
+    ref={ref}
+    tabIndex={focusable ? 0 : undefined}
     label={
       <>
         <Box component="span" sx={{ fontWeight: 600 }}>
@@ -173,7 +193,8 @@ const ConditionChipView = ({ chip, shrink = false }: { chip: ConditionChip; shri
     sx={{ ...chipSx, flexShrink: shrink ? 1 : 0, minWidth: shrink ? 0 : undefined }}
     variant="outlined"
   />
-);
+));
+ConditionChipView.displayName = "ConditionChipView";
 
 /** How many of the chips fit, whole, in `width` pixels, keeping room for "+N" when some don't. */
 const chipsThatFit = (widths: number[], width: number, max: number): number => {
@@ -276,11 +297,25 @@ export function PlanConditionChips({
         </Box>
       )}
       <Stack direction="row" flexWrap={singleLine ? "nowrap" : "wrap"} gap={0.75}>
-        {shown.map((chip, index) => (
-          // The chip says it all; only "+N" has a tooltip, for what it hides.
+        {shown.map((chip, index) => {
           // Only a lone chip may be cut short, when even it doesn't fit the cell.
-          <ConditionChipView chip={chip} key={index} shrink={shown.length === 1} />
-        ))}
+          const view = (
+            <ConditionChipView
+              chip={chip}
+              focusable={chip.custom}
+              shrink={shown.length === 1}
+            />
+          );
+          // A custom condition's chip shows only its ID: hovering (or focusing) it shows its policy
+          // and values. A limit chip says it all.
+          return chip.custom ? (
+            <Tooltip key={index} slotProps={tipSlotProps} title={<ConditionTip chips={[chip]} />}>
+              {view}
+            </Tooltip>
+          ) : (
+            <Fragment key={index}>{view}</Fragment>
+          );
+        })}
         {rest.length > 0 && (
           <Tooltip slotProps={tipSlotProps} title={<ConditionTip chips={rest} />}>
             <Chip

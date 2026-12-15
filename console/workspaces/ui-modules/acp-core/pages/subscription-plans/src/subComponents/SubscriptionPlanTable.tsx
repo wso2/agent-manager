@@ -18,8 +18,11 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import {
+  Box,
   Button,
   Chip,
+  chipClasses,
+  CircularProgress,
   IconButton,
   ListingTable,
   SearchBar,
@@ -29,7 +32,7 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Archive, Pencil, ReceiptText, SearchX } from "@wso2/oxygen-ui-icons-react";
+import { Archive, Eye, Pencil, ReceiptText, SearchX } from "@wso2/oxygen-ui-icons-react";
 import { generatePath, useLocation, useNavigate, useParams } from "react-router-dom";
 import {
   useDeprecateSubscriptionPlan,
@@ -64,8 +67,29 @@ interface SubscriptionPlanTableProps {
   createAction?: ReactNode;
 }
 
-/** The organization's plans: a full-width search, then a table of name, conditions, an active
- * switch and edit and deprecate, paged on the server. A deprecated plan is listed read only. */
+/** The organization's plans: a full-width search, then a table of name, conditions, status and
+ * actions (the active switch, edit, deprecate), paged on the server. A deprecated plan is listed
+ * read only, with View. */
+/** Fixed column widths, as the management console's plans table has; Conditions takes the rest. */
+const COLUMN_WIDTHS = { actions: 140, name: "24%", status: 128 } as const;
+
+/** One action's slot, so the actions line up from row to row whichever of them a row has. */
+const ACTION_SLOT = 40;
+const SWITCH_SLOT = ACTION_SLOT + 8;
+
+/** What the row's switch and Deprecate do, worded as the management console's plans table. */
+const DEACTIVATE_HINT =
+  "Deactivate: temporarily stops this plan from being offered on MCP proxies. Current offers and subscriptions keep working, and you can activate it again.";
+const ACTIVATE_HINT = "Activate: lets this plan be offered on MCP proxies again.";
+const DEPRECATE_HINT =
+  "Deprecate: permanently stops this plan from being offered on MCP proxies or subscribed to. Current subscriptions keep working. This can’t be undone.";
+
+/** The status chip: the colour says the state; caption-sized, as the publication cards show one. */
+const statusChipSx = {
+  typography: "caption",
+  [`& .${chipClasses.label}`]: { px: 1.25 },
+} as const;
+
 // How long Deprecate waits for the plan's usage before opening the confirmation without it.
 const USAGE_WAIT_MS = 3000;
 
@@ -268,15 +292,16 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
       <Stack spacing={2.5}>
         <ListingTable.Provider>
           <ListingTable.Container>
-            <ListingTable>
+            {/* Fixed widths, so the columns stay put whatever the rows hold. */}
+            <ListingTable sx={{ tableLayout: "fixed", width: "100%" }}>
               <ListingTable.Head>
                 <ListingTable.Row>
-                  <ListingTable.Cell>Name</ListingTable.Cell>
+                  <ListingTable.Cell sx={{ width: COLUMN_WIDTHS.name }}>Name</ListingTable.Cell>
                   <ListingTable.Cell>Conditions</ListingTable.Cell>
-                  <ListingTable.Cell align="center" sx={{ width: 96 }}>
+                  <ListingTable.Cell align="center" sx={{ width: COLUMN_WIDTHS.status }}>
                     Status
                   </ListingTable.Cell>
-                  <ListingTable.Cell align="center" sx={{ width: 112 }}>
+                  <ListingTable.Cell align="center" sx={{ width: COLUMN_WIDTHS.actions }}>
                     Actions
                   </ListingTable.Cell>
                 </ListingTable.Row>
@@ -285,9 +310,10 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
                 {plans.map((plan) => {
                   const pendingStatus = saving.get(savingKey(plan.id));
                   const status = pendingStatus ?? plan.status;
+                  const busy = deprecating?.plan.id === plan.id;
                   return (
                     <ListingTable.Row key={plan.id}>
-                      <ListingTable.Cell sx={{ maxWidth: 240 }}>
+                      <ListingTable.Cell>
                         <Typography
                           noWrap
                           sx={{ fontWeight: 600 }}
@@ -297,62 +323,111 @@ export function SubscriptionPlanTable({ createAction }: SubscriptionPlanTablePro
                           {plan.displayName}
                         </Typography>
                       </ListingTable.Cell>
-                      {/* maxWidth 0 with a width share keeps the chips to their column. */}
-                      <ListingTable.Cell sx={{ maxWidth: 0, width: "45%" }}>
-                        {/* One line in every row: three chips at most, the rest in "+N". */}
+                      <ListingTable.Cell sx={{ overflow: "hidden" }}>
+                        {/* One line in every row: the chips that fit, the rest in "+N". */}
                         <PlanConditionChips conditions={plan.conditions} singleLine />
                       </ListingTable.Cell>
                       <ListingTable.Cell align="center">
-                        {plan.deprecated ? (
-                          <Chip label="Deprecated" size="small" variant="outlined" />
-                        ) : (
-                          <Switch
-                            checked={status === "ACTIVE"}
-                            disabled={!canUpdate || stale || pendingStatus !== undefined}
-                            onChange={() => toggleStatus(plan)}
-                            size="small"
-                            slotProps={{
-                              input: {
-                                "aria-label": `${plan.displayName}, ${
-                                  status === "ACTIVE" ? "active" : "inactive"
-                                }`,
-                              },
-                            }}
-                          />
-                        )}
+                        {/* Active green, Inactive yellow, Deprecated red. */}
+                        <Chip
+                          color={
+                            plan.deprecated ? "error" : status === "ACTIVE" ? "success" : "warning"
+                          }
+                          label={
+                            plan.deprecated ? "Deprecated" : status === "ACTIVE" ? "Active" : "Inactive"
+                          }
+                          size="small"
+                          sx={statusChipSx}
+                          variant="outlined"
+                        />
                       </ListingTable.Cell>
                       <ListingTable.Cell align="center">
-                        {!plan.deprecated && (canUpdate || canDeprecate) ? (
-                          <Stack direction="row" justifyContent="center" spacing={0.5}>
-                            {canUpdate && (
-                              <Tooltip title={`Edit ${plan.displayName}`}>
+                        {/* Each action has its own slot, so they line up from row to row. */}
+                        <Stack alignItems="center" direction="row" justifyContent="center">
+                          <Box sx={{ display: "flex", justifyContent: "center", width: SWITCH_SLOT }}>
+                            {/* A deprecated plan can't change, its status included. */}
+                            {!plan.deprecated && (
+                              <Tooltip
+                                // As the management console's: what the switch does, shown
+                                // only to someone who may use it.
+                                title={
+                                  !canUpdate
+                                    ? ""
+                                    : status === "ACTIVE"
+                                      ? DEACTIVATE_HINT
+                                      : ACTIVATE_HINT
+                                }
+                              >
+                                {/* A span, so the tooltip still shows while the switch is off. */}
+                                <span>
+                                  <Switch
+                                    checked={status === "ACTIVE"}
+                                    disabled={!canUpdate || stale || pendingStatus !== undefined}
+                                    onChange={() => toggleStatus(plan)}
+                                    size="small"
+                                    slotProps={{
+                                      input: {
+                                        "aria-label": `${plan.displayName}, ${
+                                          status === "ACTIVE" ? "active" : "inactive"
+                                        }`,
+                                      },
+                                    }}
+                                  />
+                                </span>
+                              </Tooltip>
+                            )}
+                          </Box>
+                          <Box sx={{ display: "flex", justifyContent: "center", width: ACTION_SLOT }}>
+                            {plan.deprecated ? (
+                              // Read only, so anyone who can list the plans can open it.
+                              <Tooltip title={`View ${plan.displayName}`}>
                                 <IconButton
-                                  aria-label={`Edit ${plan.displayName}`}
-                                  disabled={stale}
+                                  aria-label={`View ${plan.displayName}`}
                                   onClick={() =>
                                     navigate(editPath(plan), { state: returnToState(location) })
                                   }
                                   size="small"
                                 >
-                                  <Pencil size={16} />
+                                  <Eye size={16} />
                                 </IconButton>
                               </Tooltip>
+                            ) : (
+                              canUpdate && (
+                                <Tooltip title={`Edit ${plan.displayName}`}>
+                                  <IconButton
+                                    aria-label={`Edit ${plan.displayName}`}
+                                    disabled={stale}
+                                    onClick={() =>
+                                      navigate(editPath(plan), { state: returnToState(location) })
+                                    }
+                                    size="small"
+                                  >
+                                    <Pencil size={16} />
+                                  </IconButton>
+                                </Tooltip>
+                              )
                             )}
-                            {canDeprecate && (
-                              <Tooltip title={`Deprecate ${plan.displayName}`}>
-                                <IconButton
-                                  aria-label={`Deprecate ${plan.displayName}`}
-                                  disabled={stale}
-                                  color="error"
-                                  onClick={() => confirmDeprecate(plan)}
-                                  size="small"
-                                >
-                                  <Archive size={16} />
-                                </IconButton>
+                          </Box>
+                          <Box sx={{ display: "flex", justifyContent: "center", width: ACTION_SLOT }}>
+                            {!plan.deprecated && canDeprecate && (
+                              <Tooltip title={DEPRECATE_HINT}>
+                                <span>
+                                  {/* Busy while the plan's usage is read for the confirmation. */}
+                                  <IconButton
+                                    aria-busy={busy}
+                                    aria-label={`Deprecate ${plan.displayName}`}
+                                    disabled={stale || busy}
+                                    color="error"
+                                    onClick={() => confirmDeprecate(plan)}
+                                    size="small"
+                                  >
+                                    {busy ? <CircularProgress size={16} /> : <Archive size={16} />}
+                                  </IconButton>
+                                </span>
                               </Tooltip>
                             )}
-                          </Stack>
-                        ) : null}
+                          </Box>
+                        </Stack>
                       </ListingTable.Cell>
                     </ListingTable.Row>
                   );

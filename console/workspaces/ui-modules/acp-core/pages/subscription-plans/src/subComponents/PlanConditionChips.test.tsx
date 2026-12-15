@@ -92,6 +92,33 @@ describe("conditionChips", () => {
 });
 
 describe("PlanConditionChips", () => {
+  it("names a custom condition's policy by name and version, not as its JSON", () => {
+    const chip = conditionChips([
+      custom("geo", { policy: { name: "region-guard", version: "v1.2.0" }, region: "eu" }),
+    ])[0];
+    expect(chip.details).toEqual(["policy = region-guard v1", "region = eu"]);
+  });
+
+  it("shows a custom condition's policy and values when its chip is hovered or focused", async () => {
+    render(
+      <PlanConditionChips
+        conditions={[custom("geo", { policy: { name: "region-guard", version: "v1" }, region: "eu" })]}
+      />,
+    );
+    const chip = screen.getByText("geo").closest(".MuiChip-root") as HTMLElement;
+    expect(chip).toHaveAttribute("tabindex", "0");
+    fireEvent.mouseOver(chip);
+    const tip = await screen.findByRole("tooltip");
+    expect(tip).toHaveTextContent("policy = region-guard v1");
+    expect(tip).toHaveTextContent("region = eu");
+  });
+
+  it("gives a limit chip no tooltip: it says it all", () => {
+    render(<PlanConditionChips conditions={[toolCalls(5)]} />);
+    const chip = screen.getByText("Tool calls").closest(".MuiChip-root") as HTMLElement;
+    expect(chip).not.toHaveAttribute("tabindex");
+  });
+
   it("shows a plan without conditions as Unlimited", () => {
     render(<PlanConditionChips conditions={undefined} />);
     expect(screen.getByText("Unlimited")).toBeInTheDocument();

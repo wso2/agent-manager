@@ -293,8 +293,19 @@ const (
 	// channel's id and Object carries its "name". A module that names channels
 	// may refuse its delete in Validate.
 	ResourceEventDestination = "event_destination"
+	// ResourceSubscriptionPlan is a subscription plan. It takes only
+	// Validate, and not on a delete (a plan is deprecated, never deleted):
+	// on an update that changes what the plan's subscribers get, its name,
+	// conditions or expiry (Action is ActionUpdate). ID is the plan's id and
+	// Object carries its "handle" and "name". A module that keeps
+	// subscriptions refuses with a 409 *Error while any are on the plan. The
+	// core asks only while no module that is on provides
+	// subplanv1.Subscriptions, which then counts inside the update's
+	// transaction instead.
+	ResourceSubscriptionPlan = "subscription_plan"
 
 	ActionDelete = "delete"
+	ActionUpdate = "update"
 )
 
 // HookTimeout bounds every hook call.
