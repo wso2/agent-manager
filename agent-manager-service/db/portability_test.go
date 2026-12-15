@@ -68,8 +68,8 @@ func countPostgresOnly(t *testing.T, root string) map[string]int {
 		if dir, name := filepath.Split(rel); dir == "db_migrations/" && name[0] >= '0' && name[0] <= '9' {
 			return nil
 		}
-		// pgschema writes the PostgreSQL schema file, so its SQL is PostgreSQL's.
-		if strings.HasPrefix(rel, "internal/pgschema/") {
+		// dbschema writes the server databases' schema files, so its SQL is theirs.
+		if strings.HasPrefix(rel, "internal/dbschema/") {
 			return nil
 		}
 		body, err := os.ReadFile(path)

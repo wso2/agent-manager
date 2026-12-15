@@ -19,15 +19,15 @@
 package schema
 
 import (
-	"crypto/sha256"
 	_ "embed"
-	"encoding/hex"
 	"fmt"
 	"regexp"
 	"sort"
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlnames"
 )
 
 //go:embed 001_baseline.yaml
@@ -47,7 +47,37 @@ const (
 )
 
 // maxNameLength is the longest table, column, index or constraint name allowed on every database.
-const maxNameLength = 63
+const maxNameLength = sqlnames.MaxLength
+
+// maxSQLServerKeyBytes is the widest key SQL Server allows in a nonclustered index. It only warns when a variable-width
+// key could exceed it, then fails the insert that does, so the schema is held to it up front.
+const maxSQLServerKeyBytes = 1700
+
+// SQLServerKeyBytes is the most bytes cols can take in a SQL Server key: text is NVARCHAR, two bytes a character.
+func SQLServerKeyBytes(t *Table, cols []string) int {
+	n := 0
+	for _, name := range cols {
+		c := t.column(name)
+		if c == nil {
+			continue
+		}
+		switch c.Type {
+		case TypeID:
+			n += 72
+		case TypeText:
+			n += 2 * c.Size
+		case TypeBool:
+			n++
+		case TypeInt:
+			n += 4
+		case TypeBigInt:
+			n += 8
+		case TypeTime:
+			n += 10
+		}
+	}
+	return n
+}
 
 type Schema struct {
 	// Module names the module a schema file belongs to; empty for the core schema.
@@ -265,10 +295,16 @@ func (s *Schema) validate() error {
 				}
 			}
 		}
+		checkWidth := func(what string, cols []string) {
+			if n := SQLServerKeyBytes(t, cols); n > maxSQLServerKeyBytes {
+				fail("%s: %s (%s) is %d bytes, over the SQL Server key limit of %d", t.Name, what, strings.Join(cols, ", "), n, maxSQLServerKeyBytes)
+			}
+		}
 		if len(t.PrimaryKey) == 0 {
 			fail("%s: no primary key", t.Name)
 		}
 		checkCols("primary key", t.PrimaryKey)
+		checkWidth("primary key", t.PrimaryKey)
 		for _, c := range t.PrimaryKey {
 			if col := t.column(c); col != nil && col.Nullable {
 				fail("%s: primary key column %q is nullable", t.Name, c)
@@ -276,6 +312,7 @@ func (s *Schema) validate() error {
 		}
 		for _, u := range t.Unique {
 			checkCols("unique key", u)
+			checkWidth("unique key", u)
 			for _, c := range u {
 				if col := t.column(c); col != nil && col.Nullable {
 					fail("%s: unique key column %q is nullable (rule 8)", t.Name, c)
@@ -284,6 +321,7 @@ func (s *Schema) validate() error {
 		}
 		for _, ix := range t.Indexes {
 			checkCols("index", ix)
+			checkWidth("index", ix)
 		}
 		cascades := 0
 		for _, fk := range t.ForeignKeys {
@@ -292,6 +330,9 @@ func (s *Schema) validate() error {
 			case "":
 			case "cascade":
 				cascades++
+				if fk.References == t.Name {
+					fail("%s: self-referencing cascade (SQL Server rejects it)", t.Name)
+				}
 			default:
 				fail("%s: on_delete %q (use cascade or leave empty)", t.Name, fk.OnDelete)
 			}
@@ -411,16 +452,7 @@ func (s *Schema) ordered() ([]*Table, error) {
 	return out, nil
 }
 
-// constraintName builds a name within maxNameLength, ending a long one in a short hash so names stay unique.
-func constraintName(prefix, table string, cols []string) string {
-	name := prefix + "_" + table
-	if len(cols) > 0 {
-		name += "_" + strings.Join(cols, "_")
-	}
-	if len(name) <= maxNameLength {
-		return name
-	}
-	sum := sha256.Sum256([]byte(name))
-	suffix := "_" + hex.EncodeToString(sum[:])[:8]
-	return name[:maxNameLength-len(suffix)] + suffix
+// ConstraintName is the name the schema gives a constraint or index (sqlnames.Constraint).
+func ConstraintName(prefix, table string, cols []string) string {
+	return sqlnames.Constraint(prefix, table, cols)
 }

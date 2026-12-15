@@ -33,6 +33,7 @@ import (
 	"gorm.io/gorm"
 
 	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
+	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
@@ -40,14 +41,40 @@ import (
 // Table is the table that records the applied migrations.
 const Table = "schema_migrations"
 
-// TableDDL creates Table; it is the same on SQLite and PostgreSQL.
-const TableDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
+// portableTableDDL creates Table on SQLite and PostgreSQL.
+const portableTableDDL = `CREATE TABLE IF NOT EXISTS schema_migrations (
     component VARCHAR(63) NOT NULL,
     version VARCHAR(255) NOT NULL,
     checksum VARCHAR(64) NOT NULL,
     applied_at TIMESTAMP NOT NULL,
     PRIMARY KEY (component, version)
 )`
+
+// sqlServerTableDDL creates Table on SQL Server, with the column types the schema renderer gives its other tables. Its
+// key is named, as SQL Server would otherwise make up a different name in every database.
+const sqlServerTableDDL = `CREATE TABLE schema_migrations (
+    component NVARCHAR(63) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    version NVARCHAR(255) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    checksum NVARCHAR(64) COLLATE Latin1_General_100_BIN2 NOT NULL,
+    applied_at DATETIMEOFFSET(6) NOT NULL,
+    CONSTRAINT pk_schema_migrations PRIMARY KEY (component, version)
+)`
+
+// TableDDL creates Table on driver's database. On SQL Server it fails when the table exists; EnsureTableDDL doesn't.
+func TableDDL(driver string) string {
+	if driver == schema.DialectSQLServer {
+		return sqlServerTableDDL
+	}
+	return portableTableDDL
+}
+
+// EnsureTableDDL creates Table on driver's database unless it exists. SQL Server has no CREATE TABLE IF NOT EXISTS.
+func EnsureTableDDL(driver string) string {
+	if driver == schema.DialectSQLServer {
+		return "IF OBJECT_ID(N'" + Table + "', N'U') IS NULL " + sqlServerTableDDL
+	}
+	return portableTableDDL
+}
 
 // Result is what Apply did for one component.
 type Result struct {
@@ -77,7 +104,7 @@ func Apply(ctx context.Context, db *gorm.DB, driver string, cs []Component) ([]R
 	if err := refuseEarlierBuild(db); err != nil {
 		return nil, err
 	}
-	if err := db.Exec(TableDDL).Error; err != nil {
+	if err := db.Exec(EnsureTableDDL(driver)).Error; err != nil {
 		return nil, fmt.Errorf("creating %s: %w", Table, err)
 	}
 	out := make([]Result, 0, len(cs))
@@ -135,6 +162,9 @@ func (e *BehindError) Error() string {
 // Apply's refusals otherwise.
 func Check(ctx context.Context, db *gorm.DB, driver string, cs []Component) error {
 	db = db.WithContext(ctx)
+	if err := dbmigrations.CheckDatabaseSettings(ctx, db); err != nil {
+		return err
+	}
 	exists, err := dbmigrations.TableExists(db, Table)
 	if err != nil {
 		return err

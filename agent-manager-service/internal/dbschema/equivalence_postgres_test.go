@@ -16,7 +16,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package pgschema_test
+package dbschema_test
 
 import (
 	"context"
@@ -34,16 +34,16 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db/dbtest"
 	dbmigrations "github.com/wso2/agent-manager/agent-manager-service/db_migrations"
 	"github.com/wso2/agent-manager/agent-manager-service/db_migrations/schema"
+	"github.com/wso2/agent-manager/agent-manager-service/internal/dbschema"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/migrate"
 	"github.com/wso2/agent-manager/agent-manager-service/internal/modhost"
-	"github.com/wso2/agent-manager/agent-manager-service/internal/pgschema"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 )
 
 // scratch creates an empty database and drops it when the test ends.
 func scratch(t *testing.T) *gorm.DB {
 	t.Helper()
-	g := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "pgschema"))
+	g := dbtest.PostgresAdmin(t, dbtest.ScratchPostgres(t, "dbschema"))
 	// One session, so BEGIN and COMMIT in the file bracket the statements between them.
 	dbtest.OneSession(t, g)
 	return g
@@ -52,7 +52,7 @@ func scratch(t *testing.T) *gorm.DB {
 // apply runs the committed schema file as psql -v ON_ERROR_STOP=1 does:
 // statement by statement, stopping at the first error, whose session ends.
 func apply(g *gorm.DB) error {
-	body, err := os.ReadFile(filepath.Join("..", "..", "..", pgschema.Path))
+	body, err := os.ReadFile(filepath.Join("..", "..", "..", dbschema.Path("postgres")))
 	if err != nil {
 		return err
 	}
