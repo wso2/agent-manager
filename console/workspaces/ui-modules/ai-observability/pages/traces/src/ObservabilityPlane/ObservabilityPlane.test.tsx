@@ -47,7 +47,7 @@ const state = vi.hoisted(() => ({
 vi.mock("@agent-management-platform/api-client", () => ({
   ConsoleAction: {},
   useTrack: () => ({ track: vi.fn() }),
-  useObservabilitySetup: () => state.setup,
+  useAgentSetup: () => state.setup,
   useObservabilityPlane: (enabled: boolean, pollMs?: number) => {
     state.planeCalls.push([enabled, pollMs]);
     if (enabled) return state.plane;

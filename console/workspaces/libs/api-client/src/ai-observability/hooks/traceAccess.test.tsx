@@ -159,20 +159,23 @@ describe("useTraceReader", () => {
     expect(mockProject).toHaveBeenCalledTimes(1);
   });
 
-  it("looks the project and the agent up again once 8 seconds old, but not the query URL", async () => {
+  it("looks the project, the agent and the query URL up again once 8 seconds old", async () => {
     render(SCOPE);
     await reader();
+    const own = "https://traces.acme.example.com";
     mockAgent.mockResolvedValue({ ...AGENT, metadata: { name: "bot", uid: "a-2" } });
+    // A plane connected in another tab or browser meanwhile.
+    mockSetup.mockResolvedValue({ ...SETUP, plane: "own", queryUrl: own });
     vi.useFakeTimers({ toFake: ["Date"] });
     try {
       vi.setSystemTime(Date.now() + 9000);
-      await expect(reader()).resolves.toMatchObject({ projectId: "p-1", agentId: "a-2" });
+      await expect(reader()).resolves.toMatchObject({ projectId: "p-1", agentId: "a-2", queryUrl: own });
     } finally {
       vi.useRealTimers();
     }
     expect(mockProject).toHaveBeenCalledTimes(2);
     expect(mockAgent).toHaveBeenCalledTimes(2);
-    expect(mockSetup).toHaveBeenCalledTimes(1);
+    expect(mockSetup).toHaveBeenCalledTimes(2);
   });
 
   it("fails with a lookup's error and looks it up again next time", async () => {

@@ -17,6 +17,7 @@
  */
 
 import { act } from "react";
+import { QueryClient } from "@tanstack/react-query";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AgentSetup, ObservabilityPlane } from "@agent-management-platform/types";
 import { renderHook, testQueryClient, waitFor, type RenderedHook } from "../../test-utils/render-hook";
@@ -47,7 +48,7 @@ vi.mock("../../acp-core/hooks/telemetry", () => ({
 vi.mock("../apis/plane", () => api);
 vi.mock("../apis/setup", () => setupApi);
 
-import { useAgentSetup, useObservabilitySetup } from "./setup";
+import { useAgentSetup } from "./setup";
 import {
   useConnectObservabilityPlane,
   useDisconnectObservabilityPlane,
@@ -118,22 +119,33 @@ describe("useObservabilityPlane", () => {
   });
 });
 
-describe("useObservabilitySetup", () => {
-  it("reads the setup again each time the page mounts, though the drawer keeps it", async () => {
-    const client = testQueryClient();
-    const drawer = keep(await renderHook(() => useAgentSetup(true), { client }));
-    await waitFor(() => drawer.result.current.data !== undefined);
-    expect(setupApi.getAgentSetup).toHaveBeenCalledTimes(1);
+describe("useAgentSetup", () => {
+  // The app's own query defaults.
+  const appClient = () =>
+    new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: 8000 } } });
 
+  it("uses a setup read in the last 8 seconds, as the app's queries do", async () => {
+    const client = appClient();
+    client.setQueryData(["observability-setup"], SHARED);
+    const drawer = keep(await renderHook(() => useAgentSetup(), { client }));
+    expect(drawer.result.current.data).toEqual(SHARED);
+    expect(setupApi.getAgentSetup).not.toHaveBeenCalled();
+  });
+
+  it("reads the setup again once older, so a plane connected elsewhere shows", async () => {
+    const client = appClient();
+    client.setQueryData(["observability-setup"], SHARED, { updatedAt: Date.now() - 9000 });
     setupApi.getAgentSetup.mockResolvedValue(OWN);
-    const page = keep(await renderHook(() => useObservabilitySetup(), { client }));
-    await waitFor(() => page.result.current.data?.plane === "own");
-    expect(setupApi.getAgentSetup).toHaveBeenCalledTimes(2);
+
+    // The drawer and the Traces page read it through this hook.
+    const drawer = keep(await renderHook(() => useAgentSetup(true), { client }));
+    await waitFor(() => drawer.result.current.data?.plane === "own");
+    expect(drawer.result.current.data?.otlpEndpoint).toBe(OWN.otlpEndpoint);
   });
 
   it("asks nothing while the module is off", async () => {
     ui.installed = false;
-    keep(await renderHook(() => useObservabilitySetup()));
+    keep(await renderHook(() => useAgentSetup()));
     expect(setupApi.getAgentSetup).not.toHaveBeenCalled();
   });
 });

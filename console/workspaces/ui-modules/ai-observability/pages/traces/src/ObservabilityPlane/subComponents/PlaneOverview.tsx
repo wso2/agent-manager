@@ -31,9 +31,9 @@ import {
 } from "@wso2/oxygen-ui";
 import { AlertTriangle, KeyRound, Unplug } from "@wso2/oxygen-ui-icons-react";
 import {
+  useAgentSetup,
   useDisconnectObservabilityPlane,
   useObservabilityPlane,
-  useObservabilitySetup,
   useRotateObservabilityPlaneCredential,
 } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
@@ -226,7 +226,7 @@ export function PlaneOverview() {
   const location = useLocation();
   const navigate = useNavigate();
   const canManage = useFeatureAccess("observability_plane_manage");
-  const setup = useObservabilitySetup();
+  const setup = useAgentSetup();
   const own = setup.data?.plane === "own";
   const plane = useObservabilityPlane(canManage && own, POLL_MS);
   const planeGone = (plane.error as { status?: number } | null)?.status === 404;

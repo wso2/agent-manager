@@ -25,8 +25,8 @@ import { getAgentSetup } from "../apis/setup";
 import type { TraceReader, TraceScope } from "../apis/traceAccess";
 
 /**
- * IDs are looked up again once 8 seconds old, as the app's queries are; the
- * query reading the traces retries.
+ * IDs and the query URL are looked up again once 8 seconds old, as the app's
+ * queries are; the query reading the traces retries.
  */
 const CACHED = { staleTime: 8000, retry: false } as const;
 
@@ -54,7 +54,6 @@ export function useTraceReaders(): (scope: TraceScope) => TraceReader {
           queryKey: ["observability-setup"],
           queryFn: () => getAgentSetup(getToken),
           ...CACHED,
-          staleTime: Infinity,
         }),
       ]);
       const projectId = project.metadata.uid;

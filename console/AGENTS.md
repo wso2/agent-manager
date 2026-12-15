@@ -202,7 +202,7 @@ If a change needs `if (module X is installed)` inside another module's page, sto
   | `ai-hub` | all (subscription plans, AI Hubs and MCP proxy listings) | none |
   | `ai-gateway` | all except `useTestAgentAPIKey`, which no page uses (LLM providers, their templates and MCP servers are core: their hooks are not gated) | Outside UI still shown with the module off (rule 6): ai-observability's evaluator and monitor LLM provider pickers (`EvaluatorLlmProviderSection`, `MonitorLLMProviderDrawer`, `SelectPresetMonitors`). These now load nothing instead of calling the API, but should be hidden. |
   | `agent-runtime` | none | deployments, configurations, deploy settings, model and MCP configs, agent card, A2A proxy (all served by the AI Gateway module). Environments stay ungated on purpose: every module needs them. |
-  | `ai-observability` | the organization's observability plane and its setup (`useObservabilityPlane`, `useObservabilitySetup`) | traces, metrics, runtime logs, monitors, monitor alerts, evaluators |
+  | `ai-observability` | the organization's observability plane and the setup (`useObservabilityPlane`, `useAgentSetup`) | traces, metrics, runtime logs, monitors, monitor alerts, evaluators |
 - **No imports across modules.** A page may import from its own module and from `libs/`. Code two modules need goes to `libs/shared-component` (for example the LLM provider form, MCP ACL helpers), or the owning module adds it as a `panel` at a mount point.
 
 ## Auth (runtime-selected)

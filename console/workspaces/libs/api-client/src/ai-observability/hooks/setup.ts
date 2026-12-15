@@ -22,28 +22,16 @@ import { useApiQuery } from "../../shared/react-query-notifications";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import { getAgentSetup } from "../apis/setup";
 
-/** Where agents send traces; enable it only while the observability module is active. */
-export function useAgentSetup(enabled: boolean) {
-  const { getToken } = useAuthHooks();
-  return useApiQuery<AgentSetup>({
-    queryKey: ["observability-setup"],
-    queryFn: () => getAgentSetup(getToken),
-    enabled,
-    staleTime: Infinity,
-  });
-}
-
 /**
- * The same answer for the Observability plane page: which plane the organization uses and its
- * addresses, read again each time the page mounts, as another admin may have changed it.
+ * Where agents send traces, where traces are read, and whose plane that is. Read again once
+ * stale, as the app's queries are, so a plane connected elsewhere shows here too.
  */
-export function useObservabilitySetup() {
+export function useAgentSetup(enabled = true) {
   const { getToken } = useAuthHooks();
   const present = useUIModulePresent("ai-observability");
   return useApiQuery<AgentSetup>({
     queryKey: ["observability-setup"],
     queryFn: () => getAgentSetup(getToken),
-    enabled: present,
-    staleTime: 0,
+    enabled: enabled && present,
   });
 }

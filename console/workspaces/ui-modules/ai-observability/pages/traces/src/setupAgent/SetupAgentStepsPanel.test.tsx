@@ -24,6 +24,7 @@ const state = vi.hoisted(() => ({
   setupEnabled: [] as boolean[],
   setupFails: false,
   setupLoading: false,
+  setup: undefined as Record<string, string> | undefined,
   refetchSetup: vi.fn(),
 }));
 
@@ -42,7 +43,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
     if (state.setupLoading) {
       return { data: undefined, error: null, isLoading: true, refetch: state.refetchSetup };
     }
-    return { data: { otlpEndpoint: "http://localhost:14318" }, error: null, refetch: state.refetchSetup };
+    const data = state.setup ?? { otlpEndpoint: "http://localhost:14318" };
+    return { data, error: null, refetch: state.refetchSetup };
   },
 }));
 
@@ -69,6 +71,7 @@ afterEach(() => {
   state.setupEnabled = [];
   state.setupFails = false;
   state.setupLoading = false;
+  state.setup = undefined;
   state.refetchSetup.mockClear();
   localStorage.clear();
   sessionStorage.clear();
@@ -109,6 +112,21 @@ describe("SetupAgentStepsPanel", () => {
         expect(`${name}=${storage.getItem(name)}`).not.toContain("key-of-agent-dev");
       }
     }
+  });
+
+  it("shows the organization's own collector once the organization has its own plane", () => {
+    state.setup = {
+      plane: "own",
+      otlpEndpoint: "https://otel.acme.example.com",
+      queryUrl: "https://traces.acme.example.com",
+      sharedQueryUrl: "http://localhost:9098",
+    };
+    render(panel());
+
+    expect(text()).toContain('export AMP_OTEL_ENDPOINT="https://otel.acme.example.com"');
+    chooseLanguage("Other");
+    expect(text()).toContain('export OTEL_EXPORTER_OTLP_ENDPOINT="https://otel.acme.example.com"');
+    expect(text()).not.toContain("localhost");
   });
 
   it("shows a skeleton, with nothing to copy, while the trace endpoint loads", () => {

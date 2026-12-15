@@ -31,9 +31,9 @@ import {
   Typography,
 } from "@wso2/oxygen-ui";
 import {
+  useAgentSetup,
   useConnectObservabilityPlane,
   useObservabilityPlane,
-  useObservabilitySetup,
 } from "@agent-management-platform/api-client";
 import {
   StepNumberBadge,
@@ -99,7 +99,7 @@ export function ConnectPlane() {
     orgId,
   });
   const backHref = useReturnTo(planeHref);
-  const setup = useObservabilitySetup();
+  const setup = useAgentSetup();
   const connect = useConnectObservabilityPlane();
   const { errors, validateForm, validateField, setFieldError } =
     useFormValidation(planeAddressesSchema);
