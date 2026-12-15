@@ -449,11 +449,11 @@ func (r *platformRepo) withAgentReadSnapshot(ctx context.Context, read func(*gor
 	if err != nil {
 		return fmt.Errorf("opening agent read connection: %w", err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	if _, err := conn.ExecContext(ctx, "BEGIN DEFERRED"); err != nil {
 		return fmt.Errorf("beginning agent read snapshot: %w", err)
 	}
-	defer conn.ExecContext(context.Background(), "ROLLBACK")
+	defer func() { _, _ = conn.ExecContext(context.Background(), "ROLLBACK") }()
 	reader := r.db.Session(&gorm.Session{NewDB: true, Context: ctx})
 	reader.Statement.ConnPool = conn
 	return read(reader)

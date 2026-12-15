@@ -21,7 +21,7 @@ import (
 //			AgentExistsFunc: func(ctx context.Context, ouID string, projectName string, agentName string) (bool, error) {
 //				panic("mock out the AgentExists method")
 //			},
-//			CheckDeleteAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) error {
+//			CheckDeleteAgentFunc: func(ctx context.Context, ouID string, projectName string, agentName string) (time.Time, error) {
 //				panic("mock out the CheckDeleteAgent method")
 //			},
 //			CountProjectAgentsFunc: func(ctx context.Context, ouID string, projectName string) (int, error) {
@@ -63,7 +63,7 @@ import (
 //			ListProjectsFunc: func(ctx context.Context, ouID string) ([]*models.ProjectResponse, error) {
 //				panic("mock out the ListProjects method")
 //			},
-//			MarkAgentDeletingFunc: func(ctx context.Context, ouID string, projectName string, agentName string) error {
+//			MarkAgentDeletingFunc: func(ctx context.Context, ouID string, projectName string, agentName string, validatedAt time.Time) error {
 //				panic("mock out the MarkAgentDeleting method")
 //			},
 //			PatchProjectFunc: func(ctx context.Context, ouID string, projectName string, displayName *string, description *string) error {
@@ -280,7 +280,7 @@ type PlatformRepositoryMock struct {
 			ProjectName string
 			// AgentName is the agentName argument value.
 			AgentName string
-			// ValidatedAt is the version checked by the delete validator.
+			// ValidatedAt is the validatedAt argument value.
 			ValidatedAt time.Time
 		}
 		// PatchProject holds details about calls to the PatchProject method.
