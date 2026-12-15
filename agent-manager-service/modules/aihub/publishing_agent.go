@@ -674,7 +674,7 @@ func (s *agentPublishingService) describeAgent(ctx context.Context, orgID string
 	case errors.Is(err, agentcatalogv1.ErrNotFound):
 		return nil, ErrAgentNotFound
 	case errors.Is(err, agentcatalogv1.ErrNotA2A):
-		return nil, fmt.Errorf("%w: only A2A agents can be published to an API portal", httpx.ErrInvalidInput)
+		return nil, fmt.Errorf("%w: only external A2A agents can be published to an API portal for now", httpx.ErrInvalidInput)
 	case errors.Is(err, agentcatalogv1.ErrNotExposed):
 		status = AgentNotExposed
 	case errors.Is(err, agentcatalogv1.ErrCardNotReady):

@@ -33,7 +33,8 @@ var ID = modkit.Cap[Catalog]("agent.catalog/v1")
 var (
 	// ErrNotFound means the project has no agent with that name.
 	ErrNotFound = errors.New("agent not found")
-	// ErrNotA2A means the agent does not serve the A2A protocol.
+	// ErrNotA2A means the agent can't be described as an A2A agent: for now only
+	// external agents can, as the gateway fetches cards only for them.
 	ErrNotA2A = errors.New("agent does not serve A2A")
 	// ErrNotExposed means the agent can be read by no one: the gateway does not
 	// serve it (it has no A2A proxy) and it has no Agent Card URL registered.
@@ -41,13 +42,14 @@ var (
 	ErrNotExposed = errors.New("agent is not served by a gateway and has no card URL")
 	// ErrCardNotReady means the agent's Agent Card has not been fetched yet:
 	// through the gateway when it serves the agent, else from the agent's
-	// registered card URL. Describe returns the agent with its URLs set and its
-	// card left empty.
+	// registered card URL. Describe returns the agent with its card left empty
+	// and its card URL set; its URL is set too through the gateway, but empty for
+	// an agent the gateway doesn't serve, whose URL is read from its card.
 	ErrCardNotReady = errors.New("agent card is not fetched yet")
 	// ErrCardFailed means fetching the agent's Agent Card failed for good (the
 	// attempts ran out) and no usable card is stored: the card URL or the agent
 	// needs fixing, then a refresh restarts the fetch. Describe returns the agent
-	// with its URLs set and its card left empty.
+	// as for ErrCardNotReady.
 	ErrCardFailed = errors.New("agent card could not be fetched")
 )
 

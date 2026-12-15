@@ -62,10 +62,10 @@ var (
 	// ErrAgentCatalogUnavailable means agents can't be read, as the AI Gateway module
 	// (agent.catalog/v1) is not on (501 module_disabled).
 	ErrAgentCatalogUnavailable = errors.New("agents are not available, as the AI Gateway module (agent.catalog/v1) is not on")
-	// ErrAgentsNotEnabled means the portal answered that it takes no agents (its /agents API is off) (409).
 	// ErrListingHandleTaken means another agent's published listing on the portal holds the draft's handle (409).
 	ErrListingHandleTaken = errors.New("another agent's listing on this API portal has this handle: save the draft again to get a new one")
-	ErrAgentsNotEnabled   = errors.New("the API portal does not take agents: turn on agents in the portal first")
+	// ErrAgentsNotEnabled means the portal answered that it takes no agents (its /agents API is off) (409).
+	ErrAgentsNotEnabled = errors.New("the API portal does not take agents: turn on agents in the portal first")
 	// ErrContentNotFound means a listing has no thumbnail or landing page (404).
 	ErrContentNotFound = errors.New("the listing has no such content")
 	// ErrContentInvalid means a thumbnail or landing page is not what the portal takes (400).
