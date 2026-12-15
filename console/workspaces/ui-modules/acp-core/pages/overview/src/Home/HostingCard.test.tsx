@@ -62,4 +62,25 @@ describe("HostingCard", () => {
     expect(onLockedClick).toHaveBeenCalledTimes(1);
     expect(screen.getByText("Agent runtime module")).toBeInTheDocument();
   });
+
+  it("shows a coming-soon card that can't be selected", () => {
+    const onSelect = vi.fn();
+    render(
+      <HostingCard
+        title="Platform-hosted MCP server"
+        description="Run MCP servers on the platform."
+        variant="platform"
+        subject="mcp"
+        selected={false}
+        comingSoon
+        onSelect={onSelect}
+      />,
+    );
+    const radio = screen.getByRole("radio");
+    expect(radio).toHaveAttribute("aria-disabled", "true");
+    fireEvent.click(radio);
+    expect(onSelect).not.toHaveBeenCalled();
+    expect(screen.getByText("Coming soon")).toBeInTheDocument();
+    expect(screen.getByText("MCP server")).toBeInTheDocument();
+  });
 });

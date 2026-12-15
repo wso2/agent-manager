@@ -17,7 +17,11 @@
  */
 
 import React, { useCallback, useMemo, useState } from "react";
-import { PageLayout, useIsUIModuleInstalled } from "@agent-management-platform/views";
+import {
+  PageLayout,
+  useIsUIModuleInstalled,
+  useReturnTo,
+} from "@agent-management-platform/views";
 import { Skeleton, Stack } from "@wso2/oxygen-ui";
 import { generatePath, Navigate, useNavigate, useParams } from "react-router-dom";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
@@ -46,7 +50,7 @@ export const AddLLMProvidersOrganization: React.FC = () => {
   const [isDirty, setIsDirty] = useState(false);
   const { allowNavigation } = useUnsavedChangesGuard(isDirty);
 
-  const backHref = useMemo(
+  const listHref = useMemo(
     () =>
       orgId
         ? generatePath(
@@ -56,6 +60,8 @@ export const AddLLMProvidersOrganization: React.FC = () => {
         : "#",
     [orgId],
   );
+  // Back and Cancel return to the page that opened this one, else the providers list.
+  const backHref = useReturnTo(listHref);
 
   const {
     data: templatesData,
@@ -143,7 +149,7 @@ export const AddLLMProvidersOrganization: React.FC = () => {
       title="Add LLM Service Provider"
       backHref={backHref}
       disableIcon
-      backLabel="Back to providers list"
+      backLabel="Back"
     >
       {/* The provider exists: the form would only create it again. */}
       {gatewayState === undefined ? (
