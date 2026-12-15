@@ -232,7 +232,7 @@ func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv1.U
 	if _, ok := rawSpec["description"]; ok {
 		req.Description = doc.Spec.GetDescription()
 	}
-	// An absent identity keeps the stored one (the zero AgentIdentityUpdate); null removes it.
+	// An absent identity keeps the stored one (the zero AgentIdentityUpdate); the service refuses null.
 	var identity services.AgentIdentityUpdate
 	if doc.Spec.Identity.IsSet() {
 		requested := doc.Spec.Identity.Get()

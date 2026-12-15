@@ -293,8 +293,19 @@ const (
 	// channel's id and Object carries its "name". A module that names channels
 	// may refuse its delete in Validate.
 	ResourceEventDestination = "event_destination"
+	// ResourceSubscriptionPlan is a subscription plan. It takes only
+	// Validate, and not on a delete (a plan is deprecated, never deleted):
+	// on an update that changes what the plan's subscribers get, its name,
+	// conditions or expiry (Action is ActionUpdate). ID is the plan's id and
+	// Object carries its "handle" and "name". A module that keeps
+	// subscriptions refuses with a 409 *Error while any are on the plan. The
+	// core asks only while no module that is on provides
+	// subplanv1.Subscriptions, which then counts inside the update's
+	// transaction instead.
+	ResourceSubscriptionPlan = "subscription_plan"
 
 	ActionDelete = "delete"
+	ActionUpdate = "update"
 )
 
 // HookTimeout bounds every hook call.
@@ -358,6 +369,11 @@ const (
 	EventMCPServerCreated   = "mcp_server.created"
 	EventMCPServerUpdated   = "mcp_server.updated"
 	EventMCPServerDeleted   = "mcp_server.deleted"
+	// The subscription plan events carry the plan as CoreAPI returns it.
+	// They are raised in the transaction of the change; a deprecation is
+	// an update (a plan is never deleted).
+	EventSubscriptionPlanCreated = "subscription_plan.created"
+	EventSubscriptionPlanUpdated = "subscription_plan.updated"
 )
 
 // Event is an asynchronous notification.
@@ -384,6 +400,15 @@ type EventHandler func(ctx context.Context, e Event) error
 // ErrNotFound is returned by the read API for a resource that does not exist
 // in the organization.
 var ErrNotFound = errors.New("modkit: not found")
+
+// ErrSubscriptionPlanDeprecated refuses changing a deprecated subscription
+// plan, offering it or subscribing to it, and the creation at a source of a
+// plan with the handle of one deprecated since.
+var ErrSubscriptionPlanDeprecated = errors.New("the subscription plan is deprecated")
+
+// ErrSubscriptionPlanOriginConflict refuses a plan created at a source with
+// the handle of a plan made elsewhere.
+var ErrSubscriptionPlanOriginConflict = errors.New("a subscription plan with this handle was made elsewhere")
 
 // Org is an organization: its id and handle, as the request's token names it. The core keeps no other record of it.
 type Org struct {
@@ -524,6 +549,70 @@ type CredentialRef struct {
 	Endpoint string `json:"endpoint,omitempty"`
 }
 
+// SubscriptionPlan is a subscription plan: the conditions (request, tool-call,
+// token and custom) a subscriber on it is held to. Plans belong to the
+// organization; MCP proxies offer them and subscriptions are on them.
+type SubscriptionPlan struct {
+	ID          string `json:"id"`
+	Handle      string `json:"handle"`
+	DisplayName string `json:"displayName"`
+	Description string `json:"description,omitempty"`
+	// Status is ACTIVE or INACTIVE.
+	Status     string                      `json:"status"`
+	ExpiryTime *time.Time                  `json:"expiryTime,omitempty"`
+	Conditions []SubscriptionPlanCondition `json:"conditions"`
+	// Origin is where the plan was made: ai-control-plane, or the developer
+	// portal that copied it in.
+	Origin string `json:"origin"`
+	// SourceChangedAt is when the plan last changed at the developer portal
+	// it was copied from, by the portal's clock; nil for a plan made here.
+	SourceChangedAt *time.Time `json:"sourceChangedAt,omitempty"`
+	// DeprecatedAt is when the plan was deprecated: it is kept for the
+	// subscriptions on it, but can't be changed, offered or subscribed to
+	// again. Nil while the plan is current.
+	DeprecatedAt *time.Time `json:"deprecatedAt,omitempty"`
+	CreatedAt    time.Time  `json:"createdAt"`
+	UpdatedAt    time.Time  `json:"updatedAt"`
+}
+
+// SubscriptionPlanCondition is one condition of a plan. A built-in
+// condition (request-count, tool-call-count, token-count) has a fixed id; a
+// custom condition has its own.
+type SubscriptionPlanCondition struct {
+	ID     string          `json:"id"`
+	Type   string          `json:"type"`
+	Params json.RawMessage `json:"params"`
+}
+
+// SubscriptionPlanWindow allows Count units per TimeAmount TimeUnit (MINUTE,
+// HOUR, DAY or MONTH).
+type SubscriptionPlanWindow struct {
+	Count      int    `json:"count"`
+	TimeAmount int    `json:"timeAmount"`
+	TimeUnit   string `json:"timeUnit"`
+}
+
+// SubscriptionPlanSourceChange is a plan created or changed where it was
+// made (a developer portal), for a module that copies such plans in.
+type SubscriptionPlanSourceChange struct {
+	OrgID string
+	// Origin is the source's name.
+	Origin      string
+	Handle      string
+	DisplayName string
+	Description string
+	// Conditions are the plan's conditions; nil from a sender that predates
+	// them, which sends RequestWindows for the request-count condition only.
+	Conditions     *[]SubscriptionPlanCondition
+	RequestWindows []SubscriptionPlanWindow
+	// Paid marks a priced plan: it is stored without its price.
+	Paid bool
+	// Created marks the plan's creation at the source, rather than a change.
+	Created bool
+	// OccurredAt is when the change was made at the source, by its clock.
+	OccurredAt time.Time
+}
+
 // IsZero reports whether ref names no credential.
 func (ref CredentialRef) IsZero() bool { return ref == CredentialRef{} }
 
@@ -564,6 +653,24 @@ type CoreAPI interface {
 	GetMCPServer(ctx context.Context, orgID, handle string) (MCPServer, error)
 	GetMCPServerByID(ctx context.Context, orgID, id string) (MCPServer, error)
 	ListMCPServers(ctx context.Context, orgID string) ([]MCPServer, error)
+	// GetSubscriptionPlan and GetSubscriptionPlanByID are the plan with the
+	// handle or the id; ListSubscriptionPlans lists the organization's,
+	// deprecated ones included.
+	GetSubscriptionPlan(ctx context.Context, orgID, handle string) (SubscriptionPlan, error)
+	GetSubscriptionPlanByID(ctx context.Context, orgID, id string) (SubscriptionPlan, error)
+	ListSubscriptionPlans(ctx context.Context, orgID string) ([]SubscriptionPlan, error)
+	// ApplySubscriptionPlanSourceChange copies in a plan created or changed
+	// at its source, as of OccurredAt there: an older change than the plan's
+	// last one there changes nothing, a creation with the handle of a plan
+	// made elsewhere is refused with ErrSubscriptionPlanOriginConflict, and a
+	// creation after the plan was deprecated with ErrSubscriptionPlanDeprecated.
+	// Invalid conditions are refused with an error that says why
+	// (subscriptionplan.ValidationError).
+	ApplySubscriptionPlanSourceChange(ctx context.Context, change SubscriptionPlanSourceChange) error
+	// DeprecateSubscriptionPlanFromSource follows a plan deleted at its
+	// source, at occurredAt there, by deprecating it. A plan that is gone or
+	// deprecated, or created after occurredAt, is left as it is.
+	DeprecateSubscriptionPlanFromSource(ctx context.Context, orgID, handle string, occurredAt time.Time) error
 	// ReadCredential returns the value of a credential an Upstream names.
 	// Every read is recorded in the audit trail as a credential read by the
 	// calling module, so a module reads it only when it needs the value, and

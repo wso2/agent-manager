@@ -1181,8 +1181,8 @@ paths:
         Changes spec.displayName, spec.description, spec.labels and spec.identity.
         metadata.name and the project annotation must name the agent addressed; a changed
         agentType or provisioning is rejected with 400. An absent labels keeps
-        its stored value. An absent identity keeps the stored identity, identity null
-        removes it, and a changed identity.source is rejected with 400. Setting an identity
+        its stored value. An absent identity keeps the stored identity; identity null
+        cannot remove a trusted identity, and a changed identity.source is rejected with 400. Setting an identity
         is refused with 409 when another agent of the organization already uses it, or when
         the agent already has a control-plane identity (create a new agent with a
         trusted identity provider instead; in-place migration is unavailable).
@@ -1207,7 +1207,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Another agent already uses the identity, or the agent already has credentials the control plane issued
+          description: Another agent already uses the identity, the agent already has credentials the control plane issued, or the agent is being deleted
           content:
             application/json:
               schema:
@@ -1237,6 +1237,12 @@ paths:
           description: Agent deleted successfully
         "404":
           description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Agent changed since delete validation; retry the delete
           content:
             application/json:
               schema:
@@ -9602,7 +9608,6 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
   /subscription-plans:
     get:
-      x-amp-module: ai-hub
       operationId: listSubscriptionPlans
       summary: List the organization's subscription plans, current ones first, then deprecated ones, each newest first
       parameters:
@@ -9629,8 +9634,6 @@ paths:
             minimum: 0
             default: 0
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -9641,9 +9644,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanListResponse"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
     post:
-      x-amp-module: ai-hub
       operationId: createSubscriptionPlan
       summary: Create a subscription plan
       requestBody:
@@ -9656,8 +9658,6 @@ paths:
             schema:
               $ref: "#/components/schemas/SubscriptionPlanDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Created
           content:
@@ -9668,7 +9668,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanDocument"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
   /subscription-plans/{subscriptionPlanId}:
     parameters:
       - name: subscriptionPlanId
@@ -9678,12 +9678,9 @@ paths:
         schema:
           type: string
     get:
-      x-amp-module: ai-hub
       operationId: getSubscriptionPlan
       summary: Get a subscription plan, with what offers or uses it
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -9694,9 +9691,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanDocument"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
     put:
-      x-amp-module: ai-hub
       operationId: updateSubscriptionPlan
       summary: Update a subscription plan
       description: >-
@@ -9714,8 +9710,6 @@ paths:
             schema:
               $ref: "#/components/schemas/SubscriptionPlanDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -9726,9 +9720,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanDocument"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
     delete:
-      x-amp-module: ai-hub
       operationId: deprecateSubscriptionPlan
       summary: Deprecate a subscription plan
       description: >-
@@ -9736,8 +9729,6 @@ paths:
         gateways still get it, but it can't be changed, offered or subscribed to again. Returns the deprecated plan.
         Deprecating a deprecated plan changes nothing.
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: The deprecated plan
           content:
@@ -9748,7 +9739,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanDocument"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
   /webhook-secrets:
     get:
       x-amp-module: ai-hub
@@ -12125,6 +12116,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ModuleDisabledResponse"
+    SubscriptionPlanError:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SubscriptionPlanErrorResponse"
     AIHubError:
       description: Error
       content:
@@ -12207,7 +12204,7 @@ components:
       description: >-
         The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no
         Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity
-        keeps the stored one and null removes it; the source cannot be changed once set. In an organization, two agents'
+        keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents'
         identities from the same issuer conflict when their values agree on every claim both name; identities with no
         claim in common always conflict. A conflicting identity is refused with 409.
       required:
@@ -12217,12 +12214,11 @@ components:
       properties:
         source:
           type: string
-          enum: [trusted_idp, identity_only, acp_managed]
+          enum: [trusted_idp]
           x-go-type-name: AgentIdentitySource
           description: >-
-            How the agent gets its identity. trusted_idp: the agent's tokens come from a trusted IdP and that IdP's
-            claims decide its access; ACP creates nothing in Thunder for it. identity_only and acp_managed need the
-            AgentID module (later milestones); this server refuses them.
+            The agent's tokens come from a trusted IdP, and that IdP's claims decide its access;
+            ACP creates nothing in Thunder for it. Other sources need the AgentID module.
         issuer:
           type: string
           format: uri
@@ -17373,6 +17369,19 @@ components:
               type: integer
             limit:
               type: integer
+    SubscriptionPlanErrorResponse:
+      type: object
+      required: [status, code, message]
+      properties:
+        status:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+        trackingId:
+          type: string
+          description: Names an unexpected error in the server's logs.
     AIHubErrorResponse:
       type: object
       required: [status, code, message]

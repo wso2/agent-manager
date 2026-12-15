@@ -21,7 +21,6 @@
   },
   "dependencies": {
     "@agent-management-platform/types": "workspace:*",
-    "@agent-management-platform/subscription-plans": "workspace:*",
     "@agent-management-platform/api-portals": "workspace:*"
   },
   "devDependencies": {

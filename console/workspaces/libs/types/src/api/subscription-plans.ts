@@ -16,7 +16,7 @@
  * under the License.
  */
 
-// Subscription plans, served by the backend `ai-hub` module at
+// Subscription plans, core resources served at
 // /api/v1/subscription-plans (GET/POST /subscription-plans, GET/PUT/DELETE
 // /subscription-plans/{subscriptionPlanId}; DELETE deprecates the plan, a soft delete). The
 // API serves each plan as a document (SubscriptionPlanDocument); the UI works on the flat

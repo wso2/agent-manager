@@ -17,9 +17,9 @@ import (
 // checks if the AgentIdentity type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &AgentIdentity{}
 
-// AgentIdentity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one and null removes it; the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+// AgentIdentity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
 type AgentIdentity struct {
-	// How the agent gets its identity. trusted_idp: the agent's tokens come from a trusted IdP and that IdP's claims decide its access; ACP creates nothing in Thunder for it. identity_only and acp_managed need the AgentID module (later milestones); this server refuses them.
+	// The agent's tokens come from a trusted IdP, and that IdP's claims decide its access; ACP creates nothing in Thunder for it. Other sources need the AgentID module.
 	Source string `json:"source"`
 	// Exact issuer (iss) of the agent's tokens, kept as given (a trailing slash matters): an absolute https URL with no user info, query, fragment, quotes, backslashes, spaces or control characters.
 	Issuer string `json:"issuer"`

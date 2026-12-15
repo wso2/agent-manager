@@ -338,11 +338,12 @@ The operations below emit a record describing what actually changed, not just th
 | Module workloads | `workload-credential:revoke` | Fail-open |
 | Agent OAuth identity | `agent-identity:provision` / `:regenerate-secret` / `:revoke-secret` / `:retry-provisioning` | Fail-closed |
 | Agent OAuth identity | `system:agent-identity-provisioned` / `system:agent-identity-exhausted` (reconciler, system actor) | Fail-open |
-| Agent external identity | `agent-external-identity:update` (an identity from a trusted IdP set, changed or removed on agent create or update; claim names only, never values; the control plane issues no credential for it) | Fail-open |
+| Agent external identity | `agent-external-identity:update` (an identity from a trusted IdP set or changed on agent create or update; claim names only, never values; the control plane issues no credential for it) | Fail-open |
 | Privilege | `role:grant-permission` / `:revoke-permission` / `role:assign` / `:unassign` | Fail-closed |
 | Membership | `group:add-member` / `:remove-member` | Fail-closed |
 | Users | `user:invite` / `:create` / `:delete` | Fail-closed |
 | Agent lifecycle | `agent:delete`, `project:delete` | Fail-closed |
+| Subscription plans | `subscription_plan:delete` (a plan is deprecated, by the API or by a deletion at the developer portal it was copied from) | Fail-open |
 | Event destinations | `event-destination:create` / `:update` / `:delete` / `:rotate-secret` | Fail-closed |
 | Developer portal webhook secrets | `ai_hub:webhook_secret:create` / `:rotate` / `:delete`, `ai_hub:webhook_secret:version_delete` | Fail-closed |
 | AI Hubs (API portals) | `ai_hub:api_portal:create` / `:update` / `:delete` (each holds or removes a Portal Access Key) | Fail-closed |
@@ -418,6 +419,7 @@ Core actions (`audit/actions.go`, `audit/actions_domain.go`, plus the shared key
 | `role:grant-permission` | identity | 4 critical | `permissionCount`, `permissions`, `resourceServerId`, `roleName` |
 | `role:revoke-permission` | identity | 4 critical | `permissionCount`, `permissions`, `resourceServerId`, `roleName` |
 | `role:unassign` | identity | 4 critical | `assigneeCount`, `assigneeTypes`, `assignees`, `roleName` |
+| `subscription_plan:delete` | config | 3 warning | `origin`, `planHandle` |
 | `system:agent-identity-exhausted` | credential | 3 warning | `agentName`, `environment`, `reason` |
 | `system:agent-identity-provisioned` | credential | 2 notice | `agentName`, `clientId`, `environment` |
 | `system:audit-dropped` | system | 4 critical | `droppedTotal`, `sink` |

@@ -344,7 +344,7 @@ func (s *agentManagerService) provisionAgentIdentities(ctx context.Context, ouID
 // from a trusted identity provider. The zero value keeps the stored identity
 // untouched.
 type AgentIdentityUpdate struct {
-	// Set makes Identity the agent's identity; nil Identity removes it.
+	// Set makes Identity the agent's identity; nil is not supported on update.
 	Set      bool
 	Identity *apiv1.AgentIdentity
 }
@@ -352,6 +352,9 @@ type AgentIdentityUpdate struct {
 // UpdateAgentBasicInfo writes the agent's details and, when identity.Set, its
 // identity, in one transaction.
 func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID string, projectName string, agentName string, req *apiv1.UpdateAgentBasicInfoRequest, identity AgentIdentityUpdate) (*models.AgentResponse, error) {
+	if identity.Set && identity.Identity == nil {
+		return nil, fmt.Errorf("%w: spec.identity cannot be removed; delete and recreate the agent to change identity mode", utils.ErrImmutableFieldChange)
+	}
 	in := repositories.UpdateAgentInput{DisplayName: req.DisplayName, Description: req.Description, Labels: req.Labels, SetIdentity: identity.Set}
 	if identity.Set && identity.Identity != nil {
 		validated, err := validateAgentIdentity(identity.Identity)
@@ -378,7 +381,7 @@ func (s *agentManagerService) UpdateAgentBasicInfo(ctx context.Context, ouID str
 }
 
 // recordExternalIdentityChange records that the agent's identity from a
-// trusted identity provider was set (identity non-nil) or removed. Ancillary:
+// trusted identity provider was set or changed. Ancillary:
 // the request's own agent:create or agent:update record is still written.
 // Fail-open: the control plane issues no credential for such an identity. Claim names only.
 func recordExternalIdentityChange(ctx context.Context, ouID, projectName, agentName string, identity *models.AgentIdentity) {
@@ -389,12 +392,8 @@ func recordExternalIdentityChange(ctx context.Context, ouID, projectName, agentN
 		audit.Detail("agentName", agentName),
 		audit.Detail("identityChanged", true),
 	}
-	if identity == nil {
-		opts = append(opts, audit.Detail("change", "remove"))
-	} else {
-		opts = append(opts, audit.Detail("change", "set"), audit.Detail("source", string(identity.Source)),
-			audit.Detail("claimKeys", identity.ClaimKeys()))
-	}
+	opts = append(opts, audit.Detail("change", "set"), audit.Detail("source", string(identity.Source)),
+		audit.Detail("claimKeys", identity.ClaimKeys()))
 	audit.RecordAncillary(ctx, audit.ActionAgentExternalIdentityUpdate, opts...)
 }
 

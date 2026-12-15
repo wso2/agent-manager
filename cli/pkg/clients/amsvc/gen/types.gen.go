@@ -161,18 +161,12 @@ func (e AgentDocumentKind) Valid() bool {
 
 // Defines values for AgentIdentitySource.
 const (
-	AcpManaged   AgentIdentitySource = "acp_managed"
-	IdentityOnly AgentIdentitySource = "identity_only"
-	TrustedIdp   AgentIdentitySource = "trusted_idp"
+	TrustedIdp AgentIdentitySource = "trusted_idp"
 )
 
 // Valid indicates whether the value is a known member of the AgentIdentitySource enum.
 func (e AgentIdentitySource) Valid() bool {
 	switch e {
-	case AcpManaged:
-		return true
-	case IdentityOnly:
-		return true
 	case TrustedIdp:
 		return true
 	default:
@@ -2379,7 +2373,7 @@ type AgentDocumentApiVersion string
 // AgentDocumentKind Must match the route; never ignored.
 type AgentDocumentKind string
 
-// AgentIdentity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one and null removes it; the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+// AgentIdentity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
 type AgentIdentity struct {
 	// Claims The claims that identify the agent in tokens from the issuer, all of which must match. Access and time claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups, permissions) cannot be used, and a claim can appear once.
 	Claims []AgentIdentityClaim `json:"claims"`
@@ -2387,11 +2381,11 @@ type AgentIdentity struct {
 	// Issuer Exact issuer (iss) of the agent's tokens, kept as given (a trailing slash matters): an absolute https URL with no user info, query, fragment, quotes, backslashes, spaces or control characters.
 	Issuer string `json:"issuer"`
 
-	// Source How the agent gets its identity. trusted_idp: the agent's tokens come from a trusted IdP and that IdP's claims decide its access; ACP creates nothing in Thunder for it. identity_only and acp_managed need the AgentID module (later milestones); this server refuses them.
+	// Source The agent's tokens come from a trusted IdP, and that IdP's claims decide its access; ACP creates nothing in Thunder for it. Other sources need the AgentID module.
 	Source AgentIdentitySource `json:"source"`
 }
 
-// AgentIdentitySource How the agent gets its identity. trusted_idp: the agent's tokens come from a trusted IdP and that IdP's claims decide its access; ACP creates nothing in Thunder for it. identity_only and acp_managed need the AgentID module (later milestones); this server refuses them.
+// AgentIdentitySource The agent's tokens come from a trusted IdP, and that IdP's claims decide its access; ACP creates nothing in Thunder for it. Other sources need the AgentID module.
 type AgentIdentitySource string
 
 // AgentIdentityActionRequest Request body for regenerating an AgentID secret
@@ -2787,7 +2781,7 @@ type AgentSpec struct {
 	// DisplayName Display name of the agent
 	DisplayName string `json:"displayName"`
 
-	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one and null removes it; the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
 	Identity nullable.Nullable[AgentIdentity] `json:"identity,omitempty"`
 
 	// Labels User-defined key/value labels. Keys are 1-63 characters of [a-zA-Z0-9._-] starting and ending alphanumeric (not enforceable here as an OpenAPI 3.0 property-name pattern — validated server-side); values follow the same rules but may be empty. At most 10 labels per resource.
@@ -3440,7 +3434,7 @@ type CreateAgentRequest struct {
 	// HealthChecks Startup, readiness and liveness checks for the agent's container. A check that is not set uses the default: startup and readiness are TCP checks on the agent's port, and there is no liveness check.
 	HealthChecks *HealthChecks `json:"healthChecks,omitempty"`
 
-	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one and null removes it; the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
+	// Identity The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents' identities from the same issuer conflict when their values agree on every claim both name; identities with no claim in common always conflict. A conflicting identity is refused with 409.
 	Identity nullable.Nullable[AgentIdentity] `json:"identity,omitempty"`
 
 	// InputInterface Endpoint configurations
@@ -6233,6 +6227,16 @@ type SubscriptionPlanDocumentApiVersion string
 // SubscriptionPlanDocumentKind Must match the route; never ignored.
 type SubscriptionPlanDocumentKind string
 
+// SubscriptionPlanErrorResponse defines model for SubscriptionPlanErrorResponse.
+type SubscriptionPlanErrorResponse struct {
+	Code    string `json:"code"`
+	Message string `json:"message"`
+	Status  string `json:"status"`
+
+	// TrackingId Names an unexpected error in the server's logs.
+	TrackingId *string `json:"trackingId,omitempty"`
+}
+
 // SubscriptionPlanLimit The older single-limit form, read as a request-count condition.
 type SubscriptionPlanLimit struct {
 	LimitCount       int     `json:"limitCount"`
@@ -6591,6 +6595,9 @@ type ObservabilityNotFound = ObservabilityErrorResponse
 
 // ObservabilityUnauthorized defines model for ObservabilityUnauthorized.
 type ObservabilityUnauthorized = ObservabilityErrorResponse
+
+// SubscriptionPlanError defines model for SubscriptionPlanError.
+type SubscriptionPlanError = SubscriptionPlanErrorResponse
 
 // ListAgentIdentityGroupsParams defines parameters for ListAgentIdentityGroups.
 type ListAgentIdentityGroupsParams struct {

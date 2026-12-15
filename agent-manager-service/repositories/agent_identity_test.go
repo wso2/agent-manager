@@ -96,7 +96,7 @@ func TestAgentExternalIdentityLifecycle(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, plain.Identity)
 
-	// Update: unchanged, replaced, kept with other details, removed; each raises agent.updated.
+	// Update: unchanged and replaced identities raise agent.updated; removal is refused.
 	changed, err := repo.UpdateAgentBasicInfo(ctx, ou, "p", "a1", UpdateAgentInput{DisplayName: "A1", SetIdentity: true, Identity: extID(testIssuer, "tid", "t", "sub", "1")})
 	require.NoError(t, err)
 	assert.False(t, changed, "the same claims in another order are the same identity")
@@ -115,17 +115,18 @@ func TestAgentExternalIdentityLifecycle(t *testing.T) {
 	assert.Equal(t, int64(1), identityRows(t, ou), "replaced in place")
 
 	changed, err = repo.UpdateAgentBasicInfo(ctx, ou, "p", "a1", UpdateAgentInput{DisplayName: "A1", SetIdentity: true})
-	require.NoError(t, err)
-	assert.True(t, changed)
+	require.ErrorIs(t, err, utils.ErrImmutableFieldChange)
+	assert.False(t, changed)
 	got, err = repo.GetAgent(ctx, ou, "p", "a1")
 	require.NoError(t, err)
-	assert.Nil(t, got.Identity)
-	assert.Equal(t, int64(0), identityRows(t, ou))
+	require.NotNil(t, got.Identity)
+	assert.Equal(t, "https://other.example.com", got.Identity.Issuer)
+	assert.Equal(t, int64(1), identityRows(t, ou))
 
 	require.NoError(t, createWithIdentity(ctx, repo, ou, "p", "a2", extID(testIssuer, "sub", "2")))
+	assert.Equal(t, int64(2), identityRows(t, ou))
+	require.NoError(t, deleteTestAgent(ctx, repo, ou, "p", "a2"))
 	assert.Equal(t, int64(1), identityRows(t, ou))
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "p", "a2"))
-	assert.Equal(t, int64(0), identityRows(t, ou))
 	assert.Equal(t, modkit.EventAgentDeleted, h.events[len(h.events)-1].Type)
 }
 
@@ -155,7 +156,7 @@ func TestAgentExternalIdentityConflicts(t *testing.T) {
 			err := createWithIdentity(ctx, repo, ou, "p", name, tc.identity)
 			if !tc.conflict {
 				require.NoError(t, err)
-				require.NoError(t, repo.DeleteAgent(ctx, ou, "p", name))
+				require.NoError(t, deleteTestAgent(ctx, repo, ou, "p", name))
 				return
 			}
 			require.ErrorIs(t, err, utils.ErrAgentIdentityConflict)
@@ -358,7 +359,7 @@ func TestDeletingAgentRefusesIdentityAndBasicUpdates(t *testing.T) {
 	require.NoError(t, err)
 	assert.Nil(t, got.Identity)
 	assert.NotEqual(t, "changed", got.DisplayName)
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "p", "deleting"))
+	require.NoError(t, repo.DeleteMarkedAgent(ctx, ou, "p", validatedAt))
 }
 
 func TestDeleteValidationCannotMarkChangedIdentity(t *testing.T) {
@@ -399,7 +400,10 @@ func TestDeleteMarkedAgentDoesNotDeleteReplacementWithSameName(t *testing.T) {
 	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "reuse", target))
 
 	// Another delete completes while the first request performs external cleanup.
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "reuse", "bot"))
+	secondTarget, err := repo.CheckDeleteAgent(ctx, ou, "reuse", "bot")
+	require.NoError(t, err)
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "reuse", secondTarget))
+	require.NoError(t, repo.DeleteMarkedAgent(ctx, ou, "reuse", secondTarget))
 	replacement, err := repo.CreateAgent(ctx, ou, "reuse", CreateAgentInput{Name: "bot", ProvisioningType: "external"})
 	require.NoError(t, err)
 	require.NotEqual(t, original.UUID, replacement.UUID)

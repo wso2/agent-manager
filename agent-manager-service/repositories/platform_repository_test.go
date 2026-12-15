@@ -40,6 +40,17 @@ import (
 
 func strp(s string) *string { return &s }
 
+func deleteTestAgent(ctx context.Context, repo PlatformRepository, ou, project, name string) error {
+	target, err := repo.CheckDeleteAgent(ctx, ou, project, name)
+	if err != nil {
+		return err
+	}
+	if err := repo.MarkAgentDeleting(ctx, ou, project, target); err != nil {
+		return err
+	}
+	return repo.DeleteMarkedAgent(ctx, ou, project, target)
+}
+
 // A previously unseen organization gets its default environment on first use, and only once. No organization row
 // is written: the organization is the token's.
 func TestEnsureOrgCreatesDefaultEnvironmentOnce(t *testing.T) {
@@ -173,7 +184,7 @@ func TestPlatformRepoDeleteProjectRefusedWhileItHasAgents(t *testing.T) {
 	_, err = repo.GetProject(ctx, ou, "busy")
 	require.NoError(t, err, "the project is still there")
 
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "busy", "a1"))
+	require.NoError(t, deleteTestAgent(ctx, repo, ou, "busy", "a1"))
 	require.NoError(t, repo.DeleteProject(ctx, ou, "busy"))
 	_, err = repo.GetProject(ctx, ou, "busy")
 	require.ErrorIs(t, err, utils.ErrProjectNotFound)
@@ -262,13 +273,13 @@ func TestPlatformRepoAgents(t *testing.T) {
 
 	// Deleting an agent removes its labels with it (ON DELETE CASCADE).
 	require.NoError(t, updateInfo(ctx, repo, ou, "p1", "bot", "Bot", "", &map[string]string{"k": "v"}))
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "p1", "bot"))
+	require.NoError(t, deleteTestAgent(ctx, repo, ou, "p1", "bot"))
 	_, err = repo.GetAgent(ctx, ou, "p1", "bot")
 	require.ErrorIs(t, err, utils.ErrAgentNotFound)
 	var labels int64
 	require.NoError(t, gdb.Model(&models.AgentLabel{}).Where("org_id = ?", ou).Count(&labels).Error)
 	assert.Zero(t, labels)
-	require.ErrorIs(t, repo.DeleteAgent(ctx, ou, "p1", "bot"), utils.ErrAgentNotFound)
+	require.ErrorIs(t, deleteTestAgent(ctx, repo, ou, "p1", "bot"), utils.ErrAgentNotFound)
 }
 
 func TestAgentReadsDoNotQueueBehindSQLiteWriter(t *testing.T) {
@@ -356,20 +367,21 @@ func TestPlatformRepoAgentHooksAndEvents(t *testing.T) {
 	assert.Equal(t, "a", h.events[0].Subject)
 	assert.Equal(t, ou, h.events[0].OrgID)
 
-	// CheckDeleteAgent runs validate outside any transaction; DeleteAgent finalizes and emits.
-	_, err = repo.CheckDeleteAgent(ctx, ou, "hooks", "a")
+	// CheckDeleteAgent runs validate outside any transaction; DeleteMarkedAgent finalizes and emits.
+	target, err := repo.CheckDeleteAgent(ctx, ou, "hooks", "a")
 	require.NoError(t, err)
 	assert.Equal(t, []string{"delete:validate"}, h.phases)
 	assert.Equal(t, []bool{false}, h.withTx)
 	assert.Equal(t, map[string]string{"x": "1"}, h.objects[0]["labels"], "hooks see the stored agent")
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "hooks", "a"))
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "hooks", target))
+	require.NoError(t, repo.DeleteMarkedAgent(ctx, ou, "hooks", target))
 	assert.Equal(t, modkit.EventAgentDeleted, h.events[len(h.events)-1].Type)
 
 	// A finalize failure cannot stop a delete.
 	_, err = repo.CreateAgent(ctx, ou, "hooks", CreateAgentInput{Name: "b", ProvisioningType: "internal"})
 	require.NoError(t, err)
 	h.refuse = modkit.Finalize
-	require.NoError(t, repo.DeleteAgent(ctx, ou, "hooks", "b"))
+	require.NoError(t, deleteTestAgent(ctx, repo, ou, "hooks", "b"))
 	_, err = repo.GetAgent(ctx, ou, "hooks", "b")
 	require.ErrorIs(t, err, utils.ErrAgentNotFound)
 }

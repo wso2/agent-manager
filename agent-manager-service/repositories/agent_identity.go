@@ -116,10 +116,7 @@ func writeAgentIdentity(tx *gorm.DB, orgID, agentID uuid.UUID, identity *models.
 		if stored == nil {
 			return false, nil
 		}
-		if err := tx.Delete(&models.AgentIdentityRow{}, "org_id = ? AND id = ?", orgID, stored.ID).Error; err != nil {
-			return false, fmt.Errorf("failed to remove the agent identity: %w", err)
-		}
-		return true, nil
+		return false, fmt.Errorf("%w: agent identity cannot be removed", utils.ErrImmutableFieldChange)
 	}
 	var current *models.AgentIdentity
 	if stored != nil {

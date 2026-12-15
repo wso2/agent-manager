@@ -133,6 +133,7 @@ func loadSettings(strict bool) {
 		OUID:   defaultOrgOUID,
 		Handle: NormaliseOrgHandle(r.readOptionalString("DEFAULT_ORG_HANDLE", "")),
 	}
+	config.DefaultSubscriptionPlansEnabled = r.readOptionalBool("DEFAULT_SUBSCRIPTION_PLANS_ENABLED", true)
 	d := derivedDefaults(config.ServerPort)
 	config.KeyManagerConfigurations = KeyManagerConfigurations{
 		// Comma-separated list of allowed issuers and audiences

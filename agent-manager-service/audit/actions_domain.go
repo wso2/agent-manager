@@ -132,6 +132,10 @@ const (
 	// RFC 7592 registration token. The writes that can do the same record it in their own events.
 	ActionOAuth2KeyRotateRegistrationToken Action = "oauth2_key:rotate_registration_token"
 
+	// ActionSubscriptionPlanDelete records that a plan was deprecated: the plan API's DELETE, or a deletion at the
+	// developer portal a plan was copied from. A plan is never removed, but nothing new can use it afterwards.
+	ActionSubscriptionPlanDelete Action = "subscription_plan:delete"
+
 	// System-initiated work. Recorded when it changes state, not on every tick.
 	ActionSystemAgentIdentityProvisioned Action = "system:agent-identity-provisioned"
 	ActionSystemAgentIdentityExhausted   Action = "system:agent-identity-exhausted"
@@ -167,6 +171,7 @@ const (
 	ResourceLLMProvider         = "llm-provider"
 	ResourceMCPServer           = "mcp-server"
 	ResourceLLMProviderTemplate = "llm-provider-template"
+	ResourceSubscriptionPlan    = "subscription-plan"
 )
 
 // class, severity and permitted detail keys next to the action itself keeps the
@@ -456,6 +461,11 @@ func init() {
 	Register(ActionProjectDelete, ClassConfig, SeverityWarning)
 	RegisterDetailSchema(ActionProjectDelete, map[string]FieldKind{
 		"projectName": KindName,
+	})
+	Register(ActionSubscriptionPlanDelete, ClassConfig, SeverityWarning)
+	RegisterDetailSchema(ActionSubscriptionPlanDelete, map[string]FieldKind{
+		"planHandle": KindIdentifier,
+		"origin":     KindEnum,
 	})
 
 	// The provisioning reconciler issues real credentials with no request

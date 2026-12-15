@@ -1,7 +1,7 @@
 import { type Locator, type Page } from '@playwright/test';
 import { orgName } from '../support/env';
 
-// Organization › Manage › Subscription Plans (the AI Hub module).
+// Organization › Manage › Subscription Plans (core).
 export class SubscriptionPlansPage {
   readonly heading: Locator;
   readonly search: Locator;

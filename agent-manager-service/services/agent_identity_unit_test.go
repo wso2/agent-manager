@@ -273,22 +273,18 @@ func TestUpdateAgent_Identity(t *testing.T) {
 		assert.NotContains(t, buf.String(), secretClaimValue)
 	})
 
-	t.Run("nil removes and records a removal", func(t *testing.T) {
-		var got repositories.UpdateAgentInput
+	t.Run("nil identity is refused before changing the agent", func(t *testing.T) {
 		platform := agentWithoutExternalIdentity()
 		platform.UpdateAgentBasicInfoFunc = func(_ context.Context, _, _, _ string, in repositories.UpdateAgentInput) (bool, error) {
-			got = in
-			return true, nil
+			t.Fatal("identity removal must not reach storage")
+			return false, nil
 		}
 		rec := &recordingAuditor{}
 		svc := &agentManagerService{platform: platform, logger: discardLogger()}
 		_, err := svc.UpdateAgentBasicInfo(audit.WithRecorder(context.Background(), rec), "ou-1", "p", "bot",
 			&apiv1.UpdateAgentBasicInfoRequest{DisplayName: "Bot"}, AgentIdentityUpdate{Set: true})
-		require.NoError(t, err)
-		assert.True(t, got.SetIdentity)
-		assert.Nil(t, got.Identity)
-		require.Len(t, rec.events, 1)
-		assert.Equal(t, "remove", rec.events[0].Details["change"])
+		require.ErrorIs(t, err, utils.ErrImmutableFieldChange)
+		assert.Empty(t, rec.events)
 	})
 
 	t.Run("the zero update keeps the stored identity untouched", func(t *testing.T) {

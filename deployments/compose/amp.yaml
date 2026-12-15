@@ -126,9 +126,10 @@ modules:
     config:
       otlp-endpoint: ${env:STACK_OTLP_URL:-http://localhost:4318}
       query-url: ${env:STACK_QUERY_URL:-http://localhost:9098}
-  # Subscription plans and the API portals they are published to. It runs no
-  # containers: portals are added in the console, and send their webhooks to
-  # the internal server.
+  # Developer portals: the API portals MCP proxies are published to, and the
+  # subscriptions (and plans) the portals send by webhook. Subscription plans
+  # themselves are core resources. It runs no containers: portals are added in
+  # the console, and send their webhooks to the internal server.
   - name: ai-hub
     # An API portal on your own network or behind a private CA:
     #config:
