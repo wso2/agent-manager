@@ -52,7 +52,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `HTTP_WRITE_TIMEOUT_SECONDS` | `http.write_timeout_seconds` | `90` | API write timeout. **Advanced.** |
 | `HTTP_IDLE_TIMEOUT_SECONDS` | `http.idle_timeout_seconds` | `60` | API idle timeout. **Advanced.** |
 | `HTTP_MAX_HEADER_BYTES` | `http.max_header_bytes` | `65536` | Largest request header the API accepts. **Advanced.** |
-| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | How long /healthz waits on its checks. **Advanced.** |
+| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | Timeout for each of /healthz and /healthz/vault. **Advanced.** |
 
 ## Database
 
@@ -137,6 +137,14 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `SECRET_VAULT_PROVIDER` | `secret.vault_provider` | `local` | The vault that seals stored secrets. |
 | `SECRET_VAULT_READERS` | `secret.vault_readers` |  | Other vaults kept for reading and cleanup, comma-separated. |
 | `SECRET_VAULT_BIND_LOCAL_ROWS` | `secret.vault_bind_local_rows` | `false` | Bind each locally sealed secret to its row. |
+| `OPENBAO_ADDR` | `openbao.addr` |  | Origin of a standalone OpenBao server, with SECRET_VAULT_PROVIDER=openbao: https://, or http:// only on a loopback host. |
+| `OPENBAO_AUTH_METHOD` | `openbao.auth_method` | `token` | How AMP authenticates to OpenBao: token (a fixed OPENBAO_TOKEN, never renewed) or approle (logs in with OPENBAO_APPROLE_*, renews the token and logs in again before it expires). |
+| `OPENBAO_TOKEN` | `openbao.token` |  | OpenBao token limited to the policy in vault/openbao/policy.hcl, with OPENBAO_AUTH_METHOD=token. **Secret.** |
+| `OPENBAO_APPROLE_MOUNT` | `openbao.approle_mount` | `approle` | Path of the OpenBao AppRole auth mount, with OPENBAO_AUTH_METHOD=approle. |
+| `OPENBAO_APPROLE_ROLE_ID` | `openbao.approle_role_id` |  | Role ID of the AppRole whose tokens carry the policy in vault/openbao/policy.hcl. |
+| `OPENBAO_APPROLE_SECRET_ID_FILE` | `openbao.approle_secret_id_file` |  | File holding the AppRole secret ID. It is read on every login, so replacing the file rotates the secret ID without a restart. |
+| `OPENBAO_KV_MOUNT` | `openbao.kv_mount` | `secret` | Use a separate OpenBao KV v2 mount per deployment. Replace the secret/ prefix in the bundled policy with the configured mount name followed by /. |
+| `OPENBAO_ALLOW_INSECURE_HTTP` | `openbao.allow_insecure_http` | `false` | Allow plain http:// to a non-loopback OpenBao host. Sends the token unencrypted: disposable development servers only. |
 
 ## Subscription plans
 
