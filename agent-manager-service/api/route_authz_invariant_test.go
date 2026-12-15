@@ -109,7 +109,11 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"each is wrapped in Server.authorized, which verifies the user token and the monitor permission the route names, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS route.pattern"}: "observability-query's CORS preflights for its run routes, outside amp: they answer only the " +
 		"configured console origins and read nothing.",
-	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}:          "observability-query's liveness check, outside amp: it says only that the server answers.",
+	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}: "observability-query's liveness check, outside amp: it says only that the server answers.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/request"}: "observability-query's runner routes, in the amp-observability binary on a port of their own, never linked into amp: " +
+		"each is wrapped in Runners.withToken, which refuses a request without the runner token.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/renew"}:    "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
+	{"Handler", "HandleFunc", "POST /runner/v1/jobs/{job_id}/result"}:   "a runner route of observability-query, wrapped in Runners.withToken as the one above.",
 	{"registerJWKSRoute", "HandleFunc", "GET /auth/external/jwks.json"}: "publishes public signing keys and must be unauthenticated.",
 	{"registerFileAuthRoutes", "Handle", "POST /auth/login"}: "file-mode sign-in: this is where a caller goes to obtain a token, so it cannot " +
 		"require one. It verifies a bcrypt password against the configured user file and answers 404 when file mode is off; both outcomes are " +

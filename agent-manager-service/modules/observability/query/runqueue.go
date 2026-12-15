@@ -56,8 +56,9 @@ const (
 	maxRunError = 1024
 	// totalsBatch is how many totals rows one insert holds.
 	totalsBatch = 200
-	// runOrder is the order runs are taken in: oldest first.
-	runOrder = "created_at, id"
+	// runOrder is the order runs are taken in: first those of the organization with the fewest runs running, so one
+	// organization's many runs don't hold back another's, then oldest first.
+	runOrder = "(SELECT COUNT(*) FROM " + runsTable + " o WHERE o.org_id = " + runsTable + ".org_id AND o.state = '" + runRunning + "'), created_at, id"
 )
 
 // Why the queue fails a run on its own.
@@ -184,8 +185,8 @@ type runQueue struct {
 	now func() time.Time
 }
 
-// claim takes the oldest pending run whose monitor has no run running, marks it running under a new lease and
-// returns it; nil when none waits. One run of a monitor runs at a time.
+// claim takes the next pending run in runOrder whose monitor has no run running, marks it running under a new lease
+// and returns it; nil when none waits. One run of a monitor runs at a time.
 func (q runQueue) claim(ctx context.Context) (*runRow, error) {
 	now := q.now()
 	db := q.db.WithContext(ctx)

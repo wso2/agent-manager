@@ -21,11 +21,13 @@ import (
 	"fmt"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
 )
 
@@ -35,6 +37,7 @@ var initSettings = []backends.Setting{
 	{Key: "migrate.file-owner", Description: "init: uid:gid the schema step's folder and files are given, the user it runs as; unset, they are left as created."},
 	{Key: "store.file-owner", Description: "init: uid:gid the trace store's folder and files are given, the user its image runs as; unset, they are left as created."},
 	{Key: "collector.file-owner", Description: "init: uid:gid the OTel collector's folder and files are given, the user its image runs as; unset, they are left as created."},
+	{Key: "runner.file-owner", Description: "init: uid:gid the evaluation runners' folder and their copy of the runner token are given, the user the runner runs as; unset, they are left as created."},
 	{Key: "collector.keys-url", Default: obsinit.DefaultKeysURL, Description: "init: observability-query's public keys address as the collector reaches it, http or https; the collector checks agent keys against it and keeps the keys for 5 minutes. The default is observability-query's service name in Compose."},
 	{Key: "collector.gateway-keys-file", Description: "init: the AI Gateway's public keys file as the collector mounts it (" + obsinit.GatewayKeysFile + " in Agent Manager's Compose stack); set, the collector takes AI gateways' spans on port 4319, checking their gateway keys against it. Unset, it takes none: amp-api writes the file, so it is there only on Agent Manager's machine."},
 }
@@ -43,6 +46,11 @@ var initSettings = []backends.Setting{
 // those that are set into observability-query's settings file.
 var serveSettings = []backends.Setting{
 	{Key: "query.listen", Default: defaultListen, Description: "serve: the address observability-query listens on, host:port."},
+	{Key: "query.runner-listen", Default: defaultRunnerListen, Description: "serve: the address of the runner port, host:port, where evaluation runners ask for work. It serves the three runner routes and nothing else, each needing the runner token, and must differ from query.listen. Never publish it or put it behind what carries the user API: only the runners' own network reaches it."},
+	{Key: "query.runner-token-file", Default: obsinit.RunnerTokenFile, Description: "serve: the file holding the runner token, which init makes once and keeps, with a copy in the runners' folder. To change the token, delete both files and restart the plane."},
+	{Key: "query.collector-url", Default: defaultCollectorURL, Description: "serve: the OTel collector's agent port, http or https, as observability-query reaches it. Each score of a monitor run is sent there as a score span, with a short-lived key observability-query signs for the scored agent. The default is the collector's service name in Compose."},
+	{Key: "query.runner-batch-traces", Default: strconv.Itoa(query.DefaultRunnerBatchTraces), Description: "serve: the most traces in one batch handed to a runner, 1 to 1000; the runner's own limit (EVALUATION_RUNNER_MAX_TRACES) must not be lower."},
+	{Key: "query.runner-batch-mb", Default: strconv.Itoa(query.DefaultRunnerBatchBytes >> 20), Description: "serve: the most MiB of JSON in one batch handed to a runner, 1 to 64; the runner's own limit (EVALUATION_RUNNER_MAX_BODY_MB) must not be lower."},
 	{Key: "query.core-host", Description: "serve: Agent Manager's host name alone, with no scheme, port or path (amp.example.com). A shortcut: where they are unset, with amp.example.com, query.channel-url is wss://amp.example.com:9243/api/internal/v1/ws/observability/connect, query.keys-url is https://amp.example.com/auth/external/jwks.json and query.allowed-origins is https://amp.example.com."},
 	{Key: "query.allowed-origins", Description: "serve: the console origins, comma separated (scheme://host[:port]), that may read traces from a browser; unset, the origin query.core-host stands for when that is set, else no browser may."},
 	{Key: "query.signing-key-file", Default: obsinit.SigningKeyFile, Description: "serve: observability-query's private key, which signs agents' span keys: made on the first start, mode 0600, and kept. Its folder must be observability-query's to write and no other container's to read. Back it up: a new key makes every span key signed before it fail."},

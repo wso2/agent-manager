@@ -26,6 +26,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -41,6 +42,12 @@ import (
 
 // defaultListen is observability-query's address unless configured.
 const defaultListen = ":8080"
+
+// defaultRunnerListen is the runner port's address unless configured.
+const defaultRunnerListen = ":8081"
+
+// defaultCollectorURL is the OTel collector's agent port unless configured: its service name in Compose.
+const defaultCollectorURL = "http://otel-collector:4318"
 
 // fileLoginIssuer and fileLoginAudience are in the tokens amp-api gives users
 // who sign in with file login.
@@ -59,6 +66,8 @@ const (
 	shutdownTimeout = 10 * time.Second
 	// maxHeaderBytes caps a request's headers; a token is at most 16 KiB.
 	maxHeaderBytes = 32 << 10
+	// runnerReadTimeout is how long a runner has to send a batch's result.
+	runnerReadTimeout = 2 * time.Minute
 )
 
 // serve runs observability-query until ctx ends. It refuses to start while
@@ -156,9 +165,44 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		IdleTimeout:       60 * time.Second,
 		MaxHeaderBytes:    maxHeaderBytes,
 	}
+	runners, err := newRunners(config, log)
+	if err != nil {
+		return err
+	}
+	sink, err := query.NewCollectorSink(cmp.Or(config("query.collector-url"), defaultCollectorURL), signer)
+	if err != nil {
+		return fmt.Errorf("observability: %s %w", backends.EnvName("query.collector-url"), err)
+	}
+	batch, err := batchSettings(config)
+	if err != nil {
+		return err
+	}
+	runReports := query.NewRunReports(db, channel.SendForConfirm, log)
+	worker, err := query.NewRunWorker(db, settings, traces, sink, runners, runReports.Send, channel.Off, batch, log)
+	if err != nil {
+		return fmt.Errorf("observability: %w", err)
+	}
+	// The runner port: the runner routes and nothing else, never the user API's port.
+	runnerSrv := &http.Server{
+		Addr:              cmp.Or(config("query.runner-listen"), defaultRunnerListen),
+		Handler:           runners.Handler(),
+		ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout:       runnerReadTimeout,
+		WriteTimeout:      90 * time.Second,
+		IdleTimeout:       2 * time.Minute,
+		MaxHeaderBytes:    maxHeaderBytes,
+	}
+	if runnerSrv.Addr == srv.Addr {
+		return fmt.Errorf("observability: %s and %s must differ: the runner routes have a port of their own", backends.EnvName("query.runner-listen"), backends.EnvName("query.listen"))
+	}
 	ln, err := listen("tcp", srv.Addr)
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
+	}
+	runnerLn, err := listen("tcp", runnerSrv.Addr)
+	if err != nil {
+		_ = ln.Close()
+		return fmt.Errorf("observability: the runner port: %w", err)
 	}
 	// amp-api shows an open channel as connected, so it opens once reads get in.
 	if cleaner == nil {
@@ -174,14 +218,53 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
 	channel.HandleCopy(obsproto.CopySettings, settings)
 	channel.Handle(obsproto.KindSettingChanged, settings.Changed)
-	runReports := query.NewRunReports(db, channel.SendForConfirm, log)
 	channel.Handle(obsproto.KindConfirm, runReports.Confirmed)
 	go channel.Run(ctx)
 	scheduling.Go(func() { query.NewScheduler(db, channel.Off, log).Run(ctx) })
 	scheduling.Go(func() { runReports.Run(ctx) })
+	scheduling.Go(func() { worker.Run(ctx) })
+	go runners.Sweep(ctx)
 	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
-	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
-	return listenAndServe(ctx, srv, ln)
+	log.Info("observability-query: serving", "addr", ln.Addr().String(), "runnerAddr", runnerLn.Addr().String(), "store", b.Name)
+	return listenAndServe(ctx, served{srv, ln}, served{runnerSrv, runnerLn})
+}
+
+// newRunners serves the evaluation runners that send the runner token in query.runner-token-file.
+func newRunners(config func(string) string, log *slog.Logger) (*query.Runners, error) {
+	path := cmp.Or(config("query.runner-token-file"), obsinit.RunnerTokenFile)
+	b, err := os.ReadFile(path) //nolint:gosec // the operator names the file
+	if err != nil {
+		return nil, fmt.Errorf("observability: %s: %w; amp-observability init writes it", backends.EnvName("query.runner-token-file"), err)
+	}
+	runners, err := query.NewRunners(strings.TrimSpace(string(b)), log)
+	if err != nil {
+		return nil, fmt.Errorf("observability: the runner token file %s: %w", path, err)
+	}
+	return runners, nil
+}
+
+// batchSettings are how much one batch for a runner holds: query.runner-batch-traces and query.runner-batch-mb.
+func batchSettings(config func(string) string) (query.WorkerSettings, error) {
+	cfg := query.WorkerSettings{BatchTraces: query.DefaultRunnerBatchTraces, BatchBytes: query.DefaultRunnerBatchBytes}
+	for _, f := range []struct {
+		key  string
+		max  int
+		into func(int)
+	}{
+		{"query.runner-batch-traces", 1000, func(n int) { cfg.BatchTraces = n }},
+		{"query.runner-batch-mb", 64, func(n int) { cfg.BatchBytes = n << 20 }},
+	} {
+		v := config(f.key)
+		if v == "" {
+			continue
+		}
+		n, err := strconv.Atoi(v)
+		if err != nil || n < 1 || n > f.max {
+			return cfg, fmt.Errorf("observability: %s must be a number from 1 to %d", backends.EnvName(f.key), f.max)
+		}
+		f.into(n)
+	}
+	return cfg, nil
 }
 
 // coreHostDefaults fills the addresses query.core-host stands for where unset.
@@ -334,24 +417,38 @@ func readCredential(path string) (string, error) {
 	return c, nil
 }
 
-// listenAndServe serves on ln until ctx ends, then shuts down.
-func listenAndServe(ctx context.Context, srv *http.Server, ln net.Listener) error {
-	errc := make(chan error, 1)
-	go func() { errc <- srv.Serve(ln) }()
+// served is a server and the listener it serves on.
+type served struct {
+	srv *http.Server
+	ln  net.Listener
+}
+
+// listenAndServe serves each server on its listener until ctx ends or one of them stops, then shuts all down.
+func listenAndServe(ctx context.Context, all ...served) error {
+	errc := make(chan error, len(all))
+	for _, s := range all {
+		go func() { errc <- s.srv.Serve(s.ln) }()
+	}
+	var first error
+	stopped := 0
 	select {
-	case err := <-errc:
-		return err
+	case first = <-errc:
+		stopped++
 	case <-ctx.Done():
 	}
 	sctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownTimeout)
 	defer cancel()
-	if err := srv.Shutdown(sctx); err != nil {
-		return err
+	for _, s := range all {
+		if err := s.srv.Shutdown(sctx); err != nil && first == nil {
+			first = err
+		}
 	}
-	if err := <-errc; !errors.Is(err, http.ErrServerClosed) {
-		return err
+	for ; stopped < len(all); stopped++ {
+		if err := <-errc; !errors.Is(err, http.ErrServerClosed) && first == nil {
+			first = err
+		}
 	}
-	return nil
+	return first
 }
 
 // checkSchema refuses a store whose schema is behind this build.

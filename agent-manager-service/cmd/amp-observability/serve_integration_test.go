@@ -57,12 +57,25 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 		t.Fatal(err)
 	}
 	addr := ln.Addr().String()
-	// serve gets this listener, still open, so no other process takes the port.
-	listen = func(string, string) (net.Listener, error) { return ln, nil }
+	runnerLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	runnerAddr := runnerLn.Addr().String()
+	// serve gets these listeners, still open, so no other process takes the ports.
+	listen = func(_, address string) (net.Listener, error) {
+		if address == runnerAddr {
+			return runnerLn, nil
+		}
+		return ln, nil
+	}
 	t.Cleanup(func() {
 		listen = net.Listen
 		_ = ln.Close()
+		_ = runnerLn.Close()
 	})
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_RUNNER_LISTEN", runnerAddr)
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_RUNNER_TOKEN_FILE", writeFile(t, "runner-token", newRunnerToken(t)+"\n"))
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))

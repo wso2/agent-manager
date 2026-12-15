@@ -19,12 +19,17 @@ package main
 import (
 	"bytes"
 	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"log/slog"
 	"maps"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 )
 
 // TestInitWritesTheQueryServicesSettings: observability-query's folder gets
@@ -50,6 +55,11 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"clickhouse.database":             "otel",
 		"clickhouse.user":                 "amp_reader",
 		"query.listen":                    ":8080",
+		"query.runner-listen":             ":8081",
+		"query.runner-token-file":         "/amp/query/runner-token",
+		"query.collector-url":             "http://otel-collector:4318",
+		"query.runner-batch-traces":       "20",
+		"query.runner-batch-mb":           "8",
 		"query.signing-key-file":          "/amp/signing/signing-key.pem",
 		"query.encryption-key-file":       "/amp/signing/encryption-key",
 		"query.database-file":             "/amp/data/observability.db",
@@ -351,6 +361,59 @@ func TestServeWarnsOnceOfAnHTTPStore(t *testing.T) {
 		}
 		if got := strings.Count(out.String(), warning); got != want {
 			t.Errorf("%s: the warning was logged %d times, want %d:\n%s", url, got, want, out.String())
+		}
+	}
+}
+
+// newRunnerToken is a runner token made when the test runs.
+func newRunnerToken(t *testing.T) string {
+	t.Helper()
+	b := make([]byte, 32)
+	if _, err := rand.Read(b); err != nil {
+		t.Fatal(err)
+	}
+	return hex.EncodeToString(b)
+}
+
+// TestRunnerSettings: serve reads the runner token from its file and refuses one that is missing, blank or short
+// without printing it; the batch limits are numbers within their range.
+func TestRunnerSettings(t *testing.T) {
+	log := slog.New(slog.DiscardHandler)
+	config := func(values map[string]string) func(string) string { return func(k string) string { return values[k] } }
+	token := newRunnerToken(t)
+	dir := t.TempDir()
+	good, blank, short := filepath.Join(dir, "good"), filepath.Join(dir, "blank"), filepath.Join(dir, "short")
+	for path, content := range map[string]string{good: token + "\n", blank: "\n", short: token[:16]} {
+		if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if _, err := newRunners(config(map[string]string{"query.runner-token-file": good}), log); err != nil {
+		t.Errorf("a runner token file was refused: %v", err)
+	}
+	for _, path := range []string{blank, short, filepath.Join(dir, "missing")} {
+		_, err := newRunners(config(map[string]string{"query.runner-token-file": path}), log)
+		if err == nil {
+			t.Errorf("the runner token file %s was accepted", filepath.Base(path))
+		} else if strings.Contains(err.Error(), token[:16]) {
+			t.Errorf("the error holds the token: %v", err)
+		}
+	}
+	if _, err := newRunners(config(nil), log); err == nil || !strings.Contains(err.Error(), "MODULE_OBSERVABILITY_QUERY_RUNNER_TOKEN_FILE") {
+		t.Errorf("no runner token file: %v, want an error naming the setting", err)
+	}
+
+	cfg, err := batchSettings(config(nil))
+	if err != nil || cfg.BatchTraces != query.DefaultRunnerBatchTraces || cfg.BatchBytes != query.DefaultRunnerBatchBytes {
+		t.Errorf("batch settings = %+v, %v; want the defaults", cfg, err)
+	}
+	cfg, err = batchSettings(config(map[string]string{"query.runner-batch-traces": "5", "query.runner-batch-mb": "2"}))
+	if err != nil || cfg.BatchTraces != 5 || cfg.BatchBytes != 2<<20 {
+		t.Errorf("batch settings = %+v, %v; want 5 traces and 2 MiB", cfg, err)
+	}
+	for _, bad := range []map[string]string{{"query.runner-batch-traces": "0"}, {"query.runner-batch-traces": "many"}, {"query.runner-batch-mb": "65"}} {
+		if _, err := batchSettings(config(bad)); err == nil {
+			t.Errorf("batch settings %v were accepted", bad)
 		}
 	}
 }

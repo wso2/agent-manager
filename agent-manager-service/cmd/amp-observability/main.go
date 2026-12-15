@@ -201,6 +201,7 @@ func fileOwners(config func(string) string) (map[string]*initfiles.Owner, error)
 		{obsinit.MigrateDir, "migrate.file-owner"},
 		{obsinit.StoreDir, "store.file-owner"},
 		{obsinit.CollectorDir, "collector.file-owner"},
+		{obsinit.RunnerDir, "runner.file-owner"},
 	} {
 		o, err := initfiles.ParseOwner(config(f.key))
 		if err != nil {

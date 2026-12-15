@@ -120,6 +120,62 @@ func TestWriteKeepsPasswords(t *testing.T) {
 	assert.Equal(t, conf, readFile(t, dir, filepath.Join(CollectorDir, CollectorConfigFile)), "a rerun changed the collector's config")
 }
 
+// TestRunnerTokenIsMadeOnceAndKeptInBothFolders: init makes the runner token once, mode 0600, the same in
+// observability-query's folder and in the runners', and in no other file; a rerun keeps it, a deleted copy in the
+// runners' folder comes back, and deleting both files makes a new one.
+func TestRunnerTokenIsMadeOnceAndKeptInBothFolders(t *testing.T) {
+	owners, gids := distinctOwners(t)
+	dir := t.TempDir()
+	cfg := testConfig(owners)
+	require.NoError(t, Write(cfg, dir))
+	files := []string{filepath.Join(QueryDir, RunnerTokenName), filepath.Join(RunnerDir, RunnerTokenName)}
+	token := readFile(t, dir, files[0])
+	assert.Regexp(t, regexp.MustCompile(`^[0-9a-f]{64}$`), token)
+	var holders []string
+	require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := os.ReadFile(path)
+		if err == nil && bytes.Contains(b, []byte(token)) {
+			rel, _ := filepath.Rel(dir, path)
+			holders = append(holders, rel)
+		}
+		return err
+	}))
+	assert.ElementsMatch(t, files, holders, "files holding the runner token")
+	for i, d := range []string{QueryDir, RunnerDir} {
+		info, err := os.Stat(filepath.Join(dir, files[i]))
+		require.NoError(t, err)
+		assert.Equal(t, os.FileMode(0o600), info.Mode().Perm(), files[i])
+		if owners != nil {
+			assert.Equal(t, gids[d], gidOf(t, filepath.Join(dir, files[i])), "%s's group", files[i])
+		}
+	}
+
+	require.NoError(t, Write(cfg, dir))
+	assert.Equal(t, token, readFile(t, dir, files[0]), "a rerun replaced the runner token")
+	assert.Equal(t, token, readFile(t, dir, files[1]), "a rerun replaced the runners' copy")
+
+	require.NoError(t, os.Remove(filepath.Join(dir, files[1])))
+	require.NoError(t, Write(cfg, dir))
+	assert.Equal(t, token, readFile(t, dir, files[1]), "the runners' copy did not come back the same")
+
+	for _, f := range files {
+		require.NoError(t, os.Remove(filepath.Join(dir, f)))
+	}
+	require.NoError(t, Write(cfg, dir))
+	renewed := readFile(t, dir, files[0])
+	assert.Regexp(t, regexp.MustCompile(`^[0-9a-f]{64}$`), renewed)
+	assert.NotEqual(t, token, renewed, "deleting both files kept the old token")
+	assert.Equal(t, renewed, readFile(t, dir, files[1]))
+
+	require.NoError(t, os.WriteFile(filepath.Join(dir, files[0]), []byte("\n"), 0o600))
+	err := Write(cfg, dir)
+	require.Error(t, err, "a blank runner token was kept")
+	assert.Contains(t, err.Error(), RunnerTokenName)
+}
+
 func TestWriteWritesEachFoldersSettings(t *testing.T) {
 	dir := t.TempDir()
 	cfg := testConfig(nil)

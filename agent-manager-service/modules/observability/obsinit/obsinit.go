@@ -54,10 +54,20 @@ const (
 	// CollectorDir is the OTel collector's: its config and the password of
 	// its login.
 	CollectorDir = "collector"
+	// RunnerDir is the evaluation runners': their copy of the runner token.
+	RunnerDir = "runner"
 )
 
 // privateDirs are the folders only their owner may open.
-var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
+var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir, RunnerDir}
+
+// RunnerTokenName is the runner token's file in QueryDir and in RunnerDir. Every call to observability-query's
+// runner port carries the token.
+const RunnerTokenName = "runner-token"
+
+// RunnerTokenFile is where observability-query reads the runner token unless configured: in its folder as Compose
+// mounts it.
+const RunnerTokenFile = "/amp/query/" + RunnerTokenName
 
 // SigningKeyFile is observability-query's private signing key, in the
 // signing folder its image makes for the user Compose runs it as; init never
@@ -153,13 +163,16 @@ type Config struct {
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
 // may open: each login's password, generated on the first run and kept
-// afterwards, only into its reader's folder, the store's users and setup
-// files, the settings files and the collector's config.
+// afterwards, only into its reader's folder, the runner token, the store's
+// users and setup files, the settings files and the collector's config.
 func Write(cfg Config, dir string) error {
 	for _, d := range privateDirs {
 		if err := privateDir(filepath.Join(dir, d), cfg.Owners[d]); err != nil {
 			return err
 		}
+	}
+	if err := writeRunnerToken(cfg, dir); err != nil {
+		return fmt.Errorf("runner token: %w", err)
 	}
 	passwords := map[string]string{}
 	for _, l := range cfg.Store.Logins {
@@ -217,6 +230,19 @@ func Write(cfg Config, dir string) error {
 		return fmt.Errorf("%s: %w", CollectorConfigFile, err)
 	}
 	return initfiles.WriteFile(filepath.Join(dir, CollectorDir, CollectorConfigFile), content, 0o600, cfg.Owners[CollectorDir])
+}
+
+// writeRunnerToken writes the runner token: generated on the first run into observability-query's folder and kept
+// afterwards, and copied from there into the runners' folder on every run. Deleting both files makes a new one.
+func writeRunnerToken(cfg Config, dir string) error {
+	token, err := initfiles.WriteOnce(filepath.Join(dir, QueryDir, RunnerTokenName), 0o600, cfg.Owners[QueryDir], newPassword)
+	if err != nil {
+		return err
+	}
+	if strings.TrimSpace(string(token)) == "" {
+		return fmt.Errorf("%s is blank; delete it to have a new one generated", filepath.Join(QueryDir, RunnerTokenName))
+	}
+	return initfiles.WriteFile(filepath.Join(dir, RunnerDir, RunnerTokenName), token, 0o600, cfg.Owners[RunnerDir])
 }
 
 // RenderCollectorConfig renders the collector's config for cfg.Store.Exporter.
