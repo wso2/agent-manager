@@ -27,6 +27,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 )
 
 // capturingSink keeps every event written so a test can assert on the record
@@ -245,8 +246,15 @@ func TestConfigCreateRecordSkipsANilResponse(t *testing.T) {
 func TestConfigDeleteRecordSaysWhichKindOfConfig(t *testing.T) {
 	ctx, sink, flush := capturingAuditCtx(t)
 
-	config := &models.AgentConfiguration{UUID: uuid.New(), Name: "github-tools", TypeID: models.AgentConfigTypeIDMCP}
-	recordConfigDelete(ctx, "ou-1", "proj", "agent", config, 2)
+	config := &models.AgentConfiguration{
+		UUID: uuid.New(), Name: "github-tools", TypeID: models.AgentConfigTypeIDMCP,
+		EnvMCPMappings: []models.EnvAgentMCPMapping{
+			{EnvironmentUUID: uuid.New(), MCPProxy: &models.MCPProxy{Artifact: &models.Artifact{Handle: "github-mcp"}}},
+			{EnvironmentUUID: uuid.New(), MCPProxy: &models.MCPProxy{Artifact: &models.Artifact{Handle: "github-mcp"}}},
+		},
+	}
+	svc := &agentConfigurationService{logger: discardLogger()}
+	svc.recordConfigDelete(ctx, "ou-1", "proj", "agent", config, 2)
 	flush()
 
 	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigDelete)
@@ -254,6 +262,61 @@ func TestConfigDeleteRecordSaysWhichKindOfConfig(t *testing.T) {
 	require.Equal(t, "github-tools", e.ResourceName)
 	require.Equal(t, "mcp", e.Details["configType"])
 	require.EqualValues(t, 2, e.Details["environmentCount"])
+	require.Equal(t, []string{"github-mcp"}, e.Details["providerNames"],
+		"the deleted config's proxy is named, once")
+}
+
+// TestConfigDeleteRecordNamesTheLLMProviders names an LLM config's providers by
+// handle, looked up from the proxies its mappings hold.
+func TestConfigDeleteRecordNamesTheLLMProviders(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	openai, anthropic := uuid.New(), uuid.New()
+	handles := map[string]string{openai.String(): "openai", anthropic.String(): "anthropic"}
+	svc := &agentConfigurationService{logger: discardLogger(), llmProviderRepo: &repomocks.LLMProviderRepositoryMock{
+		GetByUUIDFunc: func(id, _ string) (*models.LLMProvider, error) {
+			return &models.LLMProvider{Artifact: &models.Artifact{Handle: handles[id]}}, nil
+		},
+	}}
+	config := &models.AgentConfiguration{
+		UUID: uuid.New(), Name: "models", TypeID: models.AgentConfigTypeIDLLM, OUID: "ou-1",
+		EnvMappings: []models.EnvAgentModelMapping{
+			{EnvironmentUUID: uuid.New(), LLMProxy: &models.LLMProxy{ProviderUUID: openai}},
+			{EnvironmentUUID: uuid.New(), LLMProxy: &models.LLMProxy{ProviderUUID: anthropic}},
+			{EnvironmentUUID: uuid.New(), LLMProxy: &models.LLMProxy{ProviderUUID: openai}},
+		},
+	}
+	svc.recordConfigDelete(ctx, "ou-1", "proj", "agent", config, 3)
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigDelete)
+	require.True(t, ok)
+	require.Equal(t, "llm", e.Details["configType"])
+	require.Equal(t, []string{"anthropic", "openai"}, e.Details["providerNames"])
+	require.Len(t, svc.llmProviderRepo.(*repomocks.LLMProviderRepositoryMock).GetByUUIDCalls(), 2,
+		"each provider is looked up once")
+}
+
+// TestConfigUpdateRecordWithoutMappingsNamesTheStoredBinding covers an update
+// that changes only names or variables: the config still binds what it did.
+func TestConfigUpdateRecordWithoutMappingsNamesTheStoredBinding(t *testing.T) {
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	svc := &agentConfigurationService{logger: discardLogger()}
+	existing := &models.AgentConfiguration{
+		UUID: uuid.New(), Name: "github-tools", TypeID: models.AgentConfigTypeIDMCP,
+		EnvMCPMappings: []models.EnvAgentMCPMapping{
+			{EnvironmentUUID: uuid.New(), MCPProxy: &models.MCPProxy{Configuration: models.MCPProxyConfig{Name: "github-mcp"}}},
+		},
+	}
+	svc.recordConfigUpdate(ctx, existing.UUID, "ou-1", "proj", "agent", existing,
+		models.UpdateAgentModelConfigRequest{Description: "new description"})
+	flush()
+
+	e, ok := findEvent(sink.captured(), audit.ActionAgentConfigUpdate)
+	require.True(t, ok)
+	require.EqualValues(t, 1, e.Details["environmentCount"])
+	require.Equal(t, []string{"github-mcp"}, e.Details["providerNames"])
 }
 
 // TestConfigUpdateRecordNamesTheTypeAndNewProviders covers the provider switch
@@ -273,6 +336,7 @@ func TestConfigUpdateRecordNamesTheTypeAndNewProviders(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "llm", e.Details["configType"])
 	require.Equal(t, []string{"anthropic"}, e.Details["providerNames"])
+	require.EqualValues(t, 1, e.Details["environmentCount"], "the requested mappings replace the stored ones")
 }
 
 func keysOf(m map[string]any) []string {

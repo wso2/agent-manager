@@ -137,7 +137,8 @@ func (s *RequestScope) SemanticEmitted() bool {
 }
 
 // RecordedInRequest reports whether a semantic record with the given action was
-// already written for the request on ctx. It is false outside a request.
+// already written in the scope on ctx: the request's, or the one an MCP tool
+// call opens for itself. It is false with no scope.
 //
 // A surface that writes its own record after the handler — the MCP tool
 // wrapper — asks this so that an operation the service already recorded, with

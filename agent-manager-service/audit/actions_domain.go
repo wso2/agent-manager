@@ -574,11 +574,12 @@ func init() {
 	})
 	Register(ActionAgentConfigUpdate, ClassConfig, SeverityInfo)
 	RegisterDetailSchema(ActionAgentConfigUpdate, map[string]FieldKind{
-		"configName":    KindName,
-		"configType":    KindEnum,
-		"agentName":     KindName,
-		"updatedFields": KindNameList,
-		"providerNames": KindNameList,
+		"configName":       KindName,
+		"configType":       KindEnum,
+		"agentName":        KindName,
+		"updatedFields":    KindNameList,
+		"environmentCount": KindCount,
+		"providerNames":    KindNameList,
 	})
 	Register(ActionAgentSetCardSource, ClassConfig, SeverityInfo)
 	RegisterDetailSchema(ActionAgentSetCardSource, map[string]FieldKind{
@@ -603,6 +604,7 @@ func init() {
 		"configType":       KindEnum,
 		"agentName":        KindName,
 		"environmentCount": KindCount,
+		"providerNames":    KindNameList,
 	})
 
 	// Gateway lifecycle and trust configuration.

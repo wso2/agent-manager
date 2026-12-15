@@ -4351,11 +4351,20 @@ func (s *agentConfigurationService) recordConfigUpdate(ctx context.Context, conf
 		audit.Detail("configName", configName),
 		audit.Detail("updatedFields", updatedFields),
 	}
+	// What the config binds after the update: the requested mappings replace the
+	// stored ones, and without any the stored ones stay.
+	switch {
+	case req.EnvMappings != nil:
+		opts = append(opts,
+			audit.Detail("environmentCount", len(req.EnvMappings)),
+			audit.Detail("providerNames", configProviderNames(req.EnvMappings)))
+	case existingConfig != nil:
+		opts = append(opts,
+			audit.Detail("environmentCount", boundEnvironmentCount(existingConfig)),
+			audit.Detail("providerNames", s.boundProviderNames(existingConfig)))
+	}
 	if existingConfig != nil {
 		opts = append(opts, audit.Detail("configType", models.AgentConfigTypeFromID(existingConfig.TypeID)))
-	}
-	if req.EnvMappings != nil {
-		opts = append(opts, audit.Detail("providerNames", configProviderNames(req.EnvMappings)))
 	}
 
 	// A real audit record. This previously wrote only an slog line labelled as
@@ -4398,8 +4407,9 @@ func (s *agentConfigurationService) recordConfigCreate(ctx context.Context, ouID
 }
 
 // recordConfigDelete records a configuration removed from an agent, LLM or MCP
-// alike.
-func recordConfigDelete(ctx context.Context, ouID, projectName, agentName string,
+// alike. The providers or proxies are named from config, loaded before the
+// delete; the providers themselves outlive it.
+func (s *agentConfigurationService) recordConfigDelete(ctx context.Context, ouID, projectName, agentName string,
 	config *models.AgentConfiguration, environmentCount int,
 ) {
 	audit.Record(
@@ -4411,7 +4421,48 @@ func recordConfigDelete(ctx context.Context, ouID, projectName, agentName string
 		audit.Detail("configName", config.Name),
 		audit.Detail("configType", models.AgentConfigTypeFromID(config.TypeID)),
 		audit.Detail("environmentCount", environmentCount),
+		audit.Detail("providerNames", s.boundProviderNames(config)),
 	)
+}
+
+// boundEnvironmentCount is the number of environments a stored config is mapped to.
+func boundEnvironmentCount(config *models.AgentConfiguration) int {
+	if config.TypeID == models.AgentConfigTypeIDMCP {
+		return len(config.EnvMCPMappings)
+	}
+	return len(config.EnvMappings)
+}
+
+// boundProviderNames names the LLM providers (by handle) or MCP proxies a stored
+// config's mappings bind, as configProviderNames does for a request. A provider
+// whose lookup fails is left out rather than failing the operation it records.
+func (s *agentConfigurationService) boundProviderNames(config *models.AgentConfiguration) []string {
+	mappings := make(map[string]models.EnvModelConfigRequest)
+	for _, m := range config.EnvMCPMappings {
+		if m.MCPProxy == nil {
+			continue
+		}
+		name := m.MCPProxy.Configuration.Name
+		if m.MCPProxy.Artifact != nil && m.MCPProxy.Artifact.Handle != "" {
+			name = m.MCPProxy.Artifact.Handle
+		}
+		mappings["mcp:"+m.EnvironmentUUID.String()] = models.EnvModelConfigRequest{ProviderName: name}
+	}
+	handles := make(map[uuid.UUID]string)
+	for _, m := range config.EnvMappings {
+		if m.LLMProxy == nil || s.llmProviderRepo == nil {
+			continue
+		}
+		handle, seen := handles[m.LLMProxy.ProviderUUID]
+		if !seen {
+			if provider, err := s.llmProviderRepo.GetByUUID(m.LLMProxy.ProviderUUID.String(), config.OUID); err == nil && provider != nil && provider.Artifact != nil {
+				handle = provider.Artifact.Handle
+			}
+			handles[m.LLMProxy.ProviderUUID] = handle
+		}
+		mappings["llm:"+m.EnvironmentUUID.String()] = models.EnvModelConfigRequest{ProviderName: handle}
+	}
+	return configProviderNames(mappings)
 }
 
 // configProviderNames returns the distinct provider (LLM) or proxy (MCP) names
@@ -4671,7 +4722,7 @@ func (s *agentConfigurationService) deleteLLMConfig(ctx context.Context, existin
 		return err
 	}
 
-	recordConfigDelete(ctx, ouID, projectName, agentName, existingConfig, len(mappings))
+	s.recordConfigDelete(ctx, ouID, projectName, agentName, existingConfig, len(mappings))
 	s.logger.Info(
 		"Agent configuration deleted successfully",
 		"configUUID", configUUID,
@@ -4901,7 +4952,7 @@ func (s *agentConfigurationService) deleteMCPConfig(ctx context.Context, existin
 	}); err != nil {
 		return fmt.Errorf("failed to delete MCP configuration: %w", err)
 	}
-	recordConfigDelete(ctx, ouID, projectName, agentName, existingConfig, len(mappings))
+	s.recordConfigDelete(ctx, ouID, projectName, agentName, existingConfig, len(mappings))
 
 	// Removing this config drops its scopes from the agent's AgentID scope union
 	// just as much as adding one grows it (see createMCPConfig's identical call)

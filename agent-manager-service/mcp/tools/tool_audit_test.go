@@ -94,6 +94,30 @@ func TestToolAuditRecordsAFailureEvenAfterTheServiceRecorded(t *testing.T) {
 	}
 }
 
+// Several calls can share one HTTP request (a JSON-RPC batch from a client on
+// an older protocol version). One call's record must not stand in for the
+// next's: each successful call the service did not record is recorded.
+func TestToolAuditRecordsEachCallInASharedRequest(t *testing.T) {
+	recorder := &capturingRecorder{}
+	ctx := audit.WithRecorder(context.Background(), recorder)
+	ctx, _ = audit.NewRequestScope(ctx)
+
+	wrapped := withToolAudit("create_project", audit.ActionProjectCreate,
+		func(context.Context, *gomcp.CallToolRequest, struct{}) (*gomcp.CallToolResult, any, error) {
+			return &gomcp.CallToolResult{}, nil, nil
+		})
+	for range 2 {
+		_, _, err := wrapped(ctx, &gomcp.CallToolRequest{}, struct{}{})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	if len(recorder.events) != 2 {
+		t.Fatalf("recorded %d events for two successful calls in one request, want 2", len(recorder.events))
+	}
+}
+
 // Read-only tools are never recorded, whatever the handler does.
 func TestToolAuditSkipsReadTools(t *testing.T) {
 	events := runAuditedTool(t, "agent:read",

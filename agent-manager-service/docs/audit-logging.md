@@ -30,7 +30,7 @@ When a semantic event with the route's own action describes a successful request
 ### Which routes and tools
 
 - **Every non-GET route.** A test (`api/audit_coverage_test.go`) fails the build if a mutating route is not audited, so this cannot drift.
-- **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. The tool's record carries only `tool`, so when the service it calls already recorded the same action, with the resource named, a successful call writes no second record; a failed call always writes one. Read-only tools declare a read action and are not recorded.
+- **Every MCP tool that changes state.** `addTool` requires an `audit.Action` alongside its permissions and panics without one, so a new mutating tool cannot ship unattributed — the same registration-time guarantee the route registrar gives REST. The tool's record carries only `tool`, so when the service it calls already recorded the same action during that call, with the resource named, a successful call writes no second record; a failed call always writes one. Each call is checked on its own, even when several share one HTTP request. Read-only tools declare a read action and are not recorded.
 - **Reads only when they disclose credentials or security configuration** — API-key listings, git secrets, gateway tokens, role assignments, identity-provider configuration. Auditing every GET would multiply volume several-fold for little forensic gain.
 - One documented exemption: `POST /orgs/{orgName}/utils/generate-name`, which suggests a name and persists nothing.
 
@@ -350,8 +350,8 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | Action | Class | Severity | Detail keys |
 |---|---|---|---|
 | `agent-config:create` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount`, `providerNames` |
-| `agent-config:delete` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount` |
-| `agent-config:update` | config | 1 info | `agentName`, `configName`, `configType`, `providerNames`, `updatedFields` |
+| `agent-config:delete` | config | 2 notice | `agentName`, `configName`, `configType`, `environmentCount`, `providerNames` |
+| `agent-config:update` | config | 1 info | `agentName`, `configName`, `configType`, `environmentCount`, `providerNames`, `updatedFields` |
 | `agent-identity:provision` | credential | 4 critical | `agentName`, `alreadyExisted`, `clientId`, `environment` |
 | `agent-identity:regenerate-secret` | credential | 4 critical | `agentName`, `clientId`, `environment` |
 | `agent-identity:retry-provisioning` | credential | 4 critical | `agentName`, `environment` |
@@ -442,7 +442,7 @@ Not shown: the three read actions, which are never recorded, and `system:audit-d
 Where two emit sites share an action, the sample shows the first listed; the others differ as noted.
 
 <details>
-<summary><code>agent-config:create</code> — Record · `services/agent_configuration_service.go:4388`</summary>
+<summary><code>agent-config:create</code> — Record · `services/agent_configuration_service.go:4397`</summary>
 
 LLM and MCP configs alike, from either config route or the MCP tools `attach_llm_provider_to_agent` and `attach_mcp_proxy_to_agent` (`surface` is then `mcp`, and the tool writes no second record). The API keys minted for the config have their own `api-key:create` records; this one names no key or secret reference.
 
@@ -492,9 +492,9 @@ LLM and MCP configs alike, from either config route or the MCP tools `attach_llm
 </details>
 
 <details>
-<summary><code>agent-config:update</code> — Record · `services/agent_configuration_service.go:4364`</summary>
+<summary><code>agent-config:update</code> — Record · `services/agent_configuration_service.go:4373`</summary>
 
-LLM and MCP configs alike, through either config route. `providerNames` is written only when the update changes the environment mappings, and lists the providers (LLM) or proxies (MCP) the config binds after it.
+LLM and MCP configs alike, through either config route. `environmentCount` and `providerNames` describe what the config binds after the update: the requested environment mappings when the update replaces them, otherwise the stored ones. Providers are named by handle, MCP proxies by name.
 
 ```json
 {
@@ -529,6 +529,7 @@ LLM and MCP configs alike, through either config route. `providerNames` is writt
       "agentName": "checkout-agent",
       "configName": "gpt-4o-primary",
       "configType": "llm",
+      "environmentCount": 1,
       "providerNames": [
         "openai-prod"
       ],
@@ -544,9 +545,9 @@ LLM and MCP configs alike, through either config route. `providerNames` is writt
 </details>
 
 <details>
-<summary><code>agent-config:delete</code> — Record · `services/agent_configuration_service.go:4406`</summary>
+<summary><code>agent-config:delete</code> — Record · `services/agent_configuration_service.go:4416`</summary>
 
-LLM and MCP configs alike, through either config route.
+LLM and MCP configs alike, through either config route. `providerNames` names what the config bound, read before the delete.
 
 ```json
 {
@@ -581,7 +582,11 @@ LLM and MCP configs alike, through either config route.
       "agentName": "checkout-agent",
       "configName": "gpt-4o-primary",
       "configType": "llm",
-      "environmentCount": 3
+      "environmentCount": 3,
+      "providerNames": [
+        "openai-dev",
+        "openai-prod"
+      ]
     }
   }
 }
