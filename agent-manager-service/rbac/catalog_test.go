@@ -140,10 +140,10 @@ func TestPredefinedRolesHoldOnlyCatalogScopes(t *testing.T) {
 // Keep it for the friction; do not mistake it for coverage.
 func TestPredefinedRoleSizes(t *testing.T) {
 	want := map[string]int{
-		RoleAdmin:            55,
-		RoleDeveloper:        24,
-		RoleAILead:           26,
-		RolePlatformEngineer: 35,
+		RoleAdmin:            59,
+		RoleDeveloper:        25,
+		RoleAILead:           27,
+		RolePlatformEngineer: 39,
 	}
 	if len(PredefinedRolePermissions) != len(want) {
 		t.Fatalf("PredefinedRolePermissions has %d roles, want %d", len(PredefinedRolePermissions), len(want))

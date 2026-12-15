@@ -381,7 +381,8 @@ export function MCPProxyRewriteTab({
     orgName,
   );
   const availableRewritePolicy = useMemo(
-    () => catalog?.data?.find((p) => p.name === REWRITE_POLICY_NAME),
+    // Only a policy the gateways run; the catalog also lists the ones they don't.
+    () => catalog?.data?.find((p) => p.name === REWRITE_POLICY_NAME && !p.unavailableReason),
     [catalog],
   );
 

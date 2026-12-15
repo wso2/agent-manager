@@ -136,6 +136,14 @@ const (
 	MCPServerDelete Permission = "mcp_server:delete"
 )
 
+// Subscription plan permissions. A plan is never deleted: subscription_plan:delete deprecates it.
+const (
+	SubscriptionPlanCreate Permission = "subscription_plan:create"
+	SubscriptionPlanRead   Permission = "subscription_plan:read"
+	SubscriptionPlanUpdate Permission = "subscription_plan:update"
+	SubscriptionPlanDelete Permission = "subscription_plan:delete"
+)
+
 // Events permissions — event destinations, org subscriptions and the org's
 // delivery log, granted to Admin only. Project and agent subscriptions are
 // part of the project or agent and use their read and update permissions.

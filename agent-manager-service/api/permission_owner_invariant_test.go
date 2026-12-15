@@ -34,7 +34,7 @@ import (
 // mounted routes.
 var manifestOnlyModules = map[string]bool{"ai-hub": true}
 
-// manifestOnlyScopes are the scopes of the manifest-only modules' permissions ("amp:ai_hub:plan:read").
+// manifestOnlyScopes are the scopes of the manifest-only modules' permissions ("amp:ai_hub:webhook_secret:read").
 func manifestOnlyScopes() map[string]bool {
 	scopes := map[string]bool{}
 	for _, m := range modkit.Registered() {

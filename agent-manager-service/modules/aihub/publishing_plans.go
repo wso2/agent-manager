@@ -28,6 +28,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalclient"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/subscriptionplan"
 )
 
 // A listing offers subscription plans as Platform API's publications do: the draft selects them by handle
@@ -60,11 +61,11 @@ type PlanRef struct {
 	Name   string
 }
 
-// listingPlans implements PlanLookup.
-func (s *planService) listingPlans(ctx context.Context, orgID string, handles []string) (map[string]ListingPlan, error) {
+// listingPlans implements PlanLookup with the plans the core keeps.
+func (c corePlans) listingPlans(ctx context.Context, orgID string, handles []string) (map[string]ListingPlan, error) {
 	out := make(map[string]ListingPlan, len(handles))
 	for _, h := range handles {
-		p, err := s.get(ctx, orgID, h)
+		p, err := c.get(ctx, orgID, h)
 		if errors.Is(err, errPlanNotFound) {
 			continue
 		}
@@ -72,24 +73,24 @@ func (s *planService) listingPlans(ctx context.Context, orgID string, handles []
 			return nil, fmt.Errorf("failed to read subscription plan %s: %w", h, err)
 		}
 		out[h] = ListingPlan{
-			Handle: p.Handle, Name: p.Name,
-			Usable:     p.Status == StatusActive && !p.deprecated(),
-			Deprecated: p.deprecated(),
-			Expired:    p.ExpiryTime != nil && !time.Now().Before(*p.ExpiryTime),
-			Limits:     requestLimits(p.Conditions),
+			Handle: p.Handle, Name: p.DisplayName,
+			Usable:     planUsable(p),
+			Deprecated: p.DeprecatedAt != nil,
+			Expired:    planExpired(p, time.Now()),
+			Limits:     requestLimits(planConditions(p)),
 		}
 	}
 	return out, nil
 }
 
 // requestLimits maps a plan's request-count windows to the portal's REQUEST_COUNT limits.
-func requestLimits(conditions []Condition) []portalclient.PlanLimit {
+func requestLimits(conditions []subscriptionplan.Condition) []portalclient.PlanLimit {
 	limits := []portalclient.PlanLimit{}
 	for _, c := range conditions {
-		if c.Type != ConditionTypeRequestCount {
+		if c.Type != subscriptionplan.ConditionTypeRequestCount {
 			continue
 		}
-		var params Limits
+		var params subscriptionplan.Limits
 		if err := json.Unmarshal(c.Params, &params); err != nil {
 			continue
 		}
