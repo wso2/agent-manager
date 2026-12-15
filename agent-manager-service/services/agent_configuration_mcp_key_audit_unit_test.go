@@ -1,0 +1,349 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+// UNIT tests that the per-agent API keys Agent Manager itself creates and revokes
+// for an agent's MCP config are audited, fail-closed, like LLM proxy keys.
+package services
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"testing"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
+	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
+	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
+)
+
+// mcpKeyAuditBroadcaster is a key broadcaster backed by mocks: one gateway, and a key
+// store that accepts every write.
+func mcpKeyAuditBroadcaster(storedKeys ...models.StoredAPIKey) (*apiKeyBroadcaster, *repomocks.APIKeyRepositoryMock) {
+	repo := &repomocks.APIKeyRepositoryMock{}
+	repo.TransactionFunc = func(_ context.Context, fn func(repositories.APIKeyRepository, *gorm.DB) error) error {
+		return fn(repo, &gorm.DB{})
+	}
+	repo.UpsertFunc = func(*models.StoredAPIKey) error { return nil }
+	repo.DeleteFunc = func(string, string) error { return nil }
+	repo.ListByArtifactFunc = func(context.Context, string) ([]models.StoredAPIKey, error) { return storedKeys, nil }
+	gatewayRepo := &repomocks.GatewayRepositoryMock{
+		GetByOrganizationIDFunc: func(context.Context, string) ([]*models.Gateway, error) {
+			return []*models.Gateway{{UUID: uuid.New()}}, nil
+		},
+	}
+	return &apiKeyBroadcaster{
+		gatewayRepo:    gatewayRepo,
+		gatewayService: NewGatewayEventsService(&stubEventHub{}),
+		apiKeyRepo:     repo,
+	}, repo
+}
+
+func mcpKeyAuditEvents(events []audit.Event, action audit.Action) []audit.Event {
+	var out []audit.Event
+	for _, e := range events {
+		if e.Action == action {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// requireMCPKeyRecord checks a record names the key and its MCP-config owner, and
+// carries none of the key's value.
+func requireMCPKeyRecord(t *testing.T, e audit.Event, config *models.AgentConfiguration, envName, keyName, keyValue string) {
+	t.Helper()
+	assert.Equal(t, audit.ResourceAPIKey, e.ResourceType)
+	assert.Equal(t, config.UUID.String(), e.ResourceID)
+	assert.Equal(t, keyName, e.ResourceName)
+	assert.Equal(t, config.ProjectName, e.ProjectName)
+	assert.Equal(t, envName, e.Environment)
+	assert.Equal(t, audit.APIKeyOwnerMCPConfig, e.Details["ownerType"])
+	assert.Equal(t, config.Name, e.Details["ownerName"])
+	assert.Equal(t, keyName, e.Details["keyName"])
+	if keyValue != "" {
+		raw, err := json.Marshal(e)
+		require.NoError(t, err)
+		assert.NotContains(t, string(raw), keyValue, "the record must not carry the key value")
+	}
+}
+
+// Adding an MCP config to an agent mints its per-environment key. That write must be
+// recorded as api-key:create, and the revoke that undoes it when a later step fails as
+// api-key:revoke.
+func TestCreateMCPConfig_RecordsTheKeyItMints(t *testing.T) {
+	svc, f := selfHostedMCPConfigService(t)
+	// A managed gateway, and a proxy that requires an API key, so the create mints one.
+	f.gatewayRepo.GetByUUIDFunc = func(string) (*models.Gateway, error) {
+		return &models.Gateway{UUID: f.gatewayUUID, Vhost: "https://gw.example.com"}, nil
+	}
+	enabled := true
+	f.mapping.MCPProxy.Endpoints[0].Configuration.Security = &models.SecurityConfig{
+		Enabled: &enabled,
+		APIKey:  &models.APIKeySecurity{Enabled: &enabled, Key: "x-api-key", In: "header"},
+	}
+	svc.envMCPMappingRepo = &repomocks.EnvAgentMCPMappingRepositoryMock{
+		ListByConfigFunc: func(context.Context, uuid.UUID) ([]models.EnvAgentMCPMapping, error) { return nil, nil },
+		CreateFunc: func(context.Context, *gorm.DB, *models.EnvAgentMCPMapping, *models.MCPProxyMapping, string, string, string, string) error {
+			return nil
+		},
+	}
+	configUUID := uuid.New()
+	configRepo, ok := svc.agentConfigRepo.(*repomocks.AgentConfigurationRepositoryMock)
+	require.True(t, ok)
+	configRepo.CreateFunc = func(_ context.Context, _ *gorm.DB, c *models.AgentConfiguration) error {
+		c.UUID = configUUID
+		return nil
+	}
+	broadcaster, keyRepo := mcpKeyAuditBroadcaster()
+	svc.apiKeyBroadcaster = broadcaster
+	// The secret store refuses the key, so the create rolls back after minting it.
+	var keyValue string
+	svc.secretClient = &clientmocks.SecretManagementClientMock{
+		CreateSecretFunc: func(_ context.Context, _ secretmanagersvc.SecretLocation, data map[string]string) (string, error) {
+			keyValue = data[secretmanagersvc.SecretKeyAPIKey]
+			return "", errors.New("secret store unavailable")
+		},
+	}
+	req := models.CreateAgentModelConfigRequest{
+		Name: "cfg1", Type: "mcp",
+		EnvMappings: map[string]models.EnvModelConfigRequest{"dev": {ProviderName: "proxy1"}},
+	}
+
+	t.Run("records create and the rollback revoke", func(t *testing.T) {
+		ctx, sink, flush := capturingAuditCtx(t)
+		_, err := svc.createMCPConfig(ctx, f.ouID, "proj1", "agent1", req, "user", platformAgentPolicy)
+		require.ErrorContains(t, err, "failed to store MCP API key")
+		flush()
+		require.NotEmpty(t, keyValue, "the key must have been minted")
+
+		creates := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyCreate)
+		require.Len(t, creates, 2, "an intent record and its outcome")
+		assert.Equal(t, audit.OutcomeUnknown, creates[0].Outcome)
+		assert.Equal(t, audit.OutcomeSuccess, creates[1].Outcome)
+		revokes := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke)
+		require.Len(t, revokes, 2, "the rollback revoke is recorded too")
+		assert.Equal(t, audit.OutcomeSuccess, revokes[1].Outcome)
+
+		config := &models.AgentConfiguration{UUID: configUUID, Name: "cfg1", ProjectName: "proj1", AgentID: "agent1"}
+		keyName := keyRepo.UpsertCalls()[0].Key.Name
+		for _, e := range append(creates, revokes...) {
+			requireMCPKeyRecord(t, e, config, "dev", keyName, keyValue)
+		}
+	})
+
+	t.Run("a failed intent record stops the key being minted", func(t *testing.T) {
+		before := len(keyRepo.UpsertCalls())
+		_, err := svc.createMCPConfig(context.Background(), f.ouID, "proj1", "agent1", req, "user", platformAgentPolicy)
+		require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
+		assert.Len(t, keyRepo.UpsertCalls(), before, "no key may be stored without its record")
+	})
+}
+
+// mcpKeyAuditEnsureFixture is a service whose mapping has no key yet, so
+// ensureMCPMappingCredentials mints one, then fails to bind it to the agent's AI
+// application and revokes it.
+func mcpKeyAuditEnsureFixture(t *testing.T, storedKeys ...models.StoredAPIKey) (
+	*agentConfigurationService, *repomocks.APIKeyRepositoryMock, *models.AgentConfiguration, *models.EnvAgentMCPMapping,
+) {
+	t.Helper()
+	f := newMCPURLTestFixture()
+	broadcaster, keyRepo := mcpKeyAuditBroadcaster(storedKeys...)
+	keyRepo.GetByArtifactAndNameFunc = func(string, string) (*models.StoredAPIKey, error) {
+		return nil, gorm.ErrRecordNotFound
+	}
+	svc := &agentConfigurationService{
+		apiKeyBroadcaster: broadcaster,
+		envVariableRepo: &repomocks.AgentEnvConfigVariableRepositoryMock{
+			ListByConfigAndEnvFunc: func(context.Context, uuid.UUID, uuid.UUID) ([]models.AgentEnvConfigVariable, error) {
+				return nil, nil
+			},
+		},
+		aiApplicationService: &AIApplicationService{appRepo: &repomocks.AIApplicationRepositoryMock{
+			CreateFunc: func(context.Context, *gorm.DB, *models.AIApplication) (bool, error) {
+				return false, errors.New("application store unavailable")
+			},
+		}},
+		logger: discardLogger(),
+	}
+	config := &models.AgentConfiguration{UUID: uuid.New(), OUID: f.ouID, ProjectName: "proj1", AgentID: "agent1", Name: "cfg1"}
+	return svc, keyRepo, config, &f.mapping
+}
+
+// ensureMCPMappingCredentials mints a mapping's key when it is missing (environment
+// activation, credential reconcile). That key, and the revoke undoing it, are recorded.
+func TestEnsureMCPMappingCredentials_RecordsTheKeyItMints(t *testing.T) {
+	svc, keyRepo, config, mapping := mcpKeyAuditEnsureFixture(t)
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	_, err := svc.ensureMCPMappingCredentials(ctx, config, mapping, "dev", config.OUID)
+	require.ErrorContains(t, err, "failed to ensure AI application")
+	flush()
+
+	keyName := mcpMappingAPIKeyName(config, "dev")
+	require.Len(t, keyRepo.UpsertCalls(), 1)
+	creates := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyCreate)
+	require.Len(t, creates, 2)
+	revokes := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke)
+	require.Len(t, revokes, 2)
+	for _, e := range append(creates, revokes...) {
+		requireMCPKeyRecord(t, e, config, "dev", keyName, "")
+	}
+
+	t.Run("a failed intent record stops the key being minted", func(t *testing.T) {
+		svc, keyRepo, config, mapping := mcpKeyAuditEnsureFixture(t)
+		_, err := svc.ensureMCPMappingCredentials(context.Background(), config, mapping, "dev", config.OUID)
+		require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
+		assert.Empty(t, keyRepo.UpsertCalls(), "no key may be stored without its record")
+	})
+}
+
+// A mapping whose key already exists keeps it, and every other key stored for it is
+// revoked as stale. Each of those revokes is recorded.
+func TestEnsureMCPMappingCredentials_RecordsStaleKeyRevokes(t *testing.T) {
+	svc, keyRepo, config, mapping := mcpKeyAuditEnsureFixture(t)
+	keyName := mcpMappingAPIKeyName(config, "dev")
+	keyRepo.ListByArtifactFunc = func(context.Context, string) ([]models.StoredAPIKey, error) {
+		return []models.StoredAPIKey{{Name: keyName}, {Name: "old-key"}}, nil
+	}
+	keyRepo.GetByArtifactAndNameFunc = func(string, string) (*models.StoredAPIKey, error) {
+		return &models.StoredAPIKey{Name: keyName}, nil
+	}
+	svc.envVariableRepo = &repomocks.AgentEnvConfigVariableRepositoryMock{
+		ListByConfigAndEnvFunc: func(context.Context, uuid.UUID, uuid.UUID) ([]models.AgentEnvConfigVariable, error) {
+			return []models.AgentEnvConfigVariable{{SecretReference: "ref"}}, nil
+		},
+	}
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	_, err := svc.ensureMCPMappingCredentials(ctx, config, mapping, "dev", config.OUID)
+	require.NoError(t, err)
+	flush()
+
+	assert.Empty(t, mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyCreate), "the current key is kept, not re-minted")
+	revokes := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke)
+	require.Len(t, revokes, 2, "only the stale key is revoked")
+	for _, e := range revokes {
+		requireMCPKeyRecord(t, e, config, "dev", "old-key", "")
+	}
+}
+
+// Deleting a config, or unbinding it from an environment, revokes every key stored for
+// the mapping through cleanupMCPMappingCredentials. Each revoke is recorded.
+func TestCleanupMCPMappingCredentials_RecordsEachRevoke(t *testing.T) {
+	svc, _, config, mapping := mcpKeyAuditEnsureFixture(t,
+		models.StoredAPIKey{Name: "key-a"}, models.StoredAPIKey{Name: "key-b"})
+	svc.secretClient = &clientmocks.SecretManagementClientMock{
+		DeleteSecretFunc: func(context.Context, secretmanagersvc.SecretLocation, string) error { return nil },
+	}
+	svc.ocClient = &clientmocks.OpenChoreoClientMock{}
+	ctx, sink, flush := capturingAuditCtx(t)
+
+	svc.cleanupMCPMappingCredentials(ctx, config, mapping, "dev", config.OUID)
+	flush()
+
+	revokes := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke)
+	require.Len(t, revokes, 4, "an intent and an outcome per key")
+	assert.ElementsMatch(t, []string{"key-a", "key-a", "key-b", "key-b"},
+		[]string{revokes[0].ResourceName, revokes[1].ResourceName, revokes[2].ResourceName, revokes[3].ResourceName})
+	for _, e := range revokes {
+		requireMCPKeyRecord(t, e, config, "dev", e.ResourceName, "")
+	}
+}
+
+// When the proxy no longer has an artifact in the environment, no gateway can be told
+// and only the stored key row is deleted. That still ends the key, so it is recorded,
+// marked as reaching no gateway; and without a record the row is kept.
+func TestRevokeMCPMappingAPIKey_StoreOnlyDeleteIsRecorded(t *testing.T) {
+	svc, keyRepo, config, mapping := mcpKeyAuditEnsureFixture(t)
+
+	t.Run("recorded", func(t *testing.T) {
+		ctx, sink, flush := capturingAuditCtx(t)
+		require.NoError(t, svc.revokeMCPMappingAPIKey(ctx, config.OUID, config, "dev", uuid.Nil, mapping.ArtifactUUID, "key-a"))
+		flush()
+
+		revokes := mcpKeyAuditEvents(sink.captured(), audit.ActionAPIKeyRevoke)
+		require.Len(t, revokes, 2)
+		for _, e := range revokes {
+			requireMCPKeyRecord(t, e, config, "dev", "key-a", "")
+			assert.EqualValues(t, 0, e.Details["gatewayCount"])
+		}
+		require.Len(t, keyRepo.DeleteCalls(), 1)
+	})
+
+	t.Run("refused without a record", func(t *testing.T) {
+		before := len(keyRepo.DeleteCalls())
+		err := svc.revokeMCPMappingAPIKey(context.Background(), config.OUID, config, "dev", uuid.Nil, mapping.ArtifactUUID, "key-a")
+		require.ErrorIs(t, err, audit.ErrRecorderUnavailable)
+		assert.Len(t, keyRepo.DeleteCalls(), before)
+	})
+}
+
+// The per-config key routes are recorded once, by their controller. Their service
+// methods must not add a second record for the same key write.
+func TestMCPConfigAPIKeyRoutes_ServiceWritesNoSecondRecord(t *testing.T) {
+	f := newMCPURLTestFixture()
+	config := &models.AgentConfiguration{
+		UUID: uuid.New(), OUID: f.ouID, ProjectName: "proj1", AgentID: "agent1", Name: "cfg1",
+		EnvMCPMappings: []models.EnvAgentMCPMapping{f.mapping},
+	}
+	broadcaster, keyRepo := mcpKeyAuditBroadcaster()
+	keyRepo.GetByArtifactAndNameFunc = func(string, string) (*models.StoredAPIKey, error) {
+		return &models.StoredAPIKey{Name: "key-1", APIKeyHash: "h"}, nil
+	}
+	svc := &agentConfigurationService{
+		apiKeyBroadcaster: broadcaster,
+		ocClient: &clientmocks.OpenChoreoClientMock{
+			GetComponentFunc: func(context.Context, string, string, string) (*models.AgentResponse, error) {
+				return &models.AgentResponse{Name: "agent1", Provisioning: models.Provisioning{Type: string(utils.ExternalAgent)}}, nil
+			},
+			GetEnvironmentFunc: func(_ context.Context, _, envName string) (*models.EnvironmentResponse, error) {
+				return &models.EnvironmentResponse{Name: envName}, nil
+			},
+		},
+		agentConfigRepo: &repomocks.AgentConfigurationRepositoryMock{
+			GetByUUIDFunc: func(context.Context, uuid.UUID, string) (*models.AgentConfiguration, error) { return config, nil },
+		},
+		infraResourceManager: stubInfraManager{
+			listOrgEnvs: func(context.Context, string) ([]*models.EnvironmentResponse, error) {
+				return []*models.EnvironmentResponse{{UUID: f.envUUID.String(), Name: "dev"}}, nil
+			},
+		},
+		logger: discardLogger(),
+	}
+	ctx, sink, flush := capturingAuditCtx(t)
+	ctx = tierGrantedOn(ctx)
+
+	_, err := svc.CreateMCPConfigAPIKey(ctx, f.ouID, "proj1", "agent1", config.UUID, "dev", &models.CreateAPIKeyRequest{Name: "key-1"})
+	require.NoError(t, err)
+	_, err = svc.RotateMCPConfigAPIKey(ctx, f.ouID, "proj1", "agent1", config.UUID, "dev", "key-1", &models.RotateAPIKeyRequest{})
+	require.NoError(t, err)
+	require.NoError(t, svc.RevokeMCPConfigAPIKey(ctx, f.ouID, "proj1", "agent1", config.UUID, "dev", "key-1"))
+	flush()
+
+	for _, e := range sink.captured() {
+		assert.NotContains(t, []audit.Action{audit.ActionAPIKeyCreate, audit.ActionAPIKeyRotate, audit.ActionAPIKeyRevoke}, e.Action,
+			"the controller already records this key write")
+	}
+}

@@ -306,7 +306,7 @@ The operations below emit a record describing what actually changed, not just th
 
 | Area | Actions | Mode |
 |---|---|---|
-| API keys | `api-key:create` / `:rotate` / `:revoke` (agent, LLM provider, LLM proxy) | Fail-closed |
+| API keys | `api-key:create` / `:rotate` / `:revoke` (agent, LLM provider, LLM proxy); `api-key:create` / `:revoke` for the per-environment keys Agent Manager issues an agent's MCP config itself | Fail-closed |
 | API keys | `api-key:issue-test` (console Try-It) | Fail-open |
 | Git secrets | `git-secret:create` / `:delete` | Fail-closed |
 | Gateway tokens | `gateway-token:rotate` / `:revoke` | Fail-closed |
@@ -1065,6 +1065,8 @@ Deploys through MCP (`deploy_agent`) additionally produce a bare wrapper record 
 <summary><code>api-key:create</code> — Begin + Complete · `services/agent_apikey_service.go:189`</summary>
 
 Agent key. Model-config and MCP-config keys (`controllers/agent_configuration_controller.go`) use `ownerType` `model-config` / `mcp-config` and carry no `gatewayCount`; LLM-provider and LLM-proxy keys carry no project or environment.
+
+Agent Manager also creates and revokes an MCP config's per-environment key itself, outside those routes (`createMCPMappingAPIKey` / `revokeMCPMappingAPIKey` in `services/agent_configuration_service.go`): when the config is added (REST or the MCP tool `attach_mcp_proxy_to_agent`), bound to an environment, has its key replaced or is deleted, and when a failed create is undone. Those records also use `ownerType` `mcp-config` and the config's ID as `resourceId`, with the config's name as `ownerName` (the per-config routes put the agent's name there). A revoke that reaches no gateway, because the proxy has no artifact left in that environment and only the stored key is deleted, carries `gatewayCount` `0`.
 
 ```json
 {
