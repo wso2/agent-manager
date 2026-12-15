@@ -2331,3 +2331,70 @@ func TestShadowPublishScanResultsMissingPartMarksNothing(t *testing.T) {
 	require.True(t, deleted)
 	assert.Zero(t, shadowScanPartCount(t, pending.ID), "the parts go with the connection")
 }
+
+// The stored agents count every finding row of the organization: one per
+// connection that found an agent, present or not, and none of another
+// organization's.
+func TestShadowCountStoredFindings(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou, other := "ou-"+uuid.NewString(), "ou-"+uuid.NewString()
+
+	n, err := repo.CountStoredFindings(ctx, ou)
+	require.NoError(t, err)
+	assert.Zero(t, n, "an organization with no agents")
+
+	a := newShadowConnection(t, repo, ou, "a")
+	b := newShadowConnection(t, repo, ou, "b")
+	t0 := time.Now().UTC().Truncate(time.Microsecond)
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: a.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_1", "Bot", t0), agentInput("agent_2", "Helper", t0)},
+	})
+	require.NoError(t, err)
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: b.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_1", "Bot", t0)},
+	})
+	require.NoError(t, err)
+	c := newShadowConnection(t, repo, other, "c")
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: other, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, other), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{agentInput("agent_9", "Other", t0)},
+	})
+	require.NoError(t, err)
+
+	n, err = repo.CountStoredFindings(ctx, ou)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, n, "agent_1 is stored once for each connection that found it")
+
+	// A complete listing without agent_2 marks it gone; it is still stored.
+	_, err = repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: a.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0.Add(time.Hour),
+		Complete: true, Findings: []ShadowFindingInput{agentInput("agent_1", "Bot", t0.Add(time.Hour))},
+	})
+	require.NoError(t, err)
+	_, total, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{Limit: 10})
+	require.NoError(t, err)
+	require.Equal(t, 1, total, "agent_2 is no longer listed")
+	n, err = repo.CountStoredFindings(ctx, ou)
+	require.NoError(t, err)
+	assert.EqualValues(t, 3, n, "a gone agent still counts")
+
+	n, err = repo.CountStoredFindings(ctx, other)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n)
+
+	// Deleting the agents frees the room.
+	_, err = repo.DeleteFindings(ctx, ou)
+	require.NoError(t, err)
+	n, err = repo.CountStoredFindings(ctx, ou)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	// The count runs on an index that starts with ou_id.
+	var onOrg int64
+	require.NoError(t, db.GetDB().Raw(`SELECT COUNT(*) FROM pg_indexes
+		WHERE tablename = 'shadow_findings' AND indexdef LIKE '%(ou_id, %'`).Scan(&onOrg).Error)
+	assert.Positive(t, onOrg)
+}

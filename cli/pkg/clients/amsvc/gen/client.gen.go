@@ -32957,6 +32957,7 @@ type UploadShadowInventoryResp struct {
 	JSON200      *ShadowInventoryUploadResponse
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
+	JSON409      *ErrorResponse
 	JSON429      *ErrorResponse
 	JSON500      *ErrorResponse
 	JSON503      *ErrorResponse
@@ -50748,6 +50749,13 @@ func ParseUploadShadowInventoryResp(rsp *http.Response) (*UploadShadowInventoryR
 			return nil, err
 		}
 		response.JSON404 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 409:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON409 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 429:
 		var dest ErrorResponse

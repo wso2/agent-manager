@@ -205,6 +205,10 @@ func (s *shadowAgentService) publishRunnerScan(
 	apply := toShadowApply(scan, c, out, scan.CreatedAt, scan.CreatedAt, complete, s.logger)
 	apply.UnfinishedScopes = unfinished
 	result, status := shadowPublishOutcome(c, scanned, failed, complete)
+	// New results only: a repeat answered above saves nothing.
+	if err := s.checkStoredAgents(ctx, ouID); err != nil {
+		return nil, err
+	}
 
 	// The results change the organization's agents, so they are recorded
 	// fail-closed: nothing is saved unrecorded.

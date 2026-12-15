@@ -366,7 +366,13 @@ def test_publish_sends_the_body_with_the_token(amp: _Server) -> None:
         (401, ExitCode.AUTH_ERROR, "refused the scan token \\(HTTP 401\\)", True),
         (403, ExitCode.AUTH_ERROR, "refused the scan token \\(HTTP 403\\)", True),
         (404, ExitCode.CONFIG_ERROR, "source code scans are turned off", False),
-        (409, ExitCode.RUNTIME_ERROR, "no longer waiting for results.*cancelled.*platform was deleted", False),
+        (
+            409,
+            ExitCode.RUNTIME_ERROR,
+            "did not take the results \\(HTTP 409\\): bad agent. The scan may no longer be waiting for results"
+            ".*cancelled.*platform was deleted",
+            False,
+        ),
         (400, ExitCode.RUNTIME_ERROR, "refused the results \\(HTTP 400\\). Agent Manager said: bad agent", False),
         (413, ExitCode.RUNTIME_ERROR, "refused the results \\(HTTP 413\\)", False),
         (503, ExitCode.RUNTIME_ERROR, "Could not upload the results .*HTTP 503", True),
@@ -391,6 +397,20 @@ def test_a_409_for_an_expired_scan_token_points_to_the_console(amp: _Server) -> 
     with pytest.raises(PublishError, match="scan token has expired \\(HTTP 409\\)") as raised:
         _publisher(amp).publish(_report(_finding("A")))
     assert raised.value.console_can_upload
+    assert raised.value.exit_code == ExitCode.RUNTIME_ERROR
+
+
+def test_a_409_leads_with_agent_managers_reason(amp: _Server) -> None:
+    # Not every 409 is about the scan's state: Agent Manager's reason comes first.
+    cap = (
+        "This organization stores 50,000 discovered agents, the most it can. Delete the agents it no longer needs "
+        "in Unmanaged agents, or delete a source and its agents in Sources, then upload again."
+    )
+    amp.replies = [(409, {"message": cap})]
+    with pytest.raises(PublishError) as raised:
+        _publisher(amp).publish(_report(_finding("A")))
+    message = str(raised.value)
+    assert message.startswith(f"Agent Manager did not take the results (HTTP 409): {cap} The scan may no longer")
     assert raised.value.exit_code == ExitCode.RUNTIME_ERROR
 
 
@@ -883,9 +903,10 @@ def test_a_409_on_a_part_also_allows_a_part_uploaded_with_other_results(
     with pytest.raises(PublishError) as raised:
         _publisher(amp).publish_parts(SCAN_ID, parts)
     message = str(raised.value)
-    assert "did not take this part (HTTP 409)" in message
-    assert "already uploaded with different results while the scan waits for the rest" in message
-    assert "Agent Manager said: part 2 differs" in message
+    assert message.startswith(
+        "Part 2 of 3 was not uploaded. Agent Manager did not take this part (HTTP 409): part 2 differs."
+    )
+    assert "uploaded already with different results while the scan waits for the rest" in message
     assert raised.value.exit_code == ExitCode.RUNTIME_ERROR
 
 

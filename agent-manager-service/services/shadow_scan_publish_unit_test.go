@@ -78,6 +78,7 @@ func newPublishFixture(provider string, cfg models.ShadowConnectionConfig, opts 
 		f.published = &in
 		return len(in.Apply.Findings), nil
 	}
+	f.repo.CountStoredFindingsFunc = func(context.Context, string) (int64, error) { return 0, nil }
 	f.repo.ListOrgFindingsFunc = func(context.Context, string) ([]models.ShadowFinding, error) {
 		return []models.ShadowFinding{}, nil
 	}

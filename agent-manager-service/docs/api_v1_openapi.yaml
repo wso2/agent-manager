@@ -15327,6 +15327,14 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: >-
+            The organization stores as many discovered agents as it may (SHADOW_AGENTS_MAX_STORED_AGENTS,
+            50,000 by default) and nothing was saved. Delete agents it no longer needs, then upload again
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "429":
           description: >-
             The organization made as many inventory uploads in the last hour as it may
@@ -15695,8 +15703,10 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
           description: >-
-            The scan is not waiting for results, a newer scan of the platform has published results, or
-            this part was already uploaded with different results
+            The scan is not waiting for results, a newer scan of the platform has published results,
+            this part was already uploaded with different results, or the organization stores as many
+            discovered agents as it may (SHADOW_AGENTS_MAX_STORED_AGENTS, 50,000 by default) and
+            nothing was saved; a repeat of results already saved still gets the scan's state
           content:
             application/json:
               schema:

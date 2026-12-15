@@ -1298,3 +1298,36 @@ func TestShadowUploads_ConsoleAndPublishShareTheResultsCount(t *testing.T) {
 	assert.Equal(t, http.StatusBadRequest, serve(c.PublishScanResults,
 		publishWithScanToken("/results", "ou-other", `{"complete":`)), "another organization has its own count")
 }
+
+// An upload refused at the stored agents cap is a conflict (409), not a
+// wait (429), with the cap's message.
+func TestShadowUploads_StoredAgentsCapIs409(t *testing.T) {
+	scanClientInTest(t)
+	msg := "This organization stores 50,000 discovered agents, the most it can. Delete the agents it no longer " +
+		"needs in Unmanaged agents, or delete a source and its agents in Sources, then upload again."
+	capErr := &utils.ShadowLimitError{Sentinel: utils.ErrShadowStoredAgentsLimit, Message: msg}
+	results := `{"complete":true,"scannedRepositories":["a"]}`
+	cases := map[string]func() *httptest.ResponseRecorder{
+		"publish": func() *httptest.ResponseRecorder {
+			w := httptest.NewRecorder()
+			NewShadowAgentController(&publishScanService{err: capErr}).PublishScanResults(w,
+				publishWithScanToken("/results", "ou-scan", results))
+			return w
+		},
+		"console upload": func() *httptest.ResponseRecorder {
+			return uploadScanResults(&uploadScanService{err: capErr}, uuid.NewString(), results)
+		},
+		"inventory": func() *httptest.ResponseRecorder {
+			body, ct := multipartBody(t, map[string][]byte{"file": []byte("id,name\na,A\n")}, "agents.csv")
+			return postInventory(&inventoryService{err: capErr}, body, ct)
+		},
+	}
+	for name, serve := range cases {
+		t.Run(name, func(t *testing.T) {
+			w := serve()
+			assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+			assert.Equal(t, msg, errorMessage(t, w))
+			assert.Empty(t, w.Header().Get("Retry-After"), "waiting does not help")
+		})
+	}
+}

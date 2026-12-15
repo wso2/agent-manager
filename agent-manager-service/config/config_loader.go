@@ -344,6 +344,7 @@ func loadEnvs() {
 	config.ShadowAgentsMaxConcurrentUploads = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS", 2))
 	config.ShadowAgentsInventoryUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", 10))
 	config.ShadowAgentsResultUploadsPerHour = int(r.readOptionalInt64("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", 30))
+	config.ShadowAgentsMaxStoredAgents = int(r.readOptionalInt64("SHADOW_AGENTS_MAX_STORED_AGENTS", 50000))
 	if config.ShadowAgentsEnabled {
 		validateShadowAgentsMaxConcurrentUploads(config, r)
 		validateShadowAgentsUploadLimits(config, r)
@@ -779,7 +780,7 @@ func validateShadowAgentsMaxConcurrentUploads(cfg *Config, r *configReader) {
 }
 
 // validateShadowAgentsUploadLimits refuses an organization upload limit below
-// 1, which would answer every upload of its kind with 429.
+// 1, which would refuse every upload of its kind.
 func validateShadowAgentsUploadLimits(cfg *Config, r *configReader) {
 	for _, l := range []struct {
 		name string
@@ -787,6 +788,7 @@ func validateShadowAgentsUploadLimits(cfg *Config, r *configReader) {
 	}{
 		{"SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", cfg.ShadowAgentsInventoryUploadsPerHour},
 		{"SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", cfg.ShadowAgentsResultUploadsPerHour},
+		{"SHADOW_AGENTS_MAX_STORED_AGENTS", cfg.ShadowAgentsMaxStoredAgents},
 	} {
 		if l.n < 1 {
 			r.errors = append(r.errors, fmt.Errorf("%s must be at least 1, got %d", l.name, l.n))

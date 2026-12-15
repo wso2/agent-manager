@@ -588,18 +588,22 @@ def _error(exc: HttpError, *, part: bool = False, none_taken: bool = False) -> P
         return PublishError(
             "Agent Manager says this scan's scan token has expired (HTTP 409).", console_can_upload=True
         )
+    # A 409 leads with Agent Manager's own reason: it is not always the scan's state (the organization may
+    # store as many agents as it can, for example).
+    reason = f": {exc.server_message.rstrip('.')}" if exc.server_message else ""
     if status == 409 and part:
         return PublishError(
-            "Agent Manager did not take this part (HTTP 409): the scan is no longer waiting for results (it "
-            "already has results, it was cancelled, its platform was deleted, or a newer scan of this platform "
-            "uploaded first), or this part was already uploaded with different results while the scan waits "
-            f"for the rest.{said}"
+            f"Agent Manager did not take this part (HTTP 409){reason}. The scan may no longer be waiting for "
+            "results (it already has results, it was cancelled, its platform was deleted, or a newer scan of "
+            "this platform uploaded first), or this part may have been uploaded already with different results "
+            "while the scan waits for the rest."
         )
     if status == 409:
         return PublishError(
-            "The scan is no longer waiting for results (HTTP 409): it already has results, it was cancelled, "
-            "its platform was deleted, or a newer scan of this platform uploaded first. If an earlier attempt "
-            f"reached Agent Manager, the results are already saved there.{said}"
+            f"Agent Manager did not take the results (HTTP 409){reason}. The scan may no longer be waiting for "
+            "results: it already has results, it was cancelled, its platform was deleted, or a newer scan of "
+            "this platform uploaded first. If an earlier attempt reached Agent Manager, the results are already "
+            "saved there."
         )
     if status in (400, 413):
         return PublishError(f"Agent Manager refused the results (HTTP {status}).{said}")

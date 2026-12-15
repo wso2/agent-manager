@@ -225,6 +225,10 @@ var (
 	// refused because its organization made as many as it may this hour.
 	// Maps to 429.
 	ErrShadowResultUploadLimit = errors.New("too many scan result uploads")
+	// ErrShadowStoredAgentsLimit is an inventory upload, or a scan results
+	// upload or publish, refused because its organization stores as many
+	// discovered agents as it may. Waiting does not help, so it maps to 409.
+	ErrShadowStoredAgentsLimit = errors.New("too many stored discovered agents")
 	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
 	// scan that is no longer waiting for results: it was published already,
 	// cancelled, or it expired (before pending scans stopped expiring).

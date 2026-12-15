@@ -404,7 +404,11 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 	}
 	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "")
 	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "")
+	t.Setenv("SHADOW_AGENTS_MAX_STORED_AGENTS", "")
 	loadEnvs()
+	if config.ShadowAgentsMaxStoredAgents != 50000 {
+		t.Errorf("ShadowAgentsMaxStoredAgents = %d, want 50000 by default", config.ShadowAgentsMaxStoredAgents)
+	}
 	if config.ShadowAgentsInventoryUploadsPerHour != 10 {
 		t.Errorf("ShadowAgentsInventoryUploadsPerHour = %d, want 10 by default", config.ShadowAgentsInventoryUploadsPerHour)
 	}
@@ -414,7 +418,11 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 
 	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "4")
 	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "50")
+	t.Setenv("SHADOW_AGENTS_MAX_STORED_AGENTS", "1000")
 	loadEnvs()
+	if config.ShadowAgentsMaxStoredAgents != 1000 {
+		t.Errorf("ShadowAgentsMaxStoredAgents = %d, want 1000", config.ShadowAgentsMaxStoredAgents)
+	}
 	if config.ShadowAgentsInventoryUploadsPerHour != 4 {
 		t.Errorf("ShadowAgentsInventoryUploadsPerHour = %d, want 4", config.ShadowAgentsInventoryUploadsPerHour)
 	}
@@ -425,21 +433,24 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 
 func TestValidateShadowAgentsUploadLimits(t *testing.T) {
 	for _, tc := range []struct {
-		inventory, results int
-		wantErrs           int
+		inventory, results, stored int
+		wantErrs                   int
 	}{
-		{10, 30, 0},
-		{1, 1, 0},
-		{0, 30, 1},
-		{10, 0, 1},
-		{-1, -1, 2},
+		{10, 30, 50000, 0},
+		{1, 1, 1, 0},
+		{0, 30, 50000, 1},
+		{10, 0, 50000, 1},
+		{10, 30, 0, 1},
+		{-1, -1, -1, 3},
 	} {
 		r := &configReader{}
 		validateShadowAgentsUploadLimits(&Config{
 			ShadowAgentsInventoryUploadsPerHour: tc.inventory, ShadowAgentsResultUploadsPerHour: tc.results,
+			ShadowAgentsMaxStoredAgents: tc.stored,
 		}, r)
 		if len(r.errors) != tc.wantErrs {
-			t.Errorf("inventory %d, results %d: errors = %v, want %d", tc.inventory, tc.results, r.errors, tc.wantErrs)
+			t.Errorf("inventory %d, results %d, stored %d: errors = %v, want %d",
+				tc.inventory, tc.results, tc.stored, r.errors, tc.wantErrs)
 		}
 	}
 }

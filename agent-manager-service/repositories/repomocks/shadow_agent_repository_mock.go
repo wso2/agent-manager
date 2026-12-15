@@ -34,6 +34,9 @@ import (
 //			ClaimDueScansFunc: func(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]models.ShadowScan, error) {
 //				panic("mock out the ClaimDueScans method")
 //			},
+//			CountStoredFindingsFunc: func(ctx context.Context, ouID string) (int64, error) {
+//				panic("mock out the CountStoredFindings method")
+//			},
 //			CreateConnectionFunc: func(ctx context.Context, c *models.ShadowConnection) error {
 //				panic("mock out the CreateConnection method")
 //			},
@@ -142,6 +145,9 @@ type ShadowAgentRepositoryMock struct {
 
 	// ClaimDueScansFunc mocks the ClaimDueScans method.
 	ClaimDueScansFunc func(ctx context.Context, now time.Time, lease time.Duration, limit int) ([]models.ShadowScan, error)
+
+	// CountStoredFindingsFunc mocks the CountStoredFindings method.
+	CountStoredFindingsFunc func(ctx context.Context, ouID string) (int64, error)
 
 	// CreateConnectionFunc mocks the CreateConnection method.
 	CreateConnectionFunc func(ctx context.Context, c *models.ShadowConnection) error
@@ -282,6 +288,13 @@ type ShadowAgentRepositoryMock struct {
 			Lease time.Duration
 			// Limit is the limit argument value.
 			Limit int
+		}
+		// CountStoredFindings holds details about calls to the CountStoredFindings method.
+		CountStoredFindings []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
 		}
 		// CreateConnection holds details about calls to the CreateConnection method.
 		CreateConnection []struct {
@@ -550,6 +563,7 @@ type ShadowAgentRepositoryMock struct {
 	lockCancelActiveScan      sync.RWMutex
 	lockCancelPendingScan     sync.RWMutex
 	lockClaimDueScans         sync.RWMutex
+	lockCountStoredFindings   sync.RWMutex
 	lockCreateConnection      sync.RWMutex
 	lockCreatePendingScan     sync.RWMutex
 	lockCreateScan            sync.RWMutex
@@ -790,6 +804,42 @@ func (mock *ShadowAgentRepositoryMock) ClaimDueScansCalls() []struct {
 	mock.lockClaimDueScans.RLock()
 	calls = mock.calls.ClaimDueScans
 	mock.lockClaimDueScans.RUnlock()
+	return calls
+}
+
+// CountStoredFindings calls CountStoredFindingsFunc.
+func (mock *ShadowAgentRepositoryMock) CountStoredFindings(ctx context.Context, ouID string) (int64, error) {
+	if mock.CountStoredFindingsFunc == nil {
+		panic("ShadowAgentRepositoryMock.CountStoredFindingsFunc: method is nil but ShadowAgentRepository.CountStoredFindings was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		OuID string
+	}{
+		Ctx:  ctx,
+		OuID: ouID,
+	}
+	mock.lockCountStoredFindings.Lock()
+	mock.calls.CountStoredFindings = append(mock.calls.CountStoredFindings, callInfo)
+	mock.lockCountStoredFindings.Unlock()
+	return mock.CountStoredFindingsFunc(ctx, ouID)
+}
+
+// CountStoredFindingsCalls gets all the calls that were made to CountStoredFindings.
+// Check the length with:
+//
+//	len(mockedShadowAgentRepository.CountStoredFindingsCalls())
+func (mock *ShadowAgentRepositoryMock) CountStoredFindingsCalls() []struct {
+	Ctx  context.Context
+	OuID string
+} {
+	var calls []struct {
+		Ctx  context.Context
+		OuID string
+	}
+	mock.lockCountStoredFindings.RLock()
+	calls = mock.calls.CountStoredFindings
+	mock.lockCountStoredFindings.RUnlock()
 	return calls
 }
 

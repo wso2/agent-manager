@@ -733,6 +733,23 @@ assert_cm "a large scan results uploads an hour from a values file renders as an
   SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR "2000000" -f "$SHADOW_LIMITS_VALUES"
 rm -f "$SHADOW_LIMITS_VALUES"
 
+# --- shadow stored agents ------------------------------------------------------
+assert_cm "an organization can store 50000 discovered agents by default" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "50000"
+assert_cm "an install can change how many discovered agents an organization stores" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "100000" \
+  --set agentManagerService.config.shadowAgents.maxStoredAgents=100000
+SHADOW_STORED_VALUES="$(mktemp)"
+cat >"$SHADOW_STORED_VALUES" <<'EOF'
+agentManagerService:
+  config:
+    shadowAgents:
+      maxStoredAgents: 5000000
+EOF
+assert_cm "a large stored agents cap from a values file renders as an integer" \
+  SHADOW_AGENTS_MAX_STORED_AGENTS "5000000" -f "$SHADOW_STORED_VALUES"
+rm -f "$SHADOW_STORED_VALUES"
+
 # --- Go memory limit -----------------------------------------------------------
 # The API gets its container's memory limit, in bytes, to set the Go memory
 # limit from; without a limit the downward API would give the node's memory,
