@@ -3863,3 +3863,32 @@ func TestBudgetList_LimitReachedComparesExactSpend(t *testing.T) {
 		assert.Equal(t, want, list.Total, "spent %s of 100", spent)
 	}
 }
+
+// The audit record of an import names the budgets it created and the ones it updated.
+func TestBudgetImport_AuditRecordNamesTheBudgets(t *testing.T) {
+	env := newBudgetTestEnv(t)
+	_, err := env.create(context.Background(), budgetTestOrg, "alice", budgetRequest{
+		Name:  "team-a",
+		Limit: apiv1.BudgetLimit{Amount: "100", Period: "month", Action: "block"},
+	})
+	require.NoError(t, err)
+
+	ctx, record := scopedCtx(context.Background())
+	file := "name,amount,period,action\nteam-a,250,month,allow\nnew-one,10,day,block\n"
+	result, err := env.svc.Import(ctx, budgetTestOrg, "alice", strings.NewReader(file), false, OnExistingUpdate)
+	require.NoError(t, err)
+	require.True(t, result.Applied, "%+v", result.Results)
+
+	details := record("ai_gateway:budget:import").Details
+	assert.Equal(t, []string{"new-one"}, details["createdNames"])
+	assert.Equal(t, []string{"team-a"}, details["updatedNames"])
+	// A key the action does not declare is dropped when the record is written.
+	for _, action := range gwaudit.Actions {
+		if action.Name == "budget:import" {
+			assert.Equal(t, "name-list", action.Details["createdNames"])
+			assert.Equal(t, "name-list", action.Details["updatedNames"])
+			return
+		}
+	}
+	t.Fatal("budget:import is not declared")
+}
