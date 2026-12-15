@@ -65,7 +65,11 @@ const AGENT: AgentDocument = {
   metadata: { name: "bot", uid: "a-1" },
   spec: { displayName: "Bot", provisioning: { type: "external" }, agentType: { type: "external-agent-api" } },
 };
-const SETUP: AgentSetup = { otlpEndpoint: "http://localhost:4318", queryUrl: "http://localhost:9098" };
+const SETUP: AgentSetup = {
+  otlpEndpoint: "http://localhost:4318",
+  queryUrl: "http://localhost:9098",
+  plane: "shared",
+};
 const ACCESS = { queryUrl: "http://localhost:9098", projectId: "p-1", agentId: "a-1" };
 
 const mockProject = vi.mocked(getProject);

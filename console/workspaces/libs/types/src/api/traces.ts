@@ -281,4 +281,50 @@ export interface AgentSetup {
   otlpEndpoint: string;
   /** observability-query's base URL. */
   queryUrl: string;
+  /** Where AI gateways send their spans, http(s)://host:port; absent when unset. */
+  gatewayOtlpEndpoint?: string;
+  /** Whose plane the addresses are: the shared one, or the organization's own. */
+  plane: ObservabilityPlaneKind;
+  /** With an own plane, the shared plane's query URL, where older traces are read. */
+  sharedQueryUrl?: string;
+}
+
+/** The shared plane Agent Manager names, or the one an organization connected itself. */
+export type ObservabilityPlaneKind = "shared" | "own";
+
+/** The three addresses of an organization's own observability plane. */
+export interface ObservabilityPlaneAddresses {
+  /** The collector's OTLP/HTTP base URL, as agents reach it. */
+  otlpEndpoint: string;
+  /** The collector's OTLP/gRPC address, http(s)://host:port, as AI gateways reach it. */
+  gatewayOtlpEndpoint: string;
+  /** observability-query's base URL, as the console reaches it. */
+  queryUrl: string;
+}
+
+/** What the plane's observability-query said in its last report. */
+export interface ObservabilityPlaneReport {
+  store: string;
+  storeReachable?: boolean;
+  newestSpan?: string;
+  error?: string;
+}
+
+/** An organization's own observability plane (GET /api/v1/observability/plane). */
+export interface ObservabilityPlane extends ObservabilityPlaneAddresses {
+  credentialId: string;
+  /** Who connected it. */
+  connectedBy?: string;
+  connectedAt: string;
+  /** Whether it called in the last 90 seconds. */
+  connected: boolean;
+  /** When it last called; absent until it first does. */
+  lastSeenAt?: string;
+  report?: ObservabilityPlaneReport;
+}
+
+/** A plane and its credential, which is shown this once. */
+export interface ObservabilityPlaneCredential {
+  plane: ObservabilityPlane;
+  credential: string;
 }
