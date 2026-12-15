@@ -48,7 +48,8 @@ internal:
 
 db:
   # sqlite (in the amp-data volume). For PostgreSQL, create its tables first
-  # (db/postgres/README.md), then replace this block:
+  # (db/postgres/README.md), then replace this block; for SQL Server, see
+  # db/sqlserver/README.md (driver: sqlserver, port: 1433):
   #   driver: postgres
   #   host: db.example.internal
   #   port: 5432

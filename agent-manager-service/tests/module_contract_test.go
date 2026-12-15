@@ -427,8 +427,16 @@ func TestModuleContract(t *testing.T) {
 		tagAgent(t, "hangs", "finalize-hangs")
 		start := time.Now()
 		code, body := w.call(t, w.full, http.MethodDelete, agentPath("hangs", ""), nil)
-		require.Equal(t, http.StatusNoContent, code, string(body))
 		assert.Less(t, time.Since(start), modkit.OperationTimeout+2*time.Second)
+		if config.GetConfig().Database.Driver == config.DBDriverSQLServer {
+			// SQL Server can bound only a lock wait without losing the transaction (dbx.BoundStatements); a statement
+			// stopped any other way ends it, so the delete fails, on time, and changes nothing.
+			require.Equal(t, http.StatusInternalServerError, code, string(body))
+			code, _ = w.call(t, w.full, http.MethodGet, agentPath("hangs", ""), nil)
+			assert.Equal(t, http.StatusOK, code, "nothing of the delete was committed")
+			return
+		}
+		require.Equal(t, http.StatusNoContent, code, string(body))
 		code, _ = w.call(t, w.full, http.MethodGet, agentPath("hangs", ""), nil)
 		assert.Equal(t, http.StatusNotFound, code)
 	})

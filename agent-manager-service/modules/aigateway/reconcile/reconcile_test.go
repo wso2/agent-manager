@@ -173,9 +173,9 @@ func (k *fakeEnvKind) UnplacedRecords(ctx context.Context, ouID string, env *uui
 		EnvironmentUUID  uuid.UUID  `gorm:"column:environment_uuid"`
 		RequestedGateway *uuid.UUID `gorm:"column:requested_gateway"`
 	}
-	err := db.GetDB().WithContext(ctx).Raw(`SELECT r.* FROM reconcile_fake_records r
-		WHERE `+condition+` AND r.record_key > ? ORDER BY r.record_key LIMIT ?`,
-		append(args, afterKey, limit)...).Scan(&rows).Error
+	err := db.GetDB().WithContext(ctx).Table("reconcile_fake_records r").Select("r.*").
+		Where(condition+` AND r.record_key > ?`, append(args, afterKey)...).
+		Order("r.record_key").Limit(limit).Scan(&rows).Error
 	records := make([]Record, 0, len(rows))
 	for _, row := range rows {
 		records = append(records, Record{
@@ -217,17 +217,25 @@ var fakeRecordsTable sync.Once
 func ensureFakeRecordsTable(t *testing.T) {
 	t.Helper()
 	// The id type must match artifacts.id, which the baseline declares per database.
-	idType := "TEXT"
-	if config.GetConfig().Database.Driver == config.DBDriverPostgres {
+	idType, keyType, ouType, textType := "TEXT", "TEXT", "VARCHAR(255)", "TEXT"
+	create := "CREATE TABLE IF NOT EXISTS reconcile_fake_records"
+	switch config.GetConfig().Database.Driver {
+	case config.DBDriverPostgres:
 		idType = "UUID"
+	case config.DBDriverSQLServer:
+		// No IF NOT EXISTS there, a key can't be NVARCHAR(MAX), and text compared with the schema's columns needs
+		// their collation.
+		const bin2 = " COLLATE Latin1_General_100_BIN2"
+		idType, keyType, ouType, textType = "NCHAR(36)"+bin2, "NVARCHAR(255)"+bin2, "NVARCHAR(255)"+bin2, "NVARCHAR(MAX)"+bin2
+		create = "IF OBJECT_ID(N'reconcile_fake_records', N'U') IS NULL CREATE TABLE reconcile_fake_records"
 	}
 	fakeRecordsTable.Do(func() {
 		// A table the server's login could not create: made as the admin.
-		require.NoError(t, dbtest.AdminDB(t).Exec(`CREATE TABLE IF NOT EXISTS reconcile_fake_records (
-			record_key TEXT PRIMARY KEY,
-			ou_id VARCHAR(255) NOT NULL,
+		require.NoError(t, dbtest.AdminDB(t).Exec(create+` (
+			record_key `+keyType+` PRIMARY KEY,
+			ou_id `+ouType+` NOT NULL,
 			artifact_uuid `+idType+` NOT NULL,
-			handle TEXT NOT NULL,
+			handle `+textType+` NOT NULL,
 			environment_uuid `+idType+` NOT NULL,
 			requested_gateway `+idType+`)`).Error)
 	})

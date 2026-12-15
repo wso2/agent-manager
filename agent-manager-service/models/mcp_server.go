@@ -35,11 +35,11 @@ type MCPServer struct {
 	AuthHeader  *string   `gorm:"column:auth_header"`
 	// SecretID names the credential in the secrets store, or is nil when the server has none.
 	SecretID     *uuid.UUID      `gorm:"column:secret_id"`
-	SpecVersions json.RawMessage `gorm:"column:spec_versions"`
-	Tools        json.RawMessage `gorm:"column:tools"`
-	Prompts      json.RawMessage `gorm:"column:prompts"`
-	Resources    json.RawMessage `gorm:"column:resources"`
-	ServerInfo   json.RawMessage `gorm:"column:server_info"`
+	SpecVersions json.RawMessage `gorm:"column:spec_versions;serializer:json"`
+	Tools        json.RawMessage `gorm:"column:tools;serializer:json"`
+	Prompts      json.RawMessage `gorm:"column:prompts;serializer:json"`
+	Resources    json.RawMessage `gorm:"column:resources;serializer:json"`
+	ServerInfo   json.RawMessage `gorm:"column:server_info;serializer:json"`
 	CreatedBy    *string         `gorm:"column:created_by"`
 	CreatedAt    time.Time       `gorm:"column:created_at"`
 	UpdatedAt    time.Time       `gorm:"column:updated_at"`

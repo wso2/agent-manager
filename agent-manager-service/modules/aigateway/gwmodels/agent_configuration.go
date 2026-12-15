@@ -30,8 +30,10 @@ import (
 // LLMPolicies is a custom type for []LLMPolicy that handles JSONB scanning
 type LLMPolicies []LLMPolicy
 
+// Value is the policies as JSON text: as bytes, SQL Server would take them as binary.
 func (p LLMPolicies) Value() (driver.Value, error) {
-	return json.Marshal(p)
+	b, err := json.Marshal(p)
+	return string(b), err
 }
 
 func (p *LLMPolicies) Scan(value interface{}) error {
