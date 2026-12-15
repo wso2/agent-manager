@@ -242,8 +242,11 @@ describe("MCPProxyRewriteTab", () => {
     expect(screen.getByLabelText("Name")).toHaveValue("find_repos");
   });
 
-  it("blocks saving when the gateway does not offer the rewrite policy", () => {
-    hoisted.catalog = { data: { data: [] }, isLoading: false };
+  it.each([
+    ["isn't listed", []],
+    ["is listed as one the gateways don't run", [{ name: "mcp-rewrite", version: "v1", unavailableReason: "x" }]],
+  ])("blocks saving when the rewrite policy %s", (_n, data) => {
+    hoisted.catalog = { data: { data }, isLoading: false };
     renderTab();
 
     fireEvent.click(toggle());

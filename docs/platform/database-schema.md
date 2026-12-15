@@ -182,6 +182,43 @@ Unique: (org_id, handle).
 
 - A create, update or delete raises `mcp_server.created|updated|deleted` for modules in the same transaction; a delete runs the modules' delete hooks for `mcp_server` and releases the server's secret. The AI Gateway's hooks refuse (409) while MCP proxies front the server.
 
+## Subscription plans
+
+### subscription_plans
+
+One row per plan of an organization: the conditions MCP proxies offer and subscriptions are on. A plan is never deleted, only deprecated (`deprecated_at`), so the AI Hub's subscriptions always find the plan they name. A developer portal's plans are copied in by the `ai-hub` module through `rt.Core()`.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| id | ID | no | PK. Gateways key plans by it. |
+| org_id | ID | no | The organization's id (no foreign key) |
+| handle | short text (40) | no | The API's `id`. Unique per organization. |
+| display_name | short text (255) | no | |
+| description | short text (1023) | yes | |
+| status | short text (20) | no | `ACTIVE` or `INACTIVE` |
+| expiry_time | time | yes | |
+| created_by, updated_by | short text (200) | yes | Empty for plans copied in by the webhook |
+| created_at, updated_at | time | no | A plan copied in by the webhook is dated when it was made at its source. |
+| source_changed_at | time | yes | When the plan last changed at the developer portal it was copied from, by the portal's clock; a webhook delivery of an earlier change changes nothing. Null for a plan made here. |
+| origin | short text (255) | no | Where the plan was made: `ai-control-plane`, or the name of the developer portal that copied it in (the AI Hub's `webhook_source_name`, `developer-portal` by default) |
+| deprecated_at | time | yes | When the plan was deprecated (by the portal's clock for a deletion there). A deprecated plan is kept, read only, for the subscriptions on it. Null while it is current. |
+
+Unique (org_id, handle) and (org_id, id).
+
+### subscription_plan_conditions
+
+The plan's conditions, in order.
+
+| Column | Type | Null | Notes |
+|---|---|---|---|
+| org_id, plan_id | ID | no | FK (org_id, plan_id) → subscription_plans(org_id, id) ON DELETE CASCADE |
+| condition_id | short text (63) | no | `requests`, `tool-calls`, `tokens`, or a custom id |
+| condition_type | short text (40) | no | `request-count`, `tool-call-count`, `token-count` or `custom` |
+| params | binary | no | The condition's JSON, stored as bytes as the other control planes store it: limit windows and `onExceed` for built-in types; the values of a custom condition |
+| sort_order | whole number | no | |
+
+PK (plan_id, condition_id).
+
 ## Managed resources
 
 ### managed_resources
@@ -569,38 +606,7 @@ Organizations are not deleted in AMP 2.x.
 
 ### AI Hub module tables
 
-The `ai-hub` module (`modules/aihub`) creates its eight tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
-
-**mod_ai_hub_subscription_plans**: one row per plan of an organization. A plan is never deleted, only deprecated (`deprecated_at`).
-
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| id | ID | no | PK. Gateways key plans by it. |
-| org_id | ID | no | The organization's id (no foreign key) |
-| handle | short text (40) | no | The API's `id`. Unique per organization. |
-| display_name | short text (255) | no | |
-| description | short text (1023) | yes | |
-| status | short text (20) | no | `ACTIVE` or `INACTIVE` |
-| expiry_time | time | yes | |
-| created_by, updated_by | short text (200) | yes | Empty for plans copied in by the webhook |
-| created_at, updated_at | time | no | A plan copied in by the webhook is dated when it was made at its source. |
-| source_changed_at | time | yes | When the plan last changed at the developer portal it was copied from, by the portal's clock; a webhook delivery of an earlier change changes nothing. Null for a plan made here. |
-| origin | short text (255) | no | Where the plan was made: `ai-control-plane`, or the name of the developer portal that copied it in (`webhook_source_name`, `developer-portal` by default) |
-| deprecated_at | time | yes | When the plan was deprecated (by the portal's clock for a deletion there). A deprecated plan is kept, read only, for the subscriptions on it. Null while it is current. |
-
-Unique (org_id, handle) and (org_id, id).
-
-**mod_ai_hub_subscription_plan_conditions**: the plan's conditions, in order.
-
-| Column | Type | Null | Notes |
-|---|---|---|---|
-| org_id, plan_id | ID | no | FK (org_id, plan_id) → mod_ai_hub_subscription_plans(org_id, id) ON DELETE CASCADE |
-| condition_id | short text (63) | no | `requests`, `tool-calls`, `tokens`, or a custom id |
-| condition_type | short text (40) | no | `request-count`, `tool-call-count`, `token-count` or `custom` |
-| params | binary | no | The condition's JSON, stored as bytes as the other control planes store it: limit windows and `onExceed` for built-in types; the values of a custom condition |
-| sort_order | whole number | no | |
-
-PK (plan_id, condition_id).
+The `ai-hub` module (`modules/aihub`) creates its six tables with its own migration, rendered from `modules/aihub/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They have no foreign keys into core tables: `org_id` holds the organization's id. `amp-core` doesn't have them. In `amp` they are created with every compiled-in module's tables (by `amp serve` on SQLite, by `schema.sql` on PostgreSQL), whether the module is on or off.
 
 **mod_ai_hub_subscriptions**: subscriptions to an MCP proxy on a plan, copied in from the developer portal where the subscriber subscribed. One per subscriber and MCP proxy. The subscription key is not in this table: it is in the core's `secrets` table at `subscriptions/<id>/token`, encrypted with the core's key, and gateways get it to hash.
 
@@ -611,7 +617,7 @@ PK (plan_id, condition_id).
 | source_id | short text (64) | no | The subscription's id at the portal. Unique per organization |
 | artifact_kind | short text (32) | no | `Mcp` |
 | artifact_handle | short text (255) | no | The MCP proxy's handle (the portal's `referenceId`) |
-| plan_id | ID | no | The plan's id |
+| plan_id | ID | no | The plan's id (`subscription_plans.id`, no foreign key: a plan is never deleted) |
 | subscriber_id | short text (255) | no | The subscriber at the portal. Unique per organization, artifact kind and handle |
 | status | short text (20) | no | `ACTIVE` or `INACTIVE` |
 | created_at, updated_at | time | no | |

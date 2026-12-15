@@ -9625,7 +9625,6 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
   /subscription-plans:
     get:
-      x-amp-module: ai-hub
       operationId: listSubscriptionPlans
       summary: List the organization's subscription plans, current ones first, then deprecated ones, each newest first
       parameters:
@@ -9652,8 +9651,6 @@ paths:
             minimum: 0
             default: 0
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -9664,9 +9661,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanListResponse"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
     post:
-      x-amp-module: ai-hub
       operationId: createSubscriptionPlan
       summary: Create a subscription plan
       requestBody:
@@ -9679,8 +9675,6 @@ paths:
             schema:
               $ref: "#/components/schemas/SubscriptionPlanDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "201":
           description: Created
           content:
@@ -9691,7 +9685,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanDocument"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
   /subscription-plans/{subscriptionPlanId}:
     parameters:
       - name: subscriptionPlanId
@@ -9701,12 +9695,9 @@ paths:
         schema:
           type: string
     get:
-      x-amp-module: ai-hub
       operationId: getSubscriptionPlan
       summary: Get a subscription plan, with what offers or uses it
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -9717,9 +9708,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanDocument"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
     put:
-      x-amp-module: ai-hub
       operationId: updateSubscriptionPlan
       summary: Update a subscription plan
       description: >-
@@ -9737,8 +9727,6 @@ paths:
             schema:
               $ref: "#/components/schemas/SubscriptionPlanDocument"
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: OK
           content:
@@ -9749,9 +9737,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanDocument"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
     delete:
-      x-amp-module: ai-hub
       operationId: deprecateSubscriptionPlan
       summary: Deprecate a subscription plan
       description: >-
@@ -9759,8 +9746,6 @@ paths:
         gateways still get it, but it can't be changed, offered or subscribed to again. Returns the deprecated plan.
         Deprecating a deprecated plan changes nothing.
       responses:
-        "501":
-          $ref: "#/components/responses/ModuleDisabled"
         "200":
           description: The deprecated plan
           content:
@@ -9771,7 +9756,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/SubscriptionPlanDocument"
         default:
-          $ref: "#/components/responses/AIHubError"
+          $ref: "#/components/responses/SubscriptionPlanError"
   /webhook-secrets:
     get:
       x-amp-module: ai-hub
@@ -12148,6 +12133,12 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/ModuleDisabledResponse"
+    SubscriptionPlanError:
+      description: Error
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/SubscriptionPlanErrorResponse"
     AIHubError:
       description: Error
       content:
@@ -17344,6 +17335,19 @@ components:
               type: integer
             limit:
               type: integer
+    SubscriptionPlanErrorResponse:
+      type: object
+      required: [status, code, message]
+      properties:
+        status:
+          type: string
+        code:
+          type: string
+        message:
+          type: string
+        trackingId:
+          type: string
+          description: Names an unexpected error in the server's logs.
     AIHubErrorResponse:
       type: object
       required: [status, code, message]
