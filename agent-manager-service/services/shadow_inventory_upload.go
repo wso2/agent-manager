@@ -50,10 +50,11 @@ type ShadowInventoryUpload struct {
 }
 
 // UploadInventory saves the agents of a Bring your own inventory file for
-// the connection, as a finished scan of that connection. The file is the
-// complete inventory, so the connection's agents that are not in it are
-// marked as no longer present. fileName is used only for its extension and
-// is never stored or logged. A file that cannot be used fails with
+// the connection, as a finished scan of that connection. Uploads add to the
+// inventory: an agent with an id already stored for the connection is
+// updated, an agent with a new id is added, and the connection's agents that
+// are not in the file are kept as they are. fileName is used only for its
+// extension and is never stored or logged. A file that cannot be used fails with
 // utils.ErrInvalidInput wrapping an *sa.InventoryFileError and saves nothing; a connection that is not a Bring
 // your own inventory connection is not found.
 func (s *shadowAgentService) UploadInventory(
@@ -106,9 +107,9 @@ func (s *shadowAgentService) UploadInventory(
 		CreatedAt:     now,
 		UpdatedAt:     now,
 	}
-	// The file lists the complete inventory: like a complete scan, the
-	// connection's agents it does not list are marked as gone.
-	apply := toShadowApply(scan, c, &sa.Result{Findings: file.Findings}, now, now, true, s.logger)
+	// Uploads add to the inventory: the connection's agents the file does not
+	// list keep their presence and evidence, so the apply is never complete.
+	apply := toShadowApply(scan, c, &sa.Result{Findings: file.Findings}, now, now, false, s.logger)
 
 	// The upload changes the organization's agents, so it is recorded
 	// fail-closed: nothing is saved unrecorded.
@@ -132,8 +133,6 @@ func (s *shadowAgentService) UploadInventory(
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			return nil, utils.ErrShadowConnectionNotFound
-		case errors.Is(err, utils.ErrShadowScanSuperseded):
-			return nil, err
 		default:
 			return nil, fmt.Errorf("failed to save the inventory: %w", err)
 		}

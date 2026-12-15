@@ -236,7 +236,7 @@ func TestInventoryRequiredFieldsAndIDs(t *testing.T) {
 	parseFails(t, "a.csv", []byte("\n\n"), "The file is empty")
 	parseFails(t, "a.csv", []byte("id,name\n\xff\xfe,bad\n"), "not UTF-8")
 
-	// A header alone is an empty inventory: every agent is gone.
+	// A header alone is an empty inventory: it adds and updates nothing.
 	out = parseOK(t, "a.csv", "id,name\n")
 	assert.Zero(t, out.AgentsRead)
 	assert.Empty(t, out.Findings)
@@ -1071,7 +1071,7 @@ func TestInventoryTemplates(t *testing.T) {
 }
 
 // A quote that is never closed fails the file instead of taking in the rows
-// after it, which would mark their agents as gone; a closed quote may still
+// after it, which would leave their agents out; a closed quote may still
 // span lines.
 func TestInventoryCSVQuotesAreStrict(t *testing.T) {
 	parseFails(t, "a.csv", []byte("id,name\na,\"Alpha\nb,Beta\nc,Gamma\n"), "The CSV file cannot be read")
@@ -1092,12 +1092,13 @@ func TestInventoryCSVDelimiterFromHeader(t *testing.T) {
 }
 
 // A row with an id and no name names the agent, and says that an agent an
-// earlier file listed is now marked as gone.
+// earlier file listed is kept as it was.
 func TestInventoryRowWithoutNameNamesTheAgent(t *testing.T) {
 	out := parseOK(t, "a.csv", "id,name\na,\nb,Beta\n")
 	require.Len(t, out.Problems, 1)
 	assert.Contains(t, out.Problems[0].Message, `"a"`)
-	assert.Contains(t, out.Problems[0].Message, "marked as gone")
+	assert.Contains(t, out.Problems[0].Message, "kept as it was")
+	assert.NotContains(t, out.Problems[0].Message, "gone")
 }
 
 // Rows that refer to one long shared string again and again are refused

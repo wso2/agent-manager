@@ -653,7 +653,7 @@ describe("FindingDetail", () => {
       "The agent and its evidence are deleted from Agent Manager.",
     );
     expect(confirmation.description).toContain("Nothing changes on the platform or repository");
-    expect(confirmation.description).toContain("a later scan lists the agent again");
+    expect(confirmation.description).toContain("a later scan or inventory file lists the agent again");
 
     act(() => confirmation.onConfirm());
     expect(hoisted.deleteAgentAsync).toHaveBeenCalledWith("f1");

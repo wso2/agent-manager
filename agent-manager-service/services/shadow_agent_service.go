@@ -109,8 +109,8 @@ type ShadowAgentService interface {
 		req *models.PublishShadowScanRequest) (*models.PublishShadowScanResponse, error)
 	// UploadInventory saves the agents of a Bring your own inventory file
 	// (JSON, CSV or Excel) for the connection, as a finished scan of it. The
-	// file is the complete inventory: the connection's agents not in it are
-	// marked as gone.
+	// file adds to the inventory: agents with a stored id are updated, new ids
+	// are added, and the connection's agents not in it are kept.
 	UploadInventory(ctx context.Context, ouID string, id uuid.UUID, fileName string, data []byte) (*ShadowInventoryUpload, error)
 	// CancelRunnerScan cancels a pending source code scan that will get no
 	// results, or a queued or running cloud scan.

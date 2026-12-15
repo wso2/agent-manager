@@ -3085,9 +3085,10 @@ UploadShadowInventory Upload an agent inventory file
 
 Saves the agents of a Bring your own inventory file (JSON, CSV or Excel
 .xlsx, at most 5 MB and 5,000 agents) for the connection, as a finished
-scan of that connection. The file is the complete inventory: agents of the
-connection that are not in it are marked as no longer present, as after a
-complete scan. Rows without an id or a name, and rows that repeat an id,
+scan of that connection. The file adds to the connection's inventory: an
+agent whose id is already stored is updated, an agent with a new id is
+added, and agents of the connection that are not in the file are kept as
+they are. Rows without an id or a name, and rows that repeat an id,
 are left out and reported; columns that are not in the format are ignored
 and never stored. The format comes from the file name's extension, or
 from the content when the extension is not .json, .csv or .xlsx.
@@ -3200,17 +3201,6 @@ func (a *ShadowAgentDiscoveryAPIService) UploadShadowInventoryExecute(r ApiUploa
 			return localVarReturnValue, localVarHTTPResponse, newErr
 		}
 		if localVarHTTPResponse.StatusCode == 404 {
-			var v ErrorResponse
-			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
-			if err != nil {
-				newErr.error = err.Error()
-				return localVarReturnValue, localVarHTTPResponse, newErr
-			}
-			newErr.error = formatErrorMessage(localVarHTTPResponse.Status, &v)
-			newErr.model = v
-			return localVarReturnValue, localVarHTTPResponse, newErr
-		}
-		if localVarHTTPResponse.StatusCode == 409 {
 			var v ErrorResponse
 			err = a.client.decode(&v, localVarBody, localVarHTTPResponse.Header.Get("Content-Type"))
 			if err != nil {

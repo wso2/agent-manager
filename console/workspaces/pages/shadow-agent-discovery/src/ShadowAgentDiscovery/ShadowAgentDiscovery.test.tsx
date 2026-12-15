@@ -3277,13 +3277,7 @@ describe("ConnectionEditor (Bring your own inventory links)", () => {
 });
 
 describe("inventory file helpers", () => {
-  it("explains a superseded upload and an audit outage", () => {
-    const superseded =
-      "A newer file was uploaded to this source while this one was being saved. " +
-      "Upload it again if it is the one you want.";
-    expect(
-      inventoryUploadErrorMessage(Object.assign(new Error(superseded), { status: 409 })),
-    ).toBe(superseded);
+  it("explains an audit outage", () => {
     expect(inventoryUploadErrorMessage(Object.assign(new Error("x"), { status: 503 }))).toBe(
       "Agent Manager couldn't record the upload in the audit log, so nothing was saved. " +
         "Try again later.",
