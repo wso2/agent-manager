@@ -71,7 +71,12 @@ import {
   type Budget,
   type BudgetPeriod,
 } from "@agent-management-platform/types";
-import { amount, formatUsdCents, type CostNames } from "../costFormat";
+import {
+  OTHER_KEYS,
+  amount,
+  formatUsdCents,
+  type CostNames,
+} from "../costFormat";
 import {
   groupFilterEntries,
   splitExpressions,
@@ -1000,7 +1005,6 @@ function Usages({ budget, orgName }: { budget: Budget; orgName?: string }) {
 }
 
 // How the server names the one entry that sums the API keys the viewer is not shown.
-const OTHER_KEYS = "Other keys";
 
 interface UsageRow {
   key: string;
