@@ -112,6 +112,7 @@ func toAny(ss []string) []any {
 func (f *fakeSyncThunder) complete() {
 	f.addResource("res-shadow", "shadow-agent", "res-amp", "read", "manage", "publish")
 	f.addResource("res-registry", "agent-registry", "res-amp", "read")
+	f.addResource("res-audit", "audit", "res-amp", "read")
 	f.addResource("res-events", "events", "res-amp", "read", "manage")
 	f.addRole("amp-role-shadow-scan-client", syncScanRoleName, []string{syncScanClientScope})
 	role := f.roles["amp-role-admin"]
@@ -300,9 +301,10 @@ func TestPlatformSync_NothingPresent_AddsEverything(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotEmpty(t, added)
 
-	assert.ElementsMatch(t, []string{"project", "shadow-agent", "agent-registry", "events"}, f.handles("res-amp"))
+	assert.ElementsMatch(t, []string{"project", "shadow-agent", "agent-registry", "audit", "events"}, f.handles("res-amp"))
 	assert.Equal(t, []string{"read", "manage", "publish"}, f.actionHandles("shadow-agent"))
 	assert.Equal(t, []string{"read"}, f.actionHandles("agent-registry"))
+	assert.Equal(t, []string{"read"}, f.actionHandles("audit"))
 	assert.Equal(t, []string{"read", "manage"}, f.actionHandles("events"))
 
 	admin := f.roles["amp-role-admin"]
@@ -382,6 +384,8 @@ func TestPlatformSync_PartlyPresent_AddsOnlyMissing(t *testing.T) {
 		"POST /resource-servers/rs-amp/resources/res-shadow/actions",
 		"POST /resource-servers/rs-amp/resources", // agent-registry
 		"POST /resource-servers/rs-amp/resources/new-",
+		"POST /resource-servers/rs-amp/resources", // audit
+		"POST /resource-servers/rs-amp/resources/new-",
 		"POST /resource-servers/rs-amp/resources", // events
 		"POST /resource-servers/rs-amp/resources/new-",
 		"POST /resource-servers/rs-amp/resources/new-",
@@ -406,8 +410,8 @@ func TestPlatformSync_PartlyPresent_AddsOnlyMissing(t *testing.T) {
 }
 
 // An install upgraded from a build whose sync already added the Shadow Agent
-// Discovery and Agent Registry permissions, but not Events: the sync adds the
-// events resource, its actions and their scopes, and nothing else.
+// Discovery, Agent Registry and Audit permissions, but not Events: the sync
+// adds the events resource, its actions and their scopes, and nothing else.
 func TestPlatformSync_EventsMissing_AddsOnlyEvents(t *testing.T) {
 	f := newFakeSyncThunder()
 	var withoutEvents []string
@@ -418,6 +422,7 @@ func TestPlatformSync_EventsMissing_AddsOnlyEvents(t *testing.T) {
 	}
 	f.addResource("res-shadow", "shadow-agent", "res-amp", "read", "manage", "publish")
 	f.addResource("res-registry", "agent-registry", "res-amp", "read")
+	f.addResource("res-audit", "audit", "res-amp", "read")
 	f.addRole("amp-role-shadow-scan-client", syncScanRoleName, []string{syncScanClientScope})
 	perms := f.roles["amp-role-admin"]["permissions"].([]any)[0].(map[string]any)
 	perms["permissions"] = append(perms["permissions"].([]any), toAny(withoutEvents)...)
@@ -442,6 +447,48 @@ func TestPlatformSync_EventsMissing_AddsOnlyEvents(t *testing.T) {
 	// The events resource, its two actions, the Admin role and each application.
 	assert.Len(t, f.writes, 3+1+len(syncApps), "writes: %v", f.writes)
 	assert.Len(t, added, 3+1+len(syncApps), "added: %v", added)
+}
+
+// An install upgraded from a build without the org audit trail: the sync adds
+// the audit resource, its read action, amp:audit:read on the Admin role and in
+// every application's scopes (as a fresh install's bootstrap does), and
+// nothing else.
+func TestPlatformSync_AuditMissing_AddsOnlyAudit(t *testing.T) {
+	f := newFakeSyncThunder()
+	const auditScope = "amp:audit:read"
+	var withoutAudit []string
+	for _, s := range syncScopes {
+		if s != auditScope {
+			withoutAudit = append(withoutAudit, s)
+		}
+	}
+	f.addResource("res-shadow", "shadow-agent", "res-amp", "read", "manage", "publish")
+	f.addResource("res-registry", "agent-registry", "res-amp", "read")
+	f.addResource("res-events", "events", "res-amp", "read", "manage")
+	f.addRole("amp-role-shadow-scan-client", syncScanRoleName, []string{syncScanClientScope})
+	perms := f.roles["amp-role-admin"]["permissions"].([]any)[0].(map[string]any)
+	perms["permissions"] = append(perms["permissions"].([]any), toAny(withoutAudit)...)
+	for _, id := range f.appOrder {
+		cfg := oauthConfigOf(f.apps[id])
+		cfg["scopes"] = append(cfg["scopes"].([]any), toAny(withoutAudit)...)
+	}
+	f.addApp("amp-shadow-scan-client", DefaultShadowScanClientID, []string{syncScanClientScope})
+
+	added, err := runSync(t, f, PlatformSyncOptions{ScanClientSecret: "scan-secret"})
+	require.NoError(t, err)
+
+	assert.Equal(t, []string{"read"}, f.actionHandles("audit"))
+	assert.Equal(t, append(append([]string{"amp:project:read"}, withoutAudit...), auditScope),
+		rolePerms(f.roles["amp-role-admin"]))
+	for _, a := range syncApps {
+		assert.Equal(t, append(append([]string{"openid", "amp:project:read"}, withoutAudit...), auditScope),
+			appScopes(f.apps[a.ID]), a.ID)
+	}
+	// The scan client only publishes; it never gets the audit scope.
+	assert.NotContains(t, f.appPuts, "amp-shadow-scan-client")
+	// The audit resource, its action, the Admin role and each application.
+	assert.Len(t, f.writes, 2+1+len(syncApps), "writes: %v", f.writes)
+	assert.Len(t, added, 2+1+len(syncApps), "added: %v", added)
 }
 
 func TestPlatformSync_ScanSecretMissing_SkipsScanClient(t *testing.T) {

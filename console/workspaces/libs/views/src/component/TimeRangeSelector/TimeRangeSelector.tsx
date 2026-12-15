@@ -55,7 +55,8 @@ export const MONITOR_TIME_RANGE_OPTIONS = [
 
 const CUSTOM_VALUE = "__custom__";
 const isValidDate = (d: Date | null): d is Date => isValid(d);
-const MAX_RANGE_MS = 14 * 24 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+const DEFAULT_MAX_RANGE_DAYS = 14;
 
 const fmtLabel = (iso: string) =>
     new Date(iso).toLocaleString(undefined, {
@@ -72,6 +73,11 @@ export interface TimeRangeSelectorProps {
     options: Array<{ value: string; label: string }>;
     onPresetChange: (value: string) => void;
     onCustomRangeApply: (startISO: string, endISO: string) => void;
+    /**
+     * How far back, and how wide, a custom range may reach, in days.
+     * Defaults to 14, the observability retention window.
+     */
+    maxRangeDays?: number;
 }
 
 export const TimeRangeSelector: React.FC<TimeRangeSelectorProps> = ({
@@ -81,7 +87,9 @@ export const TimeRangeSelector: React.FC<TimeRangeSelectorProps> = ({
     options,
     onPresetChange,
     onCustomRangeApply,
+    maxRangeDays = DEFAULT_MAX_RANGE_DAYS,
 }) => {
+    const maxRangeMs = maxRangeDays * DAY_MS;
     const anchorRef = useRef<HTMLDivElement>(null);
     const [popoverOpen, setPopoverOpen] = useState(false);
     const [draftStart, setDraftStart] = useState<Date | null>(null);
@@ -99,7 +107,7 @@ export const TimeRangeSelector: React.FC<TimeRangeSelectorProps> = ({
     };
 
     const now = new Date();
-    const minStart = new Date(now.getTime() - MAX_RANGE_MS);
+    const minStart = new Date(now.getTime() - maxRangeMs);
 
     const isApplyDisabled =
         !isValidDate(draftStart) ||
@@ -107,7 +115,7 @@ export const TimeRangeSelector: React.FC<TimeRangeSelectorProps> = ({
         draftStart < minStart ||
         draftEnd > now ||
         draftStart >= draftEnd ||
-        draftEnd.getTime() - draftStart.getTime() > MAX_RANGE_MS;
+        draftEnd.getTime() - draftStart.getTime() > maxRangeMs;
 
     const handleApply = () => {
         if (isApplyDisabled) return;

@@ -20,6 +20,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 
 	"github.com/google/uuid"
 
@@ -85,6 +86,9 @@ type Attempt struct {
 	eventID uuid.UUID
 	action  Action
 	base    []Option
+	// create marks an attempt started with BeginCreate: its resource id is
+	// recorded only on success.
+	create bool
 }
 
 // Begin writes an intent record synchronously, before an operation whose effect
@@ -98,6 +102,19 @@ type Attempt struct {
 // attempted and its result is unverified, which is strictly better than an
 // operation that left no trace at all.
 func Begin(ctx context.Context, action Action, opts ...Option) (*Attempt, error) {
+	return begin(ctx, action, opts, false)
+}
+
+// BeginCreate is Begin for an operation that creates the object it names, under
+// an id generated before the object is stored. The id is recorded only once the
+// object exists: the intent record, and the outcome record of a create that
+// failed, name the object by its name alone. Otherwise a create refused because
+// its name is taken would leave records naming an id that was never stored.
+func BeginCreate(ctx context.Context, action Action, opts ...Option) (*Attempt, error) {
+	return begin(ctx, action, opts, true)
+}
+
+func begin(ctx context.Context, action Action, opts []Option, create bool) (*Attempt, error) {
 	e := newEvent(ctx, action)
 	e.Outcome = OutcomeUnknown
 	for _, opt := range opts {
@@ -105,6 +122,9 @@ func Begin(ctx context.Context, action Action, opts ...Option) (*Attempt, error)
 	}
 	scopeFrom(ctx).applyTo(&e)
 	scopeFrom(ctx).markSemantic()
+	if create {
+		e.ResourceID = ""
+	}
 
 	if e.EventID == uuid.Nil {
 		e.EventID = uuid.New()
@@ -113,7 +133,7 @@ func Begin(ctx context.Context, action Action, opts ...Option) (*Attempt, error)
 		return nil, fmt.Errorf("audit: refusing %s because the intent record could not be written: %w",
 			action, err)
 	}
-	return &Attempt{eventID: e.EventID, action: action, base: opts}, nil
+	return &Attempt{eventID: e.EventID, action: action, base: opts, create: create}, nil
 }
 
 // Complete records the outcome of an attempt started with Begin.
@@ -128,7 +148,13 @@ func (a *Attempt) Complete(ctx context.Context, err error, opts ...Option) {
 	all = append(all, a.base...)
 	all = append(all, opts...)
 	all = append(all, Result(err), Detail("attemptEventId", a.eventID.String()))
-	Record(ctx, a.action, all...)
+	e := BuildEvent(ctx, a.action, all...)
+	// After BuildEvent, so a handler's annotation cannot put the id back.
+	if a.create && err != nil {
+		e.ResourceID = ""
+	}
+	scopeFrom(ctx).markSemantic()
+	FromContext(ctx).Record(ctx, e)
 }
 
 // newEvent builds the base event from the context alone: actor, org, source and
@@ -152,6 +178,14 @@ func newEvent(ctx context.Context, action Action) Event {
 		e.ActorOUID = claims.OuId
 		e.ActorTokenID = claims.ID
 		e.AuthMethod = "jwt-bearer"
+		// A client-credentials token is issued to the client itself, so its
+		// subject is its client id: a machine client (a scan or build token),
+		// not a user, even on a route that refuses it before any handler
+		// could name it.
+		if clientID := strings.TrimSpace(claims.ClientID); clientID != "" && strings.TrimSpace(claims.Sub) == clientID {
+			e.ActorType = ActorService
+			e.AuthMethod = "client-credentials"
+		}
 	}
 
 	if org, ok := orgctx.GetResolvedOrg(ctx); ok {
@@ -194,6 +228,19 @@ func newEvent(ctx context.Context, action Action) Event {
 		}
 		if authMethod != "" {
 			e.AuthMethod = authMethod
+		}
+	}
+	if surface := scopeFrom(ctx).identifiedSurface(); surface != "" {
+		e.Surface = surface
+	}
+	// The same surface has no org middleware either: the handler that
+	// authenticated the caller is also what knows its organization.
+	if ou := scopeFrom(ctx).org(); ou != "" {
+		if e.OUID == "" {
+			e.OUID = ou
+		}
+		if e.ActorOUID == "" {
+			e.ActorOUID = ou
 		}
 	}
 

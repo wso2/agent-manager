@@ -540,6 +540,8 @@ const maxShadowPublishBodyBytes = 8 << 20
 
 // PublishScanResults handles POST /shadow-agent-publisher/scans/{scanId}/results.
 func (c *shadowAgentController) PublishScanResults(w http.ResponseWriter, r *http.Request) {
+	// ShadowPublisherAuthMiddleware admitted the caller only with a scan token.
+	identifyPublisherCaller(r, "shadow-scan-token")
 	extendShadowUploadDeadlines(w, r)
 	id, req, sum, ok := decodeShadowScanResults(w, r)
 	if !ok {

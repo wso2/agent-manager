@@ -49,7 +49,7 @@ import (
 //			DestinationsByIDFunc: func(ctx context.Context, ouID string, ids []uuid.UUID) ([]models.EventDestination, error) {
 //				panic("mock out the DestinationsByID method")
 //			},
-//			FailStaleDeliveriesFunc: func(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
+//			FailStaleDeliveriesFunc: func(ctx context.Context, cutoff time.Time, reason string) ([]models.EventDelivery, error) {
 //				panic("mock out the FailStaleDeliveries method")
 //			},
 //			GetDeliveryFunc: func(ctx context.Context, destinationID uuid.UUID, eventID string) (*models.EventDelivery, error) {
@@ -138,7 +138,7 @@ type EventRepositoryMock struct {
 	DestinationsByIDFunc func(ctx context.Context, ouID string, ids []uuid.UUID) ([]models.EventDestination, error)
 
 	// FailStaleDeliveriesFunc mocks the FailStaleDeliveries method.
-	FailStaleDeliveriesFunc func(ctx context.Context, cutoff time.Time, reason string) (int64, error)
+	FailStaleDeliveriesFunc func(ctx context.Context, cutoff time.Time, reason string) ([]models.EventDelivery, error)
 
 	// GetDeliveryFunc mocks the GetDelivery method.
 	GetDeliveryFunc func(ctx context.Context, destinationID uuid.UUID, eventID string) (*models.EventDelivery, error)
@@ -862,7 +862,7 @@ func (mock *EventRepositoryMock) DestinationsByIDCalls() []struct {
 }
 
 // FailStaleDeliveries calls FailStaleDeliveriesFunc.
-func (mock *EventRepositoryMock) FailStaleDeliveries(ctx context.Context, cutoff time.Time, reason string) (int64, error) {
+func (mock *EventRepositoryMock) FailStaleDeliveries(ctx context.Context, cutoff time.Time, reason string) ([]models.EventDelivery, error) {
 	if mock.FailStaleDeliveriesFunc == nil {
 		panic("EventRepositoryMock.FailStaleDeliveriesFunc: method is nil but EventRepository.FailStaleDeliveries was just called")
 	}

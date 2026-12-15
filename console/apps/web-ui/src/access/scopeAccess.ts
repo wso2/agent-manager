@@ -95,6 +95,7 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   agent_build: { anyOf: ['amp:agent:build'] },
   agent_api_key_manage: { anyOf: ['amp:agent:api-key-manage'] },
   agent_token_manage: { anyOf: ['amp:agent:token-manage'] },
+  audit_read: { anyOf: ['amp:audit:read'] },
 };
 
 export function accessFromScopes(scopes: ReadonlySet<string>): FeatureAccessConfig {

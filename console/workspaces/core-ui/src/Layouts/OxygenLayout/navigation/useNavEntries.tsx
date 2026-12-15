@@ -50,6 +50,7 @@ import {
   RadioTower,
   ScanSearch,
   Library,
+  ScrollText,
 } from "@wso2/oxygen-ui-icons-react";
 import { absoluteRouteMap } from "@agent-management-platform/types";
 import {
@@ -125,6 +126,7 @@ const PLUGIN_LEVELS: Record<"org" | "project" | "component", NavLevel> = {
 function useBuildNavEntries(): NavEntry[] {
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
   const profileManagementEnabled = useFeatureFlag("enableProfileManagement");
+  const auditLogsEnabled = useFeatureFlag("enableAuditLogs");
   const { canView: canViewEnvironments } = useEnvironmentFeatures();
   const { canView: canViewGateways } = useGatewayFeatures();
   const { canView: canViewPipelines } = usePipelineFeatures();
@@ -161,6 +163,8 @@ function useBuildNavEntries(): NavEntry[] {
     shadowAgentsEnabled && (!enforced || scopes.has("amp:agent-registry:read"));
   const canSeeAgentIdentities = agentIdEnabled && hasAccess("agent_identity_read");
   const canSeeEvaluators = hasAccess("evaluator_read");
+  // The audit query API is authorized by its own amp:audit:read scope.
+  const canSeeAuditLogs = auditLogsEnabled && hasAccess("audit_read");
   const canSeeMcpServers = hasAccess("mcp_server_read");
 
   // Memoized on plain booleans, so callers (the top bar's breadcrumb model, the
@@ -396,6 +400,13 @@ function useBuildNavEntries(): NavEntry[] {
           : {},
       },
       {
+        id: "audit-logs",
+        label: "Audit logs",
+        icon: <ScrollText size={20} />,
+        afterSections: true,
+        routes: when(canSeeAuditLogs, "org", route(org.children.audit.path)),
+      },
+      {
         id: "settings",
         label: "Settings",
         icon: <Settings size={20} />,
@@ -413,6 +424,7 @@ function useBuildNavEntries(): NavEntry[] {
     agentIdEnabled,
     canSeeAgentIdentities,
     canSeeAgentRegistry,
+    canSeeAuditLogs,
     canSeeEvaluators,
     canSeeMcpServers,
     canSeeOrgEvents,

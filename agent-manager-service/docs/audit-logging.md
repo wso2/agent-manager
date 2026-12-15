@@ -82,7 +82,7 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `actionClass` | Coarse grouping for filtering and alerting. |
 | `severity` | `1` info · `2` notice · `3` warning · `4` critical. |
 | `outcome` | `success`, `failure`, `deny`, or `unknown` for an intent record whose outcome never arrived. |
-| `actorType` | `user` · `service` · `agent` · `gateway` · `system` · `anonymous`. |
+| `actorType` | `user` · `service` · `agent` · `gateway` · `system` · `anonymous`. A token whose subject is its own client id (a client-credentials token, such as a scan or build token) is a `service` with `authMethod` `client-credentials`, also on a route that refuses it before any handler runs. |
 | `actorId` | Who did it. For a user, the token subject — a Thunder user id, not an email or username (resolve it with `GET /api/v1/orgs/{orgName}/identities/users/{userId}`). For other actors: a gateway id, a publisher audience, or `system:<component>`. |
 | `actorOuId` | The actor's organization unit, from the token. |
 | `actorTokenId` | The token's `jti` — the join key to Thunder's login records (see [The authentication gap](#the-authentication-gap)). |
@@ -102,7 +102,7 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `requiredPermission` | The scope that gated the call, recorded on allow and deny alike. |
 | `details` | Per-action fields. Only keys the action declares survive; the rest are dropped and listed under `_droppedKeys`. |
 
-Every action may also carry the shared detail keys from `audit/schema.go`: `envelope` (a coverage-tier record), `attemptEventId` (a `Begin` outcome record), `tool` (MCP surface), `suppressedCount` (rate-limited `authn:failure`) and `_droppedKeys`. `pathParams` and `repeatCount` are declared but not set by any emit site today.
+Every action may also carry the shared detail keys from `audit/schema.go`: `envelope` (a coverage-tier record), `attemptEventId` (a `Begin` outcome record), `tool` (MCP surface), `suppressedCount` (rate-limited `authn:failure`) and `_droppedKeys`. A coverage-tier record also carries `pathParams`, the request's path parameters other than the org (`projName=payments`, `agentName=refund-agent`), and names what it acted on when no handler did: the object in the last path parameter (an update, delete or action on one object; a parameter named just `{id}` is read as an object of the collection before it, so `.../llm-proxies/{id}/deployments` names the LLM proxy), or the object a successful create returned (its `uuid` or `id`, and its `name`; its `name` or `handle` alone when it returns no id, as an object keyed by its name, such as a project, an agent or a deployment pipeline, does; a response id is masked like a path id). It never reads anything else from a response, and keeps no response but a non-credential create's. The resource is always an object of the action's type: the last path parameter that identifies one (so `gateway:assign-environment` on `.../gateways/{gatewayID}/environments/{envID}` names the gateway), or, for a create, the object the response returned. Otherwise the record names none, and `pathParams` gives the context. A path value is masked like any detail if it looks like a credential. `repeatCount` is declared but not set by any emit site today.
 
 ### Action taxonomy
 
@@ -118,7 +118,7 @@ Actions read as `<resource>:<verb>`. Most are the route's `rbac.Permission` verb
 
 ### Severity 4 — the events worth alerting on
 
-`authz:root-ou-bypass`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `role:*`, `group:*`, `user:*`, `api-key:create` / `:rotate` / `:revoke`, `git-secret:*`, `agent-identity:*`, `agent-token:*`, `gateway-token:*`, `service-account:*`, and `gateway:set-identity-provider` / `:remove-identity-provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `api-key:issue-test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:root-ou-bypass`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `role:*`, `group:*`, `user:*`, `api-key:create` / `:rotate` / `:revoke`, `git-secret:*`, `agent-identity:*`, `agent-identity-role:*`, `agent-identity-group:*`, `agent-token:*`, `gateway-token:*`, `service-account:*`, and `gateway:set-identity-provider` / `:remove-identity-provider` (changing which issuer a gateway trusts changes who can mint tokens it accepts). `api-key:issue-test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -198,6 +198,14 @@ The observability plane's default log retention is far shorter than the evidence
 
 This is the single most important thing to get right. Everything else here is already done for you.
 
+On installs that use the bundled OpenChoreo log module, the AMP observability extension does this: its `amp-fluent-bit` configuration copies these records (and the API gateway's traffic records) into dedicated `amp-audit-*` indices with a 186-day retention policy. See [`deployments/AUDIT_LOGS.md`](../../deployments/AUDIT_LOGS.md).
+
+### Reading the trail back
+
+`GET /api/v1/orgs/{orgName}/audit/events` (permission `audit:read`, held by the Agent Manager Admin role only) queries those indices and returns control-plane records and gateway traffic records in one normalised shape, scoped to the caller's organization: control-plane records by `ouId`, gateway records by the organization the gateway was configured with. Records written without an organization — `system:startup`, and internal-surface calls whose gateway could not be authenticated — are platform-level and are not returned to any organization; an authenticated gateway's internal calls (key-sync reads, the traffic-log relay) carry its organization. Records of platform-admin routes (those without `{orgName}`, such as the cross-org gateway failure summary) are stamped with the acting admin's own organization from the token, so they appear in the platform-admin organization's trail, to its `audit:read` holders, and not in the trail of the tenant whose data was read. Reading the trail is itself recorded (the route is in `sensitiveReadPaths`) as `audit:read`, with the search in `details`: the effective time range, the category, agent, project, environment, outcome and actor filters, the search text (at most 256 characters), the limit and sort, whether a cursor was sent (never its value), and the number of records returned and matched. That answers "who searched for agent X's records". Each read produces exactly one record: it carries the HTTP status the caller received (`statusCode`) as well as the search, and it replaces the route's envelope record. A rejected search is recorded as sent; when the controller could not parse a parameter (`limit`, `sort`, `startTime`, `endTime`), `details.rejectedParameter` names it. A request refused before the handler runs (for example a missing permission) is recorded by the envelope alone.
+
+The API reports each record's outcome as `SUCCESS`, `DENIED`, `FAILED` or `STARTED`. `STARTED` is an `audit.Begin` intent record (`outcome: "unknown"`); its result is the record whose `details.attemptEventId` names it, so `outcome=SUCCESS` does not count an attempt that went on to fail. A gateway record is `FAILED` for a status of 400 or more, an MCP JSON-RPC error, an A2A JSON-RPC error, and an A2A message (`SendMessage`, `SendStreamingMessage`) whose task ended `TASK_STATE_FAILED` or `TASK_STATE_REJECTED` although the call answered 200. A canceled task is not a failure, and reading a task that failed earlier (`GetTask`) is a successful read. A `STARTED` record with no linked result is an orphan (see [Reliability](#reliability)). The API is off unless `AUDIT_QUERY_ENABLED` is set; see Configuration.
+
 ### Tamper evidence
 
 Agent Manager has no write path back into the log store, so the collected copy is one the service itself cannot rewrite. That is a genuine property and it is the basis for treating the pipeline copy as authoritative. It is **not** protection against someone with write access to the log store itself — for that, use write-once storage or forward to a SIEM that platform administrators do not also administer.
@@ -248,6 +256,8 @@ Drops are counted and logged to the application log, at most once every 30 secon
 
 **The honest limit of "fail-closed" here:** a successful write means the record reached the process's output, not that it reached durable storage. This catches the common failure — the process is running but its sink is broken — but it is not the atomic "change and record commit together" guarantee a same-database write would give. `audit.Begin` therefore writes an *intent* record before an external mutation and an *outcome* record after. A record left at `outcome: "unknown"` means the process died mid-operation; that orphan is deliberate forensic signal, not a defect.
 
+**A create names its id only once the object exists.** A create whose id is generated before the row is stored uses `audit.BeginCreate`: the intent record, and the outcome record of a create that failed, name the object by its name alone, and only the success record carries the id. A create refused because its name is taken therefore leaves no record naming an id that was never stored. Event destinations, event subscriptions and Shadow Agent Discovery connections are created this way.
+
 **Where the intent record sits, and what that costs.** `audit.Begin` is placed immediately before the *commit point* — the irreversible external call — not at the top of the operation. In the multi-step lifecycle operations (`DeleteAgent`, `DeployAgent`, `PromoteAgent`) that means some local preparation has already run when the intent is written: secret references cleaned up, the Component CR updated, a target-environment config row upserted. If `Begin` fails there, the operation is refused *after* that preparation, and only the coverage-tier envelope records the attempt.
 
 This is a deliberate trade, not an oversight. Beginning at the top of those operations would mean every intermediate return path — and there are many, since each validates against OpenChoreo as it goes — has to resolve the attempt or leave a false `outcome: "unknown"` orphan. Orphans are the signal that the process died mid-operation; manufacturing them on ordinary validation failures would devalue the one thing they mean. The narrow placement keeps the orphan window at "we called OpenChoreo and did not learn the result", which is exactly the condition worth investigating.
@@ -266,6 +276,21 @@ The buffer is flushed on shutdown **after both HTTP servers stop**, so in-flight
 | `AUDIT_FLUSH_INTERVAL_MS` | `1000` | Maximum time an event waits before being written. |
 
 Helm: `agentManagerService.config.audit.*`.
+
+The read API (`GET /orgs/{orgName}/audit/events`):
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `AUDIT_QUERY_ENABLED` | `false` | Serve the read API. Off, it answers 503. |
+| `AUDIT_OPENSEARCH_URL` | `https://opensearch.openchoreo-observability-plane.svc.cluster.local:9200` | Log store base URL. No credentials, query or fragment. |
+| `AUDIT_OPENSEARCH_USERNAME` / `AUDIT_OPENSEARCH_PASSWORD` | — | Log store credentials; required when enabled. Use a read-only identity. |
+| `AUDIT_OPENSEARCH_INSECURE_SKIP_VERIFY` | `false` | Skip TLS verification (self-signed local clusters only). |
+| `AUDIT_INDEX_PATTERN` | `amp-audit-*` | Indices searched. |
+| `AUDIT_OPENSEARCH_TIMEOUT_SECONDS` | `15` | Per-query timeout. |
+| `AUDIT_TOKEN_FINGERPRINT_KEY` | — | The gateway's `traffic_logging.token_fingerprint_key`. When set, an API-key call's fingerprint is joined to the key and its owning agent. |
+| `AUDIT_GATEWAY_NAMESPACE_FALLBACK` | `false` | Scope gateway records that carry no `gateway.organization` by the `<org>-` namespace prefix. Only safe where no org handle is a hyphenated extension of another. |
+
+Helm: `agentManagerService.config.auditQuery.*`.
 
 ## Adding a semantic event
 
@@ -325,6 +350,12 @@ The operations below emit a record describing what actually changed, not just th
 | Shadow Agent Discovery | `shadow-scan-token:issue` (a pending source code scan and the organization-scoped scan token its scan command publishes with, obtained with the scan client `AMP_SHADOW_RUNNER_CLIENT_ID`; the token is returned once and never recorded) | Fail-closed |
 | Shadow Agent Discovery | `shadow-scan:publish` (a source code scan command publishing the code agents it found and the repositories it scanned, through the scan publisher endpoint, with service actor the client its scan token was issued to, `AMP_SHADOW_RUNNER_CLIENT_ID`; or a signed-in user uploading its results file from the console, `POST .../shadow-agents/scans/{scanId}/results`, with the user as actor; agents and repositories are counted, never named) | Fail-closed |
 | Shadow Agent Discovery | `shadow-inventory:upload` (a signed-in user uploading a Bring your own inventory file, `POST .../shadow-agents/connections/{connectionId}/inventory`: a finished scan of the connection whose agents replace the ones it listed; the file's name and contents are never recorded, its format and agent counts are) | Fail-closed |
+| Shadow Agent Discovery | `shadow-connection:test`, `shadow-scan:create` / `:cancel` / `:delete` / `:clear`, `shadow-finding:onboard` / `:hide` / `:delete` / `:clear` (by connection, scan or finding id, provider and counts; discovered agents are counted or referenced by finding id, never named, and provider messages are never recorded) | Fail-open |
+| Shadow Agent Discovery | `system:shadow-scan-finished` (a cloud scan the background scanner ran to an end with the connections' stored credentials; system actor, on behalf of the user who queued it; failure when every connection failed or it gave up) | Fail-open |
+| Events | `event-destination:test` (a test send; its reply is not recorded), `system:event-delivery` (the end of each delivery to a destination: delivered, every attempt failed, or skipped because nothing wants the event any more or its destination was deleted, or failed as `lost` when its job was lost and the hourly prune gave it up after 6 hours without activity, with `reason`; a skipped delivery has no `statusCode`, nor a lost one whose attempts got no reply, a deleted destination no `destinationKind`, and when the delivery log went with the destination before the event came up again, its `attempts` and `subscriptions` are left out too; never the body, the destination URL or its error text) | Fail-open |
+| Monitor alerting | `system:monitor-alert-fired` (an alert a run triggered, once its new deliveries are queued; a redelivered run event records nothing) | Fail-open |
+| Platform ThunderID | `system:thunder-sync` (the Thunder sync Job of an install or upgrade: the scopes, Admin role permissions, application scopes and clients it added, or that it failed) | Fail-open |
+| Self-hosted gateways | `gateway:relay-traffic-logs` (a self-hosted gateway relaying its traffic-log lines; once per 5 minutes per gateway and status class) | Fail-open |
 | Gateways | `gateway:delete`, `gateway:set-identity-provider`, `gateway:remove-identity-provider` | Fail-closed |
 | Gateways | `gateway:create` / `:update` / `:assign-environment` / `:unassign-environment` | Fail-open |
 | Internal | `gateway:push-manifest`, `api-key:sync` (bulk sync, coalesced per gateway) | Fail-open |
@@ -334,6 +365,7 @@ The operations below emit a record describing what actually changed, not just th
 | Per-config API keys | `api-key:create` / `:rotate` / `:revoke` (model-config, mcp-config) | Fail-closed |
 | Monitors | `monitor:create` / `:update` / `:delete` / `:start` / `:stop` / `:rerun` | Fail-open |
 | Monitors | `monitor:run-failed` (scheduler, system actor) | Fail-open |
+| Audit trail | `audit:read` (search parameters and result count) | Fail-open |
 
 Three of these carry detail worth calling out:
 
@@ -373,6 +405,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `api-key:revoke` | credential | 4 critical | `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
 | `api-key:rotate` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
 | `api-key:sync` | read | 2 notice | `keyCount` |
+| `audit:read` | read | 2 notice | `actor`, `agents`, `categories`, `cursorUsed`, `endTime`, `environment`, `limit`, `outcomes`, `project`, `resultCount`, `search`, `searchTruncated`, `sort`, `startTime`, `totalMatched` |
 | `authn:failure` | authn | 3 warning | `authHeader`, `reason` |
 | `authz:deny` | authz | 3 warning | `grantedScopes`, `imageId`, `missingScope`, `reason` |
 | `authz:root-ou-bypass` | authz | 4 critical | `rootOUBypass` |
@@ -382,7 +415,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `event-destination:create` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
 | `event-destination:delete` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
 | `event-destination:rotate-secret` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
-| `event-destination:test` | config | 2 notice | — |
+| `event-destination:test` | config | 2 notice | `availability`, `delivered`, `destination`, `kind`, `projects`, `statusCode` |
 | `event-destination:update` | credential | 4 critical | `availability`, `destination`, `kind`, `projects` |
 | `event-subscription:create` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
 | `event-subscription:delete` | config | 2 notice | `allEvents`, `destinationId`, `enabled`, `environments`, `eventCount`, `scope` |
@@ -418,13 +451,26 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `role:unassign` | identity | 4 critical | `assigneeCount`, `assigneeTypes`, `assignees`, `roleName` |
 | `service-account:configure` | credential | 4 critical | `clientId`, `environment` |
 | `service-account:remove` | credential | 4 critical | `environment` |
+| `shadow-connection:test` | config | 2 notice | `checks`, `failedChecks`, `ok`, `provider` |
+| `shadow-finding:clear` | config | 2 notice | `deleted` |
+| `shadow-finding:delete` | config | 2 notice | — |
+| `shadow-finding:hide` | config | 2 notice | `hidden` |
+| `shadow-finding:onboard` | config | 2 notice | `agentName`, `projectName` |
 | `shadow-inventory:upload` | config | 2 notice | `agents`, `agentsRead`, `format`, `ignoredColumns`, `leftOut`, `provider`, `scanId` |
 | `shadow-scan-token:issue` | credential | 4 critical | `aiReview`, `clientId`, `provider`, `scanId` |
+| `shadow-scan:cancel` | config | 2 notice | `previousStatus`, `scanId` |
+| `shadow-scan:clear` | config | 2 notice | `deleted` |
+| `shadow-scan:create` | config | 2 notice | `connections`, `providers`, `scanId` |
+| `shadow-scan:delete` | config | 2 notice | `scanId` |
 | `shadow-scan:publish` | config | 2 notice | `agents`, `complete`, `failedRepositories`, `provider`, `scanId`, `scannedRepositories` |
 | `system:agent-identity-exhausted` | credential | 3 warning | `agentName`, `environment`, `reason` |
 | `system:agent-identity-provisioned` | credential | 2 notice | `agentName`, `clientId`, `environment` |
 | `system:audit-dropped` | system | 4 critical | `droppedTotal`, `sink` |
+| `system:event-delivery` | config | 2 notice | `agentName`, `attempts`, `destinationKind`, `eventId`, `eventScope`, `eventType`, `monitorAlert`, `reason`, `statusCode`, `status`, `subscriptions` |
+| `system:monitor-alert-fired` | config | 2 notice | `agentName`, `alertId`, `breachedThresholds`, `deliveries`, `eventId`, `monitorId`, `monitorName`, `notifications`, `runFailed` |
+| `system:shadow-scan-finished` | config | 2 notice | `agents`, `attempts`, `connections`, `failedConnections`, `gaveUp`, `providers`, `scanId`, `status` |
 | `system:startup` | system | 2 notice | `instance`, `sinks`, `version` |
+| `system:thunder-sync` | identity | 4 critical | `changed`, `changes` |
 | `user:create` | identity | 4 critical | `attributeCount`, `attributeKeys`, `containsSensitiveKey`, `email`, `groups`, `userType`, `username` |
 | `user:delete` | identity | 4 critical | `username` |
 | `user:invite` | identity | 4 critical | `attributeCount`, `attributeKeys`, `containsSensitiveKey`, `email`, `groups`, `userType`, `username` |
@@ -1292,7 +1338,7 @@ No semantic emit: the coverage envelope for the gateway bulk-sync routes, coales
 <details>
 <summary><code>authn:failure</code> — Record · `audit/authn.go:110`</summary>
 
-REST edge. The internal gateway server records its own (`controllers/gateway_internal_audit.go`) with surface `internal`, actor `gateway` and auth method `api-key`.
+REST edge. The internal gateway server records its own (`controllers/gateway_internal_audit.go`) with surface `internal`, actor `gateway`, auth method `api-key` and the gateway's organization, so the org-scoped audit API returns them. The publisher routes (build and scan tokens) record their caller as actor `service` with auth method `build-token` or `shadow-scan-token` on surface `publisher`, on calls the publish handler refuses or repeats as on accepted ones. A call its token middleware refuses before the handler (not a scan or build token at all) is recorded as the token's caller, a user, on surface `api`.
 
 ```json
 {

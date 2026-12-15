@@ -86,6 +86,11 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "audit": {
+          "path": "/org/:orgId/audit",
+          "wildPath": "/org/:orgId/audit/*",
+          "children": {}
+        },
         "llmProviders": {
           "path": "/organizations/:orgId/llm-providers",
           "wildPath": "/organizations/:orgId/llm-providers/*",

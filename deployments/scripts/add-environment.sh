@@ -1,4 +1,20 @@
 #!/bin/bash
+# Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+#
+# Choreo Labs licenses this file to you under the Apache License,
+# Version 2.0 (the "License"); you may not use this file except
+# in compliance with the License.
+# You may obtain a copy of the License at
+#
+# http://www.apache.org/licenses/LICENSE-2.0
+#
+# Unless required by applicable law or agreed to in writing,
+# software distributed under the License is distributed on an
+# "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+# KIND, either express or implied.  See the License for the
+# specific language governing permissions and limitations
+# under the License.
+
 # shellcheck source-path=SCRIPTDIR
 set -euo pipefail
 
@@ -55,6 +71,15 @@ set -euo pipefail
 #     published gateway URL, for a topology none of the recorded values describe.
 #   - AMS_CONFIGMAP_NAME / AMS_CONFIGMAP_NAMESPACE (default: amp-api / wso2-amp):
 #     where the recorded values above are read from on a non-default release.
+#   - AUDIT_TRAFFIC_LOGGING (default: auto): auto|true|false. Gateway traffic
+#     logging for the audit trail. auto turns it on when the install has audit
+#     logs, which the shared token fingerprint key Secret
+#     (AUDIT_FINGERPRINT_SECRET, default amp-audit-token-fingerprint) in
+#     AMS_CONFIGMAP_NAMESPACE shows; the key is copied beside each gateway so its
+#     API-key calls are attributed. true turns it on without that key (the chart
+#     generates one, and API-key calls are not attributed to their agents).
+#     The records carry the audit fields only on a gateway image built with
+#     them (deployments/AUDIT_LOGS.md), as for the installer's default gateway.
 #   - IDP_SKIP_TLS_VERIFY (default: true): skipTlsVerify for the seeded env-Thunder identity provider.
 #   - IDP_SECRET_NAMESPACE (default: DATA_PLANE_NS, else openchoreo-data-plane): namespace
 #     holding the gateway-idp-credentials Secret copied beside each gateway.
@@ -823,6 +848,72 @@ else
     exit 1
 fi
 
+# --- Audit traffic logging ---
+# The installer turns gateway traffic logging on for the default environment
+# when audit logs are installed, and shares one token fingerprint key between
+# that gateway and Agent Manager. A gateway added here does the same, so calls
+# through it are in the audit trail and its API-key calls are attributed.
+AUDIT_TRAFFIC_LOGGING="${AUDIT_TRAFFIC_LOGGING:-auto}"
+AUDIT_FINGERPRINT_SECRET="${AUDIT_FINGERPRINT_SECRET:-amp-audit-token-fingerprint}"
+AUDIT_FINGERPRINT_KEY_B64=""
+
+# Reads the shared fingerprint key (base64, as stored) from Agent Manager's
+# namespace. Returns 0 when found, 2 when the Secret does not exist, 1 on any
+# other failure.
+read_audit_fingerprint_key() {
+    local err
+    err="$(mktemp)"
+    if ! AUDIT_FINGERPRINT_KEY_B64="$(kubectl get secret "${AUDIT_FINGERPRINT_SECRET}" -n "${AMS_CONFIGMAP_NAMESPACE}" \
+        -o jsonpath='{.data.fingerprint-key}' 2>"${err}")"; then
+        AUDIT_FINGERPRINT_KEY_B64=""
+        if grep -q 'NotFound' "${err}"; then rm -f "${err}"; return 2; fi
+        cat "${err}" >&2; rm -f "${err}"; return 1
+    fi
+    rm -f "${err}"
+    [ -n "${AUDIT_FINGERPRINT_KEY_B64}" ] || return 2
+}
+
+# Copies the shared fingerprint key beside a gateway: the chart mounts it from
+# the gateway's own namespace. The key goes through stdin, never the arguments.
+copy_audit_fingerprint_key() {   # <namespace>
+    printf 'apiVersion: v1\nkind: Secret\nmetadata:\n  name: %s\ndata:\n  fingerprint-key: %s\n' \
+        "${AUDIT_FINGERPRINT_SECRET}" "${AUDIT_FINGERPRINT_KEY_B64}" | kubectl apply -n "$1" -f - > /dev/null
+}
+
+AUDIT_ENABLED=false
+case "${AUDIT_TRAFFIC_LOGGING}" in
+    auto|true)
+        AUDIT_KEY_RC=0
+        read_audit_fingerprint_key || AUDIT_KEY_RC=$?
+        if [ "${AUDIT_KEY_RC}" -eq 0 ]; then
+            AUDIT_ENABLED=true
+        elif [ "${AUDIT_TRAFFIC_LOGGING}" = "true" ]; then
+            AUDIT_ENABLED=true
+            echo "⚠️  ${AMS_CONFIGMAP_NAMESPACE}/${AUDIT_FINGERPRINT_SECRET} not found or not readable: this gateway's API-key calls will not be attributed to their agents in the audit trail."
+        elif [ "${AUDIT_KEY_RC}" -eq 1 ]; then
+            echo "⚠️  Could not read ${AMS_CONFIGMAP_NAMESPACE}/${AUDIT_FINGERPRINT_SECRET}; gateway traffic logging stays off. Set AUDIT_TRAFFIC_LOGGING=true to turn it on anyway."
+        else
+            echo "ℹ️  No ${AMS_CONFIGMAP_NAMESPACE}/${AUDIT_FINGERPRINT_SECRET} (audit logs not installed): gateway traffic logging stays off."
+        fi
+        ;;
+    false) ;;
+    *)
+        echo "❌ AUDIT_TRAFFIC_LOGGING must be auto, true or false (got '${AUDIT_TRAFFIC_LOGGING}')." >&2
+        exit 1
+        ;;
+esac
+if [ "${AUDIT_ENABLED}" = "true" ]; then
+    echo "📝 Gateway traffic logging for the audit trail is on"
+    HELM_ARGS+=(--set audit.trafficLogging.enabled=true)
+    if [ -n "${AUDIT_FINGERPRINT_KEY_B64}" ]; then
+        copy_audit_fingerprint_key "${GATEWAY_NAMESPACE}" || {
+            echo "❌ Could not copy ${AUDIT_FINGERPRINT_SECRET} into '${GATEWAY_NAMESPACE}'." >&2
+            exit 1
+        }
+        HELM_ARGS+=(--set audit.trafficLogging.fingerprintKeySecret.name="${AUDIT_FINGERPRINT_SECRET}")
+    fi
+fi
+
 if [ "$THUNDER_PROVISIONED" = "true" ]; then
     # Per-env Thunder JWKS wiring: the gateway's ThunderKeyManager must trust the
     # JWT tokens minted by THIS environment's Thunder (not the shared platform Thunder).
@@ -908,6 +999,13 @@ if [ "$GATEWAY_TOPOLOGY" = "split" ]; then
     if [ "${IDP_SECRET_COPIED}" = "true" ]; then
         copy_idp_secret "${EGRESS_NAMESPACE}" || {
             echo "❌ Could not copy ${IDP_SECRET_NAMESPACE}/gateway-idp-credentials into '${EGRESS_NAMESPACE}'." >&2
+            exit 1
+        }
+    fi
+    # The egress release shares HELM_ARGS, so it also mounts the fingerprint key.
+    if [ "${AUDIT_ENABLED}" = "true" ] && [ -n "${AUDIT_FINGERPRINT_KEY_B64}" ]; then
+        copy_audit_fingerprint_key "${EGRESS_NAMESPACE}" || {
+            echo "❌ Could not copy ${AUDIT_FINGERPRINT_SECRET} into '${EGRESS_NAMESPACE}'." >&2
             exit 1
         }
     fi

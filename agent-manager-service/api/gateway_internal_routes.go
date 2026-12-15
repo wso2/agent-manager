@@ -50,6 +50,10 @@ func RegisterGatewayInternalRoutes(rr *middleware.RouteRegistrar, ctrl controlle
 	// AI applications endpoint (bulk-sync for per-consumer rate limiting)
 	rr.HandleFuncWithValidation("GET /applications", ctrl.GetApplications)
 
+	// A self-hosted gateway's traffic-log lines for the audit trail (its
+	// traffic_logging "http" sink). Registered before the {gatewayId} route.
+	rr.HandleFuncWithValidation("POST /gateways/traffic-logs", ctrl.IngestTrafficLogs)
+
 	// Gateway manifest endpoint
 	rr.HandleFuncWithValidation("POST /gateways/{gatewayId}/manifest", ctrl.PushGatewayManifest)
 

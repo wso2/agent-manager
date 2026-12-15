@@ -44,6 +44,11 @@ export interface FeatureFlags {
   externallyManagedGateway: boolean;
   /** Deployment pipelines are managed outside the console; hides their pages. */
   externallyManagedPipeline: boolean;
+  /**
+   * Shows the organization Audit Logs page and its navigation entry. Off by default
+   * until the audit query API is deployed alongside the console.
+   */
+  enableAuditLogs: boolean;
 }
 
 /**
@@ -111,6 +116,8 @@ export interface FeatureAccessConfig {
   agent_api_key_manage: boolean;
   /** Generate agent access tokens. */
   agent_token_manage: boolean;
+  /** Read the organization audit trail (amp:audit:read). */
+  audit_read: boolean;
 }
 
 export type FeatureFlagKey = keyof FeatureFlags;

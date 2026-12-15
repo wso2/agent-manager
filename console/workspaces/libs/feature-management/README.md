@@ -43,7 +43,8 @@ Each resource has `<resource>_read` and `<resource>_write` (create, update, dele
 
 Some actions have their own permission and so their own key: `gateway_token_write`
 (self-hosted gateway registration tokens), and `member_read`, `member_invite` and
-`member_remove` (organization users).
+`member_remove` (organization users), and `audit_read` (the organization audit
+trail, `amp:audit:read`).
 
 Deployments also use `agent_deploy` (non-production environments),
 `agent_deploy_production` (production, on top of `agent_deploy`) and `agent_suspend`.

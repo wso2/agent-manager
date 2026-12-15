@@ -21,6 +21,7 @@ import (
 	"errors"
 	"net/http"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -130,6 +131,10 @@ func (c *mcpProxyScopeController) CreateMCPProxyScope(w http.ResponseWriter, r *
 	}
 
 	log.Info("CreateMCPProxyScope: completed", "ouID", ouID, "proxyID", proxyID, "action", body.Action)
+	// The response carries no id or name the audit record could read: the
+	// scope is keyed by its action, as on its update and delete routes
+	// ({scopeAction}), and named by its token scope string.
+	audit.Annotate(ctx, "scope", audit.MaskSecretShaped(result.Scope.Action), result.Scope.ScopeString(result.ProxyHandle))
 	utils.WriteSuccessResponse(w, http.StatusCreated, toMCPProxyScopeResponse(result.ProxyHandle, result.Scope))
 }
 

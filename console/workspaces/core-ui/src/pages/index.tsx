@@ -216,6 +216,13 @@ export const LazyGatewaysOrg = lazy(() =>
   }))
 );
 
+// Audit Logs
+export const LazyAuditLogsOrg = lazy(() =>
+  import("@agent-management-platform/audit-logs").then((m) => ({
+    default: m.metaData.levels!.organization as ComponentType,
+  }))
+);
+
 // Shadow Agent Discovery
 export const LazyShadowAgentDiscoveryOrg = lazy(() =>
   import("@agent-management-platform/shadow-agent-discovery").then((m) => ({

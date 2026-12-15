@@ -256,7 +256,7 @@ func (s *shadowAgentService) CreateConnection(ctx context.Context, ouID string, 
 	}
 	// A source host or an uploaded inventory stores no secret, so creating
 	// one changes none.
-	attempt, err := audit.Begin(ctx, audit.ActionShadowConnectionCreate,
+	attempt, err := audit.BeginCreate(ctx, audit.ActionShadowConnectionCreate,
 		connectionAuditOpts(ouID, c, spec.HoldsCredential())...)
 	if err != nil {
 		return nil, err
@@ -477,6 +477,22 @@ func (s *shadowAgentService) TestConnection(ctx context.Context, ouID string, id
 	if err := s.repo.SaveConnectionTest(ctx, ouID, id, s.now().UTC(), result); err != nil {
 		return nil, fmt.Errorf("failed to save the test result: %w", err)
 	}
+	failed := 0
+	for i := range result.Checks {
+		if o := result.Checks[i].Outcome; o != models.ShadowCallOK && o != models.ShadowCallSkipped {
+			failed++
+		}
+	}
+	// The stored credential was used against the provider. The checks'
+	// messages come from the provider and are left out.
+	audit.Record(ctx, audit.ActionShadowConnectionTest,
+		audit.Org(ouID),
+		audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name),
+		audit.Detail("provider", c.Provider),
+		audit.Detail("ok", result.OK),
+		audit.Detail("checks", len(result.Checks)),
+		audit.Detail("failedChecks", failed),
+	)
 	return &result, nil
 }
 
@@ -694,15 +710,43 @@ func connectionAuditOpts(ouID string, c *models.ShadowConnection, secretChanged 
 		audit.Detail("provider", c.Provider),
 		audit.Detail("secretChanged", secretChanged),
 	}
-	if spec, ok := sa.Provider(c.Provider); ok && len(spec.Endpoints) > 0 {
+	if ep := auditConnectionEndpoint(c); ep != "" {
 		// Scheme and host only.
-		ep := strings.NewReplacer("{", "", "}", "").Replace(c.Config.Endpoints[spec.Endpoints[0].Key])
 		opts = append(opts, audit.Detail("endpoint", sa.Origin(ep)))
 	}
 	if c.ID != uuid.Nil {
 		opts = append(opts, audit.ResourceNamed(audit.ResourceShadowConnection, c.ID.String(), c.Name))
 	}
 	return opts
+}
+
+// auditConnectionEndpoint returns the first endpoint the connection actually
+// calls, with its placeholders' braces removed. An endpoint gated by an option
+// (Bedrock's STS by a role, its services by their checkboxes) counts only when
+// that option is on: the first endpoint in the catalog is not always used, and
+// recording it named a host the credentials never went to.
+func auditConnectionEndpoint(c *models.ShadowConnection) string {
+	spec, ok := sa.Provider(c.Provider)
+	if !ok {
+		return ""
+	}
+	options := map[string]bool{}
+	for k, v := range shadowSettingsOf(c.Provider, c.Config) {
+		switch val := v.(type) {
+		case bool:
+			options[k] = val
+		case string:
+			options[k] = strings.TrimSpace(val) != ""
+		}
+	}
+	for _, ep := range spec.Endpoints {
+		raw := strings.TrimSpace(c.Config.Endpoints[ep.Key])
+		if raw == "" || !sa.OptionActive(ep.Option, options) {
+			continue
+		}
+		return strings.NewReplacer("{", "", "}", "").Replace(raw)
+	}
+	return ""
 }
 
 func viewOfConnection(c *models.ShadowConnection) ShadowConnectionView {
@@ -1228,6 +1272,10 @@ func (s *shadowAgentService) CreateScan(
 		scannable[all[i].ID] = !ok || spec.CloudScanned()
 		fileUpload[all[i].ID] = ok && spec.FileUpload
 	}
+	providerOf := map[string]string{}
+	for i := range all {
+		providerOf[all[i].ID.String()] = all[i].Provider
+	}
 	ids := []string{}
 	if len(connectionIDs) == 0 {
 		for i := range all {
@@ -1273,7 +1321,29 @@ func (s *shadowAgentService) CreateScan(
 		}
 		return nil, fmt.Errorf("failed to queue the scan: %w", err)
 	}
+	audit.Record(ctx, audit.ActionShadowScanCreate,
+		audit.Org(ouID),
+		audit.Resource(audit.ResourceShadowScan, scan.ID.String()),
+		audit.Detail("scanId", scan.ID.String()),
+		audit.Detail("connections", len(ids)),
+		audit.Detail("providers", shadowScanProviders(ids, providerOf)),
+	)
 	return scan, nil
+}
+
+// shadowScanProviders returns the sorted, distinct providers of the
+// connections a scan covers.
+func shadowScanProviders(connectionIDs []string, providerOf map[string]string) []string {
+	seen := map[string]bool{}
+	out := []string{}
+	for _, id := range connectionIDs {
+		if p := providerOf[id]; p != "" && !seen[p] {
+			seen[p] = true
+			out = append(out, p)
+		}
+	}
+	sort.Strings(out)
+	return out
 }
 
 func (s *shadowAgentService) ListScans(
@@ -1297,6 +1367,7 @@ func (s *shadowAgentService) ClearScans(ctx context.Context, ouID string) (int, 
 	if err != nil {
 		return 0, fmt.Errorf("failed to clear scans: %w", err)
 	}
+	audit.Record(ctx, audit.ActionShadowScanClear, audit.Org(ouID), audit.Detail("deleted", int(n)))
 	return int(n), nil
 }
 
@@ -1304,6 +1375,10 @@ func (s *shadowAgentService) DeleteScan(ctx context.Context, ouID string, id uui
 	err := s.repo.DeleteScan(ctx, ouID, id)
 	switch {
 	case err == nil:
+		audit.Record(ctx, audit.ActionShadowScanDelete,
+			audit.Org(ouID),
+			audit.Resource(audit.ResourceShadowScan, id.String()),
+			audit.Detail("scanId", id.String()))
 		return nil
 	case errors.Is(err, gorm.ErrRecordNotFound):
 		return utils.ErrShadowScanNotFound
@@ -1412,6 +1487,8 @@ func (s *shadowAgentService) DeleteFinding(ctx context.Context, ouID string, id 
 	if !found {
 		return utils.ErrShadowFindingNotFound
 	}
+	audit.Record(ctx, audit.ActionShadowFindingDelete,
+		audit.Org(ouID), audit.Resource(audit.ResourceShadowFinding, id.String()))
 	return nil
 }
 
@@ -1431,6 +1508,10 @@ func (s *shadowAgentService) SetFindingHidden(
 			return nil, fmt.Errorf("failed to change the agent's listing: %w", err)
 		}
 	}
+	audit.Record(ctx, audit.ActionShadowFindingHide,
+		audit.Org(ouID),
+		audit.Resource(audit.ResourceShadowFinding, id.String()),
+		audit.Detail("hidden", hidden))
 	return s.GetFinding(ctx, ouID, id)
 }
 
@@ -1439,6 +1520,7 @@ func (s *shadowAgentService) DeleteFindings(ctx context.Context, ouID string) (i
 	if err != nil {
 		return 0, fmt.Errorf("failed to delete the agents: %w", err)
 	}
+	audit.Record(ctx, audit.ActionShadowFindingClear, audit.Org(ouID), audit.Detail("deleted", int(n)))
 	return int(n), nil
 }
 
@@ -1478,5 +1560,11 @@ func (s *shadowAgentService) Onboard(
 			return nil, fmt.Errorf("failed to onboard the agent: %w", err)
 		}
 	}
+	audit.Record(ctx, audit.ActionShadowFindingOnboard,
+		audit.Org(ouID),
+		audit.Resource(audit.ResourceShadowFinding, id.String()),
+		audit.Project(projectName),
+		audit.Detail("projectName", projectName),
+		audit.Detail("agentName", agentName))
 	return s.GetFinding(ctx, ouID, id)
 }

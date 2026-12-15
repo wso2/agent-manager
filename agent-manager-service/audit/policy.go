@@ -150,8 +150,8 @@ var nonMutatingWritePaths = map[string]bool{
 // security configuration of the org. Reading these is worth recording even
 // though nothing changes.
 //
-// The audit trail is stored outside this service, so there is no read route for
-// it here to add to this list.
+// The audit trail is stored outside this service; its read route
+// (/orgs/{orgName}/audit/events) is listed here so that reading it is recorded.
 // coalesceWindows bound how often a route is recorded per caller.
 //
 // Gateways poll the bulk-sync endpoints on a timer, so recording every call
@@ -162,6 +162,10 @@ var coalesceWindows = map[string]time.Duration{
 	"/llm-providers/api-keys": 5 * time.Minute,
 	"/llm-proxies/api-keys":   5 * time.Minute,
 	"/apis/api-keys":          5 * time.Minute,
+	// A self-hosted gateway's traffic-log sink posts a batch every flush
+	// interval (5s by default). The lines themselves are the record; the
+	// route's own record only needs to show the relay is in use.
+	"/gateways/traffic-logs": 5 * time.Minute,
 
 	// The gateway failure summary answers 503 when the fleet is over its
 	// failure threshold, so it is built to be a monitor's target and will be
@@ -211,6 +215,10 @@ var sensitiveReadPaths = map[string]bool{
 	// request — statusCode tells them apart, outcome does not. Coalesced; see
 	// coalesceWindows.
 	"/platform/gateways/failure-summary": true,
+
+	// The audit trail itself. Who searched the org's records, and when, is
+	// part of the trail an auditor reviews.
+	"/orgs/{orgName}/audit/events": true,
 }
 
 // actionOverrides maps a route path to the action it actually performs, for
@@ -311,6 +319,12 @@ var actionOverrides = map[string]Action{
 	"DELETE /orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys/{keyName}": "api-key:revoke",
 
 	// One permission, several operations — model/MCP config API keys.
+	// A model or MCP configuration change is recorded on success as
+	// agent-config:*; its refusals must not read as a change to the agent.
+	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}":                                              "agent-config:update",
+	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}":                                           "agent-config:delete",
+	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}":                                                "agent-config:update",
+	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}":                                             "agent-config:delete",
 	"POST /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}/environments/{envName}/api-keys":             "api-key:create",
 	"PUT /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}/environments/{envName}/api-keys/{keyName}":    "api-key:rotate",
 	"DELETE /orgs/{orgName}/projects/{projName}/agents/{agentName}/model-configs/{configId}/environments/{envName}/api-keys/{keyName}": "api-key:revoke",
@@ -349,6 +363,17 @@ var actionOverrides = map[string]Action{
 	"POST /orgs/{orgName}/identities/users":            "user:create",
 	"PUT /orgs/{orgName}/identities/users/{userID}":    "user:update",
 	"DELETE /orgs/{orgName}/identities/users/{userID}": "user:delete",
+
+	// Roles and groups under per-environment agent identities, gated by the
+	// agent-identity scopes. They are privileges, not an agent's credential,
+	// so they are named as roles and groups (identity class, and a create's
+	// response names what it made).
+	"POST /orgs/{orgName}/environments/{envName}/agent-identities/roles":              "agent-identity-role:create",
+	"PUT /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}":      "agent-identity-role:update",
+	"DELETE /orgs/{orgName}/environments/{envName}/agent-identities/roles/{roleID}":   "agent-identity-role:delete",
+	"POST /orgs/{orgName}/environments/{envName}/agent-identities/groups":             "agent-identity-group:create",
+	"PUT /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}":    "agent-identity-group:update",
+	"DELETE /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}": "agent-identity-group:delete",
 
 	// Per-environment agent identities, all gated by agent-identity:update.
 	"POST /orgs/{orgName}/environments/{envName}/agent-identities/groups/{groupID}/members/add":      "agent-identity:add-group-member",
@@ -391,6 +416,9 @@ var actionOverrides = map[string]Action{
 	// pulls.
 	"POST /deployments/fetch-batch": "deployment:sync",
 	"POST /artifacts/exists":        "artifact:check-exists",
+	// A self-hosted gateway relaying its traffic-log lines for the audit
+	// trail. Coalesced: the sink posts every few seconds.
+	"POST /gateways/traffic-logs": "gateway:relay-traffic-logs",
 
 	// Reads expressed as POST because they carry a request body.
 	// The score-publish route carries no rbac.Permission at all — it is gated

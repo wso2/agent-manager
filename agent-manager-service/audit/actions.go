@@ -170,6 +170,9 @@ var identityResources = map[string]bool{
 	"role":  true,
 	"org":   true,
 	"scope": true,
+	// Roles and groups of per-environment agent identities.
+	"agent-identity-role":  true,
+	"agent-identity-group": true,
 }
 
 // deploymentVerbs mark lifecycle transitions wherever they appear.
