@@ -22,6 +22,9 @@ import (
 //			CreateFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error {
 //				panic("mock out the Create method")
 //			},
+//			CreateAgentFunc: func(ctx context.Context, t portalclient.Target, l portalclient.AgentListing) error {
+//				panic("mock out the CreateAgent method")
+//			},
 //			CreatePlansFunc: func(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error {
 //				panic("mock out the CreatePlans method")
 //			},
@@ -40,8 +43,14 @@ import (
 //			PutContentFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string, archive []byte) error {
 //				panic("mock out the PutContent method")
 //			},
+//			ServesFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind) (bool, error) {
+//				panic("mock out the Serves method")
+//			},
 //			UpdateFunc: func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error {
 //				panic("mock out the Update method")
+//			},
+//			UpdateAgentFunc: func(ctx context.Context, t portalclient.Target, l portalclient.AgentListing) error {
+//				panic("mock out the UpdateAgent method")
 //			},
 //			UpdatePlansFunc: func(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error {
 //				panic("mock out the UpdatePlans method")
@@ -58,6 +67,9 @@ type PortalClientMock struct {
 
 	// CreateFunc mocks the Create method.
 	CreateFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error
+
+	// CreateAgentFunc mocks the CreateAgent method.
+	CreateAgentFunc func(ctx context.Context, t portalclient.Target, l portalclient.AgentListing) error
 
 	// CreatePlansFunc mocks the CreatePlans method.
 	CreatePlansFunc func(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error
@@ -77,8 +89,14 @@ type PortalClientMock struct {
 	// PutContentFunc mocks the PutContent method.
 	PutContentFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, handle string, archive []byte) error
 
+	// ServesFunc mocks the Serves method.
+	ServesFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind) (bool, error)
+
 	// UpdateFunc mocks the Update method.
 	UpdateFunc func(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error
+
+	// UpdateAgentFunc mocks the UpdateAgent method.
+	UpdateAgentFunc func(ctx context.Context, t portalclient.Target, l portalclient.AgentListing) error
 
 	// UpdatePlansFunc mocks the UpdatePlans method.
 	UpdatePlansFunc func(ctx context.Context, t portalclient.Target, plans []portalclient.Plan) error
@@ -102,6 +120,15 @@ type PortalClientMock struct {
 			Kind portalclient.ListingKind
 			// L is the l argument value.
 			L portalclient.Listing
+		}
+		// CreateAgent holds details about calls to the CreateAgent method.
+		CreateAgent []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// L is the l argument value.
+			L portalclient.AgentListing
 		}
 		// CreatePlans holds details about calls to the CreatePlans method.
 		CreatePlans []struct {
@@ -165,6 +192,15 @@ type PortalClientMock struct {
 			// Archive is the archive argument value.
 			Archive []byte
 		}
+		// Serves holds details about calls to the Serves method.
+		Serves []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// Kind is the kind argument value.
+			Kind portalclient.ListingKind
+		}
 		// Update holds details about calls to the Update method.
 		Update []struct {
 			// Ctx is the ctx argument value.
@@ -175,6 +211,15 @@ type PortalClientMock struct {
 			Kind portalclient.ListingKind
 			// L is the l argument value.
 			L portalclient.Listing
+		}
+		// UpdateAgent holds details about calls to the UpdateAgent method.
+		UpdateAgent []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// T is the t argument value.
+			T portalclient.Target
+			// L is the l argument value.
+			L portalclient.AgentListing
 		}
 		// UpdatePlans holds details about calls to the UpdatePlans method.
 		UpdatePlans []struct {
@@ -188,13 +233,16 @@ type PortalClientMock struct {
 	}
 	lockCheckConnection sync.RWMutex
 	lockCreate          sync.RWMutex
+	lockCreateAgent     sync.RWMutex
 	lockCreatePlans     sync.RWMutex
 	lockDelete          sync.RWMutex
 	lockDeletePlan      sync.RWMutex
 	lockExists          sync.RWMutex
 	lockFindPlans       sync.RWMutex
 	lockPutContent      sync.RWMutex
+	lockServes          sync.RWMutex
 	lockUpdate          sync.RWMutex
+	lockUpdateAgent     sync.RWMutex
 	lockUpdatePlans     sync.RWMutex
 }
 
@@ -275,6 +323,46 @@ func (mock *PortalClientMock) CreateCalls() []struct {
 	mock.lockCreate.RLock()
 	calls = mock.calls.Create
 	mock.lockCreate.RUnlock()
+	return calls
+}
+
+// CreateAgent calls CreateAgentFunc.
+func (mock *PortalClientMock) CreateAgent(ctx context.Context, t portalclient.Target, l portalclient.AgentListing) error {
+	if mock.CreateAgentFunc == nil {
+		panic("PortalClientMock.CreateAgentFunc: method is nil but Client.CreateAgent was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		T   portalclient.Target
+		L   portalclient.AgentListing
+	}{
+		Ctx: ctx,
+		T:   t,
+		L:   l,
+	}
+	mock.lockCreateAgent.Lock()
+	mock.calls.CreateAgent = append(mock.calls.CreateAgent, callInfo)
+	mock.lockCreateAgent.Unlock()
+	return mock.CreateAgentFunc(ctx, t, l)
+}
+
+// CreateAgentCalls gets all the calls that were made to CreateAgent.
+// Check the length with:
+//
+//	len(mockedClient.CreateAgentCalls())
+func (mock *PortalClientMock) CreateAgentCalls() []struct {
+	Ctx context.Context
+	T   portalclient.Target
+	L   portalclient.AgentListing
+} {
+	var calls []struct {
+		Ctx context.Context
+		T   portalclient.Target
+		L   portalclient.AgentListing
+	}
+	mock.lockCreateAgent.RLock()
+	calls = mock.calls.CreateAgent
+	mock.lockCreateAgent.RUnlock()
 	return calls
 }
 
@@ -534,6 +622,46 @@ func (mock *PortalClientMock) PutContentCalls() []struct {
 	return calls
 }
 
+// Serves calls ServesFunc.
+func (mock *PortalClientMock) Serves(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind) (bool, error) {
+	if mock.ServesFunc == nil {
+		panic("PortalClientMock.ServesFunc: method is nil but Client.Serves was just called")
+	}
+	callInfo := struct {
+		Ctx  context.Context
+		T    portalclient.Target
+		Kind portalclient.ListingKind
+	}{
+		Ctx:  ctx,
+		T:    t,
+		Kind: kind,
+	}
+	mock.lockServes.Lock()
+	mock.calls.Serves = append(mock.calls.Serves, callInfo)
+	mock.lockServes.Unlock()
+	return mock.ServesFunc(ctx, t, kind)
+}
+
+// ServesCalls gets all the calls that were made to Serves.
+// Check the length with:
+//
+//	len(mockedClient.ServesCalls())
+func (mock *PortalClientMock) ServesCalls() []struct {
+	Ctx  context.Context
+	T    portalclient.Target
+	Kind portalclient.ListingKind
+} {
+	var calls []struct {
+		Ctx  context.Context
+		T    portalclient.Target
+		Kind portalclient.ListingKind
+	}
+	mock.lockServes.RLock()
+	calls = mock.calls.Serves
+	mock.lockServes.RUnlock()
+	return calls
+}
+
 // Update calls UpdateFunc.
 func (mock *PortalClientMock) Update(ctx context.Context, t portalclient.Target, kind portalclient.ListingKind, l portalclient.Listing) error {
 	if mock.UpdateFunc == nil {
@@ -575,6 +703,46 @@ func (mock *PortalClientMock) UpdateCalls() []struct {
 	mock.lockUpdate.RLock()
 	calls = mock.calls.Update
 	mock.lockUpdate.RUnlock()
+	return calls
+}
+
+// UpdateAgent calls UpdateAgentFunc.
+func (mock *PortalClientMock) UpdateAgent(ctx context.Context, t portalclient.Target, l portalclient.AgentListing) error {
+	if mock.UpdateAgentFunc == nil {
+		panic("PortalClientMock.UpdateAgentFunc: method is nil but Client.UpdateAgent was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+		T   portalclient.Target
+		L   portalclient.AgentListing
+	}{
+		Ctx: ctx,
+		T:   t,
+		L:   l,
+	}
+	mock.lockUpdateAgent.Lock()
+	mock.calls.UpdateAgent = append(mock.calls.UpdateAgent, callInfo)
+	mock.lockUpdateAgent.Unlock()
+	return mock.UpdateAgentFunc(ctx, t, l)
+}
+
+// UpdateAgentCalls gets all the calls that were made to UpdateAgent.
+// Check the length with:
+//
+//	len(mockedClient.UpdateAgentCalls())
+func (mock *PortalClientMock) UpdateAgentCalls() []struct {
+	Ctx context.Context
+	T   portalclient.Target
+	L   portalclient.AgentListing
+} {
+	var calls []struct {
+		Ctx context.Context
+		T   portalclient.Target
+		L   portalclient.AgentListing
+	}
+	mock.lockUpdateAgent.RLock()
+	calls = mock.calls.UpdateAgent
+	mock.lockUpdateAgent.RUnlock()
 	return calls
 }
 
