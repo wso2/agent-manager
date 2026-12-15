@@ -3386,7 +3386,11 @@ Saves the results a source code scan command wrote to its results file
 (the file's results object) for the scan's pending scan, as the
 signed-in user, and finishes the scan. The checks and limits are those
 of the scan publisher endpoint: every agent must be valid or nothing is
-saved, and the body is at most 8 MiB.
+saved, and the body is at most 8 MiB. Results over one body's limits
+come in up to 8 parts, one part per request (part, parts and
+resultsId set): the scan stays pending until every part is in. A
+repeat of a part already uploaded with the same body gets the scan's
+current state.
 
 	@param ctx context.Context - for authentication, logging, cancellation, deadlines, tracing, etc. Passed from http.Request or context.Background().
 	@param orgName Organization name

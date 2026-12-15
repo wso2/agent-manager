@@ -2111,3 +2111,174 @@ func TestShadowApplyConnectionResultDuplicates(t *testing.T) {
 	assert.Equal(t, map[string]any{"openai.agent_object": "third", "openai.extra": nil}, observed,
 		"both listings' evidence, the later of the same code and source winning")
 }
+
+// partPublish is part n of parts of the run "run-1" of a scan command's
+// results for s: findings in repository a, the same coverage in every part,
+// and body naming the request body.
+func partPublish(s *models.ShadowScan, c *models.ShadowConnection, findings []ShadowFindingInput,
+	n, parts int, body string,
+) ShadowScanPublish {
+	in := scanPublish(s, c, findings, []string{"a"}, nil)
+	bodySum, coverage := sha256.Sum256([]byte(body)), sha256.Sum256([]byte("coverage"))
+	in.Part = &ShadowScanPartPublish{
+		Part: n, Parts: parts, ResultsID: "run-1", CoverageSHA256: coverage[:], BodySHA256: bodySum[:],
+	}
+	return in
+}
+
+// shadowScanPartCount counts the parts the scan id has received.
+func shadowScanPartCount(t *testing.T, id uuid.UUID) int64 {
+	t.Helper()
+	var n int64
+	require.NoError(t, db.GetDB().Table("shadow_scan_parts").Where("scan_id = ?", id).Count(&n).Error)
+	return n
+}
+
+// Results in parts are saved part by part, in any order, and the scan
+// finishes with its last part: only then are agents marked as gone. The
+// agents earlier parts saved are kept, and an agent no part listed is gone.
+func TestShadowPublishScanResultsInParts(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newSourceConnection(t, repo, ou, "repos")
+	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{codeAgentInput("a:old", "a", t0), codeAgentInput("a:1", "a", t0)},
+	})
+	require.NoError(t, err)
+
+	// The scan as stored: its creation time is when its agents were seen,
+	// as the service dates them.
+	pending, err := repo.GetScan(ctx, ou, newPendingScan(t, repo, ou, c.ID).ID)
+	require.NoError(t, err)
+	at := pending.CreatedAt
+	part := func(n int, ids ...string) ShadowScanPublish {
+		var findings []ShadowFindingInput
+		for _, id := range ids {
+			findings = append(findings, codeAgentInput(id, "a", at))
+		}
+		return partPublish(pending, c, findings, n, 3, fmt.Sprintf("body-%d", n))
+	}
+
+	n, err := repo.PublishScanResults(ctx, part(2, "a:2", "a:2b"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, n)
+	got, err := repo.GetScan(ctx, ou, pending.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status, "the scan waits for its other parts")
+	assert.Equal(t, 1, got.PartsReceived)
+	require.NotNil(t, got.PartsTotal)
+	assert.Equal(t, 3, *got.PartsTotal)
+	require.NotNil(t, got.ResultsID)
+	assert.Equal(t, "run-1", *got.ResultsID)
+	assert.Equal(t, 2, got.FindingsCount)
+	assert.Nil(t, got.FinishedAt)
+	assert.Contains(t, shadowAgentsByID(t, repo, ou), "a:old", "no agent is marked gone while parts are missing")
+
+	// A repeat writes nothing; another body for the part, or a part of
+	// another run, is refused.
+	n, err = repo.PublishScanResults(ctx, part(2, "a:2", "a:2b"))
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	changed := part(2, "a:2")
+	changed.Part.BodySHA256 = []byte("another body hash, 32 bytes long")
+	_, err = repo.PublishScanResults(ctx, changed)
+	require.ErrorIs(t, err, utils.ErrShadowScanPartConflict)
+	otherRun := part(1, "a:1")
+	otherRun.Part.ResultsID = "run-2"
+	_, err = repo.PublishScanResults(ctx, otherRun)
+	require.ErrorIs(t, err, utils.ErrShadowScanPartMismatch)
+	_, err = repo.PublishScanResults(ctx, scanPublish(pending, c, nil, []string{"a"}, nil))
+	require.ErrorIs(t, err, utils.ErrShadowScanPartMismatch, "results in one body do not mix with parts")
+
+	_, err = repo.PublishScanResults(ctx, part(1, "a:1"))
+	require.NoError(t, err)
+	got, err = repo.GetScan(ctx, ou, pending.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPending, got.Status)
+	assert.Equal(t, 2, got.PartsReceived)
+	assert.Equal(t, 3, got.FindingsCount)
+
+	_, err = repo.PublishScanResults(ctx, part(3, "a:3"))
+	require.NoError(t, err)
+	got, err = repo.GetScan(ctx, ou, pending.ID)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanSucceeded, got.Status, "the last part finishes the scan")
+	assert.Equal(t, 3, got.PartsReceived)
+	assert.Equal(t, 4, got.FindingsCount)
+	require.NotNil(t, got.FinishedAt)
+	require.Len(t, got.Results, 1)
+	assert.Equal(t, 4, got.Results[0].FindingsCount)
+	assert.Nil(t, got.PublishBodySHA256)
+
+	agents := shadowAgentsByID(t, repo, ou)
+	assert.NotContains(t, agents, "a:old", "an agent no part listed is gone")
+	for _, id := range []string{"a:1", "a:2", "a:2b", "a:3"} {
+		require.Contains(t, agents, id, "the agents of every part are kept")
+		assert.Equal(t, int64(1), shadowSignalCount(t, ou, agents[id].ID), "and so is their evidence")
+	}
+	rows, _, err := repo.ListFindings(ctx, ou, ShadowFindingFilter{ScanID: &pending.ID, Limit: 10})
+	require.NoError(t, err)
+	assert.Len(t, rows, 4, "the scan lists every part's agents")
+
+	// A repeat of a part after the scan finished writes nothing.
+	n, err = repo.PublishScanResults(ctx, part(1, "a:1"))
+	require.NoError(t, err)
+	assert.Zero(t, n)
+	_, err = repo.PublishScanResults(ctx, scanPublish(pending, c, nil, []string{"a"}, nil))
+	require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
+
+	list, _, err := repo.ListScans(ctx, ou, 10, 0)
+	require.NoError(t, err)
+	for _, s := range list {
+		if s.ID == pending.ID {
+			assert.Equal(t, 3, s.PartsReceived, "the scan list counts the parts")
+		}
+	}
+	part3, err := repo.GetScanPart(ctx, ou, pending.ID, 3)
+	require.NoError(t, err)
+	assert.Equal(t, 1, part3.FindingsCount)
+	_, err = repo.GetScanPart(ctx, ou, pending.ID, 4)
+	assert.True(t, IsShadowNotFound(err))
+
+	require.NoError(t, repo.DeleteScan(ctx, ou, pending.ID))
+	assert.Zero(t, shadowScanPartCount(t, pending.ID), "parts go with their scan")
+}
+
+// A scan missing a part marks nothing as gone, and cancelling it keeps every
+// agent. Deleting its connection deletes its parts.
+func TestShadowPublishScanResultsMissingPartMarksNothing(t *testing.T) {
+	ctx := context.Background()
+	repo := NewShadowAgentRepository(db.GetDB())
+	ou := "ou-" + uuid.NewString()
+	c := newSourceConnection(t, repo, ou, "repos")
+	t0 := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	_, err := repo.ApplyConnectionResult(ctx, ShadowConnectionApply{
+		OUID: ou, ConnectionID: c.ID, ScanID: newShadowScan(t, repo, ou), ScanStartedAt: t0, Complete: true,
+		Findings: []ShadowFindingInput{codeAgentInput("a:old", "a", t0)},
+	})
+	require.NoError(t, err)
+	pending, err := repo.GetScan(ctx, ou, newPendingScan(t, repo, ou, c.ID).ID)
+	require.NoError(t, err)
+
+	_, err = repo.PublishScanResults(ctx,
+		partPublish(pending, c, []ShadowFindingInput{codeAgentInput("a:1", "a", pending.CreatedAt)}, 1, 2, "body-1"))
+	require.NoError(t, err)
+	cancelled, err := repo.CancelPendingScan(ctx, ou, pending.ID, time.Now().UTC())
+	require.NoError(t, err)
+	require.True(t, cancelled)
+	agents := shadowAgentsByID(t, repo, ou)
+	assert.Contains(t, agents, "a:old", "a scan missing a part marks nothing as gone")
+	assert.Contains(t, agents, "a:1")
+	_, err = repo.PublishScanResults(ctx,
+		partPublish(pending, c, []ShadowFindingInput{codeAgentInput("a:2", "a", pending.CreatedAt)}, 2, 2, "body-2"))
+	require.ErrorIs(t, err, utils.ErrShadowScanNotPending, "a cancelled scan takes no more parts")
+
+	assert.EqualValues(t, 1, shadowScanPartCount(t, pending.ID))
+	deleted, err := repo.DeleteConnection(ctx, ou, c.ID)
+	require.NoError(t, err)
+	require.True(t, deleted)
+	assert.Zero(t, shadowScanPartCount(t, pending.ID), "the parts go with the connection")
+}

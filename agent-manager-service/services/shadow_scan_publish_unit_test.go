@@ -886,3 +886,311 @@ func TestShadowPublishAttributeValue_DropsMalformedShapes(t *testing.T) {
 	assert.True(t, ok, "scalars pass through to the sanitiser")
 	assert.InDelta(t, 2.0, v, 0)
 }
+
+// newPartsFixture is a pending scan of a GitHub connection of every
+// repository whose repository keeps the parts it receives, as the database
+// does: a publish is checked against them with
+// repositories.ShadowScanPartCheck, and the last part finishes the scan.
+func newPartsFixture() *publishFixture {
+	f := newPublishFixture(models.ShadowProviderGitHub,
+		models.ShadowConnectionConfig{Organization: "acme", AllRepositories: true}, models.ShadowScanOptions{})
+	parts := map[int]models.ShadowScanPart{}
+	prevPart := func(n int) *models.ShadowScanPart {
+		if p, ok := parts[n]; ok {
+			return &p
+		}
+		return nil
+	}
+	f.repo.GetScanPartFunc = func(_ context.Context, _ string, _ uuid.UUID, n int) (*models.ShadowScanPart, error) {
+		if p := prevPart(n); p != nil {
+			return p, nil
+		}
+		return nil, gorm.ErrRecordNotFound
+	}
+	f.repo.PublishScanResultsFunc = func(_ context.Context, in repositories.ShadowScanPublish) (int, error) {
+		f.published = &in
+		var prev *models.ShadowScanPart
+		if in.Part != nil {
+			prev = prevPart(in.Part.Part)
+		}
+		if repeat, err := repositories.ShadowScanPartCheck(&f.scan, prev, in.Part); err != nil || repeat {
+			return 0, err
+		}
+		if err := repositories.ShadowScanNotPendingError(&f.scan); err != nil {
+			return 0, err
+		}
+		n := len(in.Apply.Findings)
+		if in.Part == nil {
+			f.scan.Status, f.scan.FindingsCount = in.Status, n
+			return n, nil
+		}
+		p := in.Part
+		parts[p.Part] = models.ShadowScanPart{Part: p.Part, BodySHA256: p.BodySHA256, FindingsCount: n}
+		total, id := p.Parts, p.ResultsID
+		f.scan.PartsTotal, f.scan.ResultsID, f.scan.CoverageSHA256 = &total, &id, p.CoverageSHA256
+		f.scan.PartsReceived, f.scan.FindingsCount = len(parts), f.scan.FindingsCount+n
+		if len(parts) == p.Parts {
+			f.scan.Status = in.Status
+		}
+		return n, nil
+	}
+	return f
+}
+
+// resultsPart is part n of parts of the run id, with one agent of its own.
+func resultsPart(n, parts int, id string) *models.PublishShadowScanRequest {
+	return &models.PublishShadowScanRequest{
+		Complete: true, ScannedRepositories: []string{"a", "b"},
+		FailedRepositories: []models.PublishShadowScanFailedRepository{{Name: "c", Reason: "clone failed"}},
+		Agents: []models.PublishShadowScanAgent{
+			codeAgent(fmt.Sprintf("acme/a:agent%d.py", n), "a", "github.d1_agent_dependency"),
+		},
+		Part: &n, Parts: &parts, ResultsID: &id,
+	}
+}
+
+func shadowIntPtr(n int) *int { return &n }
+
+func TestShadowPublishRunnerScan_PartsFinishOnTheLastPart(t *testing.T) {
+	f := newPartsFixture()
+	ctx := auditableCtx(t)
+	pending := func(resp *models.PublishShadowScanResponse, received int) {
+		t.Helper()
+		assert.Equal(t, models.ShadowScanPending, resp.Status, "the scan waits for its missing parts")
+		assert.Equal(t, shadowIntPtr(received), resp.PartsReceived)
+		assert.Equal(t, shadowIntPtr(3), resp.PartsTotal)
+		assert.Equal(t, received, resp.FindingsCount, "the agents of the parts received so far")
+		assert.Empty(t, f.repo.ApplyCorrelationCalls(), "agents are correlated once the scan finishes")
+	}
+
+	// The parts arrive in any order.
+	rec := &recordingAuditor{}
+	resp, err := f.publish(audit.WithRecorder(ctx, rec), resultsPart(3, 3, "run-1"))
+	require.NoError(t, err)
+	pending(resp, 1)
+	require.NotNil(t, f.published.Part)
+	assert.Equal(t, 3, f.published.Part.Part)
+	assert.Equal(t, 3, f.published.Part.Parts)
+	assert.Equal(t, "run-1", f.published.Part.ResultsID)
+	assert.Len(t, f.published.Part.CoverageSHA256, sha256.Size)
+	decoded, err := json.Marshal(resultsPart(3, 3, "run-1"))
+	require.NoError(t, err)
+	decodedSum := sha256.Sum256(decoded)
+	assert.Equal(t, decodedSum[:], f.published.Part.BodySHA256, "a part's hash is of its decoded results")
+	assert.Nil(t, f.published.BodySHA256, "a part's hash is kept with the part, not the scan")
+	assert.True(t, f.published.Apply.Complete, "the repository marks agents gone when the last part is in")
+	assert.Equal(t, []string{"c"}, f.published.Apply.UnfinishedScopes)
+	require.Len(t, rec.events, 2, "each part is recorded fail-closed")
+	assert.EqualValues(t, 3, rec.events[0].Details["part"])
+	assert.EqualValues(t, 3, rec.events[0].Details["parts"])
+
+	resp, err = f.publish(ctx, resultsPart(1, 3, "run-1"))
+	require.NoError(t, err)
+	pending(resp, 2)
+
+	resp, err = f.publish(ctx, resultsPart(2, 3, "run-1"))
+	require.NoError(t, err)
+	assert.Equal(t, &models.PublishShadowScanResponse{
+		ScanID: f.scan.ID.String(), Status: models.ShadowScanPartial, FindingsCount: 3,
+		PartsReceived: shadowIntPtr(3), PartsTotal: shadowIntPtr(3),
+	}, resp, "the last part finishes the scan")
+	assert.Len(t, f.repo.ApplyCorrelationCalls(), 1)
+
+	// A repeat of a part, once the scan has finished, gets its state.
+	saves := len(f.repo.PublishScanResultsCalls())
+	resp, err = f.publish(ctx, resultsPart(1, 3, "run-1"))
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPartial, resp.Status)
+	assert.Len(t, f.repo.PublishScanResultsCalls(), saves, "a repeat saves nothing")
+}
+
+func TestShadowPublishRunnerScan_PartRepeats(t *testing.T) {
+	for name, send := range map[string]func(*publishFixture, context.Context, *models.PublishShadowScanRequest) (
+		*models.PublishShadowScanResponse, error){
+		"publish": (*publishFixture).publish,
+		"upload":  (*publishFixture).upload,
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newPartsFixture()
+			_, err := send(f, auditableCtx(t), resultsPart(1, 2, "run-1"))
+			require.NoError(t, err)
+			saves := len(f.repo.PublishScanResultsCalls())
+
+			rec := &recordingAuditor{}
+			resp, err := send(f, audit.WithRecorder(context.Background(), rec), resultsPart(1, 2, "run-1"))
+			require.NoError(t, err, "the same part again gets the scan's state")
+			assert.Equal(t, models.ShadowScanPending, resp.Status)
+			assert.Equal(t, shadowIntPtr(1), resp.PartsReceived)
+			assert.Len(t, f.repo.PublishScanResultsCalls(), saves, "a repeat saves nothing")
+			assert.Empty(t, rec.events, "and records nothing")
+
+			other := resultsPart(1, 2, "run-1")
+			other.Agents[0].Name = "renamed"
+			_, err = send(f, auditableCtx(t), other)
+			require.ErrorIs(t, err, utils.ErrShadowScanPartConflict)
+			assert.Equal(t, "Part 1 of this scan was already uploaded with different results.", err.Error())
+			assert.Len(t, f.repo.PublishScanResultsCalls(), saves)
+		})
+	}
+}
+
+func TestShadowPublishRunnerScan_PartMismatches(t *testing.T) {
+	cases := map[string]struct {
+		req  func() *models.PublishShadowScanRequest
+		want string
+	}{
+		"another run": {
+			func() *models.PublishShadowScanRequest { return resultsPart(2, 2, "run-2") },
+			"These results are from another run of this scan",
+		},
+		"another number of parts": {
+			func() *models.PublishShadowScanRequest { return resultsPart(2, 3, "run-1") },
+			"These results say a different number of parts",
+		},
+		"other repositories": {func() *models.PublishShadowScanRequest {
+			r := resultsPart(2, 2, "run-1")
+			r.ScannedRepositories = []string{"a"}
+			return r
+		}, "These results list different repositories"},
+		"another complete": {func() *models.PublishShadowScanRequest {
+			r := resultsPart(2, 2, "run-1")
+			r.Complete = false
+			return r
+		}, "These results list different repositories"},
+		"results in one body": {func() *models.PublishShadowScanRequest {
+			r := resultsPart(2, 2, "run-1")
+			r.Part, r.Parts, r.ResultsID = nil, nil, nil
+			return r
+		}, "These results are from another run of this scan"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newPartsFixture()
+			_, err := f.publish(auditableCtx(t), resultsPart(1, 2, "run-1"))
+			require.NoError(t, err)
+			saves := len(f.repo.PublishScanResultsCalls())
+			_, err = f.publish(auditableCtx(t), tc.req())
+			require.ErrorIs(t, err, utils.ErrShadowScanPartMismatch)
+			assert.Contains(t, err.Error(), tc.want)
+			assert.Len(t, f.repo.PublishScanResultsCalls(), saves, "nothing is saved")
+			assert.Equal(t, models.ShadowScanPending, f.scan.Status)
+		})
+	}
+
+	// The same coverage in another order, with other names' case, matches.
+	f := newPartsFixture()
+	_, err := f.publish(auditableCtx(t), resultsPart(1, 2, "run-1"))
+	require.NoError(t, err)
+	second := resultsPart(2, 2, "run-1")
+	second.ScannedRepositories = []string{"B", "acme/a"}
+	resp, err := f.publish(auditableCtx(t), second)
+	require.NoError(t, err)
+	assert.Equal(t, models.ShadowScanPartial, resp.Status)
+}
+
+func TestShadowPublishRunnerScan_PartToAnEndedScan(t *testing.T) {
+	f := newPartsFixture()
+	f.scan.Status = models.ShadowScanFailed
+	f.scan.Results = []models.ShadowScanConnectionResult{{Message: models.ShadowScanCancelledMessage}}
+	f.repo.PublishScanResultsFunc = nil
+	_, err := f.publish(auditableCtx(t), resultsPart(1, 2, "run-1"))
+	require.ErrorIs(t, err, utils.ErrShadowScanNotPending, "a cancelled scan takes no part")
+
+	// A new part to a scan finished with its results in one body.
+	f = newPartsFixture()
+	f.scan.Status = models.ShadowScanSucceeded
+	f.repo.PublishScanResultsFunc = nil
+	_, err = f.publish(auditableCtx(t), resultsPart(1, 2, "run-1"))
+	require.ErrorIs(t, err, utils.ErrShadowScanNotPending)
+}
+
+func TestShadowPublishRunnerScan_RefusesInvalidPartFields(t *testing.T) {
+	cases := map[string]func(*models.PublishShadowScanRequest){
+		"part alone":       func(r *models.PublishShadowScanRequest) { r.Parts, r.ResultsID = nil, nil },
+		"no resultsId":     func(r *models.PublishShadowScanRequest) { r.ResultsID = nil },
+		"no parts":         func(r *models.PublishShadowScanRequest) { r.Parts = nil },
+		"part 0":           func(r *models.PublishShadowScanRequest) { r.Part = shadowIntPtr(0) },
+		"part past parts":  func(r *models.PublishShadowScanRequest) { r.Part = shadowIntPtr(3) },
+		"9 parts":          func(r *models.PublishShadowScanRequest) { r.Parts = shadowIntPtr(9) },
+		"0 parts":          func(r *models.PublishShadowScanRequest) { r.Part, r.Parts = shadowIntPtr(0), shadowIntPtr(0) },
+		"empty resultsId":  func(r *models.PublishShadowScanRequest) { id := ""; r.ResultsID = &id },
+		"resultsId of 65":  func(r *models.PublishShadowScanRequest) { id := strings.Repeat("a", 65); r.ResultsID = &id },
+		"resultsId with /": func(r *models.PublishShadowScanRequest) { id := "run/1"; r.ResultsID = &id },
+	}
+	for name, change := range cases {
+		t.Run(name, func(t *testing.T) {
+			f := newPartsFixture()
+			f.repo.PublishScanResultsFunc = nil
+			req := resultsPart(2, 2, "run-1")
+			change(req)
+			_, err := f.publish(auditableCtx(t), req)
+			require.ErrorIs(t, err, utils.ErrInvalidInput)
+			assert.NotNil(t, utils.IsValidationError(err), "the message is plain, for the user")
+		})
+	}
+	f := newPartsFixture()
+	req := resultsPart(8, 8, strings.Repeat("A-z_9", 12)+"abcd")
+	_, err := f.publish(auditableCtx(t), req)
+	require.NoError(t, err, "part 8 of 8, with a resultsId of 64")
+}
+
+// Results in one body are saved as before: no part, and only a scan
+// command's publish keeps its hash.
+func TestShadowPublishRunnerScan_ResultsInOneBodyHaveNoPart(t *testing.T) {
+	req := &models.PublishShadowScanRequest{Complete: true, ScannedRepositories: []string{"a"}}
+	f := newPartsFixture()
+	resp, err := f.upload(auditableCtx(t), req)
+	require.NoError(t, err)
+	assert.Nil(t, f.published.Part)
+	assert.Nil(t, f.published.BodySHA256, "a console upload keeps no hash")
+	assert.Nil(t, resp.PartsReceived)
+	assert.Nil(t, resp.PartsTotal)
+	assert.Equal(t, models.ShadowScanSucceeded, resp.Status)
+
+	f = newPartsFixture()
+	_, err = f.publish(auditableCtx(t), req)
+	require.NoError(t, err)
+	assert.Nil(t, f.published.Part)
+	assert.Equal(t, publishBodySum(req), f.published.BodySHA256)
+}
+
+// The same part file sent by the scan command (Python's json.dumps, with
+// ", " and ": " between values) and uploaded again from the console
+// (compact JSON, keys in another order) is a repeat: a part's hash is of its
+// decoded results, not of the bytes sent.
+func TestShadowPublishRunnerScan_PartRepeatWhateverItsFormatting(t *testing.T) {
+	agent := `{"externalId": "acme/a:agent.py", "name": "agent", "repository": "a", ` +
+		`"attributes": {"reviewedBy": "rules", "framework": "langgraph"}, ` +
+		`"evidence": [{"code": "github.d1_agent_dependency", "source": "requirements.txt", "observed": {"n": 1}}]}`
+	pretty := `{"complete": true, "scannedRepositories": ["a", "b"], "failedRepositories": [], ` +
+		`"agents": [` + agent + `], "part": 1, "parts": 2, "resultsId": "run-1"}`
+	compact := `{"resultsId":"run-1","part":1,"parts":2,"agents":[{"name":"agent","externalId":"acme/a:agent.py",` +
+		`"repository":"a","evidence":[{"source":"requirements.txt","code":"github.d1_agent_dependency",` +
+		`"observed":{"n":1}}],"attributes":{"framework":"langgraph","reviewedBy":"rules"}}],` +
+		`"failedRepositories":[],"scannedRepositories":["a","b"],"complete":true}`
+	changed := strings.Replace(compact, `"name":"agent"`, `"name":"renamed"`, 1)
+	decode := func(body string) (*models.PublishShadowScanRequest, []byte) {
+		req, sum, err := DecodeShadowScanPublish(strings.NewReader(body))
+		require.NoError(t, err)
+		return req, sum[:]
+	}
+
+	f := newPartsFixture()
+	req, sum := decode(pretty)
+	_, err := newPublishSvc(f.repo).PublishRunnerScan(jwtassertion.ContextWithJWT(auditableCtx(t), f.token),
+		shadowTestOU, f.scan.ID, req, sum)
+	require.NoError(t, err)
+	saves := len(f.repo.PublishScanResultsCalls())
+
+	req, _ = decode(compact)
+	resp, err := f.upload(auditableCtx(t), req)
+	require.NoError(t, err, "the same part from the console is a repeat")
+	assert.Equal(t, models.ShadowScanPending, resp.Status)
+	assert.Equal(t, shadowIntPtr(1), resp.PartsReceived)
+	assert.Len(t, f.repo.PublishScanResultsCalls(), saves, "a repeat saves nothing")
+
+	req, _ = decode(changed)
+	_, err = f.upload(auditableCtx(t), req)
+	require.ErrorIs(t, err, utils.ErrShadowScanPartConflict, "a changed agent is another part")
+	assert.Len(t, f.repo.PublishScanResultsCalls(), saves)
+}

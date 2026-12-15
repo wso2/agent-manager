@@ -15648,7 +15648,11 @@ paths:
         (the file's results object) for the scan's pending scan, as the
         signed-in user, and finishes the scan. The checks and limits are those
         of the scan publisher endpoint: every agent must be valid or nothing is
-        saved, and the body is at most 8 MiB.
+        saved, and the body is at most 8 MiB. Results over one body's limits
+        come in up to 8 parts, one part per request (part, parts and
+        resultsId set): the scan stays pending until every part is in. A
+        repeat of a part already uploaded with the same body gets the scan's
+        current state.
       operationId: uploadShadowScanResults
       requestBody:
         required: true
@@ -15658,13 +15662,13 @@ paths:
               $ref: "#/components/schemas/ShadowScanResultsRequest"
       responses:
         "200":
-          description: Results saved and the scan finished
+          description: Results saved, and the scan finished unless parts of its results are still missing
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ShadowScanResultsResponse"
         "400":
-          description: Invalid results
+          description: Invalid results, or a part that does not match the parts of the scan received before
           content:
             application/json:
               schema:
@@ -15676,7 +15680,9 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The scan is not waiting for results, or a newer scan of the platform has published results
+          description: >-
+            The scan is not waiting for results, a newer scan of the platform has published results, or
+            this part was already uploaded with different results
           content:
             application/json:
               schema:
@@ -26237,6 +26243,12 @@ components:
         findingsCount:
           type: integer
           description: Agents found, counted per connection.
+        partsReceived:
+          type: integer
+          description: For a source code scan whose results come in parts, how many parts it has received.
+        partsTotal:
+          type: integer
+          description: For a source code scan whose results come in parts, how many parts there are.
         requestedBy:
           type: string
         startedAt:
@@ -26327,6 +26339,24 @@ components:
           description: The confirmed code agents.
           items:
             $ref: "#/components/schemas/ShadowScanResultsAgent"
+        part:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: >-
+            For results split into parts, this part's number (1 to parts). part, parts and resultsId
+            are set together or not at all. Every part repeats the same complete and repository lists.
+        parts:
+          type: integer
+          minimum: 1
+          maximum: 8
+          description: For results split into parts, how many parts there are.
+        resultsId:
+          type: string
+          minLength: 1
+          maxLength: 64
+          pattern: "^[A-Za-z0-9_-]+$"
+          description: For results split into parts, the scan command's run the parts come from.
 
     ShadowScanResultsFailedRepository:
       type: object
@@ -26383,11 +26413,18 @@ components:
           format: uuid
         status:
           type: string
-          enum: [succeeded, partial, failed]
-          x-enum-varnames: [ShadowScanResultsResponseStatusSucceeded, ShadowScanResultsResponseStatusPartial, ShadowScanResultsResponseStatusFailed]
+          description: The scan's status; pending while parts of its results are missing.
+          enum: [pending, succeeded, partial, failed]
+          x-enum-varnames: [ShadowScanResultsResponseStatusPending, ShadowScanResultsResponseStatusSucceeded, ShadowScanResultsResponseStatusPartial, ShadowScanResultsResponseStatusFailed]
         findingsCount:
           type: integer
-          description: Agents saved.
+          description: Agents saved for the scan.
+        partsReceived:
+          type: integer
+          description: For results split into parts, how many parts the scan has received.
+        partsTotal:
+          type: integer
+          description: For results split into parts, how many parts there are.
 
     ShadowScanListResponse:
       type: object

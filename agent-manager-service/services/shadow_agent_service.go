@@ -106,6 +106,8 @@ type ShadowAgentService interface {
 	// confirmed, and the repositories it scanned and could not scan, and
 	// finishes its pending scan. bodySHA256 is the SHA-256 of the request
 	// body: a repeat of the publish that finished the scan gets its outcome.
+	// Results split into parts come one part a publish; the scan finishes
+	// when every part is in.
 	PublishRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID,
 		req *models.PublishShadowScanRequest, bodySHA256 []byte) (*models.PublishShadowScanResponse, error)
 	// UploadRunnerScanResults saves a source code scan's results file,

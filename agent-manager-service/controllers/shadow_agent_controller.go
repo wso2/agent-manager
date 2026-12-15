@@ -71,6 +71,9 @@ type ShadowAgentController interface {
 	// PublishScanResults is the scan publisher endpoint a source code scan
 	// command calls with its scan token.
 	PublishScanResults(w http.ResponseWriter, r *http.Request)
+	// PublishScanResultParts is the same publish for one part of results
+	// split into parts.
+	PublishScanResultParts(w http.ResponseWriter, r *http.Request)
 	// UploadScanResults is the same publish, uploaded from the console by a
 	// signed-in user.
 	UploadScanResults(w http.ResponseWriter, r *http.Request)
@@ -637,6 +640,19 @@ const maxShadowPublishBodyBytes = 8 << 20
 
 // PublishScanResults handles POST /shadow-agent-publisher/scans/{scanId}/results.
 func (c *shadowAgentController) PublishScanResults(w http.ResponseWriter, r *http.Request) {
+	c.publishScanResults(w, r, false)
+}
+
+// PublishScanResultParts handles POST /shadow-agent-publisher/scans/{scanId}/result-parts:
+// one part of results split into parts, which must say which part it is. A
+// server without this route answers 404, so a scan command never sends a
+// part where the part fields would be ignored and the first part would
+// finish the scan.
+func (c *shadowAgentController) PublishScanResultParts(w http.ResponseWriter, r *http.Request) {
+	c.publishScanResults(w, r, true)
+}
+
+func (c *shadowAgentController) publishScanResults(w http.ResponseWriter, r *http.Request, partRequired bool) {
 	extendShadowUploadDeadlines(w, r)
 	release, ok := c.takeUploadSlot(w, r, maxShadowPublishBodyBytes)
 	if !ok {
@@ -645,6 +661,11 @@ func (c *shadowAgentController) PublishScanResults(w http.ResponseWriter, r *htt
 	defer release()
 	id, req, sum, ok := decodeShadowScanResults(w, r)
 	if !ok {
+		return
+	}
+	if partRequired && (req.Part == nil || req.Parts == nil || req.ResultsID == nil) {
+		utils.WriteErrorResponse(w, http.StatusBadRequest,
+			"This route takes one part of a scan's results: part, parts and resultsId are required")
 		return
 	}
 	// The organization comes only from the scan token, never from the
@@ -996,6 +1017,10 @@ func writeShadowError(w http.ResponseWriter, r *http.Request, err error, fallbac
 		errors.Is(err, utils.ErrShadowScanTokenExpired), errors.Is(err, utils.ErrShadowScanFinished),
 		errors.Is(err, utils.ErrShadowScanActive):
 		utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
+	case errors.Is(err, utils.ErrShadowScanPartMismatch):
+		utils.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
+	case errors.Is(err, utils.ErrShadowScanPartConflict):
+		utils.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, utils.ErrShadowNoConnections):
 		utils.WriteErrorResponse(w, http.StatusBadRequest, "Add a platform before running a scan")
 	case errors.Is(err, utils.ErrInvalidInput):
@@ -1077,6 +1102,10 @@ func toShadowScanResponse(s *models.ShadowScan, withRepositories bool) spec.Shad
 	}
 	if resp.ConnectionIds == nil {
 		resp.ConnectionIds = []string{}
+	}
+	if s.PartsTotal != nil {
+		received, total := int32(s.PartsReceived), int32(*s.PartsTotal) //nolint:gosec // at most 8 parts
+		resp.PartsReceived, resp.PartsTotal = &received, &total
 	}
 	for _, r := range s.Results {
 		cr := spec.ShadowScanConnectionResult{

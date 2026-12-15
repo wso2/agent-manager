@@ -70,6 +70,7 @@ func TestShadowAgentRoutes_NotRegisteredWhileOff(t *testing.T) {
 		{http.MethodGet, "/orgs/acme/shadow-agents/findings"},
 		{http.MethodPost, "/orgs/acme/shadow-agents/scans"},
 		{http.MethodPost, "/shadow-agent-publisher/scans/7c1a2b3c-0000-4000-8000-000000000001/results"},
+		{http.MethodPost, "/shadow-agent-publisher/scans/7c1a2b3c-0000-4000-8000-000000000001/result-parts"},
 	} {
 		rec := httptest.NewRecorder()
 		mux.ServeHTTP(rec, httptest.NewRequest(target.method, target.path, nil))
@@ -92,6 +93,7 @@ func TestShadowAgentRoutes_RegisteredWhileOn(t *testing.T) {
 	for _, want := range []string{
 		"GET /orgs/{orgName}/shadow-agents/providers",
 		"POST /shadow-agent-publisher/scans/{scanId}/results",
+		"POST /shadow-agent-publisher/scans/{scanId}/result-parts",
 	} {
 		found := false
 		for _, p := range got {

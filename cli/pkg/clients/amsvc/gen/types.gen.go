@@ -1949,6 +1949,7 @@ func (e ShadowScanResponseStatus) Valid() bool {
 const (
 	ShadowScanResultsResponseStatusFailed    ShadowScanResultsResponseStatus = "failed"
 	ShadowScanResultsResponseStatusPartial   ShadowScanResultsResponseStatus = "partial"
+	ShadowScanResultsResponseStatusPending   ShadowScanResultsResponseStatus = "pending"
 	ShadowScanResultsResponseStatusSucceeded ShadowScanResultsResponseStatus = "succeeded"
 )
 
@@ -1958,6 +1959,8 @@ func (e ShadowScanResultsResponseStatus) Valid() bool {
 	case ShadowScanResultsResponseStatusFailed:
 		return true
 	case ShadowScanResultsResponseStatusPartial:
+		return true
+	case ShadowScanResultsResponseStatusPending:
 		return true
 	case ShadowScanResultsResponseStatusSucceeded:
 		return true
@@ -7714,7 +7717,13 @@ type ShadowScanResponse struct {
 	InventoryUpload bool `json:"inventoryUpload"`
 
 	// Options The choices made in Generate command for a source code scan. Cloud scans have none.
-	Options     *ShadowScanOptions           `json:"options,omitempty"`
+	Options *ShadowScanOptions `json:"options,omitempty"`
+
+	// PartsReceived For a source code scan whose results come in parts, how many parts it has received.
+	PartsReceived *int `json:"partsReceived,omitempty"`
+
+	// PartsTotal For a source code scan whose results come in parts, how many parts there are.
+	PartsTotal  *int                         `json:"partsTotal,omitempty"`
 	RequestedBy string                       `json:"requestedBy"`
 	Results     []ShadowScanConnectionResult `json:"results"`
 	StartedAt   *time.Time                   `json:"startedAt,omitempty"`
@@ -7768,19 +7777,36 @@ type ShadowScanResultsRequest struct {
 	// FailedRepositories The repositories the command could not scan.
 	FailedRepositories []ShadowScanResultsFailedRepository `json:"failedRepositories"`
 
+	// Part For results split into parts, this part's number (1 to parts). part, parts and resultsId are set together or not at all. Every part repeats the same complete and repository lists.
+	Part *int `json:"part,omitempty"`
+
+	// Parts For results split into parts, how many parts there are.
+	Parts *int `json:"parts,omitempty"`
+
+	// ResultsId For results split into parts, the scan command's run the parts come from.
+	ResultsId *string `json:"resultsId,omitempty"`
+
 	// ScannedRepositories The repositories scanned to the end.
 	ScannedRepositories []string `json:"scannedRepositories"`
 }
 
 // ShadowScanResultsResponse defines model for ShadowScanResultsResponse.
 type ShadowScanResultsResponse struct {
-	// FindingsCount Agents saved.
-	FindingsCount int                             `json:"findingsCount"`
-	ScanId        openapi_types.UUID              `json:"scanId"`
-	Status        ShadowScanResultsResponseStatus `json:"status"`
+	// FindingsCount Agents saved for the scan.
+	FindingsCount int `json:"findingsCount"`
+
+	// PartsReceived For results split into parts, how many parts the scan has received.
+	PartsReceived *int `json:"partsReceived,omitempty"`
+
+	// PartsTotal For results split into parts, how many parts there are.
+	PartsTotal *int               `json:"partsTotal,omitempty"`
+	ScanId     openapi_types.UUID `json:"scanId"`
+
+	// Status The scan's status; pending while parts of its results are missing.
+	Status ShadowScanResultsResponseStatus `json:"status"`
 }
 
-// ShadowScanResultsResponseStatus defines model for ShadowScanResultsResponse.Status.
+// ShadowScanResultsResponseStatus The scan's status; pending while parts of its results are missing.
 type ShadowScanResultsResponseStatus string
 
 // ShadowSignalDefinition One kind of evidence that a platform lists an agent.

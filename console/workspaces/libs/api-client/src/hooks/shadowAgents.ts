@@ -329,8 +329,9 @@ export function useCreateShadowRunnerScan(orgName: string | undefined) {
 }
 
 /**
- * Uploads a results file's results to the scan waiting for them. The dialog
- * shows errors itself; the success notice names the agents found.
+ * Uploads a results file's results (or one part of them) to the scan waiting
+ * for them. The dialog shows errors itself; the success notice names the part,
+ * or the agents found once the scan has all its results.
  */
 export function useUploadShadowScanResults(orgName: string | undefined) {
   const { getToken } = useAuthHooks();
@@ -341,8 +342,14 @@ export function useUploadShadowScanResults(orgName: string | undefined) {
     { scanId: string; results: ShadowScanResults }
   >({
     showError: false,
-    successMessage: (r) =>
-      `Results uploaded: ${r.findingsCount} ${r.findingsCount === 1 ? "agent" : "agents"} found`,
+    // A part while others are still missing names the part; the last one, the agents.
+    successMessage: (r, { results }) => {
+      if (r.status === "pending" && r.partsTotal) {
+        return `Part ${results.part ?? r.partsReceived} of ${r.partsTotal} uploaded`;
+      }
+      const agents = r.findingsCount === 1 ? "agent" : "agents";
+      return `Results uploaded: ${r.findingsCount} ${agents} found`;
+    },
     // The variables hold the whole results file: drop them from the cache at once.
     gcTime: 0,
     mutationFn: ({ scanId, results }) =>

@@ -391,6 +391,9 @@ func init() {
 		"scannedRepositories": KindCount,
 		"failedRepositories":  KindCount,
 		"complete":            KindFlag,
+		// The part's number and how many parts, for results split into parts.
+		"part":  KindCount,
+		"parts": KindCount,
 	})
 	// An inventory file upload changes the organization's agents. The file's
 	// name and contents never reach the record: its format and counts do.

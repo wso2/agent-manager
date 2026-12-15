@@ -105,6 +105,20 @@ func (e *EntitlementDeniedError) Unwrap() error {
 	return ErrEntitlementDenied
 }
 
+// ShadowScanPartError is a refused part of a scan's results, with a plain
+// message for the user. It matches ErrShadowScanPartMismatch or
+// ErrShadowScanPartConflict under errors.Is.
+type ShadowScanPartError struct {
+	Sentinel error
+	Message  string
+}
+
+// Error returns the message for the user.
+func (e *ShadowScanPartError) Error() string { return e.Message }
+
+// Unwrap exposes the sentinel to errors.Is.
+func (e *ShadowScanPartError) Unwrap() error { return e.Sentinel }
+
 var (
 	// Resource not found errors
 	ErrProjectNotFound               = errors.New("project not found")
@@ -222,6 +236,13 @@ var (
 	// ErrShadowScanTokenNotForScan is a publish with a scan token that was
 	// not issued for the scan it publishes to. Maps to 403.
 	ErrShadowScanTokenNotForScan = errors.New("the scan token was not issued for this scan")
+	// ErrShadowScanPartMismatch is a part of a scan's results that does not
+	// match the parts received before: from another run, with another number
+	// of parts, or listing other repositories. Maps to 400.
+	ErrShadowScanPartMismatch = errors.New("the results do not match the parts of this scan received before")
+	// ErrShadowScanPartConflict is a part of a scan's results received before
+	// with a different body. Maps to 409.
+	ErrShadowScanPartConflict = errors.New("this part of the scan was already uploaded with different results")
 	// ErrA2AProxyOriginChangeNeedsAuthReset keeps a stored upstream secret from following the card URL to another origin. Maps to 409.
 	ErrA2AProxyOriginChangeNeedsAuthReset = errors.New(
 		"the stored upstream credential would be sent to the new card URL's origin; clear the upstream auth before moving the card to another origin, then enter it again",
