@@ -169,10 +169,11 @@ func TestImportTemplateUserTwinRefused(t *testing.T) {
 
 func TestImportTemplateReleased(t *testing.T) {
 	f := newTemplateFixture(t)
+	userID := uuid.NewString()
 	require.NoError(t, f.imports.PutClaim(context.Background(), nil, gwmodels.ImportClaim{
-		OUID: f.ouID, Kind: gwmodels.CoreKindTemplate, Handle: "custom", CoreID: "user-id",
+		OUID: f.ouID, Kind: gwmodels.CoreKindTemplate, Handle: "custom", CoreID: userID,
 	}))
-	f.managed.Clash = map[string]*modkit.ClashError{"llm_provider_template/custom": {ID: "user-id", Owner: "user"}}
+	f.managed.Clash = map[string]*modkit.ClashError{"llm_provider_template/custom": {ID: userID, Owner: "user"}}
 	it := f.item("custom", time.Now().UTC())
 
 	resp := f.run(it)
@@ -181,7 +182,7 @@ func TestImportTemplateReleased(t *testing.T) {
 	assert.Equal(t, msgReleased, resp.Artifacts[it.DPID].Error)
 	claim := f.claim(t, "custom")
 	require.NotNil(t, claim)
-	assert.Equal(t, "user-id", claim.CoreID)
+	assert.Equal(t, userID, claim.CoreID)
 	assert.True(t, claim.Released, "the release commits although the item failed")
 }
 

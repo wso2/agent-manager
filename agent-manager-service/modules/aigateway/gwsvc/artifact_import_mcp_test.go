@@ -608,6 +608,56 @@ func TestImportProjectMCPPushOlderThanRemovalChangesNothing(t *testing.T) {
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
 }
 
+// An organization server's push older than a removal still being recorded waits for it, then changes nothing.
+func TestImportOrgMCPPushWaitsForARemovalInProgress(t *testing.T) {
+	if db.GetDB().Name() != "postgres" {
+		t.Skip("needs row locks: SQLite runs one writer at a time")
+	}
+	f := newMCPImportFixture(t)
+	at := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond)
+	it := f.item(t, "deepwiki", "", at)
+	serverID := f.run(it).Artifacts[it.DPID].ID
+	before := f.proxy(t, "deepwiki")
+	binding := bindings(before)[f.env]
+	applied := len(f.managed.Applied)
+	removal := holdRemoval(t, f.ouID, f.gateway, binding, at.Add(2*time.Hour))
+
+	late := mcpPushAt(t, "deepwiki", "", at.Add(time.Hour), "/late")
+	resp := runWhileHeld(t, func() ImportArtifactsResponse { return f.run(late) }, removal)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, serverID, resp.Artifacts[late.DPID].ID)
+	assert.Len(t, f.managed.Applied, applied, "the push rolled back the core row")
+	assert.Equal(t, before.Configuration.Context, f.proxy(t, "deepwiki").Configuration.Context, "and the proxy")
+	placed, ok := f.placed(t, f.gateway, binding)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, placed.Status)
+}
+
+// A project proxy's push older than a removal still being recorded waits for it, then changes nothing.
+func TestImportProjectMCPPushWaitsForARemovalInProgress(t *testing.T) {
+	if db.GetDB().Name() != "postgres" {
+		t.Skip("needs row locks: SQLite runs one writer at a time")
+	}
+	f := newMCPImportFixture(t)
+	f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond)
+	require.Equal(t, 1, f.run(f.item(t, "deepwiki", "proj-a", at)).Success)
+	before := f.proxy(t, "deepwiki")
+	binding := bindings(before)[f.env]
+	removal := holdRemoval(t, f.ouID, f.gateway, binding, at.Add(2*time.Hour))
+
+	late := mcpPushAt(t, "deepwiki", "proj-a", at.Add(time.Hour), "/late")
+	resp := runWhileHeld(t, func() ImportArtifactsResponse { return f.run(late) }, removal)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, before.UUID.String(), resp.Artifacts[late.DPID].ID)
+	assert.Equal(t, before.Configuration.Context, f.proxy(t, "deepwiki").Configuration.Context, "the proxy's settings stay")
+	placed, ok := f.placed(t, f.gateway, binding)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, placed.Status)
+}
+
 // mcpPushAt is a deployed push of the MCP server, revised at at, served at context.
 func mcpPushAt(t *testing.T, handle, project string, at time.Time, context string) ImportArtifactRequest {
 	t.Helper()

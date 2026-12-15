@@ -54,10 +54,12 @@ type DeploymentRepository interface {
 	BeginUndeploy(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement) (sendEvent bool, err error)
 	// RecordImported records the config a gateway pushed as a gateway-import deployment plus the placement's status row,
 	// with nothing queued. It writes through tx without a savepoint. It writes nothing and returns false for a
-	// placement the control plane made, for an older revision, and for the same revision already in status.
+	// placement the control plane made, for an older revision, and for the same revision already in status; and
+	// ErrImportRemoved for a revision older than the gateway's removal. It locks the status row first.
 	RecordImported(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, d *gwmodels.Deployment, status gwmodels.DeploymentStatus, revision int64) (recorded bool, err error)
 	// RecordImportRemoved marks an import's row UNDEPLOYED at the given time, keeping its deployment. It leaves alone
-	// an absent row, a control-plane one, a newer deployment, and a removal that is not newer.
+	// an absent row, a control-plane one, a newer deployment, and a removal that is not newer. Call it in a
+	// transaction: it locks the status row first, so a push of the same placement waits for it.
 	RecordImportRemoved(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, at time.Time) (recorded bool, err error)
 	// ImportRemovedAfter reports whether the gateway removed the placement's import after revision, which makes a push
 	// of that revision stale.

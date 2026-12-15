@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -247,6 +248,59 @@ func TestImportProviderPushOlderThanRemovalChangesNothing(t *testing.T) {
 	placed, ok = f.placement(t, f.gateway, id)
 	require.True(t, ok)
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+}
+
+// waitUntilBlockedBy waits until a statement of another connection waits for a lock held by holder's transaction.
+func waitUntilBlockedBy(t *testing.T, holder *gorm.DB) {
+	t.Helper()
+	var pid int
+	require.NoError(t, holder.Raw("SELECT pg_backend_pid()").Scan(&pid).Error)
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := db.GetDB().Raw("SELECT COUNT(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))", pid).
+			Scan(&waiting).Error
+		return err == nil && waiting > 0
+	}, 10*time.Second, 20*time.Millisecond, "nothing waited for the held transaction")
+}
+
+// A push older than a removal still being recorded waits for it, then changes nothing.
+func TestImportProviderPushWaitsForARemovalInProgress(t *testing.T) {
+	gdb := db.GetDB()
+	if gdb.Name() != "postgres" {
+		t.Skip("needs row locks: SQLite runs one writer at a time")
+	}
+	f := newTemplateFixture(t)
+	t1 := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond)
+	it := f.providerItem(t, "/openai", t1)
+	id := f.run(it).Artifacts[it.DPID].ID
+	require.NotEmpty(t, id)
+	applied := len(f.managed.Applied)
+	removal := gdb.Begin()
+	require.NoError(t, removal.Error)
+	defer removal.Rollback()
+	placement := gwmodels.Placement{
+		ArtifactRef: gwmodels.ArtifactRef{OUID: f.ouID, ArtifactUUID: uuid.MustParse(id), Kind: gwmodels.KindLLMProvider},
+		GatewayUUID: f.gateway.UUID,
+	}
+	recorded, err := gwrepo.NewDeploymentRepo(gdb).RecordImportRemoved(context.Background(), removal, placement,
+		t1.Add(2*time.Hour))
+	require.NoError(t, err)
+	require.True(t, recorded)
+
+	late := f.providerItem(t, "/late", t1.Add(time.Hour))
+	done := make(chan ImportArtifactsResponse, 1)
+	go func() { done <- f.run(late) }()
+	waitUntilBlockedBy(t, removal)
+	require.NoError(t, removal.Commit().Error)
+	resp := <-done
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, id, resp.Artifacts[late.DPID].ID)
+	assert.Len(t, f.managed.Applied, applied, "the push rolled back the core row")
+	assert.Equal(t, "/openai", f.gatewayContext(t, id), "and the module's rows")
+	placed, ok := f.placement(t, f.gateway, id)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, placed.Status)
 }
 
 func TestImportProviderSyncsProxiesOnlyWhenItWins(t *testing.T) {

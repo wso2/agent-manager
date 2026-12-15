@@ -30,6 +30,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/managedv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsecret"
 )
 
@@ -218,12 +219,13 @@ func (i *mcpImporter) applyOrg(ctx context.Context, in importInput, cfg imported
 		if err != nil {
 			return fmt.Errorf("failed to apply MCP server %q: %w", in.Handle, err)
 		}
-		if err := i.recordOrg(ctx, u.Tx(), in, cfg, res, content); err != nil {
-			return err
-		}
 		id = res.ID
-		return nil
+		return i.recordOrg(ctx, u.Tx(), in, cfg, res, content)
 	})
+	if errors.Is(err, gwrepo.ErrImportRemoved) {
+		// The gateway removed the server while this older push ran, so the unit rolled back: it changed nothing.
+		return importOutcome{ID: id}
+	}
 	if errors.Is(err, errMCPProxyHandleTaken) {
 		return importOutcome{Err: newItemError(msgMCPProxyTaken, in.Handle)}
 	}
@@ -362,6 +364,10 @@ func (i *mcpImporter) applyProject(ctx context.Context, in importInput, cfg impo
 		id = proxyID.String()
 		return i.place(ctx, tx, in, binding, withRef)
 	})
+	if errors.Is(err, gwrepo.ErrImportRemoved) {
+		// The gateway removed the proxy while this older push ran, so the transaction rolled back.
+		return importOutcome{ID: id}
+	}
 	if errors.Is(err, errMCPProxyHandleTaken) {
 		return importOutcome{Err: newItemError(msgMCPProxyTaken, in.Handle)}
 	}

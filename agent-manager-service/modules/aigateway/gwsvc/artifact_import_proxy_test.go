@@ -27,6 +27,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -488,6 +489,53 @@ func TestImportLLMProxyPushOlderThanRemovalChangesNothing(t *testing.T) {
 	placed, ok = f.placed(t, f.gateway, before.UUID)
 	require.True(t, ok)
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+}
+
+// holdRemoval records the gateway's removal of artifact at, in a transaction left open for the test to commit.
+func holdRemoval(t *testing.T, ouID string, gw *gwmodels.Gateway, artifact uuid.UUID, at time.Time) *gorm.DB {
+	t.Helper()
+	gdb := db.GetDB()
+	tx := gdb.Begin()
+	require.NoError(t, tx.Error)
+	t.Cleanup(func() { tx.Rollback() })
+	p := gwmodels.Placement{ArtifactRef: gwmodels.ArtifactRef{OUID: ouID, ArtifactUUID: artifact}, GatewayUUID: gw.UUID}
+	recorded, err := gwrepo.NewDeploymentRepo(gdb).RecordImportRemoved(context.Background(), tx, p, at)
+	require.NoError(t, err)
+	require.True(t, recorded)
+	return tx
+}
+
+// runWhileHeld runs the push, waits until it waits for held, then commits held and returns the push's response.
+func runWhileHeld(t *testing.T, run func() ImportArtifactsResponse, held *gorm.DB) ImportArtifactsResponse {
+	t.Helper()
+	done := make(chan ImportArtifactsResponse, 1)
+	go func() { done <- run() }()
+	waitUntilBlockedBy(t, held)
+	require.NoError(t, held.Commit().Error)
+	return <-done
+}
+
+// A push older than a removal still being recorded waits for it, then changes nothing.
+func TestImportLLMProxyPushWaitsForARemovalInProgress(t *testing.T) {
+	if db.GetDB().Name() != "postgres" {
+		t.Skip("needs row locks: SQLite runs one writer at a time")
+	}
+	f := newLLMProxyFixture(t)
+	f.project(t, "proj-a")
+	at := time.Now().UTC().Add(-3 * time.Hour).Truncate(time.Microsecond)
+	require.Equal(t, 1, f.run(f.item(t, "proj-a", at, nil)).Success)
+	before := f.stored(t)
+	removal := holdRemoval(t, f.ouID, f.gateway, before.UUID, at.Add(2*time.Hour))
+
+	late := f.item(t, "proj-a", at.Add(time.Hour), func(spec map[string]any) { spec["context"] = "/late" })
+	resp := runWhileHeld(t, func() ImportArtifactsResponse { return f.run(late) }, removal)
+
+	require.Equal(t, 1, resp.Success, "%+v", resp)
+	assert.Equal(t, before.UUID.String(), resp.Artifacts[late.DPID].ID)
+	assert.Equal(t, before.Configuration.Context, f.stored(t).Configuration.Context, "the proxy's settings stay")
+	placed, ok := f.placed(t, f.gateway, before.UUID)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, placed.Status)
 }
 
 func TestProviderKeySyncLeavesImportedProxiesAlone(t *testing.T) {

@@ -20,8 +20,6 @@ package gwrepo
 
 import (
 	"context"
-	"strings"
-	"sync"
 	"testing"
 	"time"
 
@@ -29,7 +27,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"gorm.io/gorm"
-	"gorm.io/gorm/logger"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -53,6 +50,15 @@ func recordImported(t *testing.T, p gwmodels.Placement, revisionAt time.Time, st
 		return err
 	}))
 	return deployment, recorded
+}
+
+// pushDeployedErr records a push of revisionAt that the repository may refuse, and returns its error.
+func pushDeployedErr(p gwmodels.Placement, revisionAt time.Time) error {
+	return db.GetDB().Transaction(func(tx *gorm.DB) error {
+		_, err := NewDeploymentRepo(db.GetDB()).RecordImported(context.Background(), tx, p, newDeployment(p),
+			gwmodels.DeploymentStatusDeployed, revisionAt.UnixMicro())
+		return err
+	})
 }
 
 func deploymentCount(t *testing.T, p gwmodels.Placement) int64 {
@@ -208,38 +214,93 @@ func TestRecordImportRemoved(t *testing.T) {
 }
 
 // hookLogger runs fn once, after the first statement whose SQL contains match.
-type hookLogger struct {
-	logger.Interface
-	match string
-	once  *sync.Once
-	fn    func()
+// waitUntilBlockedBy waits until a statement of another connection waits for a lock held by holder's transaction.
+func waitUntilBlockedBy(t *testing.T, holder *gorm.DB) {
+	t.Helper()
+	var pid int
+	require.NoError(t, holder.Raw("SELECT pg_backend_pid()").Scan(&pid).Error)
+	require.Eventually(t, func() bool {
+		var waiting int
+		err := db.GetDB().Raw("SELECT COUNT(*) FROM pg_stat_activity WHERE ? = ANY(pg_blocking_pids(pid))", pid).
+			Scan(&waiting).Error
+		return err == nil && waiting > 0
+	}, 10*time.Second, 20*time.Millisecond, "nothing waited for the held transaction")
 }
 
-func (l hookLogger) Trace(_ context.Context, _ time.Time, fc func() (string, int64), _ error) {
-	if sql, _ := fc(); strings.Contains(sql, l.match) {
-		l.once.Do(l.fn)
+// A removal waits for a push of the same placement in progress, then judges that push by its revision.
+func TestRecordImportRemovedWaitsForAPushInProgress(t *testing.T) {
+	gdb := db.GetDB()
+	if gdb.Name() != "postgres" {
+		t.Skip("needs row locks: SQLite runs one writer at a time")
+	}
+	for _, tc := range []struct {
+		name     string
+		pushedAt time.Time
+		want     gwmodels.DeploymentStatus
+	}{
+		{"an older push", at(1), gwmodels.DeploymentStatusUndeployed},
+		{"a newer push", at(3), gwmodels.DeploymentStatusDeployed},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			p := seedPlacement(t, gwmodels.KindLLMProvider)
+			recordImported(t, p, at(0), gwmodels.DeploymentStatusDeployed)
+			repo := NewDeploymentRepo(gdb)
+			push := gdb.Begin()
+			require.NoError(t, push.Error)
+			defer push.Rollback()
+			recorded, err := repo.RecordImported(ctx, push, p, newDeployment(p), gwmodels.DeploymentStatusDeployed,
+				tc.pushedAt.UnixMicro())
+			require.NoError(t, err)
+			require.True(t, recorded)
+
+			done := make(chan error, 1)
+			go func() {
+				done <- gdb.Transaction(func(tx *gorm.DB) error {
+					_, err := repo.RecordImportRemoved(ctx, tx, p, at(2))
+					return err
+				})
+			}()
+			waitUntilBlockedBy(t, push)
+			require.NoError(t, push.Commit().Error)
+			require.NoError(t, <-done)
+
+			assert.Equal(t, tc.want, statusRow(t, p).Status)
+		})
 	}
 }
 
-func TestRecordImportRemovedLeavesANewerPushAlone(t *testing.T) {
+// A push waits for a removal of the same placement in progress, and one made before that removal is refused.
+func TestRecordImportedWaitsForARemovalInProgress(t *testing.T) {
+	gdb := db.GetDB()
+	if gdb.Name() != "postgres" {
+		t.Skip("needs row locks: SQLite runs one writer at a time")
+	}
+	ctx := context.Background()
 	p := seedPlacement(t, gwmodels.KindLLMProvider)
 	recordImported(t, p, at(0), gwmodels.DeploymentStatusDeployed)
-	var newer *gwmodels.Deployment
-	// The push of revision 3 commits after the removal read revision 0 and before it writes.
-	hooked := db.GetDB().Session(&gorm.Session{Logger: hookLogger{
-		Interface: logger.Discard, match: "mod_ai_gateway_artifact_deployments", once: &sync.Once{},
-		fn: func() { newer, _ = recordImported(t, p, at(3), gwmodels.DeploymentStatusDeployed) },
-	}})
-
-	recorded, err := NewDeploymentRepo(hooked).RecordImportRemoved(context.Background(), nil, p, at(2))
-
+	repo := NewDeploymentRepo(gdb)
+	removal := gdb.Begin()
+	require.NoError(t, removal.Error)
+	defer removal.Rollback()
+	recorded, err := repo.RecordImportRemoved(ctx, removal, p, at(2))
 	require.NoError(t, err)
-	assert.False(t, recorded)
-	require.NotNil(t, newer)
-	row := statusRow(t, p)
-	assert.Equal(t, gwmodels.DeploymentStatusDeployed, row.Status, "the newer deployment keeps its status")
-	require.NotNil(t, row.DeploymentID)
-	assert.Equal(t, newer.DeploymentID, *row.DeploymentID)
+	require.True(t, recorded)
+
+	done := make(chan error, 1)
+	go func() {
+		done <- gdb.Transaction(func(tx *gorm.DB) error {
+			_, err := repo.RecordImported(ctx, tx, p, newDeployment(p), gwmodels.DeploymentStatusDeployed,
+				at(1).UnixMicro())
+			return err
+		})
+	}()
+	waitUntilBlockedBy(t, removal)
+	require.NoError(t, removal.Commit().Error)
+
+	assert.ErrorIs(t, <-done, ErrImportRemoved)
+	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, statusRow(t, p).Status)
+	assert.EqualValues(t, 1, deploymentCount(t, p), "the refused push left no deployment")
 }
 
 func TestImportRemovedAfter(t *testing.T) {
@@ -270,13 +331,13 @@ func TestRecordImportedAfterARemoval(t *testing.T) {
 	recordImported(t, p, deployedAt, gwmodels.DeploymentStatusDeployed)
 	recordImportRemoved(t, p, removedAt)
 
-	_, recorded := recordImported(t, p, deployedAt.Add(time.Hour), gwmodels.DeploymentStatusDeployed)
+	err := pushDeployedErr(p, deployedAt.Add(time.Hour))
 
-	assert.False(t, recorded, "a push made before the removal is stale")
+	assert.ErrorIs(t, err, ErrImportRemoved, "a push made before the removal is stale")
 	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, statusRow(t, p).Status)
 	assert.EqualValues(t, 1, deploymentCount(t, p))
 
-	_, recorded = recordImported(t, p, removedAt.Add(time.Hour), gwmodels.DeploymentStatusDeployed)
+	_, recorded := recordImported(t, p, removedAt.Add(time.Hour), gwmodels.DeploymentStatusDeployed)
 
 	assert.True(t, recorded, "a push made after the removal is recorded")
 	assert.Equal(t, gwmodels.DeploymentStatusDeployed, statusRow(t, p).Status)
@@ -291,9 +352,9 @@ func TestRecordImportedBetweenTwoRemovals(t *testing.T) {
 	recordImportRemoved(t, p, deployedAt.Add(2*time.Hour))
 	recordImportRemoved(t, p, deployedAt.Add(4*time.Hour))
 
-	_, recorded := recordImported(t, p, deployedAt.Add(3*time.Hour), gwmodels.DeploymentStatusDeployed)
+	err := pushDeployedErr(p, deployedAt.Add(3*time.Hour))
 
-	assert.False(t, recorded, "the gateway removed it after that deployment")
+	assert.ErrorIs(t, err, ErrImportRemoved, "the gateway removed it after that deployment")
 	assert.Equal(t, gwmodels.DeploymentStatusUndeployed, statusRow(t, p).Status)
 	assert.EqualValues(t, 1, deploymentCount(t, p))
 }

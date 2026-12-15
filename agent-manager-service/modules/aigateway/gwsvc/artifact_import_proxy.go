@@ -30,6 +30,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 )
 
 const (
@@ -333,6 +334,10 @@ func (i *llmProxyImporter) apply(ctx context.Context, in importInput) importOutc
 		id = proxy.UUID.String()
 		return i.place(ctx, tx, in, proxy.UUID, content)
 	})
+	if errors.Is(err, gwrepo.ErrImportRemoved) {
+		// The gateway removed the proxy while this older push ran, so the transaction rolled back.
+		return importOutcome{ID: id}
+	}
 	if err != nil {
 		return importOutcome{Err: err}
 	}
