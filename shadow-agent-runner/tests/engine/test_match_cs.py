@@ -481,6 +481,19 @@ def test_scan_tree_classifies_csharp(tmp_path: Path) -> None:
 # Ballerina
 
 
+# The custom agent of the module's own compiler plugin tests (ballerina/ai 1.12.0+).
+BAL_CUSTOM_AGENT = """import ballerina/ai;
+
+public isolated class SchedulerAgent {
+    *ai:FixedTypedAgent;
+    private final ai:Agent agent;
+
+    public isolated function init(ai:ModelProvider model) returns ai:Error? {
+        self.agent = check new (systemPrompt = {role: "Scheduler", instructions: "Plan meetings."}, model = model);
+    }
+}
+"""
+
 BAL_CASES = [
     (
         "import ballerina/ai;\nfinal ai:Agent supportAgent = check new (systemPrompt = {}, model = m, tools = []);\n",
@@ -493,6 +506,26 @@ BAL_CASES = [
     ("import ballerina/ai as llm;\nfinal llm:Agent helper = check new (x);\n", [("helper", 2)]),
     ("import ballerinax/ai.agent;\nagent:FunctionCallAgent fc = check new (model, tools);\n", [("fc", 2)]),
     ("import ballerinax/ai.agent;\nagent:ReActAgent r = check new (model, tools);\n", [("r", 2)]),
+    # Rule pack 5: the same classes in ballerinax/ai, and an agent assigned to a field in init.
+    ("import ballerinax/ai;\nfinal ai:FunctionCallAgent fc = check new (model, ...tools);\n", [("fc", 2)]),
+    ("import ballerinax/ai;\nfinal ai:ReActAgent r = check new (model, ...tools);\n", [("r", 2)]),
+    (BAL_CUSTOM_AGENT, [("agent", 8)]),
+    (
+        "import ballerina/ai;\nimport ballerina/http;\n\nservice /chat on new http:Listener(9090) {\n"
+        "    private final ai:Agent supportAgent;\n\n    function init() returns error? {\n"
+        "        self.supportAgent = check new (model = check ai:getDefaultModelProvider(), tools = []);\n"
+        "    }\n}\n",
+        [("supportAgent", 8)],
+    ),
+    (
+        "import ballerina/ai;\nclass C {\n    ai:Agent a;\n    function init() {\n        self.a = new(x);\n    }\n}\n",
+        [("a", 5)],
+    ),
+    (
+        "import ballerina/ai;\nclass C {\n    ai:Agent a;\n    function init() returns error? {\n"
+        "        self.a = check new ai:Agent(x);\n    }\n}\n",
+        [("a", 5)],
+    ),
     # No import of the module, another prefix, a comment, or no construction: no match.
     ("final ai:Agent a = check new (x);\n", []),
     ("import ballerina/ai as llm;\nfinal ai:Agent a = check new (x);\n", []),
@@ -501,6 +534,29 @@ BAL_CASES = [
     ("import ballerina/ai;\nfinal ai:Agent a = make();\n", []),
     ("import ballerina/http;\nfinal http:Client c = check new (url);\n", []),
     ("import ballerina/ai;\nfinal myai:Agent a = check new (x);\n", []),
+    # A field of another type, a field given a value some other way, a field of another module's prefix, and
+    # an assignment above the field or in a comment.
+    (
+        "import ballerina/ai;\nimport ballerina/http;\nclass C {\n    http:Client agent;\n"
+        "    function init() returns error? {\n        self.agent = check new (url);\n    }\n}\n",
+        [],
+    ),
+    (
+        "import ballerina/ai;\nclass C {\n    ai:Agent agent;\n    function init() {\n        self.agent = make();\n    }\n}\n",
+        [],
+    ),
+    (
+        "import ballerina/ai;\nclass C {\n    myai:Agent agent;\n    function init() {\n        self.agent = new (x);\n    }\n}\n",
+        [],
+    ),
+    (
+        "import ballerina/ai;\nfunction f() {\n    self.agent = check new (x);\n}\nclass C {\n    ai:Agent agent;\n}\n",
+        [],
+    ),
+    (
+        "import ballerina/ai;\nclass C {\n    ai:Agent agent;\n    function init() {\n        // self.agent = check new (x);\n    }\n}\n",
+        [],
+    ),
 ]
 
 
@@ -510,6 +566,13 @@ def test_ballerina_text_match(text: str, expected: list[tuple[str, int]]) -> Non
     assert [(m.name, m.line) for m in matches] == expected
     for m in matches:
         assert (m.framework, m.qualified, m.condition_met) == ("ballerina-ai", m.name, None)
+
+
+def test_ballerina_rule_pack_5_signatures() -> None:
+    matches, _ = match_ballerina_file("main.bal", "import ballerinax/ai;\nai:ReActAgent r = check new (m, t);\n")
+    assert [(m.signature.symbol.module, m.signature.since) for m in matches] == [("ballerinax/ai", 5)]
+    matches, _ = match_ballerina_file("main.bal", BAL_CUSTOM_AGENT)
+    assert [(m.signature.symbol.name, m.signature.since) for m in matches] == [("Agent", 1)]
 
 
 def test_ballerina_imports() -> None:
