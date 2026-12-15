@@ -269,6 +269,13 @@ func (s *budgetService) Get(ctx context.Context, ouID, orgHandle, name string) (
 	if err != nil {
 		return nil, err
 	}
+	if namesAPIKey(b.Configuration) {
+		shown, err := shownKeysFor(ctx, s.apiKeyRepo, ouID)
+		if err != nil {
+			return nil, err
+		}
+		b.Configuration = hideKeys(b.Configuration, shown)
+	}
 	return s.response(ctx, ouID, orgHandle, b)
 }
 
@@ -303,15 +310,19 @@ func (s *budgetService) List(ctx context.Context, ouID, orgHandle string, q Budg
 	}
 	// agent:<project>/<agent> has rules of its own (budgetCountsAgent) and limitReached needs this
 	// period's spend: the database narrows by the rest, and these and the pages are applied here.
-	var agents []budgetListFilter
+	// An apiKey filter is applied to the names the caller is shown, so it is applied here too.
+	var agents, keys []budgetListFilter
 	for _, f := range matchers {
-		if f.typ == models.BudgetTypeAgent && strings.Contains(f.id, "/") {
+		switch {
+		case f.typ == models.BudgetTypeAgent && strings.Contains(f.id, "/"):
 			agents = append(agents, f)
-		} else {
+		case f.typ == models.BudgetTypeAPIKey:
+			keys = append(keys, f)
+		default:
 			query.Naming = append(query.Naming, repositories.BudgetRef{Type: f.typ, ID: f.id})
 		}
 	}
-	pageHere := len(agents) > 0 || q.Status == budgetListStatusLimitReached
+	pageHere := len(agents) > 0 || len(keys) > 0 || q.Status == budgetListStatusLimitReached
 	if !pageHere {
 		query.Limit, query.Offset = int(limit), int(offset)
 	}
@@ -319,9 +330,18 @@ func (s *budgetService) List(ctx context.Context, ouID, orgHandle string, q Budg
 	if err != nil {
 		return nil, fmt.Errorf("failed to list budgets: %w", err)
 	}
+	if len(keys) > 0 || slices.ContainsFunc(found, func(b models.Budget) bool { return namesAPIKey(b.Configuration) }) {
+		shown, err := shownKeysFor(ctx, s.apiKeyRepo, ouID)
+		if err != nil {
+			return nil, err
+		}
+		for i := range found {
+			found[i].Configuration = hideKeys(found[i].Configuration, shown)
+		}
+	}
 	matched := make([]*models.Budget, 0, len(found))
 	for i := range found {
-		if budgetCountsAgents(&found[i].Configuration, agents) {
+		if budgetCountsAgents(&found[i].Configuration, agents) && budgetNamesKeys(&found[i].Configuration, keys) {
 			matched = append(matched, &found[i])
 		}
 	}
@@ -469,6 +489,12 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 	if err != nil {
 		return nil, fmt.Errorf("failed to read budget usage: %w", err)
 	}
+	var shown shownKeys
+	if slices.ContainsFunc(rows, func(r models.BudgetUsage) bool { _, ok := r.Usage[models.BudgetTypeAPIKey]; return ok }) {
+		if shown, err = shownKeysFor(ctx, s.apiKeyRepo, ouID); err != nil {
+			return nil, err
+		}
+	}
 	start := budgetPeriodStart(b.Configuration.Limit.Period, s.now())
 	type usage struct {
 		row   models.BudgetUsage
@@ -476,9 +502,19 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 		label string
 	}
 	all := make([]usage, 0, len(rows))
+	others := -1 // the one entry that sums the keys the caller is not shown
 	for _, r := range rows {
 		spent, unpriced := spendIn(r, start)
 		r.UnpricedRequests = unpriced
+		if name, ok := r.Usage[models.BudgetTypeAPIKey]; ok && shown.ofName(name) != name {
+			if others >= 0 {
+				all[others].spent.Add(all[others].spent, spent)
+				all[others].row.UnpricedRequests = addCounts(all[others].row.UnpricedRequests, unpriced)
+				continue
+			}
+			r.Usage = map[string]string{models.BudgetTypeAPIKey: otherKeys}
+			others = len(all)
+		}
 		all = append(all, usage{row: r, spent: spent, label: budgetUsageLabel(r.Usage)})
 	}
 	// Highest spend first; equal spend by usage, so pages are stable.
@@ -742,6 +778,19 @@ func parseBudgetListFilters(filters []string) ([]budgetListFilter, *BudgetError)
 		out = append(out, budgetListFilter{typ: typ, id: id})
 	}
 	return out, nil
+}
+
+// budgetNamesKeys reports whether a filter or exemption of the budget names every API key asked for, each
+// an apiKey list filter.
+func budgetNamesKeys(c *models.BudgetConfig, keys []budgetListFilter) bool {
+	for _, f := range keys {
+		named := func(typ string, id *string) bool { return typ == models.BudgetTypeAPIKey && id != nil && *id == f.id }
+		if !slices.ContainsFunc(c.Filters, func(x models.BudgetFilter) bool { return named(x.Type, x.ID) }) &&
+			!slices.ContainsFunc(c.Exemptions, func(x models.BudgetExemption) bool { return named(x.Type, x.ID) }) {
+			return false
+		}
+	}
+	return true
 }
 
 // budgetCountsAgents reports whether the budget counts every agent asked for, each an

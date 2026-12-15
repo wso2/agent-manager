@@ -19,6 +19,7 @@ package services
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/big"
 	"slices"
 	"sort"
@@ -63,12 +64,14 @@ type CostService interface {
 
 type costService struct {
 	repo repositories.CostUsageRepository
-	now  func() time.Time
+	// apiKeys tells which API key names a caller is shown.
+	apiKeys repositories.APIKeyRepository
+	now     func() time.Time
 }
 
 // NewCostService creates a CostService.
-func NewCostService(repo repositories.CostUsageRepository) CostService {
-	return &costService{repo: repo, now: time.Now}
+func NewCostService(repo repositories.CostUsageRepository, apiKeys repositories.APIKeyRepository) CostService {
+	return &costService{repo: repo, apiKeys: apiKeys, now: time.Now}
 }
 
 // costFilter is one filter: rows whose value of its type is any of its values.
@@ -175,8 +178,21 @@ func (s *costService) Costs(ctx context.Context, ouID, orgHandle, groupBy string
 	if err != nil {
 		return nil, fmt.Errorf("failed to read cost usage: %w", err)
 	}
+	// An API key's name is shown only where the caller could already list it; it is read only when the report
+	// groups by key or a filter names one.
+	namesKeys := groupBy == costByAPIKey || slices.ContainsFunc(matchers, func(f costFilter) bool { return f.typ == costByAPIKey })
+	var shown shownKeys
+	if namesKeys {
+		if shown, err = shownKeysFor(ctx, s.apiKeys, ouID); err != nil {
+			return nil, err
+		}
+	}
 	groups := map[string]*costTotals{}
 	for _, r := range rows {
+		if namesKeys {
+			// Before filtering, so that a filter cannot find a hidden name.
+			r = hideKey(r, shown)
+		}
 		if !costMatches(r, matchers) {
 			continue
 		}
@@ -229,6 +245,19 @@ func (s *costService) Costs(ctx context.Context, ouID, orgHandle, groupBy string
 		out = append(out, *entry)
 	}
 	return spec.NewCostReport(out), nil
+}
+
+// hideKey returns r with the name of its API key replaced when the caller is not shown it.
+func hideKey(r models.CostUsage, shown shownKeys) models.CostUsage {
+	name, ok := r.Dimensions[models.CostDimAPIKey]
+	if !ok {
+		return r
+	}
+	if as := shown.ofRequest(r.Dimensions[models.CostDimProject], name); as != name {
+		r.Dimensions = maps.Clone(r.Dimensions)
+		r.Dimensions[models.CostDimAPIKey] = as
+	}
+	return r
 }
 
 // costGroupOf returns a row's groupBy value (nil when the requests carried none) and, for an
