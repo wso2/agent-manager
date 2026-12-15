@@ -33,6 +33,10 @@ type Type struct {
 const (
 	TypeMonitorRunSucceeded = "monitor_run.succeeded"
 	TypeMonitorRunFailed    = "monitor_run.failed"
+	// TypeBudgetThresholdCrossed is a budget's warning: its spend reached a threshold. It is
+	// queued straight to the notification channels the budget names, in the transaction that
+	// recorded the spend, and does not go through the bus.
+	TypeBudgetThresholdCrossed = "budget.threshold_crossed"
 	// TypeDestinationTest is sent by the "test" action of a destination. It
 	// is not in the catalog: subscriptions cannot name it, and AllEvents does
 	// not match it.
@@ -72,6 +76,9 @@ var routeEvents = map[string]routeEvent{
 	"DELETE /orgs/{orgName}/llm-providers/{providerId}":                    {Type: "llm_provider.deleted"},
 	"POST /orgs/{orgName}/llm-providers/{providerId}/deployments":          {Type: "llm_provider.deployed"},
 	"POST /orgs/{orgName}/llm-providers/{providerId}/deployments/undeploy": {Type: "llm_provider.undeployed"},
+	"POST /orgs/{orgName}/budgets":                                         {Type: "budget.created"},
+	"PUT /orgs/{orgName}/budgets/{budgetName}":                             {Type: "budget.updated"},
+	"DELETE /orgs/{orgName}/budgets/{budgetName}":                          {Type: "budget.deleted"},
 	"POST /orgs/{orgName}/environments":                                    {Type: "environment.created"},
 	"PUT /orgs/{orgName}/environments/{envID}":                             {Type: "environment.updated"},
 	"DELETE /orgs/{orgName}/environments/{envID}":                          {Type: "environment.deleted"},
@@ -139,6 +146,9 @@ var types = []Type{
 	{"llm_provider.deleted", ScopeOrg, "LLM providers", "An LLM provider was deleted."},
 	{"llm_provider.deployed", ScopeOrg, "LLM providers", "An LLM provider was deployed to a gateway."},
 	{"llm_provider.undeployed", ScopeOrg, "LLM providers", "An LLM provider was undeployed from a gateway."},
+	{"budget.created", ScopeOrg, "Budgets", "A budget was created."},
+	{"budget.updated", ScopeOrg, "Budgets", "A budget was updated."},
+	{"budget.deleted", ScopeOrg, "Budgets", "A budget was deleted."},
 	{"environment.created", ScopeOrg, "Environments", "An environment was created."},
 	{"environment.updated", ScopeOrg, "Environments", "An environment was updated."},
 	{"environment.deleted", ScopeOrg, "Environments", "An environment was deleted."},
@@ -191,6 +201,7 @@ var types = []Type{
 	{"monitor.rerun_requested", ScopeAgent, "Monitors", "A monitor run was re-run."},
 	{TypeMonitorRunSucceeded, ScopeAgent, "Monitor runs", "A monitor run finished, with the committed scores available at completion."},
 	{TypeMonitorRunFailed, ScopeAgent, "Monitor runs", "A monitor run failed or could not start."},
+	{TypeBudgetThresholdCrossed, ScopeOrg, "Budgets", "A budget's spend reached a warning threshold."},
 }
 
 var typesByName = func() map[string]Type {

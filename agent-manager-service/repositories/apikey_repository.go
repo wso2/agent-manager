@@ -57,6 +57,9 @@ type APIKeyRepository interface {
 	// ListPermanentByArtifactKinds returns only user-managed (permanent) keys.
 	// Used by the Credentials list so console-managed test keys stay hidden.
 	ListPermanentByArtifactKinds(ouID string, kinds []string) ([]models.StoredAPIKey, error)
+	// ListPermanentByAgentProxies returns the user-managed keys of the LLM proxies that agent model
+	// configurations use: the keys an agent's model configuration lists.
+	ListPermanentByAgentProxies(ouID string) ([]models.StoredAPIKey, error)
 	// GetByArtifactAndName returns gorm.ErrRecordNotFound when no row matches.
 	GetByArtifactAndName(artifactUUID, name string) (*models.StoredAPIKey, error)
 	// ListByApplicationUUID returns all API keys whose artifact_uuid matches the given AI application UUID.
@@ -178,6 +181,19 @@ func (r *APIKeyRepo) ListPermanentByArtifactKinds(ouID string, kinds []string) (
 		Joins("JOIN artifacts a ON api_keys.artifact_uuid = a.uuid").
 		Where("a.ou_id = ? AND a.kind IN ? AND api_keys.purpose = ?",
 			ouID, kinds, models.APIKeyPurposeUserManaged).
+		Find(&keys).Error
+	return keys, err
+}
+
+// ListPermanentByAgentProxies returns the user-managed keys of the LLM proxies that an agent model
+// configuration maps to an environment.
+func (r *APIKeyRepo) ListPermanentByAgentProxies(ouID string) ([]models.StoredAPIKey, error) {
+	var keys []models.StoredAPIKey
+	err := r.db.
+		Joins("JOIN artifacts a ON api_keys.artifact_uuid = a.uuid").
+		Where("a.ou_id = ? AND a.kind = ? AND api_keys.purpose = ?"+
+			" AND a.uuid IN (SELECT llm_proxy_uuid FROM env_agent_model_mapping)",
+			ouID, models.KindLLMProxy, models.APIKeyPurposeUserManaged).
 		Find(&keys).Error
 	return keys, err
 }

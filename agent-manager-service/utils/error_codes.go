@@ -57,6 +57,17 @@ const (
 	// could not be linked; the caller must reconnect GitHub and retry.
 	ErrCodeGitHubAuthRequired = "GITHUB_AUTH_REQUIRED"
 
+	// Budgets and AI cost management.
+	ErrCodeBudgetNotFound      = "BUDGET_NOT_FOUND"
+	ErrCodeBudgetAlreadyExists = "BUDGET_ALREADY_EXISTS"
+	ErrCodeReferenceNotFound   = "REFERENCE_NOT_FOUND"
+	ErrCodeUnsupportedConsumer = "UNSUPPORTED_CONSUMER"
+	ErrCodeInvalidExpression   = "INVALID_EXPRESSION"
+	ErrCodeChannelNotAvailable = "CHANNEL_NOT_AVAILABLE"
+	ErrCodeBudgetNameRepeated  = "BUDGET_NAME_REPEATED"
+	ErrCodeInvalidCSV          = "INVALID_CSV"
+	ErrCodeInvalidPricing      = "INVALID_PRICING"
+
 	// Server error codes (5xx)
 	ErrCodeInternalError      = "INTERNAL_ERROR"
 	ErrCodeServiceUnavailable = "SERVICE_UNAVAILABLE"

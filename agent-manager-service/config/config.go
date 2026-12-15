@@ -229,6 +229,18 @@ type Config struct {
 	// 4 dead gateways out of 400 before anything is reported wrong.
 	GatewayFailurePercentageThreshold float64
 
+	// BudgetUsageFlushSeconds is how often the spend totals gateways report
+	// are written to the database. Reports arrive on every change and are coalesced
+	// between writes, keeping the higher total. BUDGET_USAGE_FLUSH_SECONDS.
+	BudgetUsageFlushSeconds int
+
+	// CostManagementDisabled is COST_MANAGEMENT_ENABLED false: budgets, AI costs and the price
+	// catalog are off. The console hides the Cost pages (it asks GET /api/v1/config), their REST
+	// APIs answer 404, and what gateways report is ignored. Gateways keep enforcing the budgets
+	// they already have from the control plane; those can be changed or deleted only when it is
+	// on again. Stated as off so that a Config built without it keeps cost management on.
+	CostManagementDisabled bool
+
 	// TLS Configurations
 	TLSConfig TLSConfig
 

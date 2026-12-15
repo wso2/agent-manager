@@ -55,3 +55,6 @@ export * from './telemetry';
 export * from './events';
 export * from './shadowAgents';
 export * from './monitor-alerts';
+export * from './budgets';
+export * from './costs';
+export * from './pricing';

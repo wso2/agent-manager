@@ -32,6 +32,12 @@ export interface ConfigResponse {
    * false. Absent is treated as false.
    */
   eventsEnabled?: boolean;
+  /**
+   * Whether this deployment has cost management on (budgets, AI costs and the price
+   * catalog), from the service's COST_MANAGEMENT_ENABLED. The console hides the Cost
+   * pages when false. Absent is treated as true.
+   */
+  costManagementEnabled?: boolean;
   identityControlPlaneEnabled?: boolean;
   /**
    * Whether this deployment runs Shadow Agent Discovery and the Agent

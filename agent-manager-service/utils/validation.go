@@ -19,7 +19,16 @@ package utils
 import (
 	"errors"
 	"regexp"
+	"strings"
+	"unicode/utf8"
 )
+
+// HasUnstorableText reports whether s holds what PostgreSQL rejects in text and JSON values: a NUL
+// character or bytes that are not valid UTF-8. A request carrying one must be refused as invalid,
+// never reach the database.
+func HasUnstorableText(s string) bool {
+	return !utf8.ValidString(s) || strings.ContainsRune(s, 0)
+}
 
 // templateHandleRegex allows alphanumeric characters, hyphens, and underscores
 var templateHandleRegex = regexp.MustCompile(`^[a-zA-Z0-9_-]+$`)

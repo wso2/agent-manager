@@ -50,6 +50,8 @@ func registerConfigRoutes(mux *http.ServeMux) {
 		// Events and monitor alerts need the event bus; the console hides
 		// them otherwise.
 		eventsOn := cfg.Events.Mode != config.EventsModeOff
+		// Budgets, AI costs and prices: the console hides the Cost pages when false.
+		costOn := !cfg.CostManagementDisabled
 		identityControlPlaneEnabled := cfg.IdentityManagementMode == string(thundersvc.IdentityManagementCPManaged)
 		// Shadow Agent Discovery and the Agent Registry are served only while
 		// SHADOW_AGENTS_ENABLED is on; the console hides both otherwise.
@@ -59,6 +61,7 @@ func registerConfigRoutes(mux *http.ServeMux) {
 			ObserverBaseUrl:             cfg.Observer.PublicURL,
 			ConsoleAnalyticsEnabled:     &consoleAnalytics,
 			EventsEnabled:               &eventsOn,
+			CostManagementEnabled:       &costOn,
 			IdentityControlPlaneEnabled: &identityControlPlaneEnabled,
 			ShadowAgentsEnabled:         &shadowAgentsOn,
 		}); err != nil {

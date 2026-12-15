@@ -89,6 +89,13 @@ data:
           logging:
             level: info
             format: json
+        # Budgets and AI cost tracking. A gateway release without them ignores this.
+        # Spend is held in memory without Redis and restarts from zero with the controller.
+        ai_cost:
+          tracking:
+            enabled: true
+          budgets:
+            enabled: true
         {{- $policyConfigs := deepCopy (.Values.apiGateway.config.policyConfigurations | default dict) }}
         {{- $mcpauth := $policyConfigs.mcpauth_v1 | default dict }}
         {{- if not $mcpauth.gatewayhost }}

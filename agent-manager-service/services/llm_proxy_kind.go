@@ -24,6 +24,7 @@ import (
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/eventhub"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -40,12 +41,20 @@ type LLMProxyKind struct {
 	deploymentRepo repositories.DeploymentRepository
 	load           func(ctx context.Context, artifact models.ArtifactRef) (*models.LLMProxy, *models.LLMProvider, error)
 	vhostOf        func(tx *gorm.DB, artifact models.ArtifactRef) string
+	// annotator works out the annotations a proxy is deployed with; nil stamps only what the proxy stores.
+	annotator *proxyAnnotator
 }
 
 // NewLLMProxyKind reads proxies and their providers through the request's transaction when there is one.
-func NewLLMProxyKind(gatewayRepo repositories.GatewayRepository, deploymentRepo repositories.DeploymentRepository) *LLMProxyKind {
+//
+// A proxy's project, and an agent proxy's agent and environment, are named when its deployment is rendered, through
+// OpenChoreo (nil: only what the proxy stores).
+func NewLLMProxyKind(
+	gatewayRepo repositories.GatewayRepository, deploymentRepo repositories.DeploymentRepository, oc client.OpenChoreoClient,
+) *LLMProxyKind {
 	return &LLMProxyKind{
 		gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, load: loadLLMProxy, vhostOf: proxyEventVhost,
+		annotator: newProxyAnnotator(oc),
 	}
 }
 
@@ -80,7 +89,11 @@ func (k *LLMProxyKind) Render(ctx context.Context, artifact models.ArtifactRef) 
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	content, err := renderLLMProxy(proxy, provider)
+	annotations, err := k.annotator.annotations(ctx, artifact.OUID, proxy)
+	if err != nil {
+		return reconcile.Rendered{}, err // transient: retried
+	}
+	content, err := renderLLMProxy(proxy, provider, annotations)
 	if err != nil {
 		return reconcile.Rendered{}, reconcile.Permanent(fmt.Errorf("%w: invalid LLM proxy configuration: %w", utils.ErrInvalidInput, err))
 	}

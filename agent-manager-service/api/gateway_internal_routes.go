@@ -47,11 +47,17 @@ func RegisterGatewayInternalRoutes(rr *middleware.RouteRegistrar, ctrl controlle
 	rr.HandleFuncWithValidation("POST /deployments/fetch-batch", ctrl.FetchDeploymentBatch)
 	rr.HandleFuncWithValidation("POST /artifacts/exists", ctrl.CheckArtifactsExist)
 
+	// Control-plane budgets for a gateway that connects (before the {id} routes below).
+	rr.HandleFuncWithValidation("GET /budgets", ctrl.GetBudgets)
+
 	// AI applications endpoint (bulk-sync for per-consumer rate limiting)
 	rr.HandleFuncWithValidation("GET /applications", ctrl.GetApplications)
 
 	// Gateway manifest endpoint
 	rr.HandleFuncWithValidation("POST /gateways/{gatewayId}/manifest", ctrl.PushGatewayManifest)
+
+	// What a gateway reports about its prices: its model price file.
+	rr.HandleFuncWithValidation("POST /gateways/{gatewayId}/pricing", ctrl.PushPricing)
 
 	// LLM Provider endpoints
 	rr.HandleFuncWithValidation("GET /llm-providers/{providerId}", ctrl.GetLLMProvider)
