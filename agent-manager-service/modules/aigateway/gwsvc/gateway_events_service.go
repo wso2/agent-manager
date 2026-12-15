@@ -90,19 +90,15 @@ func (s *GatewayEventsService) PublishTracingChanged(ctx context.Context, tx *go
 	return s.publish(gatewayID, websocket.TracingChangedEvent, "UPDATE", "tracing:"+gatewayID, map[string]string{}, write)
 }
 
-// PlaneChangedHandler sends each gateway of an organization that connected or
-// disconnected its own observability plane where its spans go again, through
-// publish, PublishTracingChanged, so the replica holding its connection sends
-// the new address with a new key. With publish nil, no gateway is sent
-// where its spans go, so none is sent anything.
+// PlaneChangedHandler sends each gateway of an organization whose own
+// observability plane changed where its spans go again, through publish,
+// PublishTracingChanged, so the replica holding its connection sends the new
+// address with a new key.
 func PlaneChangedHandler(gateways interface {
 	GetByOrganizationID(ctx context.Context, ouID string) ([]*gwmodels.Gateway, error)
 }, publish func(ctx context.Context, tx *gorm.DB, gatewayID string) error,
 ) func(context.Context, modkit.Event, spankeyv1.PlaneChange) error {
 	return func(ctx context.Context, _ modkit.Event, c spankeyv1.PlaneChange) error {
-		if publish == nil {
-			return nil
-		}
 		list, err := gateways.GetByOrganizationID(ctx, c.OrgID)
 		if err != nil {
 			return fmt.Errorf("listing the gateways of organization %s: %w", c.OrgID, err)

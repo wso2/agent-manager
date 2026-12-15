@@ -180,29 +180,32 @@ func (row plane) view(now time.Time) PlaneView {
 // is https unless its host is this machine, as the module's settings are.
 // The error names the field, and never holds the value.
 func checkPlaneAddresses(a PlaneAddresses) (PlaneAddresses, error) {
-	var out PlaneAddresses
-	for _, f := range []struct {
-		name, raw string
-		check     func(string) (string, error)
-		into      *string
-	}{
-		{"otlpEndpoint", a.OTLPEndpoint, func(s string) (string, error) { return checkBaseURL("otlp-endpoint", s) }, &out.OTLPEndpoint},
-		{"gatewayOtlpEndpoint", a.GatewayOTLPEndpoint, checkGatewayURL, &out.GatewayOTLPEndpoint},
-		{"queryUrl", a.QueryURL, func(s string) (string, error) { return checkBaseURL("query-url", s) }, &out.QueryURL},
-	} {
-		if f.raw == "" {
-			return out, fmt.Errorf("%s is required", f.name)
-		}
-		v, err := f.check(f.raw)
-		if err != nil {
-			return out, fmt.Errorf("%s %w", f.name, err)
-		}
-		if len(f.raw) > maxAddress || len(v) > maxAddress {
-			return out, fmt.Errorf("%s is longer than %d characters", f.name, maxAddress)
-		}
-		*f.into = v
+	otlp, err := checkBaseURL("otlp-endpoint", a.OTLPEndpoint)
+	if err = addressError("otlpEndpoint", a.OTLPEndpoint, otlp, err); err != nil {
+		return PlaneAddresses{}, err
 	}
-	return out, nil
+	gateway, err := checkGatewayURL(a.GatewayOTLPEndpoint)
+	if err = addressError("gatewayOtlpEndpoint", a.GatewayOTLPEndpoint, gateway, err); err != nil {
+		return PlaneAddresses{}, err
+	}
+	query, err := checkBaseURL("query-url", a.QueryURL)
+	if err = addressError("queryUrl", a.QueryURL, query, err); err != nil {
+		return PlaneAddresses{}, err
+	}
+	return PlaneAddresses{OTLPEndpoint: otlp, GatewayOTLPEndpoint: gateway, QueryURL: query}, nil
+}
+
+// addressError is why field's address raw, checked as v with err, is refused, or nil.
+func addressError(field, raw, v string, err error) error {
+	switch {
+	case raw == "":
+		return fmt.Errorf("%s is required", field)
+	case err != nil:
+		return fmt.Errorf("%s %w", field, err)
+	case len(raw) > maxAddress || len(v) > maxAddress:
+		return fmt.Errorf("%s is longer than %d characters", field, maxAddress)
+	}
+	return nil
 }
 
 // getPlane serves GET /observability/plane: the caller's organization's own

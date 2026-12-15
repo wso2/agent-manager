@@ -45,9 +45,9 @@ func (g planeOrgGateways) GetByOrganizationID(_ context.Context, ouID string) ([
 	return g.list, g.err
 }
 
-// TestPlaneChangedSendsEachGatewayOfTheOrganization: when an organization
-// connects or disconnects its own observability plane, each of its gateways,
-// and no other, is sent where its spans go.
+// TestPlaneChangedSendsEachGatewayOfTheOrganization: when an organization's
+// own observability plane changes, each of its gateways, and no other, is
+// sent where its spans go.
 func TestPlaneChangedSendsEachGatewayOfTheOrganization(t *testing.T) {
 	org := uuid.NewString()
 	gw1, gw2 := uuid.New(), uuid.New()
@@ -72,6 +72,4 @@ func TestPlaneChangedSendsEachGatewayOfTheOrganization(t *testing.T) {
 	failing := func(context.Context, *gorm.DB, string) error { return down }
 	assert.ErrorIs(t, PlaneChangedHandler(gateways, failing)(context.Background(), modkit.Event{},
 		spankeyv1.PlaneChange{OrgID: org}), down)
-	assert.NoError(t, PlaneChangedHandler(gateways, nil)(context.Background(), modkit.Event{},
-		spankeyv1.PlaneChange{OrgID: org}), "with no event hub there is nothing to send")
 }

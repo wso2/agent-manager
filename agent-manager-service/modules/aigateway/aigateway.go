@@ -145,7 +145,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	gw.SubscriptionPlans.Use(func() (subplanv1.Source, bool) { return modkit.Lookup(rt, subplanv1.ID) })
 	// Gateway keys are signed and cancelled by the observability module: with it off there are none to make.
-	var publishTracing func(context.Context, *gorm.DB, string) error
+	// Without an event hub, a plane change sends the gateways nothing.
+	publishTracing := func(context.Context, *gorm.DB, string) error { return nil }
 	if gw.SpanKeys != nil {
 		gw.SpanKeys.Use(func() (spankeyv1.GatewayIssuer, bool) { return modkit.Lookup(rt, spankeyv1.GatewayKeys) })
 		// A controller that accepts it is sent where to send its spans, with a key for its connection, when it
