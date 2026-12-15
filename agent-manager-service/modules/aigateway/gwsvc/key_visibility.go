@@ -19,9 +19,12 @@ package gwsvc
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -47,7 +50,9 @@ type shownKeys struct {
 
 // shownKeysFor returns what the caller of ctx is shown. Without a permission check, that
 // is no name.
-func shownKeysFor(ctx context.Context, perms *Permissions, repo gwrepo.APIKeyRepository, ouID string) (shownKeys, error) {
+func shownKeysFor(
+	ctx context.Context, perms *Permissions, repo gwrepo.APIKeyRepository, core modkit.CoreAPI, ouID string,
+) (shownKeys, error) {
 	can := func(perm string) bool {
 		return perms != nil && perms.Can(ctx, strings.TrimPrefix(perm, gwperm.Namespace+":"))
 	}
@@ -77,9 +82,16 @@ func shownKeysFor(ctx context.Context, perms *Permissions, repo gwrepo.APIKeyRep
 			return shownKeys{}, err
 		}
 	case can(gwperm.AgentRead):
-		// An agent's model configuration lists the keys of its proxy.
-		if shown.proxy, err = names(repo.ListPermanentByAgentProxies(ctx, ouID)); err != nil {
-			return shownKeys{}, err
+		// An agent's model configuration lists the keys of its proxy in the default environment.
+		env, err := LookupEnvironment(ctx, core, ouID, gwmodels.DefaultEnvironmentName)
+		switch {
+		case errors.Is(err, gwerr.ErrEnvironmentNotFound): // no default environment, no such list
+		case err != nil:
+			return shownKeys{}, fmt.Errorf("failed to get the default environment: %w", err)
+		default:
+			if shown.proxy, err = names(repo.ListPermanentByAgentProxies(ctx, ouID, env.ID)); err != nil {
+				return shownKeys{}, err
+			}
 		}
 	}
 	agent := map[string]bool{}

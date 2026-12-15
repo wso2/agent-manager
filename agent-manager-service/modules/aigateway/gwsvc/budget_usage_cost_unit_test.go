@@ -747,7 +747,7 @@ func newCostTestService(rows []gwmodels.CostUsage) (*costService, *gwrepomocks.C
 			return []gwmodels.StoredAPIKey{}, nil
 		},
 	}
-	s := NewCostService(repo, noKeys, providerKeyPerms()).(*costService)
+	s := NewCostService(repo, noKeys, keyTestCore(), providerKeyPerms()).(*costService)
 	s.now = func() time.Time { return costTestNow }
 	return s, repo
 }
@@ -1457,6 +1457,7 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 		},
 	}
 	core := &gwtest.Core{
+		GetEnvironmentFunc: keyTestEnv,
 		GetProjectFunc: func(_ context.Context, _, name string) (*modkit.Project, error) {
 			if name != "api-platform" && name != "billing" {
 				return nil, modkit.ErrNotFound

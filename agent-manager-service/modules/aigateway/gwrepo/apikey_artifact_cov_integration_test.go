@@ -123,41 +123,50 @@ func TestCovAPIKeyRepoUpsertsListsAndDeletes(t *testing.T) {
 	assert.ElementsMatch(t, []uuid.UUID{userKey.UUID}, covKeyIDs(byArtifact))
 }
 
-// The user-managed keys of the proxies agent configurations use are listed per organization, apart from
-// those of a proxy no agent uses, a test key and any other artifact's.
+// The user-managed keys of the proxies agent configurations map to an environment are listed per organization,
+// apart from those of a proxy no agent uses, one mapped to another environment, a test key and any other artifact's.
 func TestCovAPIKeyRepoListsKeysOfAgentProxies(t *testing.T) {
 	gdb := db.GetDB()
 	repo := NewAPIKeyRepo(gdb)
 	mappings := NewEnvAgentModelMappingRepository(gdb, repositories.NewCoreReadAPI(gdb, nil, nil))
 	configs := NewAgentConfigurationRepository(gdb)
-	// An organization's proxy that the agent "cart" uses, and one no agent uses.
-	agentProxy := func(ou string) uuid.UUID {
+	// An organization's proxy that an agent uses in an environment, and one no agent uses.
+	agentProxy := func(ou, agent, env string) uuid.UUID {
 		_, proxy := seedLLMProxy(t, ou)
-		cfg := covConfig(t, configs, ou, ensureAgent(t, ou, "shop", "cart"), "llm", gwmodels.AgentConfigTypeLLM)
+		cfg := covConfig(t, configs, ou, ensureAgent(t, ou, "shop", agent), "llm", gwmodels.AgentConfigTypeLLM)
 		require.NoError(t, mappings.Create(context.Background(), gdb, &gwmodels.EnvAgentModelMapping{
-			ConfigUUID: cfg.UUID, EnvironmentUUID: envOf(t, ou, "dev"), OrgID: ou, LLMProxyUUID: proxy,
+			ConfigUUID: cfg.UUID, EnvironmentUUID: envOf(t, ou, env), OrgID: ou, LLMProxyUUID: proxy,
 		}))
 		return proxy
 	}
 	ou, other := newOrg(t), newOrg(t)
-	used := agentProxy(ou)
+	used := agentProxy(ou, "cart", "dev")
+	staged := agentProxy(ou, "checkout", "staging")
 	_, standalone := seedLLMProxy(t, ou)
 	provider := newArtifact(t, ou, gwmodels.KindLLMProvider, "p-"+uuid.NewString()[:8])
-	elsewhere := agentProxy(other)
+	elsewhere := agentProxy(other, "cart", "dev")
 
 	listed := covKey(t, repo, ou, used, "team-a", gwmodels.APIKeyPurposeUserManaged, nil)
 	covKey(t, repo, ou, used, "console", gwmodels.APIKeyPurposeTest, nil)
+	stagedKey := covKey(t, repo, ou, staged, "team-staging", gwmodels.APIKeyPurposeUserManaged, nil)
 	covKey(t, repo, ou, standalone, "standalone", gwmodels.APIKeyPurposeUserManaged, nil)
 	covKey(t, repo, ou, provider, "org-key", gwmodels.APIKeyPurposeUserManaged, nil)
 	elsewhereKey := covKey(t, repo, other, elsewhere, "team-a", gwmodels.APIKeyPurposeUserManaged, nil)
 
-	got, err := repo.ListPermanentByAgentProxies(context.Background(), ou)
+	ctx := context.Background()
+	got, err := repo.ListPermanentByAgentProxies(ctx, ou, envOf(t, ou, "dev").String())
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []uuid.UUID{listed.UUID}, covKeyIDs(got))
-	got, err = repo.ListPermanentByAgentProxies(context.Background(), other)
+	got, err = repo.ListPermanentByAgentProxies(ctx, ou, envOf(t, ou, "staging").String())
+	require.NoError(t, err)
+	assert.ElementsMatch(t, []uuid.UUID{stagedKey.UUID}, covKeyIDs(got))
+	got, err = repo.ListPermanentByAgentProxies(ctx, other, envOf(t, other, "dev").String())
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []uuid.UUID{elsewhereKey.UUID}, covKeyIDs(got))
-	got, err = repo.ListPermanentByAgentProxies(context.Background(), newOrg(t))
+	got, err = repo.ListPermanentByAgentProxies(ctx, other, envOf(t, ou, "dev").String())
+	require.NoError(t, err)
+	assert.Empty(t, got, "another organization's environment names none of this one's")
+	got, err = repo.ListPermanentByAgentProxies(ctx, ou, uuid.NewString())
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }

@@ -469,7 +469,7 @@ func (s *budgetService) Get(ctx context.Context, ouID, name string) (*apiv1.Budg
 	if err != nil {
 		return nil, err
 	}
-	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, s.core, ouID)
 	if err != nil {
 		return nil, err
 	}
@@ -507,7 +507,7 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 	if err != nil {
 		return nil, err
 	}
-	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, s.core, ouID)
 	if err != nil {
 		return nil, err
 	}
@@ -680,7 +680,7 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 	if err != nil {
 		return nil, err
 	}
-	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, s.core, ouID)
 	if err != nil {
 		return nil, err
 	}
@@ -751,7 +751,7 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 		return nil, err
 	}
 	// Looked up before the write, so a failure cannot make a stored update look like it failed.
-	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, s.core, ouID)
 	if err != nil {
 		return nil, err
 	}

@@ -35,6 +35,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
@@ -123,8 +124,9 @@ type CostService interface {
 
 type costService struct {
 	repo gwrepo.CostUsageRepository
-	// apiKeys and perms decide which API key names a caller is shown.
+	// apiKeys, core and perms decide which API key names a caller is shown.
 	apiKeys gwrepo.APIKeyRepository
+	core    modkit.CoreAPI
 	perms   *Permissions
 	now     func() time.Time
 
@@ -149,8 +151,10 @@ type costRowID struct {
 type heldCosts map[costRowID]gwmodels.CostUsage
 
 // NewCostService creates a CostService.
-func NewCostService(repo gwrepo.CostUsageRepository, apiKeys gwrepo.APIKeyRepository, perms *Permissions) CostService {
-	return &costService{repo: repo, apiKeys: apiKeys, perms: perms, now: time.Now, pending: map[string]heldCosts{}}
+func NewCostService(
+	repo gwrepo.CostUsageRepository, apiKeys gwrepo.APIKeyRepository, core modkit.CoreAPI, perms *Permissions,
+) CostService {
+	return &costService{repo: repo, apiKeys: apiKeys, core: core, perms: perms, now: time.Now, pending: map[string]heldCosts{}}
 }
 
 func (s *costService) HoldCostReport(ouID string, payload json.RawMessage) {
@@ -461,7 +465,7 @@ func (s *costService) Costs(ctx context.Context, ouID, orgName, groupBy string, 
 	if err != nil {
 		return nil, err
 	}
-	shown, err := shownKeysFor(ctx, s.perms, s.apiKeys, ouID)
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeys, s.core, ouID)
 	if err != nil {
 		return nil, err
 	}

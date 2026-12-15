@@ -102,7 +102,7 @@ func Initialize(db *gorm.DB, logger *slog.Logger, coreAPI modkit.CoreAPI, settin
 	budgetRepository := ProvideBudgetRepository(db, coreAPI)
 	budgetUsageRepository := gwrepo.NewBudgetUsageRepository(db)
 	costUsageRepository := gwrepo.NewCostUsageRepository(db)
-	costService := gwsvc.NewCostService(costUsageRepository, apiKeyRepository, permissions)
+	costService := gwsvc.NewCostService(costUsageRepository, apiKeyRepository, coreAPI, permissions)
 	notifications := gwsvc.NewNotifications()
 	budgetWarningService := gwsvc.NewBudgetWarningService(budgetRepository, budgetUsageRepository, gatewayRepository, costService, notifications, settings)
 	deploymentAckHandler := ProvideDeploymentAckHandler(deploymentRepository, core, budgetWarningService)

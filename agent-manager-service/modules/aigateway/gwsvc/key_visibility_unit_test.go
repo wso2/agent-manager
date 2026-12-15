@@ -28,9 +28,11 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
@@ -95,8 +97,25 @@ func orgKeys(_ string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
 	return out, nil
 }
 
-// agentProxyKeys answers ListPermanentByAgentProxies: team-a is on the proxy of an agent.
-func agentProxyKeys(context.Context, string) ([]gwmodels.StoredAPIKey, error) {
+// keyTestEnvID is the organization's default environment in these tests.
+const keyTestEnvID = "0193f1c2-0000-7000-8000-0000000000e1"
+
+// keyTestEnv answers GetEnvironmentByName: the organization has its default environment only.
+func keyTestEnv(_ context.Context, _, name string) (*modkit.Environment, error) {
+	if name != gwmodels.DefaultEnvironmentName {
+		return nil, modkit.ErrNotFound
+	}
+	return &modkit.Environment{ID: keyTestEnvID, Name: name}, nil
+}
+
+func keyTestCore() *gwtest.Core { return &gwtest.Core{GetEnvironmentFunc: keyTestEnv} }
+
+// agentProxyKeys answers ListPermanentByAgentProxies: team-a is on the proxy an agent's model
+// configuration maps to the default environment, and no other environment is asked for.
+func agentProxyKeys(_ context.Context, _, envID string) ([]gwmodels.StoredAPIKey, error) {
+	if envID != keyTestEnvID {
+		return []gwmodels.StoredAPIKey{}, nil
+	}
 	return []gwmodels.StoredAPIKey{{Name: "team-a"}}, nil
 }
 
@@ -124,7 +143,7 @@ var keyCostRows = []gwmodels.CostUsage{
 func costByKey(t *testing.T, perms *Permissions, filters ...string) map[string]string {
 	t.Helper()
 	_, repo := newCostTestService(keyCostRows)
-	s := NewCostService(repo, orgKeyRepo(), perms).(*costService)
+	s := NewCostService(repo, orgKeyRepo(), keyTestCore(), perms).(*costService)
 	s.now = func() time.Time { return costTestNow }
 	report, err := s.Costs(context.Background(), budgetTestOrg, "acme", "apiKey", filters)
 	require.NoError(t, err)
@@ -137,6 +156,43 @@ func costByKey(t *testing.T, perms *Permissions, filters ...string) map[string]s
 		out[name] = g.Cost
 	}
 	return out
+}
+
+// A caller who can only read agents is shown the keys an agent's model configuration lists: those of
+// the proxy it maps to the default environment. With no such environment there is no such list, and a
+// lookup that fails fails the read rather than hiding or showing names by guess.
+func TestShownKeysFor_AgentProxyKeysAreThoseOfTheDefaultEnvironment(t *testing.T) {
+	ctx := context.Background()
+	perms := permsHolding("agent:read")
+	var asked []string
+	repo := &gwrepomocks.APIKeyRepositoryMock{
+		ListPermanentByArtifactKindsFunc: orgKeys,
+		ListPermanentByAgentProxiesFunc: func(ctx context.Context, ouID, envID string) ([]gwmodels.StoredAPIKey, error) {
+			asked = append(asked, envID)
+			return agentProxyKeys(ctx, ouID, envID)
+		},
+	}
+
+	shown, err := shownKeysFor(ctx, perms, repo, keyTestCore(), budgetTestOrg)
+	require.NoError(t, err)
+	assert.Equal(t, []string{keyTestEnvID}, asked)
+	assert.Equal(t, "team-a", shown.ofName("team-a"))
+
+	asked = nil
+	noDefault := &gwtest.Core{GetEnvironmentFunc: func(context.Context, string, string) (*modkit.Environment, error) {
+		return nil, modkit.ErrNotFound
+	}}
+	shown, err = shownKeysFor(ctx, perms, repo, noDefault, budgetTestOrg)
+	require.NoError(t, err)
+	assert.Empty(t, asked, "no environment, no lookup of keys")
+	assert.Equal(t, otherKeys, shown.ofName("team-a"))
+
+	broken := &gwtest.Core{GetEnvironmentFunc: func(context.Context, string, string) (*modkit.Environment, error) {
+		return nil, errors.New("core unavailable")
+	}}
+	_, err = shownKeysFor(ctx, perms, repo, broken, budgetTestOrg)
+	require.ErrorContains(t, err, "core unavailable")
+	assert.Empty(t, asked)
 }
 
 func TestCostService_NamesOnlyListedKeys(t *testing.T) {
@@ -399,7 +455,7 @@ func TestBudgetService_OtherKeysIsNotAKeyToName(t *testing.T) {
 func TestKeyVisibility_AStoredKeyNamedLikeTheAggregateIsPartOfIt(t *testing.T) {
 	ctx := context.Background()
 	for _, caller := range []*Permissions{developerPerms(), adminPerms()} {
-		shown, err := shownKeysFor(ctx, caller, orgKeyRepo(), budgetTestOrg)
+		shown, err := shownKeysFor(ctx, caller, orgKeyRepo(), keyTestCore(), budgetTestOrg)
 		require.NoError(t, err)
 		key := func(name string) gwmodels.BudgetFilter { return gwmodels.BudgetFilter{Type: "apiKey", ID: &name} }
 		masked := hideKeys(gwmodels.BudgetConfig{Filters: []gwmodels.BudgetFilter{key("team-a"), key(otherKeys), key("shop-agent-key")}}, shown)
