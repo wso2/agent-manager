@@ -56,7 +56,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
-	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
 )
 
 type ctxKey int
@@ -219,7 +218,7 @@ func Track(featureCode string, dimensions map[string]interface{}, handler http.H
 		holder := &statusHolder{code: http.StatusOK}
 		sw := &statusRecordingWriter{ResponseWriter: w, holder: holder}
 
-		reqSnapshot := snapshotRequest(r)
+		reqSnapshot := snapshotRequest(r, requestURI(r))
 		userID := identifyUser(ctx)
 		companyID := middleware.OUIDFromRequest(r)
 		token := jwtassertion.GetJWTFromContext(ctx)
@@ -248,7 +247,8 @@ func NewMCPReporter(r *http.Request) MCPReporter {
 		return nil
 	}
 
-	request := snapshotRequest(r)
+	// Both MCP mounts represent the same endpoint, including subtree matches.
+	request := snapshotRequest(r, requestURIForPath(r, "/mcp"))
 	userID, companyID := claims.Sub, claims.OuId
 	token := jwtassertion.GetJWTFromContext(r.Context())
 	return func(ctx context.Context, code string, dimensions map[string]interface{}, succeeded bool) {
@@ -284,15 +284,6 @@ func reportEvent(
 		}
 	}()
 
-	if token == "" && ga.MoesifApplicationID == "" {
-		// Only the proxy mode needs the caller's token. Every route Track wraps requires authentication, so this means the
-		// caller's JWT didn't make it onto the request context — a bug
-		// upstream, not a normal unauthenticated request. Drop the event
-		// rather than send it to the proxy with no Authorization header.
-		slog.Error("growthanalytics: no caller JWT on request context, dropping event", "feature", featureCode)
-		return
-	}
-
 	resolved := resolveDimensions(dimensions, holder)
 	if overrides != nil {
 		for k, v := range overrides.snapshot() {
@@ -315,45 +306,14 @@ func reportEvent(
 		Metadata:  metadata,
 	}
 
-	// Logged here, before the async hand-off, since this is the last point
-	// this package controls before the send is fired off in the
-	// background — the only place that can say "we tried to send this"
-	// rather than silently maybe-doing nothing.
-	logger.GetLogger(requestCtx).Debug("growthanalytics: sending feature-usage event to Moesif collector",
-		"feature", featureCode,
-		"org_id", companyID,
-		"metadata", metadata,
-	)
-
-	// Same drop-when-full backstop as console sends (see
-	// maxInFlightConsoleSends): a slow collector must cost a fixed number of
-	// goroutines, not one per tracked request. Captured once so the goroutine
-	// releases the semaphore it acquired even if tests swap the variable.
-	// The sender is built first: anything that can panic must run before a
-	// slot is taken, or the slot would never be returned.
-	sender := newSender(ga, token)
-	slots := eventSendSlots
-	select {
-	case slots <- struct{}{}:
-	default:
-		slog.Warn("growthanalytics: event send pool is full, dropping event",
-			"feature", featureCode, "maxInFlight", maxInFlightEventSends)
-		return
+	stats := &restDelivery
+	if metadata["channel"] == "mcp" {
+		stats = &mcpDelivery
 	}
-
-	go func() {
-		defer func() { <-slots }()
-		defer func() {
-			if rec := recover(); rec != nil {
-				slog.Error("growthanalytics: recovered panic sending event", "panic", rec, "feature", featureCode)
-			}
-		}()
-		ctx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), eventSendTimeout)
-		defer cancel()
-		if err := sender.SendEvent(ctx, evt); err != nil {
-			slog.Error("growthanalytics: failed to send event to Moesif collector", "error", err, "feature", featureCode)
-		}
-	}()
+	factory := newSender
+	stats.submit(requestCtx, eventSendSlots, 1, token != "" || ga.MoesifApplicationID != "", func(ctx context.Context) error {
+		return factory(ga, token).SendEvent(ctx, evt)
+	})
 }
 
 // maxInFlightEventSends caps concurrent feature-usage event sends. Events come
@@ -376,10 +336,10 @@ func identifyUser(ctx context.Context) string {
 
 // snapshotRequest captures the request-side fields reported to Moesif.
 // Deliberately excludes headers and body — see the package doc comment.
-func snapshotRequest(r *http.Request) moesifcollector.EventRequest {
+func snapshotRequest(r *http.Request, uri string) moesifcollector.EventRequest {
 	return moesifcollector.EventRequest{
 		Time:      time.Now().UTC().Format(time.RFC3339),
-		URI:       requestURI(r),
+		URI:       uri,
 		Verb:      r.Method,
 		IPAddress: ClientIP(r),
 	}
@@ -389,6 +349,19 @@ func snapshotRequest(r *http.Request) moesifcollector.EventRequest {
 // this service normally sits behind a gateway/proxy, so the scheme is taken
 // from X-Forwarded-Proto when present rather than assumed from r.TLS.
 func requestURI(r *http.Request) string {
+	// ServeMux sets Pattern before invoking the handler. Never fall back to
+	// the concrete URL, which can include a tenant, proxy or API key name.
+	path := r.Pattern
+	if _, template, ok := strings.Cut(path, " "); ok {
+		path = template
+	}
+	if !strings.HasPrefix(path, "/") {
+		path = "/"
+	}
+	return requestURIForPath(r, path)
+}
+
+func requestURIForPath(r *http.Request, path string) string {
 	scheme := "http"
 	if r.TLS != nil {
 		scheme = "https"
@@ -400,10 +373,7 @@ func requestURI(r *http.Request) string {
 	if host == "" {
 		host = "unknown"
 	}
-	// sanitizeURI drops the query string and fragment: search terms and
-	// filter values must not reach Moesif, the same rule the console path
-	// applies.
-	return sanitizeURI(scheme + "://" + host + r.URL.RequestURI())
+	return truncateTo(scheme+"://"+host+path, maxURILength)
 }
 
 // ClientIP extracts the caller's address, preferring the first

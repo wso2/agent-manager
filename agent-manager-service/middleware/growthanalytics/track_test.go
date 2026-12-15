@@ -706,14 +706,18 @@ func TestTrack_DropsEventWhenSendPoolFull(t *testing.T) {
 
 func TestRequestURI_StripsQueryAndIgnoresBogusProto(t *testing.T) {
 	r := httptest.NewRequest(http.MethodPost, "http://api.example.com/orgs/o1/agents?search=secret#frag", nil)
+	if got := requestURI(r); got != "http://api.example.com/" {
+		t.Fatalf("unmatched request leaked its path: %s", got)
+	}
+	r.Pattern = "POST /orgs/{orgName}/agents"
 	r.Header.Set("X-Forwarded-Proto", "javascript")
 
-	if got, want := requestURI(r), "http://api.example.com/orgs/o1/agents"; got != want {
+	if got, want := requestURI(r), "http://api.example.com/orgs/{orgName}/agents"; got != want {
 		t.Errorf("requestURI() = %q, want %q", got, want)
 	}
 
 	r.Header.Set("X-Forwarded-Proto", "https")
-	if got, want := requestURI(r), "https://api.example.com/orgs/o1/agents"; got != want {
+	if got, want := requestURI(r), "https://api.example.com/orgs/{orgName}/agents"; got != want {
 		t.Errorf("requestURI() = %q, want %q", got, want)
 	}
 }

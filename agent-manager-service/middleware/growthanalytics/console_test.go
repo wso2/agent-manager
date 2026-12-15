@@ -237,8 +237,8 @@ func TestBuildConsoleActionsSanitizesURIs(t *testing.T) {
 	if got := actions[0].Metadata["route_path"]; got != "/orgs/acme/traces" {
 		t.Errorf("route_path = %v, want the query stripped", got)
 	}
-	if got := actions[1].Request.URI; got != "https://console.example.com/search" {
-		t.Errorf("referer URI = %q, want the query and fragment stripped", got)
+	if got := actions[1].Request.URI; got != "https://console.example.com/" {
+		t.Errorf("referer URI = %q, want only the origin", got)
 	}
 }
 

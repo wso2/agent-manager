@@ -43,7 +43,7 @@ package growthanalytics
 
 import (
 	"context"
-	"log/slog"
+	"net/url"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -75,11 +75,6 @@ const maxURILength = 512
 // maxSessionIDLength bounds the client-generated session token, matching the
 // OpenAPI maxLength for the same reason.
 const maxSessionIDLength = 64
-
-// consoleActionSendTimeout bounds the detached goroutine that forwards a
-// batch, for the same reason eventSendTimeout bounds a single event: an
-// unreachable collector must not accumulate background goroutines.
-const consoleActionSendTimeout = 10 * time.Second
 
 // maxInFlightConsoleSends caps how many batches may be in flight at once.
 //
@@ -230,6 +225,13 @@ func BuildConsoleActions(
 	now := time.Now().UTC()
 	productVersion := config.GetConfig().PackageVersion
 
+	// Referer can contain a concrete resource path even when the UI sends
+	// normalized page templates. Retain only its HTTP(S) origin.
+	origin := ""
+	if u, err := url.Parse(base.URI); err == nil && (u.Scheme == "http" || u.Scheme == "https") && u.Host != "" {
+		origin = truncateTo(u.Scheme+"://"+u.Host+"/", maxURILength)
+	}
+
 	for _, in := range inputs {
 		allowedDims, ok := consoleActions[in.Action]
 		if !ok {
@@ -252,7 +254,7 @@ func BuildConsoleActions(
 		// posting a URI with a query, a fragment, or an unbounded length — so
 		// the trimming is redone here rather than trusted.
 		page := sanitizeURI(in.Page)
-		uri := sanitizeURI(base.URI)
+		uri := origin
 		if page != "" {
 			uri = page
 		}
@@ -382,45 +384,8 @@ func ReportConsoleActions(
 	if len(actions) == 0 {
 		return
 	}
-	if token == "" && ga.MoesifApplicationID == "" {
-		slog.Error("growthanalytics: no caller JWT on console telemetry request, dropping batch",
-			"actions", len(actions))
-		return
-	}
-
-	// Claimed before the goroutine starts, not inside it: acquiring after the
-	// spawn would let unbounded goroutines pile up waiting for a slot, which is
-	// the thing being bounded.
-	// Captured once: the goroutine must release the same semaphore it
-	// acquired, even if the package variable is swapped in the meantime (as
-	// tests do to isolate their slot counts).
-	// The sender is built before the slot is taken so a panic building it can
-	// never leak a slot.
-	sender := newConsoleSender(ga, token)
-	slots := consoleSendSlots
-	select {
-	case slots <- struct{}{}:
-	default:
-		slog.Warn("growthanalytics: console action send pool is full, dropping batch",
-			"actions", len(actions), "maxInFlight", maxInFlightConsoleSends)
-		return
-	}
-
-	// context.WithoutCancel: the request context is cancelled the moment the
-	// 202 is written, which is before this send would otherwise finish.
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(requestCtx), consoleActionSendTimeout)
-
-	go func() {
-		defer func() { <-slots }()
-		defer cancel()
-		defer func() {
-			if rec := recover(); rec != nil {
-				slog.Error("growthanalytics: recovered panic sending console actions", "panic", rec)
-			}
-		}()
-		if err := sender.SendActions(ctx, actions); err != nil {
-			slog.Error("growthanalytics: failed to send console actions to Moesif collector",
-				"error", err, "actions", len(actions))
-		}
-	}()
+	factory := newConsoleSender
+	consoleDelivery.submit(requestCtx, consoleSendSlots, len(actions), token != "" || ga.MoesifApplicationID != "", func(ctx context.Context) error {
+		return factory(ga, token).SendActions(ctx, actions)
+	})
 }
