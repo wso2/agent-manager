@@ -25,11 +25,18 @@ import {
   DrawerWrapper,
   TextInput,
 } from "@agent-management-platform/views";
-import { getErrorMessage } from "@agent-management-platform/shared-component";
+import {
+  formatRelativeTime,
+  getErrorMessage,
+} from "@agent-management-platform/shared-component";
 import {
   useJudgeConnection,
   useSetJudgeConnection,
 } from "@agent-management-platform/api-client";
+import { useParams } from "react-router-dom";
+
+/** The Evaluators page query param that opens the judge connection drawer. */
+export const JUDGE_CONNECTION_PARAM = "judgeConnection";
 
 interface JudgeConnectionDrawerProps {
   open: boolean;
@@ -38,8 +45,10 @@ interface JudgeConnectionDrawerProps {
 
 /** Sets the AI Gateway proxy that every LLM judge in the organization calls. */
 export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerProps) {
-  const { data: current, isLoading, error: loadError } = useJudgeConnection(open);
-  const { mutate: save, isPending, error: saveError, reset } = useSetJudgeConnection();
+  const { orgId } = useParams<{ orgId: string }>();
+  const { data: current, isLoading, error: loadError } = useJudgeConnection(orgId, open);
+  // A failed save shows as the mutation's own notification.
+  const { mutate: save, isPending, reset } = useSetJudgeConnection();
   const [baseUrl, setBaseUrl] = useState("");
   const [model, setModel] = useState("");
   // Write-only: never filled from the server; empty keeps the stored key.
@@ -73,7 +82,6 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
             Every LLM judge in the organization calls this AI Gateway proxy.
           </Typography>
           {!!loadError && <Alert severity="error">{getErrorMessage(loadError)}</Alert>}
-          {!!saveError && <Alert severity="error">{getErrorMessage(saveError)}</Alert>}
           <TextInput
             label="Address"
             id="judgeBaseUrl"
@@ -96,30 +104,31 @@ export function JudgeConnectionDrawer({ open, onClose }: JudgeConnectionDrawerPr
             helperText="The model the proxy sends judge prompts to"
           />
           <TextInput
-            label="API key"
+            label={current?.hasApiKey ? "API key (optional)" : "API key"}
             id="judgeApiKey"
             type="password"
             autoComplete="new-password"
+            placeholder={current?.hasApiKey ? "Leave empty to keep the stored key" : "The proxy's API key"}
             value={apiKey}
             disabled={isLoading}
             onChange={(event) => setApiKey(event.target.value)}
             helperText={
               current?.hasApiKey
-                ? "A key is stored. Leave empty to keep it; a new address needs a new key."
-                : "The proxy's API key"
+                ? "A key is stored. A new host, port or scheme needs a new key."
+                : "Sent with every judge call; it is never shown again"
             }
           />
           {current && (
             <Typography variant="caption" color="text.secondary">
-              Last set by {current.updatedBy} on {new Date(current.updatedAt).toLocaleString()}
+              Last set by {current.updatedBy} {formatRelativeTime(current.updatedAt)}
             </Typography>
           )}
-          <Stack direction="row" spacing={1}>
+          <Stack direction="row" spacing={1} justifyContent="flex-start">
+            <Button variant="outlined" onClick={onClose} disabled={isPending}>
+              Cancel
+            </Button>
             <Button variant="contained" onClick={handleSave} disabled={!canSave}>
               Save
-            </Button>
-            <Button variant="text" onClick={onClose}>
-              Cancel
             </Button>
           </Stack>
         </Form.Stack>

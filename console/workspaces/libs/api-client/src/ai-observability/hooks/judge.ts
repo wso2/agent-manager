@@ -26,14 +26,15 @@ import { useApiMutation, useApiQuery } from "../../shared/react-query-notificati
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import { getJudgeConnection, setJudgeConnection } from "../apis/judge";
 
-/** The judge connection, or null when none is set; enabled only for admins. */
-export function useJudgeConnection(enabled = true) {
+/** The organization's judge connection, or null when none is set; enabled only for admins. */
+export function useJudgeConnection(orgName: string | undefined, enabled = true) {
   const { getToken } = useAuthHooks();
   const present = useUIModulePresent("ai-observability");
   return useApiQuery<JudgeConnectionResponse | null>({
-    queryKey: ["judge-connection"],
+    // The API reads the organization from the token; the key keeps each one's cache apart.
+    queryKey: ["judge-connection", orgName],
     queryFn: () => getJudgeConnection(getToken),
-    enabled: present && enabled,
+    enabled: present && enabled && !!orgName,
   });
 }
 

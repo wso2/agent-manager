@@ -41,6 +41,7 @@ import {
 } from "@wso2/oxygen-ui";
 import {
   AlertTriangle,
+  Lock,
   ChevronDown,
   Clock,
   GitCompare,
@@ -466,35 +467,39 @@ export const ViewMonitorComponent: React.FC = () => {
                     onCustomRangeApply={handleCustomRangeApply}
                   />
                 )}
-                <Button
-                  size="small"
-                  variant="outlined"
-                  startIcon={<GitCompare size={16} />}
-                  endIcon={<ChevronDown size={14} />}
-                  onClick={handleOpenCompareMenu}
-                >
-                  Compare
-                </Button>
-                <Menu
-                  anchorEl={compareAnchorEl}
-                  open={!!compareAnchorEl}
-                  onClose={handleCloseCompareMenu}
-                >
-                  {otherMonitors.length === 0 ? (
-                    <MenuItem disabled>
-                      No other monitors in this environment
-                    </MenuItem>
-                  ) : (
-                    otherMonitors.map((m) => (
-                      <MenuItem
-                        key={m.name}
-                        onClick={() => handleCompareWith(m.name)}
-                      >
-                        {m.displayName ?? m.name}
-                      </MenuItem>
-                    ))
-                  )}
-                </Menu>
+                {canReadScores && (
+                  <>
+                    <Button
+                      size="small"
+                      variant="outlined"
+                      startIcon={<GitCompare size={16} />}
+                      endIcon={<ChevronDown size={14} />}
+                      onClick={handleOpenCompareMenu}
+                    >
+                      Compare
+                    </Button>
+                    <Menu
+                      anchorEl={compareAnchorEl}
+                      open={!!compareAnchorEl}
+                      onClose={handleCloseCompareMenu}
+                    >
+                      {otherMonitors.length === 0 ? (
+                        <MenuItem disabled>
+                          No other monitors in this environment
+                        </MenuItem>
+                      ) : (
+                        otherMonitors.map((m) => (
+                          <MenuItem
+                            key={m.name}
+                            onClick={() => handleCompareWith(m.name)}
+                          >
+                            {m.displayName ?? m.name}
+                          </MenuItem>
+                        ))
+                      )}
+                    </Menu>
+                  </>
+                )}
                 <IconButton
                   size="small"
                   onClick={handleRefresh}
@@ -511,7 +516,7 @@ export const ViewMonitorComponent: React.FC = () => {
             }
           >
             <Stack spacing={3}>
-              {runnerState && runnerState !== "connected" && (
+              {(runnerState === "none" || runnerState === "unreachable") && (
                 <StateNotice
                   compact
                   tone="warning"
@@ -521,18 +526,26 @@ export const ViewMonitorComponent: React.FC = () => {
                       ? "No evaluation runner is set up"
                       : "The evaluation runner can't be reached"
                   }
-                  description="Runs wait until the evaluation runner is back; scores already written stay."
+                  description={
+                    runnerState === "none"
+                      ? "Runs wait for a runner and fail after 30 minutes without one."
+                      : "Runs wait until it answers again, and fail after 30 minutes. Scores already written stay."
+                  }
                 />
               )}
               {latestFailure && (
                 <Alert severity="error">The latest run failed: {latestFailure}</Alert>
               )}
-              {!canReadScores && (
-                <Alert severity="info">
-                  Reading scores needs the permissions to read scores and traces.
-                </Alert>
-              )}
-              {isLoading ? (
+              {!canReadScores ? (
+                <>
+                  <StateNotice
+                    icon={Lock}
+                    title="Scores are hidden"
+                    description="Seeing this monitor's scores needs the permissions to read scores and traces."
+                  />
+                  <RunSummaryCard />
+                </>
+              ) : isLoading ? (
                 <>
                   <Grid container spacing={3}>
                     <Grid size={{ xs: 12, md: 6 }}>

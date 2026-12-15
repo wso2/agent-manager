@@ -82,8 +82,10 @@ import {
   useResourceAccess,
 } from "@agent-management-platform/feature-management";
 import { SectionErrorBoundary } from "./subComponents/SectionErrorBoundary";
-import { JudgeConnectionDrawer } from "./subComponents/JudgeConnectionDrawer";
-import { JUDGE_CONNECTION_PARAM } from "./subComponents/SelectPresetMonitors";
+import {
+  JUDGE_CONNECTION_PARAM,
+  JudgeConnectionDrawer,
+} from "./subComponents/JudgeConnectionDrawer";
 
 type EvaluatorSource = "builtin" | "custom";
 

@@ -651,12 +651,12 @@ components:
       name: scoreLevel
       in: query
       description: |
-        `trace` compares the trace's own scores; `span` matches when any scored span of the trace
-        is within the bounds.
+        Which scores the bounds and evaluator compare: `trace` the trace's own scores (as when
+        it is left out with bounds or an evaluator), `span` any scored span's. Alone, it keeps
+        the traces with a score at that level. It needs the permission to read scores.
       schema:
         type: string
         enum: [trace, span]
-        default: trace
     missing:
       name: missing
       in: query

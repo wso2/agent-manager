@@ -17,7 +17,12 @@
  */
 
 import React, { useMemo, useState } from "react";
-import { formatTraceWindow, MONITOR_TIME_RANGE_OPTIONS, PageLayout } from "@agent-management-platform/views";
+import {
+  formatTraceWindow,
+  MONITOR_TIME_RANGE_OPTIONS,
+  PageLayout,
+  StateNotice,
+} from "@agent-management-platform/views";
 import {
   Alert,
   Card,
@@ -32,7 +37,7 @@ import {
   Typography,
   useTheme,
 } from "@wso2/oxygen-ui";
-import { ChevronDown } from "@wso2/oxygen-ui-icons-react";
+import { ChevronDown, Lock } from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
   useNavigate,
@@ -383,6 +388,23 @@ export const CompareMonitorComponent: React.FC = () => {
       { orgId, projectId, agentId, envId, monitorId },
     );
   }, [orgId, projectId, agentId, envId, monitorId]);
+
+  if (!canReadScores) {
+    return (
+      <PageLayout
+        title="Compare Monitors"
+        disableIcon
+        backLabel="Back to monitor"
+        backHref={backHref}
+      >
+        <StateNotice
+          icon={Lock}
+          title="Scores are hidden"
+          description="Comparing monitors needs the permissions to read scores and traces."
+        />
+      </PageLayout>
+    );
+  }
 
   if (!targetMonitorId) {
     return (
