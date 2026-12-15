@@ -85,7 +85,8 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 	if org == "" {
 		org = agent.OrgID
 	}
-	if !isUUID(org) || !isUUID(agent.ID) {
+	org, ok := orgKey(org)
+	if !ok || !isUUID(agent.ID) {
 		d.log.Error("observability: agent.deleted event names no org or agent UUID", "event", e.ID)
 		return nil
 	}
@@ -97,6 +98,16 @@ func (d deletes) agentDeleted(ctx context.Context, e modkit.Event) error {
 
 // isUUID reports whether s is a UUID in the 36-character form the core writes.
 func isUUID(s string) bool { return len(s) == 36 && uuid.Validate(s) == nil }
+
+// orgKey is the organization ID s in lower case, as a Postgres UUID column
+// and the host's credentials keep it, so IDs compare alike on SQLite too; ok
+// is false when s is no UUID.
+func orgKey(s string) (string, bool) {
+	if !isUUID(s) {
+		return "", false
+	}
+	return uuid.MustParse(s).String(), true
+}
 
 // lease serves POST /internal/deletes/lease: up to the asked number of
 // queued deletes no live lease holds, each under a new lease, of the

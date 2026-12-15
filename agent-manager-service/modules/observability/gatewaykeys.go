@@ -60,7 +60,8 @@ func (g gatewayKeys) GatewayEndpoint(ctx context.Context, orgID string) (string,
 // key, as AgentKey does. The request's ID is the key's: the signer names its
 // key pair after it, so a key nobody read can be cancelled.
 func (k keyRequests) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyRequest) (spankeyv1.GatewayKey, error) {
-	if !isUUID(req.OrgID) || !isUUID(req.GatewayID) {
+	orgID, ok := orgKey(req.OrgID)
+	if !ok || !isUUID(req.GatewayID) {
 		return spankeyv1.GatewayKey{}, fmt.Errorf("%w: a gateway key needs the organization's and the gateway's IDs", spankeyv1.ErrInvalid)
 	}
 	pair, err := obsproto.NewSealPair()
@@ -68,7 +69,7 @@ func (k keyRequests) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyReq
 		return spankeyv1.GatewayKey{}, err
 	}
 	row := keyRequest{
-		ID: uuid.NewString(), Kind: obsproto.KeyKindGateway, OrgID: req.OrgID, GatewayID: nullID(req.GatewayID),
+		ID: uuid.NewString(), Kind: obsproto.KeyKindGateway, OrgID: orgID, GatewayID: nullID(req.GatewayID),
 		SealKey: pair.Public(), CreatedAt: dbx.Now(),
 	}
 	if err := k.insert(ctx, row); err != nil {
@@ -94,20 +95,21 @@ func (k keyRequests) GatewayKey(ctx context.Context, req spankeyv1.GatewayKeyReq
 // CancelGatewayKeys queues the cancel as a key request in tx, or on its own
 // when tx is nil.
 func (k keyRequests) CancelGatewayKeys(ctx context.Context, tx *gorm.DB, c spankeyv1.GatewayKeyCancel) error {
-	if !isUUID(c.OrgID) || !isUUID(c.GatewayID) || (c.KeyID != "" && !isUUID(c.KeyID)) {
+	orgID, ok := orgKey(c.OrgID)
+	if !ok || !isUUID(c.GatewayID) || (c.KeyID != "" && !isUUID(c.KeyID)) {
 		return fmt.Errorf("%w: a cancel needs the organization's and the gateway's IDs, and a key's ID if it names one", spankeyv1.ErrInvalid)
 	}
 	if tx == nil {
 		tx = k.db()
 	}
 	row := keyRequest{
-		ID: uuid.NewString(), Kind: obsproto.KeyKindGatewayCancel, OrgID: c.OrgID,
+		ID: uuid.NewString(), Kind: obsproto.KeyKindGatewayCancel, OrgID: orgID,
 		GatewayID: nullID(c.GatewayID), KeyID: nullID(c.KeyID), CreatedAt: dbx.Now(),
 	}
 	if err := insertCancel(tx.WithContext(ctx), row); err != nil {
 		return err
 	}
-	k.log.InfoContext(ctx, "observability: queued a gateway key cancel", "request", row.ID, "org", c.OrgID,
+	k.log.InfoContext(ctx, "observability: queued a gateway key cancel", "request", row.ID, "org", orgID,
 		"gateway", c.GatewayID, "key", c.KeyID)
 	return nil
 }

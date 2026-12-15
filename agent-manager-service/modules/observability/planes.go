@@ -80,10 +80,11 @@ type plane struct {
 
 func (plane) TableName() string { return planesTable }
 
-// findPlane is orgID's own plane, or gorm.ErrRecordNotFound.
+// findPlane is orgID's own plane, in any case, or gorm.ErrRecordNotFound.
 func findPlane(ctx context.Context, db *gorm.DB, orgID string) (plane, error) {
 	var row plane
-	if orgID == "" {
+	orgID, ok := orgKey(orgID)
+	if !ok {
 		return row, gorm.ErrRecordNotFound
 	}
 	err := db.WithContext(ctx).Where("org_id = ?", orgID).Take(&row).Error
@@ -226,7 +227,6 @@ func (p planes) getPlane(w http.ResponseWriter, r *http.Request) {
 // its gateways are sent the plane's address once the plane first reports.
 func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	orgID := modkit.OrgID(ctx)
 	var body PlaneAddresses
 	dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 4*maxAddress))
 	dec.DisallowUnknownFields()
@@ -239,7 +239,8 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusBadRequest, err.Error())
 		return
 	}
-	if !isUUID(orgID) {
+	orgID, ok := orgKey(modkit.OrgID(ctx))
+	if !ok {
 		writeError(w, http.StatusBadRequest, "the caller names no organization")
 		return
 	}
@@ -286,8 +287,7 @@ func (p planes) connect(w http.ResponseWriter, r *http.Request) {
 // credential, and calling it again finishes the job.
 func (p planes) rotate(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	orgID := modkit.OrgID(ctx)
-	row, err := findPlane(ctx, p.db(), orgID)
+	row, err := findPlane(ctx, p.db(), modkit.OrgID(ctx))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		writeError(w, http.StatusNotFound, "the organization has no observability plane of its own")
 		return
@@ -295,6 +295,7 @@ func (p planes) rotate(w http.ResponseWriter, r *http.Request) {
 		p.fail(w, r, "reading the organization's plane", err)
 		return
 	}
+	orgID := row.OrgID
 	modkit.AuditResource(ctx, "plane", orgID, orgID)
 	modkit.AuditDetail(ctx, "revokedCredentialId", row.CredentialID)
 	if err := p.host.RevokeCredential(ctx, row.CredentialID); err != nil && !errors.Is(err, modkit.ErrNotFound) {
@@ -332,8 +333,7 @@ func (p planes) rotate(w http.ResponseWriter, r *http.Request) {
 // once. Its older traces stay on the plane.
 func (p planes) disconnect(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
-	orgID := modkit.OrgID(ctx)
-	row, err := findPlane(ctx, p.db(), orgID)
+	row, err := findPlane(ctx, p.db(), modkit.OrgID(ctx))
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		writeError(w, http.StatusNotFound, "the organization has no observability plane of its own")
 		return
@@ -341,6 +341,7 @@ func (p planes) disconnect(w http.ResponseWriter, r *http.Request) {
 		p.fail(w, r, "reading the organization's plane", err)
 		return
 	}
+	orgID := row.OrgID
 	modkit.AuditResource(ctx, "plane", orgID, orgID)
 	modkit.AuditDetail(ctx, "revokedCredentialId", row.CredentialID)
 	if err := p.host.RevokeCredential(ctx, row.CredentialID); err != nil && !errors.Is(err, modkit.ErrNotFound) {

@@ -152,8 +152,9 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 	if lifetime == 0 {
 		lifetime = defaultKeyLifetime
 	}
+	orgID, ok := orgKey(req.OrgID)
 	switch {
-	case !isUUID(req.OrgID):
+	case !ok:
 		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: the caller names no organization", spankeyv1.ErrInvalid)
 	case req.Project == "" || req.Agent == "":
 		return spankeyv1.Key{}, modkit.Agent{}, fmt.Errorf("%w: a project and an agent are required", spankeyv1.ErrInvalid)
@@ -184,7 +185,7 @@ func (k keyRequests) agentKey(ctx context.Context, req spankeyv1.AgentKeyRequest
 	}
 	row := keyRequest{
 		ID: uuid.NewString(), Kind: obsproto.KeyKindAgent,
-		OrgID: req.OrgID, ProjectID: nullID(agent.ProjectID), AgentID: nullID(agent.ID), EnvironmentID: nullID(env.ID),
+		OrgID: orgID, ProjectID: nullID(agent.ProjectID), AgentID: nullID(agent.ID), EnvironmentID: nullID(env.ID),
 		Organization: org.Handle, Project: agent.ProjectName, Agent: agent.Name,
 		LifetimeSeconds: int64(lifetime / time.Second), SealKey: pair.Public(), CreatedAt: dbx.Now(),
 	}

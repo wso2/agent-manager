@@ -298,6 +298,38 @@ func TestSetupNamesTheOrganizationsPlane(t *testing.T) {
 	assert.Equal(t, "https://otel-grpc.example.com:4319", got)
 }
 
+// TestAnUpperCaseOrganizationIDIsKeptInLowerCase: an identity provider may
+// name the organization in upper case. Its plane and its work are kept in
+// lower case, as the host keeps the plane credential's organization, so on
+// SQLite too its plane is served its work, and the shared plane none of it.
+func TestAnUpperCaseOrganizationIDIsKeptInLowerCase(t *testing.T) {
+	p, host, db := newPlanes(t)
+	upper := strings.ToUpper(orgA)
+	connectPlane(t, p, upper, "a.example.com")
+	assert.Equal(t, orgA, host.issued[0].OrgID)
+	row, err := findPlane(context.Background(), db, orgA)
+	require.NoError(t, err)
+	assert.Equal(t, orgA, row.OrgID)
+	assert.Equal(t, http.StatusOK, asUser(p.getPlane, upper, http.MethodGet, "").Code)
+	keys := gatewayKeys{keyRequests: newKeyRequests(db, time.Second, slog.New(slog.DiscardHandler)), endpoint: "https://otel-grpc.example.com:4319"}
+	endpoint, err := keys.GatewayEndpoint(context.Background(), upper)
+	require.NoError(t, err)
+	assert.Equal(t, "https://otel-grpc.a.example.com:4319", endpoint)
+
+	d := deletes{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	require.NoError(t, d.agentDeleted(context.Background(), agentDeletedEvent(upper, `{"id":"`+agent1+`"}`)))
+	require.NoError(t, keys.CancelGatewayKeys(context.Background(), nil, spankeyv1.GatewayKeyCancel{OrgID: upper, GatewayID: uuid.NewString()}))
+	lease := obsproto.LeaseRequest{Max: 10}
+	assert.Empty(t, leasedKeys(t, callAs(keys.lease, sharedQuery, lease)))
+	assert.Empty(t, leased(t, callAs(d.lease, sharedQuery, lease)))
+	planeA := planeOf(t, db, orgA)
+	assert.Equal(t, []string{orgA}, orgsOf(leasedKeys(t, callAs(keys.lease, planeA, lease))))
+	assert.Equal(t, []string{orgA}, orgsOf(leased(t, callAs(d.lease, planeA, lease))))
+	h := reports{db: func() *gorm.DB { return db }, events: host, log: slog.New(slog.DiscardHandler)}
+	assert.Equal(t, http.StatusNoContent, callAs(h.report, planeA, obsproto.Report{Store: "clickhouse"}).Code)
+	assert.Equal(t, http.StatusNoContent, asUser(p.disconnect, upper, http.MethodDelete, "").Code)
+}
+
 // planeWork is organization A and B's own planes and C on the shared one,
 // with a key request and a span delete waiting for each.
 func planeWork(t *testing.T) (planes, keyRequests, deletes, *gorm.DB) {
