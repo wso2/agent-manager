@@ -162,6 +162,7 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 
    ```bash
    bao secrets enable -path=secret kv-v2
+   # For a custom mount, replace secret/ in all three KV policy paths before installing.
    bao policy write amp-api openbao-policy.hcl
    bao auth enable approle
    bao write auth/approle/role/amp-api token_policies=amp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
@@ -196,7 +197,7 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 
    Run the function directly in Bash. Stop if it fails. It creates a private file in the same directory and replaces the destination only after the command succeeds and returns a nonempty ID. On Linux, UID 1000 owns the file and GID 1000 can traverse the directory. The installer owns the directory and can replace the file during rotation.
 
-3. Uncomment the OpenBao block in `amp.yaml` and set the address, role ID and mount:
+3. Uncomment the OpenBao block in `amp.yaml`. Set `kv_mount` to the mount enabled in step 1. For example, a mount named `team-a` requires `team-a/data/amp/*`, `team-a/destroy/amp/*` and `team-a/metadata/amp/*` in the policy. Leave `auth/` and `sys/` paths unchanged.
 
    ```yaml
    secret:
@@ -211,7 +212,7 @@ Stored secrets are sealed into the database by default. To keep them in a standa
 
 4. For a new stack, run `docker compose up -d`. If the stack is already running, run `docker compose up -d --force-recreate --no-deps amp-api` after changing the vault settings. The API reads `amp.yaml` at startup, and editing the mounted file alone leaves the running API on its previous provider.
 
-   Check `/healthz` after startup. A vault check failure returns 503, for example when the server is sealed, the mount is incompatible, or the active token lacks the tested credential permissions. A 200 response can come from a cached token even after renewal and login fail, until its lease expires. The check does not test `renew-self` or guarantee that the next login will succeed.
+   Monitor `GET /healthz/vault` separately after startup. The database readiness probe at `/healthz` makes no vault requests, so a vault outage leaves unrelated traffic available. A vault check failure returns 503, for example when the server is sealed, the mount is incompatible, or the active token lacks the tested credential permissions. A 200 response can come from a cached token even after renewal and login fail, until its lease expires. The check does not test `renew-self` or guarantee that the next login will succeed.
 
 `addr` must be reachable from inside the container and use `https://`; plain `http://` is accepted only for `localhost`. For a disposable development server on the host (`http://host.docker.internal:8200`), also set `allow_insecure_http: true` under `openbao:`; it sends credentials unencrypted.
 
@@ -231,6 +232,7 @@ HashiCorp Vault works the same way as OpenBao, under its own provider name `hcva
 
    ```bash
    vault secrets enable -path=secret kv-v2
+   # For a custom kv_mount, change the secret/ prefix in all three KV paths first.
    vault policy write amp-api hcvault-policy.hcl
    vault auth enable approle
    vault write auth/approle/role/amp-api token_policies=amp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
@@ -257,7 +259,30 @@ HashiCorp Vault works the same way as OpenBao, under its own provider name `hcva
 
 For a highly available Vault cluster, point `hcvault.addr` at the active node or at an endpoint that forwards requests to it server-side. AMP treats redirects from standby nodes as errors.
 
-`addr`, `allow_insecure_http`, the fixed `token` alternative and secret ID rotation work as for OpenBao. Moving from OpenBao to HashiCorp Vault does not copy stored values: keep `openbao` in `secret.vault_readers` until every OpenBao value has been rewritten and all pending OpenBao cleanup jobs have completed. Keep its credentials authorized for cleanup during that period.
+`addr`, `allow_insecure_http`, the fixed `token` alternative and secret ID rotation work as for OpenBao.
+
+#### Retire the OpenBao reader
+
+Changing the writer does not copy existing values. Switch every API instance to `hcvault` and keep `openbao` in `secret.vault_readers` with cleanup permissions. Wait for old writers and in-flight writes to finish. Re-save each credential with its value or rotate it through the owning resource.
+
+Run this read-only query on the primary AMP database across all organizations. It counts credentials and outstanding jobs, including jobs that reference OpenBao as their staging target.
+
+```sql
+SELECT
+  (SELECT COUNT(*) FROM secrets WHERE provider = 'openbao') AS remaining_credentials,
+  (SELECT COUNT(*) FROM secret_jobs
+   WHERE provider = 'openbao' OR staged_provider = 'openbao') AS remaining_jobs;
+```
+
+If credentials remain, identify the resources that still need a rewrite without reading secret values.
+
+```sql
+SELECT org_id, owner_kind, owner_id
+FROM secrets
+WHERE provider = 'openbao';
+```
+
+Let the worker finish cleanup and investigate any jobs that keep retrying. Remove `openbao` from `secret.vault_readers` only when both counts are zero. Restart the API instances and verify `/healthz/vault` before retiring the old credentials.
 
 ## Spend and restarts
 

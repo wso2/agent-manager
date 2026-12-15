@@ -52,7 +52,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `HTTP_WRITE_TIMEOUT_SECONDS` | `http.write_timeout_seconds` | `90` | API write timeout. **Advanced.** |
 | `HTTP_IDLE_TIMEOUT_SECONDS` | `http.idle_timeout_seconds` | `60` | API idle timeout. **Advanced.** |
 | `HTTP_MAX_HEADER_BYTES` | `http.max_header_bytes` | `65536` | Largest request header the API accepts. **Advanced.** |
-| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | How long /healthz waits on its checks. **Advanced.** |
+| `HEALTH_CHECK_TIMEOUT_SECONDS` | `health.check_timeout_seconds` | `5` | Timeout for each of /healthz and /healthz/vault. **Advanced.** |
 
 ## Database
 
@@ -143,7 +143,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `OPENBAO_APPROLE_MOUNT` | `openbao.approle_mount` | `approle` | Path of the OpenBao AppRole auth mount, with OPENBAO_AUTH_METHOD=approle. |
 | `OPENBAO_APPROLE_ROLE_ID` | `openbao.approle_role_id` |  | Role ID of the AppRole whose tokens carry the policy in vault/openbao/policy.hcl. |
 | `OPENBAO_APPROLE_SECRET_ID_FILE` | `openbao.approle_secret_id_file` |  | File holding the AppRole secret ID. It is read on every login, so replacing the file rotates the secret ID without a restart. |
-| `OPENBAO_KV_MOUNT` | `openbao.kv_mount` | `secret` | OpenBao KV v2 mount AMP stores secrets in; use one per deployment. |
+| `OPENBAO_KV_MOUNT` | `openbao.kv_mount` | `secret` | Use a separate OpenBao KV v2 mount per deployment. Replace the secret/ prefix in the bundled policy with the configured mount name followed by /. |
 | `OPENBAO_ALLOW_INSECURE_HTTP` | `openbao.allow_insecure_http` | `false` | Allow plain http:// to a non-loopback OpenBao host. Sends the token unencrypted: disposable development servers only. |
 | `HCVAULT_ADDR` | `hcvault.addr` |  | Origin of a HashiCorp Vault server, with SECRET_VAULT_PROVIDER=hcvault: https://, or http:// only on a loopback host. |
 | `HCVAULT_NAMESPACE` | `hcvault.namespace` |  | Vault Enterprise or HCP Vault Dedicated namespace (such as admin), sent as X-Vault-Namespace with every request. Leave empty for Vault Community Edition. |
@@ -152,7 +152,7 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 | `HCVAULT_APPROLE_MOUNT` | `hcvault.approle_mount` | `approle` | Path of the HashiCorp Vault AppRole auth mount, with HCVAULT_AUTH_METHOD=approle. |
 | `HCVAULT_APPROLE_ROLE_ID` | `hcvault.approle_role_id` |  | Role ID of the AppRole whose tokens carry the policy in vault/hashicorp/policy.hcl. |
 | `HCVAULT_APPROLE_SECRET_ID_FILE` | `hcvault.approle_secret_id_file` |  | File holding the AppRole secret ID. It is read on every login, so replacing the file rotates the secret ID without a restart. |
-| `HCVAULT_KV_MOUNT` | `hcvault.kv_mount` | `secret` | HashiCorp Vault KV v2 mount AMP stores secrets in; use one per deployment. |
+| `HCVAULT_KV_MOUNT` | `hcvault.kv_mount` | `secret` | Use a separate HashiCorp Vault KV v2 mount per deployment. Replace the secret/ prefix in the bundled policy with the configured mount name followed by /. |
 | `HCVAULT_ALLOW_INSECURE_HTTP` | `hcvault.allow_insecure_http` | `false` | Allow plain http:// to a non-loopback HashiCorp Vault host. Sends the token unencrypted: disposable development servers only. |
 
 ## Subscription plans
