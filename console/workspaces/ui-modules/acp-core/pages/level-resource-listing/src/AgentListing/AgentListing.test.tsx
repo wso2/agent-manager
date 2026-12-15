@@ -386,6 +386,13 @@ describe("every project's agents (no project in the URL)", () => {
     expect(screen.getByText(/^at \/org\/acme\/project\/billing\/newAgent/)).toBeInTheDocument();
   });
 
+  it("waits for the projects before offering the project picker", () => {
+    hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };
+    hoisted.projects = { data: undefined, error: null };
+    renderOrgLevel(<AgentList showCreateAction />);
+    expect(screen.getByRole("button", { name: "New agent" })).toBeDisabled();
+  });
+
   it("offers no New agent in the empty state without agent_create", () => {
     hoisted.access = { agent_create: false, agent_delete: true };
     hoisted.orgAgents = { data: { agents: [] }, isLoading: false, error: null };

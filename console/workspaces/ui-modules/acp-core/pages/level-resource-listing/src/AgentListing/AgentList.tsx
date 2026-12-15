@@ -270,6 +270,8 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                     variant="contained"
                     startIcon={<Add />}
                     aria-haspopup="menu"
+                    // The menu lists the projects, so it waits for them.
+                    disabled={!projectList}
                     onClick={(e) => setProjectMenuAnchor(e.currentTarget)}
                   >
                     New agent

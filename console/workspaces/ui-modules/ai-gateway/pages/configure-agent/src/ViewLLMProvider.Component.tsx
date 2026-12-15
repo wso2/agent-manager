@@ -776,6 +776,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
       }
     }
 
+    // A name typed while this save is pending stays a draft.
+    const submittedName = editedName;
     updateConfig.mutate(
       {
         params: {
@@ -797,7 +799,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
       {
         onSuccess: () => {
           setPendingProviderByEnv({});
-          setEditedName(null);
+          setEditedName((current) => (current === submittedName ? null : current));
         },
       },
     );

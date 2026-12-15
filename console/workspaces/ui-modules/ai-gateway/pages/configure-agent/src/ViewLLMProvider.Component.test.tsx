@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { FeatureManagementProvider } from "@agent-management-platform/feature-management";
@@ -228,6 +228,18 @@ describe("ViewLLMProviderComponent", () => {
     fireEvent.click(screen.getByRole("button", { name: "Save" }));
     const [{ body }] = vi.mocked(state.update.mutate).mock.calls[0];
     expect(body.name).toBe("renamed-llm");
+  });
+
+  it("keeps a name typed while the save is pending", () => {
+    renderPage();
+    const name = screen.getByLabelText("Configuration name");
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    fireEvent.change(name, { target: { value: "first" } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const [, { onSuccess }] = vi.mocked(state.update.mutate).mock.calls[0];
+    fireEvent.change(name, { target: { value: "second" } });
+    act(() => onSuccess());
+    expect(screen.getByLabelText("Configuration name")).toHaveValue("second");
   });
 
   it("can't save an empty name", () => {

@@ -563,7 +563,7 @@ export function AddMCPToolConfigPanel({
             </Stack>
           )}
 
-          <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
+          <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-start" }}>
             <Button variant="outlined" onClick={dismiss} disabled={createConfig.isPending}>
               Cancel
             </Button>

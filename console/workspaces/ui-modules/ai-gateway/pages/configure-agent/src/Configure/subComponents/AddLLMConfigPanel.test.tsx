@@ -15,7 +15,7 @@
  * specific language governing permissions and limitations
  * under the License.
  */
-import { fireEvent, render, screen } from "@testing-library/react";
+import { act, fireEvent, render, screen } from "@testing-library/react";
 import { MemoryRouter, Route, Routes, useLocation } from "react-router-dom";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
@@ -26,7 +26,7 @@ const state = vi.hoisted(() => ({
   catalog: { data: undefined as unknown, isLoading: false, error: null as unknown },
   // The `enabled` option each catalog/template query was last given.
   queriesEnabled: [] as (boolean | undefined)[],
-  envs: { environments: [] as unknown[], isLoading: false },
+  envs: { environments: [] as unknown[], isLoading: false, isError: false },
   create: {
     mutate: (() => undefined) as unknown as ReturnType<typeof vi.fn>,
     isError: false,
@@ -85,21 +85,25 @@ function LocationProbe() {
   );
 }
 
+const panelAt = (onClose: () => void, agentId = "a1") => (
+  <MemoryRouter
+    future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+    initialEntries={["/start"]}
+  >
+    <Routes>
+      <Route
+        path="/start"
+        element={
+          <AddLLMConfigPanel open orgId="org" projectId="p1" agentId={agentId} onClose={onClose} />
+        }
+      />
+      <Route path="*" element={<LocationProbe />} />
+    </Routes>
+  </MemoryRouter>
+);
+
 const renderPanel = (onClose = vi.fn()) => {
-  render(
-    <MemoryRouter
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-      initialEntries={["/start"]}
-    >
-      <Routes>
-        <Route
-          path="/start"
-          element={<AddLLMConfigPanel open orgId="org" projectId="p1" agentId="a1" onClose={onClose} />}
-        />
-        <Route path="*" element={<LocationProbe />} />
-      </Routes>
-    </MemoryRouter>,
-  );
+  render(panelAt(onClose));
   return onClose;
 };
 
@@ -149,6 +153,7 @@ beforeEach(() => {
       { name: "prod", displayName: "Production" },
     ],
     isLoading: false,
+    isError: false,
   };
   state.create = { mutate: vi.fn(), isError: false, isPending: false, error: null, reset: vi.fn() };
 });
@@ -169,6 +174,8 @@ describe("AddLLMConfigPanel", () => {
     expect(screen.getByText("No LLM service providers available")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add LLM service provider" }));
     expect(screen.getByTestId("location")).toHaveTextContent("/org/org/llm-providers/add");
+    // The add page's Back and Cancel return here.
+    expect(screen.getByTestId("state")).toHaveTextContent('{"from":"/start"}');
   });
 
   it("filters providers by name or template", () => {
@@ -251,6 +258,32 @@ describe("AddLLMConfigPanel", () => {
     expect(save()).toBeDisabled();
   });
 
+  it("shows a failed environments load, not a deployment warning", () => {
+    state.envs = { environments: [], isLoading: false, isError: true };
+    renderPanel();
+    pick("OpenAI");
+    expect(screen.getByText(/Could not load the environments/)).toBeInTheDocument();
+    expect(screen.queryByText(/This provider isn't deployed yet/)).not.toBeInTheDocument();
+    expect(save()).toBeDisabled();
+  });
+
+  it("stays on another agent when a create finishes after the switch", () => {
+    let finish: (data: unknown) => void = () => undefined;
+    state.create.mutate = vi.fn((_vars, opts) => {
+      finish = opts.onSuccess;
+    });
+    const onClose = vi.fn();
+    const { rerender } = render(panelAt(onClose));
+    pick("OpenAI");
+    fireEvent.click(save());
+
+    rerender(panelAt(onClose, "a2"));
+    act(() => finish({ uuid: "cfg-1", envMappings: {} }));
+
+    expect(screen.queryByTestId("location")).not.toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("asks an external agent for no environment variables", () => {
     state.agent = { provisioning: { type: "external" } };
     renderPanel();
@@ -313,6 +346,7 @@ describe("AddLLMConfigPanel", () => {
         { id: "env-2", name: "prod", displayName: "Production" },
       ],
       isLoading: false,
+      isError: false,
     };
     const entries = (state.catalog.data as { entries: Record<string, unknown>[] }).entries;
     entries[0] = { ...entries[0], deployments: [deployment("env-1"), deployment("env-2")] };

@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { generatePath, useNavigate } from "react-router-dom";
+import { generatePath, useLocation, useNavigate } from "react-router-dom";
 import {
   Alert,
   Box,
@@ -35,6 +35,7 @@ import {
   DrawerContent,
   DrawerHeader,
   DrawerWrapper,
+  returnToState,
   TextInput,
 } from "@agent-management-platform/views";
 import { absoluteRouteMap, INPUT_LIMITS, type LLMPolicy } from "@agent-management-platform/types";
@@ -92,6 +93,11 @@ export function AddLLMConfigPanel({
   onClose,
 }: AddLLMConfigPanelProps) {
   const navigate = useNavigate();
+  const location = useLocation();
+  // The agent shown now: a create that finishes after the user switched agents
+  // must not take them back to the agent that submitted it.
+  const currentAgentRef = useRef(agentId);
+  currentAgentRef.current = agentId;
 
   const { data: agent, isLoading: isLoadingAgent } = useGetAgent({
     orgName: orgId,
@@ -100,7 +106,11 @@ export function AddLLMConfigPanel({
   });
   const isExternal = agent?.provisioning?.type === "external";
 
-  const { environments, isLoading: isLoadingEnvironments } = useOrgEnvironmentsState(orgId);
+  const {
+    environments,
+    isLoading: isLoadingEnvironments,
+    isError: environmentsError,
+  } = useOrgEnvironmentsState(orgId);
   // Only while open: the page keeps the drawer mounted when it is closed. Every page of
   // the catalog, so the search and the deployment filter see all of it.
   const {
@@ -291,6 +301,8 @@ export function AddLLMConfigPanel({
               authInfoByEnv[envName] = mapping.configuration.authInfo;
             }
           }
+          // The configuration is created either way; it is listed on that agent.
+          if (currentAgentRef.current !== agentId) return;
           // Land on the new configuration with its connect panel open.
           allowNavigation(() => {
             onClose();
@@ -349,6 +361,7 @@ export function AddLLMConfigPanel({
           generatePath(absoluteRouteMap.children.org.children.llmProviders.children.add.path, {
             orgId,
           }),
+          { state: returnToState(location) },
         )
       }
     >
@@ -463,7 +476,12 @@ export function AddLLMConfigPanel({
                 </Form.CardButton>
               </Form.Section>
 
-              {targetEnvs.length === 0 && (
+              {environmentsError ? (
+                <Alert severity="error" icon={<AlertTriangle size={18} />}>
+                  Could not load the environments, so the provider&apos;s deployments
+                  can&apos;t be checked. Reload the page to try again.
+                </Alert>
+              ) : targetEnvs.length === 0 && (
                 <Alert severity="warning">
                   This provider isn&apos;t deployed yet. Deploy it from the organization
                   LLM providers page, or choose another provider.
@@ -568,7 +586,7 @@ export function AddLLMConfigPanel({
             </Stack>
           )}
 
-          <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
+          <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-start" }}>
             <Button variant="outlined" onClick={dismiss} disabled={createConfig.isPending}>
               Cancel
             </Button>
