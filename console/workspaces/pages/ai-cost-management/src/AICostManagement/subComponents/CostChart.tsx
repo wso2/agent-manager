@@ -337,6 +337,7 @@ export function CostChart({
           tickFormatter={axisUsd}
           width={56}
           ticks={ticks}
+          interval={0}
           domain={[0, ticks[ticks.length - 1]]}
         />
         <ChartTooltip

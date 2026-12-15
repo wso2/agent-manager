@@ -168,7 +168,9 @@ services:
       # and written to the database every this many seconds.
       - BUDGET_USAGE_FLUSH_SECONDS=${BUDGET_USAGE_FLUSH_SECONDS:-5}
       # Budgets, AI costs and the price catalog. false hides the Cost pages (the console asks the
-      # service), makes their REST APIs answer 404 and ignores what gateways report.
+      # service), makes their REST APIs answer 404 and ignores what gateways report. Gateways keep
+      # enforcing the budgets they already have from the control plane; those can be changed or
+      # deleted only when it is on again.
       - COST_MANAGEMENT_ENABLED=${COST_MANAGEMENT_ENABLED:-true}
       # Platform events go to NATS JetStream and the event dispatcher in this
       # process delivers them to event destinations. Private and plain http
