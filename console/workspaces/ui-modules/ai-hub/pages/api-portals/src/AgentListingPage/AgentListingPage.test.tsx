@@ -1,0 +1,353 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { MemoryRouter, Route, Routes } from "react-router-dom";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ConfirmationDialogProvider } from "@agent-management-platform/shared-component";
+import { SnackBarProvider } from "@agent-management-platform/views";
+
+const state = vi.hoisted(() => ({
+  denied: new Set<string>(),
+  gateway: true as boolean | undefined,
+  agent: {} as Record<string, unknown>,
+  agentNow: {} as Record<string, unknown>,
+  agentNowFails: false,
+  agentNowFetching: false,
+  refetch: vi.fn(),
+  draft: null as Record<string, unknown> | null,
+  live: null as Record<string, unknown> | null,
+  draftCard: null as Record<string, unknown> | null,
+  liveCard: null as Record<string, unknown> | null,
+  save: vi.fn(),
+  card: vi.fn(),
+  content: vi.fn(),
+  publish: vi.fn(),
+  unpublish: vi.fn(),
+  deprecate: vi.fn(),
+}));
+
+vi.mock("@agent-management-platform/feature-management", () => ({
+  useFeatureAccess: (key: string) => !state.denied.has(key),
+}));
+
+vi.mock("@agent-management-platform/views", async (importOriginal) => ({
+  ...(await importOriginal<Record<string, unknown>>()),
+  useIsUIModuleInstalled: () => state.gateway,
+}));
+
+vi.mock("@agent-management-platform/api-client", async (importOriginal) => {
+  const real = await importOriginal<Record<string, unknown>>();
+  const loaded = (data: unknown) => ({
+    data,
+    isSuccess: true,
+    isFetching: false,
+    isLoading: false,
+    isError: false,
+    error: null,
+  });
+  const mutation = (fn: unknown) => ({ mutateAsync: fn, mutate: fn, isPending: false });
+  return {
+    useTrack: () => ({ track: vi.fn() }),
+    isListingChangedError: real.isListingChangedError,
+    apiPortalErrorMessage: real.apiPortalErrorMessage,
+    useGetAPIPortal: () => loaded({ handle: "partners", name: "Partners", status: "active" }),
+    useGetAgent: () => loaded(state.agent),
+    useListAgentPublications: () =>
+      state.agentNowFails
+        ? {
+            ...loaded(undefined),
+            isSuccess: false,
+            isError: true,
+            error: new Error("the agent catalog is away"),
+            refetch: state.refetch,
+          }
+        : { ...loaded(state.agentNow), isFetching: state.agentNowFetching },
+    useGetAgentPublicationDraft: (p: { orgName?: string }) =>
+      p.orgName ? loaded(state.draft) : { ...loaded(undefined), isSuccess: false },
+    useGetAgentPublication: () => loaded(state.live),
+    useGetAgentListingCard: (_p: unknown, tier: string) =>
+      loaded(tier === "draft" ? state.draftCard : state.liveCard),
+    useGetAgentListingThumbnail: () => loaded(null),
+    useGetAgentListingLandingPage: () => loaded(null),
+    useSaveAgentPublicationDraft: () => mutation(state.save),
+    useReplaceAgentPublicationDraftCard: () => mutation(state.card),
+    useSaveAgentDraftContent: () => mutation(state.content),
+    usePublishAgent: () => mutation(state.publish),
+    useUnpublishAgent: () => mutation(state.unpublish),
+    useDeprecateAgent: () => mutation(state.deprecate),
+  };
+});
+
+import { AgentListingPage } from "./AgentListingPage";
+
+const card = {
+  name: "Invoice triage",
+  version: "2.1.0",
+  description: "Sorts invoices.",
+  url: "https://gw.example.com/a2a/triage",
+  skills: [{ id: "sort", name: "Sort invoices", description: "Sorts them" }],
+};
+const listing = {
+  portalHandle: "partners",
+  projectName: "finance",
+  agentName: "triage",
+  displayName: "Triage",
+  version: "v1",
+  description: "",
+  agentVisibility: "VISIBLE",
+  productionUrl: "https://gw.example.com/a2a/triage",
+  sandboxUrl: "",
+  cardUrl: "https://gw.example.com/a2a/triage/.well-known/agent-card.json",
+  tags: ["finance"],
+  labels: [],
+  owners: {},
+  endpointUrl: "https://gw.example.com/a2a/triage",
+  agentCard: { name: "Invoice triage", version: "2.1.0", description: "", skills: [] },
+  hasThumbnail: false,
+  hasLandingPage: false,
+  updatedBy: "admin",
+  updatedAt: "2026-12-15T08:00:00Z",
+};
+const PATH = "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/:portalHandle";
+
+const renderPage = () =>
+  render(
+    <QueryClientProvider client={new QueryClient()}>
+      <MemoryRouter initialEntries={["/org/acme/project/finance/agents/triage/environment/default/publish/partners"]}>
+        <SnackBarProvider>
+          <ConfirmationDialogProvider>
+            <Routes>
+              <Route path={PATH} element={<AgentListingPage />} />
+              <Route path="*" element={<div>elsewhere</div>} />
+            </Routes>
+          </ConfirmationDialogProvider>
+        </SnackBarProvider>
+      </MemoryRouter>
+    </QueryClientProvider>,
+  );
+
+const button = (name: string) => screen.getByRole("button", { name });
+const openTab = (name: string) => fireEvent.click(screen.getByRole("tab", { name }));
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.denied = new Set();
+  state.gateway = true;
+  state.agent = { name: "triage", displayName: "Triage agent", provisioning: { type: "external" } };
+  state.agentNow = {
+    count: 0,
+    list: [],
+    cardStatus: "READY",
+    agentUrl: "https://gw.example.com/a2a/triage",
+    cardUrl: "https://gw.example.com/a2a/triage/.well-known/agent-card.json",
+    agentCard: card,
+  };
+  state.agentNowFails = false;
+  state.agentNowFetching = false;
+  state.draft = null;
+  state.live = null;
+  state.draftCard = null;
+  state.liveCard = null;
+  for (const fn of [state.card, state.content, state.publish]) fn.mockResolvedValue(undefined);
+  state.save.mockResolvedValue({ updatedAt: "r1" });
+  state.card.mockResolvedValue("r2");
+});
+
+describe("AgentListingPage", () => {
+  it("fills a new listing from the agent and saves the details, then its card, on publish", async () => {
+    renderPage();
+    expect(screen.getByLabelText("Name")).toHaveValue("Invoice triage");
+    expect(screen.getByLabelText("Version")).toHaveValue("2.1.0");
+    expect(screen.getByLabelText("Production URL")).toHaveValue(
+      "https://gw.example.com/a2a/triage",
+    );
+    expect(screen.getByLabelText("Agent Card URL (optional)")).toHaveValue(
+      "https://gw.example.com/a2a/triage/.well-known/agent-card.json",
+    );
+    expect(button("Save draft")).toBeDisabled();
+
+    fireEvent.click(button("Publish"));
+    await waitFor(() => expect(state.publish).toHaveBeenCalled());
+    const saved = state.save.mock.calls[0][0];
+    // A new draft: created only if there is none yet.
+    expect(saved.from).toBeNull();
+    expect(saved.body).toMatchObject({
+      displayName: "Invoice triage",
+      version: "2.1.0",
+      productionUrl: "https://gw.example.com/a2a/triage",
+      cardUrl: "https://gw.example.com/a2a/triage/.well-known/agent-card.json",
+    });
+    expect(saved.body).not.toHaveProperty("subscriptionPlanIds");
+    // The card the page shows, from the revision the details left.
+    expect(state.card).toHaveBeenCalledWith(expect.objectContaining({ body: card, from: "r1" }));
+    expect(state.publish).toHaveBeenCalledWith(expect.objectContaining({ from: "r2" }));
+  });
+
+  it("doesn't send the card again when the draft holds the same one, in any key order", async () => {
+    state.draft = listing;
+    const { name, ...rest } = card;
+    state.draftCard = { ...rest, name };
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+    fireEvent.click(button("Save draft"));
+    await waitFor(() => expect(state.save).toHaveBeenCalled());
+    expect(state.save.mock.calls[0][0].from).toBe(listing.updatedAt);
+    expect(state.save.mock.calls[0][0].body).toMatchObject({ version: "v2", tags: ["finance"] });
+    expect(state.card).not.toHaveBeenCalled();
+  });
+
+  it("offers the agent's current card when the draft holds another, and saves it once loaded", async () => {
+    state.draft = listing;
+    state.draftCard = { name: "Invoice triage", version: "2.0.0" };
+    renderPage();
+    openTab("Agent Card");
+    expect(screen.getByText(/has changed since this listing was saved/)).toBeInTheDocument();
+    fireEvent.click(button("Load the current Agent Card"));
+    expect(screen.queryByText(/has changed since this listing was saved/)).not.toBeInTheDocument();
+    expect(screen.getByText("Sort invoices")).toBeInTheDocument();
+    fireEvent.click(button("Save draft"));
+    await waitFor(() => expect(state.card).toHaveBeenCalled());
+    expect(state.card.mock.calls[0][0].body).toEqual(card);
+  });
+
+  it("says why it can't publish when neither the listing nor the agent has a card", () => {
+    state.agentNow = { count: 0, list: [], cardStatus: "NOT_READY", agentUrl: "https://gw.example.com/a2a/triage" };
+    renderPage();
+    expect(screen.getByText("The Agent Card hasn't been fetched yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to A2A settings" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/finance/agents/triage/configure?tab=a2a&env=default",
+    );
+    expect(button("Publish")).toBeDisabled();
+  });
+
+  it("keeps a listing that holds a card publishable while the agent's can't be read", async () => {
+    state.agentNow = { count: 1, list: [], cardStatus: "NOT_EXPOSED" };
+    state.draft = listing;
+    state.draftCard = card;
+    renderPage();
+    expect(screen.queryByText("The agent's card can't be read")).not.toBeInTheDocument();
+    fireEvent.click(button("Publish"));
+    await waitFor(() => expect(state.publish).toHaveBeenCalled());
+    expect(state.publish).toHaveBeenCalledWith(
+      expect.objectContaining({ from: listing.updatedAt }),
+    );
+  });
+
+  it("needs a production URL to publish, not to save", async () => {
+    state.draft = { ...listing, productionUrl: "" };
+    state.draftCard = card;
+    renderPage();
+    fireEvent.click(button("Publish"));
+    expect(await screen.findByText("Enter the URL A2A clients call to publish")).toBeInTheDocument();
+    expect(state.publish).not.toHaveBeenCalled();
+    fireEvent.change(screen.getByLabelText("Version"), { target: { value: "v2" } });
+    fireEvent.click(button("Save draft"));
+    await waitFor(() => expect(state.save).toHaveBeenCalled());
+  });
+
+  it("says plainly when the AI Hub doesn't take agents", async () => {
+    state.draft = listing;
+    state.draftCard = card;
+    state.publish.mockRejectedValue(
+      Object.assign(new Error("conflict"), { body: { code: "API_PORTAL_AGENTS_NOT_ENABLED" } }),
+    );
+    renderPage();
+    fireEvent.click(button("Publish"));
+    expect(
+      await screen.findByText(/doesn't take agents. Turn on agents in the portal first/),
+    ).toBeInTheDocument();
+  });
+
+  it("is read only for those who may neither save nor publish", () => {
+    state.denied = new Set(["api_portal_draft_update", "api_portal_agent_publish"]);
+    state.draft = listing;
+    state.draftCard = card;
+    renderPage();
+    expect(screen.getByLabelText("Name")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Publish" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Save draft" })).not.toBeInTheDocument();
+  });
+
+  it("offers the agent's card above the tabs when the draft holds none, and publishes once loaded", async () => {
+    state.draft = listing;
+    state.draftCard = null;
+    renderPage();
+    expect(screen.getByText("This listing has no Agent Card yet")).toBeInTheDocument();
+    expect(button("Publish")).toBeDisabled();
+    fireEvent.click(button("Load the current Agent Card"));
+    expect(screen.queryByText("This listing has no Agent Card yet")).not.toBeInTheDocument();
+    expect(button("Publish")).toBeEnabled();
+    fireEvent.click(button("Publish"));
+    await waitFor(() => expect(state.publish).toHaveBeenCalled());
+    expect(state.card).toHaveBeenCalledWith(expect.objectContaining({ body: card }));
+  });
+
+  it("says when the agent can't be read, with a retry, instead of an empty form", () => {
+    state.agentNowFails = true;
+    renderPage();
+    expect(screen.getByText("Part of this listing couldn't be loaded")).toBeInTheDocument();
+    expect(screen.getByText("the agent catalog is away")).toBeInTheDocument();
+    fireEvent.click(button("Try again"));
+    expect(state.refetch).toHaveBeenCalled();
+  });
+
+  it("says when fetching the card failed for good, and keeps Publish off", () => {
+    state.agentNow = { count: 0, list: [], cardStatus: "FAILED" };
+    renderPage();
+    expect(screen.getByText("The Agent Card couldn't be fetched")).toBeInTheDocument();
+    expect(screen.getByText(/Check the agent's card URL in its A2A settings/)).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Go to A2A settings" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/finance/agents/triage/configure?tab=a2a&env=default",
+    );
+    expect(button("Publish")).toBeDisabled();
+  });
+
+  it("keeps a new listing editable while the agent is read again in the background", () => {
+    state.agentNow = { ...state.agentNow, cardStatus: "NOT_READY", agentCard: undefined };
+    state.agentNowFetching = true;
+    renderPage();
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Triage v2" } });
+    expect(screen.getByLabelText("Name")).toBeEnabled();
+    expect(button("Save draft")).toBeEnabled();
+  });
+
+  it("links the card notes to the default environment's A2A settings", () => {
+    state.agentNow = { count: 0, list: [], cardStatus: "NOT_EXPOSED" };
+    renderPage();
+    expect(screen.getByRole("link", { name: "Go to A2A settings" })).toHaveAttribute(
+      "href",
+      "/org/acme/project/finance/agents/triage/configure?tab=a2a&env=default",
+    );
+  });
+
+  it("shows the production URL as needed to publish, not optional", () => {
+    renderPage();
+    expect(screen.queryByLabelText("Production URL (optional)")).not.toBeInTheDocument();
+    expect(screen.getByText("Needed to publish")).toBeInTheDocument();
+  });
+
+  it("explains that only external agents are published", () => {
+    state.agent = { name: "triage", provisioning: { type: "internal" } };
+    renderPage();
+    expect(screen.getByText("Only external A2A agents can be published")).toBeInTheDocument();
+  });
+});

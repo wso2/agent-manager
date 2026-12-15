@@ -19,6 +19,13 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import type {
+  AgentCard,
+  AgentPublication,
+  AgentPublicationDraft,
+  AgentPublicationDraftRequest,
+  AgentPublicationListResponse,
+  AgentPublicationPathParams,
+  AgentPublicationsPathParams,
   APIPortal,
   APIPortalConnectionCheck,
   APIPortalCreateRequest,
@@ -69,6 +76,20 @@ import {
   saveMCPProxyDraftThumbnail,
   saveMCPProxyDraftLandingPage,
   deleteMCPProxyDraftContent,
+  listAgentPublications,
+  saveAgentPublicationDraft,
+  publishAgent,
+  unpublishAgent,
+  deprecateAgent,
+  getAgentPublicationDraft,
+  getAgentPublication,
+  getAgentListingCard,
+  replaceAgentPublicationDraftCard,
+  getAgentListingThumbnail,
+  getAgentListingLandingPage,
+  saveAgentDraftThumbnail,
+  saveAgentDraftLandingPage,
+  deleteAgentDraftContent,
   documentFromPortalCreate,
   documentFromPortalUpdate,
   portalFromDocument,
@@ -181,6 +202,7 @@ export function useDeleteAPIPortal() {
       // The portal's webhook secret is deleted with it.
       queryClient.invalidateQueries({ queryKey: ["webhook-secret"] });
       queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+      queryClient.invalidateQueries({ queryKey: ["agent-publications"] });
     },
   });
 }
@@ -532,6 +554,239 @@ export function useSaveMCPProxyDraftContent() {
     },
     onSettled: () => {
       queryClient.invalidateQueries({ queryKey: ["mcp-proxy-publications"] });
+    },
+  });
+}
+
+// A2A agents. The keys sit under "agent-publications", so every agent publishing mutation
+// refreshes them all, as for MCP proxies.
+
+/** How often the agent's publications are read again while its card is being fetched. */
+export const AGENT_CARD_POLL_MS = 10_000;
+
+/** Polls while the agent's card is being fetched; stops once it is read or can't be. */
+export function agentCardPollInterval(
+  data: AgentPublicationListResponse | undefined,
+): number | false {
+  return data?.cardStatus === "NOT_READY" ? AGENT_CARD_POLL_MS : false;
+}
+
+export function useListAgentPublications(params: AgentPublicationsPathParams) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentPublicationListResponse>({
+    queryKey: ["agent-publications", params],
+    queryFn: () => listAgentPublications(params, getToken),
+    enabled: portalPresent && !!params.orgName && !!params.projectName && !!params.agentName,
+    // The card is being fetched: read again until it is, so Publish turns on by itself.
+    refetchInterval: (query) => agentCardPollInterval(query.state.data),
+  });
+}
+
+function agentListingEnabled(params: AgentPublicationPathParams): boolean {
+  return !!params.orgName && !!params.portalHandle && !!params.projectName && !!params.agentName;
+}
+
+export function useGetAgentPublicationDraft(params: AgentPublicationPathParams) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentPublicationDraft | null>({
+    queryKey: ["agent-publications", "draft", params],
+    queryFn: () => getAgentPublicationDraft(params, getToken),
+    enabled: portalPresent && agentListingEnabled(params),
+  });
+}
+
+export function useGetAgentPublication(params: AgentPublicationPathParams) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentPublication | null>({
+    queryKey: ["agent-publications", "live", params],
+    queryFn: () => getAgentPublication(params, getToken),
+    enabled: portalPresent && agentListingEnabled(params),
+  });
+}
+
+/** The Agent Card a listing holds (null when it holds none). */
+export function useGetAgentListingCard(
+  params: AgentPublicationPathParams,
+  tier: ListingTier,
+  options?: ListingPartOptions,
+) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<AgentCard | null>({
+    queryKey: ["agent-publications", `${tier}-card`, params, options?.revision],
+    queryFn: () => getAgentListingCard(params, tier, getToken),
+    enabled: portalPresent && agentListingEnabled(params) && (options?.enabled ?? true),
+  });
+}
+
+/** A listing's thumbnail (null when it has none); only fetched when the listing says it has one. */
+export function useGetAgentListingThumbnail(
+  params: AgentPublicationPathParams,
+  tier: ListingTier,
+  options?: ListingPartOptions,
+) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<Blob | null>({
+    queryKey: ["agent-publications", `${tier}-thumbnail`, params, options?.revision],
+    queryFn: () => getAgentListingThumbnail(params, tier, getToken),
+    enabled: portalPresent && agentListingEnabled(params) && (options?.enabled ?? true),
+  });
+}
+
+/** A listing's Markdown landing page (null when it has none). */
+export function useGetAgentListingLandingPage(
+  params: AgentPublicationPathParams,
+  tier: ListingTier,
+  options?: ListingPartOptions,
+) {
+  const portalPresent = useUIModulePresent("ai-hub");
+  const { getToken } = useAuthHooks();
+  return useApiQuery<string | null>({
+    queryKey: ["agent-publications", `${tier}-landing-page`, params, options?.revision],
+    queryFn: () => getAgentListingLandingPage(params, tier, getToken),
+    enabled: portalPresent && agentListingEnabled(params) && (options?.enabled ?? true),
+  });
+}
+
+export function useSaveAgentPublicationDraft() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    AgentPublicationDraft,
+    unknown,
+    {
+      params: AgentPublicationPathParams;
+      body: AgentPublicationDraftRequest;
+      from?: ListingRevision;
+    }
+  >({
+    // A step of the publish flow, which announces its own outcome.
+    action: { verb: "update", target: "listing draft" },
+    showSuccess: false,
+    // The page shows the server's full reason inline (a toast is one line and cuts it off).
+    showError: false,
+    mutationFn: ({ params, body, from }) => saveAgentPublicationDraft(params, body, getToken, from),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["agent-publications"] });
+    },
+  });
+}
+
+export function useReplaceAgentPublicationDraftCard() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    string | undefined,
+    unknown,
+    { params: AgentPublicationPathParams; body: AgentCard; from?: ListingRevision }
+  >({
+    // A step of saving the draft, which announces its own outcome.
+    action: { verb: "update", target: "listing Agent Card" },
+    showSuccess: false,
+    showError: false,
+    mutationFn: ({ params, body, from }) =>
+      replaceAgentPublicationDraftCard(params, body, getToken, from),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["agent-publications"] });
+    },
+  });
+}
+
+/**
+ * Saves the draft's thumbnail and landing page: a step of saving the draft,
+ * which announces its own outcome.
+ */
+export function useSaveAgentDraftContent() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    string | undefined,
+    unknown,
+    {
+      params: AgentPublicationPathParams;
+      /** A new thumbnail, or null to remove it; undefined leaves it. */
+      thumbnail?: { file: Blob; name: string } | null;
+      /** The landing page; blank removes it; undefined leaves it. */
+      landingPage?: string;
+      from?: ListingRevision;
+    }
+  >({
+    action: { verb: "update", target: "listing content" },
+    showSuccess: false,
+    showError: false,
+    mutationFn: async ({ params, thumbnail, landingPage, from }) => {
+      let at: ListingRevision | undefined = from;
+      if (thumbnail === null) {
+        at = await deleteAgentDraftContent(params, "thumbnail", getToken, at);
+      } else if (thumbnail) {
+        at = await saveAgentDraftThumbnail(params, thumbnail.file, thumbnail.name, getToken, at);
+      }
+      if (landingPage !== undefined) {
+        at = await saveAgentDraftLandingPage(params, landingPage, getToken, at);
+      }
+      return at ?? undefined;
+    },
+    onSettled: () => {
+      queryClient.invalidateQueries({ queryKey: ["agent-publications"] });
+    },
+  });
+}
+
+export function usePublishAgent() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    AgentPublication,
+    unknown,
+    { params: AgentPublicationPathParams; from?: ListingRevision }
+  >({
+    action: { verb: "publish", target: "agent" },
+    // The page shows its own toast naming the AI Hub, and the server's full reason inline.
+    showSuccess: false,
+    showError: false,
+    mutationFn: ({ params, from }) => publishAgent(params, getToken, from),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["agent-publications"] });
+    },
+  });
+}
+
+export function useUnpublishAgent() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    void,
+    unknown,
+    { params: AgentPublicationPathParams; from?: ListingRevision }
+  >({
+    action: { verb: "unpublish", target: "agent" },
+    showSuccess: false,
+    showError: false,
+    mutationFn: ({ params, from }) => unpublishAgent(params, getToken, from),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["agent-publications"] });
+    },
+  });
+}
+
+export function useDeprecateAgent() {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useApiMutation<
+    AgentPublication,
+    unknown,
+    { params: AgentPublicationPathParams; from?: ListingRevision }
+  >({
+    action: { verb: "deprecate", target: "agent" },
+    showSuccess: false,
+    showError: false,
+    mutationFn: ({ params, from }) => deprecateAgent(params, getToken, from),
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["agent-publications"] });
     },
   });
 }

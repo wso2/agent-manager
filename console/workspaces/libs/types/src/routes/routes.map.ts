@@ -617,6 +617,20 @@ export const rootRouteMap: AppRoute = {
                                             index: true,
                                             children: {},
                                         },
+                                        // Publishing to AI Hubs (AI Hub module): the Publish tab.
+                                        publish: {
+                                            path: "publish",
+                                            index: true,
+                                            children: {
+                                                // The agent's listing on one portal: its draft,
+                                                // publish and unpublish.
+                                                portal: {
+                                                    path: ":portalHandle",
+                                                    index: true,
+                                                    children: {},
+                                                },
+                                            },
+                                        },
                                         observability: {
                                             path: 'observability',
                                             index: true,

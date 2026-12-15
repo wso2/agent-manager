@@ -17,6 +17,13 @@
  */
 
 import type {
+  AgentCard,
+  AgentPublication,
+  AgentPublicationDraft,
+  AgentPublicationDraftRequest,
+  AgentPublicationListResponse,
+  AgentPublicationPathParams,
+  AgentPublicationsPathParams,
   APIPortal,
   APIPortalConnectionCheck,
   APIPortalCreateRequest,
@@ -430,6 +437,199 @@ export async function deleteMCPProxyDraftContent(
   return revisionOf(res);
 }
 
+// A2A agents. An agent is named by its project and name: the project goes in the query, as on
+// the core's agent routes.
+
+function projectQuery(projectName: string | undefined): string {
+  return `?project=${encodeRequired(projectName, "projectName")}`;
+}
+
+/** Where an agent is listed or drafted, per portal, and what a new listing starts from. */
+export async function listAgentPublications(
+  params: AgentPublicationsPathParams,
+  getToken?: () => Promise<string>,
+): Promise<AgentPublicationListResponse> {
+  const agent = encodeRequired(params.agentName, "agentName");
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpGET(
+    `${SERVICE_BASE}/agents/${agent}/publications${projectQuery(params.projectName)}`,
+    { token },
+  );
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+/** The URL of one part of an agent's listing on a portal (path, then the project query). */
+function agentListingUrl(params: AgentPublicationPathParams, part: string): string {
+  const portal = encodeRequired(params.portalHandle, "portalHandle");
+  const agent = encodeRequired(params.agentName, "agentName");
+  return `${SERVICE_BASE}/api-portals/${portal}/agents/${agent}/${part}${projectQuery(params.projectName)}`;
+}
+
+export async function saveAgentPublicationDraft(
+  params: AgentPublicationPathParams,
+  body: AgentPublicationDraftRequest,
+  getToken?: () => Promise<string>,
+  from?: ListingRevision,
+): Promise<AgentPublicationDraft> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPUT(agentListingUrl(params, "draft"), body, { token, headers: revisionHeaders(from) });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+/** Pushes the draft to the portal; the first publish creates the listing. */
+export async function publishAgent(
+  params: AgentPublicationPathParams,
+  getToken?: () => Promise<string>,
+  from?: ListingRevision,
+): Promise<AgentPublication> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPOST(agentListingUrl(params, "publish"), {}, { token, headers: revisionHeaders(from) });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
+
+/** Removes the listing from the portal. */
+export async function unpublishAgent(
+  params: AgentPublicationPathParams,
+  getToken?: () => Promise<string>,
+  from?: ListingRevision,
+): Promise<void> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPOST(agentListingUrl(params, "unpublish"), {}, { token, headers: revisionHeaders(from) });
+  if (!res.ok) throw await res.json();
+}
+
+/** Marks the live listing as deprecated on the portal; publishing again lifts it. */
+export async function deprecateAgent(
+  params: AgentPublicationPathParams,
+  getToken?: () => Promise<string>,
+  from?: ListingRevision,
+): Promise<AgentPublication> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPOST(agentListingUrl(params, "deprecate"), {}, { token, headers: revisionHeaders(from) });
+  return res.json();
+}
+
+/** The agent's draft listing for a portal, or null when it has none. */
+export async function getAgentPublicationDraft(
+  params: AgentPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<AgentPublicationDraft | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(agentListingUrl(params, "draft"), { token });
+    return res.json();
+  });
+}
+
+/** The live listing on a portal, or null when the agent isn't published there. */
+export async function getAgentPublication(
+  params: AgentPublicationPathParams,
+  getToken?: () => Promise<string>,
+): Promise<AgentPublication | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(agentListingUrl(params, "publication"), { token });
+    return res.json();
+  });
+}
+
+/** The Agent Card the draft or the live listing holds, or null when it holds none. */
+export async function getAgentListingCard(
+  params: AgentPublicationPathParams,
+  tier: ListingTier,
+  getToken?: () => Promise<string>,
+): Promise<AgentCard | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(agentListingUrl(params, `${tier}/definition`), { token });
+    return res.json();
+  });
+}
+
+/** Replaces the Agent Card the draft lists; the server checks it is one JSON object. */
+export async function replaceAgentPublicationDraftCard(
+  params: AgentPublicationPathParams,
+  card: AgentCard,
+  getToken?: () => Promise<string>,
+  from?: ListingRevision,
+): Promise<string | undefined> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPUT(agentListingUrl(params, "draft/definition"), card, { token, headers: revisionHeaders(from) });
+  return revisionOf(res);
+}
+
+/** A listing's thumbnail as a Blob, or null when it has none. */
+export async function getAgentListingThumbnail(
+  params: AgentPublicationPathParams,
+  tier: ListingTier,
+  getToken?: () => Promise<string>,
+): Promise<Blob | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(agentListingUrl(params, `${tier}/thumbnail`), { token });
+    return res.blob();
+  });
+}
+
+/** A listing's Markdown landing page, or null when it has none. */
+export async function getAgentListingLandingPage(
+  params: AgentPublicationPathParams,
+  tier: ListingTier,
+  getToken?: () => Promise<string>,
+): Promise<string | null> {
+  const token = getToken ? await getToken() : undefined;
+  return noneOn404(async () => {
+    const res = await httpGET(agentListingUrl(params, `${tier}/landing-page`), { token });
+    return res.text();
+  });
+}
+
+/** Sets the draft's thumbnail: a PNG or JPEG of at most 2 MiB. */
+export async function saveAgentDraftThumbnail(
+  params: AgentPublicationPathParams,
+  file: Blob,
+  fileName: string,
+  getToken?: () => Promise<string>,
+  from?: ListingRevision,
+): Promise<string | undefined> {
+  const token = getToken ? await getToken() : undefined;
+  const form = new FormData();
+  form.append("file", file, fileName);
+  const res = await httpPUTRaw(agentListingUrl(params, "draft/thumbnail"), form, { token, headers: revisionHeaders(from) });
+  return revisionOf(res);
+}
+
+/** Sets the draft's Markdown landing page; a blank page removes it. */
+export async function saveAgentDraftLandingPage(
+  params: AgentPublicationPathParams,
+  markdown: string,
+  getToken?: () => Promise<string>,
+  from?: ListingRevision,
+): Promise<string | undefined> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpPUTRaw(agentListingUrl(params, "draft/landing-page"), markdown, {
+    token,
+    headers: revisionHeaders(from),
+    contentType: "text/markdown; charset=utf-8",
+  });
+  return revisionOf(res);
+}
+
+/** Removes the draft's thumbnail or landing page. */
+export async function deleteAgentDraftContent(
+  params: AgentPublicationPathParams,
+  kind: "thumbnail" | "landing-page",
+  getToken?: () => Promise<string>,
+  from?: ListingRevision,
+): Promise<string | undefined> {
+  const token = getToken ? await getToken() : undefined;
+  const res = await httpDELETE(agentListingUrl(params, `draft/${kind}`), { token, headers: revisionHeaders(from) });
+  return revisionOf(res);
+}
+
 /**
  * Runs a GET whose 404 means "there is none". httpGET throws on any non-OK
  * status before the body can be read, so the 404 is caught here.
@@ -528,6 +728,8 @@ const PORTAL_ERROR_MESSAGES: Record<string, string> = {
   API_PORTAL_UNAVAILABLE:
     "The AI Hub couldn't be reached, or it refused the Portal Access Key. Check the URL and the key.",
   CONFLICT: "This AI Hub was changed at the same time. Reload the page and try again.",
+  API_PORTAL_AGENTS_NOT_ENABLED:
+    "This AI Hub doesn't take agents. Turn on agents in the portal first, then try again.",
 };
 
 export function apiPortalErrorMessage(error: unknown): string | undefined {

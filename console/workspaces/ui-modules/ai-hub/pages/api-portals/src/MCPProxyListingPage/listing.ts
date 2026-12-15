@@ -102,7 +102,7 @@ export function countEntries(def: MCPProxyDefinition | undefined): number {
 }
 
 /** An entry's content with its keys sorted, so entries compare the same however stored. */
-function stableJSON(value: unknown): string {
+export function stableJSON(value: unknown): string {
   if (Array.isArray(value)) return `[${value.map(stableJSON).join(",")}]`;
   if (value && typeof value === "object") {
     const entries = Object.entries(value as Record<string, unknown>)

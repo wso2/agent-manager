@@ -600,6 +600,17 @@ export const generatedRouteMap =  {
                       "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/security/*",
                       "children": {}
                     },
+                    "publish": {
+                      "path": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish",
+                      "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/*",
+                      "children": {
+                        "portal": {
+                          "path": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/:portalHandle",
+                          "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/publish/:portalHandle/*",
+                          "children": {}
+                        }
+                      }
+                    },
                     "observability": {
                       "path": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/observability",
                       "wildPath": "/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/observability/*",

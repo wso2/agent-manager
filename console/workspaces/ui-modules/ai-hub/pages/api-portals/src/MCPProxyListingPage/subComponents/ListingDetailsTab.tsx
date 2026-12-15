@@ -53,10 +53,21 @@ export interface ListingDetailsErrors {
   description?: string;
   productionUrl?: string;
   sandboxUrl?: string;
+  cardUrl?: string;
 }
 
 /** The fields whose problem shows once the user leaves them, not while they type. */
 export type ListingBlurField = "displayName" | "version" | "productionUrl" | "sandboxUrl";
+
+/** An agent's Card URL field: where A2A clients read its Agent Card. */
+export interface ListingCardUrlField {
+  value: string;
+  onChange?: (next: string) => void;
+  /** Called when the user leaves the field. */
+  onBlur?: () => void;
+  /** Where the card is read now, offered for the field. */
+  offered?: string;
+}
 
 interface ListingDetailsTabProps {
   value: ListingDetails;
@@ -76,6 +87,12 @@ interface ListingDetailsTabProps {
   disabled: boolean;
   /** What is listed, as the texts name it: "MCP proxy" (default) or "agent". */
   itemNoun?: string;
+  /** What gatewayUrl is, shown beside it: "Gateway" (default), or "Agent" when served directly. */
+  offeredLabel?: string;
+  /** Shows a Card URL field below the production URL (agents). */
+  cardUrl?: ListingCardUrlField;
+  /** Publishing needs a production URL (agents): its label drops "(optional)" and says so. */
+  productionUrlRequired?: boolean;
 }
 
 /** A Blob as an object URL that lives as long as the Blob is shown. */
@@ -221,6 +238,9 @@ export function ListingDetailsTab({
   thumbnailError,
   disabled,
   itemNoun = "MCP proxy",
+  offeredLabel,
+  cardUrl,
+  productionUrlRequired = false,
 }: ListingDetailsTabProps) {
   const fileInput = useRef<HTMLInputElement>(null);
   const thumbnailUrl = useObjectUrl(thumbnail);
@@ -364,16 +384,35 @@ export function ListingDetailsTab({
       <Grid size={{ xs: 12, xl: 8 }}>
         <UrlField
           id="listing-production-url"
-          label="Production URL (optional)"
+          label={productionUrlRequired ? "Production URL" : "Production URL (optional)"}
+          helperText={productionUrlRequired ? "Needed to publish" : undefined}
           value={value.productionUrl}
           onChange={(next) => onChange({ ...value, productionUrl: next })}
           onBlur={() => onBlurField?.("productionUrl")}
           gatewayUrl={gatewayUrl}
+          optionLabel={offeredLabel}
           placeholder="e.g. https://api.example.com"
           error={errors.productionUrl}
           disabled={disabled}
         />
       </Grid>
+      {cardUrl && (
+        <Grid size={{ xs: 12, xl: 8 }}>
+          <UrlField
+            id="listing-card-url"
+            label="Agent Card URL (optional)"
+            value={cardUrl.value}
+            onChange={(next) => cardUrl.onChange?.(next)}
+            onBlur={cardUrl.onBlur}
+            gatewayUrl={cardUrl.offered}
+            optionLabel={offeredLabel}
+            placeholder="e.g. https://api.example.com/.well-known/agent-card.json"
+            helperText="Where A2A clients read the agent's card. The AI Hub shows it."
+            error={errors.cardUrl}
+            disabled={disabled || !cardUrl.onChange}
+          />
+        </Grid>
+      )}
       <Grid size={{ xs: 12, xl: 8 }}>
         <UrlField
           id="listing-sandbox-url"

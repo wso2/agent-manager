@@ -293,3 +293,103 @@ export type MCPProxyPublicationPathParams = OrgPathParams & {
   portalHandle: string;
   proxyId: string;
 };
+
+/** An A2A Agent Card, as the agent or the gateway serves it. */
+export type AgentCard = Record<string, unknown>;
+
+/** A skill an A2A agent's card lists. */
+export interface AgentCardSkill {
+  id: string;
+  name: string;
+  description: string;
+}
+
+/** What a listing's Agent Card offers; empty values when it has none. */
+export interface AgentCardSummary {
+  name: string;
+  version: string;
+  description: string;
+  skills: AgentCardSkill[];
+}
+
+export interface AgentPublicationDraftRequest extends Partial<ListingDetails> {
+  displayName: string;
+  version: string;
+  description?: string;
+  /** Where A2A clients read the agent's card; the portal shows it. Left out: none. */
+  cardUrl?: string;
+}
+
+export interface AgentPublicationDraft extends ListingDetails {
+  portalHandle: string;
+  projectName: string;
+  agentName: string;
+  displayName: string;
+  version: string;
+  description: string;
+  /** Where the agent was reached when the draft was last saved; empty when unknown. */
+  endpointUrl: string;
+  /** Where A2A clients read the agent's card, as saved; empty for none. */
+  cardUrl: string;
+  agentCard: AgentCardSummary;
+  /** Left out when a change succeeded but the content couldn't be read back. */
+  hasThumbnail?: boolean;
+  hasLandingPage?: boolean;
+  updatedBy: string;
+  updatedAt: string;
+}
+
+export interface AgentPublication extends ListingDetails {
+  portalHandle: string;
+  portalName: string;
+  projectName: string;
+  agentName: string;
+  displayName: string;
+  version: string;
+  description: string;
+  endpointUrl: string;
+  cardUrl: string;
+  /** DEPRECATED: still listed, marked as deprecated, until unpublished or published again. */
+  status: MCPProxyPublicationStatus;
+  agentCard: AgentCardSummary;
+  /** Left out when a change succeeded but the content couldn't be read back. */
+  hasThumbnail?: boolean;
+  hasLandingPage?: boolean;
+  /** The listing's page on the portal. */
+  viewUrl: string;
+  /** Who last published or deprecated the listing, and when. */
+  updatedBy: string;
+  updatedAt: string;
+}
+
+/** Where an agent is listed or drafted, per portal (the same shape as an MCP proxy's). */
+export type AgentPublicationSummary = MCPProxyPublicationSummary;
+
+/**
+ * Whether the agent's Agent Card can be listed: READY (agentCard is set), NOT_READY while it is
+ * being fetched, FAILED when fetching it failed for good (the card URL or the agent needs
+ * fixing), NOT_EXPOSED when the gateway doesn't serve the agent and it has no card URL.
+ */
+export type AgentPublicationCardStatus = "READY" | "NOT_READY" | "FAILED" | "NOT_EXPOSED";
+
+export interface AgentPublicationListResponse {
+  count: number;
+  list: AgentPublicationSummary[];
+  cardStatus: AgentPublicationCardStatus;
+  /** The gateway doesn't serve the agent: agentUrl, cardUrl and agentCard are its own. */
+  direct?: boolean;
+  /** The agent's A2A endpoint now, offered as the production URL; left out when unknown. */
+  agentUrl?: string;
+  /** Where A2A clients read its card now, offered as the card URL; left out when unknown. */
+  cardUrl?: string;
+  /** The agent's card now; set only when cardStatus is READY. */
+  agentCard?: AgentCard;
+}
+
+/** Addresses an A2A agent: agent names are unique within a project. */
+export type AgentPublicationsPathParams = OrgPathParams & {
+  projectName: string;
+  agentName: string;
+};
+/** Addresses one A2A agent's listing on one portal. */
+export type AgentPublicationPathParams = AgentPublicationsPathParams & { portalHandle: string };
