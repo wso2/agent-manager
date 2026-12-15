@@ -111,22 +111,34 @@ test.describe.serial('Subscription plans', () => {
     await expect(card.getByText('Deprecated', { exact: true })).toBeVisible();
   });
 
-  test('another plan beside the deprecated one saves only once it is removed', async ({ page, api }) => {
+  test('another plan saves beside the deprecated one; removing it asks first, then saves', async ({ page, api }) => {
     test.skip(!proxyCreated, 'no MCP server was created to offer the plan');
     await api.createPlan(other, { displayName: other });
     const tab = new McpServerPlansTab(page);
     await tab.goto(proxy);
+    // The offered deprecated plan stays; another plan can be offered beside it.
     await tab.card(other).click();
     // Ticking a plan may offer its policies; this journey is about the plans only.
     await tab.skipPolicies();
-    await expect(tab.save).toBeDisabled();
-    await expect(page.getByText(`"${plan}" is deprecated. Remove it to save`)).toBeVisible();
-
-    await tab.card(plan).click();
     await expect(tab.save).toBeEnabled();
+    await tab.save.click();
+    await expect
+      .poll(async () => [...((await api.get(`/api/v1/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans ?? [])].sort())
+      .toEqual([other, plan].sort());
+
+    // Unticking the deprecated plan asks first: once saved, it can't be offered again.
+    await tab.card(plan).click();
+    const confirm = page.getByRole('dialog', { name: 'Remove this plan?' });
+    await expect(confirm).toContainText(`“${plan}” is deprecated.`);
+    await confirm.getByRole('button', { name: 'Remove' }).click();
+    // Until saved, it stays listed, greyed out and unselectable.
+    await expect(tab.card(plan)).toHaveAttribute('aria-checked', 'false');
+    await expect(tab.card(plan)).toHaveAttribute('aria-disabled', 'true');
     await tab.save.click();
     await expect
       .poll(async () => (await api.get(`/api/v1/mcp-proxies/${proxy}`)).body?.spec?.subscriptionPlans)
       .toEqual([other]);
+    // Saved: it leaves the list.
+    await expect(tab.card(plan)).toHaveCount(0);
   });
 });
