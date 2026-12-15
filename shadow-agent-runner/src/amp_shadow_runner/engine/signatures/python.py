@@ -30,7 +30,10 @@ Most signatures always prove an agent. The conditional ones (see ``Condition``):
   (``agents.realtime``) is imported from the ``agents`` package, a name local packages use too, so it is proven
   only when the nearest manifest declares ``openai-agents``, and is no match when ``agents`` is a module of the
   repository. ``Runner.run(...)`` only runs an agent, so it is not one;
-- a CrewAI ``Crew`` labels the agents it links with ``crew``; one that links none is Not sure itself.
+- a CrewAI ``Crew`` labels the agents it links with ``crew``; one that links none is Not sure itself;
+- a CrewAI loader (``load_crew``, ``load_agent``, ``load_agent_project`` and the like, from ``crewai.project``)
+  builds a crew or agent from JSON or YAML files that are not read, so it is proven only when the nearest
+  manifest declares ``crewai``. The files themselves are not found without such a call.
 
 The Microsoft Agent Framework builds an agent with its ``Agent`` or ``RawAgent`` class (``ChatAgent`` before
 1.0.0b260210), a class derived from ``BaseAgent`` (a custom agent, as for Google ADK), or a chat client's
@@ -49,7 +52,11 @@ Left out on purpose:
 - orchestrators whose sub-agents are found on their own: ADK ``SequentialAgent``, ``ParallelAgent`` and
   ``LoopAgent``, and the LlamaIndex ``AgentWorkflow`` constructor. ``AgentWorkflow.from_tools_or_functions``
   stays: it builds its own agent from the tools and an LLM;
-- the LangChain ``create_*_agent`` functions other than the common ones;
+- the LangChain ``create_*_agent`` functions other than the common ones and the toolkit agents above:
+  ``create_json_chat_agent``, ``create_xml_agent`` and the like, which an ``AgentExecutor`` that is found
+  runs. The vectorstore and conversational retrieval agents (``create_vectorstore_agent``,
+  ``create_vectorstore_router_agent``, ``create_conversational_retrieval_agent``) build their own
+  ``AgentExecutor``, so they are not found yet;
 - Semantic Kernel's orchestrations and group chats, whose agents are found on their own; its
   ``AutoGenConversableAgent``, which wraps an AutoGen agent found on its own; and its ``BedrockAgent`` and
   ``CopilotStudioAgent``, clients of agents hosted elsewhere. The C# rules leave out the same classes. Agents
@@ -58,8 +65,11 @@ Left out on purpose:
   Semantic Kernel.
 
 Every signature is from rule pack 1 (``Signature.since``) except the Semantic Kernel ones (pack 2), the
-OpenAI Agents SDK ``SandboxAgent`` and ``RealtimeAgent`` (pack 3), and the Microsoft Agent Framework ones
-(pack 4).
+OpenAI Agents SDK ``SandboxAgent`` and ``RealtimeAgent`` (pack 3), the Microsoft Agent Framework ones
+(pack 4), and those pack 5 added: Deep Agents ``create_deep_agent``, the LangChain toolkit agents of
+langchain-community and langchain-experimental, the LangGraph supervisor, the CrewAI loaders, the AG2 ``Agent``
+(``ag2``, and ``autogen.beta``), LlamaIndex ``CodeActAgent`` from ``llama_index.core.agent``, the Microsoft
+Agent Framework's ``create_harness_agent``, and the Claude Agent SDK's ``query``, which runs an agent.
 """
 
 from amp_shadow_runner.engine.imports import Symbol
@@ -90,23 +100,69 @@ _LANGCHAIN_FACTORIES = (
     "create_structured_chat_agent",
     "initialize_agent",
 )
+# The LangChain toolkit agents of langchain-community, each defined in its own module under agent_toolkits.
+_COMMUNITY_TOOLKIT_AGENTS = {
+    "create_sql_agent": "sql.base",
+    "create_json_agent": "json.base",
+    "create_openapi_agent": "openapi.base",
+    "create_spark_sql_agent": "spark_sql.base",
+    "create_pbi_agent": "powerbi.base",
+    "create_pbi_chat_agent": "powerbi.chat_base",
+}
+# The LangChain toolkit agents of langchain-experimental (create_python_agent is not in its agents package).
+_EXPERIMENTAL_TOOLKIT_AGENTS = {
+    "create_pandas_dataframe_agent": "pandas.base",
+    "create_csv_agent": "csv.base",
+    "create_python_agent": "python.base",
+    "create_spark_dataframe_agent": "spark.base",
+    "create_xorbits_agent": "xorbits.base",
+}
+_LANGCHAIN_TOOLKIT_EXPORTS = (
+    "langchain.agents",
+    "langchain.agents.agent_toolkits",
+    "langchain_classic.agents",
+    "langchain_classic.agents.agent_toolkits",
+)
+_CREWAI_LOADERS = {
+    "load_crew": "crew_loader",
+    "load_crew_and_kickoff": "crew_loader",
+    "load_agent": "json_loader",
+    "load_agent_from_definition": "json_loader",
+    "load_agent_project": "agent_project",
+}
 
 PYTHON = RuleSet(
     frameworks=(
         Framework(
-            "langchain", ("langchain", "langchain_classic", "langchain_core"), ("langchain", "langchain-classic")
+            "langchain",
+            (
+                "langchain",
+                "langchain_classic",
+                "langchain_core",
+                "langchain_community",
+                "langchain_experimental",
+                "deepagents",
+            ),
+            ("langchain", "langchain-classic", "langchain-community", "langchain-experimental", "deepagents"),
         ),
-        Framework("langgraph", ("langgraph",), ("langgraph", "langgraph-prebuilt")),
+        Framework(
+            "langgraph",
+            ("langgraph", "langgraph_supervisor"),
+            ("langgraph", "langgraph-prebuilt", "langgraph-supervisor"),
+        ),
         Framework("crewai", ("crewai",), ("crewai",)),
         Framework("strands", ("strands",), ("strands-agents",)),
         Framework("google-adk", ("google.adk",), ("google-adk",)),
-        Framework("autogen", ("autogen", "autogen_agentchat"), ("pyautogen", "autogen", "ag2", "autogen-agentchat")),
+        Framework(
+            "autogen", ("autogen", "autogen_agentchat", "ag2"), ("pyautogen", "autogen", "ag2", "autogen-agentchat")
+        ),
         Framework("llama-index", ("llama_index",), ("llama-index", "llama-index-core", "llama-index-agent-openai")),
         Framework("pydantic-ai", ("pydantic_ai",), ("pydantic-ai", "pydantic-ai-slim")),
         Framework("smolagents", ("smolagents",), ("smolagents",)),
         Framework("semantic-kernel", ("semantic_kernel",), ("semantic-kernel",)),
         Framework("openai-agents", ("agents",), ("openai-agents",)),
         Framework("microsoft-agent-framework", ("agent_framework",), ("agent-framework", "agent-framework-*")),
+        Framework("claude-agent-sdk", ("claude_agent_sdk",), ("claude-agent-sdk",)),
     ),
     signatures=(
         # LangChain: the legacy agents (langchain 0.x, and langchain_classic since 1.0), and create_agent (1.0).
@@ -253,6 +309,57 @@ PYTHON = RuleSet(
             *base_classes("microsoft-agent-framework", "agent_framework", "BaseAgent"),
             Signature("microsoft-agent-framework", Symbol("agent_framework", "create_agent"), Shape.EXTENSION),
             Signature("microsoft-agent-framework", Symbol("agent_framework", "as_agent"), Shape.EXTENSION),
+        ),
+        *added_in(
+            5,
+            # LangChain: Deep Agents, and the toolkit agents, which build their AgentExecutor themselves. The
+            # community ones are also exported from langchain.agents (0.x) and langchain_classic.agents (1.x).
+            *factories("langchain", "deepagents", "create_deep_agent"),
+            *factories("langchain", "deepagents.graph", "create_deep_agent"),
+            *(
+                sig
+                for module in ("langchain_community.agent_toolkits", *_LANGCHAIN_TOOLKIT_EXPORTS)
+                for sig in factories("langchain", module, *_COMMUNITY_TOOLKIT_AGENTS)
+            ),
+            *(
+                sig
+                for name, module in _COMMUNITY_TOOLKIT_AGENTS.items()
+                for sig in factories("langchain", f"langchain_community.agent_toolkits.{module}", name)
+            ),
+            *factories("langchain", "langchain_experimental.agents.agent_toolkits", *_EXPERIMENTAL_TOOLKIT_AGENTS),
+            *factories(
+                "langchain",
+                "langchain_experimental.agents",
+                *(n for n in _EXPERIMENTAL_TOOLKIT_AGENTS if n != "create_python_agent"),
+            ),
+            *(
+                sig
+                for name, module in _EXPERIMENTAL_TOOLKIT_AGENTS.items()
+                for sig in factories("langchain", f"langchain_experimental.agents.agent_toolkits.{module}", name)
+            ),
+            # LangGraph's supervisor, an LLM agent of its own that hands off to the agents it is given.
+            *factories("langgraph", "langgraph_supervisor", "create_supervisor"),
+            *factories("langgraph", "langgraph_supervisor.supervisor", "create_supervisor"),
+            # CrewAI's loaders of a crew or agent defined in JSON or YAML files (see the module docstring).
+            *conditional_calls("crewai", "crewai.project", *_CREWAI_LOADERS, condition=Condition.DEPENDENCY),
+            *(
+                sig
+                for name, module in _CREWAI_LOADERS.items()
+                for sig in conditional_calls("crewai", f"crewai.project.{module}", name, condition=Condition.DEPENDENCY)
+            ),
+            # AG2 1.x (import ag2), and its beta in AutoGen 0.11.3 to 0.14 (autogen.beta). Not autogen.Agent, a
+            # Protocol.
+            *agent_classes("autogen", "ag2", "Agent"),
+            *agent_classes("autogen", "ag2.agent", "Agent"),
+            *agent_classes("autogen", "autogen.beta", "Agent"),
+            *agent_classes("autogen", "autogen.beta.agent", "Agent"),
+            # LlamaIndex's CodeActAgent, exported from llama_index.core.agent since 0.13.
+            *agent_classes("llama-index", "llama_index.core.agent", "CodeActAgent"),
+            # Microsoft Agent Framework's harness agent (1.7.0+), an Agent with the harness's tools and prompt.
+            *factories("microsoft-agent-framework", "agent_framework", "create_harness_agent"),
+            *factories("microsoft-agent-framework", "agent_framework._harness._agent", "create_harness_agent"),
+            # Claude Agent SDK: query() runs an agent loop with Claude Code's tools.
+            *factories("claude-agent-sdk", "claude_agent_sdk", "query"),
         ),
     ),
     wiring=ToolWiring(

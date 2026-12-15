@@ -198,6 +198,111 @@ SIGNATURE_CASES = [
         "from agent_framework.azure import AzureAIAgentsProvider\nx = provider.create_agent(model=m)",
         "microsoft-agent-framework",
     ),
+    # Rule pack 5. Deep Agents, and the LangChain toolkit agents, which return a ready AgentExecutor.
+    (
+        "from deepagents import create_deep_agent\n"
+        "x = create_deep_agent(model='anthropic:claude-sonnet-4-5', tools=[internet_search], system_prompt=p)",
+        "langchain",
+    ),
+    ("from deepagents.graph import create_deep_agent\nx = create_deep_agent(tools=[t], instructions=p)", "langchain"),
+    (
+        "from langchain_community.agent_toolkits import create_sql_agent\n"
+        "x = create_sql_agent(llm, db=db, agent_type='openai-tools', verbose=True)",
+        "langchain",
+    ),
+    (
+        "from langchain_community.agent_toolkits.sql.base import create_sql_agent\nx = create_sql_agent(llm, toolkit=tk)",
+        "langchain",
+    ),
+    ("from langchain.agents import create_sql_agent\nx = create_sql_agent(llm, db=db)", "langchain"),
+    (
+        "from langchain.agents.agent_toolkits import create_json_agent\nx = create_json_agent(llm, toolkit=json_toolkit)",
+        "langchain",
+    ),
+    (
+        "from langchain_classic.agents import create_openapi_agent\nx = create_openapi_agent(llm, toolkit=tk)",
+        "langchain",
+    ),
+    (
+        "from langchain_classic.agents.agent_toolkits import create_spark_sql_agent\n"
+        "x = create_spark_sql_agent(llm, toolkit=tk)",
+        "langchain",
+    ),
+    (
+        "from langchain_community.agent_toolkits.powerbi.base import create_pbi_agent\n"
+        "x = create_pbi_agent(llm, toolkit=tk)",
+        "langchain",
+    ),
+    (
+        "from langchain_community.agent_toolkits.powerbi.chat_base import create_pbi_chat_agent\n"
+        "x = create_pbi_chat_agent(llm, toolkit=tk)",
+        "langchain",
+    ),
+    (
+        "from langchain_experimental.agents import create_pandas_dataframe_agent\n"
+        "x = create_pandas_dataframe_agent(llm, df, agent_type='tool-calling', allow_dangerous_code=True)",
+        "langchain",
+    ),
+    (
+        "from langchain_experimental.agents.agent_toolkits import create_csv_agent\n"
+        "x = create_csv_agent(llm, 'titanic.csv', allow_dangerous_code=True)",
+        "langchain",
+    ),
+    (
+        "from langchain_experimental.agents.agent_toolkits.python.base import create_python_agent\n"
+        "x = create_python_agent(llm, tool=PythonREPLTool())",
+        "langchain",
+    ),
+    (
+        "from langchain_experimental.agents.agent_toolkits.spark.base import create_spark_dataframe_agent\n"
+        "x = create_spark_dataframe_agent(llm, df)",
+        "langchain",
+    ),
+    (
+        "from langchain_experimental.agents import create_xorbits_agent\nx = create_xorbits_agent(llm, data)",
+        "langchain",
+    ),
+    # The LangGraph supervisor.
+    (
+        "from langgraph_supervisor import create_supervisor\n"
+        "x = create_supervisor([research_agent, math_agent], model=model, prompt='p')",
+        "langgraph",
+    ),
+    (
+        "from langgraph_supervisor.supervisor import create_supervisor\nx = create_supervisor([a, b], model=m)",
+        "langgraph",
+    ),
+    # AG2 1.x, and its beta in AutoGen.
+    (
+        "from ag2 import Agent\nx = Agent('assistant', prompt='p', config=OpenAICompletionsConfig(model=m))",
+        "autogen",
+    ),
+    ("from ag2.agent import Agent\nx = Agent('assistant', prompt='p', tools=[t])", "autogen"),
+    ("import ag2\nclass x(ag2.Agent):\n    pass", "autogen"),
+    ("from autogen.beta import Agent\nx = Agent('assistant', prompt='p', config=config)", "autogen"),
+    ("from autogen.beta.agent import Agent\nclass x(Agent):\n    pass", "autogen"),
+    # LlamaIndex's CodeActAgent from its public path.
+    (
+        "from llama_index.core.agent import CodeActAgent\nx = CodeActAgent(code_execute_fn=run, llm=llm, tools=[f])",
+        "llama-index",
+    ),
+    ("from llama_index.core.agent import CodeActAgent\nclass x(CodeActAgent):\n    pass", "llama-index"),
+    # The Microsoft Agent Framework's harness agent.
+    (
+        "from agent_framework import create_harness_agent\n"
+        "x = create_harness_agent(client, description='d', agent_instructions='i')",
+        "microsoft-agent-framework",
+    ),
+    (
+        "from agent_framework._harness._agent import create_harness_agent\nx = create_harness_agent(client)",
+        "microsoft-agent-framework",
+    ),
+    # The Claude Agent SDK's query(), which runs an agent.
+    (
+        "from claude_agent_sdk import ClaudeAgentOptions, query\n"
+        "x = query(prompt='p', options=ClaudeAgentOptions(allowed_tools=['Read']))",
+        "claude-agent-sdk",
+    ),
 ]
 
 
@@ -303,6 +408,18 @@ def test_resolves_through_imports(source: str) -> None:
         "import agent_framework\nfrom azure.ai.agents import AgentsClient\nclass B:\n"
         "    def __init__(self):\n        self.ac = AgentsClient(e, c)\n"
         "    def run(self):\n        return self.ac.create_agent(model=m)",
+        # Same-named functions of other packages, and what the new frameworks export that is no agent: the
+        # AutoGen Agent Protocol, a Deep Agents sub-agent spec, the toolkits and the CrewAI project helpers.
+        "from myapp.db import query\nrows = query('select 1')",
+        "from sqlalchemy.orm import Query\nq = Query(User)",
+        "from langchain.agents import load_agent\nx = load_agent('agent.json')",
+        "from autogen import Agent\nclass X(Agent):\n    pass",
+        "from autogen import Agent\nx = Agent()",
+        "from deepagents import SubAgent\nx = SubAgent(name='r', description='d', system_prompt='p')",
+        "from langchain_community.agent_toolkits import SQLDatabaseToolkit\ntk = SQLDatabaseToolkit(db=db, llm=llm)",
+        "from crewai.project import CrewBase\nx = CrewBase(cls)",
+        "from langgraph_swarm import create_swarm\nx = create_swarm([a, b], default_active_agent='a')",
+        "from claude_agent_sdk import ClaudeAgentOptions\nx = ClaudeAgentOptions(allowed_tools=['Read'])",
     ],
 )
 def test_no_match(source: str) -> None:
@@ -838,6 +955,50 @@ def test_openai_agent_from_a_local_module_is_no_match(
 
 def test_only_the_dependency_condition_asks_whether_a_module_is_local() -> None:
     assert len(_file("from crewai import Agent\nx = Agent()\n", lambda _: True).matches) == 1
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "from crewai.project import load_crew\nx, inputs = load_crew('crew.jsonc')",
+        "from crewai.project import load_crew_and_kickoff\nx = load_crew_and_kickoff('crew.jsonc', inputs={})",
+        "from crewai.project import load_agent\nx = load_agent('agents/researcher.jsonc')",
+        "from crewai.project import load_agent_from_definition\nx = load_agent_from_definition(d, project_root=r)",
+        "from crewai.project import load_agent_project\nx = load_agent_project('./support_agent')",
+        "from crewai.project.crew_loader import load_crew\nx = load_crew('crew.jsonc')",
+        "from crewai.project.json_loader import load_agent\nx = load_agent('agent.json')",
+        "from crewai.project.agent_project import load_agent_project\nx = load_agent_project('.')",
+    ],
+)
+def test_crewai_loaders_are_conditional_matches(source: str) -> None:
+    (match,) = _matches(source)
+    assert (match.framework, match.signature.condition, match.signature.since) == ("crewai", Condition.DEPENDENCY, 5)
+
+
+def test_harness_agent_is_named_by_its_name_literal() -> None:
+    source = (
+        "from agent_framework import create_harness_agent\n"
+        "from agent_framework.openai import OpenAIChatClient\n"
+        "agent = create_harness_agent(OpenAIChatClient(), name='orchestrator', agent_instructions='i')\n"
+    )
+    (match,) = _matches(source)
+    assert (match.framework, match.name, match.named, match.signature.since) == (
+        "microsoft-agent-framework",
+        "orchestrator",
+        True,
+        5,
+    )
+
+
+def test_claude_agent_sdk_query_is_named_after_its_function() -> None:
+    source = (
+        "from claude_agent_sdk import ClaudeAgentOptions, query\n"
+        "async def review_code():\n"
+        "    options = ClaudeAgentOptions(allowed_tools=['Read', 'Grep'], permission_mode='plan')\n"
+        "    async for message in query(prompt='Review utils.py', options=options):\n"
+        "        print(message)\n"
+    )
+    assert _found(source) == [("claude-agent-sdk", 4, "review_code")]
 
 
 def test_runner_is_not_an_agent() -> None:
