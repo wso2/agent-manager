@@ -198,7 +198,7 @@ func decodeBounded(w http.ResponseWriter, r *http.Request, out any, limit int64)
 // message comes from this service's own errors; the portal's free text never
 // reaches the caller.
 func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fallback string) {
-	if errors.Is(err, ErrCatalogUnavailable) {
+	if errors.Is(err, ErrCatalogUnavailable) || errors.Is(err, ErrAgentCatalogUnavailable) {
 		writeModuleDisabled(w, catalogModule)
 		return
 	}
@@ -210,6 +210,9 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 	for _, m := range []mapping{
 		{ErrPortalNotFound, http.StatusNotFound, CodePortalNotFound},
 		{ErrMCPProxyNotFound, http.StatusNotFound, CodeMCPProxyNotFound},
+		{ErrAgentNotFound, http.StatusNotFound, CodeAgentNotFound},
+		{ErrAgentsNotEnabled, http.StatusConflict, CodeAgentsNotEnabled},
+		{ErrListingHandleTaken, http.StatusConflict, CodeListingHandleTaken},
 		{ErrNotPublished, http.StatusNotFound, CodeNotPublished},
 		{ErrDraftNotFound, http.StatusNotFound, CodeDraftNotFound},
 		{ErrPortalHandleTaken, http.StatusConflict, CodePortalHandleTaken},
@@ -237,7 +240,7 @@ func writeAPIPortalError(w http.ResponseWriter, r *http.Request, err error, fall
 	httpx.WriteErrorResponse(w, http.StatusInternalServerError, fallback)
 }
 
-// catalogModule is the module that describes MCP proxies (mcp.catalog/v1).
+// catalogModule is the module that describes MCP proxies and agents (mcp.catalog/v1, agent.catalog/v1).
 const catalogModule = "ai-gateway"
 
 // writeModuleDisabled answers as the core does for an operation whose module is off

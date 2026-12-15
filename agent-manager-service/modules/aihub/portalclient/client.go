@@ -178,6 +178,10 @@ func (e *Error) Unwrap() []error {
 type Client interface {
 	// Exists reports whether the portal has a listing of kind with handle.
 	Exists(ctx context.Context, t Target, kind ListingKind, handle string) (bool, error)
+	// Serves reports whether the portal serves the kind's collection at all: a portal that has the
+	// kind switched off (agents, by default) answers 404 to every route of it, so a 404 on one
+	// listing alone can't tell "gone" from "off".
+	Serves(ctx context.Context, t Target, kind ListingKind) (bool, error)
 	// Create adds a listing; Update replaces the listing with the same handle.
 	Create(ctx context.Context, t Target, kind ListingKind, l Listing) error
 	Update(ctx context.Context, t Target, kind ListingKind, l Listing) error
@@ -187,6 +191,11 @@ type Client interface {
 	// the files of a content ZIP (see BuildContentArchive). An archive with no
 	// files clears it.
 	PutContent(ctx context.Context, t Target, kind ListingKind, handle string, archive []byte) error
+	// CreateAgent adds an A2A agent listing (kind: Agent, with its Agent
+	// Card); UpdateAgent replaces the listing with the same handle. Exists,
+	// Delete and PutContent take Agent as the kind.
+	CreateAgent(ctx context.Context, t Target, l AgentListing) error
+	UpdateAgent(ctx context.Context, t Target, l AgentListing) error
 	// CheckConnection asks the portal whether this control plane's key is valid there
 	// (GET /control-plane/connection): nil on its 204. Either kind of key works: a
 	// Portal Access Key or the portal's instance key.
@@ -293,6 +302,22 @@ func listingURL(t Target, kind ListingKind, handle string) string {
 
 func (c *client) Exists(ctx context.Context, t Target, kind ListingKind, handle string) (bool, error) {
 	resp, err := c.do(ctx, t, http.MethodGet, listingURL(t, kind, handle), nil, "", true)
+	if err != nil {
+		return false, err
+	}
+	defer drain(resp)
+	switch resp.StatusCode {
+	case http.StatusOK:
+		return true, nil
+	case http.StatusNotFound:
+		return false, nil
+	default:
+		return false, statusError(resp)
+	}
+}
+
+func (c *client) Serves(ctx context.Context, t Target, kind ListingKind) (bool, error) {
+	resp, err := c.do(ctx, t, http.MethodGet, collectionURL(t, kind)+"?limit=1", nil, "", true)
 	if err != nil {
 		return false, err
 	}

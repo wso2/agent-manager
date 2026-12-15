@@ -32,14 +32,25 @@ import (
 // document routes.
 const mcpPublicationBase = "/api-portals/{portalHandle}/mcp-proxies/{proxyId}"
 
+// agentPublicationBase is where an agent's listing on one portal lives; the agent's project is the
+// project query parameter, as on the core's agent routes.
+const agentPublicationBase = "/api-portals/{portalHandle}/agents/{agentName}"
+
 // routeOptions are the options of routes that do more than need their
 // permission. Registering, changing and removing a portal sets the shared key
 // the portal trusts, so those routes are audited fail-closed; routes whose
 // permission gates several operations name their action.
 var routeOptions = map[string][]modkit.RouteOption{
-	"POST /api-portals":                  {modkit.AuditFailClosed()},
-	"PUT /api-portals/{portalHandle}":    {modkit.AuditFailClosed()},
-	"DELETE /api-portals/{portalHandle}": {modkit.AuditFailClosed()},
+	// These carry an Agent Card (the agent's own, or the listing's copy), which the core lets
+	// only agent readers see.
+	"GET /agents/{agentName}/publications":                    {modkit.AlsoRequires(coreAgentRead)},
+	"GET " + agentPublicationBase + "/draft":                  {modkit.AlsoRequires(coreAgentRead)},
+	"GET " + agentPublicationBase + "/draft/definition":       {modkit.AlsoRequires(coreAgentRead)},
+	"GET " + agentPublicationBase + "/publication":            {modkit.AlsoRequires(coreAgentRead)},
+	"GET " + agentPublicationBase + "/publication/definition": {modkit.AlsoRequires(coreAgentRead)},
+	"POST /api-portals":                                       {modkit.AuditFailClosed()},
+	"PUT /api-portals/{portalHandle}":                         {modkit.AuditFailClosed()},
+	"DELETE /api-portals/{portalHandle}":                      {modkit.AuditFailClosed()},
 	// The portal page checks the connection on every view: one record per caller every 15
 	// minutes is enough.
 	"POST /api-portals/{portalHandle}/check-connection":      {modkit.Audit(ActionCheckPortal), modkit.AuditCoalesce(15 * time.Minute)},
@@ -53,6 +64,15 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"DELETE " + mcpPublicationBase + "/draft/thumbnail":      {modkit.Audit(ActionDeleteThumbnail)},
 	"PUT " + mcpPublicationBase + "/draft/landing-page":      {modkit.Audit(ActionSaveLandingPage)},
 	"DELETE " + mcpPublicationBase + "/draft/landing-page":   {modkit.Audit(ActionDeleteLandingPage)},
+	"PUT " + agentPublicationBase + "/draft":                 {modkit.Audit(ActionSaveDraft)},
+	"PUT " + agentPublicationBase + "/draft/definition":      {modkit.Audit(ActionReplaceDefinition)},
+	"POST " + agentPublicationBase + "/publish":              {modkit.Audit(ActionPublish)},
+	"POST " + agentPublicationBase + "/unpublish":            {modkit.Audit(ActionUnpublish)},
+	"POST " + agentPublicationBase + "/deprecate":            {modkit.Audit(ActionDeprecate)},
+	"PUT " + agentPublicationBase + "/draft/thumbnail":       {modkit.Audit(ActionSaveThumbnail)},
+	"DELETE " + agentPublicationBase + "/draft/thumbnail":    {modkit.Audit(ActionDeleteThumbnail)},
+	"PUT " + agentPublicationBase + "/draft/landing-page":    {modkit.Audit(ActionSaveLandingPage)},
+	"DELETE " + agentPublicationBase + "/draft/landing-page": {modkit.Audit(ActionDeleteLandingPage)},
 }
 
 // RegisterRoutes mounts the API portal registry, under /api/v1.
@@ -107,6 +127,44 @@ func RegisterMCPRoutes(rr Router, c MCPController) {
 	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/{proxyId}/publications", portalperm.PublicationRead,
 		c.ListMCPProxyPublications)
 }
+
+// RegisterAgentRoutes mounts the publishing of A2A agents to API portals, below /api/v1.
+func RegisterAgentRoutes(rr Router, c AgentController) {
+	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/draft", portalperm.PublicationDraftRead, c.GetAgentDraft)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+agentPublicationBase+"/draft", portalperm.PublicationDraftUpdate, c.SaveAgentDraft)
+	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/draft/definition", portalperm.PublicationDraftRead,
+		c.GetAgentDraftDefinition)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+agentPublicationBase+"/draft/definition", portalperm.PublicationDraftUpdate,
+		c.ReplaceAgentDraftDefinition)
+	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/draft/thumbnail", portalperm.PublicationDraftRead,
+		c.GetAgentDraftThumbnail)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+agentPublicationBase+"/draft/thumbnail", portalperm.PublicationDraftUpdate,
+		c.SaveAgentDraftThumbnail)
+	rr.HandleFuncWithValidationAndAuthz("DELETE "+agentPublicationBase+"/draft/thumbnail", portalperm.PublicationDraftUpdate,
+		c.DeleteAgentDraftThumbnail)
+	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/draft/landing-page", portalperm.PublicationDraftRead,
+		c.GetAgentDraftLandingPage)
+	rr.HandleFuncWithValidationAndAuthz("PUT "+agentPublicationBase+"/draft/landing-page", portalperm.PublicationDraftUpdate,
+		c.SaveAgentDraftLandingPage)
+	rr.HandleFuncWithValidationAndAuthz("DELETE "+agentPublicationBase+"/draft/landing-page", portalperm.PublicationDraftUpdate,
+		c.DeleteAgentDraftLandingPage)
+	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/publication", portalperm.PublicationRead,
+		c.GetAgentPublication)
+	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/publication/definition", portalperm.PublicationRead,
+		c.GetAgentPublicationDefinition)
+	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/publication/thumbnail", portalperm.PublicationRead,
+		c.GetAgentPublicationThumbnail)
+	rr.HandleFuncWithValidationAndAuthz("GET "+agentPublicationBase+"/publication/landing-page", portalperm.PublicationRead,
+		c.GetAgentPublicationLandingPage)
+	rr.HandleFuncWithValidationAndAuthz("POST "+agentPublicationBase+"/publish", portalperm.PublicationAgentPublish, c.PublishAgent)
+	rr.HandleFuncWithValidationAndAuthz("POST "+agentPublicationBase+"/deprecate", portalperm.PublicationAgentPublish, c.DeprecateAgent)
+	rr.HandleFuncWithValidationAndAuthz("POST "+agentPublicationBase+"/unpublish", portalperm.PublicationAgentPublish, c.UnpublishAgent)
+	rr.HandleFuncWithValidationAndAuthz("GET /agents/{agentName}/publications", portalperm.PublicationRead,
+		c.ListAgentPublications)
+}
+
+// coreAgentRead is the core's permission to read agents.
+const coreAgentRead = "agent:read"
 
 // Router registers the module's routes.
 type Router interface {

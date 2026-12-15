@@ -21,6 +21,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+
 	"github.com/stretchr/testify/assert"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aihub/portalperm"
@@ -64,4 +66,64 @@ func TestMCPPublishingRoutesSplitDraftsFromPublishing(t *testing.T) {
 	}
 	assert.Equal(t, portalperm.PublicationMCPProxyPublish, routes["POST "+mcpPublicationBase+"/publish"])
 	assert.Equal(t, portalperm.PublicationDraftUpdate, routes["PUT "+mcpPublicationBase+"/draft"])
+}
+
+// Agents are published under their own permission: an MCP publisher can't publish agents.
+func TestAgentPublishingRoutesSplitDraftsFromPublishing(t *testing.T) {
+	routes := routePerms{}
+	RegisterAgentRoutes(routes, NewAgentController(nil))
+	assert.Len(t, routes, 18)
+	for pattern, perm := range routes {
+		if pattern == "GET /agents/{agentName}/publications" {
+			assert.Equal(t, portalperm.PublicationRead, perm, pattern)
+			continue
+		}
+		assert.Equal(t, wantPublicationPerm(t, pattern, portalperm.PublicationAgentPublish), perm, pattern)
+		assert.NotEqual(t, portalperm.PublicationMCPProxyPublish, perm, pattern)
+	}
+	for _, action := range []string{"/publish", "/deprecate", "/unpublish"} {
+		assert.Equal(t, portalperm.PublicationAgentPublish, routes["POST "+agentPublicationBase+action], action)
+	}
+	assert.Equal(t, portalperm.PublicationDraftUpdate, routes["PUT "+agentPublicationBase+"/draft"])
+	assert.Equal(t, portalperm.PublicationDraftUpdate, routes["PUT "+agentPublicationBase+"/draft/definition"])
+	assert.Equal(t, portalperm.PublicationDraftRead, routes["GET "+agentPublicationBase+"/draft/definition"])
+	assert.Equal(t, portalperm.PublicationRead, routes["GET "+agentPublicationBase+"/publication/definition"])
+}
+
+// Every agent route that changes something is audited under the action its MCP twin uses.
+func TestAgentRoutesAreAudited(t *testing.T) {
+	routes := routePerms{}
+	RegisterAgentRoutes(routes, NewAgentController(nil))
+	for pattern := range routes {
+		method, _, _ := strings.Cut(pattern, " ")
+		if method == http.MethodGet {
+			for _, opt := range routeOptions[pattern] {
+				var o modkit.RouteOptions
+				opt(&o)
+				assert.False(t, o.AuditRead, "%s: reads record nothing", pattern)
+				assert.Empty(t, o.AuditAction, "%s: reads record nothing", pattern)
+			}
+			continue
+		}
+		assert.NotEmpty(t, routeOptions[pattern], "%s is not audited", pattern)
+		mcp := strings.Replace(pattern, agentPublicationBase, mcpPublicationBase, 1)
+		assert.Equal(t, len(routeOptions[mcp]), len(routeOptions[pattern]), pattern)
+	}
+}
+
+// An agent's publications carry its Agent Card, so listing them also needs the core's agent read.
+func TestAgentPublicationsListAlsoNeedsAgentRead(t *testing.T) {
+	for _, pattern := range []string{
+		"GET /agents/{agentName}/publications",
+		"GET " + agentPublicationBase + "/draft",
+		"GET " + agentPublicationBase + "/draft/definition",
+		"GET " + agentPublicationBase + "/publication",
+		"GET " + agentPublicationBase + "/publication/definition",
+	} {
+		var o modkit.RouteOptions
+		for _, opt := range routeOptions[pattern] {
+			opt(&o)
+		}
+		assert.Equal(t, []string{"agent:read"}, o.AlsoRequires, pattern)
+	}
 }
