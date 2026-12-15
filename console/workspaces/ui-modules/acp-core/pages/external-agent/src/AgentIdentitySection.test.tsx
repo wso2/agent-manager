@@ -23,6 +23,7 @@ import type { AgentExternalIdentity } from "@agent-management-platform/types";
 import { AgentIdentitySection } from "./AgentIdentitySection";
 const state = vi.hoisted(() => ({
   installed: true as boolean | undefined,
+  options: [] as unknown[],
   query: {
     data: {
       list: [
@@ -40,7 +41,10 @@ vi.mock("react-router-dom", () => ({
   useParams: () => ({ orgId: "example" }),
 }));
 vi.mock("@agent-management-platform/api-client", () => ({
-  useListIdentityProviders: () => state.query,
+  useListIdentityProviders: (_params: unknown, options: unknown) => {
+    state.options.push(options);
+    return state.query;
+  },
 }));
 vi.mock("@agent-management-platform/views", () => ({
   DrawerWrapper: ({ open, children }: { open: boolean; children: React.ReactNode }) =>
@@ -132,6 +136,7 @@ function Harness({
 }
 beforeEach(() => {
   state.installed = true;
+  state.options = [];
   state.query.isLoading = false;
   state.query.isFetching = false;
   state.query.error = null;
@@ -189,6 +194,23 @@ describe("AgentIdentitySection", () => {
     expect(screen.getByLabelText("Claim 1")).toHaveValue("sub");
     expect(
       screen.queryByText(/unique identifying claims/),
+    ).not.toBeInTheDocument();
+  });
+  it("loads identity providers only while identity is on", () => {
+    render(<Harness />);
+    expect(state.options[state.options.length - 1]).toEqual({ enabled: false });
+    fireEvent.click(screen.getByRole("switch"));
+    expect(state.options[state.options.length - 1]).toEqual({ enabled: true });
+  });
+  it("does not offer a provider whose issuer an agent identity cannot use", () => {
+    state.query.data.list = [
+      { displayName: "Example", issuer: identity.issuer },
+      { displayName: "With query", issuer: "https://idp.example.com?tenant=a" },
+    ];
+    render(<Harness initial={identity} />);
+    expect(screen.getByRole("option", { name: "Example" })).toBeInTheDocument();
+    expect(
+      screen.queryByRole("option", { name: "With query" }),
     ).not.toBeInTheDocument();
   });
   it("deduplicates exact issuers, excludes Thunder and disables future modes", () => {
