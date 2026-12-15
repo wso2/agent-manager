@@ -49,6 +49,14 @@ func TestSQLite(t *testing.T) {
 		"composite key claim":         runCompositeKeyClaim,
 		"locks":                       runLocks,
 		"lock row and keyset":         runLockRowAndKeyset,
+		"savepoints":                  runSavepoints,
+		"read snapshot":               runReadSnapshot,
+		"deadlock retries":            runDeadlockRetries,
+		"like pattern":                runLikePatternMatchesLiterally,
+		"time round trip":             runTimeRoundTrip,
+		"unicode at full size":        runUnicodeAtFullSize,
+		"raw JSON stores as text":     runRawJSONStoresAsText,
+		"bound statement gives up":    runBoundStatementGivesUpOnALock,
 	}
 	for name, run := range cases {
 		t.Run(name, func(t *testing.T) { run(t, sqliteBaseline(t)) })

@@ -118,17 +118,30 @@ jobs:
       # The runner host's Docker daemon can outlive a run, so a fixed name
       # collides with another run's container.
       PG_CONTAINER: amp-it-postgres-${{ github.run_id }}-${{ github.run_attempt }}
-      CH_CONTAINER: amp-it-clickhouse-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.db }}
-      OPENBAO_CONTAINER: amp-it-openbao-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.db }}
-      HCVAULT_CONTAINER: amp-it-hcvault-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.db }}
+      MSSQL_CONTAINER: amp-it-mssql-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.key }}
+      MSSQL_SA_PASSWORD: Amp-it-Passw0rd
+      CH_CONTAINER: amp-it-clickhouse-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.key }}
+      OPENBAO_CONTAINER: amp-it-openbao-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.key }}
+      HCVAULT_CONTAINER: amp-it-hcvault-${{ github.run_id }}-${{ github.run_attempt }}-${{ matrix.key }}
     strategy:
       fail-fast: false
       matrix:
+        # key names the leg's artifacts and containers; db is its DB_DRIVER.
         include:
           - name: SQLite
             db: sqlite
+            key: sqlite
           - name: PostgreSQL 18
             db: postgres
+            key: postgres
+          - name: SQL Server 2022
+            db: sqlserver
+            key: sqlserver-2022
+            image: mcr.microsoft.com/mssql/server:2022-latest
+          - name: SQL Server 2025
+            db: sqlserver
+            key: sqlserver-2025
+            image: mcr.microsoft.com/mssql/server:2025-latest
 
     steps:
       - name: Checkout code
@@ -165,6 +178,34 @@ jobs:
           POSTGRES_IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$PG_CONTAINER")
           echo "host=${POSTGRES_IP}" >> "$GITHUB_OUTPUT"
           echo "PostgreSQL IP: ${POSTGRES_IP}"
+
+      - name: Start SQL Server
+        if: matrix.db == 'sqlserver'
+        run: |
+          docker run -d --name "$MSSQL_CONTAINER" \
+            -e ACCEPT_EULA=Y \
+            -e MSSQL_SA_PASSWORD="$MSSQL_SA_PASSWORD" \
+            ${{ matrix.image }}
+
+      - name: Wait for SQL Server
+        if: matrix.db == 'sqlserver'
+        id: sqlserver
+        run: |
+          # Give up after 4 minutes, or at once if the container stopped, and show its log either way.
+          deadline=$((SECONDS + 240))
+          until docker exec "$MSSQL_CONTAINER" /opt/mssql-tools18/bin/sqlcmd \
+            -S localhost -U sa -P "$MSSQL_SA_PASSWORD" -C -b -Q "SELECT 1" >/dev/null 2>&1; do
+            if [ "$(docker inspect -f '{{.State.Running}}' "$MSSQL_CONTAINER")" != "true" ] || [ "$SECONDS" -ge "$deadline" ]; then
+              echo "SQL Server did not start; its log:"
+              docker logs --tail 100 "$MSSQL_CONTAINER"
+              exit 1
+            fi
+            echo "Waiting for SQL Server..."
+            sleep 2
+          done
+          SQLSERVER_IP=$(docker inspect -f '{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$MSSQL_CONTAINER")
+          echo "host=${SQLSERVER_IP}" >> "$GITHUB_OUTPUT"
+        timeout-minutes: 5
 
       # The observability module's ClickHouse store is tested against a real
       # server with the module's users file mounted, as the install runs it.
@@ -210,6 +251,30 @@ jobs:
           # The isolated test runner uses this superuser as the admin: it
           # recreates agentmanager_test, applies schema.sql as an owner role
           # and runs the tests as a role that can only read and write data.
+          cp .env .env.test
+          echo "DB_NAME=agentmanager_test" >> .env.test
+
+      - name: Create test .env file
+        if: matrix.db == 'sqlserver'
+        working-directory: ./agent-manager-service
+        run: |
+          cat > .env << EOF
+          DB_DRIVER=sqlserver
+          DB_HOST=${{ steps.sqlserver.outputs.host }}
+          DB_PORT=1433
+          DB_USER=sa
+          DB_PASSWORD=${MSSQL_SA_PASSWORD}
+          DB_NAME=agentmanager
+          DB_SSL_MODE=require
+          SERVER_PORT=8080
+          JWT_SIGNING_ACTIVE_KEY_ID=key-1
+          JWT_SIGNING_PRIVATE_KEY_PATH=$(pwd)/keys/private.pem
+          JWT_SIGNING_PUBLIC_KEYS_CONFIG=$(pwd)/keys/public-keys-config.json
+          ENCRYPTION_KEY=0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef
+          EOF
+          # sa is the admin: the isolated test runner recreates
+          # agentmanager_test, applies schema.sql as an owner user and runs
+          # the tests as a user that can only read and write data.
           cp .env .env.test
           echo "DB_NAME=agentmanager_test" >> .env.test
 
@@ -267,7 +332,7 @@ jobs:
         if: always()
         uses: actions/upload-artifact@v7
         with:
-          name: coverage-integration-${{ matrix.db }}
+          name: coverage-integration-${{ matrix.key }}
           path: agent-manager-service/localdata/coverage-integration.out
           retention-days: 7
 
@@ -275,13 +340,27 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: integration-test-logs-${{ matrix.db }}
+          name: integration-test-logs-${{ matrix.key }}
           path: agent-manager-service/localdata/test_output_isolated.log
           retention-days: 7
 
       - name: Remove PostgreSQL
         if: always() && matrix.db == 'postgres'
         run: docker rm -f "$PG_CONTAINER" || true
+
+      # SQL Server can crash after it started (the run then fails with exit 137 from docker exec); show why.
+      - name: Show SQL Server diagnostics on failure
+        if: failure() && matrix.db == 'sqlserver'
+        run: |
+          uname -a
+          docker ps -a --filter "name=$MSSQL_CONTAINER" --format '{{.Names}} {{.Status}}'
+          docker inspect -f 'OOMKilled={{.State.OOMKilled}} ExitCode={{.State.ExitCode}} Error={{.State.Error}}' "$MSSQL_CONTAINER" || true
+          docker logs --tail 200 "$MSSQL_CONTAINER" || true
+          docker cp "$MSSQL_CONTAINER:/var/opt/mssql/log/errorlog" - 2>/dev/null | tar -xO 2>/dev/null | tail -100 || true
+
+      - name: Remove SQL Server
+        if: always() && matrix.db == 'sqlserver'
+        run: docker rm -fv "$MSSQL_CONTAINER" || true
 
       - name: Remove ClickHouse
         if: always()
@@ -338,12 +417,21 @@ jobs:
           name: coverage-integration-postgres
           path: coverage/postgres
 
+      # SQL Server's own code paths run only on its legs; 2025's profile covers them.
+      - name: Download SQL Server integration coverage
+        continue-on-error: true
+        uses: actions/download-artifact@v8
+        with:
+          name: coverage-integration-sqlserver-2025
+          path: coverage/sqlserver
+
       - name: Summarise coverage
         run: |
           python3 scripts/coverage/go_summary.py \
             coverage/unit/coverage-unit.out \
             coverage/sqlite/coverage-integration.out \
             coverage/postgres/coverage-integration.out \
+            coverage/sqlserver/coverage-integration.out \
             --module github.com/wso2/agent-manager/agent-manager-service \
             --exclude-file agent-manager-service/coverage-excludes.txt \
             --out coverage/summary.json \
@@ -361,6 +449,7 @@ jobs:
             --go-profile coverage/unit/coverage-unit.out \
             --go-profile coverage/sqlite/coverage-integration.out \
             --go-profile coverage/postgres/coverage-integration.out \
+            --go-profile coverage/sqlserver/coverage-integration.out \
             --require-profiles \
             --module github.com/wso2/agent-manager/agent-manager-service \
             --module-dir agent-manager-service \
