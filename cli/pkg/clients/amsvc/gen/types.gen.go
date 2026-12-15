@@ -3441,7 +3441,7 @@ type BudgetExemption struct {
 	// Expression attribute only: CEL returning bool
 	Expression *string `json:"expression,omitempty"`
 
-	// Id LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown
+	// Id LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown, and sent back with an update it keeps them
 	Id *string `json:"id,omitempty"`
 
 	// Project The agent's project; agent only
@@ -3457,7 +3457,7 @@ type BudgetFilter struct {
 	// Expression attribute only, required: CEL returning bool
 	Expression *string `json:"expression,omitempty"`
 
-	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, "Other keys" stands for API key names the caller is not shown
+	// Id Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, "Other keys" stands for API key names the caller is not shown; sent back with an update it keeps them, and left out it drops them
 	Id *string `json:"id,omitempty"`
 
 	// Project agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)

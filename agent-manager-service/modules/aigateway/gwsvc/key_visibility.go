@@ -25,6 +25,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 )
 
 // otherKeys stands in for the name of an API key the caller is not shown. Gateways take no
@@ -77,7 +78,7 @@ func shownKeysFor(ctx context.Context, perms *Permissions, repo gwrepo.APIKeyRep
 		}
 	case can(gwperm.AgentRead):
 		// An agent's model configuration lists the keys of its proxy.
-		if shown.proxy, err = names(repo.ListPermanentByAgentProxies(ouID)); err != nil {
+		if shown.proxy, err = names(repo.ListPermanentByAgentProxies(ctx, ouID)); err != nil {
 			return shownKeys{}, err
 		}
 	}
@@ -121,12 +122,16 @@ func (k shownKeys) ofName(name string) string {
 	return otherKeys
 }
 
+// hides reports whether a key's name is read as "Other keys": one the caller is not shown, and
+// the reserved name itself, so a stored key that bears it cannot pass for the aggregate.
+func (k shownKeys) hides(name string) bool { return name == otherKeys || k.ofName(name) != name }
+
 // hideKeys returns c with the API key names the caller is not shown replaced, once in the
 // filters and once in the exemptions. c itself is not changed.
 func hideKeys(c gwmodels.BudgetConfig, shown shownKeys) gwmodels.BudgetConfig {
 	other := otherKeys
 	hidden := func(typ string, id *string) bool {
-		return typ == budgetTypeAPIKey && id != nil && shown.ofName(*id) != *id
+		return typ == budgetTypeAPIKey && id != nil && shown.hides(*id)
 	}
 	filters, listed := make([]gwmodels.BudgetFilter, 0, len(c.Filters)), false
 	for _, f := range c.Filters {
@@ -150,4 +155,64 @@ func hideKeys(c gwmodels.BudgetConfig, shown shownKeys) gwmodels.BudgetConfig {
 	}
 	c.Filters, c.Exemptions = filters, exemptions
 	return c
+}
+
+// restoreKeys is hideKeys the other way, for a budget sent back from a read: the "Other keys"
+// entry in the filters, and in the exemptions, stands for the stored references the caller was
+// not shown, so they replace it and an update that leaves the entry alone leaves them alone.
+// An entry with nothing stored behind it, or a second one, stays and is refused as a key that
+// does not exist. Without the entry, the references are taken out as any other would be.
+func restoreKeys(
+	filters []apiv1.BudgetFilter, exemptions []apiv1.BudgetExemption, stored gwmodels.BudgetConfig, shown shownKeys,
+) ([]apiv1.BudgetFilter, []apiv1.BudgetExemption) {
+	hidden := func(typ string, id *string) bool {
+		return typ == budgetTypeAPIKey && id != nil && shown.hides(*id)
+	}
+	aggregate := func(typ string, id *string) bool {
+		return typ == budgetTypeAPIKey && id != nil && *id == otherKeys
+	}
+	var storedFilters []apiv1.BudgetFilter
+	for _, f := range stored.Filters {
+		if hidden(f.Type, f.ID) {
+			storedFilters = append(storedFilters, apiv1.BudgetFilter{Type: f.Type, Id: f.ID})
+		}
+	}
+	var storedExemptions []apiv1.BudgetExemption
+	for _, x := range stored.Exemptions {
+		if hidden(x.Type, x.ID) {
+			storedExemptions = append(storedExemptions, apiv1.BudgetExemption{Type: x.Type, Id: x.ID})
+		}
+	}
+	outFilters, done := make([]apiv1.BudgetFilter, 0, len(filters)+len(storedFilters)), false
+	for _, f := range filters {
+		if !done && len(storedFilters) > 0 && aggregate(f.Type, f.Id) {
+			outFilters, done = append(outFilters, storedFilters...), true
+			continue
+		}
+		outFilters = append(outFilters, f)
+	}
+	outExemptions, done := make([]apiv1.BudgetExemption, 0, len(exemptions)+len(storedExemptions)), false
+	for _, x := range exemptions {
+		if !done && len(storedExemptions) > 0 && aggregate(x.Type, x.Id) {
+			outExemptions, done = append(outExemptions, storedExemptions...), true
+			continue
+		}
+		outExemptions = append(outExemptions, x)
+	}
+	return outFilters, outExemptions
+}
+
+// hasOtherKeys reports whether a budget sent for an update has the "Other keys" entry.
+func hasOtherKeys(filters []apiv1.BudgetFilter, exemptions []apiv1.BudgetExemption) bool {
+	for _, f := range filters {
+		if f.Type == budgetTypeAPIKey && f.Id != nil && *f.Id == otherKeys {
+			return true
+		}
+	}
+	for _, x := range exemptions {
+		if x.Type == budgetTypeAPIKey && x.Id != nil && *x.Id == otherKeys {
+			return true
+		}
+	}
+	return false
 }

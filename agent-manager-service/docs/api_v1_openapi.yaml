@@ -20328,7 +20328,7 @@ components:
           enum: [llmProvider, project, agent, apiKey, attribute]
         id:
           type: string
-          description: LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown
+          description: LLM provider, project or agent handle, or API key name; "Other keys" stands for names the caller is not shown, and sent back with an update it keeps them
         project:
           type: string
           description: The agent's project; agent only
@@ -20403,7 +20403,7 @@ components:
           enum: [llmProvider, project, agent, apiKey, attribute]
         id:
           type: string
-          description: "Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, \"Other keys\" stands for API key names the caller is not shown"
+          description: "Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, \"Other keys\" stands for API key names the caller is not shown; sent back with an update it keeps them, and left out it drops them"
         project:
           type: string
           description: "agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)"

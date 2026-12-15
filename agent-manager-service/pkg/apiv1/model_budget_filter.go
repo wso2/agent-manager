@@ -20,7 +20,7 @@ var _ MappedNullable = &BudgetFilter{}
 // BudgetFilter struct for BudgetFilter
 type BudgetFilter struct {
 	Type string `json:"type"`
-	// Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, \"Other keys\" stands for API key names the caller is not shown
+	// Handle, or API key name. Required for llmProvider; omitted for project, agent or apiKey = any (usage carrying one); not for attribute. On reads, \"Other keys\" stands for API key names the caller is not shown; sent back with an update it keeps them, and left out it drops them
 	Id *string `json:"id,omitempty"`
 	// agent only: the agent's project (agent names are unique only per project); given with id, or both omitted (any agent)
 	Project *string `json:"project,omitempty"`

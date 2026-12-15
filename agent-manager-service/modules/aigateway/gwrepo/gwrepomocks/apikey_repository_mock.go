@@ -40,7 +40,7 @@ import (
 //			ListByArtifactKindAndEnvsFunc: func(ouID string, kinds []string, envUUIDs []string) ([]gwmodels.StoredAPIKey, error) {
 //				panic("mock out the ListByArtifactKindAndEnvs method")
 //			},
-//			ListPermanentByAgentProxiesFunc: func(ouID string) ([]gwmodels.StoredAPIKey, error) {
+//			ListPermanentByAgentProxiesFunc: func(ctx context.Context, ouID string) ([]gwmodels.StoredAPIKey, error) {
 //				panic("mock out the ListPermanentByAgentProxies method")
 //			},
 //			ListPermanentByArtifactKindsFunc: func(ouID string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
@@ -78,7 +78,7 @@ type APIKeyRepositoryMock struct {
 	ListByArtifactKindAndEnvsFunc func(ouID string, kinds []string, envUUIDs []string) ([]gwmodels.StoredAPIKey, error)
 
 	// ListPermanentByAgentProxiesFunc mocks the ListPermanentByAgentProxies method.
-	ListPermanentByAgentProxiesFunc func(ouID string) ([]gwmodels.StoredAPIKey, error)
+	ListPermanentByAgentProxiesFunc func(ctx context.Context, ouID string) ([]gwmodels.StoredAPIKey, error)
 
 	// ListPermanentByArtifactKindsFunc mocks the ListPermanentByArtifactKinds method.
 	ListPermanentByArtifactKindsFunc func(ouID string, kinds []string) ([]gwmodels.StoredAPIKey, error)
@@ -143,6 +143,8 @@ type APIKeyRepositoryMock struct {
 		}
 		// ListPermanentByAgentProxies holds details about calls to the ListPermanentByAgentProxies method.
 		ListPermanentByAgentProxies []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
 			// OuID is the ouID argument value.
 			OuID string
 		}
@@ -432,19 +434,21 @@ func (mock *APIKeyRepositoryMock) ListByArtifactKindAndEnvsCalls() []struct {
 }
 
 // ListPermanentByAgentProxies calls ListPermanentByAgentProxiesFunc.
-func (mock *APIKeyRepositoryMock) ListPermanentByAgentProxies(ouID string) ([]gwmodels.StoredAPIKey, error) {
+func (mock *APIKeyRepositoryMock) ListPermanentByAgentProxies(ctx context.Context, ouID string) ([]gwmodels.StoredAPIKey, error) {
 	if mock.ListPermanentByAgentProxiesFunc == nil {
 		panic("APIKeyRepositoryMock.ListPermanentByAgentProxiesFunc: method is nil but APIKeyRepository.ListPermanentByAgentProxies was just called")
 	}
 	callInfo := struct {
+		Ctx  context.Context
 		OuID string
 	}{
+		Ctx:  ctx,
 		OuID: ouID,
 	}
 	mock.lockListPermanentByAgentProxies.Lock()
 	mock.calls.ListPermanentByAgentProxies = append(mock.calls.ListPermanentByAgentProxies, callInfo)
 	mock.lockListPermanentByAgentProxies.Unlock()
-	return mock.ListPermanentByAgentProxiesFunc(ouID)
+	return mock.ListPermanentByAgentProxiesFunc(ctx, ouID)
 }
 
 // ListPermanentByAgentProxiesCalls gets all the calls that were made to ListPermanentByAgentProxies.
@@ -452,9 +456,11 @@ func (mock *APIKeyRepositoryMock) ListPermanentByAgentProxies(ouID string) ([]gw
 //
 //	len(mockedAPIKeyRepository.ListPermanentByAgentProxiesCalls())
 func (mock *APIKeyRepositoryMock) ListPermanentByAgentProxiesCalls() []struct {
+	Ctx  context.Context
 	OuID string
 } {
 	var calls []struct {
+		Ctx  context.Context
 		OuID string
 	}
 	mock.lockListPermanentByAgentProxies.RLock()

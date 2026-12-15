@@ -23,6 +23,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -30,6 +31,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 )
 
@@ -93,7 +95,7 @@ func orgKeys(_ string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
 }
 
 // agentProxyKeys answers ListPermanentByAgentProxies: team-a is on the proxy of an agent.
-func agentProxyKeys(string) ([]gwmodels.StoredAPIKey, error) {
+func agentProxyKeys(context.Context, string) ([]gwmodels.StoredAPIKey, error) {
 	return []gwmodels.StoredAPIKey{{Name: "team-a"}}, nil
 }
 
@@ -290,4 +292,136 @@ func TestBudgetService_UsageNamesOnlyListedKeys(t *testing.T) {
 	assert.Equal(t, []apiv1.BudgetUsageEntry{
 		entry("org-openai", "6.00", 1), entry("team-a", "4.00", 0), entry("Other keys", "3.00", 2),
 	}, page.Usages, "a standalone proxy's key is combined with the platform's for one who cannot list proxy keys (1 + 2)")
+}
+
+// storedKeyNames are the API key names a budget stores in its filters and exemptions.
+func storedKeyNames(c gwmodels.BudgetConfig) (filters, exemptions []string) {
+	for _, f := range c.Filters {
+		if f.Type == "apiKey" && f.ID != nil {
+			filters = append(filters, *f.ID)
+		}
+	}
+	for _, x := range c.Exemptions {
+		if x.Type == "apiKey" && x.ID != nil {
+			exemptions = append(exemptions, *x.ID)
+		}
+	}
+	return filters, exemptions
+}
+
+// A budget read by a caller who is not shown some of its keys comes back with "Other keys" for
+// them. Saving it again, as enabling or disabling it does, keeps the stored references.
+func TestBudgetService_UpdateKeepsTheKeysTheCallerWasNotShown(t *testing.T) {
+	ctx := context.Background()
+	env := keyBudget(t, developerPerms())
+	read := func() apiv1.Budget {
+		got, err := env.svc.Get(ctx, budgetTestOrg, "by-key")
+		require.NoError(t, err)
+		kind := *got
+		kind.Status = nil
+		return kind
+	}
+	wantFilters, wantExemptions := storedKeyNames(env.store["by-key"].Configuration)
+
+	kind := read()
+	inactive := "inactive"
+	kind.Spec.Status = &inactive
+	resp, err := env.svc.Update(ctx, budgetTestOrg, "by-key", kind)
+	require.NoError(t, err, "disabling a budget does not need the names")
+	assert.Equal(t, "inactive", resp.Spec.GetStatus())
+	filters, exemptions := storedKeyNames(env.store["by-key"].Configuration)
+	assert.Equal(t, wantFilters, filters, "the filters are as stored")
+	assert.Equal(t, wantExemptions, exemptions, "so are the exemptions")
+	assert.NotContains(t, append(filters, exemptions...), otherKeys, "the aggregate is never stored")
+
+	kind = read()
+	kind.Spec.Exemptions = nil
+	_, err = env.svc.Update(ctx, budgetTestOrg, "by-key", kind)
+	require.NoError(t, err, "taking the entry out takes the references out")
+	filters, exemptions = storedKeyNames(env.store["by-key"].Configuration)
+	assert.Equal(t, wantFilters, filters)
+	assert.Empty(t, exemptions)
+
+	kind = read()
+	kind.Spec.Filters = slices.DeleteFunc(kind.Spec.Filters, func(f apiv1.BudgetFilter) bool { return f.GetId() == otherKeys })
+	_, err = env.svc.Update(ctx, budgetTestOrg, "by-key", kind)
+	var be *BudgetError
+	require.ErrorAs(t, err, &be, "the filters are fixed after creation, with or without the names")
+	assert.Equal(t, "spec.filters", be.Field)
+	filters, _ = storedKeyNames(env.store["by-key"].Configuration)
+	assert.Equal(t, wantFilters, filters, "a refused update changes nothing")
+}
+
+// "Other keys" stands for stored references only: with none behind it, it names a key that does not
+// exist, and a caller who is shown every name has no use for it.
+func TestBudgetService_OtherKeysIsNotAKeyToName(t *testing.T) {
+	ctx := context.Background()
+	env := newBudgetTestEnv(t)
+	createTestBudget(t, env, "plain")
+	// A key that bears the reserved name, stored before it was refused, does not make it one to name.
+	env.apiKeys.ListPermanentByArtifactKindsFunc = func(ouID string, kinds []string) ([]gwmodels.StoredAPIKey, error) {
+		keys, err := orgKeys(ouID, kinds)
+		return append(keys, gwmodels.StoredAPIKey{Name: otherKeys}), err
+	}
+	env.apiKeys.ListPermanentByAgentProxiesFunc = agentProxyKeys
+	budgets := env.svc.(*budgetService)
+	budgets.perms = adminPerms()
+	for _, caller := range []*Permissions{adminPerms(), developerPerms(), permsHolding()} {
+		budgets.perms = caller
+		got, err := env.svc.Get(ctx, budgetTestOrg, "plain")
+		require.NoError(t, err)
+		kind := *got
+		kind.Status = nil
+		kind.Spec.Exemptions = []apiv1.BudgetExemption{{Type: "apiKey", Id: strPtr(otherKeys)}}
+		_, err = env.svc.Update(ctx, budgetTestOrg, "plain", kind)
+		var be *BudgetError
+		require.ErrorAs(t, err, &be)
+		assert.Equal(t, "spec.exemptions[0].id", be.Field)
+		_, exemptions := storedKeyNames(env.store["plain"].Configuration)
+		assert.Empty(t, exemptions, "nothing is stored")
+	}
+}
+
+// A stored key that bears the reserved name cannot pass for the aggregate: it is read as part of it.
+func TestKeyVisibility_AStoredKeyNamedLikeTheAggregateIsPartOfIt(t *testing.T) {
+	ctx := context.Background()
+	for _, caller := range []*Permissions{developerPerms(), adminPerms()} {
+		shown, err := shownKeysFor(ctx, caller, orgKeyRepo(), budgetTestOrg)
+		require.NoError(t, err)
+		key := func(name string) gwmodels.BudgetFilter { return gwmodels.BudgetFilter{Type: "apiKey", ID: &name} }
+		masked := hideKeys(gwmodels.BudgetConfig{Filters: []gwmodels.BudgetFilter{key("team-a"), key(otherKeys), key("shop-agent-key")}}, shown)
+		filters, _ := storedKeyNames(masked)
+		assert.Equal(t, []string{"team-a", otherKeys}, filters, "one entry for them all, whoever reads")
+	}
+
+	env := keyBudget(t, developerPerms())
+	id := env.store["by-key"].ID
+	november := time.Date(2026, 11, 1, 0, 0, 0, 0, time.UTC)
+	env.usage = []gwmodels.BudgetUsage{
+		spendRow(id, map[string]string{"apiKey": "team-a"}, november, "4", 0),
+		spendRow(id, map[string]string{"apiKey": "org-openai"}, november, "6", 1),
+		spendRow(id, map[string]string{"apiKey": otherKeys}, november, "5", 2),
+	}
+	page, err := env.svc.(*budgetService).Usage(ctx, budgetTestOrg, "by-key", 20, 0)
+	require.NoError(t, err)
+	assert.Equal(t, []apiv1.BudgetUsageEntry{
+		{Usage: map[string]string{"apiKey": otherKeys}, Spent: "11.00", UnpricedRequests: 3},
+		{Usage: map[string]string{"apiKey": "team-a"}, Spent: "4.00", UnpricedRequests: 0},
+	}, page.Usages, "the key and the keys not shown are one entry")
+}
+
+// The reserved name is refused before a key is stored, whichever artifact it is for.
+func TestAPIKeyBroadcaster_RefusesTheReservedName(t *testing.T) {
+	stored := 0
+	b := &apiKeyBroadcaster{apiKeyRepo: &gwrepomocks.APIKeyRepositoryMock{
+		UpsertFunc: func(*gwmodels.StoredAPIKey) error { stored++; return nil },
+	}}
+	artifact := uuid.NewString()
+	_, err := b.broadcastCreateToGateways(nil, "org", "api", artifact, &gwmodels.CreateAPIKeyRequest{Name: otherKeys})
+	require.ErrorIs(t, err, httpx.ErrBadRequest)
+	assert.Zero(t, stored, "nothing is stored")
+
+	_, err = b.broadcastCreateToGateways(nil, "org", "api", artifact, &gwmodels.CreateAPIKeyRequest{Name: "team-a"})
+	require.NoError(t, err)
+	assert.Equal(t, 1, stored, "another name is stored as before")
 }

@@ -151,13 +151,13 @@ func TestCovAPIKeyRepoListsKeysOfAgentProxies(t *testing.T) {
 	covKey(t, repo, ou, provider, "org-key", gwmodels.APIKeyPurposeUserManaged, nil)
 	elsewhereKey := covKey(t, repo, other, elsewhere, "team-a", gwmodels.APIKeyPurposeUserManaged, nil)
 
-	got, err := repo.ListPermanentByAgentProxies(ou)
+	got, err := repo.ListPermanentByAgentProxies(context.Background(), ou)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []uuid.UUID{listed.UUID}, covKeyIDs(got))
-	got, err = repo.ListPermanentByAgentProxies(other)
+	got, err = repo.ListPermanentByAgentProxies(context.Background(), other)
 	require.NoError(t, err)
 	assert.ElementsMatch(t, []uuid.UUID{elsewhereKey.UUID}, covKeyIDs(got))
-	got, err = repo.ListPermanentByAgentProxies(newOrg(t))
+	got, err = repo.ListPermanentByAgentProxies(context.Background(), newOrg(t))
 	require.NoError(t, err)
 	assert.Empty(t, got)
 }

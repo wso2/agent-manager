@@ -695,7 +695,7 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 	for _, r := range rows {
 		spent, unpriced := spendIn(r, start)
 		r.UnpricedRequests = unpriced
-		if name, ok := r.Usage[budgetTypeAPIKey]; ok && shown.ofName(name) != name {
+		if name, ok := r.Usage[budgetTypeAPIKey]; ok && shown.hides(name) {
 			if others >= 0 {
 				all[others].spent.Add(all[others].spent, spent)
 				all[others].row.UnpricedRequests += unpriced
@@ -749,6 +749,14 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 	}
 	if err := sameKey(req.Key, b.Key); err != nil {
 		return nil, err
+	}
+	// A budget read back from a view that hid some keys carries "Other keys" for them.
+	if hasOtherKeys(req.Filters, req.Exemptions) {
+		shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+		if err != nil {
+			return nil, err
+		}
+		req.Filters, req.Exemptions = restoreKeys(req.Filters, req.Exemptions, b.Configuration, shown)
 	}
 	if err := fixedFieldsUnchanged(b, req); err != nil {
 		return nil, err
@@ -1569,6 +1577,9 @@ func budgetAPIKeyKinds() []string {
 // checkAPIKey checks a key of that name exists on one of the organization's artifacts. API
 // keys are named per artifact and gateways match the name, so the name alone identifies any.
 func (s *budgetService) checkAPIKey(ouID, name, field string) error {
+	if name == otherKeys {
+		return budgetReferenceNotFound(field, "API key") // the aggregate of keys not shown, never a key
+	}
 	keys, err := s.apiKeyRepo.ListPermanentByArtifactKinds(ouID, budgetAPIKeyKinds())
 	if err != nil {
 		return fmt.Errorf("failed to list API keys: %w", err)
