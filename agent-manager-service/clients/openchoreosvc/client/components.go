@@ -2632,6 +2632,45 @@ func (c *openChoreoClient) RemoveReleaseBindingEnvVars(ctx context.Context, ouID
 	return nil
 }
 
+// GetReleaseBindingEnvVars returns the env vars the environment's ReleaseBinding sets itself (its
+// workload overrides), without the Workload's base values. GetComponentConfigurations merges the
+// two, so it cannot tell a value the binding holds from one it inherits. A component with no
+// binding in the environment has none.
+func (c *openChoreoClient) GetReleaseBindingEnvVars(ctx context.Context, ouID, componentName, envName string) ([]EnvVar, error) {
+	namespaceName := c.NamespaceFor(ouID)
+	listResp, err := c.ocClient.ListReleaseBindingsWithResponse(ctx, namespaceName, &gen.ListReleaseBindingsParams{
+		Component: &componentName,
+		Limit:     &defaultListLimit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to list release bindings: %w", err)
+	}
+	if listResp.StatusCode() != http.StatusOK {
+		return nil, handleErrorResponse(listResp.StatusCode(), ErrorResponses{
+			JSON401: listResp.JSON401,
+			JSON403: listResp.JSON403,
+			JSON404: listResp.JSON404,
+			JSON500: listResp.JSON500,
+		})
+	}
+	result := make([]EnvVar, 0)
+	if listResp.JSON200 == nil {
+		return result, nil
+	}
+	for _, b := range listResp.JSON200.Items {
+		if b.Spec == nil || b.Spec.Environment != envName {
+			continue
+		}
+		if b.Spec.WorkloadOverrides != nil && b.Spec.WorkloadOverrides.Container != nil && b.Spec.WorkloadOverrides.Container.Env != nil {
+			for _, e := range *b.Spec.WorkloadOverrides.Container.Env {
+				result = append(result, genEnvVarToClient(e))
+			}
+		}
+		break
+	}
+	return result, nil
+}
+
 // ReplaceReleaseBindingEnvVars atomically removes specified keys and merges new env vars into
 // the ReleaseBinding in a single Get/Update cycle. This avoids resource version conflicts that
 // occur when RemoveReleaseBindingEnvVars and UpdateReleaseBindingEnvVars are called back-to-back.

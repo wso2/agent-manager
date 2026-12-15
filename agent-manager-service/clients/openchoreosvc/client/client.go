@@ -117,6 +117,9 @@ type OpenChoreoClient interface {
 	IsSecretSyncRevisionApplied(ctx context.Context, ouID, componentName, envName, revision string) (bool, error)
 	SyncEditedWorkloadSecrets(ctx context.Context, ouID, componentName, envName string, editedKeys []string) error
 	ReplaceReleaseBindingEnvVars(ctx context.Context, ouID, projectName, componentName, envName string, keysToRemove []string, envVarsToAdd []EnvVar) error
+	// GetReleaseBindingEnvVars returns the env vars the environment's ReleaseBinding sets itself,
+	// without the Workload values it inherits; none when the component has no binding there.
+	GetReleaseBindingEnvVars(ctx context.Context, ouID, componentName, envName string) ([]EnvVar, error)
 	RemoveWorkloadEnvVars(ctx context.Context, ouID, componentName string, envVarKeys []string) error
 	GetComponentEndpoints(ctx context.Context, ouID, projectName, componentName, environment string) (map[string]models.EndpointsResponse, error)
 

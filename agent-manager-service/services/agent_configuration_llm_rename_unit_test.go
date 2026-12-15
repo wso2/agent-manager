@@ -151,6 +151,9 @@ func newLLMRenameFixture(t *testing.T) *llmRenameFixture {
 			}
 			return out, nil
 		},
+		GetReleaseBindingEnvVarsFunc: func(_ context.Context, _, _, env string) ([]client.EnvVar, error) {
+			return append([]client.EnvVar(nil), r.bindings[env]...), nil
+		},
 		RemoveComponentEnvironmentVariablesFunc: func(_ context.Context, _, _, _ string, keys []string) error {
 			r.writes++
 			if err := r.failWrite["component-remove"]; err != nil {
@@ -506,6 +509,20 @@ func TestLLMConfigRename_RollbackRestoresEachBindingsOwnValues(t *testing.T) {
 	requireVarNames(t, r.bindings["dev"], "OPENAI_URL", "OPENAI_API_KEY", "AGENT_OWN_VAR")
 	require.Equal(t, staleURL, envVarByKey(t, r.bindings["dev"], "OPENAI_URL").Value)
 	require.Equal(t, "dev-openai-secret", envVarByKey(t, r.bindings["dev"], "OPENAI_API_KEY").ValueFrom.SecretKeyRef.Name)
+}
+
+// A binding that inherits an old name from the base, rather than setting it, must not set it
+// after a rollback: an entry of its own would mask later changes to the base value.
+func TestLLMConfigRename_RollbackLeavesInheritedNamesInherited(t *testing.T) {
+	r := newLLMRenameFixture(t)
+	r.bindings["stage"] = mergeRenameTestVars(r.bindings["stage"], []string{"OPENAI_URL"}, nil)
+	r.failWrite["stage"] = errors.New("stage ReleaseBinding update rejected")
+
+	require.Error(t, r.rename(t, models.EnvironmentVariableConfig{Key: "url", Name: "LLM_BASE_URL"}))
+
+	requireVarNames(t, r.bindings["stage"], "OPENAI_API_KEY", "AGENT_OWN_VAR")
+	requireVarNames(t, r.bindings["dev"], "OPENAI_URL", "OPENAI_API_KEY", "AGENT_OWN_VAR")
+	requireVarNames(t, r.component, "OPENAI_URL", "OPENAI_API_KEY", "AGENT_OWN_VAR")
 }
 
 // A name the agent already uses for something else is refused before any write: renaming onto

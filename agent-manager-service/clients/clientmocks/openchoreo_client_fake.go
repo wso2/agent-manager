@@ -153,6 +153,9 @@ import (
 //			GetReleaseBindingEndpointServiceURLFunc: func(ctx context.Context, ouID string, projectName string, componentName string, endpointName string, environment string, releaseBindingName string) (string, error) {
 //				panic("mock out the GetReleaseBindingEndpointServiceURL method")
 //			},
+//			GetReleaseBindingEnvVarsFunc: func(ctx context.Context, ouID string, componentName string, envName string) ([]client.EnvVar, error) {
+//				panic("mock out the GetReleaseBindingEnvVars method")
+//			},
 //			GetReleaseBindingRolloutFunc: func(ctx context.Context, ouID string, componentName string, environment string) (client.ReleaseBindingRollout, error) {
 //				panic("mock out the GetReleaseBindingRollout method")
 //			},
@@ -438,6 +441,9 @@ type OpenChoreoClientMock struct {
 
 	// GetReleaseBindingEndpointServiceURLFunc mocks the GetReleaseBindingEndpointServiceURL method.
 	GetReleaseBindingEndpointServiceURLFunc func(ctx context.Context, ouID string, projectName string, componentName string, endpointName string, environment string, releaseBindingName string) (string, error)
+
+	// GetReleaseBindingEnvVarsFunc mocks the GetReleaseBindingEnvVars method.
+	GetReleaseBindingEnvVarsFunc func(ctx context.Context, ouID string, componentName string, envName string) ([]client.EnvVar, error)
 
 	// GetReleaseBindingRolloutFunc mocks the GetReleaseBindingRollout method.
 	GetReleaseBindingRolloutFunc func(ctx context.Context, ouID string, componentName string, environment string) (client.ReleaseBindingRollout, error)
@@ -1074,6 +1080,17 @@ type OpenChoreoClientMock struct {
 			// ReleaseBindingName is the releaseBindingName argument value.
 			ReleaseBindingName string
 		}
+		// GetReleaseBindingEnvVars holds details about calls to the GetReleaseBindingEnvVars method.
+		GetReleaseBindingEnvVars []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ComponentName is the componentName argument value.
+			ComponentName string
+			// EnvName is the envName argument value.
+			EnvName string
+		}
 		// GetReleaseBindingRollout holds details about calls to the GetReleaseBindingRollout method.
 		GetReleaseBindingRollout []struct {
 			// Ctx is the ctx argument value.
@@ -1680,6 +1697,7 @@ type OpenChoreoClientMock struct {
 	lockGetReleaseAgentAPIKeyTrait             sync.RWMutex
 	lockGetReleaseBindingAgentAPIKeySecretRef  sync.RWMutex
 	lockGetReleaseBindingEndpointServiceURL    sync.RWMutex
+	lockGetReleaseBindingEnvVars               sync.RWMutex
 	lockGetReleaseBindingRollout               sync.RWMutex
 	lockGetReleaseBindingServiceURL            sync.RWMutex
 	lockGetReleaseBindingTraits                sync.RWMutex
@@ -3695,6 +3713,50 @@ func (mock *OpenChoreoClientMock) GetReleaseBindingEndpointServiceURLCalls() []s
 	mock.lockGetReleaseBindingEndpointServiceURL.RLock()
 	calls = mock.calls.GetReleaseBindingEndpointServiceURL
 	mock.lockGetReleaseBindingEndpointServiceURL.RUnlock()
+	return calls
+}
+
+// GetReleaseBindingEnvVars calls GetReleaseBindingEnvVarsFunc.
+func (mock *OpenChoreoClientMock) GetReleaseBindingEnvVars(ctx context.Context, ouID string, componentName string, envName string) ([]client.EnvVar, error) {
+	if mock.GetReleaseBindingEnvVarsFunc == nil {
+		panic("OpenChoreoClientMock.GetReleaseBindingEnvVarsFunc: method is nil but OpenChoreoClient.GetReleaseBindingEnvVars was just called")
+	}
+	callInfo := struct {
+		Ctx           context.Context
+		OuID          string
+		ComponentName string
+		EnvName       string
+	}{
+		Ctx:           ctx,
+		OuID:          ouID,
+		ComponentName: componentName,
+		EnvName:       envName,
+	}
+	mock.lockGetReleaseBindingEnvVars.Lock()
+	mock.calls.GetReleaseBindingEnvVars = append(mock.calls.GetReleaseBindingEnvVars, callInfo)
+	mock.lockGetReleaseBindingEnvVars.Unlock()
+	return mock.GetReleaseBindingEnvVarsFunc(ctx, ouID, componentName, envName)
+}
+
+// GetReleaseBindingEnvVarsCalls gets all the calls that were made to GetReleaseBindingEnvVars.
+// Check the length with:
+//
+//	len(mockedOpenChoreoClient.GetReleaseBindingEnvVarsCalls())
+func (mock *OpenChoreoClientMock) GetReleaseBindingEnvVarsCalls() []struct {
+	Ctx           context.Context
+	OuID          string
+	ComponentName string
+	EnvName       string
+} {
+	var calls []struct {
+		Ctx           context.Context
+		OuID          string
+		ComponentName string
+		EnvName       string
+	}
+	mock.lockGetReleaseBindingEnvVars.RLock()
+	calls = mock.calls.GetReleaseBindingEnvVars
+	mock.lockGetReleaseBindingEnvVars.RUnlock()
 	return calls
 }
 

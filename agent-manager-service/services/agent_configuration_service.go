@@ -3649,9 +3649,10 @@ func (env *llmRenameEnv) envVars(templates []EnvConfigTemplate, rows []models.Ag
 // would write that the agent already uses for something else is refused before any write, as
 // for MCP configurations.
 //
-// The entries each write replaces are read first. If a write fails, every write already made,
-// and the failed one, is put back: each ReleaseBinding and the Component get the exact values
-// they held, and a name they did not hold is removed. On success the undo plan is returned to
+// The entries each write replaces are read first, from the ReleaseBinding itself rather than
+// what it inherits. If a write fails, every write already made, and the failed one, is put back:
+// each ReleaseBinding and the Component get the exact entries they held, and a name they did not
+// hold themselves is removed. On success the undo plan is returned to
 // be kept until COMMIT.
 func (s *agentConfigurationService) applyRenamedLLMEnvVars(
 	ctx context.Context,
@@ -3729,22 +3730,30 @@ func (s *agentConfigurationService) applyRenamedLLMEnvVars(
 	}
 	for i := range rewrites {
 		rw := &rewrites[i]
-		// The environment's variables as the agent sees them: the binding's own over the base.
-		// A name the binding only inherits is restored as its own entry, with the same value.
+		// A name is in use if the agent sees it in the environment, whether the binding sets it
+		// or inherits it from the Workload.
 		live, err := s.ocClient.GetComponentConfigurations(ctx, ouID, projectName, agentName, rw.envName)
 		if err != nil {
 			return nil, fmt.Errorf("failed to read the variables of environment %s: %w", rw.envName, err)
-		}
-		touched := make(map[string]bool, len(rw.touched))
-		for _, name := range rw.touched {
-			touched[name] = true
 		}
 		for _, v := range live {
 			if targets[v.Key] {
 				return nil, fmt.Errorf("%w: environment variable %q already exists in environment %s", utils.ErrInvalidInput, v.Key, rw.envName)
 			}
+		}
+		// What to restore is only what the binding sets itself: a name it inherits must stay
+		// absent from it, or the binding would mask later changes to the Workload's value.
+		own, err := s.ocClient.GetReleaseBindingEnvVars(ctx, ouID, agentName, rw.envName)
+		if err != nil {
+			return nil, fmt.Errorf("failed to read the ReleaseBinding variables of environment %s: %w", rw.envName, err)
+		}
+		touched := make(map[string]bool, len(rw.touched))
+		for _, name := range rw.touched {
+			touched[name] = true
+		}
+		for _, v := range own {
 			if touched[v.Key] {
-				rw.saved = append(rw.saved, liveEnvVar(v))
+				rw.saved = append(rw.saved, v)
 			}
 		}
 	}
@@ -3888,16 +3897,6 @@ func envVarKeysWith(names []string, vars []client.EnvVar) []string {
 		}
 	}
 	return result
-}
-
-// liveEnvVar is a variable read from an environment, as the OpenChoreo client writes it back.
-func liveEnvVar(v models.EnvVars) client.EnvVar {
-	if v.IsSensitive {
-		return client.EnvVar{Key: v.Key, Value: "", ValueFrom: &client.EnvVarValueFrom{
-			SecretKeyRef: &client.SecretKeyRef{Name: v.SecretRef, Key: v.SecretKey},
-		}}
-	}
-	return client.EnvVar{Key: v.Key, Value: v.Value, ValueFrom: nil}
 }
 
 // rollbackEnvVarRename gives each remaining restoration attempt a share of a
