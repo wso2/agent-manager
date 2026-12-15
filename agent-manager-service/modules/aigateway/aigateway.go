@@ -154,7 +154,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
-	subscribeMCPServers(rt, gw.MCPProxyService)
+	subscribeMCPServers(rt, gw.MCPProxyService, gw.MCPProxyIssuerRepository)
 	// Another module can list the organization's MCP proxies elsewhere (the AI Hub, on API portals): it reads them
 	// from this module, and is told when one is deleted, in the delete's transaction.
 	modkit.Provide(rt, mcpcatalogv1.ID, mcpcatalogv1.Catalog(gwsvc.NewMCPCatalog(gw.MCPProxyService)))

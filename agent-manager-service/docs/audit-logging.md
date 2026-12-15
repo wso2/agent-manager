@@ -486,6 +486,9 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's
 | `ai_gateway:mcp_proxy:delete` | config | 2 notice | — |
 | `ai_gateway:mcp_proxy:read` | read | 1 info | — |
 | `ai_gateway:mcp_proxy:update` | config | 1 info | — |
+| `ai_gateway:mcp_proxy_issuer:create` | identity | 4 critical | `audienceOverridden`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:delete` | identity | 4 critical | — |
+| `ai_gateway:mcp_proxy_issuer:update` | identity | 4 critical | `audienceOverridden`, `toolRuleCount` |
 | `ai_gateway:scope:create` | identity | 4 critical | — |
 | `ai_gateway:scope:delete` | identity | 4 critical | — |
 | `ai_gateway:scope:update` | identity | 4 critical | — |

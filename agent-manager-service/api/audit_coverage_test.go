@@ -71,6 +71,7 @@ var gatewayControllerConstructors = []any{
 	gwctl.NewCatalogController,
 	gwctl.NewAgentConfigurationController,
 	gwctl.NewMCPProxyScopeController,
+	gwctl.NewMCPProxyIssuerController,
 	gwctl.NewAgentIdentityController,
 	gwctl.NewAgentGatewayController,
 	gwctl.NewGatewayInternalController,

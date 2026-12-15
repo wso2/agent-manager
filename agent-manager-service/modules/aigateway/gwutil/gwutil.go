@@ -59,6 +59,7 @@ const (
 	PathParamEnvID        = "envID"
 	PathParamDeploymentId = "deploymentId"
 	PathParamScopeAction  = "scopeAction"
+	PathParamIssuerId     = "issuerId"
 )
 
 // AgentType is an agent's component type.

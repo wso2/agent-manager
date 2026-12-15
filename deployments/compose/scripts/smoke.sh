@@ -125,6 +125,7 @@ check gateways "$(pick 200 501)" "$(code "${A[@]}" "$GWR/gateways")"
 if [ "$DIST" != amp ]; then check gateways-module-disabled yes "$(has '"code":"module_disabled"')"; fi
 check gateways-module-off-needs-token 401 "$(code "$GWR/gateways")"
 check mcp-proxies "$(pick 200 501)" "$(code "${A[@]}" "$GWR/mcp-proxies")"
+check mcp-proxy-issuers "$(pick 404 501)" "$(code "${A[@]}" "$GWR/mcp-proxies/smoke-none/issuers")"
 check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"

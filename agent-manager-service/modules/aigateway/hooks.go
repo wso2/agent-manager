@@ -150,7 +150,7 @@ func refuseServerInUse(db *gorm.DB, req modkit.HookRequest) error {
 // proxy that fronts the server wherever it is placed, so the gateways pull its
 // new upstream. A server is deleted only when no proxy fronts it, so its
 // deletion leaves nothing to tear down.
-func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService) {
+func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService, issuers gwrepo.MCPProxyIssuerRepository) {
 	rt.Subscribe(modkit.EventMCPServerUpdated, func(ctx context.Context, e modkit.Event) error {
 		var d struct {
 			ID string `json:"id"`
@@ -158,8 +158,36 @@ func subscribeMCPServers(rt modkit.Runtime, proxies *gwsvc.MCPProxyService) {
 		if err := json.Unmarshal(e.Data, &d); err != nil {
 			return err
 		}
+		pruneRulesOfRemovedTools(ctx, rt, issuers, e.OrgID, d.ID)
 		return proxies.RedeployProxiesOn(ctx, e.OrgID, d.ID)
 	})
+}
+
+// pruneRulesOfRemovedTools deletes the issuer tool rules for tools the MCP server no longer lists. A server that
+// lists no tools is left alone, as validation treats that as "tools unknown". Best effort: a failure is logged and
+// the redeploy goes on.
+func pruneRulesOfRemovedTools(ctx context.Context, rt modkit.Runtime, issuers gwrepo.MCPProxyIssuerRepository, orgID, serverID string) {
+	server, err := rt.Core().GetMCPServerByID(ctx, orgID, serverID)
+	if err != nil {
+		rt.Logger().Warn("MCP server updated: reading its tools failed", "serverId", serverID, "error", err)
+		return
+	}
+	names, err := gwsvc.MCPServerToolNames(server)
+	if err != nil {
+		rt.Logger().Warn("MCP server updated: reading its tool list failed; tool rules not pruned", "serverId", serverID, "error", err)
+		return
+	}
+	if len(names) == 0 {
+		return
+	}
+	pruned, err := issuers.PruneRulesForServer(ctx, orgID, serverID, names)
+	if err != nil {
+		rt.Logger().Warn("MCP server updated: pruning tool rules failed", "serverId", serverID, "error", err)
+		return
+	}
+	if pruned > 0 {
+		rt.Logger().Info("MCP server updated: pruned tool rules of removed tools", "serverId", serverID, "prunedRuleCount", pruned)
+	}
 }
 
 // subscribeLLMProviders has the llm_provider.updated handler redeploy a

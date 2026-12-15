@@ -37,3 +37,11 @@ func registerMCPProxyScopeDocumentRoutes(rr Router, ctrl gwctl.MCPProxyScopeCont
 	rr.HandleFuncWithValidationAndAuthz("DELETE /mcp-proxies/{proxyId}/scopes/{scopeAction}", gwperm.ScopeDelete,
 		rr.Track("amp.connections.manage-mcp-scope", actionDims("deleted-mcp-scope"), ctrl.DeleteMCPProxyScope))
 }
+
+func registerMCPProxyIssuerRoutes(rr Router, ctrl gwctl.MCPProxyIssuerController) {
+	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/{proxyId}/issuers", gwperm.MCPProxyRead, ctrl.ListMCPProxyIssuers)
+	rr.HandleFuncWithValidationAndAuthz("POST /mcp-proxies/{proxyId}/issuers", gwperm.MCPProxyUpdate, ctrl.CreateMCPProxyIssuer)
+	rr.HandleFuncWithValidationAndAuthz("GET /mcp-proxies/{proxyId}/issuers/{issuerId}", gwperm.MCPProxyRead, ctrl.GetMCPProxyIssuer)
+	rr.HandleFuncWithValidationAndAuthz("PUT /mcp-proxies/{proxyId}/issuers/{issuerId}", gwperm.MCPProxyUpdate, ctrl.UpdateMCPProxyIssuer)
+	rr.HandleFuncWithValidationAndAuthz("DELETE /mcp-proxies/{proxyId}/issuers/{issuerId}", gwperm.MCPProxyUpdate, ctrl.DeleteMCPProxyIssuer)
+}

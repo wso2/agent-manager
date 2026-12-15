@@ -4861,7 +4861,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Agent MCP configuration already exists
+          description: Agent MCP configuration already exists, or the MCP proxy accepts only external identity providers and the agent uses the platform identity
           content:
             application/json:
               schema:
@@ -5027,6 +5027,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Configuration not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The MCP proxy accepts only external identity providers and the agent uses the platform identity
           content:
             application/json:
               schema:
@@ -6920,6 +6926,188 @@ paths:
           description: Scope deleted
         "404":
           description: MCP proxy or scope not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /mcp-proxies/{proxyId}/issuers:
+    parameters:
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy UUID or handle
+        schema:
+          type: string
+
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - MCP Proxies
+      summary: List the token issuers an MCP proxy accepts
+      description: >-
+        Lists the external issuers the proxy owner configured, each with the agents connected through it, the audience tokens must carry per environment and who may call each tool. The platform identity provider is not listed: its rules are the proxy scopes.
+      operationId: listMCPProxyIssuers
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Issuer list
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MCPProxyIssuerListResponse"
+        "404":
+          description: MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    post:
+      x-amp-module: ai-gateway
+      tags:
+        - MCP Proxies
+      summary: Add a token issuer to an MCP proxy
+      description: >-
+        Accepts tokens from the issuer of one of the organization's identity providers (not the platform's own, whose tools stay on the proxy's scopes). spec.issuer is the exact issuer URL; spec.audience (null for the proxy public URL) and the tool claim rules are optional. A tool without a rule is open to any valid token from the issuer. Needs ai_gateway:mcp_proxy:update.
+      operationId: createMCPProxyIssuer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/McpProxyIssuerDocument"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "201":
+          description: Issuer added
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpProxyIssuerDocument"
+        "400":
+          description: The issuer is not trusted, is the platform issuer, or a rule or the audience is invalid
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP proxy not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The issuer is already configured on the proxy, the proxy belongs to a project, or agents that use the platform identity are connected to the proxy
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+  /mcp-proxies/{proxyId}/issuers/{issuerId}:
+    parameters:
+      - name: proxyId
+        in: path
+        required: true
+        description: MCP proxy UUID or handle
+        schema:
+          type: string
+      - name: issuerId
+        in: path
+        required: true
+        description: The issuer id, which is metadata.name of its document
+        schema:
+          type: string
+
+    get:
+      x-amp-module: ai-gateway
+      tags:
+        - MCP Proxies
+      summary: Get a token issuer of an MCP proxy
+      description: >-
+        Returns one issuer with its rules and derived status.
+      operationId: getMCPProxyIssuer
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Issuer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpProxyIssuerDocument"
+        "404":
+          description: MCP proxy or issuer not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    put:
+      x-amp-module: ai-gateway
+      tags:
+        - MCP Proxies
+      summary: Replace the audience and tool rules of a token issuer
+      description: >-
+        Replaces the audience and every tool rule of the issuer in one step; spec.issuer is fixed and metadata.name must be the issuer id of the path. Tools not listed become open. Needs ai_gateway:mcp_proxy:update.
+      operationId: updateMCPProxyIssuer
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/McpProxyIssuerDocument"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Issuer updated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/McpProxyIssuerDocument"
+        "400":
+          description: A rule or the audience is invalid, or the issuer is no longer one of the organization's identity providers
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "404":
+          description: MCP proxy or issuer not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The proxy belongs to a project
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+
+    delete:
+      x-amp-module: ai-gateway
+      tags:
+        - MCP Proxies
+      summary: Remove a token issuer from an MCP proxy
+      description: >-
+        Removes the issuer and its rules. Refused (409) while connected agents use the issuer. Needs ai_gateway:mcp_proxy:update.
+      operationId: deleteMCPProxyIssuer
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Issuer removed
+        "404":
+          description: MCP proxy or issuer not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Connected agents use the issuer, or the proxy belongs to a project
           content:
             application/json:
               schema:
@@ -14236,6 +14424,154 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/McpProxyScopeDocument"
+    McpProxyIssuerClaim:
+      type: object
+      description: One claim a token must carry. Any one of the values satisfies it.
+      required:
+        - claim
+        - values
+      properties:
+        claim:
+          type: string
+          maxLength: 128
+          description: Claim name. iss, aud, exp, nbf, iat and jti are refused.
+          example: roles
+        values:
+          type: array
+          minItems: 1
+          maxItems: 20
+          items:
+            type: string
+            minLength: 1
+            maxLength: 256
+          example: [Ledger.Read]
+    McpProxyIssuerTool:
+      type: object
+      description: The claims a token needs to call one tool. A tool that is not listed is open to any valid token of the issuer.
+      required:
+        - name
+        - claims
+      properties:
+        name:
+          type: string
+          description: MCP tool name; must be one of the proxy's discovered tools when they are known.
+        claims:
+          type: array
+          description: At most 10 claims; an empty list leaves the tool open.
+          maxItems: 10
+          items:
+            $ref: "#/components/schemas/McpProxyIssuerClaim"
+    McpProxyIssuerSpec:
+      type: object
+      description: Desired state of one token issuer on an MCP proxy.
+      properties:
+        issuer:
+          type: string
+          maxLength: 512
+          description: >-
+            The exact issuer URL (iss), the issuer of one of the organization's identity providers. Required on create;
+            fixed afterwards.
+          example: https://login.example.com/tenant/v2.0
+        audience:
+          type: string
+          nullable: true
+          maxLength: 512
+          description: Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment.
+        tools:
+          type: array
+          maxItems: 500
+          items:
+            $ref: "#/components/schemas/McpProxyIssuerTool"
+    McpProxyIssuerAgent:
+      type: object
+      required:
+        - name
+      properties:
+        name:
+          type: string
+        project:
+          type: string
+    McpProxyIssuerAudience:
+      type: object
+      required:
+        - environment
+        - audience
+      properties:
+        environment:
+          type: string
+        audience:
+          type: string
+    McpProxyIssuerToolAccess:
+      type: object
+      required:
+        - name
+        - access
+      properties:
+        name:
+          type: string
+        access:
+          type: string
+          description: restricted when the issuer has a rule for the tool, open otherwise.
+          enum:
+            - open
+            - restricted
+    McpProxyIssuerStatus:
+      type: object
+      readOnly: true
+      description: Derived state of an issuer. Server-populated and ignored on input.
+      properties:
+        trusted:
+          type: boolean
+          description: False when no identity provider of the organization has the issuer any more; it is then not rendered, and its rules cannot be changed.
+        connectedAgents:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpProxyIssuerAgent"
+        effectiveAudiences:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpProxyIssuerAudience"
+        tools:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpProxyIssuerToolAccess"
+    McpProxyIssuerDocument:
+      type: object
+      description: A token issuer an MCP proxy accepts, as a document; metadata.name is the issuer id.
+      required:
+        - apiVersion
+        - kind
+        - metadata
+        - spec
+      properties:
+        apiVersion:
+          type: string
+          enum:
+            - ai-control-plane.choreolabs.com/v1
+        kind:
+          type: string
+          description: Must match the route; never ignored.
+          enum:
+            - MCPProxyIssuer
+        metadata:
+          $ref: "#/components/schemas/GatewayDocumentMetadata"
+        spec:
+          $ref: "#/components/schemas/McpProxyIssuerSpec"
+        status:
+          $ref: "#/components/schemas/McpProxyIssuerStatus"
+    MCPProxyIssuerListResponse:
+      type: object
+      required:
+        - list
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: Number of items in this page.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/McpProxyIssuerDocument"
     AgentIdentityGroupRequest:
       type: object
       required:

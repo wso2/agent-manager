@@ -136,7 +136,7 @@ func (s *mcpProxyScopeService) proxyToolUnion(ctx context.Context, ouID string, 
 	if err != nil {
 		return nil, fmt.Errorf("failed to read the MCP server of proxy %q: %w", proxyHandleOf(proxy), err)
 	}
-	names, err := mcpServerToolNames(server)
+	names, err := MCPServerToolNames(server)
 	if err != nil {
 		return nil, err
 	}

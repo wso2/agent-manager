@@ -47,6 +47,7 @@ func RegisterRoutes(rr Router, gw *gwwire.Gateway) {
 	RegisterCostRoutes(rr, costs)
 	RegisterPricingRoutes(rr, pricing)
 	registerMCPProxyScopeRoutes(rr, gw.MCPProxyScopeController)
+	registerMCPProxyIssuerRoutes(rr, gw.MCPProxyIssuerController)
 	registerAgentIdentityRoutes(rr, gw.AgentIdentityController)
 }
 
