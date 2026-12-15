@@ -44,6 +44,7 @@ const (
 	PublicationDraftRead       = "ai_hub:publication:draft_read"
 	PublicationDraftUpdate     = "ai_hub:publication:draft_update"
 	PublicationMCPProxyPublish = "ai_hub:publication:mcp_proxy_publish"
+	PublicationAgentPublish    = "ai_hub:publication:agent_publish"
 )
 
 // Short is a permission's name within the module, as the manifest and the
@@ -62,8 +63,9 @@ var Actions = []Action{
 	{"api_portal:delete", "Remove AI Hubs", "Remove an AI Hub"},
 	{"publication:read", "View AI Hub Publications", "View the MCP server and agent listings published on AI Hubs, and where each is published"},
 	{"publication:draft_read", "View AI Hub Drafts", "View the draft listings of MCP servers and agents for AI Hubs"},
-	{"publication:draft_update", "Edit AI Hub Drafts", "Save the draft listings of MCP servers and agents for AI Hubs: details, tools, plans, thumbnail and landing page"},
+	{"publication:draft_update", "Edit AI Hub Drafts", "Save the draft listings of MCP servers and agents for AI Hubs: details, tools, plans, Agent Cards, thumbnail and landing page"},
 	{"publication:mcp_proxy_publish", "Publish MCP Servers to AI Hubs", "Publish, deprecate and unpublish MCP server listings on AI Hubs"},
+	{"publication:agent_publish", "Publish Agents to AI Hubs", "Publish, deprecate and unpublish agent listings on AI Hubs"},
 }
 
 // The core's predefined roles, which RoleGrants gives the module's permissions to.
@@ -84,12 +86,12 @@ var RoleGrants = map[string][]string{
 	RoleAdmin: {
 		"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete",
 		"publication:read", "publication:draft_read", "publication:draft_update",
-		"publication:mcp_proxy_publish",
+		"publication:mcp_proxy_publish", "publication:agent_publish",
 	},
 	RoleAILead: {
 		"api_portal:read",
 		"publication:read", "publication:draft_read", "publication:draft_update",
-		"publication:mcp_proxy_publish",
+		"publication:mcp_proxy_publish", "publication:agent_publish",
 	},
 	RolePlatformEngineer: {
 		"api_portal:read", "api_portal:create", "api_portal:update", "api_portal:delete",

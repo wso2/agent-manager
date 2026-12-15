@@ -11358,6 +11358,1055 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/draft:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the draft listing of an agent for a portal
+      operationId: getAgentPublicationDraft
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Draft listing
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPublicationDraftResponse"
+        "404":
+          description: API portal, agent or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Save the draft listing of an agent for a portal
+      description: |
+        Creates or replaces the draft. The agent need not be served by the gateway,
+        as on the API Control Plane: the endpoint URL is the URL it is reached on
+        when the draft is saved (the gateway's, or the agent's own when the gateway
+        doesn't serve it), empty when neither is known. Every field is replaced:
+        omitted URLs, tags, labels and owners are cleared. The body is at most
+        10 MiB (413). A new draft holds only what is sent, even when the listing is
+        published (as on Platform API): it has no Agent Card, which publishing
+        needs (set it with PUT .../draft/definition), and no thumbnail or landing
+        page, so publishing it clears the portal's unless they are set on the
+        draft first.
+      operationId: saveAgentPublicationDraft
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+        - $ref: "#/components/parameters/ListingIfNoneMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentPublicationDraftRequest"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Draft saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPublicationDraftResponse"
+        "400":
+          description: Invalid request, or the agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal or agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: The body is over 10 MiB
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The draft changed concurrently
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/draft/definition:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the Agent Card of the draft listing
+      operationId: getAgentPublicationDraftDefinition
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Draft definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCard"
+        "404":
+          description: API portal, agent or draft not found, or the listing has no Agent Card
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Replace the Agent Card of the draft listing
+      description: |
+        Replaces the Agent Card the portal will list: a JSON object, at most
+        1 MiB, uploaded to the portal as it is sent. The portal reads the agent's
+        skills from it.
+      operationId: replaceAgentPublicationDraftDefinition
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/AgentCard"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Agent Card replaced
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
+        "400":
+          description: Invalid Agent Card, or the agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal, agent or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: Agent Card too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The draft changed since it was read; read it again and retry
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/draft/thumbnail:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the thumbnail of the draft listing
+      operationId: getAgentPublicationDraftThumbnail
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The thumbnail
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, agent, listing or thumbnail not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Set the thumbnail of the draft listing
+      description: |
+        A PNG or JPEG image in the multipart part "file"; the whole request is at
+        most 2 MiB, as on Platform API. The file name keeps only its last part;
+        one with nothing usable left is refused.
+        Its bytes decide its type, not the declared one. The portal shows it as
+        the listing's icon once the draft is published.
+      operationId: saveAgentPublicationDraftThumbnail
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file:
+                  type: string
+                  format: binary
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Thumbnail saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
+        "400":
+          description: Not a PNG or JPEG image, or not a multipart form, or the agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal, agent or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: Thumbnail too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    delete:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Remove the thumbnail of the draft listing
+      operationId: deleteAgentPublicationDraftThumbnail
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Thumbnail removed (or there was none)
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal, agent or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/draft/landing-page:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the landing page of the draft listing
+      operationId: getAgentPublicationDraftLandingPage
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The landing page
+          content:
+            text/markdown:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, agent, listing or landing page not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    put:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Set the landing page of the draft listing
+      description: |
+        Markdown of at most 1 MiB, shown on the portal in place of the
+        listing's default overview once the draft is published. HTML embedded
+        in it is removed, in code blocks too, so text in angle brackets such as
+        <API_KEY> goes with it; write placeholders another way, for example
+        YOUR_API_KEY. A blank page is kept, and the portal is sent none, as on
+        Platform API; DELETE removes it.
+      operationId: saveAgentPublicationDraftLandingPage
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+      requestBody:
+        required: true
+        content:
+          text/markdown:
+            schema:
+              type: string
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Landing page saved
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
+        "400":
+          description: Not UTF-8 text, or the agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal, agent or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "413":
+          description: Landing page too large
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+    delete:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Remove the landing page of the draft listing
+      operationId: deleteAgentPublicationDraftLandingPage
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Landing page removed (or there was none)
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal, agent or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/publication:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the published listing of an agent on a portal
+      operationId: getAgentPublication
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Published listing
+          headers:
+            ETag:
+              $ref: "#/components/headers/ListingETag"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPublicationResponse"
+        "404":
+          description: API portal or agent not found, or not published there
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/publication/definition:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the Agent Card of the published listing
+      operationId: getAgentPublicationDefinition
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Published definition
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentCard"
+        "404":
+          description: API portal or agent not found, or not published there, or the listing has no Agent Card
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/publication/thumbnail:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the thumbnail of the published listing
+      operationId: getAgentPublicationThumbnail
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The thumbnail
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+            image/jpeg:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, agent, listing or thumbnail not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/publication/landing-page:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: Get the landing page of the published listing
+      operationId: getAgentPublicationLandingPage
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: The landing page
+          content:
+            text/markdown:
+              schema:
+                type: string
+                format: binary
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "404":
+          description: API portal, agent, listing or landing page not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/publish:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    post:
+      x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.agent_publication.published
+        scope: agent
+        category: AI Hub
+        description: An agent was published to an AI Hub, or its listing was updated.
+      tags:
+        - API Portals
+      summary: Publish the draft listing of an agent to a portal
+      description: |
+        Pushes the draft to the portal and makes it the published listing.
+        The first publish creates the listing (201); a later one updates it
+        (200). The listing's handle is the agent's name, with a short piece of
+        its ID added when another agent's listing on this portal holds that
+        name; it is fixed at the first draft. A listing the portal already has
+        under that handle is updated, whoever made it.
+      operationId: publishAgent
+      parameters:
+        - $ref: "#/components/parameters/ListingIfMatch"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Listing updated on the portal
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPublicationResponse"
+        "201":
+          description: First publish from this control plane (the portal may already have had a listing with this handle, which is updated)
+          headers:
+            Location:
+              description: The published listing
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPublicationResponse"
+        "400":
+          description: The draft cannot be published (it has no Agent Card or no production URL), or the agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal, agent or draft not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: The portal refused the listing, or it does not take agents (API_PORTAL_AGENTS_NOT_ENABLED), or another agent's listing has the draft's handle (API_PORTAL_LISTING_HANDLE_TAKEN; save the draft again), or the draft changed during the push, or the AI Hub was edited during the request (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The portal could not be reached or refused the shared key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/unpublish:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    post:
+      x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.agent_publication.unpublished
+        scope: agent
+        category: AI Hub
+        description: An agent was taken off an AI Hub.
+      tags:
+        - API Portals
+      summary: Remove an agent's listing from a portal
+      description: |
+        Deletes the listing on the portal and keeps it here as a draft, so it
+        can be published again.
+      operationId: unpublishAgent
+      parameters:
+        - $ref: "#/components/parameters/LiveListingIfMatch"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "204":
+          description: Listing removed
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal or agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: It is not published there, or the portal refused to remove the listing (for example, it has subscriptions), or the AI Hub was edited during the request (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The portal could not be reached or refused the shared key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /api-portals/{portalHandle}/agents/{agentName}/deprecate:
+    parameters:
+      - name: portalHandle
+        in: path
+        required: true
+        description: API portal handle
+        schema:
+          type: string
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    post:
+      x-amp-module: ai-hub
+      x-amp-event:
+        type: ai-hub.agent_publication.deprecated
+        scope: agent
+        category: AI Hub
+        description: An agent's listing on an AI Hub was marked deprecated.
+      tags:
+        - API Portals
+      summary: Deprecate an agent's listing on a portal
+      description: |
+        Marks the published listing as deprecated on the portal. It stays
+        listed, marked as deprecated, until it is unpublished; publishing the
+        draft again lifts the deprecation.
+      operationId: deprecateAgent
+      parameters:
+        - $ref: "#/components/parameters/LiveListingIfMatch"
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Listing deprecated
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPublicationResponse"
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "412":
+          $ref: "#/components/responses/ListingChanged"
+        "404":
+          description: API portal or agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "409":
+          description: It is not published there or is already deprecated, or the portal refused the change, or the AI Hub was edited during the request (CONFLICT)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "503":
+          description: The portal could not be reached or refused the shared key
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+  /agents/{agentName}/publications:
+    parameters:
+      - name: agentName
+        in: path
+        required: true
+        description: Agent name
+        schema:
+          type: string
+      - name: project
+        in: query
+        required: true
+        description: Project handle.
+        schema:
+          type: string
+    get:
+      x-amp-module: ai-hub
+      tags:
+        - API Portals
+      summary: List where an agent is published or drafted
+      description: >-
+        One entry per API portal the agent has a published listing or a draft for, and what a new listing starts
+        from. It carries the agent's Agent Card, so it also needs the permission to read agents.
+      operationId: listAgentPublications
+      responses:
+        "501":
+          $ref: "#/components/responses/ModuleDisabled"
+        "200":
+          description: Publications of the agent
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AgentPublicationListResponse"
+        "404":
+          description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "500":
+          description: Internal server error
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
+        "400":
+          description: The agent does not serve A2A, or the project query parameter is missing
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/PortalErrorResponse"
   /observability/setup:
     get:
       x-amp-module: observability
@@ -17885,6 +18934,274 @@ components:
           type: string
           description: >-
             The gateway URL the proxy is served on now, to offer as a draft's production URL. Left out when the proxy is not deployed.
+    AgentPublicationDraftRequest:
+      type: object
+      required: [displayName, version]
+      properties:
+        displayName:
+          type: string
+          minLength: 1
+          maxLength: 255
+        version:
+          type: string
+          minLength: 1
+          maxLength: 30
+        description:
+          type: string
+          maxLength: 1023
+        productionUrl:
+          type: string
+          maxLength: 255
+          description: >-
+            The A2A endpoint the listing shows: an absolute http(s) URL, kept as saved. Publishing needs it (the
+            portal lists an A2A agent only with its endpoint); agentUrl in the agent's publications is the URL to offer.
+        sandboxUrl:
+          type: string
+          maxLength: 255
+          description: The sandbox URL the listing shows, an absolute http(s) URL; empty for none.
+        cardUrl:
+          type: string
+          maxLength: 255
+          description: >-
+            Where A2A clients read the agent's card, an absolute http(s) URL the portal shows (it never fetches it);
+            empty for none. cardUrl in the agent's publications is the URL to offer.
+        agentVisibility:
+          type: string
+          enum: [VISIBLE, HIDDEN]
+          description: Whether AI agents in the portal may discover and call the listing.
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+        labels:
+          type: array
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
+          items:
+            type: string
+            maxLength: 255
+        owners:
+          $ref: "#/components/schemas/ListingOwners"
+    AgentCard:
+      type: object
+      description: An A2A Agent Card, as the agent or the gateway serves it.
+      additionalProperties: true
+    AgentCardSkill:
+      type: object
+      required: [id, name, description]
+      properties:
+        id:
+          type: string
+        name:
+          type: string
+        description:
+          type: string
+    AgentCardSummary:
+      type: object
+      description: What a listing's Agent Card offers; empty values when it has none.
+      required: [name, version, description, skills]
+      properties:
+        name:
+          type: string
+        version:
+          type: string
+        description:
+          type: string
+        skills:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentCardSkill"
+    AgentPublicationDraftResponse:
+      type: object
+      required: [portalHandle, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, cardUrl, agentCard, updatedBy, updatedAt]
+      properties:
+        portalHandle:
+          type: string
+        agentName:
+          type: string
+        projectName:
+          type: string
+        displayName:
+          type: string
+        version:
+          type: string
+        description:
+          type: string
+        endpointUrl:
+          type: string
+          description: >-
+            The URL the agent was reached on when the draft was last saved: the gateway's, or the agent's own when the
+            gateway doesn't serve it; empty when neither was known.
+        productionUrl:
+          type: string
+          description: The A2A endpoint the listing shows, as saved; empty for none.
+        sandboxUrl:
+          type: string
+          description: The sandbox URL the listing shows; empty for none.
+        cardUrl:
+          type: string
+          description: Where A2A clients read the agent's card, as saved; empty for none.
+        agentVisibility:
+          type: string
+          enum: [VISIBLE, HIDDEN]
+          description: Whether AI agents in the portal may discover and call the listing.
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+        labels:
+          type: array
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
+          items:
+            type: string
+            maxLength: 255
+        owners:
+          $ref: "#/components/schemas/ListingOwners"
+        agentCard:
+          $ref: "#/components/schemas/AgentCardSummary"
+        hasThumbnail:
+          type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
+        hasLandingPage:
+          type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
+        updatedBy:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+    AgentPublicationResponse:
+      type: object
+      required: [portalHandle, portalName, agentName, projectName, displayName, version, description, agentVisibility, tags, labels, owners, endpointUrl, productionUrl, sandboxUrl, cardUrl, status, agentCard, viewUrl, updatedBy, updatedAt]
+      properties:
+        portalHandle:
+          type: string
+        portalName:
+          type: string
+        agentName:
+          type: string
+        projectName:
+          type: string
+        displayName:
+          type: string
+        version:
+          type: string
+        description:
+          type: string
+        endpointUrl:
+          type: string
+        productionUrl:
+          type: string
+          description: The A2A endpoint the listing shows, as saved; empty for none.
+        sandboxUrl:
+          type: string
+          description: The sandbox URL the listing shows; empty for none.
+        cardUrl:
+          type: string
+          description: Where A2A clients read the agent's card, as published; empty for none.
+        agentVisibility:
+          type: string
+          enum: [VISIBLE, HIDDEN]
+          description: Whether AI agents in the portal may discover and call the listing.
+        tags:
+          type: array
+          items:
+            type: string
+            maxLength: 255
+        labels:
+          type: array
+          description: >-
+            Handles of the portal labels that show the listing. None means the portal's default label; clearing them on
+            a published listing needs the portal to have a label called default.
+          items:
+            type: string
+            maxLength: 255
+        owners:
+          $ref: "#/components/schemas/ListingOwners"
+        status:
+          type: string
+          enum: [PUBLISHED, DEPRECATED]
+        agentCard:
+          $ref: "#/components/schemas/AgentCardSummary"
+        hasThumbnail:
+          type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
+        hasLandingPage:
+          type: boolean
+          description: Omitted when it couldn't be read after a change that succeeded.
+        viewUrl:
+          type: string
+          description: The listing's page on the portal.
+        updatedBy:
+          type: string
+          description: Who last published or deprecated the listing, as Platform API's updatedBy.
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the listing was last published or deprecated.
+    AgentPublicationSummary:
+      type: object
+      required: [portalHandle, portalName, state, hasDraft, displayName, version]
+      properties:
+        portalHandle:
+          type: string
+        portalName:
+          type: string
+        state:
+          type: string
+          enum: [DRAFT, PUBLISHED, DEPRECATED]
+          description: PUBLISHED or DEPRECATED when the portal lists the agent (as its status there); DRAFT when only a draft exists.
+        hasDraft:
+          type: boolean
+          description: A draft exists; for a published agent, it holds changes not yet published.
+        displayName:
+          type: string
+          description: The published listing's, or the draft's when not published.
+        version:
+          type: string
+        viewUrl:
+          type: string
+        updatedAt:
+          type: string
+          format: date-time
+          description: When the published listing was last published or deprecated.
+    AgentPublicationListResponse:
+      type: object
+      description: The agent's listings, one per portal, and what a new listing starts from. Not paginated.
+      required: [count, list, cardStatus]
+      properties:
+        count:
+          type: integer
+          format: int32
+          description: Number of items.
+        list:
+          type: array
+          items:
+            $ref: "#/components/schemas/AgentPublicationSummary"
+        cardStatus:
+          type: string
+          enum: [READY, NOT_READY, FAILED, NOT_EXPOSED]
+          description: >-
+            READY when the agent's Agent Card can be listed (agentCard is set); NOT_READY while it is being fetched
+            (through the gateway when the gateway serves the agent, else from its registered card URL); FAILED when
+            fetching it failed for good, so the card URL or the agent needs fixing; NOT_EXPOSED
+            when the gateway doesn't serve the agent and it has no card URL registered.
+        direct:
+          type: boolean
+          description: True when the gateway doesn't serve the agent, so agentUrl, cardUrl and agentCard are the agent's own.
+        agentUrl:
+          type: string
+          description: The A2A endpoint the agent is reached on now, to offer as a draft's production URL. Left out when unknown.
+        cardUrl:
+          type: string
+          description: Where A2A clients read the agent's card now, to offer as a draft's card URL. Left out when unknown.
+        agentCard:
+          $ref: "#/components/schemas/AgentCard"
     AgentSetup:
       type: object
       required: [otlpEndpoint, queryUrl]

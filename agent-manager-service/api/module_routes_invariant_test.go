@@ -165,6 +165,12 @@ func TestAIHubRoutesAreAudited(t *testing.T) {
 	assert.Equal(t, audit.ClassCredential, create.Action.Class())
 	assert.Equal(t, audit.Action("ai_hub:publication:unpublish"),
 		byPattern["POST /api-portals/{portalHandle}/mcp-proxies/{proxyId}/unpublish"].Action)
+	// Agents are recorded under the same publishing actions, and gated by their own publish permission.
+	assert.Equal(t, audit.Action("ai_hub:publication:publish"),
+		byPattern["POST /api-portals/{portalHandle}/agents/{agentName}/publish"].Action)
+	assert.Equal(t, audit.Action("ai_hub:publication:replace_definition"),
+		byPattern["PUT /api-portals/{portalHandle}/agents/{agentName}/draft/definition"].Action)
+	assert.Contains(t, byPattern, "GET /agents/{agentName}/publications")
 	require.Len(t, internal, 1)
 	// The webhook is the module's own (HandleWebhook), not one at a fixed core path.
 	assert.Equal(t, "POST "+aihub.WebhookRoutePath, internal[0].Pattern)
