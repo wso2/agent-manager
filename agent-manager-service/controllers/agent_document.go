@@ -28,6 +28,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/services"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
@@ -109,7 +110,22 @@ func agentDocument(a *models.AgentResponse) apiv1.AgentDocument {
 	if status.CreatedBy != nil || status.State != nil {
 		doc.Status = status
 	}
+	if identity := identityDocument(a.Identity); identity != nil {
+		doc.Spec.SetIdentity(*identity)
+	}
 	return doc
+}
+
+// identityDocument renders a stored identity; nil when the agent has none.
+func identityDocument(identity *models.AgentIdentity) *apiv1.AgentIdentity {
+	if identity == nil {
+		return nil
+	}
+	claims := make([]apiv1.AgentIdentityClaim, 0, len(identity.Claims))
+	for _, c := range identity.Claims {
+		claims = append(claims, apiv1.AgentIdentityClaim{Claim: c.Claim, Value: c.Value})
+	}
+	return &apiv1.AgentIdentity{Source: string(identity.Source), Issuer: identity.Issuer, Claims: claims}
 }
 
 // agentList renders one page of agents in the list envelope.
@@ -180,6 +196,7 @@ func agentCreateFromDocument(body []byte) (apiv1.AgentDocument, apiv1.CreateAgen
 		Description:  doc.Spec.Description,
 		Provisioning: apiv1.Provisioning{Type: doc.Spec.Provisioning.Type},
 		Labels:       doc.Spec.Labels,
+		Identity:     doc.Spec.Identity,
 	}
 	if agentType.Type != "" {
 		req.AgentType = &agentType
@@ -188,23 +205,23 @@ func agentCreateFromDocument(body []byte) (apiv1.AgentDocument, apiv1.CreateAgen
 }
 
 // agentUpdateFromDocument turns a PUT body into the update request, keeping what it omits and refusing a change to a field fixed at creation.
-func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv1.UpdateAgentBasicInfoRequest, error) {
+func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv1.UpdateAgentBasicInfoRequest, services.AgentIdentityUpdate, error) {
 	doc, rawSpec, err := decodeAgentDocument(body)
 	if err != nil {
-		return apiv1.UpdateAgentBasicInfoRequest{}, err
+		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, err
 	}
 	if doc.Metadata.Name != stored.Name {
-		return apiv1.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: metadata.name does not match the agent in the path", errDocument)
+		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: metadata.name does not match the agent in the path", errDocument)
 	}
 	if modkit.ProjectOf(doc.Metadata.Annotations) != stored.ProjectName {
-		return apiv1.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: the project annotation does not match the project of the agent", errDocument)
+		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: the project annotation does not match the project of the agent", errDocument)
 	}
 	if _, ok := rawSpec["provisioning"]; ok && doc.Spec.Provisioning.Type != stored.Provisioning.Type {
-		return apiv1.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: apiv1.provisioning cannot be changed", errDocument)
+		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: apiv1.provisioning cannot be changed", errDocument)
 	}
 	// Only the type is compared: it is derived from provisioning, and no subtype is stored.
 	if _, ok := rawSpec["agentType"]; ok && doc.Spec.AgentType.Type != stored.Type.Type {
-		return apiv1.UpdateAgentBasicInfoRequest{}, fmt.Errorf("%w: apiv1.agentType cannot be changed", errDocument)
+		return apiv1.UpdateAgentBasicInfoRequest{}, services.AgentIdentityUpdate{}, fmt.Errorf("%w: apiv1.agentType cannot be changed", errDocument)
 	}
 
 	req := apiv1.UpdateAgentBasicInfoRequest{
@@ -215,5 +232,14 @@ func agentUpdateFromDocument(body []byte, stored *models.AgentResponse) (apiv1.U
 	if _, ok := rawSpec["description"]; ok {
 		req.Description = doc.Spec.GetDescription()
 	}
-	return req, nil
+	// An absent identity keeps the stored one (the zero AgentIdentityUpdate); the service refuses null.
+	var identity services.AgentIdentityUpdate
+	if doc.Spec.Identity.IsSet() {
+		requested := doc.Spec.Identity.Get()
+		if requested != nil && stored.Identity != nil && requested.Source != string(stored.Identity.Source) {
+			return apiv1.UpdateAgentBasicInfoRequest{}, identity, fmt.Errorf("%w: spec.identity.source cannot be changed", errDocument)
+		}
+		identity = services.AgentIdentityUpdate{Set: true, Identity: requested}
+	}
+	return req, identity, nil
 }

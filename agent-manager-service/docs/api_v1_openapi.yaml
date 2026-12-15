@@ -1021,7 +1021,10 @@ paths:
         category: Agents
         description: An agent was created in the project.
       summary: Create a new agent
-      description: The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
+      description: >-
+        The project is named by the `ai-control-plane.choreolabs.com/project-id` annotation in metadata.
+        An agent created with spec.identity gets no identity in the control plane's identity provider; the request is refused
+        with 409 when another agent of the organization already uses that identity.
       operationId: createAgent
       requestBody:
         required: true
@@ -1043,7 +1046,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The agent already exists
+          description: The agent already exists, or another agent already uses its identity
           content:
             application/json:
               schema:
@@ -1175,10 +1178,14 @@ paths:
         description: The agent's details were updated. Sent to every environment.
       summary: Update an agent
       description: >-
-        Changes spec.displayName, spec.description and spec.labels.
+        Changes spec.displayName, spec.description, spec.labels and spec.identity.
         metadata.name and the project annotation must name the agent addressed; a changed
         agentType or provisioning is rejected with 400. An absent labels keeps
-        its stored value.
+        its stored value. An absent identity keeps the stored identity; identity null
+        cannot remove a trusted identity, and a changed identity.source is rejected with 400. Setting an identity
+        is refused with 409 when another agent of the organization already uses it, or when
+        the agent already has a control-plane identity (create a new agent with a
+        trusted identity provider instead; in-place migration is unavailable).
       operationId: updateAgent
       requestBody:
         required: true
@@ -1195,6 +1202,12 @@ paths:
                 $ref: "#/components/schemas/AgentDocument"
         "400":
           description: Invalid request
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Another agent already uses the identity, the agent already has credentials the control plane issued, or the agent is being deleted
           content:
             application/json:
               schema:
@@ -1224,6 +1237,12 @@ paths:
           description: Agent deleted successfully
         "404":
           description: Agent not found
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: Agent changed since delete validation; retry the delete
           content:
             application/json:
               schema:
@@ -1599,6 +1618,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The agent's access is decided by its identity provider (identity source trusted_idp); the control plane issues no credentials for it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Agent or environment not found
           content:
@@ -1654,6 +1679,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The agent's access is decided by its identity provider (identity source trusted_idp); the control plane issues no credentials for it
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Agent identity not yet provisioned for this environment
           content:
@@ -1700,6 +1731,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "409":
+          description: The agent's access is decided by its identity provider (identity source trusted_idp); the control plane issues no credentials for it
           content:
             application/json:
               schema:
@@ -1778,7 +1815,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The binding exists but is not currently in `failed` status
+          description: The binding exists but is not currently in `failed` status, or the agent's access is decided by its identity provider (identity source trusted_idp)
           content:
             application/json:
               schema:
@@ -12160,6 +12197,61 @@ components:
           $ref: "#/components/schemas/AgentType"
         labels:
           $ref: "#/components/schemas/Labels"
+        identity:
+          $ref: "#/components/schemas/AgentIdentity"
+    AgentIdentity:
+      type: object
+      nullable: true
+      description: >-
+        The identity the agent already has in a trusted identity provider. For source trusted_idp, the control plane creates no
+        Thunder identity or credentials. The module-backed sources are reserved for later milestones. On update, omitting identity
+        keeps the stored one; null cannot remove a trusted identity, and the source cannot be changed once set. In an organization, two agents'
+        identities from the same issuer conflict when their values agree on every claim both name; identities with no
+        claim in common always conflict. A conflicting identity is refused with 409.
+      required:
+        - source
+        - issuer
+        - claims
+      properties:
+        source:
+          type: string
+          enum: [trusted_idp]
+          x-go-type-name: AgentIdentitySource
+          description: >-
+            The agent's tokens come from a trusted IdP, and that IdP's claims decide its access;
+            ACP creates nothing in Thunder for it. Other sources need the AgentID module.
+        issuer:
+          type: string
+          format: uri
+          maxLength: 512
+          description: >-
+            Exact issuer (iss) of the agent's tokens, kept as given (a trailing slash matters): an absolute https URL
+            with no user info, query, fragment, quotes, backslashes, spaces or control characters.
+        claims:
+          type: array
+          minItems: 1
+          maxItems: 10
+          description: >-
+            The claims that identify the agent in tokens from the issuer, all of which must match. Access and time
+            claims (iss, aud, exp, nbf, iat, jti, scope, scp, roles, groups, permissions) cannot be used, and a claim
+            can appear once.
+          items:
+            $ref: "#/components/schemas/AgentIdentityClaim"
+    AgentIdentityClaim:
+      type: object
+      required:
+        - claim
+        - value
+      properties:
+        claim:
+          type: string
+          pattern: "^[A-Za-z0-9_.:/-]{1,100}$"
+          description: Name of the claim, for example sub or tid.
+        value:
+          type: string
+          minLength: 1
+          maxLength: 256
+          description: Value the claim must have; surrounding spaces are removed.
     AgentProvisioning:
       type: object
       description: How the agent runs. Fixed at creation.
@@ -12478,6 +12570,8 @@ components:
           $ref: "#/components/schemas/HealthChecks"
         labels:
           $ref: "#/components/schemas/Labels"
+        identity:
+          $ref: "#/components/schemas/AgentIdentity"
 
     GitHubAppSource:
       type: object

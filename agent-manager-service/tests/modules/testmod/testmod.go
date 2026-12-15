@@ -109,7 +109,7 @@ func (module) Manifest() modkit.Manifest {
 		},
 		RoleGrants: map[string][]string{"Agent Manager Admin": {"widget:read", "widget:write"}},
 		Subscribes: []string{
-			modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
+			modkit.EventAgentCreated, modkit.EventAgentUpdated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
 			modkit.EventLLMProviderUpdated, modkit.EventMCPServerUpdated, WidgetCreated,
 		},
 		Events: []modkit.EventType{
@@ -318,8 +318,8 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			e.ID, e.Type, e.OrgID, subject).Error
 	}
 	for _, t := range []string{
-		modkit.EventAgentCreated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated, modkit.EventLLMProviderUpdated,
-		modkit.EventMCPServerUpdated, WidgetCreated,
+		modkit.EventAgentCreated, modkit.EventAgentUpdated, modkit.EventAgentDeleted, modkit.EventEnvironmentCreated,
+		modkit.EventLLMProviderUpdated, modkit.EventMCPServerUpdated, WidgetCreated,
 	} {
 		rt.Subscribe(t, record)
 	}
