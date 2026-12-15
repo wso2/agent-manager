@@ -295,7 +295,7 @@ func (module) DeleteHooks(h modkit.Hooks) {
 }
 ```
 
-`OnDelete` takes `Validate` (not for projects) or `Finalize`:
+`OnDelete` takes `Validate` (not for projects) or `Finalize` (not for notification channels):
 
 | Phase | When | Can refuse? |
 |---|---|---|

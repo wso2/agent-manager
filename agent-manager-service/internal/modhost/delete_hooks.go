@@ -53,6 +53,8 @@ func (d *deleteHooks) OnDelete(resource string, phase modkit.Phase, fn modkit.Ho
 		d.errs = append(d.errs, fmt.Errorf("OnDelete %s: phase %q (want %s or %s)", resource, phase, modkit.Validate, modkit.Finalize))
 	case resource == modkit.ResourceProject && phase != modkit.Finalize:
 		d.errs = append(d.errs, fmt.Errorf("OnDelete: projects take only %s hooks", modkit.Finalize))
+	case resource == modkit.ResourceEventDestination && phase != modkit.Validate:
+		d.errs = append(d.errs, fmt.Errorf("OnDelete: notification channels take only %s hooks", modkit.Validate))
 	case resource == modkit.ResourceSubscriptionPlan && phase != modkit.Validate:
 		d.errs = append(d.errs, fmt.Errorf("OnDelete: subscription plans take only %s hooks", modkit.Validate))
 	case fn == nil:

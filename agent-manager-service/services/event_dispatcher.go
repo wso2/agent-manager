@@ -271,9 +271,14 @@ func (d *eventDispatcher) handleDirect(ctx context.Context, msg events.Message, 
 		d.retryFanout(msg, log)
 		return
 	}
-	sent := e
-	sent.Destinations = nil
-	data, err := json.Marshal(sent)
+	// Receivers never see the destinations. The other fields go on as they were written:
+	// encoding e again would turn large numbers in its data into floating point.
+	var fields map[string]json.RawMessage
+	var data []byte
+	if err = json.Unmarshal(msg.Data(), &fields); err == nil {
+		delete(fields, "destinations")
+		data, err = json.Marshal(fields)
+	}
 	if err != nil {
 		log.Error("Dropping an event that cannot be encoded", "error", err)
 		_ = msg.Drop()
