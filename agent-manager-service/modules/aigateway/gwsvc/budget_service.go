@@ -750,12 +750,13 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 	if err := sameKey(req.Key, b.Key); err != nil {
 		return nil, err
 	}
+	// Looked up before the write, so a failure cannot make a stored update look like it failed.
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+	if err != nil {
+		return nil, err
+	}
 	// A budget read back from a view that hid some keys carries "Other keys" for them.
 	if hasOtherKeys(req.Filters, req.Exemptions) {
-		shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
-		if err != nil {
-			return nil, err
-		}
 		req.Filters, req.Exemptions = restoreKeys(req.Filters, req.Exemptions, b.Configuration, shown)
 	}
 	if err := fixedFieldsUnchanged(b, req); err != nil {
@@ -768,7 +769,7 @@ func (s *budgetService) Update(ctx context.Context, ouID, name string, kind apiv
 		DisplayName: req.DisplayName, Description: req.Description, Status: req.Status,
 		Limit:      budgetUpdateLimit{Amount: req.Limit.Amount, Action: req.Limit.Action, BlockAt: req.Limit.BlockAt},
 		Exemptions: req.Exemptions, Warnings: req.Warnings, Labels: req.Labels,
-	})
+	}, shown)
 }
 
 // sameBudgetFilters reports whether two filter lists hold the same filters. Their order does not
@@ -814,7 +815,9 @@ func fixedFieldsUnchanged(b *gwmodels.Budget, req budgetRequest) error {
 }
 
 // update changes a budget's editable fields; Update and Import share it.
-func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Budget, req budgetUpdateRequest) (*apiv1.Budget, error) {
+func (s *budgetService) update(
+	ctx context.Context, ouID string, b *gwmodels.Budget, req budgetUpdateRequest, shown shownKeys,
+) (*apiv1.Budget, error) {
 	name := b.Name
 	cfg := b.Configuration
 	displayName, err := budgetDisplayName(req.DisplayName, name)
@@ -865,7 +868,10 @@ func (s *budgetService) update(ctx context.Context, ouID string, b *gwmodels.Bud
 	modkit.AuditResource(ctx, gwaudit.ResourceBudget, b.ID.String(), name)
 	// After the commit, and not retried: see create.
 	s.gateways.SendBudget(ctx, b, false)
-	return s.committed(ctx, ouID, b), nil
+	// The answer reads as a read does: keys the caller is not shown are "Other keys".
+	view := *b
+	view.Configuration = hideKeys(b.Configuration, shown)
+	return s.committed(ctx, ouID, &view), nil
 }
 
 func (s *budgetService) Delete(ctx context.Context, ouID, name string) error {

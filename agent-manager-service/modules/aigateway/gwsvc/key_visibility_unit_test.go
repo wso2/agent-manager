@@ -19,6 +19,7 @@ package gwsvc
 
 import (
 	"context"
+	"errors"
 	"slices"
 	"testing"
 	"time"
@@ -333,14 +334,26 @@ func TestBudgetService_UpdateKeepsTheKeysTheCallerWasNotShown(t *testing.T) {
 	assert.Equal(t, wantFilters, filters, "the filters are as stored")
 	assert.Equal(t, wantExemptions, exemptions, "so are the exemptions")
 	assert.NotContains(t, append(filters, exemptions...), otherKeys, "the aggregate is never stored")
+	sentFilters, sentExemptions := storedKeyNames(env.sender.last.Configuration)
+	assert.Equal(t, wantFilters, sentFilters, "gateways are sent the names")
+	assert.Equal(t, wantExemptions, sentExemptions)
+	// The answer names what a read does, and no more.
+	answerFilters, answerExemptions := namedKeys(*resp)
+	assert.Equal(t, []string{"team-a", otherKeys, "ops-bot", "standalone-key"}, answerFilters)
+	assert.Equal(t, []string{otherKeys}, answerExemptions)
+	readFilters, readExemptions := namedKeys(read())
+	assert.Equal(t, readFilters, answerFilters)
+	assert.Equal(t, readExemptions, answerExemptions)
 
 	kind = read()
 	kind.Spec.Exemptions = nil
-	_, err = env.svc.Update(ctx, budgetTestOrg, "by-key", kind)
+	resp, err = env.svc.Update(ctx, budgetTestOrg, "by-key", kind)
 	require.NoError(t, err, "taking the entry out takes the references out")
 	filters, exemptions = storedKeyNames(env.store["by-key"].Configuration)
 	assert.Equal(t, wantFilters, filters)
 	assert.Empty(t, exemptions)
+	_, answerExemptions = namedKeys(*resp)
+	assert.Empty(t, answerExemptions)
 
 	kind = read()
 	kind.Spec.Filters = slices.DeleteFunc(kind.Spec.Filters, func(f apiv1.BudgetFilter) bool { return f.GetId() == otherKeys })
@@ -424,4 +437,26 @@ func TestAPIKeyBroadcaster_RefusesTheReservedName(t *testing.T) {
 	_, err = b.broadcastCreateToGateways(nil, "org", "api", artifact, &gwmodels.CreateAPIKeyRequest{Name: "team-a"})
 	require.NoError(t, err)
 	assert.Equal(t, 1, stored, "another name is stored as before")
+}
+
+// What the caller is shown is looked up before the write: a lookup that fails fails the update,
+// and nothing is stored or sent, so a stored update never answers as a failure.
+func TestBudgetService_UpdateFailsBeforeTheWriteWhenVisibilityCannotBeRead(t *testing.T) {
+	ctx := context.Background()
+	env := keyBudget(t, developerPerms())
+	got, err := env.svc.Get(ctx, budgetTestOrg, "by-key")
+	require.NoError(t, err)
+	kind := *got
+	kind.Status = nil
+	inactive := "inactive"
+	kind.Spec.Status = &inactive
+
+	env.apiKeys.ListPermanentByArtifactKindsFunc = func(string, []string) ([]gwmodels.StoredAPIKey, error) {
+		return nil, errors.New("db down")
+	}
+	sent := len(env.sender.sent)
+	_, err = env.svc.Update(ctx, budgetTestOrg, "by-key", kind)
+	require.Error(t, err)
+	assert.NotEqual(t, "inactive", env.store["by-key"].Configuration.Status, "nothing is stored")
+	assert.Len(t, env.sender.sent, sent, "nothing is sent to gateways")
 }

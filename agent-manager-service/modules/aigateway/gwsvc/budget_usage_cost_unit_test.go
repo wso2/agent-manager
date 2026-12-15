@@ -1270,7 +1270,11 @@ const (
 )
 
 // recordingSender records the budgets sent to gateways.
-type recordingSender struct{ sent []string }
+type recordingSender struct {
+	sent []string
+	// last is the budget most recently sent, as the gateways got it.
+	last gwmodels.Budget
+}
 
 func (r *recordingSender) SendBudget(_ context.Context, b *gwmodels.Budget, created bool) {
 	event := "updated"
@@ -1278,6 +1282,7 @@ func (r *recordingSender) SendBudget(_ context.Context, b *gwmodels.Budget, crea
 		event = "created"
 	}
 	r.sent = append(r.sent, event+":"+b.Name+":"+b.Configuration.Status)
+	r.last = *b
 }
 
 func (r *recordingSender) SendBudgetDeleted(_ context.Context, b *gwmodels.Budget) {
