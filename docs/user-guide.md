@@ -169,7 +169,7 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
   --header "Authorization: Bearer $TOKEN"
 ```
 
-The token carries the signed-in user's role, so the tools it can call are that user's. It lasts `FILE_AUTH_TOKEN_TTL` (8 hours) and nothing renews it: when the MCP client starts getting `401`, sign in again and re-add the server with the new token. Use `idp` mode if you would rather not.
+The token carries the signed-in user's role, so the tools it can call are that user's. It lasts `FILE_AUTH_TOKEN_TTL` (8 hours) and nothing renews it: when the MCP client starts getting `401`, sign in again, run `claude mcp remove agent-manager` (the existing registration keeps the expired token, and `claude mcp add` will not replace it), then run the `claude mcp add` command again with the new token. Use `idp` mode if you would rather not.
 
 To sign the API, `amctl` and MCP clients in through another OpenID Connect provider, set `idp.issuer` and `idp.audience`; its tokens must carry `ouId` and `ouHandle`. Permissions are scopes: `amp:<resource>:<action>` for the core's and `amp:<module>:<resource>:<action>` (or `amp:<module>:<action>` for a permission with no resource) for a module's, every part snake_case, with `<module>` the module name with `-` replaced by `_`. See [Connecting another identity provider](../deployments/compose/README.md#connecting-another-identity-provider).
 

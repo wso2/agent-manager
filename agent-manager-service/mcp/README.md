@@ -60,7 +60,15 @@ claude mcp add --transport http agent-manager http://localhost:9000/mcp \
 ```
 
 The token expires after `FILE_AUTH_TOKEN_TTL` (8 hours by default) and is not
-refreshed; sign in again and re-add the server when calls start returning `401`.
+refreshed. When calls start returning `401`, sign in again for a new `TOKEN`,
+remove the old registration, which still holds the expired token, and add the
+server again:
+
+```bash
+claude mcp remove agent-manager
+claude mcp add --transport http agent-manager http://localhost:9000/mcp \
+  --header "Authorization: Bearer $TOKEN"
+```
 
 ## Available tools
 

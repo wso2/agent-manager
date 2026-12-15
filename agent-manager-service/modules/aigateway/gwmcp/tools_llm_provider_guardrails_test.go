@@ -365,6 +365,14 @@ func TestValidateGuardrailParams(t *testing.T) {
 	if err := validateGuardrailParams(map[string]any{"$schema": "http://json-schema.org/draft-04/schema#", "type": "object", "required": []any{"x"}}, map[string]any{}); err != nil {
 		t.Errorf("unsupported schema version: %v", err)
 	}
+	for name, schema := range map[string]map[string]any{
+		"not a schema":   {"type": 5},
+		"unresolved ref": {"$ref": "#/$defs/missing"},
+	} {
+		if err := validateGuardrailParams(schema, map[string]any{}); err != nil {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
 }
 
 // Policies the gateways report beside the guardrails that are not guardrails
@@ -380,5 +388,100 @@ func TestNonGuardrailPoliciesAreRefused(t *testing.T) {
 	})
 	if !failed || saved != nil || !strings.Contains(text, "not a guardrail") {
 		t.Errorf("failed=%v saved=%v: %s", failed, saved, text)
+	}
+}
+
+// A credential the console stored in a guardrail's params is masked in tool
+// output, at any depth and on route entries too; other settings are kept.
+func TestGuardrailOutputRedactsCredentialParams(t *testing.T) {
+	policies := []gwmodels.LLMPolicy{{Name: testGuardrailName, Version: "v1", Paths: []gwmodels.LLMPolicyPath{
+		allRoutes(map[string]any{"apiKey": "sk-stored", "mask": true, "nested": map[string]any{"token": "t-stored", "level": 2}}),
+		chatRoute(map[string]any{"headers": []any{map[string]any{"client_secret": "c-stored"}}, "mask": false}),
+	}}}
+	failed, text, _ := callGuardrailTool(t, policies, "get_llm_provider_guardrails", map[string]any{})
+	if failed {
+		t.Fatalf("tool failed: %s", text)
+	}
+	for _, stored := range []string{"sk-stored", "t-stored", "c-stored"} {
+		if strings.Contains(text, stored) {
+			t.Errorf("output carries stored credential %q: %s", stored, text)
+		}
+	}
+	var out getLLMProviderGuardrailsOutput
+	if err := json.Unmarshal([]byte(text), &out); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	g := out.Guardrails[0]
+	if g.Params["apiKey"] != redactedValue || g.Params["mask"] != true || g.Params["nested"].(map[string]any)["level"] != float64(2) {
+		t.Errorf("all-routes params: %+v", g.Params)
+	}
+	if g.Routes[0].Params["mask"] != false {
+		t.Errorf("route params lost settings: %+v", g.Routes[0].Params)
+	}
+	if policies[0].Paths[0].Params["apiKey"] != "sk-stored" {
+		t.Error("redaction changed the stored policy")
+	}
+}
+
+// The guardrail tools' argument and lookup errors say what to call next.
+func TestGuardrailToolErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		tool string
+		args map[string]any
+		want string
+	}{
+		"get without provider_id": {"get_llm_provider_guardrails", map[string]any{"provider_id": " "}, "list_llm_providers"},
+		"remove without name":     {"remove_llm_provider_guardrail", map[string]any{"name": " "}, "get_llm_provider_guardrails"},
+		"remove unknown version":  {"remove_llm_provider_guardrail", map[string]any{"name": testGuardrailName, "version": "v9"}, "get_llm_provider_guardrails"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			mock := policiesMock{MockToolsetHandler: NewMockToolsetHandler(), policies: testLLMProvider(testProviderID).Configuration.Policies}
+			session := setupTestServerWithToolsets(t, &Tools{LLMProviders: mock})
+			args := map[string]any{"provider_id": testProviderID}
+			for k, v := range tc.args {
+				args[k] = v
+			}
+			res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{Name: tc.tool, Arguments: args})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			text := res.Content[0].(*gomcp.TextContent).Text
+			if !res.IsError || !strings.Contains(text, tc.want) {
+				t.Errorf("isError=%v text=%s, want an error naming %s", res.IsError, text, tc.want)
+			}
+		})
+	}
+}
+
+// providerReadMock fails the provider read, or returns no provider.
+type providerReadMock struct {
+	*MockToolsetHandler
+	err error
+}
+
+func (m providerReadMock) GetLLMProvider(context.Context, string, string) (*gwmodels.LLMProvider, error) {
+	return nil, m.err
+}
+
+func TestGetLLMProviderGuardrailsReadErrors(t *testing.T) {
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"not found":      {gwerr.ErrLLMProviderNotFound, "list_llm_providers"},
+		"empty response": {nil, "empty response"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			session := setupTestServerWithToolsets(t, &Tools{LLMProviders: providerReadMock{MockToolsetHandler: NewMockToolsetHandler(), err: tc.err}})
+			res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{
+				Name: "get_llm_provider_guardrails", Arguments: map[string]any{"provider_id": testProviderID},
+			})
+			if err != nil {
+				t.Fatalf("CallTool: %v", err)
+			}
+			if text := res.Content[0].(*gomcp.TextContent).Text; !res.IsError || !strings.Contains(text, tc.want) {
+				t.Errorf("isError=%v text=%s, want an error naming %q", res.IsError, text, tc.want)
+			}
+		})
 	}
 }

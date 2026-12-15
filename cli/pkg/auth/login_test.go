@@ -205,7 +205,9 @@ func TestLogin_DiscoveryFailure(t *testing.T) {
 // it has no authorization server. Login without --username must say to use it.
 func TestLogin_NoIdentityProvider(t *testing.T) {
 	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		http.Error(w, "protected resource metadata not configured", http.StatusServiceUnavailable)
+		w.Header().Set("Content-Type", "application/json")
+		w.WriteHeader(http.StatusServiceUnavailable)
+		_, _ = w.Write([]byte(`{"message":"file sign-in","code":"IDENTITY_PROVIDER_REQUIRED"}`))
 	}))
 	defer srv.Close()
 	io, _, _, _ := iostreams.Test()
@@ -221,6 +223,24 @@ func TestLogin_NoIdentityProvider(t *testing.T) {
 				t.Errorf("err = %v, want it to name --username", err)
 			}
 		})
+	}
+}
+
+// A 503 without the API's code, from a proxy or an IdP setup that is down, is a
+// discovery failure: it must not send the user to --username.
+func TestLogin_UnavailableMetadataIsNotFileMode(t *testing.T) {
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		http.Error(w, "upstream unavailable", http.StatusServiceUnavailable)
+	}))
+	defer srv.Close()
+	io, _, _, _ := iostreams.Test()
+
+	_, err := Login(context.Background(), LoginOptions{URL: srv.URL, ClientSecret: "s", IO: io})
+	if err == nil || errors.Is(err, ErrNoIdentityProvider) || strings.Contains(err.Error(), "--username") {
+		t.Fatalf("err = %v, want a discovery failure that does not name --username", err)
+	}
+	if !strings.Contains(err.Error(), "503") {
+		t.Errorf("err = %v, want it to carry the status", err)
 	}
 }
 

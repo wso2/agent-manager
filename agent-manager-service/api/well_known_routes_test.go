@@ -187,6 +187,31 @@ func TestWellKnownOAuthProtectedResource_MissingAuthorizationServers(t *testing.
 	}
 }
 
+// In file mode the 503 carries the API's IDENTITY_PROVIDER_REQUIRED code, which
+// tells amctl to sign in with a username rather than read it as a failure.
+func TestWellKnownOAuthProtectedResource_FileModeCode(t *testing.T) {
+	withWellKnownConfig(t, "https://am.example.com", nil, nil)
+	cfg := config.GetConfig()
+	origMode := cfg.AuthMode
+	t.Cleanup(func() { cfg.AuthMode = origMode })
+	cfg.AuthMode = config.AuthModeFile
+
+	mux := setupWellKnownMux()
+	for _, path := range []string{"/.well-known/oauth-protected-resource", "/.well-known/oauth-protected-resource/mcp"} {
+		rec := httptest.NewRecorder()
+		mux.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusServiceUnavailable {
+			t.Fatalf("%s: status %d, want 503", path, rec.Code)
+		}
+		var body struct {
+			Code string `json:"code"`
+		}
+		if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Code != "IDENTITY_PROVIDER_REQUIRED" {
+			t.Errorf("%s: body %q, want code IDENTITY_PROVIDER_REQUIRED", path, rec.Body.String())
+		}
+	}
+}
+
 func TestWellKnownOAuthProtectedResource_MethodNotAllowed(t *testing.T) {
 	withWellKnownConfig(t, "https://am.example.com", []string{"https://idp.example.com"}, nil)
 

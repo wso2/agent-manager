@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"io"
 	"net/http"
 	"net/url"
 	"strings"
@@ -29,9 +30,9 @@ import (
 
 // ErrNoAuthorizationServer is returned when the instance names no OAuth
 // authorization server: its protected-resource metadata lists none, or answers
-// 503 because none is configured. An instance that signs users in from a file
-// does this, since it issues its own tokens and there is nowhere to send a
-// browser.
+// 503 with the API's IDENTITY_PROVIDER_REQUIRED code. An instance that signs
+// users in from a file does this, since it issues its own tokens and there is
+// nowhere to send a browser. Any other 503 is a discovery failure.
 var ErrNoAuthorizationServer = errors.New("the instance advertises no OAuth authorization server")
 
 type ProtectedResourceMetadata struct {
@@ -64,7 +65,7 @@ func Discover(ctx context.Context, baseURL string) (*Discovery, error) {
 	var pr ProtectedResourceMetadata
 	if err := getJSON(ctx, httpc, prURL, &pr); err != nil {
 		var se *statusError
-		if errors.As(err, &se) && se.code == http.StatusServiceUnavailable {
+		if errors.As(err, &se) && se.code == http.StatusServiceUnavailable && se.errCode == errCodeIdentityProviderRequired {
 			return nil, fmt.Errorf("fetch protected-resource metadata: %w: %w", ErrNoAuthorizationServer, err)
 		}
 		return nil, fmt.Errorf("fetch protected-resource metadata: %w", err)
@@ -121,7 +122,14 @@ func getJSON(ctx context.Context, httpc *http.Client, u string, out any) error {
 	defer resp.Body.Close()
 
 	if resp.StatusCode != http.StatusOK {
-		return &statusError{url: u, code: resp.StatusCode}
+		se := &statusError{url: u, code: resp.StatusCode}
+		var body struct {
+			Code string `json:"code"`
+		}
+		if json.NewDecoder(io.LimitReader(resp.Body, 64<<10)).Decode(&body) == nil {
+			se.errCode = body.Code
+		}
+		return se
 	}
 	if err := json.NewDecoder(resp.Body).Decode(out); err != nil {
 		return fmt.Errorf("decode %s: %w", u, err)
@@ -129,10 +137,16 @@ func getJSON(ctx context.Context, httpc *http.Client, u string, out any) error {
 	return nil
 }
 
+// errCodeIdentityProviderRequired is the API's error code for a deployment
+// that signs users in from a file and so has no identity provider.
+const errCodeIdentityProviderRequired = "IDENTITY_PROVIDER_REQUIRED"
+
 // statusError is a metadata request answered with a status other than 200.
+// errCode is the code of the API's JSON error body, when there is one.
 type statusError struct {
-	url  string
-	code int
+	url     string
+	code    int
+	errCode string
 }
 
 func (e *statusError) Error() string { return fmt.Sprintf("GET %s: status %d", e.url, e.code) }

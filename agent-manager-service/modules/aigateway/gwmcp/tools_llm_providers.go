@@ -423,16 +423,18 @@ func routeLabels(paths []gwmodels.LLMPolicyPath) []string {
 
 // toProviderGuardrailItems shows each guardrail with its full scope, so a
 // guardrail the console scoped to single routes never reads as provider-wide.
-// It is never nil, so an empty list is [] in JSON.
+// It is never nil, so an empty list is [] in JSON. Params are copied with
+// credential-named values masked: the console can store a credential in a
+// guardrail's params, and it must not reach the model.
 func toProviderGuardrailItems(policies []gwmodels.LLMPolicy) []providerGuardrailItem {
 	items := make([]providerGuardrailItem, 0, len(policies))
 	for _, p := range policies {
 		g := providerGuardrailItem{Name: p.Name, Version: p.Version}
 		for _, path := range p.Paths {
 			if !isAllRoutesPath(path) {
-				g.Routes = append(g.Routes, guardrailRouteItem{Path: path.Path, Methods: path.Methods, Params: path.Params})
+				g.Routes = append(g.Routes, guardrailRouteItem{Path: path.Path, Methods: path.Methods, Params: redactCredentialParams(path.Params)})
 			} else if !g.AllRoutes {
-				g.AllRoutes, g.Params = true, path.Params
+				g.AllRoutes, g.Params = true, redactCredentialParams(path.Params)
 			}
 		}
 		items = append(items, g)
@@ -615,15 +617,24 @@ func requireAvailableGuardrails(
 // with no schema, or one this validator cannot compile, is not checked here
 // and is left to the gateway.
 func validateGuardrailParams(schema map[string]any, params map[string]any) error {
+	resolved := compileParamsSchema(schema)
+	if resolved == nil {
+		return nil
+	}
+	// params come from the tool's JSON arguments, so they hold the JSON types
+	// the validator expects.
+	return resolved.Validate(params)
+}
+
+// compileParamsSchema compiles a guardrail's parameter schema, or returns nil
+// when there is none or this validator cannot compile it.
+func compileParamsSchema(schema map[string]any) *jsonschema.Resolved {
 	if len(schema) == 0 {
 		return nil
 	}
-	raw, err := json.Marshal(schema)
-	if err != nil {
-		return nil
-	}
 	var s jsonschema.Schema
-	if json.Unmarshal(raw, &s) != nil {
+	raw, err := json.Marshal(schema)
+	if err != nil || json.Unmarshal(raw, &s) != nil {
 		return nil
 	}
 	// The validator knows draft-07 and 2020-12, and the gateways' schemas name
@@ -635,16 +646,7 @@ func validateGuardrailParams(schema map[string]any, params map[string]any) error
 	if err != nil {
 		return nil
 	}
-	// Validate the params as JSON decodes them, as the gateway will see them.
-	raw, err = json.Marshal(params)
-	if err != nil {
-		return err
-	}
-	var instance any
-	if err := json.Unmarshal(raw, &instance); err != nil {
-		return err
-	}
-	return resolved.Validate(instance)
+	return resolved
 }
 
 // credentialParamNames are parameter names, lowercased with separators
@@ -685,6 +687,42 @@ func credentialParam(params map[string]any, prefix string) string {
 		}
 	}
 	return ""
+}
+
+// redactedValue replaces a credential-named param in tool output.
+const redactedValue = "[redacted]"
+
+// redactCredentialParams returns a copy of params with the value of every
+// credential-named key, at any depth, replaced by redactedValue, by the test
+// credentialParam applies. params itself is left as it is.
+func redactCredentialParams(params map[string]any) map[string]any {
+	if params == nil {
+		return nil
+	}
+	out := make(map[string]any, len(params))
+	for name, value := range params {
+		if isCredentialName(name) {
+			out[name] = redactedValue
+			continue
+		}
+		out[name] = redactCredentialValue(value)
+	}
+	return out
+}
+
+func redactCredentialValue(value any) any {
+	switch v := value.(type) {
+	case map[string]any:
+		return redactCredentialParams(v)
+	case []any:
+		items := make([]any, len(v))
+		for i, item := range v {
+			items[i] = redactCredentialValue(item)
+		}
+		return items
+	default:
+		return value
+	}
 }
 
 func isCredentialName(name string) bool {
