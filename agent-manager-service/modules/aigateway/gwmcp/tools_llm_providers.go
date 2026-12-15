@@ -18,10 +18,13 @@ package gwmcp
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strings"
 	"unicode"
+
+	"github.com/google/jsonschema-go/jsonschema"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
@@ -53,6 +56,13 @@ type addLLMProviderToCatalogOutput struct {
 	llmProviderItem
 	Note string `json:"note"`
 }
+type getLLMProviderGuardrailsInput struct {
+	ProviderID string `json:"provider_id"`
+}
+type getLLMProviderGuardrailsOutput struct {
+	ProviderID string                  `json:"provider_id"`
+	Guardrails []providerGuardrailItem `json:"guardrails"`
+}
 type listLLMGuardrailsInput struct {
 	ProviderID string `json:"provider_id,omitempty"`
 	Name       string `json:"name,omitempty"`
@@ -74,11 +84,13 @@ type llmProviderItem struct {
 	InCatalog bool `json:"in_catalog"`
 }
 type guardrailItem struct {
-	Name        string         `json:"name"`
-	Version     string         `json:"version"`
-	DisplayName string         `json:"display_name,omitempty"`
-	Description string         `json:"description,omitempty"`
-	Parameters  map[string]any `json:"parameters,omitempty"`
+	Name        string `json:"name"`
+	Version     string `json:"version"`
+	DisplayName string `json:"display_name,omitempty"`
+	Description string `json:"description,omitempty"`
+	// ParamsSchema is the JSON schema of the guardrail's `params`. It is not
+	// named parameters, which a model then sends in place of params.
+	ParamsSchema map[string]any `json:"params_schema,omitempty"`
 }
 type listLLMGuardrailsOutput struct {
 	Total      int             `json:"total"`
@@ -116,7 +128,7 @@ func guardrailSchema() map[string]any {
 		"version": stringProperty("Required. Guardrail policy version from list_llm_guardrails."),
 		"params": map[string]any{
 			"type": "object",
-			"description": "Optional. Policy parameters, shaped by the `parameters` schema list_llm_guardrails returns for this policy. " +
+			"description": "Policy parameters, checked against the `params_schema` list_llm_guardrails returns for this guardrail when called with its name; most guardrails require some. " +
 				"Never put a credential here (an API key, token, secret or password): such a parameter is refused, and a guardrail that needs one is set in the console.",
 		},
 	}, []string{"name", "version"})
@@ -129,7 +141,7 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 			"Adding a guardrail the provider already has, with the same name and version, updates its all-routes settings; " +
 			"routes the guardrail was scoped to in the console are kept. A different version of a guardrail already on the provider is refused. " +
 			"The provider is redeployed to the gateways it is already on so the change takes effect. " +
-			"Call list_llm_guardrails for valid guardrails and get_llm_provider to see the current ones.",
+			"Call list_llm_guardrails for valid guardrails and get_llm_provider_guardrails to see the current ones.",
 		InputSchema: createSchema(map[string]any{
 			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
 			"guardrails":  arrayProperty("Required. Guardrails to add or replace.", guardrailSchema()),
@@ -141,10 +153,10 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 		Description: "Remove a guardrail from an LLM provider's routes, by name. " +
 			"Only the all-routes guardrail is removed: routes the guardrail was scoped to in the console are kept, and are removed in the console. " +
 			"The provider is redeployed to the gateways it is already on so the change takes effect. " +
-			"Call get_llm_provider to see the provider's current guardrails.",
+			"Call get_llm_provider_guardrails to see the provider's current guardrails.",
 		InputSchema: createSchema(map[string]any{
 			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
-			"name":        stringProperty("Required. Name of the guardrail to remove, as get_llm_provider lists it."),
+			"name":        stringProperty("Required. Name of the guardrail to remove, as get_llm_provider_guardrails lists it."),
 			"version":     stringProperty("Optional. Version of the guardrail to remove; required when the provider has more than one version of it."),
 		}, []string{"provider_id", "name"}),
 	}, gwaudit.LLMProviderUpdate, removeLLMProviderGuardrail(t.LLMProviders), gwperm.LLMProviderGatewayUpdate)
@@ -160,10 +172,20 @@ func (t *Tools) registerLLMProviderTools(reg Registrar) {
 	}, gwaudit.LLMProviderUpdate, addLLMProviderToCatalog(t.LLMProviders), gwperm.LLMProviderGatewayUpdate)
 
 	addTool(reg, toolDef{
+		Name: "get_llm_provider_guardrails",
+		Description: "Get the guardrails an LLM provider enforces for every agent that uses it, each with its version and params. " +
+			"`all_routes` is true for a guardrail on every route; `routes` are the single routes it was scoped to in the console. " +
+			"Use the names it returns with remove_llm_provider_guardrail, or with add_llm_provider_guardrails to change a guardrail's params.",
+		InputSchema: createSchema(map[string]any{
+			"provider_id": stringProperty("Required. LLM provider id from list_llm_providers."),
+		}, []string{"provider_id"}),
+	}, gwaudit.LLMProviderRead, getLLMProviderGuardrails(t.LLMProviders), gwperm.LLMProviderGatewayRead)
+
+	addTool(reg, toolDef{
 		Name: "list_llm_guardrails",
 		Description: "List the guardrails the organization's gateways can enforce on LLM traffic, such as PII masking, word-count or content-length checks. " +
 			"Without `name` it returns each guardrail's name, version and description. " +
-			"Call it again with `name` to get that guardrail's parameter schema, which says what `params` it takes. " +
+			"Call it again with `name` to get that guardrail's `params_schema`, the JSON schema its `params` must match. " +
 			"Use the results as `guardrails` in add_llm_provider_guardrails or attach_llm_provider_to_agent.",
 		InputSchema: createSchema(map[string]any{
 			"provider_id": stringProperty("Optional. LLM provider id; limits the result to guardrails on the gateways that provider is deployed to."),
@@ -219,7 +241,7 @@ func removeLLMProviderGuardrail(handler LLMProviderToolsetHandler) func(context.
 			return nil, fmt.Errorf("provider_id is required. Call list_llm_providers to see valid providers")
 		}
 		if name == "" {
-			return nil, fmt.Errorf("name is required. Call get_llm_provider to see the provider's guardrails")
+			return nil, fmt.Errorf("name is required. Call get_llm_provider_guardrails to see the provider's guardrails")
 		}
 		return updateProviderGuardrails(ctx, toolName, handler, providerID, func(current []gwmodels.LLMPolicy) ([]gwmodels.LLMPolicy, error) {
 			match := -1
@@ -232,9 +254,9 @@ func removeLLMProviderGuardrail(handler LLMProviderToolsetHandler) func(context.
 			}
 			switch {
 			case match < 0 && version != "":
-				return nil, fmt.Errorf("%s: provider %q has no guardrail %q at version %s. Call get_llm_provider to see its guardrails", toolName, providerID, name, version)
+				return nil, fmt.Errorf("%s: provider %q has no guardrail %q at version %s. Call get_llm_provider_guardrails to see its guardrails", toolName, providerID, name, version)
 			case match < 0:
-				return nil, fmt.Errorf("%s: provider %q has no guardrail named %q. Call get_llm_provider to see its guardrails", toolName, providerID, name)
+				return nil, fmt.Errorf("%s: provider %q has no guardrail named %q. Call get_llm_provider_guardrails to see its guardrails", toolName, providerID, name)
 			case len(versions) > 1:
 				return nil, fmt.Errorf("%s: provider %q has versions %s of %q. Pass version to choose one", toolName, providerID, strings.Join(versions, ", "), name)
 			}
@@ -253,6 +275,27 @@ func removeLLMProviderGuardrail(handler LLMProviderToolsetHandler) func(context.
 			}
 			return append(next, current[match+1:]...), nil
 		})
+	}
+}
+
+func getLLMProviderGuardrails(handler LLMProviderToolsetHandler) func(context.Context, getLLMProviderGuardrailsInput) (any, error) {
+	return func(ctx context.Context, input getLLMProviderGuardrailsInput) (any, error) {
+		const toolName = "get_llm_provider_guardrails"
+		providerID := strings.TrimSpace(input.ProviderID)
+		if providerID == "" {
+			return nil, fmt.Errorf("provider_id is required. Call list_llm_providers to see valid providers")
+		}
+		provider, err := handler.GetLLMProvider(ctx, modkit.OrgID(ctx), providerID)
+		if err != nil {
+			return nil, wrapToolError(toolName, err)
+		}
+		if provider == nil {
+			return nil, fmt.Errorf("%s: provider service returned an empty response", toolName)
+		}
+		return getLLMProviderGuardrailsOutput{
+			ProviderID: provider.Configuration.Handle,
+			Guardrails: toProviderGuardrailItems(provider.Configuration.Policies),
+		}, nil
 	}
 }
 
@@ -414,7 +457,7 @@ func listLLMGuardrails(handler LLMProviderToolsetHandler) func(context.Context, 
 		if name := strings.TrimSpace(input.Name); name != "" {
 			for _, p := range policies {
 				if p.Name == name && !nonGuardrailPolicies[p.Name] {
-					item := guardrailItem{Name: p.Name, Version: p.Version, DisplayName: p.DisplayName, Description: p.Description, Parameters: p.Parameters}
+					item := guardrailItem{Name: p.Name, Version: p.Version, DisplayName: p.DisplayName, Description: p.Description, ParamsSchema: p.Parameters}
 					return listLLMGuardrailsOutput{Total: 1, Guardrails: []guardrailItem{item}}, nil
 				}
 			}
@@ -466,6 +509,27 @@ var nonGuardrailPolicies = map[string]bool{
 	"request-rewrite":          true,
 	"set-headers":              true,
 	"subscription-validation":  true,
+	// Auth to the upstream, request transformation and routing.
+	"aws-authentication":                 true,
+	"oauth2-generator":                   true,
+	"opaque-token-auth":                  true,
+	"interceptor-service":                true,
+	"openai-to-anthropic-transformer":    true,
+	"openai-to-azure-openai-transformer": true,
+	"openai-to-bedrock-transformer":      true,
+	"openai-to-gemini-transformer":       true,
+	"openai-to-mistral-transformer":      true,
+	"llm-header-router":                  true,
+	"model-round-robin":                  true,
+	"model-weighted-round-robin":         true,
+	"typesafe-jev-model-routing":         true,
+	// Cost tracking, as llm-cost.
+	"azure-llm-cost": true,
+	// MCP-only.
+	"mcp-spec-validation":                       true,
+	"typesafe-jev-mcp-tool-intent-verification": true,
+	"typesafe-jev-mcp-tool-result-screening":    true,
+	"typesafe-jev-tool-filtering":               true,
 }
 
 func toLLMProviderItem(p *gwmodels.LLMProvider) llmProviderItem {
@@ -515,10 +579,12 @@ func requireAvailableGuardrails(
 		}
 	}
 	versions := map[string][]string{}
+	schemas := map[string]map[string]any{}
 	if resp != nil {
 		for _, p := range resp.List {
 			if !nonGuardrailPolicies[p.Name] {
 				versions[p.Name] = append(versions[p.Name], p.Version)
+				schemas[p.Name+"@"+p.Version] = p.Parameters
 			}
 		}
 	}
@@ -535,8 +601,50 @@ func requireAvailableGuardrails(
 			return fmt.Errorf("%s: %s version %s is not available on the provider's gateways; available: %s version %s",
 				toolName, g.Name, g.Version, g.Name, strings.Join(available, ", "))
 		}
+		if err := validateGuardrailParams(schemas[g.Name+"@"+g.Version], g.Paths[0].Params); err != nil {
+			return fmt.Errorf("%s: params of %s do not match its params_schema: %v. "+
+				"Call list_llm_guardrails with name %q to see the schema", toolName, g.Name, err, g.Name)
+		}
 	}
 	return nil
+}
+
+// validateGuardrailParams checks params against the guardrail's parameter
+// schema, so a guardrail the gateway would refuse, or run with missing
+// settings, is not saved and pushed to the provider's gateways. A guardrail
+// with no schema, or one this validator cannot compile, is not checked here
+// and is left to the gateway.
+func validateGuardrailParams(schema map[string]any, params map[string]any) error {
+	if len(schema) == 0 {
+		return nil
+	}
+	raw, err := json.Marshal(schema)
+	if err != nil {
+		return nil
+	}
+	var s jsonschema.Schema
+	if json.Unmarshal(raw, &s) != nil {
+		return nil
+	}
+	// The validator knows draft-07 and 2020-12, and the gateways' schemas name
+	// no draft; one that names another is left to the gateway.
+	if s.Schema != "" && !strings.Contains(s.Schema, "draft-07") && !strings.Contains(s.Schema, "2020-12") {
+		return nil
+	}
+	resolved, err := s.Resolve(nil)
+	if err != nil {
+		return nil
+	}
+	// Validate the params as JSON decodes them, as the gateway will see them.
+	raw, err = json.Marshal(params)
+	if err != nil {
+		return err
+	}
+	var instance any
+	if err := json.Unmarshal(raw, &instance); err != nil {
+		return err
+	}
+	return resolved.Validate(instance)
 }
 
 // credentialParamNames are parameter names, lowercased with separators

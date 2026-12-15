@@ -79,6 +79,26 @@ const NON_GUARDRAIL_POLICY_EXCLUDELIST = new Set([
   "request-rewrite",
   "set-headers",
   "subscription-validation",
+  // Upstream auth, request transformation and routing, cost tracking and
+  // MCP-only policies the gateway manifest also reports (2026-12-15).
+  "aws-authentication",
+  "oauth2-generator",
+  "opaque-token-auth",
+  "interceptor-service",
+  "openai-to-anthropic-transformer",
+  "openai-to-azure-openai-transformer",
+  "openai-to-bedrock-transformer",
+  "openai-to-gemini-transformer",
+  "openai-to-mistral-transformer",
+  "llm-header-router",
+  "model-round-robin",
+  "model-weighted-round-robin",
+  "typesafe-jev-model-routing",
+  "azure-llm-cost",
+  "mcp-spec-validation",
+  "typesafe-jev-mcp-tool-intent-verification",
+  "typesafe-jev-mcp-tool-result-screening",
+  "typesafe-jev-tool-filtering",
 ]);
 
 // Tier 2: Hidden by default — require external system config.

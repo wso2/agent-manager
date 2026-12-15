@@ -33,6 +33,11 @@ func NewLLMProviderHandler(providerSvc *gwsvc.LLMProviderService, deploymentSvc 
 	return &LLMProviderHandler{providerSvc: providerSvc, deploymentSvc: deploymentSvc}
 }
 
+// GetLLMProvider reads the provider by handle or UUID.
+func (h *LLMProviderHandler) GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error) {
+	return h.providerSvc.Get(ctx, providerID, ouID)
+}
+
 // AddLLMProviderToCatalog puts the provider back in the catalog, the console's
 // catalog toggle, resolving the handle or UUID to the UUID the toggle keys on.
 // A provider already in the catalog is returned as it is.

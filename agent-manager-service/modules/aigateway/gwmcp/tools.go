@@ -41,6 +41,8 @@ type DeploymentToolsetHandler interface {
 }
 
 type LLMProviderToolsetHandler interface {
+	// GetLLMProvider reads a provider by handle or UUID.
+	GetLLMProvider(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error)
 	ListLLMGuardrails(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMPolicyAvailabilityResponse, error)
 	// AddLLMProviderToCatalog puts a provider back in the catalog.
 	AddLLMProviderToCatalog(ctx context.Context, ouID string, providerID string) (*gwmodels.LLMProvider, error)
