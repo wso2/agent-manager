@@ -98,6 +98,8 @@ AMP stores its data in SQLite by default, and the API creates and migrates its t
 
 To use PostgreSQL, bring your own server: the bundle doesn't include one. Before the first start, create the tables from the bundle's `db/postgres/schema.sql` as the database's owner, give AMP a login that only reads and writes data, and set the `db:` block in `amp.yaml` to that login. [The PostgreSQL README](../deployments/compose/db/postgres/README.md) has the steps and the privileges. AMP never changes a PostgreSQL schema, and refuses to start against one that doesn't match its release.
 
+SQL Server works the same way: SQL Server 2025, or SQL Server 2022 at the oldest. Create the tables from the bundle's `db/sqlserver/schema.sql`, turn on the two row-versioning settings AMP needs (`READ_COMMITTED_SNAPSHOT` and `ALLOW_SNAPSHOT_ISOLATION`), and set `db.driver: sqlserver` in `amp.yaml`; a host alone means PostgreSQL. [The SQL Server README](../deployments/compose/db/sqlserver/README.md) has the steps, the settings and the privileges. AMP never changes a SQL Server schema either, and refuses to start without those settings or against a schema that doesn't match its release.
+
 Switching databases later does not copy data across.
 
 ## Sign in
@@ -226,11 +228,11 @@ Run these from the bundle's folder:
 | Start again | `docker compose up -d --wait` |
 | Follow logs | `docker compose logs -f` (or name a service, such as `amp-api`) |
 | See what's running | `docker compose ps` |
-| Delete everything, including users and data | `docker compose down -v` (your own PostgreSQL is not touched) |
+| Delete everything, including users and data | `docker compose down -v` (your own PostgreSQL or SQL Server is not touched) |
 
 ### Upgrade
 
-Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL, apply the schema changes the release notes list before starting the new stack.
+Download and unpack the new bundle in a new folder, and copy your `amp.yaml` changes into it. Make its `.env` from the new bundle's `.env.example`, which pins the new release's images, and carry over only the settings you changed yourself, such as ports or `COMPOSE_PROJECT_NAME`; copying the old `.env` whole would keep the old images. Then stop the old stack and start the new one with `docker compose up -d --wait`. Keep the same `COMPOSE_PROJECT_NAME`, so the new stack uses the same data volumes, including the generated secrets. The API migrates SQLite on start. On PostgreSQL or SQL Server, apply the schema changes the release notes list before starting the new stack.
 
 ### Rotate the encryption key
 
@@ -255,7 +257,7 @@ New secrets are sealed with the new key, and each existing one is resealed the n
 
 ### Back up
 
-Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite or PostgreSQL), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`.
+Stop AMP before copying its data, and keep the generated secrets with it: without the encryption key, stored secrets can't be read. Back up the Docker volumes named after `COMPOSE_PROJECT_NAME` (default `amp`): the AMP database (SQLite, or your PostgreSQL or SQL Server), `amp-secrets`, ThunderID's database and the gateway's state, and your `amp.yaml`.
 
 ## Troubleshooting
 

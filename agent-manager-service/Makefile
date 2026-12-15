@@ -27,9 +27,9 @@ wire: ## Run wire code gen.
 	@echo "Wire code gen done"
 
 .PHONY: schema
-schema: ## Render the schema files into the per-database migrations, then the PostgreSQL schema file.
+schema: ## Render the schema files into the per-database migrations, then the PostgreSQL and SQL Server schema files.
 	@go run ./db_migrations/schema/cmd/schemagen
-	@go run ./cmd/gen-postgres-schema ../deployments/compose/db/postgres/schema.sql
+	@go run ./cmd/gen-db-schema ..
 
 .PHONY: gen-instrumentation-contract
 gen-instrumentation-contract: ## Regenerate the instrumentation-matrix JSON schemas from cmd/gen-instrumentation-contract.

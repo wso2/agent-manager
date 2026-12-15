@@ -34,14 +34,15 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
 	"github.com/google/uuid"
-	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlnames"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
 
@@ -286,7 +287,7 @@ func (s *MCPProxyService) Create(ctx context.Context, orgUUID, createdBy string,
 		if rejected := mcpDeployRejection(err); rejected != nil {
 			return nil, rejected
 		}
-		if mapped := s.mapMCPProxyWriteError(err, handle, orgUUID); mapped != nil {
+		if mapped := mapMCPProxyWriteError(err); mapped != nil {
 			return nil, mapped
 		}
 		return nil, fmt.Errorf("failed to create MCP proxy: %w", err)
@@ -639,7 +640,7 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 		if errors.Is(err, gwerr.ErrMCPProxyNotFound) {
 			return nil, err
 		}
-		if mapped := s.mapMCPProxyWriteError(err, handle, orgUUID); mapped != nil {
+		if mapped := mapMCPProxyWriteError(err); mapped != nil {
 			return nil, mapped
 		}
 		return nil, fmt.Errorf("failed to update MCP proxy: %w", err)
@@ -1864,33 +1865,33 @@ func (s *MCPProxyService) persistMCPEndpoints(ctx context.Context, tx *gorm.DB, 
 	return nil
 }
 
-// mapMCPProxyWriteError maps Postgres unique-violation errors from the write path to
-// friendly sentinels. It distinguishes the proxy-handle collision (uq_artifact_handle_ou_id)
-// from the name+version collision (uq_artifact_name_version_ou_id) and the
-// environment-already-bound collision (uq_proxy_env_single / uq_endpoint_env). Returns nil
-// when err is not a recognized unique violation, so the caller falls back to a generic error.
-//
-// uq_artifact_handle_ou_id is a table-wide constraint shared by every artifact kind (LLM
-// providers, MCP proxies, ...), not just MCP proxies — a handle collision with a
-// differently-kinded artifact must not be reported as "MCP proxy already exists". handle
-// and orgUUID let it resolve the conflicting artifact's actual kind before deciding.
-func (s *MCPProxyService) mapMCPProxyWriteError(err error, handle, orgUUID string) error {
-	var pgErr *pgconn.PgError
-	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {
+// The generated schema's names for the constraints mapMCPProxyWriteError recognizes.
+var (
+	uqProxyEnv = sqlnames.Constraint("uq", "mod_ai_gateway_mcp_proxy_endpoint_environments",
+		[]string{"mcp_proxy_id", "environment_id"})
+	pkEndpointEnv       = sqlnames.Constraint("pk", "mod_ai_gateway_mcp_proxy_endpoint_environments", nil)
+	uqEndpointHandle    = sqlnames.Constraint("uq", "mod_ai_gateway_mcp_proxy_endpoints", []string{"mcp_proxy_id", "handle"})
+	uqArtifactHandle    = sqlnames.Constraint("uq", "mod_ai_gateway_artifacts", []string{"org_id", "kind", "handle"})
+	uqArtifactNameVersn = sqlnames.Constraint("uq", "mod_ai_gateway_artifacts", []string{"org_id", "kind", "name", "version"})
+)
+
+// mapMCPProxyWriteError maps unique violations from the write path to friendly sentinels. It distinguishes the
+// proxy-handle collision from the name+version collision and the environment-already-bound collision (one proxy, or
+// one endpoint, bound to an environment twice). Returns nil when err is not a recognized unique violation, so the
+// caller falls back to a generic error.
+func mapMCPProxyWriteError(err error) error {
+	if !dberr.IsDuplicateKey(err) {
 		return nil
 	}
-	switch pgErr.ConstraintName {
-	case "uq_proxy_env_single", "uq_endpoint_env":
+	switch dberr.ConstraintName(err) {
+	case uqProxyEnv, pkEndpointEnv:
 		return fmt.Errorf("%w", gwerr.ErrMCPEnvAlreadyBound)
-	case "uq_mcp_endpoint_handle":
+	case uqEndpointHandle:
 		return fmt.Errorf("%w: duplicate endpoint id", httpx.ErrInvalidInput)
-	case "uq_artifact_handle_ou_id":
-		if conflicting, getErr := s.artifactRepo.GetByHandle(handle, orgUUID); getErr == nil &&
-			conflicting != nil && conflicting.Kind != gwmodels.KindMCPProxy {
-			return fmt.Errorf("%w: handle already in use by another artifact: %w", gwerr.ErrArtifactExists, gwerr.ErrMCPProxyHandleInUse)
-		}
+	case uqArtifactHandle:
+		// The key holds per artifact kind, so the handle is another MCP proxy's.
 		return fmt.Errorf("%w: handle already in use: %w", gwerr.ErrMCPProxyExists, gwerr.ErrMCPProxyHandleInUse)
-	case "uq_artifact_name_version_ou_id":
+	case uqArtifactNameVersn:
 		return fmt.Errorf("%w: another artifact already uses this name and version", httpx.ErrInvalidInput)
 	default:
 		return nil

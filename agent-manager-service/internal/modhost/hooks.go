@@ -31,6 +31,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 var _ coreext.Extensions = (*Host)(nil)
@@ -145,8 +146,10 @@ var savepoints atomic.Uint64
 // The hook's deadline never reaches the core's own statements: on PostgreSQL a
 // cancelled statement closes the connection and with it the transaction, so
 // there the hook's statements run uncancelled and the server's
-// statement_timeout bounds them instead. On SQLite cancelling only interrupts
-// the statement.
+// statement_timeout bounds them instead (dbx.BoundStatements). On SQLite and
+// SQL Server the hook's statements are cancelled at the deadline; when SQL
+// Server ends the whole transaction for it, the hook fails with that error and
+// nothing more runs on the transaction.
 func (op *operation) call(ctx context.Context, tx *gorm.DB, e hookEntry, req modkit.HookRequest) error {
 	deadline := time.Now().Add(modkit.HookTimeout)
 	if op.deadline.Before(deadline) {
@@ -165,11 +168,11 @@ func (op *operation) call(ctx context.Context, tx *gorm.DB, e hookEntry, req mod
 			return fmt.Errorf("module %s: opening a savepoint: %w", e.module, err)
 		}
 		stmtCtx := hctx
-		if op.h.driver == "postgres" {
-			ms := max(time.Until(deadline).Milliseconds(), 1)
-			if err := core.Exec(fmt.Sprintf("SET LOCAL statement_timeout = %d", ms)).Error; err != nil {
-				return fmt.Errorf("module %s: bounding the hook's statements: %w", e.module, err)
-			}
+		cancelStatements, err := dbx.BoundStatements(core, deadline)
+		if err != nil {
+			return fmt.Errorf("module %s: bounding the hook's statements: %w", e.module, err)
+		}
+		if !cancelStatements {
 			stmtCtx = context.WithoutCancel(hctx)
 		}
 		conn.inner = core.Statement.ConnPool
@@ -199,16 +202,21 @@ func (op *operation) call(ctx context.Context, tx *gorm.DB, e hookEntry, req mod
 
 	if tx != nil {
 		if err == nil {
-			if op.h.driver == "postgres" {
-				err = core.Exec("SET LOCAL statement_timeout TO DEFAULT").Error
-			}
+			err = dbx.UnboundStatements(core)
 			if err == nil {
-				err = core.Exec("RELEASE SAVEPOINT " + sp).Error
+				err = dbx.ReleaseSavepoint(core, sp)
 			}
 		}
 		if err != nil {
-			if rbErr := core.RollbackTo(sp).Error; rbErr != nil {
+			rbErr := dbx.RollbackToSavepoint(core, sp)
+			if rbErr != nil && !errors.Is(rbErr, dbx.ErrTxEnded) {
 				return fmt.Errorf("module %s: %w (and undoing its writes failed: %w)", e.module, err, rbErr)
+			}
+			// The core's own statements are not the hook's to bound; on SQL Server the limit outlives the savepoint.
+			if rbErr == nil {
+				if ubErr := dbx.UnboundStatements(core); ubErr != nil {
+					return fmt.Errorf("module %s: %w (and clearing its statement limit failed: %w)", e.module, err, ubErr)
+				}
 			}
 		}
 	}

@@ -160,7 +160,7 @@ tables:
   ```
 
 - On SQLite, `amp serve` applies the core's migrations on start, then every compiled-in module's in name order, whether the module is on or off, with one runner (`internal/migrate`). Each applied file is recorded in `schema_migrations` (component, version, checksum) with a sha256 checksum. The runner refuses an applied file that was edited, a recorded file the binary doesn't have (a database newer than the binary), a new file that sorts before an applied one, and any statement that touches a table outside the module's prefix. Add a new file; never edit one. On PostgreSQL the server applies nothing: `make schema` renders the core's and every first-party module's migrations, with their `schema_migrations` rows, into `deployments/compose/db/postgres/schema.sql`, which the operator applies. Either way, a server won't start while a migration it carries is unrecorded.
-- Queries you write in Go follow the [database rules](database-schema.md#rules): one SQL text for SQLite and PostgreSQL, no `ON CONFLICT`, no row-lock clauses, no database-specific functions. `db/portability_test.go` checks the repository for them; `pkg/dbx` has the portable helpers (claims, upserts, row locks).
+- Queries you write in Go follow the [database rules](database-schema.md#rules): one SQL text for SQLite, PostgreSQL and SQL Server, no `ON CONFLICT`, no row-lock clauses, no raw `LIMIT`, no database-specific functions. `db/portability_test.go` checks the repository for them; `pkg/dbx` has the portable helpers (claims, upserts, row locks).
 
 ### Stores outside the core database
 
@@ -516,7 +516,7 @@ Everything else under `agent-manager-service/` is the core (`services`, `reposit
 | `pkg/httpx` | JSON success and error responses, `ValidationError`, the classification errors (`ErrInvalidInput`, `ErrNotFound`, ...), the generic error codes, and `ClientIP` (the caller's address, leftmost `X-Forwarded-For` hop). |
 | `pkg/aesgcm` | `Encrypt` and `Decrypt` bytes with AES-256-GCM under a 32-byte key you pass in. |
 | `pkg/dbx` | Portable SQL helpers on a `*gorm.DB` you pass in: `InsertIfAbsent`, `Upsert`, `ClaimRows`, `TryLock` (a lease row in a table you name, such as your module's own `mod_<module>_locks`), `LockRow(s)`, keyset pages (`After`), `Chunks`, `JSON`, `Now`. |
-| `pkg/dberr` | Classifies driver errors (duplicate key, foreign key, ...) the same way on SQLite and PostgreSQL. |
+| `pkg/dberr` | Classifies driver errors (duplicate key, foreign key, ...) the same way on SQLite, PostgreSQL and SQL Server. |
 | `pkg/sqlitedialect` | The GORM SQLite dialect the core opens databases with. |
 | `pkg/ssrf` | Checks that an outbound URL points at a public host, and `ErrInvalidURL`. |
 | `pkg/oidc` | Fetches an OpenID Connect discovery document (issuer, JWKS, token and registration endpoints) through `pkg/ssrf`. |
@@ -680,7 +680,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`modkit.Principal`](#routes) has `User` and `ClientID` and no `Role` | AMP 2.x grants scopes, not one role; `rt.Can` answers permission questions. |
 | [`WorkloadSpec`](#workloads) has no `Isolation` or `Egress` | No AMP 2.x workload needs them yet. |
 | The PoC's `Workload`/`Service`/`Job` are `WorkloadSpec`/`WorkloadService`/`WorkloadJob`; its `Claims`/`ClaimsFrom` are `modkit.Workload`/`WorkloadFrom` (`Name`, `Instance`, `OrgID`) | The workload a token belongs to is what handlers need; scopes are checked by the host. |
-| [`Runtime.DB()`](#data) is a `*gorm.DB` on SQLite and PostgreSQL, with migrations written as YAML and rendered per database ([Migrations](#migrations)) | AMP 2.x runs on both databases; the PoC is PostgreSQL only (`*pgxpool.Pool`). |
+| [`Runtime.DB()`](#data) is a `*gorm.DB` on SQLite, PostgreSQL and SQL Server, with migrations written as YAML and rendered per database ([Migrations](#migrations)) | AMP 2.x runs on all three databases; the PoC is PostgreSQL only (`*pgxpool.Pool`). |
 | `modkit.Agent` adds `OrgID`, `ProjectID`, `ProjectName` and `Provisioning`, and drops `Description` | Hooks and lookups need the agent's place and how it is provisioned. |
 | The PoC's `DevWorkloads`/`DevEnv` and `WriteJSON`/`WriteError` are not carried over | There is no dev workload runner; handlers use `pkg/httpx`. |
 | [Workload tokens](#heartbeat) are RS256 with the core's agent-token key, not EdDSA | The runtimes already trust that key. |

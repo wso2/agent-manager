@@ -159,14 +159,10 @@ func equalPtr(a, b *string) bool {
 	return *a == *b
 }
 
-// likeEscape is the escape character of a search's LIKE pattern.
-const likeEscape = "!"
-
 func (r *modelPriceRepository) filtered(ctx context.Context, orgID string, f ModelPriceFilter) *gorm.DB {
 	q := r.db.WithContext(ctx).Model(&gwmodels.ModelPrice{}).Where("org_id = ?", orgID)
 	if search := strings.ToLower(strings.TrimSpace(f.Search)); search != "" {
-		escaped := strings.NewReplacer(likeEscape, likeEscape+likeEscape, "%", likeEscape+"%", "_", likeEscape+"_").Replace(search)
-		q = q.Where("LOWER(model) LIKE ? ESCAPE '"+likeEscape+"'", "%"+escaped+"%")
+		q = q.Where("LOWER(model) LIKE ? "+dbx.LikeEscape, dbx.LikePattern(search))
 	}
 	if provider := strings.TrimSpace(f.Provider); provider != "" {
 		q = q.Where("provider = ?", provider)

@@ -381,6 +381,19 @@ func TestModuleCannotNestATransaction(t *testing.T) {
 	assert.False(t, p, "the unit failed, so nothing committed")
 }
 
+// SQL Server's savepoint statements are refused too, however a module spells them.
+func TestModuleCannotUseSQLServerSavepoints(t *testing.T) {
+	for _, stmt := range []string{"SAVE TRANSACTION sp1", "save tran sp1", "ROLLBACK TRANSACTION sp1", "  rollback tran sp1"} {
+		t.Run(stmt, func(t *testing.T) {
+			f := newUnitFixture(t, "ai-gateway")
+			err := f.m.Do(f.ctx, func(ctx context.Context, u modkit.ManagedTx) error {
+				return u.Tx().Exec(stmt).Error
+			})
+			require.ErrorIs(t, err, errNestedInUnit)
+		})
+	}
+}
+
 type referenceVault struct{ *vaulttest.External }
 
 func (v referenceVault) Reserve(ref vault.Ref) (string, error) {

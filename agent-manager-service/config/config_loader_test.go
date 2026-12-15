@@ -407,7 +407,7 @@ func TestValidatePostgresTLSConfig(t *testing.T) {
 
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			cfg := &Config{POSTGRESQL: POSTGRESQL{SSLMode: tc.sslMode}}
+			cfg := &Config{DBServer: DBServer{SSLMode: tc.sslMode}}
 			r := &configReader{}
 			validatePostgresTLSConfig(cfg, r)
 
