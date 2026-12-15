@@ -116,6 +116,22 @@ func audited() context.Context {
 	return audit.WithRecorder(context.Background(), audit.NewNoopRecorder())
 }
 
+// denials is a recorder that keeps the reason of each refusal it is given.
+type denials struct {
+	audit.Recorder
+	mu      sync.Mutex
+	reasons []any
+}
+
+func (d *denials) Record(_ context.Context, e audit.Event) {
+	if e.Outcome == audit.OutcomeSuccess {
+		return
+	}
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	d.reasons = append(d.reasons, e.Details["reason"])
+}
+
 type heartbeatReply struct {
 	code  int
 	ok    modhost.HeartbeatResponse
@@ -489,4 +505,70 @@ func TestFakeWorkloadFollowsChangedEndpoints(t *testing.T) {
 		"hello from " + strings.TrimPrefix(first.URL, "http://"),
 		"hello from " + strings.TrimPrefix(second.URL, "http://"),
 	}, f.greetings)
+}
+
+// TestCheckIn: a module checks in a service workload on a connection it keeps
+// open, with no heartbeat: a live credential of its own records the instance,
+// which health then shows; any other credential is refused, and each refusal
+// of a credential or a protocol is audited.
+func TestCheckIn(t *testing.T) { eachDatabase(t, checkIn) }
+
+func checkIn(t *testing.T, d database) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	var rt modkit.Runtime
+	run := runnerModule("t-run")
+	routes := run.start
+	run.start = func(r modkit.Runtime) error {
+		rt = r
+		return routes(r)
+	}
+	plain := manifest("t-plain")
+	plain.Workloads = []modkit.WorkloadSpec{{Name: "w", Kind: modkit.WorkloadService, Scopes: []string{"s"}, Protocols: []string{"p/v1"}}}
+	h, g := replica(t, ctx, d, []modkit.Module{run, &testModule{manifest: plain}})
+	installAll(t, h, "t-run", "t-plain")
+	actx := audited()
+	cred, err := h.IssueCredential(actx, "t-run", "runner", "r1")
+	require.NoError(t, err)
+	other, err := h.IssueCredential(actx, "t-plain", "w", "p1")
+	require.NoError(t, err)
+
+	denied := &denials{Recorder: audit.NewNoopRecorder()}
+	dctx := audit.WithRecorder(context.Background(), denied)
+	for name, in := range map[string]modkit.CheckIn{
+		"an unknown credential":       {Credential: cred.ID + ".wrong", Protocol: runnerV1},
+		"another module's credential": {Credential: other.Secret, Protocol: "p/v1"},
+		"no credential at all":        {Credential: "garbage", Protocol: runnerV1},
+	} {
+		_, err := rt.CheckIn(dctx, in)
+		assert.ErrorIs(t, err, modkit.ErrInvalidCredential, name)
+	}
+	_, err = rt.CheckIn(dctx, modkit.CheckIn{Credential: cred.Secret, Protocol: "t-run/v3"})
+	assert.ErrorIs(t, err, modkit.ErrUnsupportedProtocol)
+	assert.Equal(t, []any{
+		modhost.ErrInvalidCredential, modhost.ErrInvalidCredential, modhost.ErrInvalidCredential, modhost.ErrUnsupportedProtocol,
+	}, denied.reasons)
+	_, err = rt.CheckIn(actx, modkit.CheckIn{Credential: cred.Secret, Protocol: runnerV1, Instance: "two words"})
+	assert.Error(t, err)
+	_, err = rt.CheckIn(ctx, modkit.CheckIn{Credential: cred.Secret, Protocol: runnerV1, Instance: "i1"})
+	assert.ErrorIs(t, err, audit.ErrRecorderUnavailable, "a new instance nobody can account for is not recorded")
+	assert.EqualValues(t, 0, count(t, g, `SELECT count(*) FROM workload_instances`))
+
+	wl, err := rt.CheckIn(actx, modkit.CheckIn{Credential: cred.Secret, Protocol: runnerV1, Instance: "i1", Version: "1.2.3"})
+	require.NoError(t, err)
+	assert.Equal(t, modkit.Workload{Module: "t-run", Name: "runner", Instance: "i1", Subject: "r1", Scopes: []string{"run"}}, wl)
+	hl, err := h.Health(ctx, "t-run")
+	require.NoError(t, err)
+	assert.Equal(t, modhost.HealthOK, hl.Status, hl.Reasons)
+	require.Len(t, hl.Workloads[0].Instances, 1)
+	assert.Equal(t, "i1", hl.Workloads[0].Instances[0].Instance)
+
+	// A later check-in refreshes the row, with no audit record of its own.
+	_, err = rt.CheckIn(ctx, modkit.CheckIn{Credential: cred.Secret, Protocol: runnerV2, Instance: "i1"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, count(t, g, `SELECT count(*) FROM workload_instances WHERE protocol = ?`, runnerV2))
+
+	require.NoError(t, h.RevokeCredential(actx, "t-run", cred.ID))
+	_, err = rt.CheckIn(actx, modkit.CheckIn{Credential: cred.Secret, Protocol: runnerV1, Instance: "i1"})
+	assert.ErrorIs(t, err, modkit.ErrInvalidCredential, "a revoked credential")
 }

@@ -300,6 +300,56 @@ func (h *Host) ServeHeartbeat() http.Handler {
 	})
 }
 
+// checkIn is a heartbeat without a token, for a connection module keeps open
+// with one of its service workloads: it checks the credential and the
+// protocol, and records the instance as seen now. A refused credential or
+// protocol is audited, as a refused heartbeat is.
+func (h *Host) checkIn(ctx context.Context, module string, in modkit.CheckIn) (modkit.Workload, error) {
+	if in.Credential == "" || in.Protocol == "" ||
+		!validLabel(in.Instance, 255) || !validLabel(in.Protocol, 63) || !validLabel(in.Version, 63) {
+		return modkit.Workload{}, errors.New("modkit: a check-in needs a credential and a protocol; instance, protocol and version hold no spaces")
+	}
+	if in.Instance == "" {
+		in.Instance = "default"
+	}
+	deny := func(credentialID string, status int, reason string, err error) (modkit.Workload, error) {
+		audit.Record(ctx, audit.ActionWorkloadTokenExchange,
+			audit.OutcomeOpt(audit.OutcomeDeny), audit.Status(status),
+			audit.Detail("credentialId", credentialID), audit.Detail("reason", reason))
+		return modkit.Workload{}, err
+	}
+	invalid := func(credentialID string) (modkit.Workload, error) {
+		return deny(credentialID, http.StatusUnauthorized, ErrInvalidCredential, modkit.ErrInvalidCredential)
+	}
+	cred, err := h.credential(ctx, in.Credential)
+	if errors.Is(err, errInvalidCredential) {
+		id, _, _ := splitCredential(in.Credential)
+		return invalid(id)
+	}
+	if err != nil {
+		return modkit.Workload{}, fmt.Errorf("reading the workload credential: %w", err)
+	}
+	if cred.Module != module || !h.activeModule(module) {
+		return invalid(cred.ID)
+	}
+	spec, err := h.serviceWorkload(module, cred.Workload)
+	if err != nil {
+		return invalid(cred.ID)
+	}
+	if !slices.Contains(spec.Protocols, in.Protocol) {
+		return deny(cred.ID, http.StatusConflict, ErrUnsupportedProtocol, modkit.ErrUnsupportedProtocol)
+	}
+	wl := modkit.Workload{Module: module, Name: cred.Workload, Instance: in.Instance, Subject: cred.Subject, Scopes: spec.Scopes}
+	if cred.OrgID != nil {
+		wl.OrgID = *cred.OrgID
+	}
+	req := HeartbeatRequest{Instance: in.Instance, Protocol: in.Protocol, Version: in.Version}
+	if err := h.recordInstance(ctx, cred, wl, req, time.Time{}, nil); err != nil {
+		return modkit.Workload{}, fmt.Errorf("recording the workload instance: %w", err)
+	}
+	return wl, nil
+}
+
 // errInvalidCredential is an unknown, revoked or malformed credential.
 var errInvalidCredential = errors.New("invalid workload credential")
 
@@ -325,7 +375,7 @@ func (h *Host) credential(ctx context.Context, presented string) (*heartbeatCred
 // recordInstance refreshes the instance's row, or adds it. A new instance is
 // audited before its first token is handed back, so every token can be traced
 // to a recorded instance and credential; refreshing a known instance, every
-// few seconds, is not audited.
+// few seconds, is not audited. A check-in hands back no token: exp is zero.
 func (h *Host) recordInstance(ctx context.Context, cred *heartbeatCredential, wl modkit.Workload, req HeartbeatRequest,
 	exp time.Time, endpoints map[string]string,
 ) error {
@@ -340,7 +390,9 @@ func (h *Host) recordInstance(ctx context.Context, cred *heartbeatCredential, wl
 		audit.Actor(audit.ActorService, "workload:"+cred.Module+":"+cred.Subject, ""),
 		audit.Detail("module", cred.Module), audit.Detail("workload", cred.Workload),
 		audit.Detail("instance", req.Instance), audit.Detail("credentialId", cred.ID),
-		audit.Detail("expiresIn", int64(time.Until(exp).Seconds())),
+	}
+	if !exp.IsZero() {
+		opts = append(opts, audit.Detail("expiresIn", int64(time.Until(exp).Seconds())))
 	}
 	if wl.OrgID != "" {
 		opts = append(opts, audit.Org(wl.OrgID))
