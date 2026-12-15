@@ -188,6 +188,27 @@ describe("BudgetDetail", () => {
     expect(offset()).toBe(0);
   });
 
+  it("shows the keys the viewer cannot see as one spend, measured against no limit", () => {
+    const split = budget();
+    split.spec.limit.splitBy = { type: "apiKey" };
+    hoisted.get.data = split;
+    hoisted.usage.data = {
+      periodStart: "2026-11-01",
+      total: 2,
+      usages: [
+        { usage: { apiKey: "Other keys" }, spent: "250.00", unpricedRequests: 0 },
+        { usage: { apiKey: "team-a" }, spent: "4.00", unpricedRequests: 0 },
+      ],
+    };
+    renderDetail();
+    expect(screen.getByText("Other keys")).toBeInTheDocument();
+    expect(screen.getByText("Keys you can't view, combined")).toBeInTheDocument();
+    expect(screen.getByText("$250.00")).toBeInTheDocument();
+    expect(screen.queryByText(/\$250\.00 of/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Over the limit/)).not.toBeInTheDocument();
+    expect(screen.getByText(/\$4\.00 of/)).toBeInTheDocument();
+  });
+
   it("keeps the meter within its range when spend passes the limit", () => {
     const over = budget({}, { currentPeriod: { periodStart: "2026-11-01", spent: "96.00", unpricedRequests: 0 } });
     hoisted.get.data = over;

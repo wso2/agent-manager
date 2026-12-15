@@ -1,0 +1,145 @@
+//
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package gwsvc
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwperm"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+)
+
+// otherKeys stands in for the name of an API key the caller is not shown. Gateways take no
+// key name with a space or a capital, so it names no key.
+const otherKeys = "Other keys"
+
+// shownKeys are the API key names a caller is shown: every name for one who manages
+// provider keys, and otherwise only names in the key lists they can open.
+type shownKeys struct {
+	all bool
+	// proxy are the names in the LLM proxy key lists.
+	proxy map[string]bool
+	// named are the names that identify a listed key on their own: a proxy or agent key's
+	// name that no provider key also has.
+	named map[string]bool
+}
+
+// shownKeysFor returns what the caller of ctx is shown. Without a permission check, that
+// is no name.
+func shownKeysFor(ctx context.Context, perms *Permissions, repo gwrepo.APIKeyRepository, ouID string) (shownKeys, error) {
+	can := func(perm string) bool {
+		return perms != nil && perms.Can(ctx, strings.TrimPrefix(perm, gwperm.Namespace+":"))
+	}
+	if can(gwperm.LLMProviderGatewayAPIKeyManage) {
+		return shownKeys{all: true}, nil
+	}
+	names := func(kinds ...string) (map[string]bool, error) {
+		keys, err := repo.ListPermanentByArtifactKinds(ouID, kinds)
+		if err != nil {
+			return nil, fmt.Errorf("failed to list API keys: %w", err)
+		}
+		out := make(map[string]bool, len(keys))
+		for _, k := range keys {
+			out[k.Name] = true
+		}
+		return out, nil
+	}
+	shown := shownKeys{proxy: map[string]bool{}, named: map[string]bool{}}
+	var err error
+	if can(gwperm.LLMProxyAPIKeyManage) {
+		if shown.proxy, err = names(gwmodels.KindLLMProxy); err != nil {
+			return shownKeys{}, err
+		}
+		for name := range shown.proxy {
+			shown.named[name] = true
+		}
+	}
+	if can(gwperm.AgentAPIKeyManage) {
+		agent, err := names(gwmodels.AgentArtifactKinds...)
+		if err != nil {
+			return shownKeys{}, err
+		}
+		for name := range agent {
+			shown.named[name] = true
+		}
+	}
+	if len(shown.named) > 0 {
+		provider, err := names(gwmodels.KindLLMProvider)
+		if err != nil {
+			return shownKeys{}, err
+		}
+		for name := range provider {
+			delete(shown.named, name)
+		}
+	}
+	return shown, nil
+}
+
+// ofRequest is the name to show for the key of a counted request. A request with a project
+// came through an LLM proxy, so its key is a proxy's; one without called a provider.
+func (k shownKeys) ofRequest(project, name string) string {
+	if k.all || (project != "" && k.proxy[name]) {
+		return name
+	}
+	return otherKeys
+}
+
+// ofName is the name to show where only the name is known.
+func (k shownKeys) ofName(name string) string {
+	if k.all || k.named[name] {
+		return name
+	}
+	return otherKeys
+}
+
+// hideKeys returns c with the API key names the caller is not shown replaced, once in the
+// filters and once in the exemptions. c itself is not changed.
+func hideKeys(c gwmodels.BudgetConfig, shown shownKeys) gwmodels.BudgetConfig {
+	if shown.all {
+		return c
+	}
+	other := otherKeys
+	hidden := func(typ string, id *string) bool {
+		return typ == budgetTypeAPIKey && id != nil && shown.ofName(*id) != *id
+	}
+	filters, listed := make([]gwmodels.BudgetFilter, 0, len(c.Filters)), false
+	for _, f := range c.Filters {
+		if hidden(f.Type, f.ID) {
+			if listed {
+				continue
+			}
+			f.ID, listed = &other, true
+		}
+		filters = append(filters, f)
+	}
+	exemptions, listed := make([]gwmodels.BudgetExemption, 0, len(c.Exemptions)), false
+	for _, x := range c.Exemptions {
+		if hidden(x.Type, x.ID) {
+			if listed {
+				continue
+			}
+			x.ID, listed = &other, true
+		}
+		exemptions = append(exemptions, x)
+	}
+	c.Filters, c.Exemptions = filters, exemptions
+	return c
+}

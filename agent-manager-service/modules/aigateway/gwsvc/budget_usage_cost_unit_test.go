@@ -742,7 +742,7 @@ func newCostTestService(rows []gwmodels.CostUsage) (*costService, *gwrepomocks.C
 		RecordFunc:              func(context.Context, string, []gwmodels.CostUsage) error { return nil },
 		DeleteBeforeAllOrgsFunc: func(context.Context, time.Time) (int64, error) { return 0, nil },
 	}
-	s := NewCostService(repo).(*costService)
+	s := NewCostService(repo, &gwrepomocks.APIKeyRepositoryMock{}, providerKeyPerms()).(*costService)
 	s.now = func() time.Time { return costTestNow }
 	return s, repo
 }
@@ -1495,7 +1495,10 @@ func newBudgetTestEnv(t *testing.T) *budgetTestEnv {
 	}
 	env.apiKeys = apiKeys
 	perms := NewPermissions()
-	perms.Use(func(_ context.Context, perm string) bool { return perm == "events:read" && env.channelAccess })
+	perms.Use(func(_ context.Context, perm string) bool {
+		// Manages provider keys, so is shown every API key name.
+		return perm == "llm_provider_gateway:api_key_manage" || (perm == "events:read" && env.channelAccess)
+	})
 	env.svc = NewBudgetService(env.budgets, artifacts, apiKeys, core, env.sender, usageRepo, env.channels, perms)
 	env.svc.(*budgetService).now = func() time.Time { return budgetTestNow }
 	return env

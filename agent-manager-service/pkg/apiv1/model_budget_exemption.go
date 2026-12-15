@@ -20,7 +20,7 @@ var _ MappedNullable = &BudgetExemption{}
 // BudgetExemption struct for BudgetExemption
 type BudgetExemption struct {
 	Type string `json:"type"`
-	// LLM provider, project or agent handle, or API key name
+	// LLM provider, project or agent handle, or API key name; \"Other keys\" stands for names the caller is not shown
 	Id *string `json:"id,omitempty"`
 	// The agent's project; agent only
 	Project *string `json:"project,omitempty"`

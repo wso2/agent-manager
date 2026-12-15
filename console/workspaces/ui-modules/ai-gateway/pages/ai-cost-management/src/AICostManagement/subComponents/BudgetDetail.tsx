@@ -929,43 +929,51 @@ function Usages({ budget, orgName }: { budget: Budget; orgName?: string }) {
                         whiteSpace: "nowrap",
                       }}
                     >
-                      {`${usd(r.spent)} of ${usd(limit)} · ${Math.round(share)}%`}
+                      {r.combined
+                        ? usd(r.spent)
+                        : `${usd(r.spent)} of ${usd(limit)} · ${Math.round(share)}%`}
                     </Typography>
                   </Stack>
-                  <Box
-                    sx={{
-                      height: 8,
-                      borderRadius: 4,
-                      bgcolor: "action.hover",
-                      overflow: "hidden",
-                    }}
-                  >
+                  {!r.combined && (
                     <Box
                       sx={{
-                        width: `${Math.min(share, 100)}%`,
-                        height: "100%",
-                        bgcolor: fill,
+                        height: 8,
                         borderRadius: 4,
+                        bgcolor: "action.hover",
+                        overflow: "hidden",
                       }}
-                    />
-                  </Box>
+                    >
+                      <Box
+                        sx={{
+                          width: `${Math.min(share, 100)}%`,
+                          height: "100%",
+                          bgcolor: fill,
+                          borderRadius: 4,
+                        }}
+                      />
+                    </Box>
+                  )}
                   <Typography
                     variant="caption"
                     color={
-                      reached && !inactive ? "error.main" : "text.secondary"
+                      reached && !inactive && !r.combined
+                        ? "error.main"
+                        : "text.secondary"
                     }
                   >
-                    {inactive
-                      ? "Not enforced while disabled"
-                      : reached
-                        ? blockAt !== undefined
-                          ? "Requests are blocked"
-                          : r.spent > limit
-                            ? `Over the limit by ${usd(r.spent - limit)}`
-                            : "Limit reached"
-                        : blockAt !== undefined
-                          ? `${usd(point - r.spent)} until blocking`
-                          : `${usd(limit - r.spent)} remaining`}
+                    {r.combined
+                      ? "Keys you can't view, combined"
+                      : inactive
+                        ? "Not enforced while disabled"
+                        : reached
+                          ? blockAt !== undefined
+                            ? "Requests are blocked"
+                            : r.spent > limit
+                              ? `Over the limit by ${usd(r.spent - limit)}`
+                              : "Limit reached"
+                          : blockAt !== undefined
+                            ? `${usd(point - r.spent)} until blocking`
+                            : `${usd(limit - r.spent)} remaining`}
                   </Typography>
                 </Stack>
               );
@@ -991,11 +999,16 @@ function Usages({ budget, orgName }: { budget: Budget; orgName?: string }) {
   );
 }
 
+// How the server names the one entry that sums the API keys the viewer is not shown.
+const OTHER_KEYS = "Other keys";
+
 interface UsageRow {
   key: string;
   label: string;
   spent: number;
   unpriced: number;
+  /** A sum over several separate limits, so it is not measured against one. */
+  combined: boolean;
 }
 
 /** One page of a budget's separately counted usages, with display names; highest spend first. */
@@ -1028,6 +1041,7 @@ function usageRows(
       label: label(u.usage),
       spent: amount(u.spent),
       unpriced: u.unpricedRequests,
+      combined: u.usage.apiKey === OTHER_KEYS,
     });
   }
   return [...rows.values()].sort(

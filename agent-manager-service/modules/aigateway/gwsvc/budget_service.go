@@ -469,6 +469,11 @@ func (s *budgetService) Get(ctx context.Context, ouID, name string) (*apiv1.Budg
 	if err != nil {
 		return nil, err
 	}
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+	if err != nil {
+		return nil, err
+	}
+	b.Configuration = hideKeys(b.Configuration, shown)
 	return s.response(ctx, ouID, b)
 }
 
@@ -502,8 +507,14 @@ func (s *budgetService) List(ctx context.Context, ouID string, filters []string,
 	if err != nil {
 		return nil, err
 	}
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+	if err != nil {
+		return nil, err
+	}
 	matched := make([]*gwmodels.Budget, 0, len(all))
 	for i := range all {
+		// Before filtering, so that a filter cannot find a hidden name.
+		all[i].Configuration = hideKeys(all[i].Configuration, shown)
 		if !budgetMatches(&all[i].Configuration, matchers) || !budgetHasLabels(&all[i].Configuration, labels) ||
 			!budgetSearchMatches(&all[i], search) {
 			continue
@@ -669,6 +680,10 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 	if err != nil {
 		return nil, err
 	}
+	shown, err := shownKeysFor(ctx, s.perms, s.apiKeyRepo, ouID)
+	if err != nil {
+		return nil, err
+	}
 	start := budgetPeriodStart(b.Configuration.Limit.Period, s.now())
 	type usage struct {
 		row   gwmodels.BudgetUsage
@@ -676,9 +691,19 @@ func (s *budgetService) Usage(ctx context.Context, ouID, name string, limit, off
 		label string
 	}
 	all := make([]usage, 0, len(rows))
+	others := -1 // the one entry that sums the keys the caller is not shown
 	for _, r := range rows {
 		spent, unpriced := spendIn(r, start)
 		r.UnpricedRequests = unpriced
+		if name, ok := r.Usage[budgetTypeAPIKey]; ok && shown.ofName(name) != name {
+			if others >= 0 {
+				all[others].spent.Add(all[others].spent, spent)
+				all[others].row.UnpricedRequests += unpriced
+				continue
+			}
+			r.Usage = map[string]string{budgetTypeAPIKey: otherKeys}
+			others = len(all)
+		}
 		all = append(all, usage{row: r, spent: spent, label: usageLabel(r.Usage)})
 	}
 	// Highest spend first; equal spend by usage, so pages are stable.
