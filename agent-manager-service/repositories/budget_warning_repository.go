@@ -55,6 +55,9 @@ type budgetWarningRepository struct{}
 func NewBudgetWarningRepository() BudgetWarningRepository { return &budgetWarningRepository{} }
 
 func (r *budgetWarningRepository) BudgetByID(ctx context.Context, tx *gorm.DB, ouID string, id uuid.UUID) (*models.Budget, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	var row budgetRow
 	err := tx.WithContext(ctx).Where("ou_id = ? AND id = ?", ouID, id).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -68,6 +71,9 @@ func (r *budgetWarningRepository) BudgetByID(ctx context.Context, tx *gorm.DB, o
 }
 
 func (r *budgetWarningRepository) QueueDeliveries(ctx context.Context, tx *gorm.DB, ouID, project string, channels []string, e events.Event) (int, []string, error) {
+	if ouID == "" {
+		return 0, nil, errNoOrganization
+	}
 	if e.OrgID != ouID {
 		return 0, nil, errors.New("warning organization does not match its budget")
 	}

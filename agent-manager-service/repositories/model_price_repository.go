@@ -69,9 +69,15 @@ func NewModelPriceRepository(db *gorm.DB) ModelPriceRepository {
 }
 
 func (r *modelPriceRepository) Upsert(ctx context.Context, ouID string, rows []models.ModelPrice) (PriceChanges, error) {
+	if ouID == "" {
+		return PriceChanges{}, errNoOrganization
+	}
 	if len(rows) == 0 {
 		return PriceChanges{}, nil
 	}
+	// In model order: a catalog with no row yet has none to lock, so two pushes that add models insert
+	// them in the same order and one never waits on the other's row while that one waits on its own.
+	rows = slices.SortedFunc(slices.Values(rows), func(a, b models.ModelPrice) int { return strings.Compare(a.Model, b.Model) })
 	var changes PriceChanges
 	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		// Most pushes find every price stored as it is: read what is stored, so those cost no write.
@@ -177,6 +183,9 @@ func (r *modelPriceRepository) filtered(ctx context.Context, ouID string, f Mode
 }
 
 func (r *modelPriceRepository) List(ctx context.Context, ouID string, f ModelPriceFilter) ([]models.ModelPrice, int64, error) {
+	if ouID == "" {
+		return nil, 0, errNoOrganization
+	}
 	var total int64
 	if err := r.filtered(ctx, ouID, f).Count(&total).Error; err != nil {
 		return nil, 0, fmt.Errorf("failed to count model prices: %w", err)
@@ -200,6 +209,9 @@ func (r *modelPriceRepository) List(ctx context.Context, ouID string, f ModelPri
 }
 
 func (r *modelPriceRepository) Providers(ctx context.Context, ouID string) ([]string, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	var out []string
 	err := r.db.WithContext(ctx).Model(&models.ModelPrice{}).
 		Where("ou_id = ? AND provider IS NOT NULL AND provider <> ''", ouID).Distinct().Order("provider ASC").Pluck("provider", &out).Error
@@ -210,6 +222,9 @@ func (r *modelPriceRepository) Providers(ctx context.Context, ouID string) ([]st
 }
 
 func (r *modelPriceRepository) Newest(ctx context.Context, ouID string) (*time.Time, error) {
+	if ouID == "" {
+		return nil, errNoOrganization
+	}
 	var row models.ModelPrice
 	err := r.db.WithContext(ctx).Where("ou_id = ?", ouID).Order("updated_at DESC").Limit(1).Take(&row).Error
 	if errors.Is(err, gorm.ErrRecordNotFound) {

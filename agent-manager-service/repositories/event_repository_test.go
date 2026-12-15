@@ -255,6 +255,7 @@ func TestUnsentDeliveriesAreThePendingUntriedOnesOfTheTypeInTheWindow(t *testing
 	newer := queue("budget.threshold_crossed", models.EventDeliveryPending, 0, now.Add(-time.Hour))
 	queue("agent.deployed", models.EventDeliveryPending, 0, now.Add(-time.Hour))              // another type
 	queue("budget.threshold_crossed", models.EventDeliveryDelivered, 1, now.Add(-time.Hour))  // finished
+	queue("budget.threshold_crossed", models.EventDeliverySkipped, 0, now.Add(-time.Hour))    // closed, never tried
 	queue("budget.threshold_crossed", models.EventDeliveryPending, 2, now.Add(-time.Hour))    // already tried
 	queue("budget.threshold_crossed", models.EventDeliveryPending, 0, now.Add(-10*time.Hour)) // lost: before the window
 	queue("budget.threshold_crossed", models.EventDeliveryPending, 0, now.Add(time.Hour))     // not yet in the window
