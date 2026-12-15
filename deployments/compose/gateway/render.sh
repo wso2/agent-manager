@@ -75,10 +75,26 @@ if [ -f "$SRC_DIR/trusted-issuers.conf" ]; then
   GATEWAY_TRUSTED_KEYMANAGERS=$(LC_ALL=C TRUSTED_THUNDER_ISSUER=$GATEWAY_THUNDER_ISSUER awk '
     function bad(why) { print "gateway-config: trusted-issuers.conf line " NR ": " why > "/dev/stderr"; failed = 1; exit 1 }
     # An https URL with a DNS host: no credentials, port-less IP, query or fragment.
-    function url(u,    host) {
+    function url(u,    host, rest, port, tmp, labels, n, i) {
       if (length(u) > 1024 || u !~ /^https:\/\/[A-Za-z0-9.-]+(:[0-9]+)?(\/[A-Za-z0-9._~%:@+=,\/-]*)?$/) return 0
-      host = substr(u, 9); sub(/[:\/].*/, "", host)
-      return host ~ /\./ && host !~ /^[0-9.]+$/ && host !~ /^[.-]|[.-]$|\.\.|\.(local|internal)$|^localhost$/
+      rest = substr(u, 9); host = rest; sub(/[:\/].*/, "", host)
+      # A given port is 1-65535.
+      if (substr(rest, length(host) + 1, 1) == ":") {
+        port = substr(rest, length(host) + 2); sub(/\/.*/, "", port)
+        if (length(port) > 5 || port + 0 < 1 || port + 0 > 65535) return 0
+      }
+      # Every % starts a two-digit hex escape.
+      tmp = u
+      while ((i = index(tmp, "%")) > 0) {
+        if (substr(tmp, i + 1, 2) !~ /^[0-9A-Fa-f][0-9A-Fa-f]$/) return 0
+        tmp = substr(tmp, i + 3)
+      }
+      # DNS labels are 1-63 letters, digits or inner hyphens; the host is at most 253 characters.
+      if (length(host) > 253) return 0
+      n = split(host, labels, ".")
+      for (i = 1; i <= n; i++)
+        if (length(labels[i]) > 63 || labels[i] !~ /^[A-Za-z0-9]([A-Za-z0-9-]*[A-Za-z0-9])?$/) return 0
+      return host ~ /\./ && host !~ /^[0-9.]+$/ && host !~ /\.(local|internal)$|^localhost$/
     }
     /^[ \t]*(#|$)/ { next }
     /[^ -~\t]/ { bad("only printable ASCII is allowed") }

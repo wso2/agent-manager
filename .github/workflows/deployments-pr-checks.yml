@@ -78,11 +78,18 @@ jobs:
           OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_URL=https://amp-api:9243 GATEWAY_ADMIN_PASSWORD=x \
             GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost sh "$src/render.sh" >/dev/null
           grep -q '^name = "corp"$' "$out/config.toml"
+          # Each of these must be refused. A command prefixed with ! is exempt from set -e, so an entry that
+          # renders is caught here, not left to the status of the last iteration.
           for bad in 'a http://x.example.com/ https://x.example.com/k' 'a https://127.0.0.1/ https://x.example.com/k' \
-            'agent-manager-service https://x.example.com/ https://x.example.com/k' 'a https://x.example.com/"x https://x.example.com/k'; do
+            'agent-manager-service https://x.example.com/ https://x.example.com/k' 'a https://x.example.com/"x https://x.example.com/k' \
+            'a https://x.example.com/ https://x.example.com:99999/k' 'a https://x.example.com/ https://x.example.com/k%ZZ' \
+            'a https://x.example.com/ https://x-.example.com/k'; do
             echo "$bad" > "$src/trusted-issuers.conf"
-            ! OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_URL=https://amp-api:9243 GATEWAY_ADMIN_PASSWORD=x \
-              GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost sh "$src/render.sh" 2>/dev/null
+            if OUT_DIR="$out" GATEWAY_FILE_OWNER="$(id -u):$(id -g)" GATEWAY_CONTROLPLANE_URL=https://amp-api:9243 GATEWAY_ADMIN_PASSWORD=x \
+              GATEWAY_AMP_JWKS_URL=http://amp-api:8080/auth/external/jwks.json GATEWAY_HOST=gw.localhost sh "$src/render.sh" >/dev/null 2>&1; then
+              echo "::error::render.sh accepted an unsafe trusted-issuers.conf entry: $bad"
+              exit 1
+            fi
           done
         shell: bash
 
