@@ -1,11 +1,15 @@
 # The Choreo AI Management Platform on Kubernetes: Agent Manager (the API
 # and the console, one image) and the bundled AI Gateway. One replica on
 # SQLite, its data on a PersistentVolumeClaim. README.md describes every
-# setting below.
-#
-# One install per namespace: the bundled gateway's chart cannot read the
-# release name, so the resources the gateway refers to have fixed names
-# (the amp Service, the amp-gateway-* Secrets).
+# setting below. Every name follows the release: release amp runs the
+# Service amp, the Secrets amp-*, and the gateway amp-gateway-*.
+
+# What this release installs. full: Agent Manager (the API and the console)
+# with the bundled AI Gateway. gateway: one AI Gateway only, connected to an
+# Agent Manager that runs elsewhere; set gateway.controlPlane.url,
+# gateway.controlPlane.token and gateway.amp.jwksUrl (see "Run your own
+# gateway" in README.md). Every other setting but gateway.* is for full.
+mode: full
 
 # The product this chart is a distribution of (agent-manager-service/config/
 # products.yaml). The release stamps it with the modules below.
@@ -52,7 +56,7 @@ auth:
   # More console users: name:password[:admin], comma-separated, read on the
   # first start only. Better from a Secret of your own, with the list under
   # the key users: defaultUsersSecret names it. defaultUsers is put in a
-  # Secret this chart writes (amp-default-users), never in amp.yaml.
+  # Secret this chart writes (<release>-default-users), never in amp.yaml.
   defaultUsersSecret: ""
   defaultUsers: ""
 
@@ -67,8 +71,19 @@ service:
   # The API and the console.
   port: 8080
   # The internal server, which gateways and module workloads connect to,
-  # over TLS with a certificate Agent Manager generates.
+  # over TLS: with a certificate Agent Manager generates for localhost, or
+  # internalTls's. The bundled gateway connects to it at
+  # gateway.controlPlane.url: change the port there too.
   internalPort: 9243
+
+# Agent Manager's internal server certificate, for gateways that verify it:
+# a kubernetes.io/tls Secret whose certificate names the hosts gateways connect
+# to: <release> for the bundled gateway, <release>.<namespace>.svc for gateways
+# in other namespaces, or your own host. Empty: a
+# self-signed certificate. The bundled gateway verifies it when
+# gateway.controlPlane.caSecret names the CA that signed it.
+internalTls:
+  existingSecret: ""
 
 ingress:
   enabled: false
@@ -77,6 +92,16 @@ ingress:
   # The API and the console, at publicUrl's host.
   host: ""
   tls: []
+  # The internal server, for gateways and API portals outside the cluster, at
+  # internalUrl's host. Its backend speaks TLS (port 9243): set your controller's
+  # annotations to pass TLS through, or to re-encrypt to it, for example
+  # nginx.ingress.kubernetes.io/backend-protocol: HTTPS.
+  internal:
+    enabled: false
+    className: ""
+    annotations: {}
+    host: ""
+    tls: []
 
 persistence:
   # The SQLite database, generated secrets, signing keys and certificates.
@@ -125,20 +150,14 @@ config: {}
 extraEnv: []
 
 # Generates the Secrets once, on install, and leaves them alone on every
-# upgrade and on uninstall: the gateway's registration token, encryption key
-# and listener certificate, the admin password and the generated client
-# secrets. A Secret deleted later is generated again on the next upgrade.
-# Runs amp init, then openssl (toolsImage), then kubectl (image).
+# upgrade and on uninstall: the bundled gateway's registration token, the
+# admin password and the generated client secrets. A Secret deleted later is
+# generated again on the next upgrade. Runs amp init, then kubectl (image).
+# The gateway chart writes the gateway's own Secrets.
 initJob:
   image:
     repository: docker.io/alpine/k8s
     tag: "1.33.4"
-    pullPolicy: IfNotPresent
-  # Any image with /bin/sh and openssl; the gateway controller's, which the
-  # bundled gateway pulls anyway.
-  toolsImage:
-    repository: ghcr.io/wso2/api-platform/gateway-controller
-    tag: "2026.09.24"
     pullPolicy: IfNotPresent
   resources: {}
 
@@ -147,90 +166,42 @@ initJob:
 aiGateway:
   defaultGateway:
     name: default
-    # Where agents call the gateway. The default is the bundled gateway's
-    # Service, for agents in the cluster; set your own host for others.
-    vhost: http://amp-gateway-gateway-runtime:8080
+    # Where agents call the gateway. Empty: the bundled gateway's Service,
+    # http://<release>-gateway-runtime:8080, for agents in the cluster. Set
+    # your own host for others, and gateway.listener.host to that host.
+    vhost: ""
 
-# The bundled AI Gateway: the api-platform gateway chart, connected to Agent
-# Manager's internal server with the registration token from the amp-gateway-
-# token Secret. Everything under gateway.gateway is that chart's own values.
-# false leaves it out (the AI Gateway module stays on) once your own gateways
-# connect.
+# The AI Gateway, from the gateway chart this chart carries
+# (deployments/helm/gateway, whose README lists every setting). In mode full it
+# is the bundled gateway, connected to this release's Agent Manager with the
+# registration token the init Job writes; false leaves it out (the AI Gateway
+# module stays on) once your own gateways connect. In mode gateway it is the
+# only thing installed, and the settings marked below point it at an Agent
+# Manager elsewhere. Values holding names or URLs are templates, rendered with
+# the release.
 gateway:
   enabled: true
-  fullnameOverride: amp-gateway
-  gateway:
-    controller:
-      image:
-        pullPolicy: IfNotPresent
-      controlPlane:
-        # amp:<service.internalPort>; the chart refuses a mismatch.
-        host: amp:9243
-        token:
-          source: file
-          secretName: amp-gateway-token
-          key: token
-      tls:
-        enabled: true
-        certificateProvider: secret
-        secret:
-          name: amp-gateway-listener-tls
-      encryptionKeys:
-        enabled: true
-        secretName: amp-gateway-encryption-key
-      # The controller image this chart version runs (2026.09.24) answers
-      # health checks on its admin port, as the Compose stack checks it.
-      deployment:
-        livenessProbe:
-          httpGet:
-            path: /api/admin/v1/health
-            port: admin
-        readinessProbe:
-          httpGet:
-            path: /api/admin/v1/health
-            port: admin
-        startupProbe:
-          httpGet:
-            path: /api/admin/v1/health
-            port: admin
-    gatewayRuntime:
-      image:
-        pullPolicy: IfNotPresent
-      service:
-        type: ClusterIP
-    config:
-      controller:
-        controlplane:
-          # Agent Manager's internal server has a self-signed certificate.
-          insecure_skip_verify: true
-      # The Compose stack's gateway policy settings (deployments/compose/
-      # gateway/config.toml.tmpl), but for the numbers, which are the
-      # policies' own defaults: this chart writes numbers as TOML floats.
-      policy_configurations:
-        jwtauth_v1:
-          allowedalgorithms: [RS256, ES256]
-          authheaderscheme: ""
-          errormessage: Authentication failed
-          errormessageformat: json
-          jwkscachettl: 5m
-          jwksfetchretryinterval: 2s
-          jwksfetchtimeout: 5s
-          leeway: 30s
-          validateissuer: true
-          # Agent Manager's tokens, with the key set its API serves at
-          # amp:<service.port>; the chart refuses a mismatch.
-          keymanagers:
-            - issuer: agent-manager-service
-              name: agent-manager-service
-              jwks:
-                remote:
-                  skipTlsVerify: true
-                  uri: http://amp:8080/auth/external/jwks.json
-        mcpauth_v1:
-          # The host part of aiGateway.defaultGateway.vhost.
-          gatewayhost: amp-gateway-gateway-runtime
-        ratelimit_v1:
-          algorithm: fixed-window
-          backend: memory
-          memory:
-            cleanup_interval: 5m
+  controlPlane:
+    # Agent Manager's internal server. Mode full: this release's Service, on
+    # service.internalPort. Mode gateway: set it, https://<host>:<port>.
+    url: https://{{ .Release.Name }}:9243
+    token:
+      # Mode full: the init Job's Secret. Mode gateway: set this to a Secret
+      # holding the token from the console, or set value.
+      existingSecret: '{{ if not .Values.controlPlane.token.value }}{{ .Release.Name }}-gateway-token{{ end }}'
+    # A Secret (key ca.crt) with the CA that signed Agent Manager's internal
+    # certificate. Mode full: name the CA that signed internalTls's
+    # certificate (which must name <release>) and the bundled gateway verifies it.
+    caSecret: ""
+    # Skip verifying Agent Manager's certificate only for this release's own
+    # Service, whose certificate is self-signed for localhost: the bundled
+    # gateway's in-namespace hop. A gateway connecting anywhere else verifies.
+    insecureSkipVerify: '{{ hasPrefix (printf "https://%s:" .Release.Name) (tpl .Values.controlPlane.url .) }}'
+  amp:
+    # Agent Manager's key set. Mode full: this release's Service, on
+    # service.port. Mode gateway: set it, <public URL>/auth/external/jwks.json.
+    jwksUrl: http://{{ .Release.Name }}:8080/auth/external/jwks.json
+  listener:
+    # The host agents call the gateway at. Mode full: the host of
+    # aiGateway.defaultGateway.vhost.
+    host: '{{ include "gateway.runtimeName" . }}'

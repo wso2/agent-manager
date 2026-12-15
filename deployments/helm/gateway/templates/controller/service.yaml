@@ -1,0 +1,107 @@
+{{- /*
+Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+
+Choreo Labs LLC licenses this file to you under the Apache License,
+Version 2.0 (the "License"); you may not use this file except
+in compliance with the License.
+You may obtain a copy of the License at
+
+http://www.apache.org/licenses/LICENSE-2.0
+
+Unless required by applicable law or agreed to in writing,
+software distributed under the License is distributed on an
+"AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+KIND, either express or implied.  See the License for the
+specific language governing permissions and limitations
+under the License.
+*/ -}}
+{{- $controller := .Values.controller -}}
+{{- $service := $controller.service -}}
+{{- $nodePorts := default (dict) $service.nodePorts -}}
+{{- $isNodePortCapable := or (eq $service.type "NodePort") (eq $service.type "LoadBalancer") -}}
+{{- if $controller.deployment.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "gateway.controllerName" . }}
+  labels:
+    {{- include "gateway.componentLabels" (list . "controller" $service.labels) | nindent 4 }}
+  {{- with (include "gateway.annotations" (list . $service.annotations)) }}
+  annotations:
+    {{- . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $service.type }}
+  {{- with $service.clusterIP }}
+  clusterIP: {{ . }}
+  {{- end }}
+  {{- if and $service.externalTrafficPolicy $isNodePortCapable }}
+  externalTrafficPolicy: {{ $service.externalTrafficPolicy }}
+  {{- end }}
+  {{- if eq $service.type "LoadBalancer" }}
+  {{- with $service.loadBalancerClass }}
+  loadBalancerClass: {{ . }}
+  {{- end }}
+  {{- with $service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  {{- end }}
+  {{- with $service.ipFamilyPolicy }}
+  ipFamilyPolicy: {{ . }}
+  {{- end }}
+  {{- with $service.ipFamilies }}
+  ipFamilies:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "gateway.componentSelectorLabels" (list . "controller") | nindent 4 }}
+  ports:
+    {{- if dig "server" "tls" "enabled" false .Values.config.controller }}
+    - name: rest-tls
+      port: {{ $service.ports.restTls }}
+      targetPort: rest-tls
+      protocol: TCP
+      {{- if and $isNodePortCapable $nodePorts.restTls }}
+      nodePort: {{ $nodePorts.restTls }}
+      {{- end }}
+    {{- else }}
+    - name: rest
+      port: {{ $service.ports.rest }}
+      targetPort: rest
+      protocol: TCP
+      {{- if and $isNodePortCapable $nodePorts.rest }}
+      nodePort: {{ $nodePorts.rest }}
+      {{- end }}
+    {{- end }}
+    - name: xds
+      port: {{ $service.ports.xds }}
+      targetPort: xds
+      protocol: TCP
+      {{- if and $isNodePortCapable $nodePorts.xds }}
+      nodePort: {{ $nodePorts.xds }}
+      {{- end }}
+    - name: policy
+      port: {{ $service.ports.policy }}
+      targetPort: policy
+      protocol: TCP
+      {{- if and $isNodePortCapable $nodePorts.policy }}
+      nodePort: {{ $nodePorts.policy }}
+      {{- end }}
+    {{- if $service.expose.admin }}
+    - name: admin
+      port: {{ $service.ports.admin }}
+      targetPort: admin
+      protocol: TCP
+      {{- if and $isNodePortCapable $nodePorts.admin }}
+      nodePort: {{ $nodePorts.admin }}
+      {{- end }}
+    {{- end }}
+    - name: metrics
+      port: {{ $service.ports.metrics }}
+      targetPort: metrics
+      protocol: TCP
+      {{- if and $isNodePortCapable $nodePorts.metrics }}
+      nodePort: {{ $nodePorts.metrics }}
+      {{- end }}
+{{- end }}

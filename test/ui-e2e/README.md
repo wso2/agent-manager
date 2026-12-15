@@ -15,6 +15,9 @@ This package has its own `package.json` and lockfile; it is not part of the cons
 | `gateways.spec.ts` | Register a self-hosted gateway, issue and revoke a registration token, remove the gateway |
 | `members.spec.ts` | Invite a user by email; add a user, assign a role, see both in the member list. Identity provider only: with file sign-in there are no users, groups or roles |
 | `subscription-plans.spec.ts` | Create a plan with a tool-call limit; edit its description and switch its status; an MCP server offers it but never a deprecated plan; deprecate it, after which it is read only and its offer stays. The MCP server step is skipped when the AI Hub module is off or no active gateway serves the default environment |
+| `portal-add.spec.ts` | Add an API portal with a portal access key made in the portal, see it connected, refuse the same portal twice, replace the key through Edit |
+| `portal-events.spec.ts` | Issue a portal's webhook secret (value shown once), rotate it, delete a version, and see how to add the webhook in the portal |
+| `mcp-listing.spec.ts` | Publish an MCP server to a portal from its Publish tab: edit the draft (details, tools, landing page, thumbnail), publish, republish, deprecate, unpublish, then publish again |
 
 The console has no page of its own that creates a project-level LLM proxy; attaching a provider to an agent creates one, so `llm-provider.spec.ts` covers it there.
 
@@ -50,6 +53,12 @@ With an identity provider, global setup signs the admin in through the console's
 | `AMP_AUTH_MODE` | `file` | How the stack signs people in: `file` or `idp` |
 | `AMP_THUNDER_URL` | `http://thunder.amp.localhost:8080` | ThunderID, with `idp` |
 | `AMP_IDP_CLIENT_ID`, `AMP_IDP_CLIENT_SECRET` | `amp-api-client`, `amp-api-client-secret` | The API's machine client in ThunderID, with `idp`; the secret is the CI settings' |
+| `PORTAL_URL` | `https://host.docker.internal:19543` | An API portal the stack can reach, for the portal specs |
+| `PORTAL_PUBLIC_URL` | `https://localhost:19543/api-portal/default` | The same portal as the browser reaches it |
+| `PORTAL_SHARED_KEY` | | A portal access key the portal accepts; without it the portal specs are skipped |
+| `MCP_SERVER` | `deepwiki` | A deployed organization MCP server with tools, for `mcp-listing.spec.ts` |
+
+An organization can register a portal only once, so the portal specs are their own project, `portal`, which runs them one at a time. A new spec that registers `PORTAL_URL` belongs there too (`portalSpecs` in `playwright.config.ts`).
 
 `npx playwright test --headed`, `--ui` and `--debug` help while writing a spec. After a failure, `npx playwright show-report` opens the report, with a trace and a screenshot for each failed test.
 

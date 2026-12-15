@@ -1,10 +1,9 @@
 {{/*
-The fixed name of Agent Manager's resources. The bundled gateway's chart
-refers to the amp Service and the amp-gateway-* Secrets by name, and cannot
-read the release name, so the names do not follow it: one install per
-namespace.
+The name of Agent Manager's resources: the release's. The bundled gateway's
+values refer to it (gateway.controlPlane.url), so it reads nothing but the
+release name, which the gateway chart sees too.
 */}}
-{{- define "amp.name" -}}amp{{- end -}}
+{{- define "amp.name" -}}{{- .Release.Name | trunc 63 | trimSuffix "-" -}}{{- end -}}
 
 {{- define "amp.labels" -}}
 app.kubernetes.io/name: amp
@@ -42,11 +41,10 @@ app.kubernetes.io/component: api
 
 {{/* The Secrets the init Job writes, once. */}}
 {{- define "amp.secretNames" -}}
-secrets: amp-secrets
-admin: amp-admin
-gatewayToken: amp-gateway-token
-gatewayKey: amp-gateway-encryption-key
-gatewayTls: amp-gateway-listener-tls
+{{- $n := include "amp.name" . -}}
+secrets: {{ $n }}-secrets
+admin: {{ $n }}-admin
+gatewayToken: {{ $n }}-gateway-token
 {{- end -}}
 
 {{/*
@@ -55,16 +53,17 @@ modules list holds every module's settings; AMP_MODULES decides which are on.
 */}}
 {{- define "amp.config" -}}
 {{- $gw := .Values.aiGateway.defaultGateway -}}
+{{- $vhost := include "amp.defaultGatewayVhost" . -}}
 {{- $obs := index .Values.modules "observability" | default dict -}}
 {{- $aiGateway := dict
   "default_gateway_name" (ternary $gw.name "" .Values.gateway.enabled)
-  "default_gateway_vhost" $gw.vhost
+  "default_gateway_vhost" $vhost
   "default_gateway_token" "${file:/amp/gateway-token/token:-}"
 -}}
 {{- /* Agent card fetches dial the bundled gateway's Service, whatever host
        agents reach it on: its plain HTTP port, so only for an http:// vhost.
        Otherwise they go to each card's own host, over TLS for https://. */ -}}
-{{- if and .Values.gateway.enabled (hasPrefix "http://" $gw.vhost) -}}
+{{- if and .Values.gateway.enabled (hasPrefix "http://" $vhost) -}}
 {{- $_ := set $aiGateway "a2a_card_fetch_dial_addr" (include "amp.gatewayRuntimeAddr" .) -}}
 {{- end -}}
 {{- $observability := dict -}}
@@ -99,35 +98,91 @@ capabilities:
   drop: [ALL]
 {{- end -}}
 
+{{/*
+The bundled gateway's base name, as its chart's gateway.fullname makes it
+(this chart renders without it when gateway.enabled is false):
+<release>-gateway, or the gateway's fullnameOverride.
+*/}}
+{{- define "amp.gatewayFullname" -}}
+{{- $name := .Values.gateway.fullnameOverride -}}
+{{- if not $name -}}
+{{- $name = printf "%s-%s" .Release.Name (default "gateway" .Values.gateway.nameOverride) -}}
+{{- end -}}
+{{- if gt (len $name) 47 -}}
+{{- printf "%s-%s" ($name | trunc 41 | trimSuffix "-") (sha256sum $name | trunc 5) -}}
+{{- else -}}
+{{- $name | trimSuffix "-" -}}
+{{- end -}}
+{{- end -}}
+
 {{/* The bundled gateway runtime's Service, as host:port. */}}
 {{- define "amp.gatewayRuntimeAddr" -}}
-{{- $port := dig "gateway" "gatewayRuntime" "service" "ports" "http" 8080 .Values.gateway -}}
-{{- printf "%s-gateway-runtime:%d" .Values.gateway.fullnameOverride (int $port) -}}
+{{- $port := dig "runtime" "service" "ports" "http" 8080 .Values.gateway -}}
+{{- printf "%s-runtime:%d" (include "amp.gatewayFullname" .) (int $port) -}}
 {{- end -}}
 
 {{/*
-The bundled gateway's chart cannot read this chart's values, so the
-addresses it is given for the amp Service are checked against them.
+Where agents call the default gateway: aiGateway.defaultGateway.vhost, or the
+bundled gateway runtime's Service.
 */}}
-{{- define "amp.checkGatewayValues" -}}
+{{- define "amp.defaultGatewayVhost" -}}
+{{- .Values.aiGateway.defaultGateway.vhost | default (printf "http://%s" (include "amp.gatewayRuntimeAddr" .)) -}}
+{{- end -}}
+
+{{/*
+The bundled gateway issues its listener certificate for gateway.listener.host,
+which follows the runtime's Service. An own vhost needs it set to the vhost's
+host, which the gateway chart cannot read from here.
+*/}}
+{{- define "amp.checkGateway" -}}
 {{- if .Values.gateway.enabled -}}
-{{- if ne .Values.gateway.fullnameOverride "amp-gateway" -}}
-{{- fail "gateway.fullnameOverride must stay amp-gateway: the init Job and aiGateway.defaultGateway refer to the gateway's resources by that name" -}}
+{{- /* The gateway chart cannot read service.*: its addresses for this release's
+       Service must carry the Service's ports. */ -}}
+{{- $svc := include "amp.name" . -}}
+{{- $url := tpl (toString .Values.gateway.controlPlane.url) . -}}
+{{- if and (hasPrefix (printf "https://%s:" $svc) $url) (ne (trimSuffix "/" $url) (printf "https://%s:%d" $svc (int .Values.service.internalPort))) -}}
+{{- fail (printf "gateway.controlPlane.url is %q but service.internalPort makes it https://%s:%d: set them together" $url $svc (int .Values.service.internalPort)) -}}
 {{- end -}}
-{{- $host := printf "%s:%d" (include "amp.name" .) (int .Values.service.internalPort) -}}
-{{- $got := dig "gateway" "controller" "controlPlane" "host" "" .Values.gateway -}}
-{{- if ne $got $host -}}
-{{- fail (printf "gateway.gateway.controller.controlPlane.host is %q but the amp Service's internal port makes it %q: set them together" $got $host) -}}
-{{- end -}}
-{{- $jwks := printf "http://%s:%d/auth/external/jwks.json" (include "amp.name" .) (int .Values.service.port) -}}
-{{- $kms := dig "gateway" "config" "policy_configurations" "jwtauth_v1" "keymanagers" list .Values.gateway -}}
-{{- range $kms -}}
-{{- if eq (toString .name) "agent-manager-service" -}}
-{{- $uri := dig "jwks" "remote" "uri" "" . -}}
-{{- if ne $uri $jwks -}}
-{{- fail (printf "the gateway's agent-manager-service key manager reads %q but the amp Service's port makes it %q: set gateway.gateway.config.policy_configurations.jwtauth_v1.keymanagers to match service.port" $uri $jwks) -}}
+{{- $jwks := tpl (toString .Values.gateway.amp.jwksUrl) . -}}
+{{- if and (hasPrefix (printf "http://%s:" $svc) $jwks) (not (hasPrefix (printf "http://%s:%d/" $svc (int .Values.service.port)) $jwks)) -}}
+{{- fail (printf "gateway.amp.jwksUrl is %q but service.port makes it http://%s:%d/auth/external/jwks.json: set them together" $jwks $svc (int .Values.service.port)) -}}
 {{- end -}}
 {{- end -}}
+{{- if and .Values.gateway.enabled .Values.aiGateway.defaultGateway.vhost -}}
+{{- $host := regexReplaceAll ":[0-9]+$" (regexReplaceAll "/.*$" (regexReplaceAll "^[a-z]+://" .Values.aiGateway.defaultGateway.vhost "") "") "" -}}
+{{- if ne (toString .Values.gateway.listener.host) $host -}}
+{{- fail (printf "aiGateway.defaultGateway.vhost is %q: set gateway.listener.host to %q, the host the bundled gateway's certificate is issued for." .Values.aiGateway.defaultGateway.vhost $host) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
+{{/*
+Refuses a mode other than full or gateway, and a gateway-mode release still
+pointed at an Agent Manager of its own: in mode gateway there is none, so the
+bundled defaults (this release's Service and the init Job's token) are wrong.
+*/}}
+{{- define "amp.validateMode" -}}
+{{- if not (has .Values.mode (list "full" "gateway")) -}}
+{{- fail (printf "mode is %q: set full (Agent Manager with the bundled gateway) or gateway (one gateway for an Agent Manager elsewhere)." (toString .Values.mode)) -}}
+{{- end -}}
+{{- if eq .Values.mode "gateway" -}}
+{{- $g := .Values.gateway -}}
+{{- if not $g.enabled -}}
+{{- fail "gateway.enabled is false but mode is gateway: a gateway-mode release installs only the gateway." -}}
+{{- end -}}
+{{- if .Values.ingress.enabled -}}
+{{- fail "ingress.enabled is for Agent Manager's console and API: mode gateway installs no Agent Manager. Expose the gateway with gateway.runtime.service." -}}
+{{- end -}}
+{{- $self := printf "://%s:" .Release.Name -}}
+{{- if contains $self (tpl (toString $g.controlPlane.url) .) -}}
+{{- fail "gateway.controlPlane.url is required in mode gateway: Agent Manager's internal server, https://<host>:<port>." -}}
+{{- end -}}
+{{- if contains $self (tpl (toString $g.amp.jwksUrl) .) -}}
+{{- fail "gateway.amp.jwksUrl is required in mode gateway: <Agent Manager's public URL>/auth/external/jwks.json." -}}
+{{- end -}}
+{{- /* Still the default, the init Job's Secret: an explicit name, even the same one, is the user's. */ -}}
+{{- if and (not $g.controlPlane.token.value) (contains "{{ .Release.Name }}-gateway-token" (toString $g.controlPlane.token.existingSecret)) -}}
+{{- fail "gateway.controlPlane.token is required in mode gateway: set existingSecret to a Secret holding the token from the console, or set value." -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

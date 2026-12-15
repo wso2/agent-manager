@@ -17,7 +17,7 @@
  */
 
 import { describe, expect, it, vi } from "vitest";
-import { PLUGIN_API_VERSION, absoluteRouteMap } from "@agent-management-platform/types";
+import { PLUGIN_API_VERSION, PLUGIN_PAGE_TABS, absoluteRouteMap } from "@agent-management-platform/types";
 import { apiPortalsPlugin } from "./plugin";
 import { OrgAPIPortals } from "./index";
 
@@ -49,6 +49,21 @@ describe("apiPortalsPlugin", () => {
     expect(loaded.default).toBe(OrgAPIPortals);
   });
 
+  it("puts the listing page under the MCP server it publishes, so its trail and nav item continue", () => {
+    const org = absoluteRouteMap.children.org.children;
+    const byId = (id: string) => apiPortalsPlugin.contributions.find((c) => c.id === id);
+    expect(byId("mcp-proxy-listing-page")).toMatchObject({
+      type: "route",
+      level: "org",
+      path: "/org/:orgId/mcp-proxies/view/:proxyId/publish/:portalHandle",
+    });
+    expect(org.mcpProxies.children.view.children.publish.path).toBe(
+      "/org/:orgId/mcp-proxies/view/:proxyId/publish/:portalHandle",
+    );
+    // No nav item needs to give these pages away any more.
+    expect(byId("nav")).not.toHaveProperty("inactivePaths");
+  });
+
   it("shows the Portals nav item to users who can read portals", () => {
     const nav = apiPortalsPlugin.contributions.find((c) => c.type === "nav-item") as {
       section: string;
@@ -60,5 +75,13 @@ describe("apiPortalsPlugin", () => {
     expect(nav.route).toBe(absoluteRouteMap.children.org.children.apiPortals);
     expect(nav.useActivation()).toBe(true);
     expect(access.keys).toContain("api_portal_read");
+  });
+
+  it("adds the Publish tab to an MCP proxy's page, linked as ?tab=publish", () => {
+    expect(apiPortalsPlugin.contributions.find((c) => c.type === "page-tab")).toMatchObject({
+      id: "publish",
+      page: PLUGIN_PAGE_TABS.mcpProxy,
+      label: "Publish",
+    });
   });
 });

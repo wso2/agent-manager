@@ -112,6 +112,7 @@ vi.mock("./MCPProxyPoliciesTab", () => ({
   MCPProxyPoliciesTab: () => <div>policies tab</div>,
 }));
 
+import { PageTabsProvider, type PageTabOption } from "@agent-management-platform/views";
 import { ViewMCPProxy } from "./ViewMCPProxy";
 
 const Location = () => {
@@ -119,25 +120,27 @@ const Location = () => {
   return <div data-testid="location">{location.pathname + location.search}</div>;
 };
 
-const renderPage = (search = "") =>
+const renderPage = (search = "", tabs: PageTabOption[] = []) =>
   render(
-    <MemoryRouter
-      initialEntries={[`/org/acme/mcp-proxies/view/github${search}`]}
-      future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
-    >
-      <Routes>
-        <Route
-          path="/org/:orgId/mcp-proxies/view/:proxyId"
-          element={
-            <>
-              <ViewMCPProxy />
-              <Location />
-            </>
-          }
-        />
-        <Route path="*" element={<Location />} />
-      </Routes>
-    </MemoryRouter>,
+    <PageTabsProvider value={tabs}>
+      <MemoryRouter
+        initialEntries={[`/org/acme/mcp-proxies/view/github${search}`]}
+        future={{ v7_startTransition: true, v7_relativeSplatPath: true }}
+      >
+        <Routes>
+          <Route
+            path="/org/:orgId/mcp-proxies/view/:proxyId"
+            element={
+              <>
+                <ViewMCPProxy />
+                <Location />
+              </>
+            }
+          />
+          <Route path="*" element={<Location />} />
+        </Routes>
+      </MemoryRouter>
+    </PageTabsProvider>,
   );
 
 const proxy = {
@@ -378,5 +381,38 @@ describe("ViewMCPProxy", () => {
         { id: "primary", policies: [] },
       ]),
     );
+  });
+
+  describe("tabs of other modules", () => {
+    const publish: PageTabOption = {
+      key: "api-portals:publish",
+      pluginId: "api-portals",
+      type: "page-tab",
+      id: "publish",
+      page: "mcp-proxy",
+      label: "Publish",
+      Component: ({ orgName, proxy: p }) => (
+        <div>
+          publish {(p as { id: string }).id} in {orgName as string}
+        </div>
+      ),
+    };
+
+    it("opens one from its link, with the organization and the proxy", () => {
+      renderPage("?tab=publish", [publish]);
+      expect(screen.getByText("publish github in acme")).toBeInTheDocument();
+    });
+
+    it("shows it locked while its module is off", () => {
+      const requires = { type: "config-module" as const, module: "AI Hub" };
+      renderPage("?tab=publish", [{ ...publish, Component: undefined, requires }]);
+      expect(screen.getByText("Publish requires the AI Hub module")).toBeInTheDocument();
+    });
+
+    it("leaves it out on a project's proxy", () => {
+      hoisted.proxy = { data: { ...proxy, projectName: "web" }, isLoading: false, error: null };
+      renderPage("?tab=publish", [publish]);
+      expect(screen.queryByRole("tab", { name: "Publish" })).not.toBeInTheDocument();
+    });
   });
 });

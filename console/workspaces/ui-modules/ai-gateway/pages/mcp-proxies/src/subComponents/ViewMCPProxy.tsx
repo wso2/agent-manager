@@ -33,6 +33,7 @@ import {
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
+  PLUGIN_PAGE_TABS,
   isSelfHostedGateway,
   stripBasePath,
   type MCPEndpointConfig,
@@ -62,7 +63,7 @@ import {
   Tooltip,
   Typography,
 } from "@wso2/oxygen-ui";
-import { AlertTriangle, Copy, Edit } from "@wso2/oxygen-ui-icons-react";
+import { AlertTriangle, Copy, Edit, Lock } from "@wso2/oxygen-ui-icons-react";
 import {
   generatePath,
   useNavigate,
@@ -75,8 +76,10 @@ import {
 } from "@agent-management-platform/shared-component";
 import {
   CreatedMetadata,
+  LockedPageTab,
   PageLayout,
   useIsUIModuleInstalled,
+  usePageTabs,
 } from "@agent-management-platform/views";
 import { MCPProxyManageToolsTab } from "./MCPProxyManageToolsTab";
 import { MCPProxyConnectionTab } from "./MCPProxyConnectionTab";
@@ -113,13 +116,38 @@ export function ViewMCPProxy() {
     () => (aihubPresent ? [...BASE_TABS, PLANS_TAB] : BASE_TABS),
     [aihubPresent],
   );
+  const {
+    data: proxy,
+    isLoading,
+    error,
+  } = useGetMCPProxy({
+    orgName: orgId,
+    proxyId: routeProxyId,
+  });
+
+  // Tabs other modules add (e.g. Publish), after the proxy's own; only on an
+  // organization MCP proxy.
+  const pageTabs = usePageTabs(PLUGIN_PAGE_TABS.mcpProxy);
+  const moduleTabs = useMemo(
+    () => (proxy && !proxy.projectName ? pageTabs : []),
+    [proxy, pageTabs],
+  );
+  const allTabs = useMemo(
+    () => [
+      ...tabDefs.map((tab) => ({ ...tab, locked: false })),
+      ...moduleTabs.map((tab) => ({ label: tab.label, slug: tab.id, locked: !!tab.requires })),
+    ],
+    [tabDefs, moduleTabs],
+  );
+
   const tabSlug = searchParams.get("tab");
   const tabIndex = tabSlug
-    ? Math.max(0, tabDefs.findIndex((tab) => tab.slug === tabSlug))
+    ? Math.max(0, allTabs.findIndex((tab) => tab.slug === tabSlug))
     : 0;
   // Render blocks below key off the slug, not the raw index, so reordering or
   // removing a tab in tabDefs doesn't require manually renumbering every block.
-  const activeTabSlug = tabDefs[tabIndex]?.slug;
+  const activeTabSlug = allTabs[tabIndex]?.slug;
+  const moduleTab = moduleTabs.find((tab) => tab.id === activeTabSlug);
   const selectedEndpointId = searchParams.get("endpoint") ?? "";
 
   const navigate = useNavigate();
@@ -244,26 +272,18 @@ export function ViewMCPProxy() {
         setSearchParams(
           (prev) => {
             const next = new URLSearchParams(prev);
-            next.set("tab", tabDefs[value].slug);
+            next.set("tab", allTabs[value].slug);
             return next;
           },
           { replace: true },
         ),
       );
     },
-    [guardUnsaved, setSearchParams, tabDefs],
+    [allTabs, guardUnsaved, setSearchParams],
   );
 
   const handleCopy = useCopyWithFeedback();
 
-  const {
-    data: proxy,
-    isLoading,
-    error,
-  } = useGetMCPProxy({
-    orgName: orgId,
-    proxyId: routeProxyId,
-  });
   const { data: environments = [] } = useListEnvironments({
     orgName: orgId ?? "",
   });
@@ -575,24 +595,32 @@ export function ViewMCPProxy() {
                   sx={{ pr: 2 }}
                 >
                   <Tabs value={tabIndex} onChange={handleTabChange}>
-                    {tabDefs.map((tab) => (
-                      <Tab key={tab.slug} label={tab.label} />
+                    {allTabs.map((tab) => (
+                      <Tab
+                        key={tab.slug}
+                        label={tab.label}
+                        icon={tab.locked ? <Lock size={14} /> : undefined}
+                        iconPosition="end"
+                      />
                     ))}
                   </Tabs>
-                  <Typography
-                    variant="caption"
-                    color="text.secondary"
-                    sx={{ whiteSpace: "nowrap" }}
-                  >
-                    Showing{" "}
+                  {/* The endpoint picker applies to the server's own tabs only. */}
+                  {!moduleTab && (
                     <Typography
-                      component="span"
                       variant="caption"
-                      sx={{ fontWeight: 600 }}
+                      color="text.secondary"
+                      sx={{ whiteSpace: "nowrap" }}
                     >
-                      {selectedEndpoint?.name || selectedEndpoint?.id}
+                      Showing{" "}
+                      <Typography
+                        component="span"
+                        variant="caption"
+                        sx={{ fontWeight: 600 }}
+                      >
+                        {selectedEndpoint?.name || selectedEndpoint?.id}
+                      </Typography>
                     </Typography>
-                  </Typography>
+                  )}
                 </Stack>
                 <Divider />
                 <Box sx={{ p: 3 }}>
@@ -667,6 +695,12 @@ export function ViewMCPProxy() {
                       isUpdating={updateMCPProxy.isPending}
                     />
                   )}
+                  {moduleTab &&
+                    (moduleTab.Component ? (
+                      <moduleTab.Component orgName={orgId ?? ""} proxy={proxy} />
+                    ) : (
+                      <LockedPageTab tab={moduleTab} />
+                    ))}
                 </Box>
               </Card>
             ) : (

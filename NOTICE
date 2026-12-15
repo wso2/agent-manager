@@ -1,0 +1,11 @@
+Choreo AI Management Platform
+Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+
+This product includes software derived from WSO2 API Platform
+(https://github.com/wso2/api-platform), licensed under the Apache
+License, Version 2.0.
+
+  deployments/helm/gateway/ is derived from the gateway Helm chart at
+  kubernetes/helm/gateway-helm-chart in wso2/api-platform, chart version
+  2026.11.29-r1, as of commit 792993c94bf50e693b95cbbc379b9dba07fee8a0.
+  The files have been changed.

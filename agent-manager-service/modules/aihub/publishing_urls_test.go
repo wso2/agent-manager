@@ -37,7 +37,7 @@ func TestSaveDraftURLs(t *testing.T) {
 	f := newFixture(t)
 	f.pubs.GetFunc = notFound
 	var saved *Publication
-	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication) error { saved = p; return nil }
+	f.pubs.CreateDraftFunc = func(_ context.Context, p *Publication, _ ListingMatch) error { saved = p; return nil }
 	save := func(in DraftInput) error {
 		in.DisplayName, in.Version = "DeepWiki", "v1"
 		_, err := f.service().SaveDraft(context.Background(), testPortalOU, "partners", "deepwiki", in)
@@ -119,7 +119,7 @@ func TestPublishSendsTheURLs(t *testing.T) {
 		live.IsDraft = false
 		return &live, true, nil
 	}
-	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki")
+	_, _, err := f.service().Publish(context.Background(), testPortalOU, "partners", "deepwiki", ListingMatch{})
 	require.NoError(t, err)
 	assert.Equal(t, prod, sent.ProductionURL)
 	assert.Equal(t, sandbox, sent.SandboxURL)

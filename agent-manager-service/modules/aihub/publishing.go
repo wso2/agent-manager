@@ -63,6 +63,8 @@ type DefinitionCounts struct {
 
 // DraftInput saves a draft listing.
 type DraftInput struct {
+	// Match is the revision the draft is saved over.
+	Match       ListingMatch
 	DisplayName string
 	Version     string
 	Description string
@@ -136,33 +138,46 @@ type PublishingService interface {
 	GetDraft(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, error)
 	SaveDraft(ctx context.Context, orgID, portalHandle, proxyHandle string, in DraftInput) (*Listing, error)
 	GetDraftDefinition(ctx context.Context, orgID, portalHandle, proxyHandle string) (json.RawMessage, error)
-	ReplaceDraftDefinition(ctx context.Context, orgID, portalHandle, proxyHandle string, definition []byte) error
+	// ReplaceDraftDefinition sets what the draft lists. It returns the draft's new revision, as every change of a
+	// draft's parts does.
+	ReplaceDraftDefinition(
+		ctx context.Context, orgID, portalHandle, proxyHandle string, definition []byte, match ListingMatch,
+	) (time.Time, error)
 	GetPublication(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, error)
 	GetPublicationDefinition(ctx context.Context, orgID, portalHandle, proxyHandle string) (json.RawMessage, error)
 	// GetDraftSyncedDefinition and GetPublicationSyncedDefinition return the MCP proxy's
 	// whole definition as the listing was last synced with it (the listing's own
 	// definition when that is not known). ReplaceDraftSyncedDefinition records it.
 	GetDraftSyncedDefinition(ctx context.Context, orgID, portalHandle, proxyHandle string) (json.RawMessage, error)
-	ReplaceDraftSyncedDefinition(ctx context.Context, orgID, portalHandle, proxyHandle string, definition []byte) error
+	ReplaceDraftSyncedDefinition(
+		ctx context.Context, orgID, portalHandle, proxyHandle string, definition []byte, match ListingMatch,
+	) (time.Time, error)
 	GetPublicationSyncedDefinition(ctx context.Context, orgID, portalHandle, proxyHandle string) (json.RawMessage, error)
 	// Publish pushes the draft to the portal and makes it the live listing. It
 	// reports whether this is the first publish from here (a listing the portal
 	// already had under the handle is updated either way).
-	Publish(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, bool, error)
-	Unpublish(ctx context.Context, orgID, portalHandle, proxyHandle string) error
+	Publish(ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch) (*Listing, bool, error)
+	// Unpublish takes the listing off the portal, only at the revision the caller asks for, as Deprecate.
+	Unpublish(ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch) error
 	// Deprecate marks a published listing as deprecated on the portal. The
 	// listing stays until it is unpublished; publishing again lifts it.
-	Deprecate(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, error)
+	Deprecate(ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch) (*Listing, error)
 	// GetDraftContent and GetPublicationContent return a listing's thumbnail or
 	// landing page (ContentThumbnail, ContentLandingPage); ErrContentNotFound when it has none.
 	GetDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) (*Content, error)
 	GetPublicationContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) (*Content, error)
 	// SaveDraftThumbnail stores a PNG or JPEG as the draft's thumbnail.
-	SaveDraftThumbnail(ctx context.Context, orgID, portalHandle, proxyHandle, fileName string, data []byte) error
+	SaveDraftThumbnail(
+		ctx context.Context, orgID, portalHandle, proxyHandle, fileName string, data []byte, match ListingMatch,
+	) (time.Time, error)
 	// SaveDraftLandingPage stores the draft's Markdown landing page; blank removes it.
-	SaveDraftLandingPage(ctx context.Context, orgID, portalHandle, proxyHandle string, markdown []byte) error
+	SaveDraftLandingPage(
+		ctx context.Context, orgID, portalHandle, proxyHandle string, markdown []byte, match ListingMatch,
+	) (time.Time, error)
 	// DeleteDraftContent removes the draft's thumbnail or landing page.
-	DeleteDraftContent(ctx context.Context, orgID, portalHandle, proxyHandle, kind string) error
+	DeleteDraftContent(
+		ctx context.Context, orgID, portalHandle, proxyHandle, kind string, match ListingMatch,
+	) (time.Time, error)
 	// ListForProxy returns the proxy's listings, and the gateway URL it is served on now ("" when not deployed):
 	// a listing's production URL before any draft holds one.
 	ListForProxy(ctx context.Context, orgID, proxyHandle string) ([]ListingSummary, string, error)
@@ -246,6 +261,21 @@ func (s *publishingService) SaveDraft(
 	if err != nil && !errors.Is(err, gorm.ErrRecordNotFound) {
 		return nil, fmt.Errorf("failed to read the draft listing: %w", err)
 	}
+	if in.Match.isSet() {
+		base := existing
+		if base == nil {
+			// Without a draft, the change starts from the published listing.
+			base, err = s.publications.Get(ctx, orgID, proxy.itemID, portal.ID, false)
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				base = nil
+			} else if err != nil {
+				return nil, fmt.Errorf("failed to read the published listing: %w", err)
+			}
+		}
+		if err := in.Match.check(base); err != nil {
+			return nil, err
+		}
+	}
 	actor := callerID(ctx)
 	var desc *string
 	if description != "" {
@@ -259,7 +289,20 @@ func (s *publishingService) SaveDraft(
 	if in.SubscriptionPlans != nil {
 		requested = *in.SubscriptionPlans
 	}
-	plans, err := s.draftPlans(ctx, orgID, proxy.SubscriptionPlans, current, requested, in.SubscriptionPlans == nil)
+	keepPlans := in.SubscriptionPlans == nil
+	// As Platform API: once the proxy is published here, the draft may keep the plans the live listing offers
+	// and those it selects already, although since deactivated, expired or deprecated. A first draft keeps none.
+	var kept []string
+	if !keepPlans {
+		livePlans, published, lerr := s.livePlans(ctx, orgID, proxy.itemID, portal.ID)
+		if lerr != nil {
+			return nil, lerr
+		}
+		if published {
+			kept = append(livePlans, current...)
+		}
+	}
+	plans, err := s.draftPlans(ctx, orgID, proxy.SubscriptionPlans, current, kept, requested, keepPlans)
 	if err != nil {
 		return nil, err
 	}
@@ -282,8 +325,9 @@ func (s *publishingService) SaveDraft(
 			SubscriptionPlans: plans,
 		}
 		details.applyTo(draft)
-		if err := s.publications.CreateDraft(ctx, draft); err != nil {
-			if errors.Is(err, httpx.ErrConflict) {
+		if err := s.publications.CreateDraft(ctx, draft, in.Match); err != nil {
+			err = in.Match.conflict(err)
+			if errors.Is(err, ErrListingChanged) || errors.Is(err, httpx.ErrConflict) {
 				return nil, err
 			}
 			return nil, fmt.Errorf("failed to save the draft listing: %w", err)
@@ -317,7 +361,10 @@ func (s *publishingService) SaveDraft(
 	existing.SubscriptionPlans = plans
 	details.applyTo(existing)
 	if err := s.publications.UpdateDraft(ctx, existing, readAt); err != nil {
+		err = in.Match.conflict(err)
 		switch {
+		case errors.Is(err, ErrListingChanged):
+			return nil, err
 		case errors.Is(err, gorm.ErrRecordNotFound):
 			return nil, fmt.Errorf("%w: the draft was published or removed by another request; save it again", httpx.ErrConflict)
 		case errors.Is(err, httpx.ErrConflict):
@@ -338,33 +385,56 @@ func (s *publishingService) GetDraftDefinition(ctx context.Context, orgID, porta
 }
 
 func (s *publishingService) ReplaceDraftDefinition(
-	ctx context.Context, orgID, portalHandle, proxyHandle string, definition []byte,
-) error {
+	ctx context.Context, orgID, portalHandle, proxyHandle string, definition []byte, match ListingMatch,
+) (time.Time, error) {
 	normalized, _, err := NormalizeMCPDefinition(definition)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
+	return s.changeDraft(ctx, orgID, portalHandle, proxyHandle, match, func(d *Publication) { d.Definition = &normalized })
+}
+
+// changeDraft saves one change of a draft at the revision the caller asks for, and returns the new revision.
+func (s *publishingService) changeDraft(
+	ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch, change func(*Publication),
+) (time.Time, error) {
 	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	draft, err := s.get(ctx, orgID, proxy.itemID, portal.ID, true)
+	draft, err := s.matchedDraft(ctx, orgID, proxy.itemID, portal.ID, match)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
 	readAt := draft.UpdatedAt
-	draft.Definition, draft.UpdatedBy = &normalized, callerID(ctx)
+	change(draft)
+	draft.UpdatedBy = callerID(ctx)
 	if err := s.publications.UpdateDraft(ctx, draft, readAt); err != nil {
+		err = match.conflict(err)
 		switch {
 		case errors.Is(err, gorm.ErrRecordNotFound):
-			return ErrDraftNotFound
-		case errors.Is(err, httpx.ErrConflict):
-			return err
+			return time.Time{}, ErrDraftNotFound
+		case errors.Is(err, httpx.ErrConflict), errors.Is(err, ErrListingChanged):
+			return time.Time{}, err
 		default:
-			return fmt.Errorf("failed to save the draft definition: %w", err)
+			return time.Time{}, fmt.Errorf("failed to save the draft: %w", err)
 		}
 	}
-	return nil
+	return draft.UpdatedAt, nil
+}
+
+// matchedDraft reads a draft at the revision the caller asks for.
+func (s *publishingService) matchedDraft(
+	ctx context.Context, orgID string, itemID, portalID uuid.UUID, match ListingMatch,
+) (*Publication, error) {
+	draft, err := s.get(ctx, orgID, itemID, portalID, true)
+	if err != nil {
+		return nil, match.conflict(err)
+	}
+	if err := match.check(draft); err != nil {
+		return nil, err
+	}
+	return draft, nil
 }
 
 func (s *publishingService) GetDraftSyncedDefinition(
@@ -380,33 +450,14 @@ func (s *publishingService) GetDraftSyncedDefinition(
 // ReplaceDraftSyncedDefinition records the MCP proxy's whole definition the draft was
 // just synced with. It may be empty (a proxy that offers nothing).
 func (s *publishingService) ReplaceDraftSyncedDefinition(
-	ctx context.Context, orgID, portalHandle, proxyHandle string, definition []byte,
-) error {
+	ctx context.Context, orgID, portalHandle, proxyHandle string, definition []byte, match ListingMatch,
+) (time.Time, error) {
 	normalized, _, err := normalizeDefinition(definition, false)
 	if err != nil {
-		return err
+		return time.Time{}, err
 	}
-	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
-	if err != nil {
-		return err
-	}
-	draft, err := s.get(ctx, orgID, proxy.itemID, portal.ID, true)
-	if err != nil {
-		return err
-	}
-	readAt := draft.UpdatedAt
-	draft.SyncedDefinition, draft.UpdatedBy = &normalized, callerID(ctx)
-	if err := s.publications.UpdateDraft(ctx, draft, readAt); err != nil {
-		switch {
-		case errors.Is(err, gorm.ErrRecordNotFound):
-			return ErrDraftNotFound
-		case errors.Is(err, httpx.ErrConflict):
-			return err
-		default:
-			return fmt.Errorf("failed to save the draft's synced definition: %w", err)
-		}
-	}
-	return nil
+	return s.changeDraft(ctx, orgID, portalHandle, proxyHandle, match,
+		func(d *Publication) { d.SyncedDefinition = &normalized })
 }
 
 func (s *publishingService) GetPublicationSyncedDefinition(
@@ -453,12 +504,28 @@ func (s *publishingService) GetPublicationDefinition(
 	return definitionOrNotFound(live.Definition)
 }
 
-func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, proxyHandle string) (*Listing, bool, error) {
+// livePlans returns the plans the live listing offers, and whether there is one.
+func (s *publishingService) livePlans(
+	ctx context.Context, orgID string, itemID, portalID uuid.UUID,
+) ([]string, bool, error) {
+	live, err := s.publications.Get(ctx, orgID, itemID, portalID, false)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, false, nil
+	case err != nil:
+		return nil, false, fmt.Errorf("failed to read the published listing: %w", err)
+	}
+	return live.SubscriptionPlans, true, nil
+}
+
+func (s *publishingService) Publish(
+	ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch,
+) (*Listing, bool, error) {
 	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
 	if err != nil {
 		return nil, false, err
 	}
-	draft, err := s.get(ctx, orgID, proxy.itemID, portal.ID, true)
+	draft, err := s.matchedDraft(ctx, orgID, proxy.itemID, portal.ID, match)
 	if err != nil {
 		return nil, false, err
 	}
@@ -473,7 +540,11 @@ func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, pr
 	if err != nil {
 		return nil, false, err
 	}
-	plans, err := s.publishPlans(ctx, orgID, proxy.SubscriptionPlans, draft.SubscriptionPlans)
+	livePlans, _, err := s.livePlans(ctx, orgID, proxy.itemID, portal.ID)
+	if err != nil {
+		return nil, false, err
+	}
+	plans, err := s.publishPlans(ctx, orgID, proxy.SubscriptionPlans, livePlans, draft.SubscriptionPlans)
 	if err != nil {
 		return nil, false, err
 	}
@@ -530,7 +601,9 @@ func (s *publishingService) Publish(ctx context.Context, orgID, portalHandle, pr
 	return s.recordedView(ctx, portal, proxy.Handle, promoted), created, nil
 }
 
-func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, proxyHandle string) error {
+func (s *publishingService) Unpublish(
+	ctx context.Context, orgID, portalHandle, proxyHandle string, match ListingMatch,
+) error {
 	portal, proxy, err := s.load(ctx, orgID, portalHandle, proxyHandle)
 	if err != nil {
 		return err
@@ -540,6 +613,9 @@ func (s *publishingService) Unpublish(ctx context.Context, orgID, portalHandle, 
 		return fmt.Errorf("%w: the MCP proxy is not published to this API portal", ErrStateConflict)
 	}
 	if err != nil {
+		return err
+	}
+	if err := match.check(live); err != nil {
 		return err
 	}
 	target, err := s.target(ctx, orgID, portal)

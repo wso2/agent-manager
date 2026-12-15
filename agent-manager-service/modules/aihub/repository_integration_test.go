@@ -52,7 +52,7 @@ func newTestDraft(t *testing.T, repo PublicationRepository, orgID string, portal
 		PortalRef: "weather", DisplayName: "Weather", Version: version,
 		EndpointURL: "https://gw.example.com/weather/mcp", Definition: &def,
 	}
-	require.NoError(t, repo.CreateDraft(context.Background(), p))
+	require.NoError(t, repo.CreateDraft(context.Background(), p, ListingMatch{}))
 	return p
 }
 
@@ -181,6 +181,44 @@ func TestPortalRepositoryListSearchesSortsAndPages(t *testing.T) {
 	assert.Equal(t, "beta", byURL.Handle)
 }
 
+// A draft is made only over the published listing it is based on, also when that one is published after the
+// caller looked: the check is made with the insert, and a refused draft isn't left behind.
+func TestCreateDraftChecksThePublishedListing(t *testing.T) {
+	ctx := context.Background()
+	orgID := dbtest.Org(t, db.GetDB())
+	repo := NewPublicationRepository(db.GetDB())
+	portal := newTestPortal(t, NewPortalRepository(db.GetDB()), orgID, "match-portal")
+	itemID := newID()
+	create := func(match ListingMatch) error {
+		return repo.CreateDraft(ctx, &Publication{
+			OrgID: orgID, PortalID: portal.ID, ItemID: itemID,
+			Kind: KindMCPProxy, PortalRef: "weather", DisplayName: "W", Version: "v2", EndpointURL: "https://x",
+		}, match)
+	}
+	publish := func() time.Time {
+		draft, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
+		require.NoError(t, err)
+		live, _, err := repo.Promote(ctx, orgID, draft.ID, draft.UpdatedAt, "alice")
+		require.NoError(t, err)
+		return live.UpdatedAt
+	}
+	noDraft := func() {
+		t.Helper()
+		_, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
+		require.ErrorIs(t, err, gorm.ErrRecordNotFound)
+	}
+
+	require.NoError(t, create(ListingMatch{None: true}))
+	first := publish()
+	require.ErrorIs(t, create(ListingMatch{None: true}), ErrListingChanged, "it was published since")
+	noDraft()
+	require.NoError(t, create(ListingMatch{Revision: &first}))
+	second := publish()
+	require.ErrorIs(t, create(ListingMatch{Revision: &first}), ErrListingChanged, "it was published again since")
+	noDraft()
+	require.NoError(t, create(ListingMatch{Revision: &second}))
+}
+
 func TestPublicationRepositoryDraftPublishRepublishUnpublish(t *testing.T) {
 	ctx := context.Background()
 	orgID := dbtest.Org(t, db.GetDB())
@@ -194,7 +232,7 @@ func TestPublicationRepositoryDraftPublishRepublishUnpublish(t *testing.T) {
 	assert.ErrorIs(t, repo.CreateDraft(ctx, &Publication{
 		OrgID: orgID, PortalID: portal.ID, ItemID: itemID,
 		Kind: KindMCPProxy, PortalRef: "weather", DisplayName: "W", Version: "v1", EndpointURL: "https://x",
-	}),
+	}, ListingMatch{}),
 		httpx.ErrConflict, "one draft per artifact and portal")
 
 	draft.Version = "v1.1"
@@ -269,9 +307,9 @@ func TestPublicationRepositoryDeleteByItem(t *testing.T) {
 		PortalRef: "finance-triage", DisplayName: "Triage", Version: "v1",
 		EndpointURL: "https://gw.example.com/triage", Definition: &card,
 	}
-	require.NoError(t, repo.CreateDraft(ctx, live))
-	require.NoError(t, repo.PutDraftContent(ctx, orgID, live.ID, ContentLandingPage,
-		&Content{MediaType: "text/markdown", Content: []byte("# Triage")}, "alice"))
+	require.NoError(t, repo.CreateDraft(ctx, live, ListingMatch{}))
+	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, live.ID, ContentLandingPage,
+		&Content{MediaType: "text/markdown", Content: []byte("# Triage")}, "alice", nil)))
 	// Saving content changes the draft: publish what is stored now.
 	live, err := repo.Get(ctx, orgID, agentID, p1.ID, true)
 	require.NoError(t, err)
@@ -398,10 +436,10 @@ func TestPublicationRepositoryContentFollowsTheDraft(t *testing.T) {
 	draft := newTestDraft(t, repo, orgID, portal.ID, itemID, "v1")
 	before := draft.UpdatedAt
 	time.Sleep(2 * time.Millisecond)
-	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft.ID, ContentThumbnail,
-		&Content{MediaType: "image/png", Content: []byte{0x89, 'P', 'N', 'G', 0, 1}}, "alice"))
-	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft.ID, ContentLandingPage,
-		&Content{MediaType: "text/markdown", Content: []byte("# v1")}, "alice"))
+	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, draft.ID, ContentThumbnail,
+		&Content{MediaType: "image/png", Content: []byte{0x89, 'P', 'N', 'G', 0, 1}}, "alice", nil)))
+	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, draft.ID, ContentLandingPage,
+		&Content{MediaType: "text/markdown", Content: []byte("# v1")}, "alice", nil)))
 	got, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
 	require.NoError(t, err)
 	assert.True(t, got.UpdatedAt.After(before), "saving content marks the draft as changed")
@@ -424,8 +462,8 @@ func TestPublicationRepositoryContentFollowsTheDraft(t *testing.T) {
 
 	// Republish with only a landing page: the live thumbnail goes, the new page replaces the old one.
 	draft2 := newTestDraft(t, repo, orgID, portal.ID, itemID, "v2")
-	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft2.ID, ContentLandingPage,
-		&Content{MediaType: "text/markdown", Content: []byte("# v2")}, "bob"))
+	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, draft2.ID, ContentLandingPage,
+		&Content{MediaType: "text/markdown", Content: []byte("# v2")}, "bob", nil)))
 	d2, err := repo.Get(ctx, orgID, itemID, portal.ID, true)
 	require.NoError(t, err)
 	_, _, err = repo.Promote(ctx, orgID, d2.ID, d2.UpdatedAt, "bob")
@@ -439,12 +477,18 @@ func TestPublicationRepositoryContentFollowsTheDraft(t *testing.T) {
 
 	// Removing content; a gone draft is reported.
 	draft3 := newTestDraft(t, repo, orgID, portal.ID, itemID, "v3")
-	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail,
-		&Content{MediaType: "image/png", Content: []byte("x")}, "bob"))
-	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail, nil, "bob"))
+	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail,
+		&Content{MediaType: "image/png", Content: []byte("x")}, "bob", nil)))
+	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail, nil, "bob", nil)))
 	_, err = repo.GetContent(ctx, orgID, draft3.ID, ContentThumbnail)
 	assert.ErrorIs(t, err, gorm.ErrRecordNotFound)
-	assert.ErrorIs(t, repo.PutDraftContent(ctx, orgID, newID(), ContentThumbnail, nil, "bob"), gorm.ErrRecordNotFound)
+	assert.ErrorIs(t, savedOK(repo.PutDraftContent(ctx, orgID, newID(), ContentThumbnail, nil, "bob", nil)), gorm.ErrRecordNotFound)
+	// With a revision, only the draft as it was then.
+	outdated := draft3.UpdatedAt
+	savedAt, err := repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail, nil, "bob", nil)
+	require.NoError(t, err)
+	assert.ErrorIs(t, savedOK(repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail, nil, "bob", &outdated)), httpx.ErrConflict)
+	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, draft3.ID, ContentThumbnail, nil, "bob", &savedAt)))
 
 	// Unpublish with a draft removes the live row and its content with it.
 	require.NoError(t, repo.Demote(ctx, orgID, live.ID, "bob"))
@@ -527,7 +571,7 @@ func TestPublicationRepositoryDraftForADeletedPortal(t *testing.T) {
 		OrgID: orgID, PortalID: p.ID, ItemID: newID(), Kind: KindMCPProxy,
 		PortalRef: "weather", DisplayName: "Weather", Version: "v1",
 		EndpointURL: "https://gw.example.com/weather/mcp", Definition: &def,
-	})
+	}, ListingMatch{})
 	assert.ErrorIs(t, err, ErrPortalNotFound)
 }
 
@@ -549,7 +593,7 @@ func TestPublicationRepositoryIsolatesOrganizations(t *testing.T) {
 	assert.Empty(t, list, "list")
 	_, _, err = repo.Promote(ctx, orgB, draft.ID, draft.UpdatedAt, "mallory")
 	assert.Error(t, err, "promote")
-	err = repo.PutDraftContent(ctx, orgB, draft.ID, ContentLandingPage, &Content{MediaType: "text/markdown", Content: []byte("x")}, "mallory")
+	err = savedOK(repo.PutDraftContent(ctx, orgB, draft.ID, ContentLandingPage, &Content{MediaType: "text/markdown", Content: []byte("x")}, "mallory", nil))
 	assert.Error(t, err, "content")
 	require.NoError(t, repo.DeleteByItem(ctx, orgB, itemID), "a delete in another organization is a no-op")
 
@@ -576,7 +620,7 @@ func TestPublicationRepositoryDeleteDraft(t *testing.T) {
 	portal := newTestPortal(t, portals, orgID, "del-draft-portal")
 	itemID := newID()
 	draft := newTestDraft(t, repo, orgID, portal.ID, itemID, "v1")
-	require.NoError(t, repo.PutDraftContent(ctx, orgID, draft.ID, ContentLandingPage, &Content{MediaType: "text/markdown", Content: []byte("x")}, "alice"))
+	require.NoError(t, savedOK(repo.PutDraftContent(ctx, orgID, draft.ID, ContentLandingPage, &Content{MediaType: "text/markdown", Content: []byte("x")}, "alice", nil)))
 
 	require.NoError(t, repo.DeleteDraft(ctx, other, draft.ID, draft.UpdatedAt))
 	require.NoError(t, repo.DeleteDraft(ctx, orgID, draft.ID, draft.UpdatedAt.Add(-time.Second)))

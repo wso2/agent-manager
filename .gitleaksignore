@@ -32,3 +32,5 @@ f789e53ae813057ab0c8fa8bfa1b488ccafd9158:agent-manager-service/internal/cli/firs
 9336a45706d6d59d4076b912333e6f2d96fc6bdc:agent-manager-service/modules/aigateway/gwrepo/budget_repository_test.go:generic-api-key:402
 9336a45706d6d59d4076b912333e6f2d96fc6bdc:agent-manager-service/modules/aigateway/gwrepo/budget_repository_test.go:generic-api-key:412
 9336a45706d6d59d4076b912333e6f2d96fc6bdc:agent-manager-service/modules/aigateway/gwrepo/budget_repository_test.go:generic-api-key:418
+# SHA-256 checksum of the ai-gateway module's 002_gateway_span_keys migration in schema.sql, not a credential.
+1dafd95fd271f0e7b66e0bd2ab38b317edef7e0c:deployments/compose/db/postgres/schema.sql:generic-api-key:1188

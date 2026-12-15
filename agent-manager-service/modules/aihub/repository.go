@@ -272,8 +272,9 @@ type PublicationRepository interface {
 	// request has changed since, or that is gone, is left as it is, without an error.
 	DeleteDraft(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time) error
 	// CreateDraft inserts a draft; httpx.ErrConflict when the artifact already has a
-	// draft for the portal. It sets the ID and timestamps.
-	CreateDraft(ctx context.Context, p *Publication) error
+	// draft for the portal, and ErrListingChanged when the published listing isn't the one the
+	// draft is based on (match). It sets the ID and timestamps.
+	CreateDraft(ctx context.Context, p *Publication, match ListingMatch) error
 	// UpdateDraft saves a draft if it was not changed since it was read at readAt:
 	// otherwise httpx.ErrConflict, or gorm.ErrRecordNotFound when it is gone. It sets p.UpdatedAt.
 	UpdateDraft(ctx context.Context, p *Publication, readAt time.Time) error
@@ -294,8 +295,11 @@ type PublicationRepository interface {
 	ContentKinds(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error)
 	// PutDraftContent stores (c != nil) or removes (c == nil) a draft's content of
 	// kind and marks the draft as changed by actor, so a publish that read the
-	// draft before sees the change. gorm.ErrRecordNotFound when the draft is gone.
-	PutDraftContent(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string) error
+	// draft before sees the change. With readAt, only a draft not changed since then: otherwise
+	// httpx.ErrConflict. gorm.ErrRecordNotFound when the draft is gone. It returns the draft's new updated_at.
+	PutDraftContent(
+		ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time,
+	) (time.Time, error)
 }
 
 type publicationRepository struct{ db *gorm.DB }
@@ -360,7 +364,7 @@ func (r *publicationRepository) DeleteDraft(ctx context.Context, orgID string, d
 		Delete(&Publication{}).Error
 }
 
-func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication) error {
+func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication, match ListingMatch) error {
 	now := dbx.Now()
 	if p.ID == uuid.Nil {
 		p.ID = newID()
@@ -370,7 +374,27 @@ func (r *publicationRepository) CreateDraft(ctx context.Context, p *Publication)
 		p.AgentVisibility = AgentVisibilityVisible
 	}
 	p.CreatedAt, p.UpdatedAt = now, now
-	err := r.db.WithContext(ctx).Create(p).Error
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := tx.Create(p).Error; err != nil {
+			return err
+		}
+		if !match.isSet() {
+			return nil
+		}
+		// Read after the insert: from then on no other draft can be made and published, so the published
+		// listing seen here is the one this draft starts from.
+		var live *Publication
+		var found Publication
+		err := tx.Where("org_id = ? AND item_id = ? AND portal_id = ? AND is_draft = ?", p.OrgID, p.ItemID, p.PortalID, false).
+			First(&found).Error
+		switch {
+		case err == nil:
+			live = &found
+		case !errors.Is(err, gorm.ErrRecordNotFound):
+			return err
+		}
+		return match.check(live)
+	})
 	if dberr.IsDuplicateKey(err) {
 		return fmt.Errorf("%w: a draft was saved by another request; read it again and retry", httpx.ErrConflict)
 	}
@@ -607,14 +631,23 @@ func (r *publicationRepository) ContentKinds(ctx context.Context, orgID string, 
 }
 
 func (r *publicationRepository) PutDraftContent(
-	ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string,
-) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time,
+) (time.Time, error) {
+	now := dbx.Now()
+	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		where := "org_id = ? AND id = ? AND is_draft = ?"
 		if err := dbx.LockRow(tx, publicationsTable, "updated_at", where, orgID, draftID, true); err != nil {
 			return err
 		}
-		now := dbx.Now()
+		if readAt != nil {
+			var current Publication
+			if err := tx.Where(where, orgID, draftID, true).First(&current).Error; err != nil {
+				return err
+			}
+			if !current.UpdatedAt.Equal(*readAt) {
+				return fmt.Errorf("%w: the draft changed; read it again and retry", httpx.ErrConflict)
+			}
+		}
 		if err := tx.Where("org_id = ? AND publication_id = ? AND kind = ?", orgID, draftID, kind).
 			Delete(&Content{}).Error; err != nil {
 			return err
@@ -629,4 +662,5 @@ func (r *publicationRepository) PutDraftContent(
 		return tx.Model(&Publication{}).Where(where, orgID, draftID, true).
 			Updates(map[string]any{"updated_by": actor, "updated_at": now}).Error
 	})
+	return now, err
 }

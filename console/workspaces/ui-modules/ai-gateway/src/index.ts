@@ -44,21 +44,6 @@ export const aiGatewayModule: UIModuleManifest = {
     "Gateways, LLM providers' gateway settings, MCP proxies, agent credentials, each " +
     "agent's LLM, MCP and A2A configuration, and cost and budgets.",
   apiVersion: PLUGIN_API_VERSION,
-  installation: {
-    chart: "wso2-amp-api-platform-gateway-extension",
-    steps: [
-      {
-        title: "Install the AI gateway into a data plane",
-        description:
-          "Deploys the API Platform gateway and registers it with the agent manager. " +
-          "You can also add a gateway per environment from Infrastructure > Gateways.",
-        command:
-          "helm upgrade --install amp-ai-gateway " +
-          "oci://{chartRegistry}/wso2-amp-api-platform-gateway-extension --version {chartVersion} " +
-          "--namespace openchoreo-data-plane",
-      },
-    ],
-  },
   plugins: [
     gatewaysPlugin,
     llmProviderGatewayPlugin,

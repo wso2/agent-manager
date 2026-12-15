@@ -35,6 +35,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/initfiles"
 )
 
@@ -64,6 +66,10 @@ var privateDirs = []string{QueryDir, MigrateDir, StoreDir, CollectorDir}
 // KeysFile is the public keys file observability-query writes, where every
 // container that reads it mounts the keys folder.
 const KeysFile = "/amp/keys/jwks.json"
+
+// GatewayKeysFile is where the Compose stack's collector mounts the gateways'
+// public keys file, which the AI Gateway module writes.
+const GatewayKeysFile = "/amp/gateway-keys/jwks.json"
 
 // CollectorMount is where the collector mounts CollectorDir; its image reads
 // CollectorConfigFile there.
@@ -133,6 +139,9 @@ type Config struct {
 	Owners map[string]*initfiles.Owner
 	// AgentKeyIssuer is the issuer of the agent keys the collector accepts.
 	AgentKeyIssuer string
+	// GatewayKeysFile is the gateways' public keys file the collector checks
+	// gateway keys against; empty, it takes no gateway spans.
+	GatewayKeysFile string
 }
 
 // Write writes the files into dir, each mode 0600 in a folder only its owner
@@ -228,6 +237,7 @@ func render(name, text string, data any) ([]byte, error) {
 	tmpl, err := template.New(name).Option("missingkey=error").Funcs(template.FuncMap{
 		"q": initfiles.Quote, "indent": indent, "labelClaims": labelClaims,
 		"keysFile": func() string { return KeysFile },
+		"gateway":  func() gatewayKey { return gatewayKeySpec },
 	}).Parse(text)
 	if err != nil {
 		return nil, err
@@ -237,6 +247,15 @@ func render(name, text string, data any) ([]byte, error) {
 		return nil, fmt.Errorf("render %s: %w", name, err)
 	}
 	return buf.Bytes(), nil
+}
+
+// gatewayKey is the gateway key the collector's port 4319 accepts and the
+// span attribute that marks a gateway span.
+type gatewayKey struct{ Issuer, Audience, Mark string }
+
+// gatewayKeySpec is the AI Gateway module's gateway key.
+var gatewayKeySpec = gatewayKey{
+	Issuer: obsproto.GatewayKeyIssuer, Audience: obsproto.GatewayKeyAudience, Mark: store.AttrSpanSource,
 }
 
 // labelClaim is a label the collector sets and the agent key claim it is set
