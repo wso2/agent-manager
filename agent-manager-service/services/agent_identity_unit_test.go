@@ -216,6 +216,7 @@ func TestCreateAgent_WithIdentitySkipsThunderProvisioning(t *testing.T) {
 
 	require.Equal(t, []audit.Action{audit.ActionAgentExternalIdentityUpdate}, rec.actions())
 	details := rec.events[0].Details
+	assert.Equal(t, "trusted_idp", details["source"])
 	assert.Equal(t, []string{"sub", "tid"}, details["claimKeys"])
 	assert.Equal(t, true, details["identityChanged"])
 	for k, v := range details {

@@ -72,7 +72,7 @@ var (
 	// ErrAgentHasAMPCredentials is returned when an identity from a trusted
 	// identity provider is set on an agent with control-plane-issued
 	// identities whose clients and secrets would otherwise stay live. Maps to 409.
-	ErrAgentHasAMPCredentials = errors.New("the agent already has credentials the control plane issued; remove them first")
+	ErrAgentHasAMPCredentials = errors.New("this agent has a control-plane identity; create a new agent with a trusted identity provider instead")
 
 	ErrInvalidAdapterType   = errors.New("invalid adapter type")
 	ErrGatewayUnreachable   = errors.New("gateway unreachable")

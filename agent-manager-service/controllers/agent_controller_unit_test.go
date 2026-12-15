@@ -180,7 +180,7 @@ func TestHandleCommonErrors_MapsEverySentinel(t *testing.T) {
 		{utils.ErrResourceBeingDeleted, http.StatusConflict, httpx.ErrCodeConflict, "A resource with this name is still being deleted"},
 		{utils.ErrAgentIdentityConflict, http.StatusConflict, httpx.ErrCodeConflict, "Another agent already uses this identity"},
 		{utils.ErrAgentAccessDecidedByIdP, http.StatusConflict, httpx.ErrCodeConflict, "This agent's access is decided by its identity provider; the control plane issues no credentials for it"},
-		{utils.ErrAgentHasAMPCredentials, http.StatusConflict, httpx.ErrCodeConflict, "The agent already has credentials the control plane issued; remove them first"},
+		{utils.ErrAgentHasAMPCredentials, http.StatusConflict, httpx.ErrCodeConflict, "This agent has a control-plane identity; create a new agent with a trusted identity provider instead"},
 		{httpx.ErrConflict, http.StatusConflict, httpx.ErrCodeConflict, "Conflict"},
 		{httpx.ErrInvalidInput, http.StatusBadRequest, httpx.ErrCodeValidation, "Invalid input provided"},
 		{utils.ErrImmutableFieldChange, http.StatusBadRequest, utils.ErrCodeImmutableField, "Cannot modify immutable field"},

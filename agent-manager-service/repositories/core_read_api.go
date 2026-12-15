@@ -141,13 +141,22 @@ func (c *coreReadAPI) GetProject(ctx context.Context, orgID, projectID string) (
 
 type agentWithProject struct {
 	models.Agent
-	ProjectName string `gorm:"column:project_name"`
+	ProjectName    string     `gorm:"column:project_name"`
+	IdentityID     *uuid.UUID `gorm:"column:identity_id"`
+	IdentitySource string     `gorm:"column:identity_source"`
+	IdentityIssuer string     `gorm:"column:identity_issuer"`
+	IdentityClaims string     `gorm:"column:identity_claims"`
 }
 
 func (c *coreReadAPI) agents(ctx context.Context) *gorm.DB {
-	return c.db.WithContext(ctx).Table("agents").
-		Select("agents.*, projects.name AS project_name").
-		Joins("JOIN projects ON projects.org_id = agents.org_id AND projects.id = agents.project_id")
+	return agentQuery(c.db.WithContext(ctx))
+}
+
+func agentQuery(db *gorm.DB) *gorm.DB {
+	return db.Table("agents").
+		Select("agents.*, projects.name AS project_name, ai.id AS identity_id, ai.source AS identity_source, ai.issuer AS identity_issuer, ai.claims AS identity_claims").
+		Joins("JOIN projects ON projects.org_id = agents.org_id AND projects.id = agents.project_id").
+		Joins("LEFT JOIN agent_external_identities ai ON ai.org_id = agents.org_id AND ai.agent_id = agents.id")
 }
 
 func toAgent(a *agentWithProject) modkit.Agent {
@@ -158,8 +167,8 @@ func toAgent(a *agentWithProject) modkit.Agent {
 }
 
 // firstAgent is the first of rows, which are not empty, with its identity.
-func firstAgent(ctx context.Context, db *gorm.DB, org uuid.UUID, rows []agentWithProject) (modkit.Agent, error) {
-	agents, err := toAgents(ctx, db, org, rows[:1])
+func firstAgent(rows []agentWithProject) (modkit.Agent, error) {
+	agents, err := toAgents(rows[:1])
 	if err != nil {
 		return modkit.Agent{}, err
 	}
@@ -168,19 +177,20 @@ func firstAgent(ctx context.Context, db *gorm.DB, org uuid.UUID, rows []agentWit
 
 // toAgents maps rows of one organization to agents, with their identities
 // from trusted identity providers read in one query.
-func toAgents(ctx context.Context, db *gorm.DB, org uuid.UUID, rows []agentWithProject) ([]modkit.Agent, error) {
-	ids := make([]uuid.UUID, 0, len(rows))
-	for i := range rows {
-		ids = append(ids, rows[i].ID)
-	}
-	identities, err := agentIdentities(ctx, db, org, ids)
-	if err != nil {
-		return nil, err
-	}
+func toAgents(rows []agentWithProject) ([]modkit.Agent, error) {
 	out := make([]modkit.Agent, 0, len(rows))
 	for i := range rows {
 		a := toAgent(&rows[i])
-		a.Identity = toModkitIdentity(identities[rows[i].ID])
+		if rows[i].IdentityID != nil {
+			identity, err := (&models.AgentIdentityRow{
+				Source: models.AgentIdentitySource(rows[i].IdentitySource),
+				Issuer: rows[i].IdentityIssuer, Claims: rows[i].IdentityClaims,
+			}).Identity()
+			if err != nil {
+				return nil, err
+			}
+			a.Identity = toModkitIdentity(&identity)
+		}
 		out = append(out, a)
 	}
 	return out, nil
@@ -207,7 +217,7 @@ func (c *coreReadAPI) ListAgents(ctx context.Context, orgID, projectID string) (
 	if err := q.Order("agents.name").Scan(&rows).Error; err != nil {
 		return nil, err
 	}
-	return toAgents(ctx, c.db, org, rows)
+	return toAgents(rows)
 }
 
 func (c *coreReadAPI) GetAgent(ctx context.Context, orgID, agentID string) (modkit.Agent, error) {
@@ -226,7 +236,7 @@ func (c *coreReadAPI) GetAgent(ctx context.Context, orgID, agentID string) (modk
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return firstAgent(ctx, c.db, ids[0], rows)
+	return firstAgent(rows)
 }
 
 func (c *coreReadAPI) ListEnvironments(ctx context.Context, orgID string) ([]modkit.Environment, error) {
@@ -280,7 +290,7 @@ func (c *coreReadAPI) GetAgentByName(ctx context.Context, orgID, projectName, na
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return firstAgent(ctx, c.db, ids[0], rows)
+	return firstAgent(rows)
 }
 
 func toEnvironment(e *models.Environment) modkit.Environment {
@@ -322,15 +332,14 @@ func (c *coreReadAPI) LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID
 		return modkit.Agent{}, notFound(err)
 	}
 	var rows []agentWithProject
-	if err := tx.WithContext(ctx).Table("agents").Select("agents.*, projects.name AS project_name").
-		Joins("JOIN projects ON projects.org_id = agents.org_id AND projects.id = agents.project_id").
+	if err := agentQuery(tx.WithContext(ctx)).
 		Where("agents.id = ?", ids[1]).Scan(&rows).Error; err != nil {
 		return modkit.Agent{}, err
 	}
 	if len(rows) == 0 {
 		return modkit.Agent{}, modkit.ErrNotFound
 	}
-	return firstAgent(ctx, tx, ids[0], rows)
+	return firstAgent(rows)
 }
 
 // EnsureOrg makes the organization ready, creating its default environment, as the core does on its first request.

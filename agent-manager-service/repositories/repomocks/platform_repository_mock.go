@@ -62,6 +62,9 @@ import (
 //			ListProjectsFunc: func(ctx context.Context, ouID string) ([]*models.ProjectResponse, error) {
 //				panic("mock out the ListProjects method")
 //			},
+//			MarkAgentDeletingFunc: func(ctx context.Context, ouID string, projectName string, agentName string) error {
+//				panic("mock out the MarkAgentDeleting method")
+//			},
 //			PatchProjectFunc: func(ctx context.Context, ouID string, projectName string, displayName *string, description *string) error {
 //				panic("mock out the PatchProject method")
 //			},
@@ -119,6 +122,9 @@ type PlatformRepositoryMock struct {
 
 	// ListProjectsFunc mocks the ListProjects method.
 	ListProjectsFunc func(ctx context.Context, ouID string) ([]*models.ProjectResponse, error)
+
+	// MarkAgentDeletingFunc mocks the MarkAgentDeleting method.
+	MarkAgentDeletingFunc func(ctx context.Context, ouID string, projectName string, agentName string) error
 
 	// PatchProjectFunc mocks the PatchProject method.
 	PatchProjectFunc func(ctx context.Context, ouID string, projectName string, displayName *string, description *string) error
@@ -263,6 +269,17 @@ type PlatformRepositoryMock struct {
 			// OuID is the ouID argument value.
 			OuID string
 		}
+		// MarkAgentDeleting holds details about calls to the MarkAgentDeleting method.
+		MarkAgentDeleting []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OuID is the ouID argument value.
+			OuID string
+			// ProjectName is the projectName argument value.
+			ProjectName string
+			// AgentName is the agentName argument value.
+			AgentName string
+		}
 		// PatchProject holds details about calls to the PatchProject method.
 		PatchProject []struct {
 			// Ctx is the ctx argument value.
@@ -305,6 +322,7 @@ type PlatformRepositoryMock struct {
 	lockListEnvironments     sync.RWMutex
 	lockListOrganizations    sync.RWMutex
 	lockListProjects         sync.RWMutex
+	lockMarkAgentDeleting    sync.RWMutex
 	lockPatchProject         sync.RWMutex
 	lockUpdateAgentBasicInfo sync.RWMutex
 }
@@ -906,6 +924,50 @@ func (mock *PlatformRepositoryMock) ListProjectsCalls() []struct {
 	mock.lockListProjects.RLock()
 	calls = mock.calls.ListProjects
 	mock.lockListProjects.RUnlock()
+	return calls
+}
+
+// MarkAgentDeleting calls MarkAgentDeletingFunc.
+func (mock *PlatformRepositoryMock) MarkAgentDeleting(ctx context.Context, ouID string, projectName string, agentName string) error {
+	if mock.MarkAgentDeletingFunc == nil {
+		panic("PlatformRepositoryMock.MarkAgentDeletingFunc: method is nil but PlatformRepository.MarkAgentDeleting was just called")
+	}
+	callInfo := struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		AgentName   string
+	}{
+		Ctx:         ctx,
+		OuID:        ouID,
+		ProjectName: projectName,
+		AgentName:   agentName,
+	}
+	mock.lockMarkAgentDeleting.Lock()
+	mock.calls.MarkAgentDeleting = append(mock.calls.MarkAgentDeleting, callInfo)
+	mock.lockMarkAgentDeleting.Unlock()
+	return mock.MarkAgentDeletingFunc(ctx, ouID, projectName, agentName)
+}
+
+// MarkAgentDeletingCalls gets all the calls that were made to MarkAgentDeleting.
+// Check the length with:
+//
+//	len(mockedPlatformRepository.MarkAgentDeletingCalls())
+func (mock *PlatformRepositoryMock) MarkAgentDeletingCalls() []struct {
+	Ctx         context.Context
+	OuID        string
+	ProjectName string
+	AgentName   string
+} {
+	var calls []struct {
+		Ctx         context.Context
+		OuID        string
+		ProjectName string
+		AgentName   string
+	}
+	mock.lockMarkAgentDeleting.RLock()
+	calls = mock.calls.MarkAgentDeleting
+	mock.lockMarkAgentDeleting.RUnlock()
 	return calls
 }
 

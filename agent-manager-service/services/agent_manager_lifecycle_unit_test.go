@@ -161,6 +161,7 @@ func deletePlatform(deleteErr error) *repomocks.PlatformRepositoryMock {
 			return &models.ProjectResponse{Name: "p"}, nil
 		},
 		CheckDeleteAgentFunc: func(context.Context, string, string, string) error { return nil },
+		MarkAgentDeletingFunc: func(context.Context, string, string, string) error { return nil },
 		DeleteAgentFunc:      func(context.Context, string, string, string) error { return deleteErr },
 	}
 }
@@ -170,6 +171,10 @@ func TestDeleteAgent_RevokesIdentitiesAndAudits(t *testing.T) {
 	ctx := audit.WithRecorder(context.Background(), rec)
 	var order []string
 	platform := deletePlatform(nil)
+	platform.MarkAgentDeletingFunc = func(context.Context, string, string, string) error {
+		order = append(order, "mark")
+		return nil
+	}
 	platform.DeleteAgentFunc = func(context.Context, string, string, string) error {
 		order = append(order, "delete")
 		return nil
@@ -184,7 +189,7 @@ func TestDeleteAgent_RevokesIdentitiesAndAudits(t *testing.T) {
 	svc := &agentManagerService{platform: platform, agentThunderProvisioning: prov, logger: discardLogger()}
 
 	require.NoError(t, svc.DeleteAgent(ctx, "ou-1", "p", "bot"))
-	assert.Equal(t, []string{"revoke", "delete"}, order, "identities are revoked while their rows still exist")
+	assert.Equal(t, []string{"mark", "revoke", "delete"}, order, "deletion is marked before identity cleanup")
 	assert.Contains(t, outcomes(rec), string(audit.ActionAgentDelete)+":"+string(audit.OutcomeSuccess))
 }
 
@@ -219,6 +224,17 @@ func TestDeleteAgent_RefusalsLeaveTheAgent(t *testing.T) {
 			platform: func() *repomocks.PlatformRepositoryMock { return deletePlatform(nil) },
 			ctx:      context.Background,
 			want:     audit.ErrRecorderUnavailable,
+		},
+		"deletion marker unavailable": {
+			platform: func() *repomocks.PlatformRepositoryMock {
+				p := deletePlatform(nil)
+				p.MarkAgentDeletingFunc = func(context.Context, string, string, string) error {
+					return utils.ErrResourceBeingDeleted
+				}
+				return p
+			},
+			ctx:  func() context.Context { return audit.WithRecorder(context.Background(), &recordingAuditor{}) },
+			want: utils.ErrResourceBeingDeleted,
 		},
 	} {
 		t.Run(name, func(t *testing.T) {

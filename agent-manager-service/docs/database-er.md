@@ -33,6 +33,7 @@ erDiagram
         text display_name
         text description "nullable"
         text provisioning_type
+        time deleting_at "nullable"
         text created_by "nullable"
         time created_at
         time updated_at

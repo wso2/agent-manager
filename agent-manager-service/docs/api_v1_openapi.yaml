@@ -1184,7 +1184,8 @@ paths:
         its stored value. An absent identity keeps the stored identity, identity null
         removes it, and a changed identity.source is rejected with 400. Setting an identity
         is refused with 409 when another agent of the organization already uses it, or when
-        the agent already has credentials the control plane issued (remove them first).
+        the agent already has a control-plane identity (create a new agent with a
+        trusted identity provider instead; in-place migration is unavailable).
       operationId: updateAgent
       requestBody:
         required: true

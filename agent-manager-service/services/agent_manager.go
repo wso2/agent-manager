@@ -392,7 +392,7 @@ func recordExternalIdentityChange(ctx context.Context, ouID, projectName, agentN
 	if identity == nil {
 		opts = append(opts, audit.Detail("change", "remove"))
 	} else {
-		opts = append(opts, audit.Detail("change", "set"), audit.Detail("source", identity.Source),
+		opts = append(opts, audit.Detail("change", "set"), audit.Detail("source", string(identity.Source)),
 			audit.Detail("claimKeys", identity.ClaimKeys()))
 	}
 	audit.RecordAncillary(ctx, audit.ActionAgentExternalIdentityUpdate, opts...)
@@ -544,6 +544,11 @@ func (s *agentManagerService) DeleteAgent(ctx context.Context, ouID string, proj
 		s.logger.Error("Refusing to delete agent: audit record could not be written",
 			"agentName", agentName, "error", auditErr)
 		return auditErr
+	}
+
+	if err := s.platform.MarkAgentDeleting(ctx, ouID, projectName, agentName); err != nil {
+		deleteAttempt.Complete(ctx, err)
+		return err
 	}
 
 	// Identities are revoked before the agent row goes, while their rows still

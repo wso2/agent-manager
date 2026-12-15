@@ -336,6 +336,28 @@ func TestAgentExternalIdentityAndThunderBindingNeverBoth(t *testing.T) {
 	}
 }
 
+func TestDeletingAgentRefusesIdentityAndBasicUpdates(t *testing.T) {
+	ctx := context.Background()
+	repo := NewPlatformRepo(db.GetDB())
+	ou := newOrg(t)
+	_, err := repo.CreateProject(ctx, ou, CreateProjectInput{Name: "p"})
+	require.NoError(t, err)
+	_, err = repo.CreateAgent(ctx, ou, "p", CreateAgentInput{Name: "deleting", ProvisioningType: "external"})
+	require.NoError(t, err)
+	require.NoError(t, repo.MarkAgentDeleting(ctx, ou, "p", "deleting"))
+	_, err = repo.UpdateAgentBasicInfo(ctx, ou, "p", "deleting", UpdateAgentInput{
+		DisplayName: "changed", SetIdentity: true, Identity: extID(testIssuer, "sub", "deleting"),
+	})
+	require.ErrorIs(t, err, utils.ErrResourceBeingDeleted)
+	_, err = repo.UpdateAgentBasicInfo(ctx, ou, "p", "deleting", UpdateAgentInput{DisplayName: "changed"})
+	require.ErrorIs(t, err, utils.ErrResourceBeingDeleted)
+	got, err := repo.GetAgent(ctx, ou, "p", "deleting")
+	require.NoError(t, err)
+	assert.Nil(t, got.Identity)
+	assert.NotEqual(t, "changed", got.DisplayName)
+	require.NoError(t, repo.DeleteAgent(ctx, ou, "p", "deleting"))
+}
+
 // With every statement logged, no claim value reaches the logs: identity rows and
 // agent event payloads are logged without their parameters.
 func TestAgentExternalIdentityClaimValuesStayOutOfSQLLogs(t *testing.T) {

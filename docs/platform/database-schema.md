@@ -217,6 +217,7 @@ AMP 2.x has external agents only. Runtime tables (build settings, builds, deploy
 | display_name | short text (255) | no | |
 | description | short text (1000) | yes | |
 | provisioning_type | short text (16) | no | CHECK `external` or `internal`. `external` in AMP 2.x; `internal` reserved for the full product. The API's `agentType.type` is derived from it (`external` → `external-agent-api`, `internal` → `agent-api`) rather than stored. |
+| deleting_at | time | yes | Set before external identity cleanup so updates cannot assign a new identity during deletion; a retry may resume cleanup. |
 | created_by | short text (255) | yes | |
 | created_at, updated_at | time | no | |
 

@@ -140,7 +140,7 @@ func HandleCommonErrors(w http.ResponseWriter, err error, fallbackMsg string) {
 			err.Error(), httpx.ErrCodeConflict)
 	case errors.Is(err, utils.ErrAgentHasAMPCredentials):
 		httpx.WriteErrorResponseWithReason(w, http.StatusConflict,
-			"The agent already has credentials the control plane issued; remove them first", err.Error(), httpx.ErrCodeConflict)
+			"This agent has a control-plane identity; create a new agent with a trusted identity provider instead", err.Error(), httpx.ErrCodeConflict)
 	// Generic conflict catch-all: any unclassified conflict (e.g. a raw "already exists"
 	//) is a 409, never a 500. Keep this after the specific conflict cases
 	// above so they win; err.Error() carries the detail in the response reason.

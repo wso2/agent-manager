@@ -1731,6 +1731,22 @@ func TestProvisionForEnvironmentIfMissing_RepoErrorPropagates(t *testing.T) {
 	assert.False(t, errors.Is(err, repositories.ErrAgentThunderClientNotFound), "a real repo error must not be mistaken for not-found")
 }
 
+func TestProvisionForEnvironmentIfMissing_PreservesIdentityRefusal(t *testing.T) {
+	repo := &repomocks.AgentThunderClientRepositoryMock{
+		GetFunc: func(context.Context, string, string, string, string) (*models.AgentThunderClient, error) {
+			return nil, repositories.ErrAgentThunderClientNotFound
+		},
+		UpsertFunc: func(context.Context, *models.AgentThunderClient) error {
+			return utils.ErrAgentAccessDecidedByIdP
+		},
+	}
+	svc := newTestProvisioningService(repo, &clientmocks.EnvThunderResolverMock{}, &clientmocks.SecretManagementClientMock{})
+	_, err := svc.ProvisionForEnvironmentIfMissing(
+		context.Background(), "acme", "proj1", "my-agent", "new-env", models.AgentProvisioningTypeExternal, "user-1",
+	)
+	require.ErrorIs(t, err, utils.ErrAgentAccessDecidedByIdP)
+}
+
 // TestKeyedMutex_SerializesSameKey guards the core purpose of keyedMutex:
 // RegenerateSecret/RevokeSecret for the SAME binding must never run
 // interleaved, even from separate goroutines.
