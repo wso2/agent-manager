@@ -337,7 +337,7 @@ services:
   # The OTel collector receives agents' spans and writes them to the trace
   # store, and observability-query serves them to signed-in users. amp-api
   # keeps only the control part: it tells agents where to send spans and
-  # queues a deleted agent's span deletes, and never opens the trace store.
+  # tells observability-query of a deleted agent, and never opens the trace store.
   # Its settings are in observability.yaml; the bundled ClickHouse runs unless
   # BUNDLED_CLICKHOUSE=0, for your own ClickHouse.
   #
@@ -369,7 +369,7 @@ services:
       MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER: &migrate-user "65532:65532"
       MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER: "10001:10001"
       MODULE_OBSERVABILITY_STORE_FILE_OWNER: "101:101"
-      MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL: https://amp-api:9243/api/internal/v1/workloads/heartbeat
+      MODULE_OBSERVABILITY_QUERY_CHANNEL_URL: wss://amp-api:9243/api/internal/v1/ws/observability/connect
       MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://amp-api:8080/auth/external/jwks.json
       MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /amp/credential/observability-query
       MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE: /amp/gateway-keys/jwks.json
@@ -471,12 +471,13 @@ services:
     networks: [amp]
 
   # Serves traces to signed-in users on 127.0.0.1 only (AMP_QUERY_PORT, 9098
-  # by default). Heartbeats to amp-api's internal port with its credential,
-  # and downloads amp-api's public keys into the keys file, which only it
-  # writes; it serves at once from a keys file it wrote before, and with none
-  # it waits for amp-api's keys before it listens. It also leases span deletes
-  # and reports the store's health. The only holder of the store's reader and
-  # cleaner logins; it never mounts amp-api's data.
+  # by default). Opens one WebSocket to amp-api's internal port with its
+  # credential, and downloads amp-api's public keys into the keys file, which
+  # only it writes; it serves at once from a keys file it wrote before, and
+  # with none it waits for amp-api's keys before it listens. Over the
+  # WebSocket it is told whose spans to delete and reports the store's health.
+  # The only holder of the store's reader and cleaner logins; it never mounts
+  # amp-api's data.
   observability-query:
     <<: *observability-image
     user: *query-user
@@ -560,7 +561,7 @@ volumes:
 
 networks:
   amp:
-  # observability-query with amp-api, for its heartbeats, work and public
+  # observability-query with amp-api, for its WebSocket and amp-api's public
   # keys. Internal.
   observability-core:
     internal: true

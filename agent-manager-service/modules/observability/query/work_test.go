@@ -19,17 +19,13 @@ package query
 import (
 	"bytes"
 	"context"
-	"crypto/x509"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"slices"
 	"strings"
 	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -39,359 +35,128 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 )
 
-// testCredential is the credential the tests' session presents.
-const testCredential = "cred-id.s3cret-credential"
-
-// fakeCore answers heartbeats and the module's internal routes over TLS.
-type fakeCore struct {
-	srv *httptest.Server
-
-	mu         sync.Mutex
-	beatStatus int
-	beatError  string
-	callStatus int
-	heartbeats []map[string]string
-	auth       []string
-	leases     []obsproto.LeaseResponse
-	done       []obsproto.DoneRequest
-	reports    []obsproto.Report
-	// endpoints, when set, replace the URLs the heartbeat gives.
-	endpoints map[string]string
-}
-
-// newFakeCore starts a fake core and a session that trusts its certificate.
-func newFakeCore(t *testing.T) (*fakeCore, *Session, *bytes.Buffer) {
-	t.Helper()
-	f := &fakeCore{beatStatus: http.StatusOK, beatError: "module_inactive", callStatus: http.StatusOK}
-	mux := http.NewServeMux()
-	mux.HandleFunc("POST /hb", func(w http.ResponseWriter, r *http.Request) {
-		var body map[string]string
-		_ = json.NewDecoder(r.Body).Decode(&body)
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		f.heartbeats = append(f.heartbeats, body)
-		if f.beatStatus != http.StatusOK {
-			w.WriteHeader(f.beatStatus)
-			_ = json.NewEncoder(w).Encode(map[string]string{"error": f.beatError})
-			return
-		}
-		endpoints := map[string]string{
-			"rest": f.srv.URL + "/m/observability/internal", obsproto.EndpointLease: f.srv.URL + "/lease",
-			obsproto.EndpointDone: f.srv.URL + "/done", obsproto.EndpointReport: f.srv.URL + "/report",
-		}
-		if f.endpoints != nil {
-			endpoints = f.endpoints
-		}
-		_ = json.NewEncoder(w).Encode(map[string]any{"token": "workload-token", "endpoints": endpoints})
-	})
-	internal := func(handle func(w http.ResponseWriter, r *http.Request)) http.HandlerFunc {
-		return func(w http.ResponseWriter, r *http.Request) {
-			f.mu.Lock()
-			f.auth = append(f.auth, r.Header.Get("Authorization"))
-			status := f.callStatus
-			f.mu.Unlock()
-			if status != http.StatusOK {
-				w.WriteHeader(status)
-				return
-			}
-			handle(w, r)
-		}
-	}
-	mux.HandleFunc("POST /lease", internal(func(w http.ResponseWriter, _ *http.Request) {
-		f.mu.Lock()
-		defer f.mu.Unlock()
-		resp := obsproto.LeaseResponse{Tasks: []obsproto.DeleteTask{}}
-		if len(f.leases) > 0 {
-			resp, f.leases = f.leases[0], f.leases[1:]
-		}
-		_ = json.NewEncoder(w).Encode(resp)
-	}))
-	mux.HandleFunc("POST /done", internal(func(w http.ResponseWriter, r *http.Request) {
-		var d obsproto.DoneRequest
-		_ = json.NewDecoder(r.Body).Decode(&d)
-		f.mu.Lock()
-		f.done = append(f.done, d)
-		f.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	mux.HandleFunc("POST /report", internal(func(w http.ResponseWriter, r *http.Request) {
-		var rep obsproto.Report
-		_ = json.NewDecoder(r.Body).Decode(&rep)
-		f.mu.Lock()
-		f.reports = append(f.reports, rep)
-		f.mu.Unlock()
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	f.srv = httptest.NewTLSServer(mux)
-	t.Cleanup(f.srv.Close)
-	client, err := CoreClient(f.srv.URL+"/hb", false)
-	if err != nil {
-		t.Fatal(err)
-	}
-	roots := x509.NewCertPool()
-	roots.AddCert(f.srv.Certificate())
-	client.Transport.(*http.Transport).TLSClientConfig.RootCAs = roots
-	var logs bytes.Buffer
-	return f, NewSession(f.srv.URL+"/hb", testCredential, "q-1", "test", client, slog.New(slog.NewJSONHandler(&logs, nil))), &logs
-}
-
-func (f *fakeCore) set(beat, call int) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.beatStatus, f.callStatus = beat, call
-}
-
-func TestSessionHeartbeatsThenCallsWithItsToken(t *testing.T) {
-	f, s, _ := newFakeCore(t)
-	ctx := context.Background()
-	if err := s.Call(ctx, obsproto.EndpointLease, obsproto.LeaseRequest{Max: 1}, nil); !errors.Is(err, errStandBy) {
-		t.Fatalf("a call before any heartbeat = %v, want standing by", err)
-	}
-	if err := s.beat(ctx); err != nil {
-		t.Fatal(err)
-	}
-	want := map[string]string{"credential": testCredential, "instance": "q-1", "protocol": obsproto.Protocol, "version": "test"}
-	if got := f.heartbeats[0]; fmt.Sprint(got) != fmt.Sprint(want) {
-		t.Errorf("heartbeat = %v, want %v", got, want)
-	}
-	var lease obsproto.LeaseResponse
-	if err := s.Call(ctx, obsproto.EndpointLease, obsproto.LeaseRequest{Max: 1}, &lease); err != nil {
-		t.Fatal(err)
-	}
-	if !slices.Equal(f.auth, []string{"Bearer workload-token"}) {
-		t.Errorf("internal call's Authorization = %q, want the workload token", f.auth)
-	}
-}
-
-// TestSessionSaysOnceWhenItsCredentialIsRefused: a credential the core
-// doesn't hold is logged once each time it starts being refused, and a
-// module the core has disabled is not taken for one.
-func TestSessionSaysOnceWhenItsCredentialIsRefused(t *testing.T) {
-	const refused = "amp-api doesn't accept observability-query's credential; rerun observability-credential"
-	f, s, logs := newFakeCore(t)
-	ctx := context.Background()
-	f.mu.Lock()
-	f.beatStatus, f.beatError = http.StatusUnauthorized, obsproto.CredentialRefused
-	f.mu.Unlock()
-	for range 3 {
-		if err := s.beat(ctx); err == nil {
-			t.Fatal("a refused heartbeat succeeded")
-		}
-	}
-	if n := strings.Count(logs.String(), refused); n != 1 {
-		t.Errorf("three refused heartbeats logged it %d times, want once:\n%s", n, logs.String())
-	}
-	f.set(http.StatusOK, http.StatusOK)
-	if err := s.beat(ctx); err != nil {
-		t.Fatal(err)
-	}
-	f.mu.Lock()
-	f.beatStatus = http.StatusUnauthorized
-	f.mu.Unlock()
-	_ = s.beat(ctx)
-	if n := strings.Count(logs.String(), refused); n != 2 {
-		t.Errorf("refused again after connecting: logged %d times, want twice", n)
-	}
-	f.mu.Lock()
-	f.beatError = "module_inactive"
-	f.mu.Unlock()
-	logs.Reset()
-	_ = s.beat(ctx)
-	if strings.Contains(logs.String(), refused) {
-		t.Errorf("a disabled module was logged as a refused credential:\n%s", logs.String())
-	}
-}
-
-// TestSessionStandsBy: a refused heartbeat leaves no token, and a call the
-// core refuses drops the token and asks for a heartbeat at once.
-func TestSessionStandsBy(t *testing.T) {
-	f, s, logs := newFakeCore(t)
-	ctx := context.Background()
-	if err := s.beat(ctx); err != nil {
-		t.Fatal(err)
-	}
-	f.set(http.StatusOK, http.StatusUnauthorized)
-	if err := s.Call(ctx, obsproto.EndpointReport, obsproto.Report{}, nil); !errors.Is(err, errStandBy) {
-		t.Fatalf("a refused call = %v, want standing by", err)
-	}
-	select {
-	case <-s.kick:
-	default:
-		t.Error("a refused call asked for no heartbeat")
-	}
-	// A route the core lacks is an error, not a reason to drop the token.
-	if err := s.beat(ctx); err != nil {
-		t.Fatal(err)
-	}
-	f.set(http.StatusOK, http.StatusNotFound)
-	if err := s.Call(ctx, obsproto.EndpointReport, obsproto.Report{}, nil); err == nil || errors.Is(err, errStandBy) {
-		t.Errorf("a 404 = %v, want an error that keeps the token", err)
-	}
-	f.set(http.StatusOK, http.StatusOK)
-	if err := s.Call(ctx, obsproto.EndpointReport, obsproto.Report{}, nil); err != nil {
-		t.Errorf("the next call after a 404 = %v, want the same token used", err)
-	}
-	f.set(http.StatusUnauthorized, http.StatusOK)
-	if err := s.beat(ctx); err == nil {
-		t.Fatal("a refused heartbeat succeeded")
-	}
-	if err := s.Call(ctx, obsproto.EndpointReport, obsproto.Report{}, nil); !errors.Is(err, errStandBy) {
-		t.Errorf("a call after a refused heartbeat = %v, want standing by", err)
-	}
-	if strings.Contains(logs.String(), testCredential) || strings.Contains(logs.String(), "workload-token") {
-		t.Errorf("the session logged its credential or token:\n%s", logs.String())
-	}
-}
-
-// TestSessionSendsTheTokenOnlyOverHTTPS: an endpoint the heartbeat gives as
-// plain http, or with a login in its URL, gets no request and no token.
-func TestSessionSendsTheTokenOnlyOverHTTPS(t *testing.T) {
-	var hits atomic.Int32
-	plain := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
-		hits.Add(1)
-		w.WriteHeader(http.StatusNoContent)
-	}))
-	defer plain.Close()
-	f, s, _ := newFakeCore(t)
-	withLogin := strings.Replace(f.srv.URL, "https://", "https://u:s3cret@", 1) + "/report"
-	f.endpoints = map[string]string{obsproto.EndpointReport: plain.URL + "/report", obsproto.EndpointLease: withLogin}
-	ctx := context.Background()
-	if err := s.beat(ctx); err != nil {
-		t.Fatal(err)
-	}
-	for _, endpoint := range []string{obsproto.EndpointReport, obsproto.EndpointLease} {
-		err := s.Call(ctx, endpoint, obsproto.Report{}, nil)
-		if err == nil || errors.Is(err, errStandBy) || strings.Contains(err.Error(), "s3cret") {
-			t.Errorf("%s: Call = %v, want a refusal that names no login", endpoint, err)
-		}
-	}
-	if hits.Load() != 0 || len(f.auth) != 0 {
-		t.Errorf("the http endpoint got %d requests and the login endpoint %d; want none", hits.Load(), len(f.auth))
-	}
-}
-
-func TestBackoffGrowsToTheCap(t *testing.T) {
-	for n, max := range map[int]time.Duration{1: minRetry, 2: 2 * minRetry, 3: 4 * minRetry, 20: maxRetry} {
-		if d := backoff(n); d < max/2 || d > max {
-			t.Errorf("backoff(%d) = %s, want between %s and %s", n, d, max/2, max)
-		}
-	}
-}
-
-// failingCleaner fails for one agent and deletes the rest from its store.
+// failingCleaner fails for one agent, for its first failures deletes when that is set, and deletes the rest from its store.
 type failingCleaner struct {
 	*memory.Store
-	fail  string
-	mu    sync.Mutex
-	calls []string
+	fail     string
+	failures int
+	mu       sync.Mutex
+	calls    []string
 }
 
 func (c *failingCleaner) DeleteAgent(ctx context.Context, orgID, agentID string) error {
 	c.mu.Lock()
 	c.calls = append(c.calls, orgID+"/"+agentID)
+	failed := 0
+	for _, call := range c.calls {
+		if strings.HasSuffix(call, "/"+c.fail) {
+			failed++
+		}
+	}
 	c.mu.Unlock()
-	if agentID == c.fail {
+	if agentID == c.fail && (c.failures == 0 || failed <= c.failures) {
 		return errors.New("store down")
 	}
 	return c.Store.DeleteAgent(ctx, orgID, agentID)
 }
 
-// TestDeleterMarksDoneOnlyWhatItDeleted: each task's spans are deleted with
-// its organization and agent, and only a task whose delete succeeded is
-// marked done, under its own lease.
-func TestDeleterMarksDoneOnlyWhatItDeleted(t *testing.T) {
-	f, s, logs := newFakeCore(t)
-	lease := time.Now().Add(time.Minute)
-	f.leases = []obsproto.LeaseResponse{{Tasks: []obsproto.DeleteTask{
-		{ID: "t1", OrgID: "org-a", AgentID: "x", LeaseID: "l1", Attempt: 1, LeaseExpires: lease},
-		{ID: "t2", OrgID: "org-b", AgentID: "y", LeaseID: "l2", Attempt: 2, LeaseExpires: lease},
-	}}}
+// agentDeleted is an agent.deleted message for agent of org.
+func agentDeleted(id, org, agent string) obsproto.Message {
+	body, _ := json.Marshal(obsproto.AgentDeleted{OrgID: org, AgentID: agent})
+	return obsproto.Message{ID: id, Kind: obsproto.KindAgentDeleted, Body: body}
+}
+
+// TestDeleterDeletesTheNamedAgentsSpans: a message deletes its organization's agent, fails when the store does, and is dropped when it names none.
+func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	cleaner := &failingCleaner{Store: memory.New(), fail: "y"}
 	traces := cleaner.Store
 	traces.Add(store.Scope{OrgID: "org-a", AgentID: "x"}, store.Trace{TraceID: "tx"}, store.SpanDetails{SpanID: "s"})
+	traces.Add(store.Scope{OrgID: "org-b", AgentID: "x"}, store.Trace{TraceID: "ty"}, store.SpanDetails{SpanID: "s"})
+	log, logs := jsonLog()
+	d := NewDeleter(cleaner, log)
 	ctx := context.Background()
-	if err := s.beat(ctx); err != nil {
+	if err := d.AgentDeleted(ctx, agentDeleted("m1", "org-a", "x")); err != nil {
 		t.Fatal(err)
 	}
-	d := NewDeleter(s, cleaner, slog.New(slog.NewJSONHandler(logs, nil)))
-	if more := d.once(ctx); more {
-		t.Error("a lease of two said more were waiting")
+	if err := d.AgentDeleted(ctx, agentDeleted("m2", "org-b", "y")); err == nil {
+		t.Error("a delete the store failed was reported done")
+	}
+	for name, body := range map[string]string{"no agent": `{"orgId":"org-a"}`, "no organization": `{"agentId":"x"}`, "not JSON": `x`} {
+		if err := d.AgentDeleted(ctx, obsproto.Message{ID: "m3", Kind: obsproto.KindAgentDeleted, Body: json.RawMessage(body)}); err != nil {
+			t.Errorf("%s: %v, want the message dropped, not tried again", name, err)
+		}
 	}
 	if !slices.Equal(cleaner.calls, []string{"org-a/x", "org-b/y"}) {
-		t.Errorf("deleted %v, want each task's organization and agent", cleaner.calls)
+		t.Errorf("deleted %v, want each message's organization and agent", cleaner.calls)
 	}
-	if !slices.Equal(f.done, []obsproto.DoneRequest{{ID: "t1", LeaseID: "l1"}}) {
-		t.Errorf("done = %v, want only t1 under its lease", f.done)
+	for org, want := range map[string]int{"org-a": 0, "org-b": 1} {
+		page, err := traces.QueryTraces(ctx, store.Scope{OrgID: org, AgentID: "x"}, store.TraceQuery{})
+		if err != nil || len(page.Traces) != want {
+			t.Errorf("%s: agent x has %d traces (%v), want %d", org, len(page.Traces), err, want)
+		}
 	}
-	page, err := traces.QueryTraces(ctx, store.Scope{OrgID: "org-a", AgentID: "x"}, store.TraceQuery{})
+	if strings.Contains(logs.String(), "store down") {
+		t.Errorf("the deleter logged the store's error itself:\n%s", logs.String())
+	}
+}
+
+// TestDeleterWithNoCleanerConfirmsAndDeletesNothing: with no cleaner login each agent.deleted message is confirmed, so it doesn't wait in amp-api for ever.
+func TestDeleterWithNoCleanerConfirmsAndDeletesNothing(t *testing.T) {
+	f, c, logs := newFakeAmp(t)
+	c.Handle(obsproto.KindAgentDeleted, NewDeleter(nil, slog.New(slog.DiscardHandler)).AgentDeleted)
+	run(t, c)
+	ws := f.accepted(t)
+	for _, id := range []string{"m1", "m2"} {
+		if err := ws.WriteJSON(agentDeleted(id, "org-a", "x")); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.sent(t); got.Kind != obsproto.KindConfirm || got.ID != id {
+			t.Fatalf("the plane sent %s %s, want the confirmation of %s", got.Kind, got.ID, id)
+		}
+	}
+	if strings.Contains(logs.String(), "handles no kind of") || strings.Contains(logs.String(), "trying it again later") {
+		t.Errorf("a delete with no cleaner was left unconfirmed:\n%s", logs.String())
+	}
+}
+
+// TestDeleterOverTheChannel: an agent.deleted message deletes the agent's spans and is confirmed, a failed delete is tried again, and a repeat deletes nothing twice.
+func TestDeleterOverTheChannel(t *testing.T) {
+	f, c, _ := newFakeAmp(t)
+	cleaner := &failingCleaner{Store: memory.New(), fail: "y", failures: 2}
+	cleaner.Add(store.Scope{OrgID: "org-a", AgentID: "x"}, store.Trace{TraceID: "tx"}, store.SpanDetails{SpanID: "s"})
+	c.Handle(obsproto.KindAgentDeleted, NewDeleter(cleaner, slog.New(slog.DiscardHandler)).AgentDeleted)
+	run(t, c)
+	ws := f.accepted(t)
+	confirmed := map[string]int{}
+	for _, batch := range [][]obsproto.Message{
+		{agentDeleted("m1", "org-a", "x")},
+		{agentDeleted("m2", "org-a", "y"), agentDeleted("m1", "org-a", "x")},
+	} {
+		for _, msg := range batch {
+			if err := ws.WriteJSON(msg); err != nil {
+				t.Fatal(err)
+			}
+		}
+		for range batch {
+			msg := f.sent(t)
+			if msg.Kind != obsproto.KindConfirm {
+				t.Fatalf("the plane sent a %s, want only confirmations", msg.Kind)
+			}
+			confirmed[msg.ID]++
+		}
+	}
+	f.silent(t, "every message is confirmed")
+	if confirmed["m1"] != 2 || confirmed["m2"] != 1 {
+		t.Errorf("confirmations = %v, want m1 twice (once for its repeat) and m2 once it was deleted", confirmed)
+	}
+	cleaner.mu.Lock()
+	defer cleaner.mu.Unlock()
+	if !slices.Equal(cleaner.calls, []string{"org-a/x", "org-a/y", "org-a/y", "org-a/y"}) {
+		t.Errorf("deleted %v, want x once and y until the store took it", cleaner.calls)
+	}
+	page, err := cleaner.QueryTraces(context.Background(), store.Scope{OrgID: "org-a", AgentID: "x"}, store.TraceQuery{})
 	if err != nil || len(page.Traces) != 0 {
 		t.Errorf("agent x's traces after its delete: %v, %v", page, err)
-	}
-
-	full := func(agent string) []obsproto.DeleteTask {
-		tasks := make([]obsproto.DeleteTask, obsproto.MaxLease)
-		for i := range tasks {
-			tasks[i] = obsproto.DeleteTask{ID: fmt.Sprint("f", i), OrgID: "org-a", AgentID: agent, LeaseID: "l", LeaseExpires: lease}
-		}
-		return tasks
-	}
-	f.leases = []obsproto.LeaseResponse{{Tasks: full("x")}}
-	if more := d.once(ctx); !more {
-		t.Error("a full lease whose deletes succeeded said none were waiting")
-	}
-	// A store that fails every delete waits for the next lease instead of
-	// sweeping the queue at once.
-	f.leases = []obsproto.LeaseResponse{{Tasks: full("y")}}
-	if more := d.once(ctx); more {
-		t.Error("a full lease whose every delete failed asked for another at once")
-	}
-	f.leases = []obsproto.LeaseResponse{{Tasks: make([]obsproto.DeleteTask, obsproto.MaxLease)}}
-	if more := d.once(ctx); more {
-		t.Error("a full lease whose every lease had passed asked for another at once")
-	}
-}
-
-// deadlineCleaner records each delete and the deadline it was given.
-type deadlineCleaner struct {
-	mu        sync.Mutex
-	agents    []string
-	deadlines []time.Time
-}
-
-func (c *deadlineCleaner) DeleteAgent(ctx context.Context, _, agentID string) error {
-	d, _ := ctx.Deadline()
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.agents, c.deadlines = append(c.agents, agentID), append(c.deadlines, d)
-	return nil
-}
-
-// TestDeleterKeepsWithinEachLease: a task whose lease has passed is skipped
-// and not marked done, and a delete is given no longer than its lease has
-// left.
-func TestDeleterKeepsWithinEachLease(t *testing.T) {
-	f, s, _ := newFakeCore(t)
-	now := time.Now()
-	soon := now.Add(2 * time.Second)
-	f.leases = []obsproto.LeaseResponse{{Tasks: []obsproto.DeleteTask{
-		{ID: "gone", OrgID: "org-a", AgentID: "passed", LeaseID: "l1", LeaseExpires: now.Add(-time.Second)},
-		{ID: "late", OrgID: "org-a", AgentID: "unset", LeaseID: "l2"},
-		{ID: "short", OrgID: "org-a", AgentID: "short", LeaseID: "l3", LeaseExpires: soon},
-	}}}
-	ctx := context.Background()
-	if err := s.beat(ctx); err != nil {
-		t.Fatal(err)
-	}
-	cleaner := &deadlineCleaner{}
-	NewDeleter(s, cleaner, slog.New(slog.DiscardHandler)).once(ctx)
-	if !slices.Equal(cleaner.agents, []string{"short"}) {
-		t.Fatalf("deleted %v, want only the task whose lease is live", cleaner.agents)
-	}
-	if d := cleaner.deadlines[0]; d.IsZero() || d.After(soon.Add(50*time.Millisecond)) || d.Before(now) {
-		t.Errorf("the delete's deadline = %s, want by the lease's end %s, not the minute a delete may take", d, soon)
-	}
-	if !slices.Equal(f.done, []obsproto.DoneRequest{{ID: "short", LeaseID: "l3"}}) {
-		t.Errorf("done = %v, want only the task it deleted", f.done)
 	}
 }
 
@@ -409,40 +174,31 @@ func (b brokenStore) NewestSpan(context.Context, time.Time, time.Time) (time.Tim
 	return time.Time{}, b.err
 }
 
-// TestReporterReportsOnceConnected: the first report follows the first
-// heartbeat, not the report interval.
+// TestReporterReportsOnceConnected: the first report follows the channel opening, not the report interval, and goes on the channel.
 func TestReporterReportsOnceConnected(t *testing.T) {
-	f, s, _ := newFakeCore(t)
+	f, c, _ := newFakeAmp(t)
 	keys, _ := loadKeys(t, querytest.NewSigner(t, "k1"))
-	r := NewReporter(s, "memory", memory.New(), keys, nil, slog.New(slog.DiscardHandler))
+	r := NewReporter(c, "memory", memory.New(), keys, nil, slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go r.Run(ctx)
 	time.Sleep(100 * time.Millisecond)
-	if err := s.beat(ctx); err != nil {
-		t.Fatal(err)
-	}
-	for deadline := time.Now().Add(5 * time.Second); ; time.Sleep(20 * time.Millisecond) {
-		f.mu.Lock()
-		n := len(f.reports)
-		f.mu.Unlock()
-		if n > 0 {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatal("no report within 5 seconds of the first heartbeat")
-		}
+	run(t, c)
+	msg := f.sent(t)
+	var rep obsproto.Report
+	if err := json.Unmarshal(msg.Body, &rep); err != nil || msg.Kind != obsproto.KindHealthReport || msg.ID != "" || rep.Store != "memory" {
+		t.Fatalf("the plane sent %s %s (%v), want a health.report of the memory store that asks for no confirmation", msg.Kind, msg.Body, err)
 	}
 }
 
 func TestReporterReportsAggregatesOnly(t *testing.T) {
-	_, s, _ := newFakeCore(t)
+	_, c, _ := newFakeAmp(t)
 	core := querytest.NewSigner(t, "k1")
 	keys, _ := loadKeys(t, core)
 	now := time.Now()
 	traces := memory.New()
 	traces.Add(botScope, store.Trace{TraceID: "t"}, store.SpanDetails{SpanID: "s", StartTime: now.Add(-time.Hour), Attributes: map[string]any{"prompt": "secret-span-content"}})
-	r := NewReporter(s, "memory", traces, keys, nil, slog.New(slog.DiscardHandler))
+	r := NewReporter(c, "memory", traces, keys, nil, slog.New(slog.DiscardHandler))
 	r.now = func() time.Time { return now }
 
 	rep := r.report(context.Background())
@@ -487,10 +243,10 @@ func TestReporterReportsAggregatesOnly(t *testing.T) {
 // provider's keys never arrive, the reported age grows from start, however
 // fresh amp-api's keys are; once they arrive, amp-api's age is reported.
 func TestReporterCountsIdentityProviderKeysNeverFetched(t *testing.T) {
-	_, s, _ := newFakeCore(t)
+	_, c, _ := newFakeAmp(t)
 	keys, _ := loadKeys(t, querytest.NewSigner(t, "k1"))
 	userKeys := NewKeys("")
-	r := NewReporter(s, "memory", emptyStore{}, keys, userKeys, slog.New(slog.DiscardHandler))
+	r := NewReporter(c, "memory", emptyStore{}, keys, userKeys, slog.New(slog.DiscardHandler))
 	start := userKeys.checkedAt()
 	if since := time.Since(start); since < 0 || since > time.Minute {
 		t.Fatalf("keys never fetched count from %v, want when they were made", start)

@@ -762,10 +762,10 @@ type Runtime interface {
 	// on the internal server ("/api/internal/v1/things"), served only while
 	// the module is on. The core does not authenticate its callers: the
 	// handler does. A route that changes state names its audit action with
-	// Audit. It exists only so the AI Gateway can keep the paths its released
+	// Audit. The AI Gateway uses it to keep the paths its released
 	// controllers call until they can register as workloads
-	// (wso2/agent-manager#2493), and goes away then; new modules use
-	// HandleInternal.
+	// (wso2/agent-manager#2493), and the observability module for the
+	// WebSocket its data plane keeps open; other routes use HandleInternal.
 	HandleInternalAt(method, absPath string, h http.HandlerFunc, opts ...RouteOption)
 	// HandleWebhook mounts a route at /m/<module>/webhooks<path> on the
 	// internal server for a sender outside the installation that signs each

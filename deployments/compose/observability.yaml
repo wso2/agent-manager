@@ -15,7 +15,7 @@ clickhouse.url: http://clickhouse:8123
 
 # Hybrid mode: Agent Manager's host name. The data plane reaches amp-api's
 # internal port (9243) and Agent Manager's public keys there, and the console
-# at https://<host> may read traces. query.heartbeat-url, query.keys-url and
+# at https://<host> may read traces. query.channel-url, query.keys-url and
 # query.allowed-origins override what it stands for, for when the internal
 # port has another host name or port. On one machine, docker-compose.yml sets
 # the three beside amp-api, and skips the check of amp-api's self-signed

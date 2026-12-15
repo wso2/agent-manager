@@ -19,7 +19,7 @@ AMP 2.x is a version of Agent Manager that runs anywhere, with no OpenChoreo. En
 - Gateways belong to an org, with no limit per org, and are managed by the `ai-gateway` module. With `amp`, the trial org's bundled gateway is running out of the box; users add more (managed or self-hosted).
 - Secrets live in our database, encrypted. Production can plug in an external vault.
 - Audit log (console actions) and console usage tracking are stored in our database.
-- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's span deletes and store health reports. Runtime logs, build logs and metrics are not stored.
+- Traces are kept by the observability module in its own trace store (ClickHouse), outside this database; this database holds only that module's waiting messages for its data plane and store health reports. Runtime logs, build logs and metrics are not stored.
 - Databases: SQLite ships with AMP 2.x and holds everything. Production uses PostgreSQL 18, SQL Server 2025 or Oracle 19c.
 
 ## Database rules
@@ -66,7 +66,7 @@ Taken with the same lease update as job claims (rule 10). Rows are seeded by mig
 
 ### Queue tables
 
-Every table a worker claims rows from carries `claimed_by` (short text (255), nullable) and `claimed_until` (time, nullable): `agent_identities`, `agent_cards`, `artifact_gateway_status` (the render queue), `secret_jobs`, `event_deliveries`, `event_outbox` and the observability module's `mod_observability_span_deletes`. `module_event_deliveries` uses `claimed_by` with `available_at` as the lease end.
+Every table a worker claims rows from carries `claimed_by` (short text (255), nullable) and `claimed_until` (time, nullable): `agent_identities`, `agent_cards`, `artifact_gateway_status` (the render queue), `secret_jobs`, `event_deliveries` and `event_outbox`. `module_event_deliveries` uses `claimed_by` with `available_at` as the lease end.
 
 ## Orgs and projects
 
@@ -653,7 +653,7 @@ Credentials a module's service workloads present in their heartbeats (`POST /api
 
 ### workload_instances
 
-Workload instances that heartbeated. A row is refreshed on every heartbeat; an instance seen in the last 30 seconds counts as connected for module health.
+Workload instances that heartbeated or checked in on a connection their module keeps open. A row is refreshed on every heartbeat or check-in; an instance seen in the last 30 seconds counts as connected for module health.
 
 | Column | Type | Null | Notes |
 |---|---|---|---|
@@ -802,9 +802,10 @@ Unique (org_id, publication_id, kind).
 
 ### Observability module tables
 
-The `observability` module (`modules/observability`) creates its two tables with its own migration, rendered from `modules/observability/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They hold no span content: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
+The `observability` module (`modules/observability`) creates its three tables with its own migration, rendered from `modules/observability/schema/001_init.yaml` by `make schema`, as the AI Gateway's are. They hold no span content: traces are in the module's trace store, which observability-query reads and writes outside Agent Manager ([observability](observability.md)).
 
-- `mod_observability_span_deletes`: one row per deleted agent whose spans observability-query is to delete. id, org_id, agent_id (unique per org), attempts, claimed_by, claimed_until, created_at. The `agent.deleted` handler inserts it; observability-query leases it, deletes the spans and removes the row under its lease. A lease that runs out lets the row be leased again.
+- `mod_observability_plane_messages`: one row per message that waits for the data plane to confirm it on [the channel](observability.md#the-channel-to-amp-api). id (PK, the message's ID), plane_id, seq, kind, body JSON, expires_at (nullable), created_at. Index (plane_id, seq). A message is written in the same transaction as the change it tells of; the `agent.deleted` handler writes one per deleted agent. The `amp-api` copy the data plane is connected to sends the rows in seq order; a confirmation deletes the row, and a row past expires_at is dropped unsent.
+- `mod_observability_plane_states`: one row per data plane, PK plane_id (`shared`): seq, the number of its newest message, raised under the row's lock so numbers follow commit order; seen_at, when a connected `amp-api` copy last saw it (nullable); updated_at.
 - `mod_observability_reports`: observability-query's last report of the trace store's health, PK instance, one row per query instance: store, store_reachable, newest_span, keys_file_age_seconds, error, reported_at. Health shows the newest. Aggregates only.
 
 ## Known differences from the code

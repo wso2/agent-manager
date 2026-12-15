@@ -17,13 +17,9 @@
 package observability
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"io/fs"
-	"log/slog"
-	"net/http"
-	"net/http/httptest"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -70,19 +66,20 @@ func agentDeletedEvent(org, data string) modkit.Event {
 	return modkit.Event{ID: "e1", Type: modkit.EventAgentDeleted, OrgID: org, Data: json.RawMessage(data)}
 }
 
-func TestAgentDeletedQueuesOneDeletePerAgent(t *testing.T) {
+// TestAgentDeletedQueuesOneMessagePerAgent: each deleted agent is one agent.deleted message for its plane, however often the event comes.
+func TestAgentDeletedQueuesOneMessagePerAgent(t *testing.T) {
 	db := queueDB(t)
-	d := deletes{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
+	core := &fakeCore{}
+	h := startHub(t, db, core, nil)
+	d := deletes{hub: h.hub, log: h.log}
 	ctx := context.Background()
 	for range 2 {
 		require.NoError(t, d.agentDeleted(ctx, agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)), "a redelivery")
 	}
-	// The same agent ID in another organization is another delete; the
-	// event's organization wins over its data's.
+	// The same agent ID in another organization is another message; the event's organization wins over its data's.
 	require.NoError(t, d.agentDeleted(ctx, agentDeletedEvent(orgB, `{"id":"`+agent1+`","orgId":"`+orgA+`"}`)))
 	require.NoError(t, d.agentDeleted(ctx, agentDeletedEvent("", `{"id":"`+agent2+`","orgId":"`+orgC+`"}`)))
-	// Events it can never act on are dropped, not retried: on PostgreSQL a
-	// non-UUID ID would fail the insert on every redelivery.
+	// Events it can never act on are dropped, not retried.
 	for _, e := range []modkit.Event{
 		agentDeletedEvent(orgA, `{}`),
 		agentDeletedEvent(orgA, `not json`),
@@ -93,106 +90,27 @@ func TestAgentDeletedQueuesOneDeletePerAgent(t *testing.T) {
 		require.NoError(t, d.agentDeleted(ctx, e), string(e.Data))
 	}
 
-	var rows []spanDelete
-	require.NoError(t, db.Order("org_id, agent_id").Find(&rows).Error)
-	var got []string
+	var rows []planeMessage
+	require.NoError(t, db.Order("seq").Find(&rows).Error)
+	var got []obsproto.AgentDeleted
 	for _, r := range rows {
-		got = append(got, r.OrgID+"/"+r.AgentID)
-		assert.Zero(t, r.Attempts)
-		assert.Nil(t, r.ClaimedBy)
+		assert.Equal(t, obsproto.SharedPlane, r.PlaneID)
+		assert.Equal(t, obsproto.KindAgentDeleted, r.Kind)
+		assert.Nil(t, r.ExpiresAt, "a delete waits for its plane however long it is away")
+		assert.True(t, isUUID(r.ID))
+		var body obsproto.AgentDeleted
+		require.NoError(t, json.Unmarshal([]byte(r.Body), &body))
+		got = append(got, body)
 	}
-	assert.Equal(t, []string{orgA + "/" + agent1, orgB + "/" + agent1, orgC + "/" + agent2}, got)
-}
+	assert.Equal(t, []obsproto.AgentDeleted{{OrgID: orgA, AgentID: agent1}, {OrgID: orgB, AgentID: agent1}, {OrgID: orgC, AgentID: agent2}}, got)
 
-// call runs h as a caller with workload wl (none when wl is empty).
-func call(h http.HandlerFunc, wl string, body any) *httptest.ResponseRecorder {
-	b, _ := json.Marshal(body)
-	r := httptest.NewRequest(http.MethodPost, "/", bytes.NewReader(b))
-	if wl != "-" {
-		r = r.WithContext(modkit.WithWorkload(r.Context(), modkit.Workload{Module: Name, Name: wl, Scopes: []string{obsproto.ScopeTracesDelete}}))
+	// The plane connects after the agents were deleted and is told of each, in order.
+	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p.fullCopy()
+	for _, r := range rows {
+		msg := p.next()
+		assert.Equal(t, r.ID, msg.ID)
+		p.confirm(msg.ID)
 	}
-	w := httptest.NewRecorder()
-	h(w, r)
-	return w
-}
-
-func leased(t *testing.T, w *httptest.ResponseRecorder) []obsproto.DeleteTask {
-	t.Helper()
-	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
-	var resp obsproto.LeaseResponse
-	require.NoError(t, json.Unmarshal(w.Body.Bytes(), &resp))
-	return resp.Tasks
-}
-
-// TestLeaseAndDone: only observability-query leases; a lease holds a task
-// until it runs out, after which the task is leased again with its attempt
-// counted; done removes a task only under its current lease.
-func TestLeaseAndDone(t *testing.T) {
-	db := queueDB(t)
-	d := deletes{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
-	ctx := context.Background()
-	for _, agent := range []string{agent1, agent2, agent3} {
-		require.NoError(t, d.agentDeleted(ctx, agentDeletedEvent(orgA, `{"id":"`+agent+`"}`)))
-	}
-
-	for name, wl := range map[string]string{"a token from IssueToken": "", "another workload": "other-workload", "no workload": "-"} {
-		assert.Equal(t, http.StatusForbidden, call(d.lease, wl, obsproto.LeaseRequest{Max: 1}).Code, name)
-		assert.Equal(t, http.StatusForbidden, call(d.done, wl, obsproto.DoneRequest{ID: "x", LeaseID: "y"}).Code, name)
-	}
-	assert.Equal(t, http.StatusBadRequest, call(d.lease, QueryWorkload, "max").Code)
-	assert.Equal(t, http.StatusBadRequest, call(d.done, QueryWorkload, obsproto.DoneRequest{ID: "x"}).Code)
-	assert.Equal(t, http.StatusBadRequest, call(d.done, QueryWorkload, obsproto.DoneRequest{ID: "x", LeaseID: "y"}).Code, "an id that is no UUID")
-
-	first := leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 2}))
-	require.Len(t, first, 2)
-	for _, task := range first {
-		assert.Equal(t, orgA, task.OrgID)
-		assert.Equal(t, 1, task.Attempt)
-		assert.NotEmpty(t, task.LeaseID)
-		assert.WithinDuration(t, time.Now().Add(deleteLease), task.LeaseExpires, 5*time.Second)
-	}
-	rest := leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 100}))
-	require.Len(t, rest, 1, "held tasks are not leased again; max is capped, not refused")
-	assert.Empty(t, leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 0})))
-
-	// The first lease runs out: its tasks are leased again, attempt 2.
-	require.NoError(t, db.Table(spanDeletesTable).Where("claimed_by = ?", first[0].LeaseID).
-		Update("claimed_until", time.Now().UTC().Add(-time.Second)).Error)
-	again := leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 10}))
-	require.Len(t, again, 2)
-	assert.Equal(t, 2, again[0].Attempt)
-	assert.NotEqual(t, first[0].LeaseID, again[0].LeaseID)
-
-	stale := obsproto.DoneRequest{ID: first[0].ID, LeaseID: first[0].LeaseID}
-	assert.Equal(t, http.StatusConflict, call(d.done, QueryWorkload, stale).Code, "done under a lease that was taken again")
-	for _, task := range again {
-		assert.Equal(t, http.StatusNoContent, call(d.done, QueryWorkload, obsproto.DoneRequest{ID: task.ID, LeaseID: task.LeaseID}).Code)
-	}
-	assert.Equal(t, http.StatusConflict, call(d.done, QueryWorkload, obsproto.DoneRequest{ID: again[0].ID, LeaseID: again[0].LeaseID}).Code, "done twice")
-	var left int64
-	require.NoError(t, db.Table(spanDeletesTable).Count(&left).Error)
-	assert.Equal(t, int64(1), left, "only the task still leased is left")
-}
-
-// TestLeaseTakesTheLeastTriedFirst: a delete whose lease ran out goes behind
-// the deletes not yet tried, so deletes that keep failing never hold back the
-// rest of the queue.
-func TestLeaseTakesTheLeastTriedFirst(t *testing.T) {
-	db := queueDB(t)
-	d := deletes{db: func() *gorm.DB { return db }, log: slog.New(slog.DiscardHandler)}
-	ctx := context.Background()
-	for _, agent := range []string{agent1, agent2, agent3} {
-		require.NoError(t, d.agentDeleted(ctx, agentDeletedEvent(orgA, `{"id":"`+agent+`"}`)))
-	}
-	seen := map[string]bool{}
-	for range 3 {
-		got := leased(t, call(d.lease, QueryWorkload, obsproto.LeaseRequest{Max: 1}))
-		require.Len(t, got, 1)
-		assert.Equal(t, 1, got[0].Attempt, "a delete not yet tried comes before one tried")
-		seen[got[0].AgentID] = true
-		// Its lease runs out without a done.
-		require.NoError(t, db.Table(spanDeletesTable).Where("claimed_by = ?", got[0].LeaseID).
-			Update("claimed_until", time.Now().UTC().Add(-time.Second)).Error)
-	}
-	assert.Len(t, seen, 3, "each delete is leased once before any is leased twice")
+	require.Eventually(t, func() bool { return len(waiting(t, db, obsproto.SharedPlane)) == 0 }, 5*time.Second, 10*time.Millisecond)
 }

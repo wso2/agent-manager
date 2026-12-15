@@ -31,6 +31,7 @@ import (
 	"unicode"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsinit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/backends"
@@ -93,7 +94,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	session, err := newSession(config, log)
+	channel, err := newChannel(config, log)
 	if err != nil {
 		return err
 	}
@@ -113,7 +114,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 			return err
 		}
 	}
-	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), session, log)
+	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), channel, log)
 	if !ok {
 		return nil
 	}
@@ -125,7 +126,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	}
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(session).Handler(),
+		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
@@ -136,14 +137,13 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return fmt.Errorf("observability: %w", err)
 	}
-	// The core shows a session as connected, so it starts once reads get in.
-	go session.Run(ctx)
-	go query.NewReporter(session, b.Name, traces, keys, idpKeys, log).Run(ctx)
-	if cleaner != nil {
-		go query.NewDeleter(session, cleaner, log).Run(ctx)
-	} else {
+	// amp-api shows an open channel as connected, so it opens once reads get in.
+	if cleaner == nil {
 		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
 	}
+	channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
+	go channel.Run(ctx)
+	go query.NewReporter(channel, b.Name, traces, keys, idpKeys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
 	return listenAndServe(ctx, srv, ln)
 }
@@ -158,7 +158,7 @@ func coreHostDefaults(config func(string) string) (func(string) string, error) {
 		return nil, fmt.Errorf("observability: %s must be a host name alone, with no scheme, port or path", backends.EnvName("query.core-host"))
 	}
 	derived := map[string]string{
-		"query.heartbeat-url":   "https://" + host + ":9243/api/internal/v1/workloads/heartbeat",
+		"query.channel-url":     "wss://" + host + ":9243" + obsproto.PathChannel,
 		"query.keys-url":        "https://" + host + "/auth/external/jwks.json",
 		"query.allowed-origins": "https://" + strings.ToLower(host),
 	}
@@ -185,24 +185,22 @@ func coreAddressNotSet(key string) error {
 	return fmt.Errorf("observability: %s is not set: set it, or %s to Agent Manager's host name", backends.EnvName(key), backends.EnvName("query.core-host"))
 }
 
-// version is reported in heartbeats; the image sets it at build time.
+// version is reported when the channel opens; the image sets it at build time.
 var version = "dev"
 
-// newSession is observability-query's session with the core, from the
-// heartbeat URL, the credential file and whether to check the core's
-// certificate.
-func newSession(config func(string) string, log *slog.Logger) (*query.Session, error) {
-	heartbeat := config("query.heartbeat-url")
-	if heartbeat == "" {
-		return nil, coreAddressNotSet("query.heartbeat-url")
+// newChannel is observability-query's channel to amp-api, built from its settings.
+func newChannel(config func(string) string, log *slog.Logger) (*query.Channel, error) {
+	target := config("query.channel-url")
+	if target == "" {
+		return nil, coreAddressNotSet("query.channel-url")
 	}
 	skipVerify, err := coreSkipVerify(config)
 	if err != nil {
 		return nil, err
 	}
-	client, err := query.CoreClient(heartbeat, skipVerify)
+	tlsConfig, err := query.CoreTLS(target, skipVerify)
 	if err != nil {
-		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("query.heartbeat-url"), err)
+		return nil, fmt.Errorf("observability: %s: %w", backends.EnvName("query.channel-url"), err)
 	}
 	if skipVerify {
 		log.Warn("observability-query: not checking amp-api's certificate (" + backends.EnvName("query.core-insecure-skip-verify") + "); give amp-api a real certificate in production")
@@ -215,7 +213,7 @@ func newSession(config func(string) string, log *slog.Logger) (*query.Session, e
 	if err != nil || instance == "" || strings.ContainsFunc(instance, unicode.IsSpace) {
 		instance = "default"
 	}
-	return query.NewSession(heartbeat, credential, instance, version, client, log), nil
+	return query.NewChannel(target, credential, instance, version, tlsConfig, log), nil
 }
 
 // identityProvider is where an identity provider's public keys are: at

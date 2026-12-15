@@ -73,20 +73,13 @@ func (module) Manifest() modkit.Manifest {
 // QueryWorkload is observability-query, the data plane's query service.
 const QueryWorkload = "observability-query"
 
-// workloads is observability-query, the only data-plane container that
-// heartbeats. It is required: the module is degraded while none is connected.
-// The collector sends no heartbeat, so it isn't a workload.
+// workloads is observability-query, the plane's one workload: required, so the module is degraded while none is connected.
 var workloads = []modkit.WorkloadSpec{
 	{
 		Name: QueryWorkload, Kind: modkit.WorkloadService, Trusted: true, Required: true,
-		Scopes:    []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport},
-		Protocols: []string{obsproto.Protocol},
-		Endpoints: []modkit.Endpoint{
-			{Name: obsproto.EndpointLease, Path: obsproto.PathLease},
-			{Name: obsproto.EndpointDone, Path: obsproto.PathDone},
-			{Name: obsproto.EndpointReport, Path: obsproto.PathReport},
-		},
-		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and keeps the keys file the collector reads; the only holder of the store's reader and cleaner logins",
+		Scopes:      []string{obsproto.ScopeChannel},
+		Protocols:   []string{obsproto.Protocol},
+		Description: "Serves traces, deletes a deleted agent's spans, reports the trace store's health and keeps the keys file the collector reads, over the one WebSocket it opens to amp-api; the only holder of the store's reader and cleaner logins",
 	},
 }
 
@@ -103,7 +96,7 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// DeleteHooks registers none: an agent's queued span delete is raised on agent.deleted.
+// DeleteHooks registers none: a deleted agent's plane is told on agent.deleted.
 func (module) DeleteHooks(modkit.Hooks) {}
 
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
@@ -113,18 +106,20 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		return err
 	}
 	observabilityControlRoutes(rt, setup)
-	d := deletes{db: rt.DB, log: rt.Logger()}
-	rt.Subscribe(modkit.EventAgentDeleted, d.agentDeleted)
-	rt.HandleInternal(http.MethodPost, obsproto.PathLease, obsproto.ScopeTracesDelete, d.lease)
-	rt.HandleInternal(http.MethodPost, obsproto.PathDone, obsproto.ScopeTracesDelete, d.done)
-	rt.HandleInternal(http.MethodPost, obsproto.PathReport, obsproto.ScopeHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
+	h := newHub(rt.DB, rt.Logger(), rt.CheckIn)
+	h.on(obsproto.KindHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
+	rt.HandleInternalAt(http.MethodGet, obsproto.PathChannel, h.serveChannel)
+	rt.Go("plane-channel", h.run)
+	rt.Subscribe(modkit.EventAgentDeleted, deletes{hub: h, log: rt.Logger()}.agentDeleted)
 	return nil
 }
 
 var _ modkit.HealthReporter = module{}
 
-// Health is observability-query's newest report of the trace store; amp
-// itself never reads the store.
+// Health is observability-query's newest report of the trace store, and whether its channel is open.
 func (module) Health(ctx context.Context, rt modkit.Runtime) map[string]any {
-	return reports{db: rt.DB, log: rt.Logger()}.health(ctx, time.Now())
+	now := time.Now()
+	detail := reports{db: rt.DB, log: rt.Logger()}.health(ctx, now)
+	detail[channelLine] = channelHealth(ctx, rt.DB(), now)
+	return detail
 }

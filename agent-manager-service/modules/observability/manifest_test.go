@@ -33,13 +33,13 @@ func TestUserTracesScope(t *testing.T) {
 }
 
 // TestWorkloads: observability-query is the only workload; it is required
-// and holds only the scopes of its own calls, never traces.read.
+// and holds only the channel's scope, never traces.read.
 func TestWorkloads(t *testing.T) {
 	ws := (module{}).Manifest().Workloads
 	if len(ws) != 1 || ws[0].Name != QueryWorkload || !ws[0].Required {
 		t.Fatalf("workloads = %+v, want only observability-query, required", ws)
 	}
-	if !slices.Equal(ws[0].Scopes, []string{obsproto.ScopeTracesDelete, obsproto.ScopeHealthReport}) {
+	if !slices.Equal(ws[0].Scopes, []string{obsproto.ScopeChannel}) {
 		t.Errorf("observability-query's scopes = %v", ws[0].Scopes)
 	}
 	if !slices.Equal(ws[0].Protocols, []string{obsproto.Protocol}) {

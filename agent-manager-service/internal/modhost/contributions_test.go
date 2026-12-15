@@ -506,7 +506,8 @@ func TestManifestRefusesASpecEventType(t *testing.T) {
 // workloads (wso2/agent-manager#2493). A new caller fails this test; when the
 // list is empty again, HandleInternalAt goes.
 var internalAtUsers = map[string]bool{
-	"aigateway": true, // its controller API at /api/internal/v1
+	"aigateway":     true, // its controller API at /api/internal/v1
+	"observability": true, // its plane's WebSocket at /api/internal/v1/ws/observability/connect, checked with Runtime.CheckIn
 }
 
 // webhookUsers are the modules allowed to call Runtime.HandleWebhook, whose routes the core doesn't

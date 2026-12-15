@@ -18,6 +18,7 @@ package query
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"time"
@@ -27,14 +28,11 @@ import (
 )
 
 const (
-	// leaseInterval is how often the deleter asks for delete tasks.
-	leaseInterval = 5 * time.Second
 	// deleteTimeout bounds one agent's span delete.
 	deleteTimeout = time.Minute
 	// reportInterval is how often the reporter reports the store's health.
 	reportInterval = 30 * time.Second
-	// standByPoll is how often the reporter looks for a token while the
-	// session has none.
+	// standByPoll is how often the reporter looks for the channel while it is closed.
 	standByPoll = time.Second
 	// newestSpanWindow is how far back the report looks for the newest span.
 	newestSpanWindow = 24 * time.Hour
@@ -45,94 +43,41 @@ const (
 	storeCheckTimeout = 4 * time.Second
 )
 
-// Deleter deletes the spans of deleted agents: it leases the tasks the core
-// queues, deletes each agent's spans as the cleaner login, then marks the
-// task done. A task it doesn't finish is leased again once its lease expires.
+// Deleter deletes the spans of the deleted agents amp-api names on the channel, as the cleaner login.
 type Deleter struct {
-	session *Session
 	cleaner store.Cleaner
 	log     *slog.Logger
-	now     func() time.Time
 }
 
-// NewDeleter deletes through cleaner the tasks session leases.
-func NewDeleter(session *Session, cleaner store.Cleaner, log *slog.Logger) *Deleter {
-	return &Deleter{session: session, cleaner: cleaner, log: log, now: time.Now}
+// NewDeleter deletes through cleaner; with none it confirms each message and deletes nothing.
+func NewDeleter(cleaner store.Cleaner, log *slog.Logger) *Deleter {
+	return &Deleter{cleaner: cleaner, log: log}
 }
 
-// Run leases and runs tasks until ctx ends.
-func (d *Deleter) Run(ctx context.Context) {
-	t := time.NewTicker(leaseInterval)
-	defer t.Stop()
-	for {
-		if d.once(ctx) && ctx.Err() == nil {
-			continue
-		}
-		select {
-		case <-ctx.Done():
-			return
-		case <-t.C:
-		}
+// AgentDeleted handles an agent.deleted message: it deletes the agent's spans, and fails so the delete is tried again.
+func (d *Deleter) AgentDeleted(ctx context.Context, msg obsproto.Message) error {
+	var agent obsproto.AgentDeleted
+	if err := json.Unmarshal(msg.Body, &agent); err != nil || agent.OrgID == "" || agent.AgentID == "" {
+		d.log.Warn("observability-query: dropped an agent.deleted message that names no organization and agent", "message", msg.ID)
+		return nil
 	}
+	if d.cleaner == nil {
+		return nil
+	}
+	ctx, cancel := context.WithTimeout(ctx, deleteTimeout)
+	defer cancel()
+	if err := d.cleaner.DeleteAgent(ctx, agent.OrgID, agent.AgentID); err != nil {
+		return err
+	}
+	d.log.Info("observability-query: deleted an agent's spans", "message", msg.ID, "org", agent.OrgID, "agent", agent.AgentID)
+	return nil
 }
 
-// once leases tasks and runs them; true when it got a full lease and
-// deleted at least one agent's spans, so more may be waiting and the store
-// answers.
-func (d *Deleter) once(ctx context.Context) bool {
-	var lease obsproto.LeaseResponse
-	err := d.session.Call(ctx, obsproto.EndpointLease, obsproto.LeaseRequest{Max: obsproto.MaxLease}, &lease)
-	if err != nil {
-		if !errors.Is(err, errStandBy) && ctx.Err() == nil {
-			d.log.Warn("observability-query: leasing span deletes failed", "error", err)
-		}
-		return false
-	}
-	deleted := false
-	for _, task := range lease.Tasks {
-		if ctx.Err() != nil {
-			return false
-		}
-		if d.run(ctx, task) {
-			deleted = true
-		}
-	}
-	return deleted && len(lease.Tasks) >= obsproto.MaxLease
-}
-
-// run deletes one task's spans and marks it done, and reports whether the
-// spans were deleted; on failure it leaves the task to be leased again. A
-// task whose lease has passed is skipped, since another instance may hold it
-// now, and a delete stops when its lease ends.
-func (d *Deleter) run(ctx context.Context, task obsproto.DeleteTask) bool {
-	left := task.LeaseExpires.Sub(d.now())
-	if left <= 0 {
-		d.log.Warn("observability-query: skipped a span delete whose lease had passed; it is leased again",
-			"task", task.ID, "org", task.OrgID, "agent", task.AgentID)
-		return false
-	}
-	dctx, cancel := context.WithTimeout(ctx, min(deleteTimeout, left))
-	err := d.cleaner.DeleteAgent(dctx, task.OrgID, task.AgentID)
-	cancel()
-	if err != nil {
-		d.log.Warn("observability-query: deleting an agent's spans failed; it is retried when its lease expires",
-			"task", task.ID, "org", task.OrgID, "agent", task.AgentID, "attempt", task.Attempt, "error", err)
-		return false
-	}
-	if err := d.session.Call(ctx, obsproto.EndpointDone, obsproto.DoneRequest{ID: task.ID, LeaseID: task.LeaseID}, nil); err != nil {
-		d.log.Warn("observability-query: marking a span delete done failed; it is repeated when its lease expires",
-			"task", task.ID, "error", err)
-		return true
-	}
-	d.log.Info("observability-query: deleted an agent's spans", "task", task.ID, "org", task.OrgID, "agent", task.AgentID)
-	return true
-}
-
-// Reporter reports the store's health to the core: whether it answers, its
+// Reporter reports the store's health to amp-api: whether it answers, its
 // newest span of the last day, and how long ago the older of amp-api's keys
 // and the identity provider's were last loaded or fetched good.
 type Reporter struct {
-	session  *Session
+	channel  *Channel
 	name     string
 	traces   store.TraceStore
 	keys     *Keys
@@ -143,18 +88,17 @@ type Reporter struct {
 
 // NewReporter reports the health of the store named name. userKeys are the
 // identity provider's keys, nil when none is set.
-func NewReporter(session *Session, name string, traces store.TraceStore, keys, userKeys *Keys, log *slog.Logger) *Reporter {
-	return &Reporter{session: session, name: name, traces: traces, keys: keys, userKeys: userKeys, log: log, now: time.Now}
+func NewReporter(channel *Channel, name string, traces store.TraceStore, keys, userKeys *Keys, log *slog.Logger) *Reporter {
+	return &Reporter{channel: channel, name: name, traces: traces, keys: keys, userKeys: userKeys, log: log, now: time.Now}
 }
 
-// Run reports every reportInterval until ctx ends. While the session has
-// no token it waits for one, so a report follows the first heartbeat.
+// Run sends a report on the channel every reportInterval until ctx ends, and at once when the channel opens.
 func (r *Reporter) Run(ctx context.Context) {
 	for {
 		wait := reportInterval
-		if !r.session.ready() {
+		if !r.channel.ready() {
 			wait = standByPoll
-		} else if err := r.session.Call(ctx, obsproto.EndpointReport, r.report(ctx), nil); errors.Is(err, errStandBy) {
+		} else if err := r.channel.Send(obsproto.KindHealthReport, r.report(ctx)); errors.Is(err, errNotConnected) {
 			wait = standByPoll
 		} else if err != nil && ctx.Err() == nil {
 			r.log.Warn("observability-query: reporting the store's health failed", "error", err)

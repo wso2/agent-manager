@@ -141,8 +141,8 @@ MODS = (
      "developer portal subscriptions and webhook secrets; copies portal plans into the core<br/>"
      "<i>provides subscription.plans/v1, subscription.plan-subscriptions/v1</i>"),
     ("mod_obs", 672, "<b>observability</b> · on when COMPOSE_PROFILES names it<br/>"
-     "tells agents where to send spans and where to read traces, and queues a deleted agent's "
-     "span deletes; never opens the trace store"),
+     "tells agents where to send spans and where to read traces, and tells observability-query of "
+     "deleted agents over its WebSocket; never opens the trace store"),
 )
 for mid, my, mval in MODS:
     mh = 104 if mid == "mod_gw" else 76
@@ -180,7 +180,7 @@ text("obs_sub", 1400, 620, 580, 18,
 sub("o_query", 1400, 650, 280, 120,
     "<b>observability-query</b> · :9098<br/>serves traces to signed-in users' tokens (the console reads here), "
     "with the AI Gateway's spans joined in by trace ID; "
-    "heartbeats to amp-api's internal port, leases span deletes, reports the store's health",
+    "keeps one WebSocket open to amp-api's internal port: told whose spans to delete, reports the store's health",
     ORANGE, "#FFFFFF")
 reg("o_query", 1400, 650, 280, 120)
 sub("o_coll", 1700, 650, 280, 120,

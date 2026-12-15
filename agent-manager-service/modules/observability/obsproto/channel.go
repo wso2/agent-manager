@@ -1,0 +1,76 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package obsproto
+
+import "encoding/json"
+
+// PathChannel is where amp-api serves the channel, the one WebSocket observability-query opens to it.
+const PathChannel = "/api/internal/v1/ws/observability/connect"
+
+// Headers of the request that opens the channel, beside Authorization, which holds the credential.
+const (
+	HeaderInstance = "Amp-Instance"
+	HeaderProtocol = "Amp-Protocol"
+	HeaderVersion  = "Amp-Version"
+)
+
+// SharedPlane is the ID of the plane every organization uses.
+const SharedPlane = "shared"
+
+// Message is one JSON text frame on the channel; one with an ID is kept by its sender until confirmed.
+type Message struct {
+	ID   string `json:"id,omitempty"`
+	Kind string `json:"kind"`
+	// Seq is the message's place among those amp-api made for the plane.
+	Seq  int64           `json:"seq,omitempty"`
+	Body json.RawMessage `json:"body,omitempty"`
+}
+
+// Message kinds.
+const (
+	// KindCopy, from amp-api, is the first message on every connection; its body is a Copy.
+	KindCopy = "copy"
+	// KindAgentDeleted, from amp-api, asks for an agent's spans to be deleted; its body is an AgentDeleted.
+	KindAgentDeleted = "agent.deleted"
+	// KindHealthReport, from the plane, is its view of the trace store; its body is a Report.
+	KindHealthReport = "health.report"
+	// KindConfirm, either way, says the message with the same ID was handled.
+	KindConfirm = "confirm"
+)
+
+// Copy is the full copy of what a plane must hold, which replaces what it holds of each part.
+type Copy struct {
+	// Plane is the ID of the plane the connection is.
+	Plane string `json:"plane"`
+	// Seq is the newest message made for the plane when the copy was read.
+	Seq int64 `json:"seq"`
+	// Parts is the copy, by part name.
+	Parts map[string]json.RawMessage `json:"parts,omitempty"`
+}
+
+// AgentDeleted names a deleted agent.
+type AgentDeleted struct {
+	OrgID   string `json:"orgId"`
+	AgentID string `json:"agentId"`
+}
+
+// Refusal is the JSON body amp-api refuses a connection with.
+type Refusal struct {
+	// Error is CredentialRefused, ProtocolRefused or another code.
+	Error   string `json:"error"`
+	Message string `json:"message"`
+}
