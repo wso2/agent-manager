@@ -109,6 +109,9 @@ type dialect struct {
 	stringLiteral func(v string) string
 	// primaryKey is the PRIMARY KEY keyword for the table, for SQL Server's nonclustered wide keys.
 	primaryKey func(t *Table) string
+	// explicitNull writes NULL on a nullable column: SQL Server otherwise takes the session's default, which
+	// ANSI_NULL_DFLT_OFF turns to NOT NULL.
+	explicitNull bool
 }
 
 func quoteString(v string) string { return "'" + strings.ReplaceAll(v, "'", "''") + "'" }
@@ -180,6 +183,7 @@ var dialects = map[string]dialect{
 		primaryKey:    plainPrimaryKey,
 	},
 	DialectSQLServer: {
+		explicitNull: true,
 		columnType: func(c Column, narrow bool) string {
 			switch c.Type {
 			case TypeID:
@@ -295,6 +299,8 @@ func renderTable(b *strings.Builder, d dialect, t *Table) {
 		line := "    " + c.Name + " " + d.columnType(c, narrow[c.Name])
 		if !c.Nullable {
 			line += " NOT NULL"
+		} else if d.explicitNull {
+			line += " NULL"
 		}
 		lines = append(lines, line)
 		checks = append(checks, d.columnChecks(c, narrow[c.Name])...)

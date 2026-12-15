@@ -55,7 +55,7 @@ tables:
 		"CHECK (LEN(CONCAT(CAST(label AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 40)",
 		"    notes NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,\n",
 		"    body NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,\n",
-		"    doc NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2,\n",
+		"    doc NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NULL,\n",
 		"    enabled BIT NOT NULL,\n",
 		"    rank INT NOT NULL,\n",
 		"    total BIGINT NOT NULL,\n",
@@ -167,7 +167,7 @@ tables:
 	assert.Contains(t, ddl, "CHECK (LEN(CONCAT(CAST(handle AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 100)")
 	assert.Contains(t, ddl, "    url NVARCHAR(500) COLLATE Latin1_General_100_BIN2 NOT NULL,\n", "72 + 4 x 500 bytes would not fit")
 	assert.NotContains(t, ddl, "CAST(url AS")
-	assert.Contains(t, ddl, "    note NVARCHAR(100) COLLATE Latin1_General_100_BIN2,\n")
+	assert.Contains(t, ddl, "    note NVARCHAR(100) COLLATE Latin1_General_100_BIN2 NULL,\n")
 	assert.Contains(t, ddl, "CHECK (note IS NULL OR LEN(CONCAT(CAST(note AS NVARCHAR(MAX)), N'.') COLLATE Latin1_General_100_CI_AS_SC) - 1 <= 50)")
 	assert.Contains(t, ddl, "    big NVARCHAR(MAX) COLLATE Latin1_General_100_BIN2 NOT NULL,\n")
 	assert.Contains(t, ddl, "    edge NVARCHAR(4000) COLLATE Latin1_General_100_BIN2 NOT NULL,\n")
@@ -175,4 +175,70 @@ tables:
 		"CONCAT of a full NVARCHAR(4000) would drop the sentinel without the MAX cast")
 	assert.Contains(t, ddl, "    model NVARCHAR(510) COLLATE Latin1_General_100_BIN2 NOT NULL,\n")
 	assert.Contains(t, ddl, "CONSTRAINT pk_prices PRIMARY KEY NONCLUSTERED (org_id, model)", "72 + 1,020 bytes")
+}
+
+// A nullable column says NULL on SQL Server, where a session's ANSI_NULL_DFLT_OFF would otherwise make it NOT NULL.
+func TestSQLServerDeclaresNullableColumns(t *testing.T) {
+	doc := `
+tables:
+  - name: t
+    columns:
+      - {name: id, type: id}
+      - {name: note, type: text, size: 50, nullable: true}
+    primary_key: [id]`
+	ddl := renderSQLServer(t, doc)
+	assert.Contains(t, ddl, "    id NCHAR(36) COLLATE Latin1_General_100_BIN2 NOT NULL,\n")
+	assert.Contains(t, ddl, "    note NVARCHAR(100) COLLATE Latin1_General_100_BIN2 NULL,\n")
+	s, err := Parse([]byte(doc))
+	require.NoError(t, err)
+	pg, err := s.Render(DialectPostgres)
+	require.NoError(t, err)
+	assert.Contains(t, pg, "    note VARCHAR(50),\n", "PostgreSQL keeps its default")
+}
+
+// SQL Server refuses a reserved word as an unquoted name, so the validator does too.
+func TestSQLServerReservedNamesAreRefused(t *testing.T) {
+	_, err := Parse([]byte(`
+tables:
+  - name: t
+    columns:
+      - {name: id, type: id}
+      - {name: key, type: text, size: 50}
+    primary_key: [id]`))
+	require.ErrorContains(t, err, "t.key: SQL Server reserves the name")
+	_, err = Parse([]byte(`
+tables:
+  - name: plan
+    columns: [{name: id, type: id}]
+    primary_key: [id]`))
+	require.ErrorContains(t, err, `table "plan": SQL Server reserves the name`)
+}
+
+// SQL Server needs a foreign key's columns as wide as those it references: a text column narrowed by a wide key on
+// one side only is refused.
+func TestSQLServerForeignKeyWidthsMustMatch(t *testing.T) {
+	_, err := Parse([]byte(`
+tables:
+  - name: parent
+    columns: [{name: code, type: text, size: 426}]
+    primary_key: [code]
+  - name: child
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: text, size: 426}
+    primary_key: [id]
+    foreign_keys: [{columns: [code], references: parent, ref_columns: [code]}]`))
+	require.ErrorContains(t, err, "child.code: renders a different SQL Server width from parent.code")
+	_, err = Parse([]byte(`
+tables:
+  - name: parent
+    columns: [{name: code, type: text, size: 100}]
+    primary_key: [code]
+  - name: child
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: text, size: 100}
+    primary_key: [id]
+    foreign_keys: [{columns: [code], references: parent, ref_columns: [code]}]`))
+	require.NoError(t, err, "both widen")
 }

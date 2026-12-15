@@ -196,6 +196,29 @@ var (
 	integerPattern = regexp.MustCompile(`^-?[0-9]+$`)
 )
 
+// sqlServerReserved are Transact-SQL's reserved keywords, which SQL Server refuses as an unquoted table or column name.
+var sqlServerReserved = func() map[string]bool {
+	words := strings.Fields(`add all alter and any as asc authorization backup begin between break browse bulk by
+		cascade case check checkpoint close clustered coalesce collate column commit compute constraint contains
+		containstable continue convert create cross current current_date current_time current_timestamp current_user
+		cursor database dbcc deallocate declare default delete deny desc disk distinct distributed double drop dump
+		else end errlvl escape except exec execute exists exit external fetch file fillfactor for foreign freetext
+		freetexttable from full function goto grant group having holdlock identity identity_insert identitycol if in
+		index inner insert intersect into is join key kill left like lineno load merge national nocheck nonclustered
+		not null nullif of off offsets on open opendatasource openquery openrowset openxml option or order outer over
+		percent pivot plan precision primary print proc procedure public raiserror read readtext reconfigure
+		references replication restore restrict return revert revoke right rollback rowcount rowguidcol rule save
+		schema securityaudit select semantickeyphrasetable semanticsimilaritydetailstable semanticsimilaritytable
+		session_user set setuser shutdown some statistics system_user table tablesample textsize then to top tran
+		transaction trigger truncate try_convert tsequal union unique unpivot update updatetext use user values
+		varying view waitfor when where while with writetext`)
+	m := make(map[string]bool, len(words))
+	for _, w := range words {
+		m[w] = true
+	}
+	return m
+}()
+
 func (s *Schema) table(name string) *Table {
 	for i := range s.Tables {
 		if s.Tables[i].Name == name {
@@ -245,6 +268,9 @@ func (s *Schema) validate() error {
 		if !namePattern.MatchString(t.Name) || len(t.Name) > maxNameLength {
 			fail("table %q: invalid name", t.Name)
 		}
+		if sqlServerReserved[t.Name] {
+			fail("table %q: SQL Server reserves the name", t.Name)
+		}
 		if seen[t.Name] {
 			fail("table %q: defined twice", t.Name)
 		}
@@ -262,6 +288,9 @@ func (s *Schema) validate() error {
 		for _, c := range t.Columns {
 			if !namePattern.MatchString(c.Name) || len(c.Name) > maxNameLength {
 				fail("%s.%s: invalid name", t.Name, c.Name)
+			}
+			if sqlServerReserved[c.Name] {
+				fail("%s.%s: SQL Server reserves the name", t.Name, c.Name)
 			}
 			if cols[c.Name] {
 				fail("%s.%s: defined twice", t.Name, c.Name)
@@ -355,6 +384,9 @@ func (s *Schema) validate() error {
 				col, rc := t.column(c), ref.column(fk.RefColumns[i])
 				if col != nil && rc != nil && (col.Type != rc.Type || col.Size != rc.Size) {
 					fail("%s.%s: type differs from %s.%s", t.Name, c, ref.Name, rc.Name)
+				} else if col != nil && col.Type == TypeText && sqlServerNarrowText(t)[c] != sqlServerNarrowText(ref)[rc.Name] {
+					// SQL Server needs a foreign key's columns as wide as those it references.
+					fail("%s.%s: renders a different SQL Server width from %s.%s, as one is in a key too wide to widen", t.Name, c, ref.Name, rc.Name)
 				}
 			}
 		}

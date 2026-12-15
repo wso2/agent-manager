@@ -67,9 +67,13 @@ func sqlServerShape(t *testing.T, g *gorm.DB) map[string][]string {
 			FROM sys.indexes i JOIN sys.index_columns ic ON ic.object_id = i.object_id AND ic.index_id = i.index_id
 			JOIN sys.columns c ON c.object_id = ic.object_id AND c.column_id = ic.column_id
 			WHERE OBJECTPROPERTY(i.object_id, 'IsUserTable') = 1`,
-		"checks":       `SELECT OBJECT_NAME(parent_object_id), name, definition FROM sys.check_constraints`,
-		"foreign_keys": `SELECT OBJECT_NAME(parent_object_id), name, OBJECT_NAME(referenced_object_id), delete_referential_action_desc FROM sys.foreign_keys`,
-		"migrations":   `SELECT component, version, checksum FROM schema_migrations`,
+		"checks": `SELECT OBJECT_NAME(parent_object_id), name, definition FROM sys.check_constraints`,
+		"foreign_keys": `SELECT OBJECT_NAME(fk.parent_object_id), fk.name, OBJECT_NAME(fk.referenced_object_id),
+			fk.delete_referential_action_desc, fkc.constraint_column_id, pc.name, rc.name
+			FROM sys.foreign_keys fk JOIN sys.foreign_key_columns fkc ON fkc.constraint_object_id = fk.object_id
+			JOIN sys.columns pc ON pc.object_id = fkc.parent_object_id AND pc.column_id = fkc.parent_column_id
+			JOIN sys.columns rc ON rc.object_id = fkc.referenced_object_id AND rc.column_id = fkc.referenced_column_id`,
+		"migrations": `SELECT component, version, checksum FROM schema_migrations`,
 	}
 	out := map[string][]string{}
 	for k, q := range queries {
@@ -86,6 +90,7 @@ func sqlServerShape(t *testing.T, g *gorm.DB) map[string][]string {
 			require.NoError(t, rows.Scan(ptrs...))
 			out[k] = append(out[k], strings.TrimSpace(fmt.Sprintln(vals...)))
 		}
+		require.NoError(t, rows.Err(), k)
 		require.NoError(t, rows.Close())
 		sort.Strings(out[k])
 	}
