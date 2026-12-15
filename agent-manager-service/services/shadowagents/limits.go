@@ -108,6 +108,14 @@ type valueCounter struct {
 	inString, escaped bool
 }
 
+// CountJSONValues counts the JSON values in b the way a platform reply's
+// are counted.
+func CountJSONValues(b []byte) int {
+	var c valueCounter
+	c.add(b)
+	return c.n
+}
+
 func (c *valueCounter) add(b []byte) {
 	for _, ch := range b {
 		switch {
