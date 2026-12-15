@@ -88,7 +88,9 @@ type runRow struct {
 	StartedAt    *time.Time                  `gorm:"column:started_at"`
 	CompletedAt  *time.Time                  `gorm:"column:completed_at"`
 	Error        *string                     `gorm:"column:error"`
-	CreatedAt    time.Time                   `gorm:"column:created_at"`
+	// Reported is set once amp-api confirmed the ended run's report.
+	Reported  bool      `gorm:"column:reported"`
+	CreatedAt time.Time `gorm:"column:created_at"`
 }
 
 func (runRow) TableName() string { return runsTable }

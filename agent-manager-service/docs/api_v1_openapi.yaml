@@ -20032,10 +20032,67 @@ components:
           x-enum-varnames: [MonitorResponseStatusActive, MonitorResponseStatusSuspended, MonitorResponseStatusFailed, MonitorResponseStatusUnknown]
           description: |
             A future monitor is Active while started and Suspended while stopped. A past monitor
-            is Active.
+            is Failed once the run over its window failed, and Active otherwise.
+        latestRun:
+          $ref: "#/components/schemas/MonitorLatestRun"
         createdAt:
           type: string
           format: date-time
+    MonitorLatestRun:
+      type: object
+      description: |
+        The last run of the monitor that observability-query reported, with its totals. It is
+        absent until a run has ended. The monitor's other runs are read from observability-query.
+      required: [id, traceStart, traceEnd, completedAt, status, scores]
+      properties:
+        id:
+          type: string
+        traceStart:
+          type: string
+          format: date-time
+        traceEnd:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [success, failed]
+          x-enum-varnames: [MonitorLatestRunStatusSuccess, MonitorLatestRunStatusFailed]
+        errorMessage:
+          type: string
+        scores:
+          type: array
+          maxItems: 50
+          description: The run's totals for each evaluator.
+          items:
+            $ref: "#/components/schemas/EvaluatorScoreSummary"
+    EvaluatorScoreSummary:
+      type: object
+      required: [evaluatorName, level, count, skippedCount, failedCount, aggregations]
+      properties:
+        evaluatorName:
+          type: string
+          description: The evaluator's display name in the monitor.
+        level:
+          type: string
+          enum: [trace, agent, llm]
+          x-enum-varnames: [EvaluatorScoreSummaryLevelTrace, EvaluatorScoreSummaryLevelAgent, EvaluatorScoreSummaryLevelLlm]
+        count:
+          type: integer
+          description: Every trace or span the evaluator was given, skipped and failed ones included.
+        skippedCount:
+          type: integer
+        failedCount:
+          type: integer
+        aggregations:
+          type: object
+          additionalProperties: true
+          description: '"mean" is always present: a number from 0 to 1, or null when nothing was scored.'
     MonitorListResponse:
       type: object
       required: [monitors, total]

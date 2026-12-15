@@ -7,7 +7,8 @@ tables:
   # One execution of a monitor over one time window. The schedule adds it
   # pending; a runner takes it (claimed_by, claimed_until, one more attempt)
   # and says how it ended. evaluators is the monitor's evaluators when the run
-  # was made.
+  # was made. An ended run is reported to amp-api until amp-api confirms the
+  # report; reported says it did.
   - name: mod_observability_runs
     columns:
       - {name: id, type: id}
@@ -23,6 +24,7 @@ tables:
       - {name: started_at, type: time, nullable: true}
       - {name: completed_at, type: time, nullable: true}
       - {name: error, type: text, size: 1024, nullable: true}
+      - {name: reported, type: bool}
       - {name: created_at, type: time}
     primary_key: [id]
     unique: [[org_id, id]]
@@ -30,7 +32,7 @@ tables:
       - {columns: [org_id, monitor_id], references: mod_observability_copy_monitors, ref_columns: [org_id, id], on_delete: cascade}
     checks:
       - "state IN ('pending', 'running', 'success', 'failed')"
-    indexes: [[monitor_id, created_at], [state, created_at], [monitor_id, state], [monitor_id, trace_end]]
+    indexes: [[monitor_id, created_at], [state, created_at], [monitor_id, state], [monitor_id, trace_end], [reported, completed_at]]
 
   # A run's totals for one of its evaluators, by its display name: how many
   # traces or spans it scored, skipped and failed, and the mean score. Never

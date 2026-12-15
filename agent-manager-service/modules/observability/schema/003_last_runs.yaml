@@ -1,0 +1,29 @@
+module: observability
+# What amp-api keeps of the runs observability-query makes: the last run
+# report of each monitor. The runs themselves, and every earlier report, stay
+# in observability-query's own database.
+tables:
+
+  # The newest run report observability-query sent for a monitor: the run,
+  # how it ended, its time window, and its totals for each evaluator (how many
+  # traces or spans it scored, skipped and failed, and the mean score). The
+  # monitor list shows it. Never a single score.
+  - name: mod_observability_last_runs
+    columns:
+      - {name: org_id, type: id}
+      - {name: monitor_id, type: id}
+      - {name: run_id, type: id}
+      # success or failed.
+      - {name: state, type: text, size: 16}
+      - {name: trace_start, type: time}
+      - {name: trace_end, type: time}
+      - {name: started_at, type: time, nullable: true}
+      - {name: completed_at, type: time}
+      - {name: error, type: text, size: 1024, nullable: true}
+      - {name: totals, type: json}
+      - {name: received_at, type: time}
+    primary_key: [monitor_id]
+    foreign_keys:
+      - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}
+    checks:
+      - "state IN ('success', 'failed')"

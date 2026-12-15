@@ -545,8 +545,8 @@ EW = 320
 card("obseval", "obs", 1760, 0, EW, "Custom evaluator", "evaluators",
      "An LLM judge's prompt or Python code, by the identifier monitors name it with. Built-in evaluators are compiled in.",
      [("identifier", "unique per org"), ("kind", "code | llm_judge"), ("level", "trace | agent | llm")])
-card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators",
-     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window.",
+card("obsmon", "obs", 2120, 0, EW, "Monitor", "monitors, monitor_evaluators, last_runs",
+     "A saved choice of evaluators for one agent, with their settings, for every interval or for a past window, and the last run observability-query reported for it.",
      [("agent_id", "the agent's id, no FK"), ("name", "unique per agent"), ("kind", "future | past"),
       ("started", "false while stopped")])
 card("obsjudge", "obs", 2480, 0, EW, "Judge connection", "judge_connections",

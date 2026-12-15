@@ -39,15 +39,18 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/planedb"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
 )
 
-// obsPlane is observability-query's own database and encryption key, which outlast its restarts.
+// obsPlane is observability-query's own database, encryption key and schedule, which go on while its channel to
+// amp-api is closed.
 type obsPlane struct {
-	db     *gorm.DB
-	sealer *query.Sealer
-	logs   *logBuffer
-	// scheduler is the schedule of the plane's last start.
+	db        *gorm.DB
+	sealer    *query.Sealer
+	logs      *logBuffer
 	scheduler *query.Scheduler
+	// reports are the run reports on the channel of the last start.
+	reports *query.RunReports
 }
 
 // tick has the schedule make the runs that are due now.
@@ -56,7 +59,7 @@ func (p *obsPlane) tick(t *testing.T) {
 	require.NoError(t, p.scheduler.Tick(context.Background()))
 }
 
-// newObsPlane makes the plane's database, a SQLite file, and its encryption key.
+// newObsPlane makes the plane's database, a SQLite file, its encryption key and its schedule.
 func newObsPlane(t *testing.T) *obsPlane {
 	t.Helper()
 	logs := &logBuffer{}
@@ -66,11 +69,12 @@ func newObsPlane(t *testing.T) *obsPlane {
 	t.Cleanup(func() { planedb.Close(database) })
 	sealer, err := query.LoadSealer(filepath.Join(dir, "encryption-key"))
 	require.NoError(t, err)
-	return &obsPlane{db: database, sealer: sealer, logs: logs}
+	scheduler := query.NewScheduler(database, func() bool { return false }, slog.New(slog.NewTextHandler(logs, nil)))
+	return &obsPlane{db: database, sealer: sealer, logs: logs, scheduler: scheduler}
 }
 
-// start runs observability-query's evaluation work on w's channel, as serve does, until the returned stop is called or
-// the test ends. The schedule ticks only when the test calls tick.
+// start opens the plane's channel to amp-api on w and handles its messages, as serve does, until the returned stop is
+// called or the test ends. The schedule ticks, and run reports are sent, only when the test says.
 func (p *obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
 	t.Helper()
 	target, cfg := w.channelServer(t)
@@ -80,7 +84,8 @@ func (p *obsPlane) start(t *testing.T, w obsWorld) (stop func()) {
 	c.HandleCopy(obsproto.CopySettings, settings)
 	c.Handle(obsproto.KindSettingChanged, settings.Changed)
 	c.Handle(obsproto.KindAgentDeleted, settings.AgentDeleted)
-	p.scheduler = query.NewScheduler(p.db, c.Off, log)
+	p.reports = query.NewRunReports(p.db, c.SendForConfirm, log)
+	c.Handle(obsproto.KindConfirm, p.reports.Confirmed)
 	ctx, cancel := context.WithCancel(context.Background())
 	done := make(chan struct{})
 	go func() {
@@ -339,4 +344,119 @@ func TestObservabilityPlaneRunsFromItsCopy(t *testing.T) {
 	})
 	assert.Len(t, p.copied(t, planeMonitors, w.a.id), 1)
 	assert.Len(t, p.planeRuns(t, mine), 2)
+}
+
+// TestObservabilityRunReportWaitsForAmpAPI: a run that ends while the plane has no channel to amp-api is reported
+// once the channel is back, and once only: the monitor then shows it as its last run. The plane serves the
+// monitor's runs to the organization's own sign-in token, and a rerun makes a new run over the same window.
+func TestObservabilityRunReportWaitsForAmpAPI(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	a := w.as(w.a, evaluationScopes...)
+	p := newObsPlane(t)
+	stop := p.start(t, w)
+	ctx := context.Background()
+	code, raw := w.call(t, a, http.MethodPost, evalMonitors+evalProject, map[string]any{
+		"name": "quality", "displayName": "Quality", "type": "future",
+		"evaluators": []any{map[string]any{"identifier": "accuracy", "displayName": "Accuracy"}},
+	})
+	require.Equal(t, http.StatusCreated, code, string(raw))
+	var made struct {
+		ID        string         `json:"id"`
+		LatestRun map[string]any `json:"latestRun"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &made))
+	eventually(t, "the monitor in the plane's copy", func() bool { return len(p.copied(t, planeMonitors, w.a.id)) == 1 })
+	p.tick(t)
+	runs := p.planeRuns(t, made.ID)
+	require.Len(t, runs, 1)
+	run := runs[0]["id"].(string)
+
+	// The run ends while amp-api is away: nothing took it for 30 minutes.
+	stop()
+	eventually(t, "the channel shown as closed", func() bool { return w.channelLine(t) != "connected" })
+	require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ?", run).Update("created_at", time.Now().UTC().Add(-31*time.Minute)).Error)
+	p.tick(t)
+	require.Equal(t, "failed", p.planeRuns(t, made.ID)[0]["state"])
+	require.Error(t, p.reports.Send(ctx), "no channel to send the report on")
+	lastRuns := func() []map[string]any {
+		var rows []map[string]any
+		require.NoError(t, w.db.Table("mod_observability_last_runs").Where("org_id = ?", w.a.id).Find(&rows).Error)
+		return rows
+	}
+	assert.Empty(t, lastRuns(), "amp-api has no report yet")
+	reported := func() bool {
+		var n int64
+		require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ? AND reported = ?", run, true).Count(&n).Error)
+		return n == 1
+	}
+	assert.False(t, reported(), "the report waits in the plane")
+
+	// The channel is back: the report arrives, and is sent no more once amp-api confirmed it.
+	p.start(t, w)
+	eventually(t, "the report confirmed by amp-api", func() bool {
+		_ = p.reports.Send(ctx)
+		return reported()
+	})
+	kept := lastRuns()
+	require.Len(t, kept, 1)
+	assert.Equal(t, []any{made.ID, run, "failed"}, []any{kept[0]["monitor_id"], kept[0]["run_id"], kept[0]["state"]})
+	require.NoError(t, p.reports.Send(ctx))
+	require.NoError(t, p.reports.Send(ctx))
+	assert.Equal(t, kept, lastRuns(), "the report arrived once")
+
+	code, raw = w.call(t, a, http.MethodGet, evalMonitors+evalProject, nil)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	var list struct {
+		Monitors []struct {
+			Status    string `json:"status"`
+			LatestRun struct {
+				ID           string    `json:"id"`
+				Status       string    `json:"status"`
+				ErrorMessage string    `json:"errorMessage"`
+				TraceEnd     time.Time `json:"traceEnd"`
+			} `json:"latestRun"`
+		} `json:"monitors"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &list))
+	require.Len(t, list.Monitors, 1)
+	last := list.Monitors[0].LatestRun
+	assert.Equal(t, []any{run, "failed", "Active"}, []any{last.ID, last.Status, list.Monitors[0].Status})
+	assert.Contains(t, last.ErrorMessage, "no runner started the run")
+	assert.False(t, last.TraceEnd.IsZero(), "the report holds the run's window")
+
+	// The plane serves the monitor's runs to its organization's sign-in token.
+	code, jwks := w.call(t, w.a.full, http.MethodGet, "/auth/external/jwks.json", nil)
+	require.Equal(t, http.StatusOK, code, string(jwks))
+	keys, err := query.ParseKeys(jwks)
+	require.NoError(t, err)
+	users := query.UserTokens{Keys: keys, Issuers: []string{"amp-file-auth"}, Audiences: []string{"urn:wso2:amp"}}
+	srv := query.NewServer(memory.New(), users, nil, slog.New(slog.DiscardHandler)).ServeRuns(p.db).Handler()
+	runsPath := func(o obsOrg, suffix string) string {
+		return "/monitors/" + made.ID + "/runs" + suffix + "?projectId=" + o.projectID + "&agentId=" + o.agentID
+	}
+	mine, theirs := "Bearer "+signIn(t, w.a), "Bearer "+signIn(t, w.b)
+	code, raw = w.call(t, srv, http.MethodGet, runsPath(w.a, ""), nil, "Authorization", mine)
+	require.Equal(t, http.StatusOK, code, string(raw))
+	assert.Contains(t, string(raw), run)
+	code, raw = w.call(t, srv, http.MethodGet, runsPath(w.a, ""), nil, "Authorization", theirs)
+	assert.Equal(t, http.StatusNotFound, code, "another organization's token: "+string(raw))
+	code, raw = w.call(t, srv, http.MethodPost, runsPath(w.a, "/"+run+"/rerun"), nil, "Authorization", theirs)
+	assert.Equal(t, http.StatusNotFound, code, string(raw))
+	code, raw = w.call(t, srv, http.MethodPost, runsPath(w.a, "/"+run+"/rerun"), nil, "Authorization", mine)
+	require.Equal(t, http.StatusCreated, code, string(raw))
+	runs = p.planeRuns(t, made.ID)
+	require.Len(t, runs, 2, "the rerun")
+	assert.Equal(t, []any{"pending", runs[0]["trace_start"], runs[0]["trace_end"]}, []any{runs[1]["state"], runs[1]["trace_start"], runs[1]["trace_end"]})
+
+	// The rerun ends too: its report replaces the first as the monitor's last run.
+	again := runs[1]["id"].(string)
+	require.NoError(t, p.db.Table("mod_observability_runs").Where("id = ?", again).Update("created_at", time.Now().UTC().Add(-31*time.Minute)).Error)
+	p.tick(t)
+	eventually(t, "the rerun's report kept by amp-api", func() bool {
+		_ = p.reports.Send(ctx)
+		rows := lastRuns()
+		return len(rows) == 1 && rows[0]["run_id"] == again
+	})
 }

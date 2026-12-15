@@ -195,7 +195,7 @@ func newObsWorld(t *testing.T) obsWorld {
 		_, _ = w.host.RevokeAllCredentials(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name)
 		for _, table := range []string{
 			"mod_observability_plane_messages", "mod_observability_plane_states", "mod_observability_reports", "mod_observability_key_requests",
-			"mod_observability_monitor_evaluators", "mod_observability_monitors", "mod_observability_evaluators", "mod_observability_judge_connections",
+			"mod_observability_last_runs", "mod_observability_monitor_evaluators", "mod_observability_monitors", "mod_observability_evaluators", "mod_observability_judge_connections",
 		} {
 			_ = database.Exec("DELETE FROM " + table).Error
 		}

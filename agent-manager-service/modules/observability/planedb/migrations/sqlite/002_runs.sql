@@ -14,17 +14,20 @@ CREATE TABLE mod_observability_runs (
     started_at TIMESTAMP,
     completed_at TIMESTAMP,
     error TEXT,
+    reported INTEGER NOT NULL,
     created_at TIMESTAMP NOT NULL,
     CONSTRAINT pk_mod_observability_runs PRIMARY KEY (id),
     CONSTRAINT uq_mod_observability_runs_org_id_id UNIQUE (org_id, id),
     CONSTRAINT fk_mod_observability_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_copy_monitors (org_id, id) ON DELETE CASCADE,
     CONSTRAINT ck_mod_observability_runs_1 CHECK (json_valid(evaluators)),
-    CONSTRAINT ck_mod_observability_runs_2 CHECK (state IN ('pending', 'running', 'success', 'failed'))
+    CONSTRAINT ck_mod_observability_runs_2 CHECK (reported IN (0, 1)),
+    CONSTRAINT ck_mod_observability_runs_3 CHECK (state IN ('pending', 'running', 'success', 'failed'))
 );
 CREATE INDEX idx_mod_observability_runs_monitor_id_created_at ON mod_observability_runs (monitor_id, created_at);
 CREATE INDEX idx_mod_observability_runs_state_created_at ON mod_observability_runs (state, created_at);
 CREATE INDEX idx_mod_observability_runs_monitor_id_state ON mod_observability_runs (monitor_id, state);
 CREATE INDEX idx_mod_observability_runs_monitor_id_trace_end ON mod_observability_runs (monitor_id, trace_end);
+CREATE INDEX idx_mod_observability_runs_reported_completed_at ON mod_observability_runs (reported, completed_at);
 
 CREATE TABLE mod_observability_run_totals (
     org_id TEXT NOT NULL,

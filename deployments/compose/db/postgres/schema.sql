@@ -1260,6 +1260,24 @@ CREATE TABLE mod_observability_judge_connections (
     CONSTRAINT pk_mod_observability_judge_connections PRIMARY KEY (org_id)
 );
 
+-- module observability 003_last_runs
+CREATE TABLE mod_observability_last_runs (
+    org_id UUID NOT NULL,
+    monitor_id UUID NOT NULL,
+    run_id UUID NOT NULL,
+    state VARCHAR(16) NOT NULL,
+    trace_start TIMESTAMPTZ NOT NULL,
+    trace_end TIMESTAMPTZ NOT NULL,
+    started_at TIMESTAMPTZ,
+    completed_at TIMESTAMPTZ NOT NULL,
+    error VARCHAR(1024),
+    totals JSONB NOT NULL,
+    received_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_last_runs PRIMARY KEY (monitor_id),
+    CONSTRAINT fk_mod_observability_last_runs_org_id_monitor_id FOREIGN KEY (org_id, monitor_id) REFERENCES mod_observability_monitors (org_id, id) ON DELETE CASCADE,
+    CONSTRAINT ck_mod_observability_last_runs_1 CHECK (state IN ('success', 'failed'))
+);
+
 -- applied migrations
 CREATE TABLE IF NOT EXISTS schema_migrations (
     component VARCHAR(63) NOT NULL,
@@ -1274,5 +1292,6 @@ INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES 
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('ai-hub', '001_init', '6d41a5fe128dbf265776f9eea087ee9e8e533b14d3bc1f245792f9f21642ef14', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '001_init', '6b6df32757e89dc0549a6bfde33870a0d0cd59a5dd6f81f75843f4eaea1961c0', CURRENT_TIMESTAMP);
 INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '002_evaluation', 'c5e7be78d1cdab425f8eb9125c310fcbdb6c50917daa81b0dfef185468ebe735', CURRENT_TIMESTAMP);
+INSERT INTO schema_migrations (component, version, checksum, applied_at) VALUES ('observability', '003_last_runs', 'ed6c3840bcd38e6014efcf781741e092bf33fdb04fe7e964ce5f118a32ca8471', CURRENT_TIMESTAMP);
 
 COMMIT;

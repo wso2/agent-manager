@@ -107,7 +107,9 @@ type MonitorResponse struct {
 	TraceEnd        *time.Time         `json:"traceEnd,omitempty"`
 	SamplingRate    float64            `json:"samplingRate"`
 	Status          string             `json:"status"`
-	CreatedAt       time.Time          `json:"createdAt"`
+	// LatestRun is the last run observability-query reported, if any.
+	LatestRun *LatestRun `json:"latestRun,omitempty"`
+	CreatedAt time.Time  `json:"createdAt"`
 }
 
 // MonitorListResponse is an agent's monitors.
@@ -600,7 +602,7 @@ func (e evaluation) writeMonitor(w http.ResponseWriter, r *http.Request, status 
 	writeJSON(w, status, out[0])
 }
 
-// monitorResponses builds the responses of an agent's monitors, with their evaluators.
+// monitorResponses builds the responses of an agent's monitors, with their evaluators and last reported runs.
 func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []monitorRow) ([]MonitorResponse, error) {
 	out := make([]MonitorResponse, 0, len(rows))
 	if len(rows) == 0 {
@@ -619,25 +621,38 @@ func (e evaluation) monitorResponses(r *http.Request, t monitorTarget, rows []mo
 	for _, ev := range evals {
 		byMonitor[ev.MonitorID] = append(byMonitor[ev.MonitorID], MonitorEvaluator{Identifier: ev.Identifier, DisplayName: ev.DisplayName, Config: ev.Config})
 	}
+	latest, err := latestRuns(db, t.orgID, ids)
+	if err != nil {
+		return nil, err
+	}
 	for _, row := range rows {
 		m := MonitorResponse{
 			ID: row.ID, Name: row.Name, DisplayName: row.DisplayName, Description: row.Description, Type: row.Kind,
 			ProjectName: t.project.Name, AgentName: t.agent.Name, AgentID: row.AgentID,
 			Evaluators: nonNil(byMonitor[row.ID]), TraceStart: row.TraceStart, TraceEnd: row.TraceEnd,
-			SamplingRate: float64(row.SamplingPPM) / 1e6, Status: monitorStatus(row), CreatedAt: row.CreatedAt,
+			SamplingRate: float64(row.SamplingPPM) / 1e6, CreatedAt: row.CreatedAt,
 		}
 		if row.Kind == monitorFuture {
 			m.IntervalMinutes = row.IntervalMinutes
 		}
+		if run, ok := latest[row.ID]; ok {
+			m.LatestRun = run.response()
+		}
+		m.Status = monitorStatus(row, m.LatestRun)
 		out = append(out, m)
 	}
 	return out, nil
 }
 
-// monitorStatus is Suspended for a stopped future monitor, and Active for every other monitor.
-func monitorStatus(row monitorRow) string {
-	if row.Kind == monitorFuture && !row.Started {
+// monitorStatus is Suspended for a stopped future monitor, Failed for a past monitor whose run over its window
+// failed, and Active for every other monitor.
+func monitorStatus(row monitorRow, latest *LatestRun) string {
+	switch {
+	case row.Kind == monitorFuture && !row.Started:
 		return "Suspended"
+	case row.Kind == monitorPast && latest != nil && latest.Status == obsproto.RunFailed &&
+		row.TraceStart != nil && row.TraceEnd != nil && latest.TraceStart.Equal(*row.TraceStart) && latest.TraceEnd.Equal(*row.TraceEnd):
+		return "Failed"
 	}
 	return "Active"
 }

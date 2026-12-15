@@ -1,0 +1,197 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package observability
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"log/slog"
+	"time"
+
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+)
+
+const (
+	lastRunsTable = "mod_observability_last_runs"
+	// maxRunError is the longest error kept of a run report.
+	maxRunError = 1024
+)
+
+// lastRunRow is the newest run report a monitor's plane sent.
+type lastRunRow struct {
+	MonitorID   string              `gorm:"column:monitor_id;primaryKey"`
+	OrgID       string              `gorm:"column:org_id"`
+	RunID       string              `gorm:"column:run_id"`
+	State       string              `gorm:"column:state"`
+	TraceStart  time.Time           `gorm:"column:trace_start"`
+	TraceEnd    time.Time           `gorm:"column:trace_end"`
+	StartedAt   *time.Time          `gorm:"column:started_at"`
+	CompletedAt time.Time           `gorm:"column:completed_at"`
+	Error       *string             `gorm:"column:error"`
+	Totals      []obsproto.RunTotal `gorm:"column:totals;serializer:json"`
+	ReceivedAt  time.Time           `gorm:"column:received_at"`
+}
+
+func (lastRunRow) TableName() string { return lastRunsTable }
+
+// LatestRun is the last run of a monitor that observability-query reported, with its totals for each evaluator.
+type LatestRun struct {
+	ID           string                  `json:"id"`
+	TraceStart   time.Time               `json:"traceStart"`
+	TraceEnd     time.Time               `json:"traceEnd"`
+	StartedAt    *time.Time              `json:"startedAt,omitempty"`
+	CompletedAt  time.Time               `json:"completedAt"`
+	Status       string                  `json:"status"`
+	ErrorMessage *string                 `json:"errorMessage,omitempty"`
+	Scores       []EvaluatorScoreSummary `json:"scores"`
+}
+
+// EvaluatorScoreSummary is a run's totals for one evaluator, by the name it has in the monitor. aggregations always
+// holds "mean": a number from 0 to 1, or null when nothing was scored.
+type EvaluatorScoreSummary struct {
+	EvaluatorName string         `json:"evaluatorName"`
+	Level         string         `json:"level"`
+	Count         int            `json:"count"`
+	SkippedCount  int            `json:"skippedCount"`
+	FailedCount   int            `json:"failedCount"`
+	Aggregations  map[string]any `json:"aggregations"`
+}
+
+// response is the last run as the monitor routes return it.
+func (row lastRunRow) response() *LatestRun {
+	out := &LatestRun{
+		ID: row.RunID, TraceStart: row.TraceStart.UTC(), TraceEnd: row.TraceEnd.UTC(), StartedAt: row.StartedAt, CompletedAt: row.CompletedAt.UTC(),
+		Status: row.State, ErrorMessage: row.Error, Scores: make([]EvaluatorScoreSummary, 0, len(row.Totals)),
+	}
+	for _, t := range row.Totals {
+		mean := any(nil)
+		if t.Mean != nil {
+			mean = *t.Mean
+		}
+		out.Scores = append(out.Scores, EvaluatorScoreSummary{
+			EvaluatorName: t.Evaluator, Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
+			Aggregations: map[string]any{"mean": mean},
+		})
+	}
+	return out
+}
+
+// latestRuns are the last runs of an organization's monitors, by monitor.
+func latestRuns(db *gorm.DB, orgID string, monitorIDs []string) (map[string]lastRunRow, error) {
+	out := map[string]lastRunRow{}
+	for _, ids := range dbx.Chunks(monitorIDs) {
+		var rows []lastRunRow
+		if err := db.Where("org_id = ? AND monitor_id IN ?", orgID, ids).Find(&rows).Error; err != nil {
+			return nil, err
+		}
+		for _, row := range rows {
+			out[row.MonitorID] = row
+		}
+	}
+	return out, nil
+}
+
+// lastRuns keeps the last run report of each monitor.
+type lastRuns struct {
+	db  func() *gorm.DB
+	log *slog.Logger
+}
+
+// report handles a plane's run.report: the report is kept when its monitor has no newer one. A report that is not
+// one, from a plane that doesn't serve its organization, or of a monitor that is gone is dropped; the plane is told
+// it was handled either way, so it stops sending it.
+func (l lastRuns) report(ctx context.Context, from *planeConn, msg obsproto.Message) error {
+	row, ok := readRunReport(msg)
+	if !ok {
+		l.log.WarnContext(ctx, "observability: a plane sent a run report that is not one; dropped", "plane", from.plane, "message", msg.ID)
+		return nil
+	}
+	if planeFor(row.OrgID) != from.plane {
+		l.log.WarnContext(ctx, "observability: a plane sent a run report for an organization it doesn't serve; dropped", "plane", from.plane, "org", row.OrgID)
+		return nil
+	}
+	row.ReceivedAt = dbx.Now()
+	err := l.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked so two reports of one monitor are kept one after the other.
+		if err := dbx.LockRow(tx, monitorsTable, "updated_at", "org_id = ? AND id = ?", row.OrgID, row.MonitorID); err != nil {
+			return err
+		}
+		var held []lastRunRow
+		if err := tx.Where("monitor_id = ?", row.MonitorID).Find(&held).Error; err != nil {
+			return err
+		}
+		switch {
+		case len(held) == 0:
+			return tx.Create(&row).Error
+		case held[0].RunID == row.RunID || held[0].CompletedAt.After(row.CompletedAt):
+			return nil
+		}
+		return tx.Model(&lastRunRow{}).Where("monitor_id = ?", row.MonitorID).Select("*").Updates(&row).Error
+	})
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("keeping the run report: %w", err)
+	}
+	return nil
+}
+
+// readRunReport is the report a run.report message holds, as its row; false when the message holds no good report.
+func readRunReport(msg obsproto.Message) (lastRunRow, bool) {
+	var rep obsproto.RunReport
+	if json.Unmarshal(msg.Body, &rep) != nil {
+		return lastRunRow{}, false
+	}
+	switch {
+	case rep.RunID != msg.ID, !isUUID(rep.RunID), !isUUID(rep.OrgID), !isUUID(rep.MonitorID):
+		return lastRunRow{}, false
+	case rep.State != obsproto.RunSuccess && rep.State != obsproto.RunFailed:
+		return lastRunRow{}, false
+	case rep.CompletedAt.IsZero(), rep.TraceStart.IsZero(), !rep.TraceEnd.After(rep.TraceStart), len(rep.Totals) > maxMonitorEvaluators:
+		return lastRunRow{}, false
+	}
+	for _, t := range rep.Totals {
+		if !lengthOK(t.Evaluator, 1, 128) || len(t.Identifier) > 128 || len(t.Level) > 16 ||
+			t.Total < 0 || t.Skipped < 0 || t.Failed < 0 || (t.Mean != nil && (*t.Mean < 0 || *t.Mean > 1)) {
+			return lastRunRow{}, false
+		}
+	}
+	row := lastRunRow{
+		MonitorID: rep.MonitorID, OrgID: rep.OrgID, RunID: rep.RunID, State: rep.State,
+		TraceStart: rep.TraceStart.UTC().Truncate(time.Microsecond), TraceEnd: rep.TraceEnd.UTC().Truncate(time.Microsecond),
+		CompletedAt: rep.CompletedAt.UTC().Truncate(time.Microsecond), Totals: rep.Totals,
+	}
+	if row.Totals == nil {
+		row.Totals = []obsproto.RunTotal{}
+	}
+	if rep.StartedAt != nil {
+		at := rep.StartedAt.UTC().Truncate(time.Microsecond)
+		row.StartedAt = &at
+	}
+	if rep.Error != "" {
+		message := []rune(rep.Error)
+		kept := string(message[:min(len(message), maxRunError)])
+		row.Error = &kept
+	}
+	return row, true
+}

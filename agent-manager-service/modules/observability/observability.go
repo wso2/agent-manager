@@ -129,6 +129,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	h.completeOnSend(obsproto.KindSettingChanged, settings.current)
 	h.on(obsproto.KindHealthReport, reports{db: rt.DB, log: rt.Logger()}.report)
 	h.on(obsproto.KindKeySigned, keys.signed)
+	h.on(obsproto.KindRunReport, lastRuns{db: rt.DB, log: rt.Logger()}.report)
 	rt.HandleInternalAt(http.MethodGet, obsproto.PathChannel, h.serveChannel)
 	rt.Go("plane-channel", h.run)
 	rt.Subscribe(modkit.EventAgentDeleted, deletes{db: rt.DB, copy: settings, log: rt.Logger()}.agentDeleted)

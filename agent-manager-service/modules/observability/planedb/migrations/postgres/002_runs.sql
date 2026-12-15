@@ -14,6 +14,7 @@ CREATE TABLE mod_observability_runs (
     started_at TIMESTAMPTZ,
     completed_at TIMESTAMPTZ,
     error VARCHAR(1024),
+    reported BOOLEAN NOT NULL,
     created_at TIMESTAMPTZ NOT NULL,
     CONSTRAINT pk_mod_observability_runs PRIMARY KEY (id),
     CONSTRAINT uq_mod_observability_runs_org_id_id UNIQUE (org_id, id),
@@ -24,6 +25,7 @@ CREATE INDEX idx_mod_observability_runs_monitor_id_created_at ON mod_observabili
 CREATE INDEX idx_mod_observability_runs_state_created_at ON mod_observability_runs (state, created_at);
 CREATE INDEX idx_mod_observability_runs_monitor_id_state ON mod_observability_runs (monitor_id, state);
 CREATE INDEX idx_mod_observability_runs_monitor_id_trace_end ON mod_observability_runs (monitor_id, trace_end);
+CREATE INDEX idx_mod_observability_runs_reported_completed_at ON mod_observability_runs (reported, completed_at);
 
 CREATE TABLE mod_observability_run_totals (
     org_id UUID NOT NULL,

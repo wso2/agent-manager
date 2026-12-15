@@ -414,6 +414,15 @@ func (c *Channel) Send(kind string, body any) error {
 	return c.send(obsproto.Message{Kind: kind, Body: raw})
 }
 
+// SendForConfirm sends amp-api a message it answers with a confirm of the same ID once it handled it.
+func (c *Channel) SendForConfirm(id, kind string, body any) error {
+	raw, err := json.Marshal(body)
+	if err != nil {
+		return err
+	}
+	return c.send(obsproto.Message{ID: id, Kind: kind, Body: raw})
+}
+
 // send writes one message on the open connection.
 func (c *Channel) send(msg obsproto.Message) error {
 	b, err := json.Marshal(msg)

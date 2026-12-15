@@ -31,6 +31,9 @@ const (
 // SharedPlane is the ID of the plane every organization uses.
 const SharedPlane = "shared"
 
+// MaxPlaneMessageBytes is the largest message amp-api reads from a plane; a larger one closes the channel.
+const MaxPlaneMessageBytes = 64 << 10
+
 // Message is one JSON text frame on the channel; one with an ID is kept by its sender until confirmed.
 type Message struct {
 	ID   string `json:"id,omitempty"`
@@ -52,6 +55,8 @@ const (
 	KindKeySign = "key.sign"
 	// KindKeySigned, from the plane, answers a key.sign; its body is a KeySigned.
 	KindKeySigned = "key.signed"
+	// KindRunReport, from the plane, says how a monitor's run ended; its body is a RunReport and its ID the run's.
+	KindRunReport = "run.report"
 	// KindConfirm, either way, says the message with the same ID was handled.
 	KindConfirm = "confirm"
 )

@@ -1,0 +1,245 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package observability
+
+import (
+	"encoding/json"
+	"fmt"
+	"math"
+	"net/http"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+)
+
+// reportOf is a report of a run of the monitor over the hour before ended.
+func reportOf(m MonitorResponse, org, state string, ended time.Time) obsproto.RunReport {
+	return obsproto.RunReport{
+		RunID: uuid.NewString(), OrgID: org, MonitorID: m.ID, State: state,
+		TraceStart: ended.Add(-time.Hour), TraceEnd: ended.Add(-time.Minute), CompletedAt: ended, Totals: []obsproto.RunTotal{},
+	}
+}
+
+// sendReport sends a run report as the plane does, under its run's ID, and waits for amp-api to confirm it.
+func sendReport(t *testing.T, p *testPlane, rep obsproto.RunReport) {
+	t.Helper()
+	body, err := json.Marshal(rep)
+	require.NoError(t, err)
+	p.send(obsproto.Message{ID: rep.RunID, Kind: obsproto.KindRunReport, Body: body})
+	confirmed(t, p, rep.RunID)
+}
+
+// confirmed waits for amp-api's confirm of the message with id, passing over the setting changes it sends meanwhile.
+func confirmed(t *testing.T, p *testPlane, id string) {
+	t.Helper()
+	for {
+		msg := p.next()
+		if msg.Kind == obsproto.KindConfirm {
+			require.Equal(t, id, msg.ID)
+			return
+		}
+		require.Equal(t, obsproto.KindSettingChanged, msg.Kind)
+	}
+}
+
+// lastRunWorld is the evaluation routes and a served hub that keeps run reports, with observability-query connected.
+func lastRunWorld(t *testing.T) (evalWorld, *testPlane) {
+	t.Helper()
+	w := newEvalWorld(t)
+	core := &fakeCore{}
+	h := startHub(t, w.db, core, func(h *hub) {
+		h.on(obsproto.KindRunReport, lastRuns{db: w.rt.DB, log: w.rt.Logger()}.report)
+	})
+	p := h.connect(t, core.newCredential(QueryWorkload, ""), "q-0", true)
+	p.fullCopy()
+	return w, p
+}
+
+// TestLastRunReportShowsInTheMonitor: amp-api keeps the newest run report of a monitor and confirms each one. The
+// monitor's answers show it; an older report, or the same one again, changes nothing.
+func TestLastRunReportShowsInTheMonitor(t *testing.T) {
+	w, p := lastRunWorld(t)
+	var m, other MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("speed", eval("latency_performance", "Latency", nil)), &other))
+	assert.Nil(t, m.LatestRun, "no run was reported yet")
+
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	mean, started := 0.75, now.Add(-10*time.Minute)
+	first := reportOf(m, orgA, obsproto.RunSuccess, now.Add(-5*time.Minute))
+	first.StartedAt = &started
+	first.Totals = []obsproto.RunTotal{
+		{Evaluator: "Accuracy", Identifier: "accuracy", Level: "trace", Total: 4, Skipped: 1, Mean: &mean},
+		{Evaluator: "Tone", Identifier: "tone", Level: "llm", Total: 2, Failed: 2},
+	}
+	sendReport(t, p, first)
+
+	var list MonitorListResponse
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorsURL, nil, &list))
+	require.Len(t, list.Monitors, 2)
+	for _, got := range list.Monitors {
+		if got.ID != m.ID {
+			assert.Nil(t, got.LatestRun, "the other monitor has no run")
+			continue
+		}
+		require.NotNil(t, got.LatestRun)
+		run := *got.LatestRun
+		assert.Equal(t, []any{first.RunID, obsproto.RunSuccess, (*string)(nil)}, []any{run.ID, run.Status, run.ErrorMessage})
+		assert.True(t, run.TraceStart.Equal(first.TraceStart) && run.TraceEnd.Equal(first.TraceEnd), "the run's window")
+		assert.True(t, run.CompletedAt.Equal(first.CompletedAt) && run.StartedAt != nil && run.StartedAt.Equal(started))
+		assert.Equal(t, []EvaluatorScoreSummary{
+			{EvaluatorName: "Accuracy", Level: "trace", Count: 4, SkippedCount: 1, Aggregations: map[string]any{"mean": 0.75}},
+			{EvaluatorName: "Tone", Level: "llm", Count: 2, FailedCount: 2, Aggregations: map[string]any{"mean": nil}},
+		}, run.Scores)
+		assert.Equal(t, "Active", got.Status)
+	}
+
+	// A newer report replaces it; the older one sent again, and the newer one sent twice, change nothing.
+	second := reportOf(m, orgA, obsproto.RunFailed, now)
+	second.Error = strings.Repeat("é", maxRunError+10)
+	for _, rep := range []obsproto.RunReport{second, first, second} {
+		sendReport(t, p, rep)
+	}
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
+	require.NotNil(t, m.LatestRun)
+	assert.Equal(t, []any{second.RunID, obsproto.RunFailed}, []any{m.LatestRun.ID, m.LatestRun.Status})
+	require.NotNil(t, m.LatestRun.ErrorMessage)
+	assert.Len(t, []rune(*m.LatestRun.ErrorMessage), maxRunError, "the error is cut to its column")
+	assert.Empty(t, m.LatestRun.Scores)
+	assert.Equal(t, "Active", m.Status, "a future monitor goes on after a failed run")
+	var rows int64
+	require.NoError(t, w.db.Model(&lastRunRow{}).Count(&rows).Error)
+	assert.Equal(t, int64(1), rows, "one row for the monitor")
+
+	// The last run goes with its monitor.
+	require.Equal(t, http.StatusNoContent, w.call(t, orgA, admin, http.MethodDelete, monitorURL("quality", ""), nil, nil))
+	require.NoError(t, w.db.Model(&lastRunRow{}).Count(&rows).Error)
+	assert.Zero(t, rows)
+}
+
+// TestLargestRunReportIsRead: a report as large as a monitor's limits allow, 50 evaluators with the longest names and
+// the longest error, is smaller than the largest message amp-api reads from a plane, and is kept whole.
+func TestLargestRunReportIsRead(t *testing.T) {
+	w, p := lastRunWorld(t)
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	rep := reportOf(m, orgA, obsproto.RunFailed, now)
+	rep.StartedAt = &now
+	rep.Error = strings.Repeat("<", maxRunError)
+	mean := 1.0 / 3
+	for i := range maxMonitorEvaluators {
+		// 128 characters that each take six bytes as JSON.
+		name := fmt.Sprintf("%03d", i) + strings.Repeat("<", 125)
+		rep.Totals = append(rep.Totals, obsproto.RunTotal{
+			Evaluator: name, Identifier: strings.Repeat("a", 128), Level: "trace", Total: math.MaxInt, Skipped: math.MaxInt, Failed: math.MaxInt, Mean: &mean,
+		})
+	}
+	body, err := json.Marshal(rep)
+	require.NoError(t, err)
+	msg, err := json.Marshal(obsproto.Message{ID: rep.RunID, Kind: obsproto.KindRunReport, Body: body})
+	require.NoError(t, err)
+	require.Less(t, len(msg), maxInbound)
+
+	sendReport(t, p, rep)
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
+	require.NotNil(t, m.LatestRun)
+	assert.Equal(t, rep.RunID, m.LatestRun.ID)
+	assert.Len(t, m.LatestRun.Scores, maxMonitorEvaluators)
+	assert.Equal(t, rep.Error, *m.LatestRun.ErrorMessage)
+}
+
+// TestRunReportsThatAreDropped: a report that is not one, of a monitor that is gone, or naming another
+// organization's monitor is confirmed, so the plane stops sending it, and never kept.
+func TestRunReportsThatAreDropped(t *testing.T) {
+	w, p := lastRunWorld(t)
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &m))
+	now := time.Now().UTC()
+	good := reportOf(m, orgA, obsproto.RunSuccess, now)
+	high := 1.5
+	change := func(edit func(*obsproto.RunReport)) obsproto.RunReport {
+		rep := good
+		rep.RunID = uuid.NewString()
+		edit(&rep)
+		return rep
+	}
+	for _, rep := range map[string]obsproto.RunReport{
+		"a state that is no end":      change(func(r *obsproto.RunReport) { r.State = "running" }),
+		"no end time":                 change(func(r *obsproto.RunReport) { r.CompletedAt = time.Time{} }),
+		"a window that ends first":    change(func(r *obsproto.RunReport) { r.TraceEnd = r.TraceStart.Add(-time.Second) }),
+		"a monitor that is no ID":     change(func(r *obsproto.RunReport) { r.MonitorID = "quality" }),
+		"a mean above one":            change(func(r *obsproto.RunReport) { r.Totals = []obsproto.RunTotal{{Evaluator: "Accuracy", Mean: &high}} }),
+		"a total with no evaluator":   change(func(r *obsproto.RunReport) { r.Totals = []obsproto.RunTotal{{Total: 1}} }),
+		"too many totals":             change(func(r *obsproto.RunReport) { r.Totals = make([]obsproto.RunTotal, maxMonitorEvaluators+1) }),
+		"a monitor that is gone":      change(func(r *obsproto.RunReport) { r.MonitorID = uuid.NewString() }),
+		"another organization's name": change(func(r *obsproto.RunReport) { r.OrgID = orgB }),
+	} {
+		sendReport(t, p, rep)
+	}
+	body, err := json.Marshal(good)
+	require.NoError(t, err)
+	// A report under another ID than its run's.
+	otherID := uuid.NewString()
+	p.send(obsproto.Message{ID: otherID, Kind: obsproto.KindRunReport, Body: body})
+	confirmed(t, p, otherID)
+
+	var rows int64
+	require.NoError(t, w.db.Model(&lastRunRow{}).Count(&rows).Error)
+	assert.Zero(t, rows)
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("quality", ""), nil, &m))
+	assert.Nil(t, m.LatestRun)
+}
+
+// TestPastMonitorFailsWithItsRun: a past monitor is Failed once the run over its window failed, and Active again
+// when its window changes, until the new window's run is reported.
+func TestPastMonitorFailsWithItsRun(t *testing.T) {
+	w, p := lastRunWorld(t)
+	now := time.Now().UTC().Truncate(time.Microsecond)
+	start, end := now.Add(-7*24*time.Hour), now.Add(-time.Hour)
+	body := map[string]any{
+		"name": "last-week", "displayName": "Last week", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)},
+		"traceStart": start, "traceEnd": end,
+	}
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, body, &m))
+	assert.Equal(t, "Active", m.Status)
+
+	failed := reportOf(m, orgA, obsproto.RunFailed, now)
+	failed.TraceStart, failed.TraceEnd, failed.Error = start, end, "the trace store did not answer"
+	sendReport(t, p, failed)
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("last-week", ""), nil, &m))
+	assert.Equal(t, "Failed", m.Status)
+	require.NotNil(t, m.LatestRun)
+	assert.Equal(t, "the trace store did not answer", *m.LatestRun.ErrorMessage)
+
+	require.Equal(t, http.StatusOK, w.call(t, orgA, admin, http.MethodPatch, monitorURL("last-week", ""), map[string]any{"traceStart": start.Add(time.Hour)}, &m))
+	assert.Equal(t, "Active", m.Status, "the failed run was over the old window")
+	require.NotNil(t, m.LatestRun, "the last report stays until the next")
+
+	again := reportOf(m, orgA, obsproto.RunSuccess, now.Add(time.Minute))
+	again.TraceStart, again.TraceEnd = start.Add(time.Hour), end
+	sendReport(t, p, again)
+	require.Equal(t, http.StatusOK, w.call(t, orgA, dev, http.MethodGet, monitorURL("last-week", ""), nil, &m))
+	assert.Equal(t, []any{"Active", again.RunID}, []any{m.Status, m.LatestRun.ID})
+}

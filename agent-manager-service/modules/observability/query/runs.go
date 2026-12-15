@@ -108,14 +108,19 @@ func (row runRow) response(monitorName string, totals []runTotalRow) RunResponse
 	return out
 }
 
-// totalsOf is the totals of runs, by run.
+// totalsOf is the totals of an organization's runs, by run.
 func totalsOf(db *gorm.DB, orgID string, runIDs []string) (map[string][]runTotalRow, error) {
+	return runTotals(db.Where("org_id = ?", orgID), runIDs)
+}
+
+// runTotals is the totals of runs, by run.
+func runTotals(db *gorm.DB, runIDs []string) (map[string][]runTotalRow, error) {
 	out := map[string][]runTotalRow{}
 	if len(runIDs) == 0 {
 		return out, nil
 	}
 	var rows []runTotalRow
-	if err := db.Where("org_id = ? AND run_id IN ?", orgID, runIDs).Order("run_id, display_name").Find(&rows).Error; err != nil {
+	if err := db.Where("run_id IN ?", runIDs).Order("run_id, display_name").Find(&rows).Error; err != nil {
 		return nil, err
 	}
 	for _, row := range rows {

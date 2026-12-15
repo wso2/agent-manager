@@ -36,7 +36,7 @@ const (
 	// writeWait bounds one write to a plane.
 	writeWait = 10 * time.Second
 	// maxInbound caps a message a plane sends.
-	maxInbound = 64 << 10
+	maxInbound = obsproto.MaxPlaneMessageBytes
 	// connectsPerMinute caps how often one plane may open the channel.
 	connectsPerMinute = 30
 	// WebSocket close codes the hub uses.
