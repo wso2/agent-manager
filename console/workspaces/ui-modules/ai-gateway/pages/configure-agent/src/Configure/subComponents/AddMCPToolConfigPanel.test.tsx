@@ -261,6 +261,15 @@ describe("AddMCPToolConfigPanel", () => {
     expect(onClose).toHaveBeenCalled();
   });
 
+  it("can't be dismissed while the create is pending", () => {
+    state.create = { ...state.create, isPending: true };
+    const onClose = renderPanel();
+    fireEvent.click(screen.getByRole("button", { name: "Weather MCP. Click to select" }));
+    expect(screen.getByRole("button", { name: "Cancel" })).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("presentation"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
+  });
+
   it("closes on cancel without the leave-page prompt", () => {
     const onClose = renderPanel();
     fireEvent.click(screen.getByRole("button", { name: "Weather MCP. Click to select" }));

@@ -24,8 +24,8 @@ import {
   Button,
   Form,
   ListingTable,
+  CircularProgress,
   SearchBar,
-  Skeleton,
   Stack,
   Tooltip,
   Typography,
@@ -42,7 +42,7 @@ import {
   useCreateAgentModelConfig,
   useGetAgent,
   useListAgentModelConfigs,
-  useListCatalogLLMProviders,
+  useListAllCatalogLLMProviders,
   useListLLMProviderTemplates,
 } from "@agent-management-platform/api-client";
 import {
@@ -101,11 +101,18 @@ export function AddLLMConfigPanel({
   const isExternal = agent?.provisioning?.type === "external";
 
   const { environments, isLoading: isLoadingEnvironments } = useOrgEnvironmentsState(orgId);
-  const { data: catalogData, isLoading: isLoadingProviders } = useListCatalogLLMProviders(
+  // Only while open: the page keeps the drawer mounted when it is closed. Every page of
+  // the catalog, so the search and the deployment filter see all of it.
+  const {
+    data: catalogData,
+    isLoading: isLoadingProviders,
+    error: catalogError,
+  } = useListAllCatalogLLMProviders({ orgName: orgId }, undefined, { enabled: open });
+  const { data: templatesData } = useListLLMProviderTemplates(
     { orgName: orgId },
-    { limit: 50 },
+    undefined,
+    { enabled: open },
   );
-  const { data: templatesData } = useListLLMProviderTemplates({ orgName: orgId });
   const { data: existingConfigsList } = useListAgentModelConfigs(
     { orgName: orgId, projName: projectId, agentName: agentId },
     { limit: 1000, offset: 0 },
@@ -319,7 +326,11 @@ export function AddLLMConfigPanel({
   // Cancel, the close icon and the backdrop discard the form on purpose. Closing
   // drops ?add from the URL, which the unsaved-changes guard would take for leaving
   // the page, so it runs unguarded.
-  const dismiss = useCallback(() => allowNavigation(onClose), [allowNavigation, onClose]);
+  // Not while a create is pending: its success would navigate from a dismissed drawer.
+  const dismiss = useCallback(() => {
+    if (createConfig.isPending) return;
+    allowNavigation(onClose);
+  }, [createConfig.isPending, allowNavigation, onClose]);
 
   const canSave =
     !isLoadingAgent &&
@@ -373,9 +384,13 @@ export function AddLLMConfigPanel({
               />
               <Stack spacing={1} sx={{ overflowY: "auto" }}>
                 {isLoadingProviders ? (
-                  Array.from({ length: 3 }).map((_, i) => (
-                    <Skeleton key={i} variant="rounded" height={72} />
-                  ))
+                  <Box sx={{ display: "flex", justifyContent: "center", alignItems: "center", minHeight: 232 }}>
+                    <CircularProgress aria-label="Loading LLM service providers" />
+                  </Box>
+                ) : catalogError && !catalogData ? (
+                  <Alert severity="error" icon={<AlertTriangle size={18} />}>
+                    {getErrorMessage(catalogError) || "Could not load the LLM service providers."}
+                  </Alert>
                 ) : providers.length === 0 ? (
                   <ListingTable.Container>
                     <ListingTable.EmptyState
@@ -554,7 +569,7 @@ export function AddLLMConfigPanel({
           )}
 
           <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
-            <Button variant="outlined" onClick={dismiss}>
+            <Button variant="outlined" onClick={dismiss} disabled={createConfig.isPending}>
               Cancel
             </Button>
             <Button variant="contained" onClick={handleSave} disabled={!canSave}>

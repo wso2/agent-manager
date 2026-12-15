@@ -23,7 +23,9 @@ const state = vi.hoisted(() => ({
   agent: undefined as unknown,
   agentLoading: false,
   allowNavigation: (fn: () => void) => fn(),
-  catalog: { data: undefined as unknown, isLoading: false },
+  catalog: { data: undefined as unknown, isLoading: false, error: null as unknown },
+  // The `enabled` option each catalog/template query was last given.
+  queriesEnabled: [] as (boolean | undefined)[],
   envs: { environments: [] as unknown[], isLoading: false },
   create: {
     mutate: (() => undefined) as unknown as ReturnType<typeof vi.fn>,
@@ -35,8 +37,14 @@ const state = vi.hoisted(() => ({
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
-  useListCatalogLLMProviders: () => state.catalog,
-  useListLLMProviderTemplates: () => ({ data: { templates: [] } }),
+  useListAllCatalogLLMProviders: (_p: unknown, _q: unknown, o?: { enabled?: boolean }) => {
+    state.queriesEnabled.push(o?.enabled);
+    return state.catalog;
+  },
+  useListLLMProviderTemplates: (_p: unknown, _q: unknown, o?: { enabled?: boolean }) => {
+    state.queriesEnabled.push(o?.enabled);
+    return { data: { templates: [] } };
+  },
   useGetAgent: () => ({ data: state.agent, isLoading: state.agentLoading }),
   useListAgentModelConfigs: () => ({ data: { configs: [{ name: "openai" }] } }),
   useCreateAgentModelConfig: () => state.create,
@@ -106,12 +114,14 @@ const pick = (name: string) => fireEvent.click(screen.getByRole("button", { name
 const save = () => screen.getByRole("button", { name: "Save" });
 
 beforeEach(() => {
+  state.queriesEnabled = [];
   // Pins the generated name's random suffix to "aaaa".
   vi.spyOn(Math, "random").mockReturnValue(0);
   state.agent = { provisioning: { type: "internal" } };
   state.agentLoading = false;
   state.allowNavigation = vi.fn((fn: () => void) => fn());
   state.catalog = {
+    error: null,
     data: {
       entries: [
         {
@@ -154,7 +164,7 @@ describe("AddLLMConfigPanel", () => {
   });
 
   it("points to adding a provider when the catalog is empty", () => {
-    state.catalog = { data: { entries: [] }, isLoading: false };
+    state.catalog = { data: { entries: [] }, isLoading: false, error: null };
     renderPanel();
     expect(screen.getByText("No LLM service providers available")).toBeInTheDocument();
     fireEvent.click(screen.getByRole("button", { name: "Add LLM service provider" }));
@@ -258,6 +268,34 @@ describe("AddLLMConfigPanel", () => {
     };
     renderPanel();
     expect(screen.getByText("name already taken")).toBeInTheDocument();
+  });
+
+  it("shows a spinner while the catalog loads", () => {
+    state.catalog = { data: undefined, isLoading: true, error: null };
+    renderPanel();
+    expect(screen.getByRole("progressbar", { name: "Loading LLM service providers" })).toBeInTheDocument();
+  });
+
+  it("shows a failed catalog load, not an empty catalog", () => {
+    state.catalog = { data: undefined, isLoading: false, error: new Error("catalog unavailable") };
+    renderPanel();
+    expect(screen.getByText("catalog unavailable")).toBeInTheDocument();
+    expect(screen.queryByText("No LLM service providers available")).not.toBeInTheDocument();
+  });
+
+  it("loads the catalog only while open", () => {
+    renderPanel();
+    expect(state.queriesEnabled.every((e) => e === true)).toBe(true);
+  });
+
+  it("can't be dismissed while the create is pending", () => {
+    state.create = { ...state.create, isPending: true };
+    const onClose = renderPanel();
+    pick("OpenAI");
+    const cancel = screen.getByRole("button", { name: "Cancel" });
+    expect(cancel).toBeDisabled();
+    fireEvent.keyDown(screen.getByRole("presentation"), { key: "Escape" });
+    expect(onClose).not.toHaveBeenCalled();
   });
 
   it("closes on cancel without the leave-page prompt", () => {

@@ -76,6 +76,7 @@ import { EnvironmentVariablesGuideDrawer } from "./Configure/subComponents/Envir
 import { LLMProxyAPIKeysSection } from "./Configure/subComponents/LLMProxyAPIKeysSection";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import { CONFIGURE_TAB_PARAM } from "./configureTabs";
+import { ConfigNameSection } from "./Configure/subComponents/ConfigNameSection";
 
 const DURATION_PATTERN = /^\d+(ms|s|m|h)$/;
 
@@ -304,6 +305,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
   const [providerDrawerOpen, setProviderDrawerOpen] = useState(false);
   // pending provider uuid per env — set when user picks in the drawer, applied on save
   const [pendingProviderByEnv, setPendingProviderByEnv] = useState<Record<string, string>>({});
+  // The name as edited; null while it is the saved one. Read-only until unlocked.
+  const [editedName, setEditedName] = useState<string | null>(null);
 
   const backHref =
     orgId && projectId && agentId
@@ -531,6 +534,8 @@ export const ViewLLMProviderComponent: React.FC = () => {
     // Check pending provider changes
     if (Object.keys(pendingProviderByEnv).length > 0) return true;
 
+    if (editedName !== null && editedName.trim() !== config.name) return true;
+
     // Check env var names
     for (const ev of config.environmentVariables ?? []) {
       if ((envVarNames[ev.key] ?? ev.name) !== ev.name) return true;
@@ -561,7 +566,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
     }
 
     return false;
-  }, [config, envVarNames, guardrailsByEnv, resilienceByEnv, pendingProviderByEnv]);
+  }, [config, envVarNames, guardrailsByEnv, resilienceByEnv, pendingProviderByEnv, editedName]);
 
   const handleAddGuardrail = useCallback(
     (guardrail: GuardrailSelection) => {
@@ -780,7 +785,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
           configId,
         },
         body: {
-          name: config.name,
+          name: editedName?.trim() || config.name,
           envMappings,
           environmentVariables: Object.keys(envVarNames).length > 0
             ? Object.entries(envVarNames)
@@ -792,6 +797,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
       {
         onSuccess: () => {
           setPendingProviderByEnv({});
+          setEditedName(null);
         },
       },
     );
@@ -805,6 +811,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
     resilienceByEnv,
     envVarNames,
     pendingProviderByEnv,
+    editedName,
     providers,
     environments,
     updateConfig,
@@ -872,6 +879,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
   const hasEmptyEnvVarName = (config.environmentVariables ?? []).some(
     (ev) => (envVarNames[ev.key] ?? ev.name).trim() === "",
   );
+  const hasEmptyName = editedName !== null && editedName.trim() === "";
 
   const showPanel = (isExternal && !!providerConfig)
     || (!isExternal && (config.environmentVariables?.length ?? 0) > 0);
@@ -1144,7 +1152,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
         onSave={canWrite ? handleSave : undefined}
         isDirty={isDirty}
         isSaving={updateConfig.isPending}
-        hasInvalidNames={hasEmptyEnvVarName}
+        hasInvalidNames={hasEmptyEnvVarName || hasEmptyName}
         error={updateConfig.isError ? updateConfig.error : undefined}
         description={
           "These variable names are injected into the agent at runtime with environment-specific values. Rename them here if your code already uses different names, then save."
@@ -1194,6 +1202,15 @@ export const ViewLLMProviderComponent: React.FC = () => {
         )}
 
         <Stack spacing={3}>
+
+          {canWrite && (
+            <ConfigNameSection
+              value={editedName ?? config.name}
+              onChange={setEditedName}
+              editable={editedName !== null}
+              onEdit={() => setEditedName(config.name)}
+            />
+          )}
 
           {environments.length > 1 && (
             <Stack direction="row" spacing={2} alignItems="center" justifyContent="flex-end">
@@ -1425,6 +1442,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
                 size="small"
                 onClick={() => {
                   setPendingProviderByEnv({});
+                  setEditedName(null);
                   allowNavigation(() => navigate(backHref));
                 }}
               >
@@ -1434,7 +1452,7 @@ export const ViewLLMProviderComponent: React.FC = () => {
                 variant="contained"
                 size="small"
                 onClick={handleSave}
-                disabled={updateConfig.isPending || hasEmptyEnvVarName}
+                disabled={updateConfig.isPending || hasEmptyEnvVarName || hasEmptyName}
               >
                 {updateConfig.isPending ? "Saving…" : "Save"}
               </Button>

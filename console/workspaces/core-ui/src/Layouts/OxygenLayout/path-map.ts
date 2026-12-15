@@ -19,6 +19,7 @@
 import { useMemo } from "react";
 import { useMatch } from "react-router-dom";
 import { absoluteRouteMap, relativeRouteMap } from "@agent-management-platform/types";
+import { useTokenScopes } from "@agent-management-platform/api-client";
 
 export function usePagePath(path: string) {
     const match = useMatch(path + "/:page/*");
@@ -72,16 +73,23 @@ function useProjectPage() {
 export function useActiveOrgPage() {
     const { page } = usePagePath(absoluteRouteMap.children.org.path);
     const projectPage = useProjectPage();
+    // Project Events is open to anyone who can see the project; org Events also needs the
+    // events scopes (the settings plugin's nav gate), so without them it is not kept.
+    const { enforced, scopes } = useTokenScopes();
+    const canReadOrgEvents =
+        !enforced || scopes.has("amp:events:read") || scopes.has("amp:events:manage");
 
     return useMemo(() => {
         if (page === "project") {
-            return (projectPage && ORG_PAGE_OF_PROJECT_PAGE.get(projectPage)) ?? null;
+            const orgPage = (projectPage && ORG_PAGE_OF_PROJECT_PAGE.get(projectPage)) ?? null;
+            if (orgPage === orgPages.events.path && !canReadOrgEvents) return null;
+            return orgPage;
         }
         if (page !== orgPages.projects.path && page !== orgPages.newProject.path) {
             return page;
         }
         return null;
-    }, [page, projectPage]);
+    }, [page, projectPage, canReadOrgEvents]);
 }
 
 /**

@@ -119,7 +119,10 @@ export function AgentFrameHeader({ actions }: AgentFrameHeaderProps) {
   const orgAgentsPath = generatePath(absoluteRouteMap.children.org.children.orgAgents.path, {
     orgId,
   });
-  const cameFrom = (location.state as ReturnToState | null)?.from?.split("?")[0];
+  // Without a trailing slash, so /org/acme/agents/ matches /org/acme/agents.
+  const cameFrom = (location.state as ReturnToState | null)?.from
+    ?.split("?")[0]
+    .replace(/(.)\/+$/, "$1");
   let firstCrumb: { label: string; to: string };
   if (cameFrom === projectOverviewPath) {
     firstCrumb = { label: "Overview", to: projectOverviewPath };

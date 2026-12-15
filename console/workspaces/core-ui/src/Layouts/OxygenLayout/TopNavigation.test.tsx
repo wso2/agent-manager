@@ -193,6 +193,8 @@ describe("TopNavigation", () => {
     ["events", "/org/acme/events", "/org/acme/project/p1/events"],
   ])("keeps %s when switching between the org and a project", (_page, orgPath, projectPath) => {
     mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    // Org Events also needs the events scopes.
+    mocks.userInfo = { scope: "amp:events:read" };
 
     // Org level -> pick a project: that project's version of the page. (Org Agents
     // selects "All projects", so its menu is a switch menu.)
@@ -214,6 +216,15 @@ describe("TopNavigation", () => {
     expect(screen.getByRole("button", { name: "Acme Corp", hidden: true })).toHaveAttribute(
       "href",
       orgPath,
+    );
+  });
+
+  it("opens the org root, not org Events, from project Events without the events scopes", () => {
+    mocks.projects = { list: [{ metadata: { name: "p1" }, spec: { displayName: "Project One" } }] };
+    renderAt("/org/acme/project/p1/events");
+    expect(screen.getByRole("button", { name: "Acme Corp", hidden: true })).toHaveAttribute(
+      "href",
+      "/org/acme",
     );
   });
 

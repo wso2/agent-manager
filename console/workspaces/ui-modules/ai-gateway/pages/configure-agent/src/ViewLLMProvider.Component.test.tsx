@@ -219,6 +219,29 @@ describe("ViewLLMProviderComponent", () => {
     );
   });
 
+  it("renames the configuration once its name is unlocked", () => {
+    renderPage();
+    const name = screen.getByLabelText("Configuration name");
+    expect(name).toHaveAttribute("readonly");
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    fireEvent.change(name, { target: { value: "  renamed-llm " } });
+    fireEvent.click(screen.getByRole("button", { name: "Save" }));
+    const [{ body }] = vi.mocked(state.update.mutate).mock.calls[0];
+    expect(body.name).toBe("renamed-llm");
+  });
+
+  it("can't save an empty name", () => {
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Edit configuration name" }));
+    fireEvent.change(screen.getByLabelText("Configuration name"), { target: { value: " " } });
+    expect(screen.getByRole("button", { name: "Save" })).toBeDisabled();
+  });
+
+  it("offers no name editing without write access", () => {
+    renderPage({ canWrite: false });
+    expect(screen.queryByLabelText("Configuration name")).not.toBeInTheDocument();
+  });
+
   it("saves an added guardrail as a policy covering every path", () => {
     renderPage();
     fireEvent.click(screen.getByRole("button", { name: "add toxicity" }));

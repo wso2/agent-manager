@@ -4,7 +4,10 @@ import { expect, test } from '../support/fixtures';
 
 test.use({ permissions: ['clipboard-read', 'clipboard-write'] });
 
+// The Setup Agent drawer and its Configure instrumentation button come from the
+// observability module: with it off, registration opens the agent without them.
 test('register an external agent and copy its connection token', async ({ page, api, workerProject }) => {
+  const observability = await api.moduleOn('observability');
   const handle = uniqueName('agent');
   const displayName = `Agent ${handle}`;
 
@@ -13,16 +16,23 @@ test('register an external agent and copy its connection token', async ({ page, 
   await expect(form.heading).toBeVisible();
   await form.register(displayName, handle);
 
-  // Registration opens the agent with its setup drawer.
   await expect(page).toHaveURL(new RegExp(`/agents/${handle}\\?setup=true`));
   const drawer = new SetupAgentDrawer(page);
-  await expect(drawer.root).toBeVisible();
+  const overview = new AgentOverviewPage(page);
 
   const got = await api.getAgent(workerProject, handle);
   expect(got.status).toBe(200);
   expect(got.body.spec.displayName).toBe(displayName);
 
-  // The drawer generates a token on open; copy it.
+  if (!observability) {
+    await expect(page.getByText(displayName).first()).toBeVisible();
+    await expect(drawer.root).toBeHidden();
+    await expect(overview.setupInstrumentation).toBeHidden();
+    return;
+  }
+
+  // Registration opens the agent with its setup drawer, which generates a token on open.
+  await expect(drawer.root).toBeVisible();
   await expect(drawer.generated).toBeVisible();
   await drawer.copyToken.click();
   const token = await page.evaluate(() => navigator.clipboard.readText());
@@ -30,5 +40,5 @@ test('register an external agent and copy its connection token', async ({ page, 
 
   await drawer.close.click();
   await expect(drawer.root).toBeHidden();
-  await expect(new AgentOverviewPage(page).setupInstrumentation).toBeVisible();
+  await expect(overview.setupInstrumentation).toBeVisible();
 });

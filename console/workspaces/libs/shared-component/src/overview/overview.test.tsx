@@ -101,14 +101,10 @@ describe("useAgentOverviewActions", () => {
     ]);
   });
 
-  it("falls back to the core Set up agent button when no module contributes one", () => {
+  it("is null when no module contributes one", () => {
     panelsByMount[PLUGIN_MOUNT_POINTS.agentOverviewActions] = [];
-    render(
-      <MemoryRouter initialEntries={["/agent"]}>
-        <Host />
-      </MemoryRouter>,
-    );
-    expect(screen.getByRole("button", { name: "Set up agent" })).toBeInTheDocument();
+    render(<Host />);
+    expect(screen.getByTestId("host")).toHaveTextContent("none");
   });
 
   it("is null for a platform-hosted agent", () => {

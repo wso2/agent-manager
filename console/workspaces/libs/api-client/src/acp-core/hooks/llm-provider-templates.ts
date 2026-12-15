@@ -51,13 +51,14 @@ interface PaginationQuery {
 export function useListLLMProviderTemplates(
   params: ListLLMProviderTemplatesPathParams,
   query?: PaginationQuery,
+  options?: { enabled?: boolean },
 ) {
   const { getToken } = useAuthHooks();
   return useApiQuery<LLMProviderTemplateListResponse>({
     queryKey: ["llm-provider-templates", params, query],
     queryFn: async () =>
       templateListFromDocuments(await listLLMProviderTemplates(params, query, getToken)),
-    enabled: !!params.orgName,
+    enabled: !!params.orgName && (options?.enabled ?? true),
   });
 }
 

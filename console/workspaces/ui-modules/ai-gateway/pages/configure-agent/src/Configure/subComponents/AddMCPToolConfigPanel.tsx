@@ -305,7 +305,11 @@ export function AddMCPToolConfigPanel({
   // Cancel, the close icon and the backdrop discard the form on purpose. Closing
   // drops ?add from the URL, which the unsaved-changes guard would take for leaving
   // the page, so it runs unguarded.
-  const dismiss = useCallback(() => allowNavigation(onClose), [allowNavigation, onClose]);
+  // Not while a create is pending: its success would navigate from a dismissed drawer.
+  const dismiss = useCallback(() => {
+    if (createConfig.isPending) return;
+    allowNavigation(onClose);
+  }, [createConfig.isPending, allowNavigation, onClose]);
 
   const canSave =
     !isLoadingAgent &&
@@ -560,7 +564,7 @@ export function AddMCPToolConfigPanel({
           )}
 
           <Box sx={{ display: "flex", gap: 1, justifyContent: "flex-end" }}>
-            <Button variant="outlined" onClick={dismiss}>
+            <Button variant="outlined" onClick={dismiss} disabled={createConfig.isPending}>
               Cancel
             </Button>
             <Button variant="contained" onClick={handleSave} disabled={!canSave}>

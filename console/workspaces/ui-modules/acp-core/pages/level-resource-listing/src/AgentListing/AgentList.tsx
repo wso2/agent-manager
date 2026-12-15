@@ -22,6 +22,8 @@ import {
   Box,
   Button,
   Link,
+  Menu,
+  MenuItem,
   SearchBar,
   Skeleton,
   Stack,
@@ -108,7 +110,9 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
   const orgAgents = useListAllAgents({ orgName: allProjects ? orgId : "" });
   const { data, isLoading, error } = allProjects ? orgAgents : projectAgents;
   // Project display names for the Project column; the handle stands in until they load.
-  const { data: projectList } = useListAllProjects({ orgName: allProjects ? orgId : "" });
+  const { data: projectList, error: projectsError } = useListAllProjects({
+    orgName: allProjects ? orgId : "",
+  });
   const projectNames = useMemo(
     () =>
       new Map(
@@ -129,6 +133,10 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
   const { canWrite: canCreateProject } = useResourceAccess("project");
   // An org with no projects has nowhere to put an agent yet: offer to create a project.
   const noProjects = allProjects && projectList !== undefined && !projectList.list?.length;
+  // A failed projects lookup is not "no projects": with no agents to show, the page
+  // can't tell which empty state applies, so it shows the error instead.
+  const projectsUnknown = allProjects && projectList === undefined && !!projectsError;
+  const [projectMenuAnchor, setProjectMenuAnchor] = useState<HTMLElement | null>(null);
   const { addConfirmation } = useConfirmationDialog();
 
   const handleCreateProject = useCallback(() => {
@@ -137,11 +145,15 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
     });
   }, [navigate, orgId, location]);
 
-  const handleAddAgent = useCallback(() => {
-    navigate(generatePath(projectRoutes.children.newAgent.path, { orgId, projectId }), {
-      state: returnToState(location),
-    });
-  }, [navigate, orgId, projectId, location]);
+  // Outside a project, the project is picked first (the org-level empty state's menu).
+  const handleAddAgent = useCallback(
+    (projName: string = projectId) => {
+      navigate(generatePath(projectRoutes.children.newAgent.path, { orgId, projectId: projName }), {
+        state: returnToState(location),
+      });
+    },
+    [navigate, orgId, projectId, location],
+  );
 
   const filteredAgents = useMemo(() => {
     const term = search.toLowerCase();
@@ -193,7 +205,12 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
           {getErrorMessage(error)}
         </Alert>
       ) : null}
-      {error && !data ? null : (
+      {!error && !data?.agents?.length && projectsUnknown ? (
+        <Alert severity="error" variant="outlined">
+          {getErrorMessage(projectsError)}
+        </Alert>
+      ) : null}
+      {(error && !data) || (!data?.agents?.length && projectsUnknown) ? null : (
 
       <ResourceListShell
         resourceName="agents"
@@ -219,7 +236,7 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
                 color="primary"
                 size="small"
                 startIcon={<Add size={16} />}
-                onClick={handleAddAgent}
+                onClick={() => handleAddAgent()}
               >
                 New agent
               </Button>
@@ -245,13 +262,41 @@ export const AgentList: React.FC<AgentListProps> = ({ showCreateAction = false }
               illustration: <User size={64} />,
               title: "No agents found",
               description: allProjects
-                ? "Agents live in a project. Open a project to create one."
+                ? "Agents live in a project. Pick one to create the first."
                 : "Create a new agent to get started",
-              action: canCreate && !allProjects ? (
-                <Button variant="contained" startIcon={<Add />} onClick={handleAddAgent}>
+              action: !canCreate ? undefined : allProjects ? (
+                <>
+                  <Button
+                    variant="contained"
+                    startIcon={<Add />}
+                    aria-haspopup="menu"
+                    onClick={(e) => setProjectMenuAnchor(e.currentTarget)}
+                  >
+                    New agent
+                  </Button>
+                  <Menu
+                    anchorEl={projectMenuAnchor}
+                    open={!!projectMenuAnchor}
+                    onClose={() => setProjectMenuAnchor(null)}
+                  >
+                    {(projectList?.list ?? []).map((p) => (
+                      <MenuItem
+                        key={p.metadata.name}
+                        onClick={() => {
+                          setProjectMenuAnchor(null);
+                          handleAddAgent(p.metadata.name);
+                        }}
+                      >
+                        {p.spec.displayName || p.metadata.name}
+                      </MenuItem>
+                    ))}
+                  </Menu>
+                </>
+              ) : (
+                <Button variant="contained" startIcon={<Add />} onClick={() => handleAddAgent()}>
                   New agent
                 </Button>
-              ) : undefined,
+              ),
             }
         }
         searchEmptyState={{

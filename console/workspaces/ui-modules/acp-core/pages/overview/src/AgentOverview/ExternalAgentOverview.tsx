@@ -25,7 +25,11 @@ import {
   UppercaseCaptionLabel,
 } from "@agent-management-platform/shared-component";
 import { SetupAgentDrawer } from "./SetupAgentDrawer";
-import { NoDataFound } from "@agent-management-platform/views";
+import {
+  NoDataFound,
+  useExternalComponentModulesByMountPoint,
+} from "@agent-management-platform/views";
+import { PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
 import { EnvironmentSectionsContent } from "./EnvironmentSectionsContent";
 import { EnvironmentTabsBar } from "./EnvironmentTabsBar";
 import { useSelectedEnvironmentParam } from "./useSelectedEnvironmentParam";
@@ -34,6 +38,10 @@ export const ExternalAgentOverview = () => {
   const { agentId, orgId, projectId } = useParams();
   // Opened by modules' overview actions, such as observability's "Configure instrumentation".
   const setupDrawer = useSetupAgentDrawer();
+  // The drawer is only the key without the steps a module adds for using it, such as
+  // observability's; with none active, it is left out, even after registration.
+  const hasSetupSteps =
+    useExternalComponentModulesByMountPoint(PLUGIN_MOUNT_POINTS.setupAgentSteps).length > 0;
 
   const {
     environments: sortedEnvironmentList,
@@ -102,6 +110,7 @@ export const ExternalAgentOverview = () => {
           )
         )}
       </Box>
+      {hasSetupSteps && (
       <SetupAgentDrawer
         open={setupDrawer.isOpen && selectedEnvironmentId !== ""}
         onClose={setupDrawer.close}
@@ -111,6 +120,7 @@ export const ExternalAgentOverview = () => {
         environment={selectedEnvironment?.name}
         autoGenerate
       />
+      )}
     </>
   );
 };

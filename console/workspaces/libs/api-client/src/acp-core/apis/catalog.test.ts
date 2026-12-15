@@ -30,7 +30,7 @@ vi.mock("../../shared/utils", async (importOriginal) => ({
   ...http,
 }));
 
-import { listCatalogLLMProviders } from "./catalog";
+import { listAllCatalogLLMProviders, listCatalogLLMProviders } from "./catalog";
 
 const getToken = async () => "tok";
 const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status });
@@ -73,5 +73,31 @@ describe("listCatalogLLMProviders", () => {
   it("throws the server's error body on a non-OK response", async () => {
     http.httpGET.mockResolvedValue(json({ code: "FORBIDDEN" }, 403));
     await expect(listCatalogLLMProviders({ orgName: "o" })).rejects.toEqual({ code: "FORBIDDEN" });
+  });
+});
+
+describe("listAllCatalogLLMProviders", () => {
+  it("reads every page, so a provider past the first page is listed", async () => {
+    const entries = Array.from({ length: 150 }, (_, i) => ({ id: `p${i}` }));
+    type Init = { searchParams: Record<string, string> };
+    http.httpGET.mockImplementation(async (_url: string, init: Init) => {
+      const limit = Number(init.searchParams.limit);
+      const offset = Number(init.searchParams.offset);
+      return json({
+        list: entries.slice(offset, offset + limit),
+        pagination: { limit, offset, total: entries.length },
+      });
+    });
+
+    const all = await listAllCatalogLLMProviders({ orgName: "o" }, { environmentId: "env-1" }, getToken);
+
+    expect(all.entries).toHaveLength(150);
+    expect(all.entries[149]).toEqual({ id: "p149" });
+    expect(all.total).toBe(150);
+    expect(http.httpGET).toHaveBeenCalledTimes(2);
+    expect(http.httpGET).toHaveBeenLastCalledWith("/api/v1/catalog", {
+      token: "tok",
+      searchParams: { kind: "LlmProvider", limit: "100", offset: "100", environmentId: "env-1" },
+    });
   });
 });
