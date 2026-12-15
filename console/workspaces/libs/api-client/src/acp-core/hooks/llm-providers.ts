@@ -19,6 +19,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { readAllPages } from "../../shared/readAllPages";
 import type {
   CreateLLMProviderPathParams,
   CreateLLMProviderRequest,
@@ -59,6 +60,19 @@ export function useListLLMProviders(
     queryKey: ["llm-providers", params, query],
     queryFn: async () =>
       providerListFromDocuments(await listLLMProviders(params, query, getToken)),
+    enabled: !!params.orgName,
+  });
+}
+
+/** Every provider in the organization, read page by page. */
+export function useListAllLLMProviders(params: ListLLMProvidersPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<LLMProviderListResponse>({
+    queryKey: ["llm-providers", params, "all"],
+    queryFn: async () =>
+      providerListFromDocuments(
+        await readAllPages((page) => listLLMProviders(params, page, getToken)),
+      ),
     enabled: !!params.orgName,
   });
 }

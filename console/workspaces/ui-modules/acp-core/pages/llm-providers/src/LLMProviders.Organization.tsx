@@ -22,6 +22,7 @@ import { Plus } from "@wso2/oxygen-ui-icons-react";
 import {
   LlmProviderAnimation,
   PageLayout,
+  returnToState,
   SecondaryText,
 } from "@agent-management-platform/views";
 import { useListLLMProviders } from "@agent-management-platform/api-client";
@@ -33,6 +34,7 @@ import {
   Navigate,
   Route,
   Routes,
+  useLocation,
   useParams,
 } from "react-router-dom";
 import { absoluteRouteMap } from "@agent-management-platform/types";
@@ -42,6 +44,7 @@ import { EditLLMProvider } from "./subComponents/EditLLMProvider";
 export const LLMProvidersOrganization: React.FC = () => {
   const { orgId } = useParams<{ orgId: string }>();
   const { canWrite } = useResourceAccess("llm_provider");
+  const location = useLocation();
 
   // Same query as the table (deduped); the header CTA only shows once the list has items.
   const { data: providersList, isLoading, error } = useListLLMProviders({ orgName: orgId });
@@ -60,6 +63,7 @@ export const LLMProvidersOrganization: React.FC = () => {
       color="primary"
       component={Link}
       to={addPath}
+      state={returnToState(location)}
       startIcon={<Plus size={16} />}
     >
       Add service provider
@@ -94,6 +98,7 @@ export const LLMProvidersOrganization: React.FC = () => {
                     size="small"
                     component={Link}
                     to={addPath}
+                    state={returnToState(location)}
                     startIcon={<Plus size={16} />}
                     sx={{ mt: 1 }}
                   >

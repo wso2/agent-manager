@@ -16,32 +16,18 @@
  * under the License.
  */
 
-import { useEffect, useState, type ComponentType } from 'react';
+import { type ComponentType } from 'react';
+import { reducedMotionSx, useLoopClock } from './useLoopClock';
 import { alpha, Box, Stack, type Theme } from '@wso2/oxygen-ui';
 import {
   Activity,
   Bot,
-  Brain,
   Check,
-  Cpu,
-  Gauge,
-  KeyRound,
-  Layers,
   ListTree,
-  MapPin,
-  Server,
-  ShieldCheck,
   Timer,
-  Waypoints,
-  Wrench,
 } from '@wso2/oxygen-ui-icons-react';
 
-export type EmptyStateAnimationKind =
-  | 'agent'
-  | 'mcp'
-  | 'llm'
-  | 'model'
-  | 'proxy';
+export type EmptyStateAnimationKind = 'agent';
 
 type StatIcon = ComponentType<{ size?: number }>;
 
@@ -71,51 +57,10 @@ const KINDS: Record<EmptyStateAnimationKind, KindDemo> = {
       { label: 'traces', value: '1.4k', Icon: ListTree },
     ],
   },
-  mcp: {
-    Icon: Server,
-    meta: '14 tools',
-    names: ['orders-mcp', 'github-mcp', 'search-mcp'],
-    stats: [
-      { label: 'tools', value: '14', Icon: Wrench },
-      { label: 'auth', value: 'OAuth2', Icon: KeyRound },
-      { label: 'calls/min', value: '38', Icon: Activity, bars: true },
-    ],
-  },
-  llm: {
-    Icon: Brain,
-    meta: 'Shared with 3 teams',
-    names: ['openai', 'anthropic', 'azure-openai'],
-    stats: [
-      { label: 'models', value: '4', Icon: Layers },
-      { label: 'region', value: 'us-east-1', Icon: MapPin },
-      { label: 'tokens/min', value: '12k', Icon: Activity, bars: true },
-    ],
-  },
-  model: {
-    Icon: Cpu,
-    meta: '60 req / min',
-    names: ['gpt-4o-mini', 'claude-sonnet', 'llama-3-70b'],
-    stats: [
-      { label: 'input', value: '$0.15/1M', Icon: Layers },
-      { label: 'limit', value: '60 rpm', Icon: Gauge },
-      { label: 'usage', value: '41%', Icon: Activity, bars: true },
-    ],
-  },
-  proxy: {
-    Icon: Waypoints,
-    meta: '3 policies',
-    names: ['payments-proxy', 'llm-gateway', 'tools-proxy'],
-    stats: [
-      { label: 'policies', value: '3', Icon: ShieldCheck },
-      { label: 'auth', value: 'mTLS', Icon: KeyRound },
-      { label: 'req/s', value: '220', Icon: Activity, bars: true },
-    ],
-  },
 };
 
 /** Timeline in 100ms ticks: typing, meta line, ready card, stats in turn, fade, loop. */
 const T = { TYPE: 6, META: 24, READY: 28, STAT: 30, FADE: 66, END: 72 };
-const TICK_MS = 100;
 const BAR_SEQ = [5, 8, 6, 10, 7, 11, 9, 12];
 const EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
@@ -125,10 +70,6 @@ const HEIGHT = 290;
 const READY_HEIGHT = 152;
 
 const tint = (theme: Theme) => alpha(theme.palette.primary.main, 0.06);
-
-const reducedMotion = () =>
-  typeof window !== 'undefined' &&
-  !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const rowSx = {
   position: 'absolute' as const,
@@ -235,23 +176,7 @@ export function EmptyStateAnimation({
   scale?: number;
 }) {
   const demo = KINDS[kind] ?? KINDS.agent;
-  const [clock, setClock] = useState({ t: 0, loop: 0 });
-
-  useEffect(() => {
-    if (reducedMotion()) {
-      setClock({ t: 40, loop: 0 });
-      return undefined;
-    }
-    setClock({ t: 0, loop: 0 });
-    const id = setInterval(
-      () =>
-        setClock((c) =>
-          c.t + 1 >= T.END ? { t: 0, loop: c.loop + 1 } : { ...c, t: c.t + 1 }
-        ),
-      TICK_MS
-    );
-    return () => clearInterval(id);
-  }, [kind]);
+  const clock = useLoopClock(T.END, 40, kind);
 
   const { t, loop } = clock;
   const name = demo.names[loop % demo.names.length];
@@ -268,6 +193,7 @@ export function EmptyStateAnimation({
       aria-hidden
       data-testid="empty-state-animation"
       sx={{
+        ...reducedMotionSx,
         width: '100%',
         maxWidth: WIDTH * scale,
         height: HEIGHT * scale,

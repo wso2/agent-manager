@@ -29,9 +29,9 @@ import {
 } from "@wso2/oxygen-ui";
 import { ArrowRight, Bot, History, Network, Plug, Waypoints } from "@wso2/oxygen-ui-icons-react";
 import {
-  useListLLMProviders,
-  useListMCPProxies,
-  useListMCPServers,
+  useListAllLLMProviders,
+  useListAllMCPProxies,
+  useListAllMCPServers,
   useListOrgAgents,
 } from "@agent-management-platform/api-client";
 import { absoluteRouteMap } from "@agent-management-platform/types";
@@ -78,12 +78,16 @@ function ago(time?: string) {
     : undefined;
 }
 
-/** Gathers the organization's agents, LLM providers, MCP servers and MCP proxies. */
+/**
+ * Gathers the organization's agents, LLM providers, MCP servers and MCP proxies. Each list
+ * is read in full, since the servers page by creation time and the newest can sit past
+ * the first page.
+ */
 function useRecentItems(orgId: string, { mcp, llm }: { mcp: boolean; llm: boolean }) {
   const agents = useListOrgAgents({ orgName: orgId });
-  const providers = useListLLMProviders({ orgName: llm ? orgId : "" });
-  const servers = useListMCPServers({ orgName: mcp ? orgId : "" });
-  const proxies = useListMCPProxies({ orgName: orgId });
+  const providers = useListAllLLMProviders({ orgName: llm ? orgId : "" });
+  const servers = useListAllMCPServers({ orgName: mcp ? orgId : "" });
+  const proxies = useListAllMCPProxies({ orgName: orgId });
 
   const items: RecentItem[] = [
     ...(agents.data?.agents ?? []).map((a) => ({

@@ -43,7 +43,7 @@ describe('EmptyStateAnimation', () => {
 
   it('rests on the finished card with reduced motion', () => {
     setReducedMotion(true);
-    render(<EmptyStateAnimation kind="mcp" />);
-    expect(screen.getByTestId('empty-state-animation')).toHaveTextContent('orders-mcp');
+    render(<EmptyStateAnimation kind="agent" />);
+    expect(screen.getByTestId('empty-state-animation')).toHaveTextContent('support-agent');
   });
 });

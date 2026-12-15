@@ -56,7 +56,7 @@ export const AgentListing: React.FC = () => {
   return (
     <PageLayout
       title="Agents"
-      description="Register, trace, and govern the agents in your organization."
+      description="Register, trace, and govern the agents in this project."
       avatar={null}
       actions={
         hasAgents && canCreate && (

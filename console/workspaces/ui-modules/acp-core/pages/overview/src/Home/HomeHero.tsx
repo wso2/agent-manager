@@ -140,7 +140,7 @@ export function HomeHero({ onAdd }: { onAdd: () => void }) {
               onClick={onAdd}
               aria-haspopup="dialog"
             >
-              Add agent or AI service
+              Add agent
             </Button>
           </Box>
         </Stack>

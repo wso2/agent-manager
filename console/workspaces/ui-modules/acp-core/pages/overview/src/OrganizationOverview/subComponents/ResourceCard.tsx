@@ -18,7 +18,16 @@
 
 import React, { useCallback, useEffect, useRef } from "react";
 import { Link as RouterLink } from "react-router-dom";
-import { alpha, Box, Card, Divider, Skeleton, Stack, Typography } from "@wso2/oxygen-ui";
+import {
+  alpha,
+  Box,
+  Card,
+  CircularProgress,
+  Divider,
+  Skeleton,
+  Stack,
+  Typography,
+} from "@wso2/oxygen-ui";
 import { ArrowRight } from "@wso2/oxygen-ui-icons-react";
 import { IconTile } from "@agent-management-platform/views";
 import { useCountUp } from "../hooks/useCountUp";
@@ -51,6 +60,8 @@ export interface ResourceCardData {
   alwaysShow?: boolean;
   /** Runs instead of following `to`, e.g. to open a dialog. */
   onAction?: () => void;
+  /** Router state for `to`, e.g. so a create page can return here. */
+  linkState?: unknown;
 }
 
 interface ResourceCardProps {
@@ -141,7 +152,11 @@ export function ResourceCard({ card, index, leaving, onPause, dense }: ResourceC
             {!card.countless && (card.loading || !!card.count) && (
               <>
                 <Divider orientation="vertical" flexItem />
-                <ResourceCount count={card.count} animate={false} />
+                {card.loading ? (
+                  <CircularProgress size={14} aria-label={`Loading ${card.title} count`} />
+                ) : (
+                  <ResourceCount count={card.count} animate={false} />
+                )}
               </>
             )}
           </Stack>
@@ -154,7 +169,7 @@ export function ResourceCard({ card, index, leaving, onPause, dense }: ResourceC
       <Stack
         {...(card.onAction
           ? { component: "button" as const, type: "button" as const, onClick: card.onAction }
-          : { component: RouterLink, to: card.to })}
+          : { component: RouterLink, to: card.to, state: card.linkState })}
         direction="row"
         justifyContent="space-between"
         alignItems="center"

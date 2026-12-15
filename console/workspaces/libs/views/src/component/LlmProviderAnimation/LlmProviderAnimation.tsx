@@ -16,7 +16,7 @@
  * under the License.
  */
 
-import { useEffect, useState } from 'react';
+import { reducedMotionSx, useLoopClock } from '../EmptyStateAnimation/useLoopClock';
 import { alpha, Box, Stack, type Theme } from '@wso2/oxygen-ui';
 import { Check } from '@wso2/oxygen-ui-icons-react';
 
@@ -56,15 +56,10 @@ const BARS = 14;
 
 /** Timeline in 100ms ticks: test call, check each setting, show traffic, fade, loop. */
 const T = { CONNECT: 8, ROW: 12, ROW_GAP: 6, FOOTER: 32, FADE: 70, END: 76 };
-const TICK_MS = 100;
 const EASE = 'cubic-bezier(0.4, 0, 0.2, 1)';
 const MONO = '"JetBrains Mono", ui-monospace, monospace';
 const WIDTH = 420;
 const HEIGHT = 232;
-
-const reducedMotion = () =>
-  typeof window !== 'undefined' &&
-  !!window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 
 const fadeIn = (on: boolean) => ({
   opacity: on ? 1 : 0,
@@ -89,22 +84,7 @@ const pillBase = {
  * accessibility tree; with reduced motion it rests on the finished card.
  */
 export function LlmProviderAnimation({ scale = 1 }: { scale?: number }) {
-  const [clock, setClock] = useState({ t: 0, loop: 0 });
-
-  useEffect(() => {
-    if (reducedMotion()) {
-      setClock({ t: T.FOOTER + 4, loop: 0 });
-      return undefined;
-    }
-    const id = setInterval(
-      () =>
-        setClock((c) =>
-          c.t + 1 >= T.END ? { t: 0, loop: c.loop + 1 } : { ...c, t: c.t + 1 }
-        ),
-      TICK_MS
-    );
-    return () => clearInterval(id);
-  }, []);
+  const clock = useLoopClock(T.END, T.FOOTER + 4);
 
   const { t, loop } = clock;
   const provider = PROVIDERS[loop % PROVIDERS.length];
@@ -128,6 +108,7 @@ export function LlmProviderAnimation({ scale = 1 }: { scale?: number }) {
       aria-hidden
       data-testid="llm-provider-animation"
       sx={{
+        ...reducedMotionSx,
         width: '100%',
         maxWidth: WIDTH * scale,
         height: HEIGHT * scale,

@@ -22,15 +22,15 @@ import { describe, expect, it, vi } from "vitest";
 
 vi.mock("@agent-management-platform/api-client", () => ({
   useListOrgAgents: vi.fn(),
-  useListLLMProviders: vi.fn(),
-  useListMCPServers: vi.fn(),
-  useListMCPProxies: vi.fn(),
+  useListAllLLMProviders: vi.fn(),
+  useListAllMCPServers: vi.fn(),
+  useListAllMCPProxies: vi.fn(),
 }));
 
 import {
-  useListLLMProviders,
-  useListMCPProxies,
-  useListMCPServers,
+  useListAllLLMProviders,
+  useListAllMCPProxies,
+  useListAllMCPServers,
   useListOrgAgents,
 } from "@agent-management-platform/api-client";
 import { RecentResources, latest, type RecentItem } from "./RecentResources";
@@ -54,13 +54,13 @@ function mockLists() {
       ],
     }),
   );
-  vi.mocked(useListLLMProviders).mockReturnValue(
+  vi.mocked(useListAllLLMProviders).mockReturnValue(
     query({ providers: [{ id: "openai", name: "OpenAI", template: "openai", uuid: "u", createdAt: hoursAgo(2) }] }),
   );
-  vi.mocked(useListMCPServers).mockReturnValue(
+  vi.mocked(useListAllMCPServers).mockReturnValue(
     query({ servers: [{ id: "github", name: "GitHub MCP", tools: [{}, {}], createdAt: hoursAgo(3) }], total: 1 }),
   );
-  vi.mocked(useListMCPProxies).mockReturnValue(
+  vi.mocked(useListAllMCPProxies).mockReturnValue(
     query({
       list: [
         { id: "pay", name: "Payments Proxy", mcpServer: "github", updatedAt: hoursAgo(4) },
@@ -113,12 +113,12 @@ describe("RecentResources", () => {
     );
     expect(screen.queryByText("OpenAI")).not.toBeInTheDocument();
     expect(screen.queryByText("GitHub MCP")).not.toBeInTheDocument();
-    expect(vi.mocked(useListMCPServers)).toHaveBeenLastCalledWith({ orgName: "" });
+    expect(vi.mocked(useListAllMCPServers)).toHaveBeenLastCalledWith({ orgName: "" });
   });
 
   it("stays hidden until every list has loaded", () => {
     mockLists();
-    vi.mocked(useListMCPProxies).mockReturnValue(query(undefined, true));
+    vi.mocked(useListAllMCPProxies).mockReturnValue(query(undefined, true));
     const { container } = render(
       <MemoryRouter>
         <RecentResources orgId="acme" mcp llm />
@@ -129,9 +129,9 @@ describe("RecentResources", () => {
 
   it("shows nothing for an organization with no resources", () => {
     vi.mocked(useListOrgAgents).mockReturnValue(query({ agents: [] }));
-    vi.mocked(useListLLMProviders).mockReturnValue(query({ providers: [] }));
-    vi.mocked(useListMCPServers).mockReturnValue(query({ servers: [], total: 0 }));
-    vi.mocked(useListMCPProxies).mockReturnValue(query({ list: [] }));
+    vi.mocked(useListAllLLMProviders).mockReturnValue(query({ providers: [] }));
+    vi.mocked(useListAllMCPServers).mockReturnValue(query({ servers: [], total: 0 }));
+    vi.mocked(useListAllMCPProxies).mockReturnValue(query({ list: [] }));
     const { container } = render(
       <MemoryRouter>
         <RecentResources orgId="acme" mcp llm />

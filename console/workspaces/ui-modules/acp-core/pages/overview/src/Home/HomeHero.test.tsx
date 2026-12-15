@@ -27,7 +27,7 @@ describe("HomeHero", () => {
     expect(
       screen.getByRole("heading", { name: "Govern every agent and AI service" }),
     ).toBeInTheDocument();
-    fireEvent.click(screen.getByRole("button", { name: "Add agent or AI service" }));
+    fireEvent.click(screen.getByRole("button", { name: "Add agent" }));
     expect(onAdd).toHaveBeenCalledTimes(1);
   });
 });

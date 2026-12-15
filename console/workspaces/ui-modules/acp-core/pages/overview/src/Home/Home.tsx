@@ -29,11 +29,10 @@ import {
   Form,
   IconButton,
   PageContent,
-  Skeleton,
   Stack,
   Typography,
 } from "@wso2/oxygen-ui";
-import { Bot, Brain, Cpu, Lock, Network, Plug, Server, X } from "@wso2/oxygen-ui-icons-react";
+import { Brain, Cpu, Lock, Server, X } from "@wso2/oxygen-ui-icons-react";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { HostingDiagram, type HostingSubject, type HostingVariant } from "./HostingDiagram";
 import { HomeHero } from "./HomeHero";
@@ -44,7 +43,7 @@ import {
   type ResourceCardData,
 } from "../OrganizationOverview/subComponents/ResourceCard";
 import { prefersReducedMotion } from "../OrganizationOverview/motion";
-import { useListAllProjects, useListOrgAgents } from "@agent-management-platform/api-client";
+import { useListAllProjects } from "@agent-management-platform/api-client";
 import { useResourceAccess } from "@agent-management-platform/feature-management";
 import {
   absoluteRouteMap,
@@ -69,7 +68,8 @@ const orgRoutes = absoluteRouteMap.children.org;
 
 const noop = () => undefined;
 
-type ResourceKind = "agent" | "mcp" | "llm" | "model";
+/** What the add dialog is adding. */
+type ResourceKind = "agent" | "mcp";
 
 const sectionLabelSx = {
   letterSpacing: "0.08em",
@@ -77,106 +77,6 @@ const sectionLabelSx = {
   color: "text.secondary",
   fontWeight: 500,
 } as const;
-
-/** Colour each kind's icon tile is tinted with: a theme palette, or the reference's indigo. */
-type Accent = "primary" | "success" | "indigo";
-
-/** Indigo for LLM providers and models: bright on the dark surface, not too light on white. */
-const INDIGO = "#7079F2";
-
-export interface ResourceOption {
-  kind: ResourceKind;
-  title: string;
-  description: string;
-  icon: React.ReactNode;
-  accent: Accent;
-  /** Undefined while loading. */
-  count?: number;
-  /** Marks the option we point newcomers to. */
-  suggested?: boolean;
-}
-
-export function ResourceChoiceCard({
-  option,
-  selected,
-  onSelect,
-}: {
-  option: ResourceOption;
-  selected: boolean;
-  onSelect: () => void;
-}) {
-  return (
-    <Form.CardButton
-      role="radio"
-      aria-checked={selected}
-      selected={selected}
-      onClick={onSelect}
-      sx={(theme) => ({
-        height: "100%",
-        ...(selected && { bgcolor: alpha(theme.palette.primary.main, 0.06) }),
-      })}
-    >
-      <Form.CardContent sx={{ width: "100%", height: "100%", p: { xs: 2, sm: 3 } }}>
-        <Stack direction="row" spacing={2.5} alignItems="flex-start">
-          <Box
-            sx={(theme) => {
-              const color =
-                option.accent === "indigo" ? INDIGO : theme.palette[option.accent].main;
-              return {
-                width: 56,
-                height: 56,
-                flexShrink: 0,
-                display: "flex",
-                alignItems: "center",
-                justifyContent: "center",
-                borderRadius: "12px",
-                color,
-                // A slight 3D tile in the accent colour: lit from the top (a lighter top
-                // fading down, a thin highlight along the top edge), resting on a soft shadow.
-                backgroundImage: `linear-gradient(180deg, ${alpha(color, 0.18)} 0%, ${alpha(color, 0.08)} 100%)`,
-                border: `1px solid ${alpha(color, 0.3)}`,
-                boxShadow: [
-                  `inset 0 1px 0 ${alpha("#fff", 0.07)}`,
-                  `0 2px 6px -3px ${alpha(color, 0.3)}`,
-                ].join(", "),
-              };
-            }}
-          >
-            {option.icon}
-          </Box>
-          <Box sx={{ flex: 1, minWidth: 0 }}>
-            <Stack direction="row" alignItems="center" spacing={1.5} sx={{ minHeight: 32 }}>
-              <Typography variant="h6" component="h3" fontWeight={600}>
-                {option.title}
-              </Typography>
-              {option.count === undefined ? (
-                <Skeleton variant="text" width={24} />
-              ) : option.count > 0 ? (
-                <>
-                  <Divider orientation="vertical" flexItem sx={{ my: 0.5 }} />
-                  <Typography
-                    variant="body1"
-                    color="text.secondary"
-                    aria-label={`${option.count} in your organization`}
-                  >
-                    {option.count}
-                  </Typography>
-                </>
-              ) : null}
-              <Box sx={{ flex: 1 }} />
-              {option.suggested && (
-                <Chip size="small" variant="outlined" color="primary" label="Suggested" />
-              )}
-            </Stack>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 0.5 }}>
-              {option.description}
-            </Typography>
-          </Box>
-        </Stack>
-      </Form.CardContent>
-    </Form.CardButton>
-  );
-}
 
 /** An agent type's title in sentence case, as this page writes it everywhere. */
 const hostingTitle = (title: string) =>
@@ -264,10 +164,10 @@ export function HostingCard({
 }
 
 /**
- * The organization's Home page: a quick start that asks what to create (and,
- * for an agent, where it will run), then sends you to that resource's own
- * create form. Resource counts and links come from the modules that own the
- * resources, the same way the organization overview's cards do.
+ * The organization's Home page: an add dialog that asks where an agent or MCP
+ * server will run, then sends you to that resource's own create form. Resource
+ * counts and links come from the modules that own the resources, the same way the
+ * organization overview's cards do.
  */
 export const Home: React.FC = () => {
   const { orgId = "" } = useParams<{ orgId: string }>();
@@ -280,6 +180,7 @@ export const Home: React.FC = () => {
   const summaries = useResourceSummaries();
   const { agentTypes, isPending: agentTypesPending } = useAgentTypesState();
   const { canWrite: canWriteProject } = useResourceAccess("project");
+  const { canWrite: canWriteMcp } = useResourceAccess("mcp_server");
 
   const [summaryStates, setSummaryStates] = useState<Record<string, ResourceSummaryState>>({});
   const reportSummary = useCallback((key: string, state: ResourceSummaryState) => {
@@ -290,11 +191,6 @@ export const Home: React.FC = () => {
     setFailed((prev) => new Set(prev).add(key));
   }, []);
 
-  const {
-    data: agents,
-    isLoading: isLoadingAgents,
-    isError: agentsFailed,
-  } = useListOrgAgents({ orgName: orgId });
   const {
     data: projects,
     isLoading: isLoadingProjects,
@@ -317,48 +213,6 @@ export const Home: React.FC = () => {
   };
   const mcp = summaryOf("mcp-servers");
   const llm = summaryOf("llm-providers");
-
-  const options: ResourceOption[] = [
-    {
-      kind: "agent",
-      title: "Agent",
-      description: "Build or register an agent and give it model and tool access.",
-      icon: <Bot size={24} />,
-      accent: "primary",
-      // A failed request shows no count (as for zero) rather than claiming there are none.
-      count: isLoadingAgents ? undefined : agentsFailed ? 0 : agents?.agents.length ?? 0,
-      suggested: true,
-    },
-    ...(mcp
-      ? [{
-          kind: "mcp" as const,
-          title: "MCP server",
-          description: "Register a tool server once and let your agents use its tools.",
-          icon: <Plug size={24} />,
-          accent: "success" as const,
-          count: mcp.state?.isLoading ? undefined : mcp.state?.count ?? (mcp.state ? 0 : undefined),
-        }]
-      : []),
-    ...(llm
-      ? [{
-          kind: "llm" as const,
-          title: "LLM provider",
-          description: "Connect a model provider your agents call, and share it with teams.",
-          icon: <Network size={24} />,
-          accent: "indigo" as const,
-          count: llm.state?.isLoading ? undefined : llm.state?.count ?? (llm.state ? 0 : undefined),
-        }]
-      : []),
-    {
-      kind: "model",
-      title: "Model",
-      description: "Add a model from a connected provider with pricing and rate limits.",
-      icon: <Cpu size={24} />,
-      accent: "indigo",
-      // Models are not built yet, so there is nothing to count: no count shows.
-      count: 0,
-    },
-  ];
 
   // The selected agent type: the user's pick, else the first one offered.
   const agentType: AgentTypeOption | undefined =
@@ -388,10 +242,8 @@ export const Home: React.FC = () => {
   // Whether the org has projects is only known once the list has loaded.
   const projectsKnown = !isLoadingProjects && !projectsFailed;
 
-  const selectedOption = options.find((o) => o.kind === kind) ?? options[0];
-
   let ctaLabel = "";
-  let summaryLine = selectedOption?.title ?? "";
+  let summaryLine = "";
   let onCreate: (() => void) | undefined;
   let ctaDisabled = false;
 
@@ -419,27 +271,18 @@ export const Home: React.FC = () => {
     if (isLoadingProjects) ctaLabel = "Loading projects…";
     else if (projectsFailed) ctaLabel = "Unable to load projects";
     else if (!projectName) ctaLabel = "Create a project first";
-  } else if (kind === "model") {
-    // Models are coming soon: Continue opens their page, which says so.
-    ctaLabel = "Continue";
-    onCreate = () =>
-      navigate(generatePath(orgRoutes.children.models.path, { orgId }), {
-        state: returnToState(location),
-      });
   } else {
-    if (kind === "mcp") summaryLine = "MCP server · External MCP server";
-    const target = kind === "mcp" ? mcp : llm;
-    ctaLabel = target?.state?.actionLabel ?? "Continue";
-    ctaDisabled = !target?.state;
+    summaryLine = "MCP server · External MCP server";
+    ctaLabel = mcp?.state?.actionLabel ?? "Continue";
+    ctaDisabled = !mcp?.state;
     onCreate = () => {
-      if (target?.state) navigate(target.state.to, { state: returnToState(location) });
+      if (mcp?.state) navigate(mcp.state.to, { state: returnToState(location) });
     };
   }
 
   const listPath = (path: string) => generatePath(path, { orgId });
   const mcpListPath = listPath(orgRoutes.children.mcpServers.path);
-  // The MCP module links to its register form only for those who may add one.
-  const mcpCanAdd = !!mcp?.state && mcp.state.to !== mcpListPath;
+  const mcpCanAdd = !!mcp?.state && canWriteMcp;
   const sideCards: ResourceCardData[] = [
     ...(llm
       ? [{
@@ -451,6 +294,7 @@ export const Home: React.FC = () => {
           // The module's own link: its add form for those who may add one, else its list.
           actionLabel: llm.state?.actionLabel ?? "Add an LLM provider",
           to: llm.state?.to ?? listPath(orgRoutes.children.llmProviders.path),
+          linkState: returnToState(location),
         }]
       : []),
     ...(mcp

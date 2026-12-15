@@ -44,12 +44,26 @@ import {
   updateMCPServer,
 } from "../apis/mcp-servers";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { readAllPages } from "../../shared/readAllPages";
 
 export function useListMCPServers(params: ListMCPServersPathParams, query?: ListMCPServersQuery) {
   const { getToken } = useAuthHooks();
   return useApiQuery<MCPServerListResponse>({
     queryKey: ["mcp-servers", params, query],
     queryFn: () => listMCPServers(params, query, getToken).then(mcpServerListFromDocuments),
+    enabled: !!params.orgName,
+  });
+}
+
+/** Every MCP server in the organization, read page by page. */
+export function useListAllMCPServers(params: ListMCPServersPathParams) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<MCPServerListResponse>({
+    queryKey: ["mcp-servers", params, "all"],
+    queryFn: () =>
+      readAllPages((page) => listMCPServers(params, page, getToken)).then(
+        mcpServerListFromDocuments,
+      ),
     enabled: !!params.orgName,
   });
 }
