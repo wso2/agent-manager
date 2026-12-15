@@ -57,6 +57,7 @@ import { generatePath, useParams } from "react-router-dom";
 import { useMemo, useRef, useState, useCallback, useEffect } from "react";
 import debounce from "lodash/debounce";
 import EvaluatorDetailsDrawer from "./EvaluatorDetailsDrawer";
+import { JUDGE_CONNECTION_PARAM } from "./JudgeConnectionDrawer";
 
 const toSlug = (value: string): string =>
   value
@@ -71,9 +72,6 @@ const getEvaluatorIdentifier = (evaluator: {
 }): string => evaluator.identifier ?? toSlug(evaluator.displayName);
 
 const PAGE_SIZE = 12;
-
-/** The Evaluators page query param that opens the judge connection drawer. */
-export const JUDGE_CONNECTION_PARAM = "judgeConnection";
 
 interface SelectPresetMonitorsProps {
   selectedEvaluators: MonitorEvaluator[];
@@ -217,8 +215,10 @@ export function SelectPresetMonitors({
 
   // Admins see when judges would fail for want of a connection; others are told who sets it.
   const canManageJudge = useFeatureAccess("judge_manage");
-  const { data: judgeConnection } = useJudgeConnection(canManageJudge && hasLLMJudge);
+  const { data: judgeConnection } = useJudgeConnection(orgId, canManageJudge && hasLLMJudge);
   const judgeMissing = canManageJudge && judgeConnection === null;
+  // Only users who may create evaluators get the card that opens the create page.
+  const canWriteEvaluators = useFeatureAccess("evaluator_write");
 
   const debouncedSetSearch = useMemo(
     () =>
@@ -508,7 +508,7 @@ export function SelectPresetMonitors({
           }}
         >
           {/* Create custom evaluator card — always first, hidden while searching */}
-          {!isLoading && orgId && createEvaluatorHref && !search.trim() && (
+          {canWriteEvaluators && !isLoading && orgId && createEvaluatorHref && !search.trim() && (
             <Form.CardButton
               sx={{
                 width: "100%",

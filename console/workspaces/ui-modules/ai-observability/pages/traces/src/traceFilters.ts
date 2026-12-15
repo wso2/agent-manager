@@ -102,8 +102,9 @@ export function parseCountInput(raw: string): number | undefined {
 /** ms as seconds for a custom field, e.g. 2500 is "2.5". */
 export const latencyInputValue = (ms: number) => String(ms / 1000);
 
-// Reads filters from the URL, dropping anything the API would reject.
-export function parseTraceFilters(searchParams: URLSearchParams): TraceFilters {
+// Reads filters from the URL, dropping anything the API would reject. Without readScores the
+// score filter is dropped too, since the API refuses it to a user who may not read scores.
+export function parseTraceFilters(searchParams: URLSearchParams, readScores = true): TraceFilters {
   const filters: TraceFilters = {};
   const status = searchParams.get("status");
   if (status === "error" || status === "ok") filters.status = status;
@@ -129,6 +130,12 @@ export function parseTraceFilters(searchParams: URLSearchParams): TraceFilters {
   }
   const scoreLevel = searchParams.get("scoreLevel");
   if (scoreLevel === "trace" || scoreLevel === "span") filters.scoreLevel = scoreLevel;
+  if (!readScores) {
+    delete filters.minScore;
+    delete filters.maxScore;
+    delete filters.evaluator;
+    delete filters.scoreLevel;
+  }
   const missingParam = searchParams.get("missing")?.split(",") ?? [];
   // The API rejects a field filtered both by value and as missing.
   const missing = MISSING_FIELDS.filter((field) => missingParam.includes(field) && !filters[field]);
