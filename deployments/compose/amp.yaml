@@ -118,6 +118,18 @@ log:
 #   approle_role_id: YOUR_ROLE_ID
 #   approle_secret_id_file: /run/secrets/openbao-secret-id
 #   kv_mount: secret
+#
+# HashiCorp Vault takes the same keys under hcvault:, with vault_provider:
+# hcvault, plus namespace: for Vault Enterprise or HCP Vault Dedicated
+# (README: Store secrets in HashiCorp Vault):
+# secret:
+#   vault_provider: hcvault
+# hcvault:
+#   addr: https://vault.example.com:8200
+#   auth_method: approle
+#   approle_role_id: YOUR_ROLE_ID
+#   approle_secret_id_file: /run/secrets/hcvault-secret-id
+#   kv_mount: secret
 
 console:
   docs_url: https://choreolabs.com/agent-platform/docs/next

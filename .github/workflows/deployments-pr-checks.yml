@@ -347,6 +347,7 @@ jobs:
           test -e observability.yaml
           # The OpenBao setup guide installs this policy from the bundle.
           cmp openbao-policy.hcl "$work/agent-manager-service/vault/openbao/policy.hcl"
+          cmp hcvault-policy.hcl "$work/agent-manager-service/vault/hashicorp/policy.hcl"
           cp .env.example .env
           docker compose config -q
           grep -q '^AMP_API_IMAGE=ghcr.io/wso2/amp-api:v0.0.0-check$' .env

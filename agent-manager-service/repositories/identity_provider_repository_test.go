@@ -28,6 +28,7 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/db/connpool"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -276,4 +277,31 @@ func TestIdentityProviderStagesRegistrationCredentials(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, "second", rotated.RegistrationToken)
 	require.Equal(t, key.RegistrationTokenRef, rotated.RegistrationTokenRef)
+}
+
+func TestIdentityProviderUpdateRetriesFromOriginalRevision(t *testing.T) {
+	gdb := db.GetDB()
+	repo := NewIdentityProviderRepository(gdb, testSecrets(t))
+	idp := registeringIdentityProvider(newOrg(t), "retry-update")
+	require.NoError(t, repo.Create(t.Context(), idp))
+	t.Cleanup(func() { assert.NoError(t, repo.Delete(context.Background(), idp.OUID, idp.ID)) })
+	original := idp.UpdatedAt
+	idp.Credential = ""
+	idp.DisplayName = "Retried"
+	type retryKey struct{}
+	ctx := context.WithValue(t.Context(), retryKey{}, true)
+	attempts := 0
+	const callback = "test:retry_identity_provider_update"
+	require.NoError(t, gdb.Callback().Update().After("gorm:update").Register(callback, func(tx *gorm.DB) {
+		if _, saving := tx.Statement.Dest.(*models.IdentityProvider); saving && tx.Statement.Context.Value(retryKey{}) == true {
+			attempts++
+			if attempts == 1 {
+				tx.AddError(connpool.ErrWriterBusy)
+			}
+		}
+	}))
+	t.Cleanup(func() { assert.NoError(t, gdb.Callback().Update().Remove(callback)) })
+	require.NoError(t, repo.Update(ctx, idp))
+	assert.Equal(t, 2, attempts)
+	assert.True(t, idp.UpdatedAt.After(original))
 }

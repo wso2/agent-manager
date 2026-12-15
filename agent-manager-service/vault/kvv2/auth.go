@@ -14,12 +14,13 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package openbao
+package kvv2
 
 import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net/http"
 	"os"
@@ -27,7 +28,7 @@ import (
 	"time"
 )
 
-// Auth methods OPENBAO_AUTH_METHOD accepts.
+// Auth methods <prefix>_AUTH_METHOD accepts.
 const (
 	AuthToken   = "token"
 	AuthAppRole = "approle"
@@ -58,9 +59,9 @@ type staticToken string
 
 // StaticToken authenticates every request with a fixed token. Nothing renews or
 // replaces it: when it expires, requests fail until AMP restarts with a new one.
-func StaticToken(token string) (Auth, error) {
+func StaticToken(f Flavor, token string) (Auth, error) {
 	if strings.TrimSpace(token) == "" || strings.ContainsAny(token, "\r\n") {
-		return nil, errors.New("OPENBAO_TOKEN must be a valid nonempty token")
+		return nil, errors.New(f.key("TOKEN") + " must be a valid nonempty token")
 	}
 	return staticToken(strings.TrimSpace(token)), nil
 }
@@ -71,7 +72,7 @@ func (staticToken) method() string                                  { return Aut
 func (s staticToken) token(context.Context, *Vault) (string, error) { return string(s), nil }
 func (staticToken) invalidate(context.Context, string) bool         { return false }
 
-// AppRoleConfig configures login through an OpenBao AppRole auth mount.
+// AppRoleConfig configures login through an AppRole auth mount.
 type AppRoleConfig struct {
 	// Mount is the AppRole auth mount path; empty means "approle".
 	Mount string
@@ -104,20 +105,20 @@ type tokenLease struct {
 // AppRole logs in with a role ID and secret ID, renews the token as its lease
 // runs down, and logs in again when renewal fails or the token reaches its
 // maximum TTL. It reads the secret ID file on each login.
-func AppRole(cfg AppRoleConfig) (Auth, error) {
+func AppRole(f Flavor, cfg AppRoleConfig) (Auth, error) {
 	cfg.Mount = strings.Trim(strings.TrimSpace(cfg.Mount), "/")
 	if cfg.Mount == "" {
 		cfg.Mount = "approle"
 	}
 	if !authMountName.MatchString(cfg.Mount) {
-		return nil, errors.New("OPENBAO_APPROLE_MOUNT must be an auth mount path")
+		return nil, errors.New(f.key("APPROLE_MOUNT") + " must be an auth mount path")
 	}
 	cfg.RoleID = strings.TrimSpace(cfg.RoleID)
 	if cfg.RoleID == "" || strings.ContainsAny(cfg.RoleID, "\r\n") {
-		return nil, errors.New("OPENBAO_APPROLE_ROLE_ID must be a valid nonempty role ID")
+		return nil, errors.New(f.key("APPROLE_ROLE_ID") + " must be a valid nonempty role ID")
 	}
 	if strings.TrimSpace(cfg.SecretIDFile) == "" {
-		return nil, errors.New("OPENBAO_APPROLE_SECRET_ID_FILE must name the file holding the secret ID")
+		return nil, errors.New(f.key("APPROLE_SECRET_ID_FILE") + " must name the file holding the secret ID")
 	}
 	if _, err := readSecretID(cfg.SecretIDFile); err != nil {
 		return nil, err
@@ -180,7 +181,7 @@ func (a *appRole) refresh(ctx context.Context, v *Vault) (string, error) {
 		if err := a.renew(ctx, v); err == nil {
 			return a.cached, nil
 		} else {
-			slog.Debug("OpenBao token renewal failed; logging in again", "error", err)
+			slog.Debug(v.flavor.Product+" token renewal failed; logging in again", "error", err)
 		}
 	}
 	err := a.login(ctx, v)
@@ -189,7 +190,7 @@ func (a *appRole) refresh(ctx context.Context, v *Vault) (string, error) {
 	}
 	now = a.now()
 	if a.cached != "" && now.Before(a.expiresAt) {
-		slog.Warn("OpenBao AppRole login failed; using the cached token until its lease ends",
+		slog.Warn(v.flavor.Product+" AppRole login failed; using the cached token until its lease ends",
 			"error", err, "lease_ends", a.expiresAt)
 		a.refreshAt = now.Add(min(retryAfterFailedRefresh, a.expiresAt.Sub(now)/2))
 		return a.cached, nil
@@ -220,7 +221,21 @@ type authResponse struct {
 }
 
 func readSecretID(path string) (string, error) {
-	raw, err := os.ReadFile(path)
+	// Open without waiting for a FIFO writer, then check the same descriptor
+	// we read. A projected secret may be replaced between any two path lookups.
+	file, err := os.OpenFile(path, os.O_RDONLY|secretIDOpenFlags, 0)
+	if err != nil {
+		return "", fmt.Errorf("open the AppRole secret ID file: %w", err)
+	}
+	defer func() { _ = file.Close() }()
+	info, err := file.Stat()
+	if err != nil {
+		return "", fmt.Errorf("stat the AppRole secret ID file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("the AppRole secret ID file must be a regular file")
+	}
+	raw, err := io.ReadAll(file)
 	if err != nil {
 		return "", fmt.Errorf("read the AppRole secret ID file: %w", err)
 	}
@@ -239,14 +254,14 @@ func (a *appRole) login(ctx context.Context, v *Vault) error {
 	var out authResponse
 	body := map[string]string{"role_id": a.cfg.RoleID, "secret_id": secretID}
 	if err := v.call(ctx, http.MethodPost, "/auth/"+a.cfg.Mount+"/login", "", body, &out); err != nil {
-		return fmt.Errorf("OpenBao AppRole login: %w", err)
+		return fmt.Errorf("%s AppRole login: %w", v.flavor.Product, err)
 	}
 	if out.Auth == nil || strings.TrimSpace(out.Auth.ClientToken) == "" {
-		return errors.New("OpenBao AppRole login returned no client token")
+		return errors.New(v.flavor.Product + " AppRole login returned no client token")
 	}
 	a.store(out.Auth.ClientToken, out.Auth.LeaseDuration, out.Auth.Renewable)
 	a.loginLease = time.Duration(out.Auth.LeaseDuration) * time.Second
-	slog.Debug("Logged in to OpenBao with AppRole", "lease_seconds", out.Auth.LeaseDuration)
+	slog.Debug("Logged in to "+v.flavor.Product+" with AppRole", "lease_seconds", out.Auth.LeaseDuration)
 	return nil
 }
 
@@ -259,17 +274,18 @@ func (a *appRole) renew(ctx context.Context, v *Vault) error {
 		return err
 	}
 	if out.Auth == nil || out.Auth.LeaseDuration <= 0 {
-		return errors.New("OpenBao renewal returned no lease")
+		return errors.New(v.flavor.Product + " renewal returned no lease")
 	}
 	lease := time.Duration(out.Auth.LeaseDuration) * time.Second
-	if lease < a.loginLease/2 {
-		return fmt.Errorf("OpenBao token is near its maximum TTL (%s left)", lease)
-	}
 	tok := a.cached
 	if out.Auth.ClientToken != "" {
 		tok = out.Auth.ClientToken
 	}
 	a.store(tok, out.Auth.LeaseDuration, out.Auth.Renewable)
+	// Even a capped renewal supersedes the previous lease if login fails.
+	if lease < a.loginLease/2 {
+		return fmt.Errorf("%s token is near its maximum TTL (%s left)", v.flavor.Product, lease)
+	}
 	return nil
 }
 

@@ -30,6 +30,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/webhook"
 	"gorm.io/gorm"
 
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/hashicorp"
+
 	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao"
 )
 

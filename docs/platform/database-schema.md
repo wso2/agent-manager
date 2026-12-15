@@ -395,12 +395,41 @@ The API reserves a cleanup job before staging a credential in OpenBao, outside t
 
 Module code writes through `rt.Secrets()`. Under OpenBao, a `Put` inside a transaction (`In(tx)`) needs the context returned by `Prepare` for the same path and value, called before the transaction opens. Hooks run inside the core's transaction, so they can read and delete module secrets but cannot write them under OpenBao.
 
-To test against a disposable standalone server, start `bao server -dev -dev-listen-address=127.0.0.1:8200` in a separate process. Export `OPENBAO_ADDR=http://127.0.0.1:8200` and the dev token as `OPENBAO_TOKEN`, then run `make test-integration` from `agent-manager-service`. The suite runs `TestStandaloneOpenBaoReferenceOnly` when the address is set.
+To test against a disposable standalone server, start `bao server -dev -dev-listen-address=127.0.0.1:8200` in a separate process. Export `OPENBAO_ADDR=http://127.0.0.1:8200` and the dev token as `OPENBAO_TOKEN`, then run `make test-integration` from `agent-manager-service`. The suite runs `TestStandaloneOpenBaoReferenceOnly` and `TestStandaloneOpenBaoAppRole` when the address is set.
 
+
+### HashiCorp Vault
+
+HashiCorp Vault serves the same KV v2, token and AppRole API as OpenBao, so the `hcvault` provider is the same vault (`agent-manager-service/vault/kvv2`) under its own name: everything above applies, with `SECRET_VAULT_PROVIDER=hcvault`, `HCVAULT_*` settings in place of `OPENBAO_*`, and an `hcvault:` block in `amp.yaml`. Rows it writes record `hcvault` in `provider`, so values written to OpenBao stay readable only while `openbao` is loaded as a reader. On Vault Enterprise or HCP Vault Dedicated, set `HCVAULT_NAMESPACE` (for example `admin`); AMP sends it as `X-Vault-Namespace` on every request, logins included, and the paths below stay relative to it.
+
+For a mount named `secret`, the API token needs this Vault policy, the same as OpenBao's. It is kept in `agent-manager-service/vault/hashicorp/policy.hcl`, and the standalone bundle ships a copy as `hcvault-policy.hcl`; CI runs the Vault tests with tokens limited to it:
+
+```hcl
+path "secret/data/amp/*" {
+  capabilities = ["create", "read"]
+}
+path "secret/destroy/amp/*" {
+  capabilities = ["update"]
+}
+path "secret/metadata/amp/*" {
+  capabilities = ["delete"]
+}
+path "auth/token/lookup-self" {
+  capabilities = ["read"]
+}
+path "auth/token/renew-self" {
+  capabilities = ["update"]
+}
+path "sys/capabilities-self" {
+  capabilities = ["update"]
+}
+```
+
+To test against a disposable server, start `vault server -dev -dev-listen-address=127.0.0.1:8200` and export `HCVAULT_ADDR=http://127.0.0.1:8200` and the dev token as `HCVAULT_TOKEN` before `make test-integration`. The suite then runs `TestStandaloneHashiCorpVaultReferenceOnly` and `TestStandaloneHashiCorpVaultAppRole`. Both servers can be tested in one run on different ports.
 
 An external vault is never written inside a request's transaction. External vaults use one of two workflows:
 
-- **Reference-only staging (OpenBao).** Before the owning SQL transaction opens, the API queues an `abandon` job for a reserved reference and writes the value to that reference in the external vault. The transaction then commits only the reference in the row, with `ciphertext` and `key_id` null, and deletes the `abandon` job in the same commit. If the write fails, SQL rolls back, or the API exits before commit, the `abandon` job outlives the staging window and the worker destroys the staged value. The value a committed row points to stays readable until a later commit replaces it.
+- **Reference-only staging (OpenBao, HashiCorp Vault).** Before the owning SQL transaction opens, the API queues an `abandon` job for a reserved reference and writes the value to that reference in the external vault. The transaction then commits only the reference in the row, with `ciphertext` and `key_id` null, and deletes the `abandon` job in the same commit. If the write fails, SQL rolls back, or the API exits before commit, the `abandon` job outlives the staging window and the worker destroys the staged value. The value a committed row points to stays readable until a later commit replaces it.
 - **SQL-first promotion (legacy external vaults).** A write seals the value into the row with `local`, so it is readable at once, and queues a `promote` job in the same transaction. After the commit a worker writes the value to the external vault as a new entry or version, points the row at it, and removes the value it replaced. A rolled-back change has written nothing to the external vault.
 
 In both workflows a delete, or a write that replaces an external value, queues a `destroy` job for the old value, which commits or rolls back with the change.
