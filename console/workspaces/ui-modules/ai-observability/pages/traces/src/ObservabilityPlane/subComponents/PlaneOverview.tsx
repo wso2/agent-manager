@@ -229,7 +229,7 @@ export function PlaneOverview() {
   const setup = useAgentSetup();
   const own = setup.data?.plane === "own";
   const plane = useObservabilityPlane(canManage && own, POLL_MS);
-  const planeGone = (plane.error as { status?: number } | null)?.status === 404;
+  const planeGone = canManage && own && plane.data === null;
 
   // Disconnected elsewhere: the setup says which plane the organization uses now.
   const { refetch } = setup;

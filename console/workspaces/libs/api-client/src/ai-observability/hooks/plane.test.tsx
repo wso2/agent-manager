@@ -113,6 +113,17 @@ describe("useObservabilityPlane", () => {
     expect(api.getObservabilityPlane).toHaveBeenCalledWith(ui.getToken);
   });
 
+  it("reads a plane that is gone as none, in place of the one read before", async () => {
+    const client = testQueryClient();
+    client.setQueryData(["observability-plane"], { ...PLANE, connected: true });
+    api.getObservabilityPlane.mockRejectedValue(
+      Object.assign(new Error("HTTP error! status: 404"), { status: 404 }),
+    );
+    const hook = keep(await renderHook(() => useObservabilityPlane(true), { client }));
+    await waitFor(() => hook.result.current.data === null);
+    expect(hook.result.current.isError).toBe(false);
+  });
+
   it("reads it again while polling, until the caller stops", async () => {
     keep(await renderHook(() => useObservabilityPlane(true, 10)));
     await waitFor(() => api.getObservabilityPlane.mock.calls.length >= 3);
@@ -177,6 +188,25 @@ describe("useConnectObservabilityPlane", () => {
     page.unmount();
     await waitFor(() => client.getMutationCache().getAll().length === 0);
     expect(cached(drawer)).not.toContain(credential);
+  });
+
+  it("forgets a plane read before, so the wait for the new one never starts at Connected", async () => {
+    const credential = crypto.randomUUID();
+    api.connectObservabilityPlane.mockResolvedValue({ plane: PLANE, credential });
+    const client = testQueryClient();
+    client.setQueryData(["observability-plane"], { ...PLANE, connected: true });
+    const page = keep(await renderHook(() => useConnectObservabilityPlane(), { client }));
+    await act(async () => {
+      await page.result.current.mutateAsync(ADDRESSES);
+    });
+    expect(client.getQueryData(["observability-plane"])).toBeUndefined();
+
+    let release: (plane: ObservabilityPlane) => void = () => {};
+    api.getObservabilityPlane.mockReturnValue(new Promise((resolve) => (release = resolve)));
+    const wait = keep(await renderHook(() => useObservabilityPlane(true, 3000), { client }));
+    expect(wait.result.current.data).toBeUndefined();
+    await act(async () => release(PLANE));
+    await waitFor(() => wait.result.current.data?.connected === false);
   });
 
   it("leaves a failure to the page, with no toast and nothing changed", async () => {

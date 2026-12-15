@@ -24,6 +24,7 @@ import type {
   ObservabilityPlaneCredential,
 } from "@agent-management-platform/types";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
+import { nullIfNotFound } from "../../shared/utils";
 import { useUIModulePresent } from "../../shared/useUIModulePresent";
 import {
   connectObservabilityPlane,
@@ -42,15 +43,16 @@ async function planeSwitched(qc: QueryClient): Promise<void> {
 }
 
 /**
- * The organization's own plane, for a user who may manage it, while the organization has one.
+ * The organization's own plane, for a user who may manage it; null once it has none.
  * `pollMs` reads it again that often, to follow whether the plane calls.
  */
 export function useObservabilityPlane(enabled: boolean, pollMs?: number) {
   const { getToken } = useAuthHooks();
   const present = useUIModulePresent("ai-observability");
-  return useApiQuery<ObservabilityPlane>({
+  return useApiQuery<ObservabilityPlane | null>({
     queryKey: PLANE_KEY,
-    queryFn: () => getObservabilityPlane(getToken),
+    // A 404 replaces a plane read before, so nothing shows a plane that is gone.
+    queryFn: () => nullIfNotFound(getObservabilityPlane(getToken)),
     enabled: enabled && present,
     refetchInterval: pollMs ?? false,
     staleTime: 0,
@@ -70,8 +72,9 @@ export function useConnectObservabilityPlane() {
     showError: false,
     gcTime: 0,
     onSuccess: () => {
+      // The wait for the new plane's first call starts from nothing read before.
+      qc.removeQueries({ queryKey: PLANE_KEY });
       void planeSwitched(qc);
-      void qc.invalidateQueries({ queryKey: PLANE_KEY });
     },
   });
 }

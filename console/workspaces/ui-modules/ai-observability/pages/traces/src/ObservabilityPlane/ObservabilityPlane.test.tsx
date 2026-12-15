@@ -429,7 +429,8 @@ describe("ObservabilityPlane: connected", () => {
   });
 
   it("reads the setup again when the plane is gone", () => {
-    state.plane = query(undefined, { isError: true, error: Object.assign(new Error("not found"), { status: 404 }) });
+    // The plane hook reads a 404 as null.
+    state.plane = query(null);
     renderPage();
     expect(state.setup.refetch).toHaveBeenCalled();
   });
