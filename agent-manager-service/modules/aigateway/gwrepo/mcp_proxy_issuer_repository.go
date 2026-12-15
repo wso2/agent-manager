@@ -137,6 +137,9 @@ func (r *mcpProxyIssuerRepository) Create(ctx context.Context, issuer *gwmodels.
 		if err := tx.Create(issuer).Error; err != nil {
 			return err
 		}
+		if _, err := dbx.InsertIfAbsent(tx, &gwmodels.MCPProxyExternalAuth{OrgID: issuer.OrgID, MCPProxyUUID: issuer.MCPProxyUUID}); err != nil {
+			return fmt.Errorf("record explicit MCP issuer authorization: %w", err)
+		}
 		return replaceRules(tx, issuer)
 	})
 	if err != nil {
@@ -164,15 +167,18 @@ func (r *mcpProxyIssuerRepository) Replace(ctx context.Context, issuer *gwmodels
 }
 
 func (r *mcpProxyIssuerRepository) Delete(ctx context.Context, orgID string, proxyUUID, issuerUUID uuid.UUID) error {
-	res := r.db.WithContext(ctx).Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyUUID, issuerUUID).
-		Delete(&gwmodels.MCPProxyIssuer{})
-	if res.Error != nil {
-		return fmt.Errorf("failed to delete mcp proxy issuer: %w", res.Error)
-	}
-	if res.RowsAffected == 0 {
-		return gorm.ErrRecordNotFound
-	}
-	return nil
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		res := tx.Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyUUID, issuerUUID).Delete(&gwmodels.MCPProxyIssuer{})
+		if res.Error != nil {
+			return fmt.Errorf("failed to delete mcp proxy issuer: %w", res.Error)
+		}
+		if res.RowsAffected == 0 {
+			return gorm.ErrRecordNotFound
+		}
+		// Also marks proxies configured before this migration, in the same deletion transaction.
+		_, err := dbx.InsertIfAbsent(tx, &gwmodels.MCPProxyExternalAuth{OrgID: orgID, MCPProxyUUID: proxyUUID})
+		return err
+	})
 }
 
 func (r *mcpProxyIssuerRepository) IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error) {

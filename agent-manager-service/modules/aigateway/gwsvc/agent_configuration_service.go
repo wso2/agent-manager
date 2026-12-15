@@ -3314,6 +3314,16 @@ func (s *agentConfigurationService) resolveMCPEnvGateways(
 			case refused.has(ruleManagedConsumer):
 				return nil, errMCPProxyOnSelfHostedGateway(proxy, envName)
 			case refused.has(ruleAgentIdentity):
+				if s.mcpIssuerRepo != nil {
+					ok, trustErr := configuredIssuersTrustedOn(ctx, s.mcpIssuerRepo, s.ocClient, ouID, proxy.UUID, gateway)
+					if trustErr != nil {
+						return nil, trustErr
+					}
+					if ok {
+						resolved[envName] = mcpEnvGateway{gateway: gateway, err: nil}
+						continue
+					}
+				}
 				return nil, fmt.Errorf("%w: MCP proxy %s is on self-hosted gateway %s in environment %s; use API key security",
 					errMCPIdentityOnSelfHostedGateway, mcpProxyHandle(proxy), gateway.Name, envName)
 			}
@@ -3354,6 +3364,15 @@ func (s *agentConfigurationService) mcpArtifactGateway(
 			"ouID", ouID, "environmentUUID", envUUID, "artifactUUID", artifactUUID, "gatewayUUID", gateway.UUID)
 		return nil, errMCPGatewayNotManaged
 	case refused.has(ruleAgentIdentity):
+		if s.mcpIssuerRepo != nil {
+			ok, trustErr := configuredIssuersTrustedOn(ctx, s.mcpIssuerRepo, s.ocClient, ouID, proxy.UUID, gateway)
+			if trustErr != nil {
+				return nil, trustErr
+			}
+			if ok {
+				return gateway, nil
+			}
+		}
 		s.logger.Warn("Leaving the agent's MCP URL empty; the proxy uses Agent Identity on a self-hosted gateway in this environment",
 			"ouID", ouID, "environmentUUID", envUUID, "artifactUUID", artifactUUID, "gatewayUUID", gateway.UUID)
 		return nil, errMCPGatewayNotManaged

@@ -216,7 +216,7 @@ func (c *Core) deployTo(ctx context.Context, tx *gorm.DB, kind Kind, p gwmodels.
 	if !kind.RendersInline() {
 		return c.owe(ctx, tx, p, "")
 	}
-	rendered, err := kind.Render(gwtx.With(ctx, tx), p.ArtifactRef)
+	rendered, err := renderOn(gwtx.With(ctx, tx), kind, p.ArtifactRef, p.GatewayUUID)
 	if errors.Is(err, ErrInputNotReady) {
 		return c.owe(ctx, tx, p, renderReason(kind, err))
 	}
@@ -282,6 +282,11 @@ func (c *Core) Restore(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, d
 	deployment, err := repo.GetWithStateCtx(ctx, deploymentID.String(), p.ArtifactUUID.String(), p.OUID)
 	if err != nil {
 		return fmt.Errorf("failed to read the restored deployment: %w", err)
+	}
+	if validator, ok := kind.(RestoreValidator); ok {
+		if err := validator.ValidateRestore(gwtx.With(ctx, tx), p.ArtifactRef, p.GatewayUUID, deployment.Content); err != nil {
+			return err
+		}
 	}
 	if err := c.checkContext(ctx, tx, p, deployment.Content); err != nil {
 		return err
@@ -448,7 +453,7 @@ func (c *Core) renderClaim(ctx context.Context, claim gwmodels.ClaimedRender) er
 	}
 
 	renderCtx, cancel := context.WithTimeout(ctx, c.cfg.Lease/2)
-	rendered, err := kind.Render(renderCtx, claim.ArtifactRef)
+	rendered, err := renderOn(renderCtx, kind, claim.ArtifactRef, claim.GatewayUUID)
 	cancel()
 	if err == nil {
 		err = c.writeBack(ctx, kind, claim, rendered)
@@ -461,6 +466,22 @@ func (c *Core) renderClaim(ctx context.Context, claim gwmodels.ClaimedRender) er
 		log.Info("The artifact's record is gone; undeploying the row instead of deploying it")
 		return c.superseded(log, c.abandon(ctx, kind, claim))
 	default:
+		// Only an authorization input that is wrong or missing withdraws; a transient read error or a context
+		// clash leaves the gateway serving what it was last sent.
+		if hook, ok := kind.(RenderFailureHook); ok && withdrawsOnFailure(err) {
+			if withdrawErr := c.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+				if lockErr := c.lockGateway(tx, claim.GatewayUUID); lockErr != nil {
+					return lockErr
+				}
+				send, hookErr := hook.WithdrawOnRenderFailure(ctx, tx, claim)
+				if hookErr != nil || !send {
+					return hookErr
+				}
+				return c.publishUndeploy(ctx, tx, kind, claim.Placement)
+			}); withdrawErr != nil {
+				return c.superseded(log, withdrawErr)
+			}
+		}
 		outcome := renderOutcome(err, renderReason(kind, err), claim, c.cfg.AttemptBudget)
 		log.Warn("Render didn't produce a deployment", "outcome", outcome.Outcome, "attempt", claim.AttemptCount, "error", err)
 		if recordErr := c.repo.RecordRenderOutcome(ctx, claim, outcome); recordErr != nil {
@@ -468,6 +489,12 @@ func (c *Core) renderClaim(ctx context.Context, claim gwmodels.ClaimedRender) er
 		}
 		return &RenderFailedError{Outcome: outcome.Outcome, Reason: outcome.Reason, Err: err}
 	}
+}
+
+// withdrawsOnFailure reports a render error about the artifact's inputs (not ready or permanently invalid), apart from
+// a context clash, which is the gateway's routing and not the artifact's authorization.
+func withdrawsOnFailure(err error) bool {
+	return (errors.Is(err, ErrInputNotReady) || IsPermanent(err)) && !errors.Is(err, gwerr.ErrContextInUse)
 }
 
 func (c *Core) superseded(log *slog.Logger, err error) error {

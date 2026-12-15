@@ -32,6 +32,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
@@ -457,6 +458,12 @@ func TestIssuerLogsCarryNoIssuerOrClaimValues(t *testing.T) {
 func identityAgentService(t *testing.T, identity *modkit.AgentIdentity, configured bool) *agentConfigurationService {
 	t.Helper()
 	return &agentConfigurationService{
+		logger: slog.New(slog.DiscardHandler),
+		gatewayRepo: &gwrepomocks.GatewayRepositoryMock{
+			ListWithFiltersFunc: func(gwrepo.GatewayFilterOptions) ([]*gwmodels.Gateway, error) {
+				return []*gwmodels.Gateway{{UUID: uuid.MustParse(testEnvID), OUID: testOrg, IsActive: true, GatewayFunctionalityType: gwmodels.GatewayRoleEgress}}, nil
+			},
+		},
 		ocClient: &gwtest.Core{
 			GetAgentFunc: func(context.Context, string, string, string) (*modkit.Agent, error) {
 				return &modkit.Agent{Name: "invoicer", ProjectName: "finance", Identity: identity}, nil
@@ -486,7 +493,7 @@ func proxyWithSecurity(security *gwmodels.SecurityConfig) *gwmodels.MCPProxy {
 		Artifact: &gwmodels.Artifact{Handle: "ledger"},
 		Endpoints: []gwmodels.MCPProxyEndpoint{{
 			Configuration: gwmodels.MCPEndpointConfig{Security: security},
-			Environments:  []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: envID}},
+			Environments:  []gwmodels.MCPProxyEndpointEnvironment{{EnvironmentUUID: envID, ArtifactUUID: uuid.New()}},
 		}},
 	}
 }

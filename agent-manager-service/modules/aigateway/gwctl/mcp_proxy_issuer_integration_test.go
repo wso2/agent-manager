@@ -222,11 +222,13 @@ func TestAGRoutesMCPProxyDeleteRemovesIssuers(t *testing.T) {
 	})), http.StatusCreated)
 	require.EqualValues(t, 1, countRows(t, a, "mod_ai_gateway_mcp_proxy_issuers"))
 	require.EqualValues(t, 1, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
+	require.EqualValues(t, 1, countRows(t, a, "mod_ai_gateway_mcp_proxy_external_auth"))
 
 	rec := a.do(http.MethodDelete, "/mcp-proxies/ledger", nil)
 	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_issuers"))
 	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_tool_rules"))
+	assert.EqualValues(t, 0, countRows(t, a, "mod_ai_gateway_mcp_proxy_external_auth"))
 }
 
 // TestAGRoutesMCPConfigIdentityChecks covers the connect-time refusals and the connected agents of an issuer.

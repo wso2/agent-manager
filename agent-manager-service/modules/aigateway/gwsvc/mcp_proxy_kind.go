@@ -17,10 +17,15 @@
 package gwsvc
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
 	"strings"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/identityv1"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"gopkg.in/yaml.v3"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 
@@ -33,7 +38,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtx"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/reconcile"
-	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/ssrf"
 )
@@ -41,9 +45,13 @@ import (
 // mcpArtifact is what one (endpoint, environment) artifact of an MCP proxy renders from.
 type mcpArtifact struct {
 	// deployable is the endpoint's config flattened for the environment (buildMCPProxyEnvArtifact).
-	deployable  *gwmodels.MCPProxy
-	proxyHandle string
-	scopes      []gwmodels.MCPProxyScope
+	deployable   *gwmodels.MCPProxy
+	proxyHandle  string
+	scopes       []gwmodels.MCPProxyScope
+	source       *gwmodels.MCPProxy
+	environment  uuid.UUID
+	issuers      []gwmodels.MCPProxyIssuer
+	externalAuth bool
 	// projectScoped: a project proxy's binding, whose upstream AMS resolved itself.
 	projectScoped bool
 }
@@ -54,9 +62,10 @@ func newMCPArtifact(
 	scopes []gwmodels.MCPProxyScope,
 ) *mcpArtifact {
 	return &mcpArtifact{
-		deployable:    buildMCPProxyEnvArtifact(proxy, endpoint, ee),
-		proxyHandle:   mcpSourceHandle(proxy),
-		scopes:        scopes,
+		deployable:  buildMCPProxyEnvArtifact(proxy, endpoint, ee),
+		proxyHandle: mcpSourceHandle(proxy),
+		scopes:      scopes,
+		source:      proxy, environment: ee.EnvironmentUUID, issuers: nil,
 		projectScoped: proxy.ProjectUUID != nil,
 	}
 }
@@ -65,7 +74,8 @@ func newMCPArtifact(
 // mcp_proxy_endpoint_environments and placed on the environment's egress gateway. MCP proxies are never
 // undeployed, only deleted. Gateways store each artifact under its UUID.
 type MCPProxyKind struct {
-	db *gorm.DB
+	db        *gorm.DB
+	directory identityv1.Directory
 	// core reads the MCP server a proxy fronts, whose upstream decides where it may be placed.
 	core           modkit.CoreAPI
 	gatewayRepo    gwrepo.GatewayRepository
@@ -81,7 +91,7 @@ func NewMCPProxyKind(db *gorm.DB, core modkit.CoreAPI, gatewayRepo gwrepo.Gatewa
 	deploymentRepo gwrepo.DeploymentRepository, plans *SubscriptionPlans, events *GatewayEventsService,
 ) *MCPProxyKind {
 	return &MCPProxyKind{
-		db: db, core: core, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, plans: plans, events: events,
+		db: db, directory: nil, core: core, gatewayRepo: gatewayRepo, deploymentRepo: deploymentRepo, plans: plans, events: events,
 		load: func(ctx context.Context, a gwmodels.ArtifactRef) (*mcpArtifact, error) {
 			return loadMCPArtifact(ctx, gwtx.Or(ctx, db), a)
 		},
@@ -91,7 +101,7 @@ func NewMCPProxyKind(db *gorm.DB, core modkit.CoreAPI, gatewayRepo gwrepo.Gatewa
 // loadMCPArtifact finds the artifact's (endpoint, environment) binding; gorm.ErrRecordNotFound when it is gone.
 func loadMCPArtifact(ctx context.Context, tx *gorm.DB, artifact gwmodels.ArtifactRef) (*mcpArtifact, error) {
 	var binding gwmodels.MCPProxyEndpointEnvironment
-	if err := tx.Where("artifact_id = ?", artifact.ArtifactUUID).Take(&binding).Error; err != nil {
+	if err := tx.WithContext(ctx).Where("artifact_id = ? AND org_id = ?", artifact.ArtifactUUID, artifact.OUID).Take(&binding).Error; err != nil {
 		return nil, err
 	}
 	proxy, err := gwrepo.NewMCPProxyRepo(tx, nil).GetByUUID(ctx, binding.MCPProxyUUID.String(), artifact.OUID)
@@ -107,7 +117,19 @@ func loadMCPArtifact(ctx context.Context, tx *gorm.DB, artifact gwmodels.Artifac
 		if err != nil {
 			return nil, fmt.Errorf("failed to load proxy scopes: %w", err)
 		}
-		return newMCPArtifact(proxy, endpoint, &binding, scopes), nil
+		a := newMCPArtifact(proxy, endpoint, &binding, scopes)
+		var modes int64
+		if err := tx.WithContext(ctx).Model(&gwmodels.MCPProxyExternalAuth{}).Where("org_id = ? AND mcp_proxy_id = ?", artifact.OUID, proxy.UUID).Count(&modes).Error; err != nil {
+			return nil, fmt.Errorf("read MCP authorization mode: %w", err)
+		}
+		a.externalAuth = modes > 0
+		if mcpIdentityEnabled(endpoint.Configuration.Security) {
+			a.issuers, err = gwrepo.NewMCPProxyIssuerRepository(tx).ListByProxy(ctx, artifact.OUID, proxy.UUID)
+			if err != nil {
+				return nil, err
+			}
+		}
+		return a, nil
 	}
 	return nil, gorm.ErrRecordNotFound
 }
@@ -132,7 +154,12 @@ func (k *MCPProxyKind) GatewayArtifactID(artifact gwmodels.ArtifactRef) string {
 	return artifact.ArtifactUUID.String()
 }
 
+// Render validates without a placement; RenderOn receives the actual selected gateway from reconciliation.
 func (k *MCPProxyKind) Render(ctx context.Context, artifact gwmodels.ArtifactRef) (reconcile.Rendered, error) {
+	return k.RenderOn(ctx, artifact, uuid.Nil)
+}
+
+func (k *MCPProxyKind) RenderOn(ctx context.Context, artifact gwmodels.ArtifactRef, target uuid.UUID) (reconcile.Rendered, error) {
 	a, err := k.load(ctx, artifact)
 	if errors.Is(err, gorm.ErrRecordNotFound) {
 		return reconcile.Rendered{}, reconcile.ErrRecordGone
@@ -140,11 +167,61 @@ func (k *MCPProxyKind) Render(ctx context.Context, artifact gwmodels.ArtifactRef
 	if err != nil {
 		return reconcile.Rendered{}, err
 	}
-	content, err := renderMCPProxy(a.deployable, a.proxyHandle, a.scopes)
+	if a.externalAuth && len(a.issuers) == 0 && mcpIdentityEnabled(a.deployable.Configuration.Security) {
+		return reconcile.Rendered{}, reconcile.InputNotReady("no accepted MCP token issuer is configured; configure an issuer before redeploying")
+	}
+	var content string
+	if len(a.issuers) == 0 || !mcpIdentityEnabled(a.deployable.Configuration.Security) {
+		content, err = renderMCPProxy(a.deployable, a.proxyHandle, a.scopes)
+	} else {
+		var issuers []mcpRenderIssuer
+		issuers, err = k.renderIssuers(ctx, artifact, a, target)
+		if err == nil {
+			var deployment *MCPProxyDeploymentYAML
+			deployment, err = buildMCPProxyDeploymentWithIssuers(a.deployable, a.proxyHandle, a.scopes, issuers)
+			if err != nil {
+				// The build reads nothing: its error is the stored authorization, which a retry cannot fix.
+				err = reconcile.Permanent(err)
+			} else {
+				var raw []byte
+				raw, err = yaml.Marshal(deployment)
+				content = string(raw)
+			}
+		}
+	}
 	if err != nil {
-		return reconcile.Rendered{}, reconcile.Permanent(fmt.Errorf("%w: invalid MCP proxy configuration: %w", httpx.ErrInvalidInput, err))
+		if len(a.issuers) == 0 {
+			return reconcile.Rendered{}, reconcile.Permanent(fmt.Errorf("%w: invalid MCP proxy configuration: %w", httpx.ErrInvalidInput, err))
+		}
+		return reconcile.Rendered{}, err
 	}
 	return renderedDeployment(a.deployable.Handle, []byte(content)), nil
+}
+
+// Drifted uses the existing durable drift hook for trusted issuer (identity provider), manifest, gateway URL and binding changes,
+// including deferred activations and teardown. Failures queue a render too; they never select legacy policies.
+func (k *MCPProxyKind) Drifted(ctx context.Context, p gwmodels.Placement) (string, bool, error) {
+	a, err := k.load(ctx, p.ArtifactRef)
+	if err != nil {
+		return "", false, err
+	}
+	// A previous per-issuer deployment still needs replacing when its last issuer is deleted.
+	stored, err := k.deploymentRepo.GetPullable(ctx, p.OUID, p.ArtifactUUID, p.GatewayUUID.String())
+	if err != nil {
+		return "", false, err
+	}
+	if stored == nil {
+		return "", false, nil
+	}
+	if !a.externalAuth && len(a.issuers) == 0 && !bytes.Contains(stored.Content, []byte(mcpSystemIssuerAuthz)) {
+		return "", false, nil
+	}
+	rendered, err := k.RenderOn(ctx, p.ArtifactRef, p.GatewayUUID)
+	if err != nil {
+		//nolint:nilerr // queue a failed authorization render so its stale grant is withdrawn
+		return "MCP authorization inputs unavailable", true, nil
+	}
+	return "MCP authorization inputs changed", !bytes.Equal(stored.Content, rendered.Content), nil
 }
 
 // DescribeRenderError is the reason a binding shows for a failed render: CONTEXT_IN_USE for a context clash, the

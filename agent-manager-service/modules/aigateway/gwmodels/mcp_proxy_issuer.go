@@ -107,3 +107,12 @@ type MCPProxyToolRuleView struct {
 	ToolName string
 	Claims   []MCPToolClaim
 }
+
+// MCPProxyExternalAuth keeps an owner-configured proxy out of legacy Thunder fallback.
+// Removing its final issuer means no accepted issuers, rather than implicit Thunder trust.
+type MCPProxyExternalAuth struct {
+	OrgID        string    `gorm:"column:org_id;primaryKey"`
+	MCPProxyUUID uuid.UUID `gorm:"column:mcp_proxy_id;primaryKey"`
+}
+
+func (MCPProxyExternalAuth) TableName() string { return "mod_ai_gateway_mcp_proxy_external_auth" }

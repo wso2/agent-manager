@@ -384,8 +384,8 @@ BY = max(cards[k].y + cards[k].h for k in ("prov", "lproxy", "mproxy", "mmap")) 
 card("tmpl", "gateway", 975, BY, PW, "Template settings", "llm_provider_templates",
      "The gateway settings of a core template (token extraction). Built-ins' ship in code.",
      [("template_handle", "the core template"), ("configuration", "JSON")])
-card("scopes", "gateway", 1500, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools",
-     "Named permission on an MCP proxy, covering a set of tools.",
+card("scopes", "gateway", 1500, BY, TW, "MCP scope", "mcp_proxy_scopes, mcp_proxy_scope_tools, mcp_proxy_issuers, mcp_proxy_tool_rules, mcp_proxy_external_auth",
+     "Scopes and issuer claim rules per tool. Explicit issuer mode survives issuer deletion.",
      [("action", "unique per proxy"), ("tool_name", "one row per tool")])
 card("endpoint", "gateway", 1745, BY, 232, "MCP endpoint", "mcp_proxy_endpoints, mcp_proxy_endpoint_environments",
      "Where and how the proxy's MCP server is served. One per proxy in AMP 2.x, placed in the default environment.",

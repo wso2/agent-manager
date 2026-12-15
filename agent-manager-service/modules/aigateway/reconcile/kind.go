@@ -113,3 +113,27 @@ type DriftChecker interface {
 type ErrorDescriber interface {
 	DescribeRenderError(err error) string
 }
+
+// GatewayRenderer renders against the selected placement's trust and policy manifest.
+// Kinds without gateway-dependent inputs retain Render unchanged.
+type GatewayRenderer interface {
+	RenderOn(context.Context, gwmodels.ArtifactRef, uuid.UUID) (Rendered, error)
+}
+
+func renderOn(ctx context.Context, kind Kind, ref gwmodels.ArtifactRef, gateway uuid.UUID) (Rendered, error) {
+	if k, ok := kind.(GatewayRenderer); ok {
+		return k.RenderOn(ctx, ref, gateway)
+	}
+	return kind.Render(ctx, ref)
+}
+
+// RenderFailureHook withdraws a security-sensitive stale deployment while preserving its render queue.
+// Called inside the gateway lock and transaction; true asks the core to publish an undeploy event.
+type RenderFailureHook interface {
+	WithdrawOnRenderFailure(context.Context, *gorm.DB, gwmodels.ClaimedRender) (bool, error)
+}
+
+// RestoreValidator prevents restoring a revision that would revive revoked authorization.
+type RestoreValidator interface {
+	ValidateRestore(context.Context, gwmodels.ArtifactRef, uuid.UUID, []byte) error
+}

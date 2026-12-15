@@ -689,18 +689,21 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="989" y="1566"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
 </g>
 <g class="card" id="card-scopes">
-<rect x="1500" y="1416" width="215" height="182" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1500" y="1416" width="6" height="182" rx="3" fill="#7c3aed"/>
+<rect x="1500" y="1416" width="215" height="224" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1500" y="1416" width="6" height="224" rx="3" fill="#7c3aed"/>
 <text x="1514" y="1440" class="ctitle" fill="#0f172a">MCP scope</text>
 <text x="1514" y="1454" class="ctable">mcp_proxy_scopes,</text>
-<text x="1514" y="1468" class="ctable">mcp_proxy_scope_tools</text>
-<text x="1514" y="1490" class="cpurpose" fill="#0f172a">Named permission on an MCP</text>
-<text x="1514" y="1506" class="cpurpose" fill="#0f172a">proxy, covering a set of</text>
-<text x="1514" y="1522" class="cpurpose" fill="#0f172a">tools.</text>
-<line x1="1514" y1="1531" x2="1703" y2="1531" stroke="#e2e8f0"/>
-<text x="1514" y="1548"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1514" y="1564"><tspan class="fkey">action</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
-<text x="1514" y="1580"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one row per tool</tspan></text>
+<text x="1514" y="1468" class="ctable">mcp_proxy_scope_tools,</text>
+<text x="1514" y="1482" class="ctable">mcp_proxy_issuers,</text>
+<text x="1514" y="1496" class="ctable">mcp_proxy_tool_rules,</text>
+<text x="1514" y="1510" class="ctable">mcp_proxy_external_auth</text>
+<text x="1514" y="1532" class="cpurpose" fill="#0f172a">Scopes and issuer claim rules</text>
+<text x="1514" y="1548" class="cpurpose" fill="#0f172a">per tool. Explicit issuer mode</text>
+<text x="1514" y="1564" class="cpurpose" fill="#0f172a">survives issuer deletion.</text>
+<line x1="1514" y1="1573" x2="1703" y2="1573" stroke="#e2e8f0"/>
+<text x="1514" y="1590"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1514" y="1606"><tspan class="fkey">action</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
+<text x="1514" y="1622"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one row per tool</tspan></text>
 </g>
 <g class="card" id="card-endpoint">
 <rect x="1745" y="1416" width="232" height="242" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>

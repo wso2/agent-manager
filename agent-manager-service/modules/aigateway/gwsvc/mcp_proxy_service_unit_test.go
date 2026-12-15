@@ -112,6 +112,19 @@ func TestValidateMCPEndpoints_RejectsBothVariantsEnabled(t *testing.T) {
 	assert.ErrorIs(t, err, httpx.ErrInvalidInput)
 }
 
+// The renderer's own issuer policies are recognized by their display names, so a user policy cannot take them.
+func TestValidateMCPEndpoints_RejectsReservedPolicyDisplayName(t *testing.T) {
+	for _, name := range []string{mcpSystemIssuerAuthz, " amp ISSUER authorization ", mcpSystemBackendAuth} {
+		endpoint := endpointWith(nil)
+		endpoint.Policies = &[]gwmodels.MCPPolicy{{Name: mcpAuthzPolicyName, Version: mcpAuthzPolicyVersion, DisplayName: name}}
+		err := validateMCPEndpoints([]gwmodels.MCPProxyEndpointDTO{endpoint}, false)
+		assert.ErrorIs(t, err, httpx.ErrInvalidInput, name)
+	}
+	endpoint := endpointWith(nil)
+	endpoint.Policies = &[]gwmodels.MCPPolicy{{Name: mcpAuthzPolicyName, Version: mcpAuthzPolicyVersion, DisplayName: "Ledger authorization"}}
+	assert.NoError(t, validateMCPEndpoints([]gwmodels.MCPProxyEndpointDTO{endpoint}, false))
+}
+
 func TestValidateMCPEndpoints_RejectsDuplicateEnvironmentAcrossEndpoints(t *testing.T) {
 	first := endpointWith(nil)
 	first.ID = "primary"

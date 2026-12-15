@@ -53,19 +53,18 @@ func (s *agentConfigurationService) requireProxiesAcceptAgentIdentity(
 	checked := make(map[string]struct{}, len(proxiesByEnv))
 	for envName, proxy := range proxiesByEnv {
 		name := mcpProxyHandle(proxy)
-		if endpoint, _ := resolveMCPEndpointForEnv(proxy, envIDByName[envName]); endpoint != nil && !mcpIdentityEnabled(endpoint.Configuration.Security) {
+		if endpoint, _ := resolveMCPEndpointForEnv(proxy, envIDByName[envName]); endpoint == nil || !mcpIdentityEnabled(endpoint.Configuration.Security) {
 			return fmt.Errorf("%w: %s does not use OAuth (identity) security on its endpoint, so it cannot accept this agent's identity", httpx.ErrInvalidInput, name)
 		}
-		if _, done := checked[proxy.UUID.String()]; done {
-			continue
-		}
-		checked[proxy.UUID.String()] = struct{}{}
-		ok, err := s.mcpIssuerRepo.IssuerConfigured(ctx, ouID, proxy.UUID, agent.Identity.Issuer)
-		if err != nil {
-			return fmt.Errorf("failed to check the MCP proxy's accepted issuers: %w", err)
-		}
-		if !ok {
-			return fmt.Errorf("%w: %s does not accept tokens from this agent's identity provider; ask its owner to add it", httpx.ErrInvalidInput, name)
+		if _, done := checked[proxy.UUID.String()]; !done {
+			ok, err := s.mcpIssuerRepo.IssuerConfigured(ctx, ouID, proxy.UUID, agent.Identity.Issuer)
+			if err != nil {
+				return fmt.Errorf("failed to check the MCP proxy's accepted issuers: %w", err)
+			}
+			if !ok {
+				return fmt.Errorf("%w: %s does not accept tokens from this agent's identity provider; ask its owner to add it", httpx.ErrInvalidInput, name)
+			}
+			checked[proxy.UUID.String()] = struct{}{}
 		}
 	}
 	return nil

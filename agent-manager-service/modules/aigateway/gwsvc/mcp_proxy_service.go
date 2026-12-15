@@ -1266,6 +1266,13 @@ func validateMCPEndpoints(endpoints []gwmodels.MCPProxyEndpointDTO, unplacedAllo
 		if err := endpoint.Resilience.Validate(); err != nil {
 			return fmt.Errorf("%w: endpoint %q: %w", httpx.ErrInvalidInput, handle, err)
 		}
+		// The renderer recognizes its own issuer policies by these names, so a user policy may not take them.
+		for _, policy := range policiesFromPtr(endpoint.Policies) {
+			name := strings.TrimSpace(policy.DisplayName)
+			if strings.EqualFold(name, mcpSystemIssuerAuthz) || strings.EqualFold(name, mcpSystemBackendAuth) {
+				return fmt.Errorf("%w: endpoint %q: policy display name %q is reserved", httpx.ErrInvalidInput, handle, name)
+			}
+		}
 
 		if len(endpoint.Environments) == 0 && !unplacedAllowed {
 			return fmt.Errorf("%w: endpoint %q must target at least one environment", httpx.ErrInvalidInput, handle)
@@ -1462,7 +1469,15 @@ func (s *MCPProxyService) validateMCPEndpointPlacement(
 				needsSSRFGuard = true
 				continue
 			}
-			if identityRefuses(gateway, endpoint.Security) {
+			allowExternal := false
+			if identityRefuses(gateway, endpoint.Security) && proxyUUID != uuid.Nil && s.db != nil {
+				var trustErr error
+				allowExternal, trustErr = configuredIssuersTrustedOn(ctx, gwrepo.NewMCPProxyIssuerRepository(s.db), s.coreAPI, orgUUID, proxyUUID, gateway)
+				if trustErr != nil {
+					return nil, trustErr
+				}
+			}
+			if identityRefuses(gateway, endpoint.Security) && !allowExternal {
 				return nil, fmt.Errorf("%w: environment %s resolves to self-hosted gateway %s; use API key security",
 					errMCPIdentityOnSelfHostedGateway, envIDStr, gateway.Name)
 			}

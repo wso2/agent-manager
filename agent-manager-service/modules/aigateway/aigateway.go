@@ -26,6 +26,7 @@ package aigateway
 import (
 	"context"
 	"embed"
+	"encoding/json"
 	"fmt"
 	"io/fs"
 	"log/slog"
@@ -74,7 +75,7 @@ func (module) Manifest() modkit.Manifest {
 			{Name: mcpcatalogv1.ProxyDeleted.Name(), Description: "An organization's MCP proxy was deleted."},
 		},
 		Subscribes: []string{
-			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
+			modkit.EventAgentDeleted, modkit.EventAgentUpdated, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
 			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
@@ -154,6 +155,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		gwsvc.NewSubscriptionArtifacts(rt.DB()), broadcaster, broadcaster))
 	subscribeAgentTeardown(rt, gw.AgentGateway)
 	subscribeLLMProviders(rt, gw.LLMProviderDeploymentService)
+	gw.MCPProxyService.UseIdentityDirectory(gw.IdentityDirectory)
 	subscribeMCPServers(rt, gw.MCPProxyService, gw.MCPProxyIssuerRepository)
 	// Another module can list the organization's MCP proxies elsewhere (the AI Hub, on API portals): it reads them
 	// from this module, and is told when one is deleted, in the delete's transaction.
@@ -163,6 +165,19 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			return modkit.PublishTx(rt, ctx, tx, mcpcatalogv1.ProxyDeleted, d)
 		})
 	}
+	rt.Subscribe(modkit.EventAgentUpdated, func(ctx context.Context, e modkit.Event) error {
+		var d struct {
+			ID              string `json:"id"`
+			IdentityChanged bool   `json:"identityChanged"`
+		}
+		if err := json.Unmarshal(e.Data, &d); err != nil {
+			return err
+		}
+		if !d.IdentityChanged {
+			return nil
+		}
+		return gw.MCPProxyService.RedeployAgentMCPProxies(ctx, e.OrgID, d.ID)
+	})
 	gwapi.RegisterRoutes(gwapi.NewModuleRouter(rt), gw)
 	gwapi.RegisterInternalRoutes(gwapi.NewModuleInternalRouter(rt), gw)
 	(&gwmcp.Tools{

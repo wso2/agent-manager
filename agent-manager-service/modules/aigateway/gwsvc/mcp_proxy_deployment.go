@@ -338,7 +338,19 @@ func gatewayOrderKey(gateway *uuid.UUID) string {
 // rendered first, so a configuration that doesn't render is returned before any redeploy is queued.
 func (s *MCPProxyService) RedeployMCPProxy(ctx context.Context, proxy *gwmodels.MCPProxy, ouID string) error {
 	artifacts := mcpProxyArtifacts(proxy, ouID)
+	// Legacy callers retain validation before queueing. External authorization failures must
+	// reach the durable render queue so the failure hook can withdraw an older grant.
 	for _, artifact := range artifacts {
+		a, err := s.kind.load(ctx, artifact)
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			continue // already gone, as reconcile.ErrRecordGone below
+		}
+		if err != nil {
+			return err
+		}
+		if a.externalAuth || len(a.issuers) > 0 {
+			continue
+		}
 		if _, err := s.kind.Render(ctx, artifact); err != nil && !errors.Is(err, reconcile.ErrRecordGone) {
 			return err
 		}
@@ -346,7 +358,7 @@ func (s *MCPProxyService) RedeployMCPProxy(ctx context.Context, proxy *gwmodels.
 	var errs []error
 	for _, artifact := range artifacts {
 		errs = append(errs, s.core.MarkStale(ctx, artifact.Kind, ouID, artifact.ArtifactUUID, nil,
-			"the proxy's scopes changed"))
+			"the proxy's authorization inputs changed"))
 	}
 	return errors.Join(errs...)
 }
@@ -447,6 +459,10 @@ func renderMCPProxy(proxy *gwmodels.MCPProxy, proxyHandle string, scopes []gwmod
 }
 
 func buildMCPProxyDeploymentYAML(proxy *gwmodels.MCPProxy, proxyHandle string, scopes []gwmodels.MCPProxyScope) (*MCPProxyDeploymentYAML, error) {
+	return buildMCPProxyDeploymentWithIssuers(proxy, proxyHandle, scopes, nil)
+}
+
+func buildMCPProxyDeploymentWithIssuers(proxy *gwmodels.MCPProxy, proxyHandle string, scopes []gwmodels.MCPProxyScope, issuers []mcpRenderIssuer) (*MCPProxyDeploymentYAML, error) {
 	contextValue := "/"
 	if proxy.Configuration.Context != nil && strings.TrimSpace(*proxy.Configuration.Context) != "" {
 		contextValue = *proxy.Configuration.Context
@@ -470,7 +486,14 @@ func buildMCPProxyDeploymentYAML(proxy *gwmodels.MCPProxy, proxyHandle string, s
 	if err != nil {
 		return nil, err
 	}
-	policies = appendMCPIdentityAuthPolicies(policies, proxy.Configuration.Security, proxyHandle, scopes)
+	if len(issuers) > 0 && mcpIdentityEnabled(proxy.Configuration.Security) {
+		policies, err = appendMCPPerIssuerPolicies(policies, proxyHandle, scopes, issuers)
+		if err != nil {
+			return nil, err
+		}
+	} else {
+		policies = appendMCPIdentityAuthPolicies(policies, proxy.Configuration.Security, proxyHandle, scopes)
+	}
 	policies = appendMCPBackendAuthPolicy(policies, upstreamAuth)
 	policies = mergeMCPPoliciesForDeployment(normalizeMCPPoliciesForDeployment(policies))
 	handle := proxy.Handle
@@ -526,10 +549,17 @@ func appendMCPBackendAuthPolicy(policies []gwmodels.MCPPolicy, auth *gwmodels.Up
 
 	out := make([]gwmodels.MCPPolicy, 0, len(policies)+1)
 	out = append(out, policies...)
+	displayName := mcpBackendAuthPolicyDisplayName
+	for _, policy := range policies {
+		if policy.DisplayName == mcpSystemIssuerAuthz {
+			displayName = mcpSystemBackendAuth
+			break
+		}
+	}
 	out = append(out, gwmodels.MCPPolicy{
 		Name:        mcpBackendAuthPolicyName,
 		Version:     mcpBackendAuthPolicyVersion,
-		DisplayName: mcpBackendAuthPolicyDisplayName,
+		DisplayName: displayName,
 		Params: map[string]interface{}{
 			"request": map[string]interface{}{
 				"headers": []interface{}{headerParam},
@@ -689,7 +719,14 @@ func mergeMCPPoliciesForDeployment(policies []gwmodels.MCPPolicy) []gwmodels.MCP
 }
 
 func mcpPolicyIdentityKey(policy gwmodels.MCPPolicy) string {
-	return strings.TrimSpace(policy.Name) + "\x00" + strings.TrimSpace(policy.Version)
+	key := strings.TrimSpace(policy.Name) + "\x00" + strings.TrimSpace(policy.Version)
+	if policy.Name == mcpSetHeadersPolicyName && policy.DisplayName == mcpSystemBackendAuth {
+		return key + "\x00system-backend"
+	}
+	if policy.Name == mcpAuthzPolicyName && policy.DisplayName == mcpSystemIssuerAuthz && policy.ExecutionCondition != nil {
+		key += "\x00" + *policy.ExecutionCondition
+	}
+	return key
 }
 
 func mcpPolicyMergeStrategyFor(policyName string) mcpPolicyMergeStrategy {
