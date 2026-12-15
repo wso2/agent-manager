@@ -422,7 +422,8 @@ func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 		return channelConnected
 	}
 	var waiting int64
-	if err := db.Model(&planeMessage{}).Where("plane_id = ?", obsproto.SharedPlane).Count(&waiting).Error; err != nil || waiting == 0 {
+	live := db.Model(&planeMessage{}).Where("plane_id = ? AND (expires_at IS NULL OR expires_at > ?)", obsproto.SharedPlane, now.UTC())
+	if err := live.Count(&waiting).Error; err != nil || waiting == 0 {
 		return channelNotConnected
 	}
 	if waiting == 1 {

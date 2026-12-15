@@ -60,9 +60,10 @@ const (
 )
 
 // serve runs observability-query until ctx ends. It refuses to start while
-// the store's schema is behind this build. It serves at once from a good keys
-// file; without one it listens only once the core's keys are downloaded.
-// While the module is off, agent keys and reads are refused.
+// the store's schema is behind this build. It makes its signing key on its
+// first start and serves its public keys at once, while amp-api is down too;
+// reads wait for the keys that check user tokens. While the module is off,
+// the keys URL serves no key and reads are refused.
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
@@ -98,35 +99,35 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	if err != nil {
 		return err
 	}
-	if config("query.keys-url") == "" {
-		return coreAddressNotSet("query.keys-url")
-	}
-	keysURL, err := urlSetting(config, "query.keys-url")
-	if err != nil {
-		return err
-	}
 	users, idp, err := userTokens(config)
 	if err != nil {
 		return err
 	}
+	// With file login, user tokens are checked with amp-api's keys.
+	whose, keysURL := "the identity provider", idp.keysURL
+	if idp == (identityProvider{}) {
+		if config("query.keys-url") == "" {
+			return coreAddressNotSet("query.keys-url")
+		}
+		if keysURL, err = urlSetting(config, "query.keys-url"); err != nil {
+			return err
+		}
+		whose = "amp-api"
+	}
+	signer, err := query.LoadSigner(cmp.Or(config("query.signing-key-file"), obsinit.SigningKeyFile))
+	if err != nil {
+		return fmt.Errorf("observability: %s: %w", backends.EnvName("query.signing-key-file"), err)
+	}
+	signer.RefuseWhileOff(channel)
 	if b.SchemaReader != nil {
 		if err := checkSchema(ctx, b, config); err != nil {
 			return err
 		}
 	}
-	keys, ok := query.StartKeys(ctx, keysURL, cmp.Or(config("query.keys-file"), obsinit.KeysFile), channel, log)
-	if !ok {
-		return nil
-	}
-	users.Keys = keys
-	var idpKeys *query.Keys
-	if idp != (identityProvider{}) {
-		idpKeys = query.StartUserKeys(ctx, idp.keysURL, idp.issuer, log)
-		users.Keys = idpKeys
-	}
+	users.Keys = query.StartKeys(ctx, whose, keysURL, idp.issuer, log)
 	srv := &http.Server{
 		Addr:              cmp.Or(config("query.listen"), defaultListen),
-		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).Handler(),
+		Handler:           query.NewServer(traces, users, origins, log).RefuseWhileOff(channel).ServeKeys(signer).Handler(),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		WriteTimeout:      90 * time.Second,
@@ -142,8 +143,9 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
 	}
 	channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
+	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
 	go channel.Run(ctx)
-	go query.NewReporter(channel, b.Name, traces, keys, idpKeys, log).Run(ctx)
+	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
 	return listenAndServe(ctx, srv, ln)
 }
@@ -218,7 +220,7 @@ func newChannel(config func(string) string, log *slog.Logger) (*query.Channel, e
 
 // identityProvider is where an identity provider's public keys are: at
 // keysURL, or, when it is empty, where issuer's discovery document says. The
-// zero value is file login, which has none.
+// zero value is file login, whose keys are amp-api's at query.keys-url.
 type identityProvider struct {
 	keysURL string
 	issuer  string

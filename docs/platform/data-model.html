@@ -98,9 +98,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1080" y="2780" class="anote">Its tables are named mod_ai_hub_&lt;table&gt;.</text>
 <text x="1080" y="2798" class="anote">Subscription keys and webhook secret</text>
 <text x="1080" y="2816" class="anote">values are in Secrets, by path.</text>
-<text x="2550" y="2780" class="anote">Its tables are named mod_observability_&lt;table&gt;.</text>
-<text x="2550" y="2798" class="anote">Span content is in the trace store,</text>
-<text x="2550" y="2816" class="anote">outside this database.</text>
+<text x="2100" y="2720" class="anote">Its tables are named mod_observability_&lt;table&gt;. Span content is in the trace store, outside this database.</text>
 <text x="2402" y="1458" class="anote">No foreign keys: rows outlive what they describe.</text>
 <text x="2380" y="214" class="anote2">Referenced by secret_id from event</text>
 <text x="2380" y="233" class="anote2">destinations, LLM providers and MCP servers</text>
@@ -1165,7 +1163,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <line x1="1774" y1="2849" x2="2108" y2="2849" stroke="#e2e8f0"/>
 <text x="1774" y="2866"><tspan class="fkey">plane_id</tspan><tspan class="fnote" dx="7">shared</tspan></text>
 <text x="1774" y="2882"><tspan class="fkey">seq</tspan><tspan class="fnote" dx="7">the order sent</tspan></text>
-<text x="1774" y="2898"><tspan class="fkey">kind</tspan><tspan class="fnote" dx="7">agent.deleted</tspan></text>
+<text x="1774" y="2898"><tspan class="fkey">kind</tspan><tspan class="fnote" dx="7">agent.deleted | key.sign</tspan></text>
 <text x="1774" y="2914"><tspan class="fkey">expires_at</tspan><tspan class="fnote" dx="7">dropped unsent after</tspan></text>
 </g>
 <g class="card" id="card-obsrep">
@@ -1181,6 +1179,20 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2164" y="2882"><tspan class="fkey">store_reachable</tspan></text>
 <text x="2164" y="2898"><tspan class="fkey">newest_span</tspan></text>
 <text x="2164" y="2914"><tspan class="fkey">reported_at</tspan></text>
+</g>
+<g class="card" id="card-obskey">
+<rect x="2540" y="2748" width="280" height="184" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="2540" y="2748" width="6" height="184" rx="3" fill="#4d7c0f"/>
+<text x="2554" y="2772" class="ctitle" fill="#0f172a">Span key request</text>
+<text x="2554" y="2786" class="ctable">key_requests</text>
+<text x="2554" y="2808" class="cpurpose" fill="#0f172a">A call waiting for an agent's span key,</text>
+<text x="2554" y="2824" class="cpurpose" fill="#0f172a">which observability-query signs and</text>
+<text x="2554" y="2840" class="cpurpose" fill="#0f172a">seals to the call's one-time key.</text>
+<line x1="2554" y1="2849" x2="2808" y2="2849" stroke="#e2e8f0"/>
+<text x="2554" y="2866"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="2554" y="2882"><tspan class="fkey">slot</tspan><tspan class="fnote" dx="7">caps waiting calls per org</tspan></text>
+<text x="2554" y="2898"><tspan class="fkey">sealed_key</tspan><tspan class="fnote" dx="7">the signed key, sealed</tspan></text>
+<text x="2554" y="2914"><tspan class="fkey">created_at</tspan><tspan class="fnote" dx="7">dropped after a minute</tspan></text>
 </g>
 </svg>
 </body>

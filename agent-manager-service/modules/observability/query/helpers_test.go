@@ -17,7 +17,6 @@
 package query
 
 import (
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -27,16 +26,14 @@ import (
 // testNow is the tests' clock.
 var testNow = time.Date(2026, 11, 2, 12, 0, 0, 0, time.UTC)
 
-// loadKeys writes the signers' keys file and loads it.
-func loadKeys(t *testing.T, signers ...querytest.Signer) (*Keys, string) {
+// loadKeys holds the signers' public keys.
+func loadKeys(t *testing.T, signers ...querytest.Signer) *Keys {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "jwks.json")
-	querytest.WriteKeySet(t, path, signers...)
-	k, err := LoadKeys(path)
+	k, err := ParseKeys(querytest.KeySet(t, signers...))
 	if err != nil {
 		t.Fatal(err)
 	}
-	return k, path
+	return k
 }
 
 // fileLogin are the user tokens from file login that keys sign.

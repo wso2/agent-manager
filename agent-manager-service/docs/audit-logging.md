@@ -132,7 +132,7 @@ A module's actions carry its namespace, the module name in snake_case. Every mod
 
 ### Severity 4 — the events worth alerting on
 
-`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
+`authz:org-override`, and everything in `actionClass: credential` or `identity` with a mutating verb — notably `authn:login`, `role:*`, `group:*`, `user:*`, `agent-identity:*`, `agent-token:mint`, `observability:span_key:create`, `workload-credential:*`, `workload-token:exchange`, `event-destination:create` / `:update` / `:delete` / `:rotate-secret`, `identity_provider:*`, `oauth2_key:*`, `ai_gateway:api_key:create` / `:rotate` / `:revoke`, `ai_gateway:gateway_token:rotate` / `:revoke`, `ai_gateway:agent:set_a2a_proxy` / `:remove_a2a_proxy`, `ai_gateway:agent_identity:*`, and `ai_gateway:scope:*`. `ai_gateway:api_key:issue_test` is the deliberate exception: console Try-It keys are short-lived, so they rank as a notice.
 
 ## What is never recorded
 
@@ -328,7 +328,8 @@ The operations below emit a record describing what actually changed, not just th
 | API keys | `ai_gateway:api_key:issue_test` (console Try-It) | Fail-open |
 | Gateway tokens | `ai_gateway:gateway_token:rotate` / `:revoke` | Fail-closed |
 | Sign-in | `authn:login` (file-based login only; a refusal is fail-open, since it issues nothing) | Fail-closed |
-| Agent tokens | `agent-token:mint` | Fail-closed |
+| Agent tokens | `agent-token:mint` (`POST /agents/{agentName}/token`, and the MCP tool `create_external_agent` for the span key it returns) | Fail-closed |
+| Span keys | `observability:span_key:create` (`POST /observability/agents/{agentName}/span-key`) | Fail-closed |
 | Identity providers | `identity_provider:create` / `:update` / `:delete` (stores or removes the client registration credential) | Fail-closed |
 | OAuth2 keys | `oauth2_key:create` / `:update` / `:delete` / `:generate_token` (registers, changes or deletes a client at an identity provider, or issues an access token with one) | Fail-closed |
 | OAuth2 keys | `oauth2_key:rotate_registration_token` (reading a key made its identity provider rotate its stored registration token, or drop one it rejected; recorded alongside the read) | Fail-open |
@@ -514,6 +515,12 @@ AI Hub actions (`modules/aihub/aihub.go`, and `apiportal.go` for the portals), a
 | `ai_hub:webhook_secret:delete` | credential | 4 critical | — |
 | `ai_hub:webhook_secret:rotate` | credential | 4 critical | `version` |
 | `ai_hub:webhook_secret:version_delete` | credential | 4 critical | `version` |
+
+Observability actions (`modules/observability/observability.go`), all the module's manifest declares:
+
+| Action | Class | Severity | Detail keys |
+|---|---|---|---|
+| `observability:span_key:create` | credential | 4 critical | `agentName`, `expiresIn` |
 
 ### Sample records
 

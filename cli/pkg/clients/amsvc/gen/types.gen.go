@@ -7385,6 +7385,12 @@ type DeleteOAuth2KeyParams struct {
 	KeepClient *bool `form:"keepClient,omitempty" json:"keepClient,omitempty"`
 }
 
+// CreateSpanKeyParams defines parameters for CreateSpanKey.
+type CreateSpanKeyParams struct {
+	// Project Project handle.
+	Project string `form:"project" json:"project"`
+}
+
 // ListOrganizationsParams defines parameters for ListOrganizations.
 type ListOrganizationsParams struct {
 	// Limit Maximum number of results to return
@@ -7698,6 +7704,9 @@ type UpdateOAuth2KeyJSONRequestBody = OAuth2KeyDocument
 
 // GenerateOAuth2KeyTokenJSONRequestBody defines body for GenerateOAuth2KeyToken for application/json ContentType.
 type GenerateOAuth2KeyTokenJSONRequestBody = OAuth2KeyTokenRequest
+
+// CreateSpanKeyJSONRequestBody defines body for CreateSpanKey for application/json ContentType.
+type CreateSpanKeyJSONRequestBody = TokenRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = ProjectDocument

@@ -48,6 +48,10 @@ const (
 	KindAgentDeleted = "agent.deleted"
 	// KindHealthReport, from the plane, is its view of the trace store; its body is a Report.
 	KindHealthReport = "health.report"
+	// KindKeySign, from amp-api, asks for a span key to be signed; its body is a KeySign.
+	KindKeySign = "key.sign"
+	// KindKeySigned, from the plane, answers a key.sign; its body is a KeySigned.
+	KindKeySigned = "key.signed"
 	// KindConfirm, either way, says the message with the same ID was handled.
 	KindConfirm = "confirm"
 )

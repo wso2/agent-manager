@@ -25,8 +25,6 @@ import (
 	"crypto/x509"
 	"encoding/base64"
 	"errors"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 	"time"
@@ -39,7 +37,7 @@ import (
 
 func TestVerifyReadsTheOrganizationFromTheToken(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	if org, err := fileLogin(keys).verify(userToken(t, core, "acme"), testNow); err != nil || org != "acme-id" {
 		t.Errorf("verify = %q, %v; want acme-id", org, err)
 	}
@@ -57,7 +55,7 @@ func with(c jwt.MapClaims, claim string, v any) jwt.MapClaims {
 // one needs an organization and the permission to read traces.
 func TestVerifyRefusals(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	user := func() jwt.MapClaims { return querytest.User("acme", testNow) }
 	signed := func(claim string, v any) string { return core.Sign(t, with(user(), claim, v)) }
 	public, err := x509.MarshalPKIXPublicKey(&core.Key.PublicKey)
@@ -115,7 +113,7 @@ func TestVerifyRefusals(t *testing.T) {
 
 func TestVerifyRefusesATamperedPayload(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	parts := strings.Split(userToken(t, core, "acme"), ".")
 	payload, err := base64.RawURLEncoding.DecodeString(parts[1])
 	if err != nil {
@@ -129,7 +127,7 @@ func TestVerifyRefusesATamperedPayload(t *testing.T) {
 
 func TestVerifyAllowances(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	ahead := testNow.Add(30 * time.Second).Unix()
 	c := with(with(querytest.User("acme", testNow), "nbf", ahead), "iat", ahead)
 	c["aud"] = []string{"another-api", querytest.Audience}
@@ -145,7 +143,7 @@ func TestVerifyAllowances(t *testing.T) {
 // TestVerifyMatchesAudiencesAsTheCoreDoes: the token's audience, trimmed, matches an entry ending in * by prefix, any other exactly.
 func TestVerifyMatchesAudiencesAsTheCoreDoes(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	users := fileLogin(keys)
 	users.Audiences = []string{"urn:tenant:*", "amctl"}
 	for aud, want := range map[string]error{
@@ -162,25 +160,20 @@ func TestVerifyMatchesAudiencesAsTheCoreDoes(t *testing.T) {
 	}
 }
 
-// TestKeysAreReadOnlyFromMemory: with the keys file gone, known keys still
-// verify and an unknown kid is refused, so no token makes the service read
-// or fetch keys.
+// TestKeysAreReadOnlyFromMemory: an unknown kid is refused from memory, so no
+// token makes the service fetch keys.
 func TestKeysAreReadOnlyFromMemory(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
-	keys, path := loadKeys(t, core)
-	if err := os.Remove(path); err != nil {
-		t.Fatal(err)
-	}
+	keys := loadKeys(t, core)
 	if !verifies(t, keys, core) {
-		t.Error("a known key with the file gone: refused")
+		t.Error("a known key: refused")
 	}
 	if verifies(t, keys, querytest.NewSigner(t, "k9")) {
 		t.Error("an unknown kid: accepted")
 	}
 }
 
-func TestLoadKeysRefusesABadFile(t *testing.T) {
-	dir := t.TempDir()
+func TestParseKeysRefusesABadSet(t *testing.T) {
 	small, err := rsa.GenerateKey(rand.Reader, 1024)
 	if err != nil {
 		t.Fatal(err)
@@ -192,17 +185,10 @@ func TestLoadKeysRefusesABadFile(t *testing.T) {
 		"an encryption key": `{"keys":[` + jwkJSON(t, querytest.NewSigner(t, "k1"), "enc") + `]}`,
 		"a 1024-bit key":    `{"keys":[` + jwkJSON(t, querytest.Signer{Kid: "k1", Key: small}, "sig") + `]}`,
 	} {
-		path := filepath.Join(dir, strings.ReplaceAll(name, " ", "-"))
-		if err := os.WriteFile(path, []byte(body), 0o644); err != nil {
-			t.Fatal(err)
-		}
-		_, err := LoadKeys(path)
+		_, err := ParseKeys([]byte(body))
 		if err == nil || strings.Contains(err.Error(), "secret-response-body") {
-			t.Errorf("%s: LoadKeys = %v, want a refusal that doesn't print the file", name, err)
+			t.Errorf("%s: ParseKeys = %v, want a refusal that doesn't print the set", name, err)
 		}
-	}
-	if _, err := LoadKeys(filepath.Join(dir, "missing")); err == nil {
-		t.Error("a missing file: loaded")
 	}
 }
 

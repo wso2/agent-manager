@@ -162,8 +162,8 @@ jobs:
       # In every overlay combination amp keeps only the control part: amp-api
       # and amp-init mount no data-plane folder and get no store setting, and
       # observability-query never mounts amp-api's data. Each data-plane
-      # folder is mounted read-only by its readers alone, but for the keys
-      # folder, which observability-query writes. Only observability-init's
+      # folder is mounted read-only by its readers alone, but for the signing
+      # key folder, which observability-query alone mounts and writes. Only observability-init's
       # environment skips the check of amp-api's certificate, which init
       # copies into observability-query's settings alone.
       - name: Check what amp and the data plane mount
@@ -204,20 +204,26 @@ jobs:
               | select(startswith("STACK_") | not)' <<<"$cfg")" = ""
             test "$(jq -r '.services["amp-api"].environment | keys | map(select(startswith("AMP_"))) | join(",")' <<<"$cfg")" = AMP_CONFIG,AMP_DATA_DIR,AMP_MODULES
             test -z "$(mounts observability-query | grep -E '^amp-(data|secrets|shared-secrets):' || true)"
+            # The image gives observability-query its signing key folder, so
+            # observability-init doesn't mount it.
+            test -z "$(mounts observability-init | grep '^observability-signing:' || true)"
             # Who mounts what: each folder by its reader, read-only; the
             # credential step alone writes the credential, and
-            # observability-query alone the keys file the collector reads.
+            # observability-query alone mounts its signing key folder.
             test "$(jq -r '.services | to_entries[] | .key as $s | .value.volumes[]?
               | select(.type == "volume" and ((.source // "") | startswith("observability-")))
               | "\($s) \(.source) \(.read_only // false)"' <<<"$cfg" | grep -v '^observability-init ' | grep -v '^clickhouse observability-store-files true$' | sort)" = \
               "$(printf '%s\n' \
                 'observability-credential observability-query-credential false' \
                 'observability-migrate observability-migrate-files true' \
-                'observability-query observability-keys false' \
                 'observability-query observability-query-credential true' \
                 'observability-query observability-query-files true' \
-                'otel-collector observability-collector-files true' \
-                'otel-collector observability-keys true' | sort)"
+                'observability-query observability-signing false' \
+                'otel-collector observability-collector-files true' | sort)"
+            # The collector reaches observability-query's keys URL on an
+            # internal network only the two join.
+            test "$(jq -r '.networks["observability-keys"].internal' <<<"$cfg")" = true
+            test "$(jq -r '.services | to_entries[] | select((.value.networks // {}) | has("observability-keys")) | .key' <<<"$cfg" | sort | xargs)" = "observability-query otel-collector"
             # The gateway keys: amp-api writes both folders; the collector
             # reads only the public keys and gateway-runtime only its key.
             test "$(jq -r '.services | to_entries[] | .key as $s | .value.volumes[]?
@@ -286,6 +292,8 @@ jobs:
           test "$(jq -r '.services["observability-init"].environment.MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE' <<<"$cfg")" = /run/secrets/observability-query-credential
           test "$(jq -r '[.services | to_entries[] | select(.value.secrets) | .key] | join(",")' <<<"$cfg")" = observability-query
           test "$(jq -r '.services["observability-query"].secrets[0] | "\(.source) \(.uid):\(.gid) \(.mode)"' <<<"$cfg")" = "observability-query-credential 1000:1000 0400"
+          # Only observability-query mounts its signing key folder, which its image makes.
+          test "$(jq -r '.services | to_entries[] | select(any(.value.volumes[]?; .source == "observability-signing")) | .key' <<<"$cfg")" = observability-query
           test -z "$(jq -r '.services[].environment // {} | tostring' <<<"$cfg" | grep sample-credential || true)"
           test "$(jq -r '[.services[].ports[]?.host_ip] | unique | join(",")' <<<"$cfg")" = 127.0.0.1
           # The same services as the main stack's, but for their mounts,
@@ -391,7 +399,7 @@ jobs:
       # observability-init's environment without the file owners: the runner
       # is not root).
       # Then checks each reader's settings and has the stack's collector
-      # image validate the collector's config with a sample keys file.
+      # image validate the collector's config, with a sample gateway keys file.
       - name: Validate the files amp-observability init writes
         run: |
           set -euo pipefail
@@ -428,6 +436,9 @@ jobs:
           for f in "$migrate" "$query"; do
             test -z "$(grep -v '^#' "$f" | cut -d: -f1 | grep -iE 'password|secret|token' || true)"
           done
+          # The collector checks agent keys at observability-query's keys URL.
+          grep -q 'jwks_url: .*http://observability-query:8080/keys' "$work/out/collector/config.yaml"
+          grep -q 'issuer_url: .*amp-obs-plane' "$work/out/collector/config.yaml"
           mkdir "$work/keys"
           openssl genrsa -out "$work/key.pem" 2048 2>/dev/null
           n="$(openssl rsa -in "$work/key.pem" -noout -modulus | cut -d= -f2 |
@@ -435,7 +446,6 @@ jobs:
           printf '{"keys":[{"kty":"RSA","kid":"sample","use":"sig","alg":"RS256","n":"%s","e":"AQAB"}]}\n' "$n" > "$work/keys/jwks.json"
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$work/out/collector:/etc/otelcol-contrib:ro" \
-            -v "$work/keys:/amp/keys:ro" \
             -v "$work/keys:/amp/gateway-keys:ro" \
             "$image" validate --config /etc/otelcol-contrib/config.yaml
           # Without the gateways' keys file, as the data plane on its own runs
@@ -446,6 +456,5 @@ jobs:
           test -z "$(grep -E '4319|gateway-keys|oidc/gateway' "$work/solo/collector/config.yaml" || true)"
           docker run --rm --user "$(id -u):$(id -g)" \
             -v "$work/solo/collector:/etc/otelcol-contrib:ro" \
-            -v "$work/keys:/amp/keys:ro" \
             "$image" validate --config /etc/otelcol-contrib/config.yaml
         shell: bash

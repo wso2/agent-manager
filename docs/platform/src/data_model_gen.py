@@ -533,10 +533,13 @@ card("hpub", "hub", 740, 0, HW, "Listing", "publications, publication_contents",
 OW = 360
 card("obsdel", "obs", 1760, 0, OW, "Plane message", "plane_messages, plane_states",
      "A message that waits for observability-query to confirm it on its WebSocket, such as a deleted agent. A plane's row numbers its messages.",
-     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted"), ("expires_at", "dropped unsent after")])
+     [("plane_id", "shared"), ("seq", "the order sent"), ("kind", "agent.deleted | key.sign"), ("expires_at", "dropped unsent after")])
 card("obsrep", "obs", 2150, 0, OW, "Trace store health", "reports",
      "observability-query's last report of the trace store's health, one row per instance. Aggregates only.",
      [("instance", "PK"), ("store_reachable", ""), ("newest_span", ""), ("reported_at", "")])
+card("obskey", "obs", 2540, 0, 280, "Span key request", "key_requests",
+     "A call waiting for an agent's span key, which observability-query signs and seals to the call's one-time key.",
+     [("slot", "caps waiting calls per org"), ("sealed_key", "the signed key, sealed"), ("created_at", "dropped after a minute")])
 
 if OUT == "--tables":
     for name in sorted({t for cd in cards.values() for t in cd.tables()}):
@@ -589,10 +592,10 @@ area_boxes["modules"] = [R_X0, m_b[1], R_X1, bottom]
 area_boxes["providers"][3] = area_boxes["gateway"][3] = bottom
 MID_BOTTOM = bottom
 HY = bottom + 22 + 58
-for k in ("hsub", "hwhs", "hportal", "obsdel", "obsrep"):
+for k in ("hsub", "hwhs", "hportal", "obsdel", "obsrep", "obskey"):
     cards[k].y = HY
 cards["hpub"].y = HY + cards["hportal"].h + 44
-h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep"])
+h_b = bbox(["hsub", "hwhs", "hportal", "hpub", "obsdel", "obsrep", "obskey"])
 area_boxes["hub"] = [LEFT_X0, h_b[1], 1700, h_b[3]]
 area_boxes["obs"] = [1730, h_b[1], R_X1, h_b[3]]
 DY = h_b[3] + 22 + 58
@@ -832,13 +835,12 @@ def render_svg(viewbox=None, width=None):
     out.append(f'<text x="{mb[0] + 180}" y="{mb[1] + 30}" class="anote">Core tables; module-owned tables are mod_&lt;module&gt;_&lt;table&gt;.</text>')
     notes = [(cards["hportal"], area_boxes["hub"], ["Its tables are named mod_ai_hub_<table>.",
                                                  "Subscription keys and webhook secret",
-                                                 "values are in Secrets, by path."]),
-             (cards["obsrep"], area_boxes["obs"], ["Its tables are named mod_observability_<table>.",
-                                                   "Span content is in the trace store,",
-                                                   "outside this database."])]
+                                                 "values are in Secrets, by path."])]
     for last, box, lines in notes:
         for i, ln in enumerate(lines):
             out.append(f'<text x="{last.x + last.w + 40}" y="{box[1] + 90 + i * 18}" class="anote">{esc(ln)}</text>')
+    ob = area_boxes["obs"]
+    out.append(f'<text x="{ob[0] + 370}" y="{ob[1] + 30}" class="anote">Its tables are named mod_observability_&lt;table&gt;. Span content is in the trace store, outside this database.</text>')
     ab = area_boxes["audit"]
     out.append(f'<text x="{ab[0] + 380}" y="{ab[1] + 30}" class="anote">No foreign keys: rows outlive what they describe.</text>')
     sc = cards["secret"]

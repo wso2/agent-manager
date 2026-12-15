@@ -1,6 +1,7 @@
 module: observability
 # The observability module's control part keeps no trace content: only the
-# messages that wait for an observability plane and its health reports.
+# messages that wait for an observability plane, the calls that wait for a
+# span key and the plane's health reports.
 tables:
 
   # One row per observability plane a message was made for. seq is its newest
@@ -29,6 +30,24 @@ tables:
       - {name: created_at, type: time}
     primary_key: [id]
     indexes: [[plane_id, seq]]
+
+  # One row per call waiting for a span key, deleted when the call ends. The
+  # call asks the plane on the channel and reads sealed_key here: the signed
+  # key sealed to a one-time key pair only that call holds, written by the
+  # amp-api copy the plane answered. Each row takes one of its organization's
+  # slots, so the unique (org_id, slot) caps waiting calls across amp-api
+  # copies.
+  - name: mod_observability_key_requests
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: slot, type: int}
+      - {name: plane_id, type: text, size: 64}
+      - {name: sealed_key, type: longtext, nullable: true}
+      - {name: created_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, slot]]
+    indexes: [[created_at]]
 
   # observability-query's last report of the trace store's health, one row
   # per instance; Health shows the newest. Aggregates only, never span content.

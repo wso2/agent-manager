@@ -63,7 +63,7 @@ func TestReportKeepsEachInstancesLatest(t *testing.T) {
 	assert.Nil(t, rows[0].NewestSpan, "a later report clears what it no longer says")
 	assert.Equal(t, obsproto.ErrorTimeout, rows[0].Error)
 
-	// A keys file stamped ahead by the writer's clock is 0 seconds old, and a
+	// A negative keys age, from a clock that is ahead, is 0 seconds, and a
 	// report forgets an instance silent for over a day.
 	require.NoError(t, db.Save(&healthReport{Instance: "gone", Store: "clickhouse", ReportedAt: time.Now().UTC().Add(-keepReports - time.Minute)}).Error)
 	require.NoError(t, reportAs(h, "q-1", obsproto.Report{Store: "clickhouse", KeysFileAgeSeconds: -2}))
@@ -93,14 +93,14 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 	assert.Equal(t, map[string]any{
 		"store": "clickhouse", "instance": "q-0", "reportedAt": now.Add(-10 * time.Second), "keysFileAgeSeconds": int64(5),
 		"storeReachable": true, "newestSpan": span,
-		"otel-collector": "newest span 1 min ago", "keys": "loaded or fetched 15 s ago",
+		"otel-collector": "newest span 1 min ago", "keys": "fetched 15 s ago",
 	}, h.health(ctx, now))
 
 	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &yes, KeysFileAgeSeconds: 3600, ReportedAt: now.Add(-10 * time.Second)})
 	got := h.health(ctx, now.Add(2*time.Minute))
 	assert.ElementsMatch(t, []string{reportIsStale, keysAreStale, noRecentSpans}, got["notes"])
 	assert.Equal(t, "no spans in the last day", got["otel-collector"])
-	assert.Equal(t, "loaded or fetched 1 h ago at the last report", got["keys"])
+	assert.Equal(t, "fetched 1 h ago at the last report", got["keys"])
 
 	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &no, Error: obsproto.ErrorTimeout, ReportedAt: now})
 	got = h.health(ctx, now)
@@ -113,38 +113,38 @@ func TestHealthShowsTheNewestReport(t *testing.T) {
 	put(healthReport{Instance: "q-0", Store: "clickhouse", StoreReachable: &no, ReportedAt: now})
 	assert.Equal(t, map[string]any{
 		"store": "clickhouse", "instance": "q-0", "reportedAt": now, "keysFileAgeSeconds": int64(0), "storeReachable": false,
-		"otel-collector": "unknown: the store didn't answer", "keys": "loaded or fetched 0 s ago",
+		"otel-collector": "unknown: the store didn't answer", "keys": "fetched 0 s ago",
 	}, h.health(ctx, now))
 
 	// A store with no reachability check and no newest span says nothing of the collector.
 	put(healthReport{Instance: "q-0", Store: "memory", KeysFileAgeSeconds: 12, ReportedAt: now})
 	got = h.health(ctx, now)
 	assert.Equal(t, "unknown: the store reports no newest span", got["otel-collector"])
-	assert.Equal(t, "loaded or fetched 12 s ago", got["keys"])
+	assert.Equal(t, "fetched 12 s ago", got["keys"])
 
 	// The last good fetch has aged since a recent report; only its age in the
 	// report makes it stale, so a missed report doesn't.
 	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 20, ReportedAt: now.Add(-30 * time.Second)})
 	got = h.health(ctx, now)
-	assert.Equal(t, "loaded or fetched 50 s ago", got["keys"])
+	assert.Equal(t, "fetched 50 s ago", got["keys"])
 	assert.Nil(t, got["notes"])
 	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 30, ReportedAt: now.Add(-60 * time.Second)})
 	got = h.health(ctx, now)
-	assert.Equal(t, "loaded or fetched 1 min ago", got["keys"])
+	assert.Equal(t, "fetched 1 min ago", got["keys"])
 	assert.Nil(t, got["notes"])
 	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 601, ReportedAt: now.Add(-60 * time.Second)})
 	got = h.health(ctx, now)
-	assert.Equal(t, "loaded or fetched 11 min ago", got["keys"])
+	assert.Equal(t, "fetched 11 min ago", got["keys"])
 	assert.ElementsMatch(t, []string{keysAreStale}, got["notes"])
 
 	// Past a stale report the keys may have been fetched since, so their age
 	// is only as reported; a report stamped ahead adds nothing.
 	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 20, ReportedAt: now.Add(-20 * time.Minute)})
 	got = h.health(ctx, now)
-	assert.Equal(t, "loaded or fetched 20 s ago at the last report", got["keys"])
+	assert.Equal(t, "fetched 20 s ago at the last report", got["keys"])
 	assert.ElementsMatch(t, []string{reportIsStale}, got["notes"])
 	put(healthReport{Instance: "q-0", Store: "clickhouse", KeysFileAgeSeconds: 20, ReportedAt: now.Add(time.Minute)})
-	assert.Equal(t, "loaded or fetched 20 s ago", h.health(ctx, now)["keys"])
+	assert.Equal(t, "fetched 20 s ago", h.health(ctx, now)["keys"])
 }
 
 // TestAge: whole seconds, minutes, hours or days, never negative.

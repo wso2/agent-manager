@@ -177,8 +177,8 @@ func (b brokenStore) NewestSpan(context.Context, time.Time, time.Time) (time.Tim
 // TestReporterReportsOnceConnected: the first report follows the channel opening, not the report interval, and goes on the channel.
 func TestReporterReportsOnceConnected(t *testing.T) {
 	f, c, _ := newFakeAmp(t)
-	keys, _ := loadKeys(t, querytest.NewSigner(t, "k1"))
-	r := NewReporter(c, "memory", memory.New(), keys, nil, slog.New(slog.DiscardHandler))
+	keys := loadKeys(t, querytest.NewSigner(t, "k1"))
+	r := NewReporter(c, "memory", memory.New(), keys, slog.New(slog.DiscardHandler))
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	go r.Run(ctx)
@@ -194,11 +194,11 @@ func TestReporterReportsOnceConnected(t *testing.T) {
 func TestReporterReportsAggregatesOnly(t *testing.T) {
 	_, c, _ := newFakeAmp(t)
 	core := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, core)
+	keys := loadKeys(t, core)
 	now := time.Now()
 	traces := memory.New()
 	traces.Add(botScope, store.Trace{TraceID: "t"}, store.SpanDetails{SpanID: "s", StartTime: now.Add(-time.Hour), Attributes: map[string]any{"prompt": "secret-span-content"}})
-	r := NewReporter(c, "memory", traces, keys, nil, slog.New(slog.DiscardHandler))
+	r := NewReporter(c, "memory", traces, keys, slog.New(slog.DiscardHandler))
 	r.now = func() time.Time { return now }
 
 	rep := r.report(context.Background())
@@ -239,28 +239,26 @@ func TestReporterReportsAggregatesOnly(t *testing.T) {
 	}
 }
 
-// TestReporterCountsIdentityProviderKeysNeverFetched: while the identity
-// provider's keys never arrive, the reported age grows from start, however
-// fresh amp-api's keys are; once they arrive, amp-api's age is reported.
-func TestReporterCountsIdentityProviderKeysNeverFetched(t *testing.T) {
+// TestReporterCountsKeysNeverFetched: while the keys that check user tokens
+// never arrive, the reported age grows from start; once they arrive, their
+// fetch's age is reported.
+func TestReporterCountsKeysNeverFetched(t *testing.T) {
 	_, c, _ := newFakeAmp(t)
-	keys, _ := loadKeys(t, querytest.NewSigner(t, "k1"))
-	userKeys := NewKeys("")
-	r := NewReporter(c, "memory", emptyStore{}, keys, userKeys, slog.New(slog.DiscardHandler))
-	start := userKeys.checkedAt()
+	keys := NewKeys()
+	r := NewReporter(c, "memory", emptyStore{}, keys, slog.New(slog.DiscardHandler))
+	start := keys.checkedAt()
 	if since := time.Since(start); since < 0 || since > time.Minute {
 		t.Fatalf("keys never fetched count from %v, want when they were made", start)
 	}
 	for _, after := range []time.Duration{time.Minute, 11 * time.Minute} {
 		now := start.Add(after)
-		keys.set(keys.keys, now.Add(-10*time.Second))
 		r.now = func() time.Time { return now }
 		if got := r.report(context.Background()).KeysFileAgeSeconds; got != int64(after.Seconds()) {
 			t.Errorf("%v after start: age = %d, want %d", after, got, int64(after.Seconds()))
 		}
 	}
-	userKeys.set(keys.keys, r.now())
+	keys.set(loadKeys(t, querytest.NewSigner(t, "k1")).keys, r.now().Add(-10*time.Second))
 	if got := r.report(context.Background()).KeysFileAgeSeconds; got != 10 {
-		t.Errorf("identity provider's keys just fetched: age = %d, want amp-api's 10", got)
+		t.Errorf("keys just fetched: age = %d, want 10", got)
 	}
 }

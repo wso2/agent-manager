@@ -41,6 +41,13 @@ func queueDB(t *testing.T) *gorm.DB {
 	dsn := "file:" + filepath.Join(t.TempDir(), "amp.db") + "?_pragma=busy_timeout(5000)&_txlock=immediate&_time_format=sqlite"
 	db, err := gorm.Open(sqlitedialect.Open(dsn), &gorm.Config{Logger: logger.Discard})
 	require.NoError(t, err)
+	migrate(t, db)
+	return db
+}
+
+// migrate runs the module's SQLite migrations on db.
+func migrate(t *testing.T, db *gorm.DB) {
+	t.Helper()
 	files, err := fs.Glob(migrations, "migrations/sqlite/*.sql")
 	require.NoError(t, err)
 	require.NotEmpty(t, files)
@@ -49,7 +56,6 @@ func queueDB(t *testing.T) *gorm.DB {
 		require.NoError(t, err)
 		require.NoError(t, db.Exec(string(sql)).Error)
 	}
-	return db
 }
 
 // IDs as the core writes them.

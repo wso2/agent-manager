@@ -20,6 +20,18 @@ CREATE TABLE mod_observability_plane_messages (
 );
 CREATE INDEX idx_mod_observability_plane_messages_plane_id_seq ON mod_observability_plane_messages (plane_id, seq);
 
+CREATE TABLE mod_observability_key_requests (
+    id UUID NOT NULL,
+    org_id UUID NOT NULL,
+    slot INTEGER NOT NULL,
+    plane_id VARCHAR(64) NOT NULL,
+    sealed_key TEXT,
+    created_at TIMESTAMPTZ NOT NULL,
+    CONSTRAINT pk_mod_observability_key_requests PRIMARY KEY (id),
+    CONSTRAINT uq_mod_observability_key_requests_org_id_slot UNIQUE (org_id, slot)
+);
+CREATE INDEX idx_mod_observability_key_requests_created_at ON mod_observability_key_requests (created_at);
+
 CREATE TABLE mod_observability_reports (
     instance VARCHAR(255) NOT NULL,
     store VARCHAR(64) NOT NULL,

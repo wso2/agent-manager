@@ -40,7 +40,7 @@ import (
 )
 
 // serveEnv points serve at the ClickHouse at CLICKHOUSE_TEST_URL, as the
-// reader login, with a keys file of core's key; it skips when that is unset.
+// reader login, with core's key at the keys URL; it skips when that is unset.
 func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Helper()
 	url := os.Getenv("CLICKHOUSE_TEST_URL")
@@ -48,8 +48,10 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 		t.Skip("CLICKHOUSE_TEST_URL is not set")
 	}
 	clearSettings(t)
-	keys := filepath.Join(t.TempDir(), "jwks.json")
-	querytest.WriteKeySet(t, keys, core)
+	keys := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		_, _ = w.Write(querytest.KeySet(t, core))
+	}))
+	t.Cleanup(keys.Close)
 	ln, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
 		t.Fatal(err)
@@ -64,9 +66,8 @@ func serveEnv(t *testing.T, core querytest.Signer) string {
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_URL", url)
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 	t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_PASSWORD_FILE", writeFile(t, "reader-password", os.Getenv("AMP_CLICKHOUSE_READER_PASSWORD")))
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_FILE", keys)
-	// Nothing answers here, so serve keeps the keys file's keys.
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", "http://127.0.0.1:1/jwks.json")
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_SIGNING_KEY_FILE", filepath.Join(t.TempDir(), "signing-key.pem"))
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", keys.URL)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_LISTEN", addr)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", testCredential+"\n"))
 	return addr

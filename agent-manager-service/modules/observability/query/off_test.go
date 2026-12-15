@@ -17,10 +17,8 @@
 package query
 
 import (
-	"context"
 	"log/slog"
 	"net/http"
-	"strings"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -60,67 +58,6 @@ func signalled(ch <-chan struct{}) bool {
 	}
 }
 
-// TestKeysVerifyNothingWhileTheModuleIsOff: while the module is off, the keys
-// file and the keys in use hold a key that verifies no token, and their age
-// stays as it was; once it is on, amp-api's keys are downloaded back.
-func TestKeysVerifyNothingWhileTheModuleIsOff(t *testing.T) {
-	signer := querytest.NewSigner(t, "k1")
-	core := newKeyServer(t, querytest.KeySet(t, signer))
-	log, logs := jsonLog()
-	keys, path := loadKeys(t, signer)
-	checked := keys.checkedAt()
-	module := newFakeModule()
-	kf := newKeyFetcher("amp-api", core.URL, keysInterval, keys, log)
-	kf.module = module
-	ctx := context.Background()
-
-	module.turn(true)
-	kf.Fetch(ctx)
-	if verifies(t, keys, signer) {
-		t.Fatal("amp-api's key still verifies tokens while the module is off")
-	}
-	if strings.Contains(string(readFile(t, path)), `"k1"`) {
-		t.Errorf("keys file = %s, want only the key that verifies nothing", readFile(t, path))
-	}
-	if !keys.checkedAt().Equal(checked) {
-		t.Errorf("checked at %v, want the keys' age kept at %v", keys.checkedAt(), checked)
-	}
-	downloads := core.downloads.Load()
-	kf.Fetch(ctx)
-	if core.downloads.Load() != downloads {
-		t.Error("downloaded amp-api's keys while the module is off")
-	}
-	if n := strings.Count(logs.String(), "the module is off"); n != 1 {
-		t.Errorf("logged the module off %d times, want once:\n%s", n, logs.String())
-	}
-
-	module.turn(false)
-	kf.Fetch(ctx)
-	if !verifies(t, keys, signer) {
-		t.Error("amp-api's key doesn't verify tokens once the module is on")
-	}
-}
-
-// TestKeyFetcherRunsAtOnceWhenTheModuleTurns: Run doesn't wait out its
-// interval when the module turns off or on.
-func TestKeyFetcherRunsAtOnceWhenTheModuleTurns(t *testing.T) {
-	signer := querytest.NewSigner(t, "k1")
-	core := newKeyServer(t, querytest.KeySet(t, signer))
-	log, _ := jsonLog()
-	keys, _ := loadKeys(t, signer)
-	module := newFakeModule()
-	kf := newKeyFetcher("amp-api", core.URL, time.Hour, keys, log)
-	kf.module = module
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
-	go kf.Run(ctx)
-
-	module.turn(true)
-	waitFor(t, func() bool { return !verifies(t, keys, signer) }, "the key that verifies nothing")
-	module.turn(false)
-	waitFor(t, func() bool { return verifies(t, keys, signer) }, "amp-api's keys back")
-}
-
 // waitFor fails the test unless cond holds within 5 seconds.
 func waitFor(t *testing.T, cond func() bool, what string) {
 	t.Helper()
@@ -137,7 +74,7 @@ func waitFor(t *testing.T, cond func() bool, what string) {
 // module is off, even with a good token, and is served again once it is on.
 func TestReadsAreRefusedWhileTheModuleIsOff(t *testing.T) {
 	signer := querytest.NewSigner(t, "k1")
-	keys, _ := loadKeys(t, signer)
+	keys := loadKeys(t, signer)
 	module := newFakeModule()
 	srv := NewServer(memory.New(), fileLogin(keys), nil, slog.New(slog.DiscardHandler)).RefuseWhileOff(module)
 	srv.now = func() time.Time { return testNow }

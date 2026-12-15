@@ -21,9 +21,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
-	"fmt"
 	"math/big"
-	"os"
 	"slices"
 	"strings"
 	"sync"
@@ -37,7 +35,7 @@ import (
 // maxTokenBytes caps a bearer token; a user token lists all its permissions.
 const maxTokenBytes = 16 << 10
 
-// minKeyBits is the smallest RSA key the keys file may hold.
+// minKeyBits is the smallest RSA key a downloaded key set may hold.
 const minKeyBits = 2048
 
 // issueSkew is how far ahead of this host's clock a token's iat and nbf may
@@ -53,40 +51,34 @@ var (
 	errNoKeys = errors.New("no public keys yet")
 )
 
-// Keys are the public keys that verify tokens: the core's, kept in the keys
-// file, or an identity provider's, in memory only. Each good key set fetched
-// replaces them. A token's key is looked up in memory only, so an unknown kid
-// never makes the service read or fetch.
+// Keys are the public keys that verify user tokens: amp-api's or an identity
+// provider's, in memory only. Each good key set fetched replaces them. A
+// token's key is looked up in memory only, so an unknown kid never makes the
+// service fetch.
 type Keys struct {
-	path  string
 	ready chan struct{}
 	once  sync.Once
 
 	mu   sync.RWMutex
 	keys map[string]*rsa.PublicKey
-	// checked is when the keys were last loaded or fetched good, or made
-	// before that.
+	// checked is when the keys were last fetched good, or made before that.
 	checked time.Time
 }
 
-// NewKeys holds no key until a good key set is fetched, into the file at path
-// if it names one; until then their age counts from now.
-func NewKeys(path string) *Keys {
-	return &Keys{path: path, ready: make(chan struct{}), checked: time.Now()}
+// NewKeys holds no key until a good key set is fetched; until then their age
+// counts from now.
+func NewKeys() *Keys {
+	return &Keys{ready: make(chan struct{}), checked: time.Now()}
 }
 
-// LoadKeys reads the keys file at path; it fails when the file is missing or
-// holds no usable key.
-func LoadKeys(path string) (*Keys, error) {
-	k := NewKeys(path)
-	b, err := os.ReadFile(path)
+// ParseKeys holds the keys of a JWK Set; it fails when the set holds no
+// usable key.
+func ParseKeys(set []byte) (*Keys, error) {
+	keys, err := parseKeySet(set)
 	if err != nil {
-		return nil, fmt.Errorf("keys file: %w", err)
+		return nil, err
 	}
-	keys, err := parseKeySet(b)
-	if err != nil {
-		return nil, fmt.Errorf("keys file %s: %w", path, err)
-	}
+	k := NewKeys()
 	k.set(keys, time.Now())
 	return k, nil
 }
@@ -94,19 +86,15 @@ func LoadKeys(path string) (*Keys, error) {
 // Ready is closed once the keys hold a good set.
 func (k *Keys) Ready() <-chan struct{} { return k.ready }
 
-// set makes keys the keys in use, good as of at; a zero at keeps the last.
+// set makes keys the keys in use, good as of at.
 func (k *Keys) set(keys map[string]*rsa.PublicKey, at time.Time) {
 	k.mu.Lock()
-	k.keys = keys
-	if !at.IsZero() {
-		k.checked = at
-	}
+	k.keys, k.checked = keys, at
 	k.mu.Unlock()
 	k.once.Do(func() { close(k.ready) })
 }
 
-// checkedAt is when the keys were last loaded or fetched good, or made before
-// that.
+// checkedAt is when the keys were last fetched good, or made before that.
 func (k *Keys) checkedAt() time.Time {
 	k.mu.RLock()
 	defer k.mu.RUnlock()
