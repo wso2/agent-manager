@@ -163,7 +163,24 @@ describe("ConfigureBuildDrawer A2A interface", () => {
       }),
     );
 
-    expect(screen.getByLabelText(/Base Path/)).toHaveValue("/v1");
+    expect(screen.getByLabelText("Base Path (optional)")).toHaveValue("/v1");
+    fireEvent.click(screen.getByRole("button", { name: "Update build configuration" }));
+
+    await waitFor(() => expect(mutate).toHaveBeenCalled());
+    expect(submittedBody().inputInterface).toEqual({ type: "HTTP", port: 9099, basePath: "/v1" });
+  });
+
+  // The selected card still fires onSelect, and a reset there would clear the saved base path.
+  it("keeps an A2A agent's base path when its selected card is clicked again", async () => {
+    renderDrawer(
+      makeAgent({
+        agentType: { type: "agent-api", subType: "a2a-agent" },
+        inputInterface: { type: "HTTP", port: 9099, basePath: "/v1" },
+      }),
+    );
+
+    fireEvent.click(screen.getByText("A2A agent"));
+    expect(screen.getByLabelText("Base Path (optional)")).toHaveValue("/v1");
     fireEvent.click(screen.getByRole("button", { name: "Update build configuration" }));
 
     await waitFor(() => expect(mutate).toHaveBeenCalled());
@@ -178,7 +195,7 @@ describe("ConfigureBuildDrawer A2A interface", () => {
       }),
     );
 
-    fireEvent.change(screen.getByLabelText(/Base Path/), { target: { value: "" } });
+    fireEvent.change(screen.getByLabelText("Base Path (optional)"), { target: { value: "" } });
     fireEvent.click(screen.getByRole("button", { name: "Update build configuration" }));
 
     await waitFor(() => expect(mutate).toHaveBeenCalled());
@@ -194,7 +211,7 @@ describe("ConfigureBuildDrawer A2A interface", () => {
     );
 
     expect(screen.getByText(/JSON-RPC at/).textContent).toContain("/rpc");
-    fireEvent.change(screen.getByLabelText(/Base Path/), { target: { value: "/v1" } });
+    fireEvent.change(screen.getByLabelText("Base Path (optional)"), { target: { value: "/v1" } });
     expect(screen.getByText(/Both A2A transports at/).textContent).toContain("/v1");
   });
 
@@ -206,7 +223,7 @@ describe("ConfigureBuildDrawer A2A interface", () => {
       }),
     );
 
-    fireEvent.change(screen.getByLabelText(/Base Path/), { target: { value: "//v1" } });
+    fireEvent.change(screen.getByLabelText("Base Path (optional)"), { target: { value: "//v1" } });
     fireEvent.click(screen.getByRole("button", { name: "Update build configuration" }));
 
     // The custom API section's (collapsed) Base Path field shares the error.

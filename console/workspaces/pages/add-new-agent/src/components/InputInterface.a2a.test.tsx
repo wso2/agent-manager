@@ -63,8 +63,18 @@ describe("InputInterface for an A2A agent", () => {
     render(<Harness />);
     fireEvent.click(screen.getByText("A2A agent"));
 
-    fireEvent.change(screen.getByLabelText(/Base Path/), { target: { value: "/v1" } });
+    fireEvent.change(screen.getByLabelText("Base Path (optional)"), { target: { value: "/v1" } });
 
     expect(screen.getByText(/Both A2A transports at/).textContent).toContain("/v1");
+  });
+
+  it("keeps the typed base path when A2A is clicked again", () => {
+    render(<Harness />);
+    fireEvent.click(screen.getByText("A2A agent"));
+    fireEvent.change(screen.getByLabelText("Base Path (optional)"), { target: { value: "/v1" } });
+
+    fireEvent.click(screen.getByText("A2A agent"));
+
+    expect(screen.getByTestId("basePath").textContent).toBe('"/v1"');
   });
 });

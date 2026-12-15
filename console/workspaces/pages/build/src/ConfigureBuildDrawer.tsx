@@ -428,7 +428,8 @@ export function ConfigureBuildDrawer({
             basePath: "/",
           } : {}),
           // "/" would publish an A2A agent's bindings at the root; empty keeps /rpc and /rest.
-          ...(value === "A2A" ? {
+          // Clicking the selected card again keeps the base path the agent already has.
+          ...(value === "A2A" && prevData.interfaceType !== "A2A" ? {
             openApiPath: "",
             basePath: "",
           } : {}),
@@ -766,6 +767,7 @@ export function ConfigureBuildDrawer({
                         <Box>
                           <TextInput
                             label="Port"
+                            id="customPort"
                             placeholder="8080"
                             required={formData.interfaceType === "CUSTOM"}
                             value={formData.port ?? ""}
@@ -790,6 +792,7 @@ export function ConfigureBuildDrawer({
                         <TextInput
                           maxLength={INPUT_LIMITS.PATH}
                           label="Base Path"
+                          id="customBasePath"
                           placeholder="/"
                           required={formData.interfaceType === "CUSTOM"}
                           fullWidth
@@ -814,6 +817,7 @@ export function ConfigureBuildDrawer({
                       <Box>
                         <TextInput
                           label="Port"
+                          id="a2aPort"
                           placeholder="9099"
                           required={formData.interfaceType === "A2A"}
                           value={formData.port ?? ""}
@@ -836,7 +840,8 @@ export function ConfigureBuildDrawer({
                       <Box>
                         <TextInput
                           maxLength={INPUT_LIMITS.PATH}
-                          label="Base Path"
+                          label="Base Path (optional)"
+                          id="a2aBasePath"
                           placeholder="/rpc and /rest"
                           fullWidth
                           size="small"

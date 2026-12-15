@@ -141,7 +141,8 @@ export const InputInterface = ({
           } : {}),
           // "/" is the custom API default; for A2A it would publish both bindings at the
           // root, so an A2A agent starts with no base path: /rpc and /rest.
-          ...(value === "A2A" ? { basePath: "" } : {}),
+          // Clicking the selected card again keeps what was typed.
+          ...(value === "A2A" && prevData.interfaceType !== "A2A" ? { basePath: "" } : {}),
         };
         return newData;
       });
@@ -302,7 +303,7 @@ export const InputInterface = ({
               </Grid>
               <Grid size={{ xs: 12, md: 6, xl: 4 }}>
                 <TextInput
-                  label="Base Path"
+                  label="Base Path (optional)"
                   id="a2aBasePath"
                   maxLength={INPUT_LIMITS.PATH}
                   hideCharacterCount={(formData.basePath?.length ?? 0) < INPUT_LIMITS.PATH}
