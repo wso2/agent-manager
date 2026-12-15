@@ -33,8 +33,9 @@ import (
 
 func TestProvideAuthMiddlewareAdvertisesResourceSpecificMetadata(t *testing.T) {
 	middleware := ProvideAuthMiddleware(config.Config{
-		AuthHeader:      "Authorization",
-		ServerPublicURL: "https://api.example.com/",
+		AuthHeader:                "Authorization",
+		ServerPublicURL:           "https://api.example.com/",
+		OAuthAuthorizationServers: []string{"https://idp.example.com"},
 	})
 	handler := middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
 
@@ -60,6 +61,27 @@ func TestProvideAuthMiddlewareAdvertisesResourceSpecificMetadata(t *testing.T) {
 				t.Fatalf("expected challenge to advertise %q, got %q", tc.want, challenge)
 			}
 		})
+	}
+}
+
+// With no authorization server (file sign-in) the metadata document answers
+// 503, so the challenge must not point at it.
+func TestProvideAuthMiddlewareOmitsMetadataWithoutAuthorizationServer(t *testing.T) {
+	middleware := ProvideAuthMiddleware(config.Config{
+		AuthHeader:      "Authorization",
+		ServerPublicURL: "https://api.example.com/",
+	})
+	handler := middleware(http.HandlerFunc(func(http.ResponseWriter, *http.Request) {}))
+
+	for _, path := range []string{"/api/v1/projects", "/mcp"} {
+		rec := httptest.NewRecorder()
+		handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, nil))
+		if rec.Code != http.StatusUnauthorized {
+			t.Fatalf("%s: expected 401, got %d", path, rec.Code)
+		}
+		if challenge := rec.Header().Get("WWW-Authenticate"); strings.Contains(challenge, "resource_metadata") {
+			t.Errorf("%s: challenge %q points at metadata that answers 503", path, challenge)
+		}
 	}
 }
 

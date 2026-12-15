@@ -76,6 +76,13 @@ func protectedResourceMetadataHandler(mcpResource bool, modules Modules) http.Ha
 			return
 		}
 		if len(cfg.OAuthAuthorizationServers) == 0 {
+			// File sign-in has no authorization server by design: the 503 is
+			// the answer, not a fault, so it is not logged as one.
+			if cfg.AuthMode == config.AuthModeFile {
+				logger.GetLogger(r.Context()).Debug("file sign-in has no authorization server; protected resource metadata not served")
+				http.Error(w, "protected resource metadata not configured", http.StatusServiceUnavailable)
+				return
+			}
 			logger.GetLogger(r.Context()).Error("OAUTH_AUTHORIZATION_SERVERS is not configured; cannot serve protected resource metadata")
 			http.Error(w, "protected resource metadata not configured", http.StatusServiceUnavailable)
 			return
