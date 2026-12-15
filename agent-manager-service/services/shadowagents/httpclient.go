@@ -126,7 +126,7 @@ func (responseTooLarge) Error() string { return "response larger than the allowe
 func (responseTooLarge) NonRetriable() {}
 
 // maxBody stops reading every reply after MaxJSONBody bytes or
-// MaxReplyObjects JSON objects. It is part of the transport, so it also
+// MaxReplyValues JSON values. It is part of the transport, so it also
 // bounds the replies the AWS, Azure and Microsoft Entra SDKs read and decode
 // themselves.
 type maxBody struct{ next http.RoundTripper }
@@ -140,13 +140,13 @@ func (t maxBody) RoundTrip(req *http.Request) (*http.Response, error) {
 }
 
 // limitedBody is a reply body that fails with ErrResponseTooLarge past
-// MaxJSONBody bytes, and with ErrTooManyObjects past MaxReplyObjects
-// objects. It sees the body after the transport has decompressed it, so a
+// MaxJSONBody bytes, and with ErrTooManyValues past MaxReplyValues
+// values. It sees the body after the transport has decompressed it, so a
 // compressed reply counts at its full size.
 type limitedBody struct {
-	body    io.ReadCloser
-	read    int64
-	objects objectCounter
+	body   io.ReadCloser
+	read   int64
+	values valueCounter
 }
 
 func (b *limitedBody) Read(p []byte) (int, error) {
@@ -157,10 +157,10 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 	if b.read > MaxJSONBody {
 		return n - int(min(b.read-MaxJSONBody, int64(n))), ErrResponseTooLarge
 	}
-	// Check 2: the reply holds more objects than any reply may hold.
-	b.objects.add(p[:n])
-	if b.objects.n > MaxReplyObjects {
-		return n, ErrTooManyObjects
+	// Check 2: the reply holds more values than any reply may hold.
+	b.values.add(p[:n])
+	if b.values.n > MaxReplyValues {
+		return n, ErrTooManyValues
 	}
 	return n, err
 }
@@ -168,14 +168,14 @@ func (b *limitedBody) Read(p []byte) (int, error) {
 func (b *limitedBody) Close() error { return b.body.Close() }
 
 // TooLargeCallError returns the call error for a reply larger than
-// MaxJSONBody or holding more than MaxReplyObjects objects, or nil when err
+// MaxJSONBody or holding more than MaxReplyValues values, or nil when err
 // is neither. Like NotPublicCallError, it matches the text too, for SDKs
 // that keep only the text of the error they wrap.
 func TooLargeCallError(err error) *CallError {
 	if err == nil {
 		return nil
 	}
-	for _, limit := range []error{ErrResponseTooLarge, ErrTooManyObjects} {
+	for _, limit := range []error{ErrResponseTooLarge, ErrTooManyValues} {
 		if errors.Is(err, limit) || strings.Contains(err.Error(), limit.Error()) {
 			return &CallError{Outcome: models.ShadowCallFailed, Message: limit.Error()}
 		}

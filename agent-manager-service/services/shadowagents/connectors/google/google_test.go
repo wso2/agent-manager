@@ -144,7 +144,7 @@ func TestScanRequests(t *testing.T) {
 		paths := map[string]bool{}
 		for _, r := range f.requests("engines") {
 			assert.Equal(t, http.MethodGet, r.Method)
-			assert.Equal(t, "100", r.Query.Get("pageSize"))
+			assert.Equal(t, "20", r.Query.Get("pageSize"))
 			assert.Empty(t, r.Query.Get("filter"))
 			assert.Equal(t, "application/json", r.Header.Get("Accept"))
 			paths[r.Path] = true

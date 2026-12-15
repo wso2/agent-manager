@@ -47,7 +47,7 @@ const (
 // Bounds.
 const (
 	maxARMPages   = 100 // ARM list pages (1,000 items per page typical)
-	maxAgentPages = 100 // Foundry /agents and /assistants pages of 100
+	maxAgentPages = 500 // Foundry /agents and /assistants pages of 20
 )
 
 // Call names, recorded per scope (subscription, account, project).

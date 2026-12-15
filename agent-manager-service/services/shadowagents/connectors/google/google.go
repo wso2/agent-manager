@@ -53,8 +53,10 @@ const discoveryHost = "us-central1"
 const (
 	// enginesPageSize: no default or maximum is documented for
 	// reasoningEngines.list; a project holds at most 100 Agent Platform
-	// resources per region, so 100 lists a region in one page.
-	enginesPageSize = 100
+	// resources per region, so 5 pages list a region. Each engine carries
+	// its class methods' JSON schemas, so a page of 100 could hold more
+	// values than one reply may (sa.MaxReplyValues).
+	enginesPageSize = 20
 	// registryPageSize is Agent Registry's "Maximum pagination size 100".
 	registryPageSize = 100
 
