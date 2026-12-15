@@ -117,6 +117,9 @@ import (
 //			UpdateGatewayFunc: func(gateway *gwmodels.Gateway) error {
 //				panic("mock out the UpdateGateway method")
 //			},
+//			WithContextFunc: func(ctx context.Context) gwrepo.GatewayRepository {
+//				panic("mock out the WithContext method")
+//			},
 //			WithTxFunc: func(tx *gorm.DB) gwrepo.GatewayRepository {
 //				panic("mock out the WithTx method")
 //			},
@@ -225,6 +228,9 @@ type GatewayRepositoryMock struct {
 
 	// UpdateGatewayFunc mocks the UpdateGateway method.
 	UpdateGatewayFunc func(gateway *gwmodels.Gateway) error
+
+	// WithContextFunc mocks the WithContext method.
+	WithContextFunc func(ctx context.Context) gwrepo.GatewayRepository
 
 	// WithTxFunc mocks the WithTx method.
 	WithTxFunc func(tx *gorm.DB) gwrepo.GatewayRepository
@@ -428,6 +434,11 @@ type GatewayRepositoryMock struct {
 			// Gateway is the gateway argument value.
 			Gateway *gwmodels.Gateway
 		}
+		// WithContext holds details about calls to the WithContext method.
+		WithContext []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+		}
 		// WithTx holds details about calls to the WithTx method.
 		WithTx []struct {
 			// Tx is the tx argument value.
@@ -467,6 +478,7 @@ type GatewayRepositoryMock struct {
 	lockTransaction                              sync.RWMutex
 	lockUpdateActiveStatus                       sync.RWMutex
 	lockUpdateGateway                            sync.RWMutex
+	lockWithContext                              sync.RWMutex
 	lockWithTx                                   sync.RWMutex
 }
 
@@ -1586,6 +1598,38 @@ func (mock *GatewayRepositoryMock) UpdateGatewayCalls() []struct {
 	mock.lockUpdateGateway.RLock()
 	calls = mock.calls.UpdateGateway
 	mock.lockUpdateGateway.RUnlock()
+	return calls
+}
+
+// WithContext calls WithContextFunc.
+func (mock *GatewayRepositoryMock) WithContext(ctx context.Context) gwrepo.GatewayRepository {
+	if mock.WithContextFunc == nil {
+		panic("GatewayRepositoryMock.WithContextFunc: method is nil but GatewayRepository.WithContext was just called")
+	}
+	callInfo := struct {
+		Ctx context.Context
+	}{
+		Ctx: ctx,
+	}
+	mock.lockWithContext.Lock()
+	mock.calls.WithContext = append(mock.calls.WithContext, callInfo)
+	mock.lockWithContext.Unlock()
+	return mock.WithContextFunc(ctx)
+}
+
+// WithContextCalls gets all the calls that were made to WithContext.
+// Check the length with:
+//
+//	len(mockedGatewayRepository.WithContextCalls())
+func (mock *GatewayRepositoryMock) WithContextCalls() []struct {
+	Ctx context.Context
+} {
+	var calls []struct {
+		Ctx context.Context
+	}
+	mock.lockWithContext.RLock()
+	calls = mock.calls.WithContext
+	mock.lockWithContext.RUnlock()
 	return calls
 }
 

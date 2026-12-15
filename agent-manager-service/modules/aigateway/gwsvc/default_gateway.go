@@ -98,7 +98,7 @@ func (s *DefaultGatewaySeeder) Seed(ctx context.Context) error {
 			"name", s.cfg.Name, "registered", gateway.Vhost, "configured", s.cfg.Vhost)
 	}
 
-	if err := s.ensureSecretDelivery(gateway); err != nil {
+	if err := s.ensureSecretDelivery(ctx, gateway); err != nil {
 		return err
 	}
 	return s.ensureToken(ctx, gateway, token, prefix)
@@ -114,7 +114,7 @@ func (s *DefaultGatewaySeeder) registerProperties() map[string]interface{} {
 
 // ensureSecretDelivery sets the gateway's secret delivery to the configured one, so changing the setting takes
 // effect on the next start. The gateway's other properties are kept.
-func (s *DefaultGatewaySeeder) ensureSecretDelivery(gateway *gwmodels.Gateway) error {
+func (s *DefaultGatewaySeeder) ensureSecretDelivery(ctx context.Context, gateway *gwmodels.Gateway) error {
 	want := s.cfg.SecretDelivery
 	if want == "" || gateway.SecretDelivery() == want {
 		return nil
@@ -125,7 +125,7 @@ func (s *DefaultGatewaySeeder) ensureSecretDelivery(gateway *gwmodels.Gateway) e
 	}
 	properties[gwmodels.SecretDeliveryProperty] = want
 	gateway.Properties = properties
-	if err := s.repo.UpdateGateway(gateway); err != nil {
+	if err := s.repo.WithContext(ctx).UpdateGateway(gateway); err != nil {
 		return fmt.Errorf("default gateway: set its secret delivery: %w", err)
 	}
 	s.logger.Info("Set the default gateway's secret delivery", "name", s.cfg.Name, "gatewayID", gateway.UUID,

@@ -29,6 +29,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
@@ -68,6 +69,7 @@ func newSecretsFixture(t *testing.T, syncDeployments func() ([]gwmodels.GatewayS
 	}
 	secrets := gwtest.NewSecrets()
 	require.NoError(t, secrets.Put(context.Background(), ouID, "agents/test/auth", "test-credential"))
+	gatewayRepo.WithContextFunc = func(context.Context) gwrepo.GatewayRepository { return gatewayRepo }
 	deploymentRepo := &gwrepomocks.DeploymentRepositoryMock{
 		ListContentForGatewayFunc: func(_ context.Context, org, gw string, ids []uuid.UUID) ([]gwmodels.GatewayDeploymentContent, error) {
 			require.Equal(t, ouID, org)
@@ -93,7 +95,7 @@ func newSecretsFixture(t *testing.T, syncDeployments func() ([]gwmodels.GatewayS
 	}
 }
 
-func noDeployments() ([]gwmodels.GatewaySyncRow, error) { return nil, nil }
+func noDeployments() ([]gwmodels.GatewaySyncRow, error) { return []gwmodels.GatewaySyncRow{}, nil }
 
 func failingDeployments() ([]gwmodels.GatewaySyncRow, error) {
 	return nil, errors.New("database unavailable")

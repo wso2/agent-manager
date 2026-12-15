@@ -33,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gatewaytoken"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconfig"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 )
 
@@ -214,6 +215,7 @@ func TestDefaultGatewaySeederAppliesSecretDelivery(t *testing.T) {
 		},
 		UpdateGatewayFunc: func(g *gwmodels.Gateway) error { updated = g; return nil },
 	}
+	repo.WithContextFunc = func(context.Context) gwrepo.GatewayRepository { return repo }
 	s := NewDefaultGatewaySeeder(cfg, NewPlatformGatewayService(repo), repo, seedPlatform(t), discardLogger())
 	require.NoError(t, s.Seed(context.Background()))
 

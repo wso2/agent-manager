@@ -38,11 +38,13 @@ import (
 
 // gatewayWithDelivery is a gateway repository holding one gateway, gw-1, with the given secret delivery.
 func gatewayWithDelivery(delivery string) *gwrepomocks.GatewayRepositoryMock {
-	return &gwrepomocks.GatewayRepositoryMock{
+	repo := &gwrepomocks.GatewayRepositoryMock{
 		GetByUUIDFunc: func(string) (*gwmodels.Gateway, error) {
 			return &gwmodels.Gateway{OUID: "ou-1", Properties: map[string]interface{}{gwmodels.SecretDeliveryProperty: delivery}}, nil
 		},
 	}
+	repo.WithContextFunc = func(context.Context) gwrepo.GatewayRepository { return repo }
+	return repo
 }
 
 // secretFixture is a gateway, gw-1 in ou-1, with one deployed A2A agent whose upstream auth is the secret at ref.
@@ -70,7 +72,7 @@ func newSecretFixture(t *testing.T, delivery string) secretFixture {
 		},
 		ListForGatewaySyncFunc: func(_ context.Context, ouID, gatewayID string) ([]gwmodels.GatewaySyncRow, error) {
 			if ouID != "ou-1" || gatewayID != "gw-1" {
-				return nil, nil
+				return []gwmodels.GatewaySyncRow{}, nil
 			}
 			return []gwmodels.GatewaySyncRow{
 				{ArtifactRef: artifact, DeploymentID: deploymentID.String(), State: gwmodels.GatewaySyncStateDeployed},
@@ -467,6 +469,7 @@ func TestGatewaySecretsNeedTheGateway(t *testing.T) {
 	} {
 		t.Run(name, func(t *testing.T) {
 			f := newSecretFixture(t, gwmodels.SecretDeliveryReference)
+			tc.repo.WithContextFunc = func(context.Context) gwrepo.GatewayRepository { return tc.repo }
 			f.svc.gatewayRepo = tc.repo
 			ctx := context.Background()
 
@@ -554,12 +557,26 @@ func TestCoreProviderReferenceLifecycle(t *testing.T) {
 	}
 	setCredential("first-credential")
 	artifact := gwmodels.ArtifactRef{ArtifactUUID: id, Kind: gwmodels.KindLLMProvider, OUID: "ou-1"}
+	// The second provider was deleted after its deployment was listed.
+	gone := gwmodels.ArtifactRef{ArtifactUUID: uuid.New(), Kind: gwmodels.KindLLMProvider, OUID: "ou-1"}
+	goneID := uuid.New()
 	repo := &gwrepomocks.DeploymentRepositoryMock{
 		ListForGatewaySyncFunc: func(context.Context, string, string) ([]gwmodels.GatewaySyncRow, error) {
-			return []gwmodels.GatewaySyncRow{{ArtifactRef: artifact, DeploymentID: deploymentID.String(), State: gwmodels.GatewaySyncStateDeployed}}, nil
+			return []gwmodels.GatewaySyncRow{
+				{ArtifactRef: gone, DeploymentID: goneID.String(), State: gwmodels.GatewaySyncStateDeployed},
+				{ArtifactRef: artifact, DeploymentID: deploymentID.String(), State: gwmodels.GatewaySyncStateDeployed},
+			}, nil
 		},
-		ListContentForGatewayFunc: func(context.Context, string, string, []uuid.UUID) ([]gwmodels.GatewayDeploymentContent, error) {
-			return []gwmodels.GatewayDeploymentContent{{ArtifactRef: artifact, DeploymentID: deploymentID, Content: []byte("spec: {context: /p}")}}, nil
+		ListContentForGatewayFunc: func(_ context.Context, _, _ string, ids []uuid.UUID) ([]gwmodels.GatewayDeploymentContent, error) {
+			var contents []gwmodels.GatewayDeploymentContent
+			for _, requested := range ids {
+				ref := artifact
+				if requested == goneID {
+					ref = gone
+				}
+				contents = append(contents, gwmodels.GatewayDeploymentContent{ArtifactRef: ref, DeploymentID: requested, Content: []byte("spec: {context: /p}")})
+			}
+			return contents, nil
 		},
 	}
 	svc := NewGatewayInternalAPIService(nil, nil, nil, repo, nil, gatewayWithDelivery(gwmodels.SecretDeliveryReference), core, gwtest.NewSecrets(), gatewayKinds())
@@ -574,6 +591,9 @@ func TestCoreProviderReferenceLifecycle(t *testing.T) {
 		assert.Contains(t, string(got[0].Content), secretPlaceholder(handle))
 		assert.NotContains(t, string(got[0].Content), want)
 		value, err := svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", handle)
+		calls := repo.ListContentForGatewayCalls()
+		require.NotEmpty(t, calls)
+		assert.Equal(t, []uuid.UUID{deploymentID}, calls[len(calls)-1].DeploymentIDs)
 		require.NoError(t, err)
 		assert.Equal(t, want, value)
 		return handle

@@ -127,7 +127,7 @@ A gateway sends its spans to the observability collector with a gateway key, a s
 
 The gateway property `secretDelivery` controls how Agent Manager delivers upstream credentials for LLM providers, LLM proxies, MCP servers and A2A agents. Existing gateways default to `inline`, which places the credential in the artifact's auth value.
 
-Set `properties.secretDelivery` to `reference` when registering or updating a gateway to keep credentials out of fetched artifacts. Configure the gateway's encryption provider before enabling this mode. For the bundled gateway, set `module.ai_gateway.default_gateway_secret_delivery` in `amp.yaml` or `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY` in the service environment. The service applies the setting at startup.
+Set `properties.secretDelivery` to `reference` when registering or updating a gateway to keep credentials out of fetched artifacts. Configure the gateway's encryption provider before enabling this mode. For the bundled gateway, set `default_gateway_secret_delivery` under `config` in the `modules` entry named `ai-gateway` in `amp.yaml` or `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY` in the service environment. On each startup the service overwrites the bundled gateway’s stored delivery mode with this setting, which defaults to `inline`.
 
 In reference mode the gateway receives a placeholder such as `{{ secret "amp-<id>-<version>" }}`. It uses its registration token to call two endpoints.
 
