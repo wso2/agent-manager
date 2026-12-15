@@ -37,12 +37,14 @@ from amp_shadow_runner.httpclient import DEFAULT_TIMEOUT, HttpClient
 from amp_shadow_runner.publish import (
     LEFT_OUT_REASON,
     PUBLISH_PATH,
+    TOO_LARGE_REASON,
     TOO_MANY_REASON,
     LeftOut,
     Publisher,
     PublishError,
     body_exit_code,
     build_body,
+    encode_body,
     left_out,
     report_exit_code,
     reviewed_by,
@@ -202,9 +204,9 @@ def test_reviewed_by(verdict: Verdict, tag: Tag | None, attributes: dict[str, ob
     assert reviewed_by(_finding("A", verdict=verdict, tag=tag, attributes=attributes)) == expected
 
 
-def test_evidence_is_cut_to_the_first_50() -> None:
+def test_evidence_is_cut_to_the_first_10() -> None:
     evidence = build_body(_report(_finding("A", evidence=60)))["agents"][0]["evidence"]
-    assert [e["source"] for e in evidence] == [f"src/f{i}.py" for i in range(50)]
+    assert [e["source"] for e in evidence] == [f"src/f{i}.py" for i in range(10)]
 
 
 def _agents(repo: str, count: int) -> RepositoryReport:
@@ -215,31 +217,87 @@ def _agents(repo: str, count: int) -> RepositoryReport:
 def test_repositories_whose_agents_do_not_fit_are_sent_as_failed() -> None:
     report = dataclasses.replace(
         _report(),
-        repositories=(_agents("ai", 400), _agents("kernel", 400), _agents("mastra", 300), _agents("crews", 70)),
+        repositories=(_agents("ai", 2000), _agents("kernel", 2000), _agents("mastra", 1500), _agents("crews", 70)),
     )
     body = build_body(report)
     assert body["scannedRepositories"] == ["ai", "kernel", "crews"]  # A later one that fits is still sent.
-    assert body["failedRepositories"] == [{"name": "mastra", "reason": LEFT_OUT_REASON.format(limit=1000)}]
-    assert len(body["agents"]) == 870
+    assert body["failedRepositories"] == [{"name": "mastra", "reason": LEFT_OUT_REASON.format(limit=5000)}]
+    assert len(body["agents"]) == 4070
     assert body["complete"] is True
-    assert left_out(report, body) == (LeftOut("mastra", 300),)
+    assert left_out(report, body) == (LeftOut("mastra", 1500),)
     assert body_exit_code(body) == ExitCode.PARTIAL_FAILURE
 
 
 def test_a_repository_over_the_limit_on_its_own_does_not_stop_the_others() -> None:
-    report = dataclasses.replace(_report(), repositories=(_agents("big", 1001), _agents("bot", 2)))
+    report = dataclasses.replace(_report(), repositories=(_agents("big", 5001), _agents("bot", 2)))
     body = build_body(report)
     assert body["scannedRepositories"] == ["bot"]
-    assert body["failedRepositories"] == [{"name": "big", "reason": TOO_MANY_REASON.format(count=1001, limit=1000)}]
+    assert body["failedRepositories"] == [{"name": "big", "reason": TOO_MANY_REASON.format(count=5001, limit=5000)}]
     assert len(body["agents"]) == 2
-    assert left_out(report, body) == (LeftOut("big", 1001),)
+    assert left_out(report, body) == (LeftOut("big", 5001, fits_alone=False),)
 
 
 def test_exactly_the_limit_is_sent_whole() -> None:
-    report = dataclasses.replace(_report(), repositories=(_agents("a", 600), _agents("b", 400)))
+    report = dataclasses.replace(_report(), repositories=(_agents("a", 3000), _agents("b", 2000)))
     body = build_body(report)
-    assert (body["scannedRepositories"], body["failedRepositories"], len(body["agents"])) == (["a", "b"], [], 1000)
+    assert (body["scannedRepositories"], body["failedRepositories"], len(body["agents"])) == (["a", "b"], [], 5000)
     assert left_out(report, body) == ()
+
+
+def _agent_bytes(repo: str) -> int:
+    """The bytes one agent of ``_agents(repo, n)`` takes in the body, its separator included (n at most 10)."""
+    return len(publish._encode(publish._publishable(_agents(repo, 1), "github")[0])) + len(", ")
+
+
+def test_repositories_whose_agents_do_not_fit_in_the_body_limit_are_sent_as_failed(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    broken = RepositoryReport("broken", RepositoryStatus.FAILED, reason="could not be downloaded " * 20)
+    report = dataclasses.replace(_report(), repositories=(_agents("a", 3), _agents("b", 3), _agents("c", 1), broken))
+    room = publish._most_other_bytes(report) + 4 * _agent_bytes("a")
+    monkeypatch.setattr(publish, "MAX_BODY_BYTES", room)
+    body = build_body(report)
+    assert body["scannedRepositories"] == ["a", "c"]  # A later one that fits is still sent.
+    assert body["failedRepositories"][0] == {"name": "b", "reason": LEFT_OUT_REASON.format(limit=5000)}
+    assert len(body["agents"]) == 4
+    assert left_out(report, body) == (LeftOut("b", 3),)
+    assert len(encode_body(body)) <= room  # What is kept always fits.
+
+
+def test_agents_filling_the_body_limit_stay_under_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    for count in (2, 300, 5000):
+        report = dataclasses.replace(_report(), repositories=(_agents("r", count),))
+        sizes = [len(publish._encode(a)) + len(", ") for a in publish._publishable(report.repositories[0], "github")]
+        room = publish._most_other_bytes(report) + sum(sizes)  # Exactly enough for every agent.
+        monkeypatch.setattr(publish, "MAX_BODY_BYTES", room)
+        body = build_body(report)
+        assert len(body["agents"]) == count
+        assert len(encode_body(body)) <= room
+        monkeypatch.setattr(publish, "MAX_BODY_BYTES", room - 1)  # One byte less: the repository is left out.
+        assert build_body(report)["failedRepositories"] == [{"name": "r", "reason": TOO_LARGE_REASON}]
+
+
+def test_a_repository_that_fits_alone_is_left_out_not_too_large(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Many other repositories take room in the lists, but scanned alone the big one would fit.
+    gone = tuple(RepositoryReport(f"gone-{i}", RepositoryStatus.GONE) for i in range(50))
+    report = dataclasses.replace(_report(), repositories=(_agents("a", 3), *gone))
+    alone = publish._envelope_bytes() + publish._entry_bytes(report.repositories[0]) + 3 * _agent_bytes("a")
+    assert publish._most_other_bytes(report) + 3 * _agent_bytes("a") > alone
+    monkeypatch.setattr(publish, "MAX_BODY_BYTES", alone)
+    body = build_body(report)
+    assert body["failedRepositories"] == [{"name": "a", "reason": LEFT_OUT_REASON.format(limit=5000)}]
+    assert left_out(report, body) == (LeftOut("a", 3),)
+
+
+def test_a_repository_over_the_body_limit_on_its_own_does_not_stop_the_others(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    report = dataclasses.replace(_report(), repositories=(_agents("a", 3), _agents("b", 1)))
+    monkeypatch.setattr(publish, "MAX_BODY_BYTES", publish._most_other_bytes(report) + 2 * _agent_bytes("a"))
+    body = build_body(report)
+    assert body["scannedRepositories"] == ["b"]
+    assert body["failedRepositories"] == [{"name": "a", "reason": TOO_LARGE_REASON}]
+    assert left_out(report, body) == (LeftOut("a", 3, fits_alone=False),)
 
 
 def test_a_repository_that_failed_to_scan_is_not_counted_as_left_out() -> None:

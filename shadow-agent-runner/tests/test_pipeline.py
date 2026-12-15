@@ -1094,6 +1094,18 @@ def test_a_scan_of_every_repository_does_not_suggest_repos(tmp_path: Path, monke
     assert "list fewer repositories in each platform" in run.text
 
 
+def test_a_repository_too_large_for_any_scan_is_not_suggested_again(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr("amp_shadow_runner.publish.MAX_BODY_BYTES", 480)  # Room for the lists, not the agent.
+    run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"), _repo("c"))), {"a": {"agent.py": AGENT}}))
+    assert run(_config(all_repositories=False, repositories=("a", "c"))) == ExitCode.PARTIAL_FAILURE
+    assert run.body["scannedRepositories"] == ["c"]
+    assert [f["name"] for f in run.body["failedRepositories"]] == ["a"]
+    assert "a has agents over 8 MiB in all: too large to upload in any scan." in run.text
+    assert "--repos=" not in run.text
+
+
 def test_all_results_fitting_print_no_left_out_warning(tmp_path: Path) -> None:
     run = Run(tmp_path, FakeSource(RepositoryList((_repo("a"),)), {"a": {"agent.py": AGENT}}))
     assert run() == ExitCode.OK

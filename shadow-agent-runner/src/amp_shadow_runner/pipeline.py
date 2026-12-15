@@ -76,6 +76,7 @@ from amp_shadow_runner.progress import Progress
 from amp_shadow_runner.prompts import git_token, llm_settings, scan_token
 from amp_shadow_runner.publish import (
     MAX_AGENTS,
+    MAX_BODY_LABEL,
     LeftOut,
     Publisher,
     PublishError,
@@ -649,10 +650,14 @@ def _print_left_out(ui: Ui, left: tuple[LeftOut, ...], *, listed: bool) -> None:
     ``--repos=`` is suggested only after a scan of named repositories (``listed``): Agent Manager keeps the
     agents of a platform's other named repositories when a scan leaves them out, but a platform that scans
     every repository would have the agents of every repository a ``--repos`` scan leaves out marked gone."""
-    fit = [r.name for r in left if r.agents <= MAX_AGENTS]
+    fit = [r.name for r in left if r.fits_alone]
     hint = ["They are sent as failed, so Agent Manager keeps the agents it already has of them."]
     hint += [
-        f"{r.name} has {number(r.agents)} agents: too many to upload in any scan." for r in left if r.name not in fit
+        f"{r.name} has {number(r.agents)} agents: too many to upload in any scan."
+        if r.agents > MAX_AGENTS
+        else f"{r.name} has agents over {MAX_BODY_LABEL} in all: too large to upload in any scan."
+        for r in left
+        if not r.fits_alone
     ]
     if fit and listed:
         hint.append(
@@ -662,7 +667,7 @@ def _print_left_out(ui: Ui, left: tuple[LeftOut, ...], *, listed: bool) -> None:
         hint.append("A scan of every repository cannot upload them all: list fewer repositories in each platform.")
     ui.warn(
         f"{plural(len(left), 'repository', 'repositories')} not in the results: Agent Manager takes at most "
-        f"{number(MAX_AGENTS)} agents in one scan.",
+        f"{number(MAX_AGENTS)} agents and {MAX_BODY_LABEL} in one scan.",
         hint="\n".join(hint),
     )
 

@@ -871,6 +871,14 @@
                   "required": [],
                   "title": "allowPrivateEndpoints",
                   "type": "boolean"
+                },
+                "maxConcurrentUploads": {
+                  "default": 2,
+                  "description": "How many source code scan publishes, results uploads and inventory uploads each agent-manager-service pod reads and saves at once (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS). Each holds its agents in memory until they are saved; one more is answered 503 with Retry-After, and the scan command tries again. Raise it only with the pod's memory limit.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "maxConcurrentUploads",
+                  "type": "integer"
                 }
               },
               "required": [],

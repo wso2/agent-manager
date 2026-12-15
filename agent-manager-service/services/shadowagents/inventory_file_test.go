@@ -25,6 +25,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"runtime"
 	"sort"
 	"strconv"
 	"strings"
@@ -325,17 +326,55 @@ func TestInventoryLimits(t *testing.T) {
 	out := parseOK(t, "a.csv", b.String())
 	assert.Len(t, out.Findings, MaxInventoryAgents)
 	b.WriteString("one-more,Agent\n")
-	parseFails(t, "a.csv", []byte(b.String()), "more than 5000 agents")
+	parseFails(t, "a.csv", []byte(b.String()), "This file lists 5001 agents. One file can list at most 5000.")
+	// Every agent row is counted, blank rows are not.
+	for i := range 2199 {
+		fmt.Fprintf(&b, "b%d,Agent\n,\n", i)
+	}
+	parseFails(t, "a.csv", []byte(b.String()), "This file lists 7200 agents.")
 
-	items := make([]map[string]string, MaxInventoryAgents+1)
+	items := make([]map[string]string, 7200)
 	for i := range items {
 		items[i] = map[string]string{"id": fmt.Sprint(i), "name": "A"}
 	}
 	js, err := json.Marshal(map[string]any{"agents": items})
 	require.NoError(t, err)
-	parseFails(t, "a.json", js, "more than 5000 agents")
+	parseFails(t, "a.json", js, "This file lists 7200 agents. One file can list at most 5000.")
+	js, err = json.Marshal(items[:MaxInventoryAgents+1])
+	require.NoError(t, err)
+	parseFails(t, "a.json", js, "This file lists 5001 agents.")
+	js, err = json.Marshal(items[:MaxInventoryAgents])
+	require.NoError(t, err)
+	assert.Len(t, parseOK(t, "a.json", string(js)).Findings, MaxInventoryAgents)
+
+	header := `<row r="1"><c r="A1" t="inlineStr"><is><t>id</t></is></c>` +
+		`<c r="B1" t="inlineStr"><is><t>name</t></is></c></row>`
+	var rows strings.Builder
+	for i := range 6000 {
+		r := i + 2
+		fmt.Fprintf(&rows, `<row r="%d"><c r="A%d" t="inlineStr"><is><t>a%d</t></is></c>`+
+			`<c r="B%d" t="inlineStr"><is><t>A</t></is></c></row>`, r, r, i, r)
+	}
+	parseFails(t, "a.xlsx", rawXLSX(t, "", header+rows.String(), ""), "This file lists 6000 agents.")
 
 	parseFails(t, "a.csv", bytes.Repeat([]byte("a"), MaxInventoryFileBytes+1), "larger than 5 MB")
+}
+
+// A JSON file past the agent limit is read one agent at a time: the agents
+// past the limit are counted, not kept.
+func TestInventoryJSONOverLimitIsCountedNotKept(t *testing.T) {
+	data := []byte("[" + strings.Repeat("{},", 500000) + "{}]")
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	_, err := ParseInventoryFile("a.json", data)
+	runtime.ReadMemStats(&after)
+	var bad *InventoryFileError
+	require.ErrorAs(t, err, &bad)
+	assert.Contains(t, bad.Message, "This file lists 500001 agents.")
+	// Holding every agent would take well over 30 MB; reading them one at a
+	// time takes a few.
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20))
 }
 
 func TestInventoryJSON(t *testing.T) {
@@ -388,6 +427,8 @@ func TestInventoryJSON(t *testing.T) {
 	parseFails(t, "a.json", []byte(`{"items": []}`), `no "agents" list`)
 	parseFails(t, "a.json", []byte(`{"agents": {"id": "a"}}`), `must be a list`)
 	parseFails(t, "a.json", []byte(`{"agents": null}`), `must be a list`)
+	parseFails(t, "a.json", []byte(`{"agents": [], "agents": []}`), `more than one "agents" list`)
+	parseFails(t, "a.json", []byte(`{"agents": [{"id": "a", "name": "A"}], "x": [}`), "not valid JSON (at character")
 	parseFails(t, "a.json", []byte(`"agents"`), `must be an object`)
 	parseFails(t, "a.json", []byte(`[{"name": "x"}]`), "None of the 1 agents")
 }

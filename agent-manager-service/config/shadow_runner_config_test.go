@@ -350,3 +350,40 @@ func TestLoadEnvs_ShadowRunnerOrgTokenEndpointEnabled(t *testing.T) {
 			"want false with AMP_SHADOW_RUNNER_ORG_TOKEN_ENDPOINT_ENABLED=false")
 	}
 }
+
+func TestLoadEnvs_ShadowAgentsMaxConcurrentUploads(t *testing.T) {
+	// loadEnvs replaces the package-level config; put it back afterwards.
+	prevConfig, prevWorkload := config, agentWorkloadConfig
+	t.Cleanup(func() { config, agentWorkloadConfig = prevConfig, prevWorkload })
+
+	for k, v := range map[string]string{
+		"OPEN_CHOREO_BASE_URL": "http://localhost/api/v1",
+		"DB_HOST":              "localhost",
+		"DB_USER":              "unit",
+		"DB_PASSWORD":          "unit",
+		"DB_NAME":              "unit",
+	} {
+		t.Setenv(k, v)
+	}
+	t.Setenv("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS", "")
+	loadEnvs()
+	if config.ShadowAgentsMaxConcurrentUploads != 2 {
+		t.Errorf("ShadowAgentsMaxConcurrentUploads = %d, want 2 by default", config.ShadowAgentsMaxConcurrentUploads)
+	}
+
+	t.Setenv("SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS", "5")
+	loadEnvs()
+	if config.ShadowAgentsMaxConcurrentUploads != 5 {
+		t.Errorf("ShadowAgentsMaxConcurrentUploads = %d, want 5", config.ShadowAgentsMaxConcurrentUploads)
+	}
+}
+
+func TestValidateShadowAgentsMaxConcurrentUploads(t *testing.T) {
+	for n, wantErr := range map[int]bool{-1: true, 0: true, 1: false, 2: false} {
+		r := &configReader{}
+		validateShadowAgentsMaxConcurrentUploads(&Config{ShadowAgentsMaxConcurrentUploads: n}, r)
+		if gotErr := len(r.errors) > 0; gotErr != wantErr {
+			t.Errorf("%d: errors = %v, want an error: %t", n, r.errors, wantErr)
+		}
+	}
+}
