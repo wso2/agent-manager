@@ -172,6 +172,9 @@ export function MCPProxyPoliciesTab({
         getPolicyDefinitionVersion={(policy) =>
           (policy as MCPPolicyDefinition).policyHubVersion ?? policy.version
         }
+        getPolicyUnavailableReason={(policy) =>
+          (policy as MCPPolicyDefinition).unavailableReason
+        }
         title="Policies"
         description="Add policies to this server and drag to change their execution order."
         addButtonLabel="Add policy"
@@ -185,7 +188,7 @@ export function MCPProxyPoliciesTab({
         catalogErrorLabel="Failed to load policies."
         emptySearchTitle="No policies match your search"
         emptyCatalogTitle="No policies available"
-        emptyCatalogDescription="No MCP policies reported by the active gateway are available in the policy hub."
+        emptyCatalogDescription="The policy hub lists no MCP policies."
       />
     </Stack>
   );

@@ -55,7 +55,7 @@ The AI Gateway is always on. `COMPOSE_PROFILES` in `.env` names the optional mod
 | `COMPOSE_PROFILES` | Adds |
 |---|---|
 | `observability` | Traces: the OTel collector, observability-query and the bundled ClickHouse ([Traces](#traces)) |
-| `ai-hub` | Subscription plans and the API portals they are published to; no containers, portals are added in the console |
+| `ai-hub` | The API portals MCP proxies are published to, and the subscriptions they send by webhook (subscription plans are core resources); no containers, portals are added in the console |
 
 `amp.yaml` lists every module with its settings; under Compose its `modules:` list is replaced by that one, and a module that is off keeps its settings unused. `AMP_MODULES` in `.env` replaces the whole list, for tests (`none` for none).
 

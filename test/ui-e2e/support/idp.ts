@@ -37,7 +37,7 @@ const ampScopes = [
   'amp:ai_gateway:agent_identity:update amp:ai_gateway:agent_identity:delete',
   'amp:ai_gateway:agent_api_key:manage amp:ai_gateway:deploy:non_production amp:ai_gateway:deploy:production',
   'amp:observability:trace:read',
-  'amp:ai_hub:plan:read amp:ai_hub:plan:create amp:ai_hub:plan:update amp:ai_hub:plan:delete',
+  'amp:subscription_plan:read amp:subscription_plan:create amp:subscription_plan:update amp:subscription_plan:delete',
   'amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create',
   'amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete',
   'amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete',
