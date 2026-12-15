@@ -268,6 +268,11 @@ func (k kvServer) staticToken(t *testing.T, token string) kvv2.Auth {
 // deployment has rather than the admin token it was handed.
 func (k kvServer) tokenWithDocumentedPolicy(t *testing.T) string {
 	t.Helper()
+	return k.tokenWithPolicyName(t, "amp-api-test-"+NewID().String())
+}
+
+func (k kvServer) tokenWithPolicyName(t *testing.T, policyName string) string {
+	t.Helper()
 	policy, err := os.ReadFile(k.policy)
 	require.NoError(t, err)
 	docs, err := os.ReadFile("../../docs/platform/database-schema.md")
@@ -296,13 +301,20 @@ func (k kvServer) tokenWithDocumentedPolicy(t *testing.T) string {
 			require.NoError(t, json.NewDecoder(res.Body).Decode(out))
 		}
 	}
-	call(http.MethodPut, "sys/policies/acl/amp-api-test", map[string]string{"policy": string(policy)}, nil)
+	policyPath := "sys/policies/acl/" + policyName
+	adminToken := k.env("TOKEN")
+	call(http.MethodPut, policyPath, map[string]string{"policy": string(policy)}, nil)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
+		defer cancel()
+		k.adminCall(t, ctx, adminToken, http.MethodDelete, policyPath, nil)
+	})
 	var created struct {
 		Auth struct {
 			ClientToken string `json:"client_token"`
 		} `json:"auth"`
 	}
-	call(http.MethodPost, "auth/token/create", map[string]any{"policies": []string{"amp-api-test"}, "no_default_policy": true, "ttl": "15m"}, &created)
+	call(http.MethodPost, "auth/token/create", map[string]any{"policies": []string{policyName}, "no_default_policy": true, "ttl": "15m"}, &created)
 	require.NotEmpty(t, created.Auth.ClientToken)
 	return created.Auth.ClientToken
 }
@@ -369,7 +381,8 @@ func testKVAppRole(t *testing.T, k kvServer) {
 	adminToken := k.env("TOKEN")
 	k.newVault(t, k.staticToken(t, adminToken), k.env("KV_MOUNT")) // Validate transport before privileged setup.
 	ctx := t.Context()
-	k.tokenWithDocumentedPolicy(t) // installs the amp-api-test policy
+	policyName := "amp-api-test-" + NewID().String()
+	k.tokenWithPolicyName(t, policyName)
 
 	mount := "amp-approle-" + NewID().String()
 	k.adminCall(t, ctx, adminToken, http.MethodPost, "sys/auth/"+mount, map[string]any{"type": "approle"})
@@ -380,7 +393,7 @@ func testKVAppRole(t *testing.T, k kvServer) {
 	})
 	role := "auth/" + mount + "/role/amp-api"
 	k.adminCall(t, ctx, adminToken, http.MethodPost, role, map[string]any{
-		"token_policies": []string{"amp-api-test"}, "token_no_default_policy": true,
+		"token_policies": []string{policyName}, "token_no_default_policy": true,
 		"token_ttl": "6s", "token_max_ttl": "15s", "secret_id_num_uses": 0,
 	})
 	adminRead := func(method, path string) map[string]any {

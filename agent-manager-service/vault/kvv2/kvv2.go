@@ -311,13 +311,26 @@ func (v *Vault) Abandon(ctx context.Context, ref vault.Ref, path string) error {
 	// If this path was never written, win the CAS with a nonsecret placeholder.
 	// If the writer won first, destroy its version instead. Writing to an
 	// existing path needs the update capability, which the API's policy does
-	// not grant, so the server answers 403 rather than a CAS 400 there. Either
-	// way the destroy below decides: it fails too if the token is unusable.
+	// not grant, so the server answers 403 rather than a CAS 400 there. A denial alone does
+	// not prove that a version exists. Destroy on an absent key may succeed.
 	marker := writeRequest{Options: casOptions{Version: 0}, Data: secretData{Value: nil}}
 	err := v.request(ctx, http.MethodPost, "/data/"+path, marker, nil)
 	var status requestError
 	if err != nil && (!errors.As(err, &status) || (status.code != http.StatusBadRequest && status.code != http.StatusForbidden)) {
 		return err
+	}
+	if err != nil {
+		var existing readResponse
+		readErr := v.request(ctx, http.MethodGet, "/data/"+path, nil, &existing)
+		if readErr != nil {
+			if errors.As(readErr, &status) && status.destroyed {
+				return nil
+			}
+			return fmt.Errorf("verify reserved version after marker conflict: %w", readErr)
+		}
+		if existing.Data.Metadata == nil || existing.Data.Metadata.Version != 1 {
+			return errors.New("cannot verify reserved version before destroy")
+		}
 	}
 	return v.request(ctx, http.MethodPut, "/destroy/"+path, struct {
 		Versions []int `json:"versions"`
@@ -456,6 +469,11 @@ func (v *Vault) Seal(ctx context.Context, ref vault.Ref, value []byte, _ *vault.
 	if err != nil {
 		return vault.Sealed{}, err
 	}
+	// Health checks are independent of readiness. Never send a credential
+	// until the configured mount has returned a versioned probe.
+	if err := v.Check(ctx); err != nil {
+		return vault.Sealed{}, fmt.Errorf("verify mount before writing credential: %w", err)
+	}
 	body := writeRequest{Options: casOptions{Version: 0}, Data: secretData{Value: value}}
 	if err := v.request(ctx, http.MethodPost, "/data/"+path, body, nil); err != nil {
 		return vault.Sealed{}, err
@@ -490,6 +508,7 @@ type requestError struct {
 	code    int
 	// missingKey is a 404 whose body is KV's empty error list, as opposed to one naming a path no mount serves.
 	missingKey bool
+	destroyed  bool
 }
 
 func (e requestError) Error() string {
@@ -570,13 +589,20 @@ func (v *Vault) call(ctx context.Context, method, path, tok string, body, out an
 	defer func() { _ = res.Body.Close() }()
 	if res.StatusCode < 200 || res.StatusCode >= 300 {
 		// A provider error body can contain sensitive request data, so only its shape is kept.
-		reqErr := requestError{product: product, method: method, code: res.StatusCode, missingKey: false}
+		reqErr := requestError{product: product, method: method, code: res.StatusCode, missingKey: false, destroyed: false}
 		if res.StatusCode == http.StatusNotFound {
 			var body struct {
+				Data struct {
+					Metadata struct {
+						Version   int  `json:"version"`
+						Destroyed bool `json:"destroyed"`
+					} `json:"metadata"`
+				} `json:"data"`
 				Errors *[]json.RawMessage `json:"errors"`
 			}
-			if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&body) == nil && body.Errors != nil && len(*body.Errors) == 0 {
-				reqErr.missingKey = true
+			if json.NewDecoder(io.LimitReader(res.Body, 64<<10)).Decode(&body) == nil {
+				reqErr.missingKey = body.Errors != nil && len(*body.Errors) == 0
+				reqErr.destroyed = body.Data.Metadata.Version == 1 && body.Data.Metadata.Destroyed
 			}
 		}
 		return reqErr

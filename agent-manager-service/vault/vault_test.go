@@ -263,5 +263,8 @@ func TestCheckTestsWritesOnlyOnTheWriter(t *testing.T) {
 	healthy := writeCheckingVault{checkingVault: checkingVault{memoryVault: &memoryVault{name: "c"}}}
 
 	require.ErrorIs(t, Of(writer).Check(context.Background()), denied)
+	shadow := healthy
+	shadow.memoryVault = &memoryVault{name: "a"}
+	require.ErrorIs(t, Of(writer, shadow).Check(t.Context()), denied)
 	require.NoError(t, Of(healthy, reader).Check(context.Background()))
 }

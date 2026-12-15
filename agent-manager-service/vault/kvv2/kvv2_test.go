@@ -58,15 +58,18 @@ func TestAbandonDestroysAValueTheWriterStoredFirst(t *testing.T) {
 	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
 		for _, refused := range []int{http.StatusBadRequest, http.StatusForbidden} {
 			v, calls := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
-				if r.Method == http.MethodPost {
+				switch r.Method {
+				case http.MethodPost:
 					w.WriteHeader(refused)
+				case http.MethodGet:
+					_, _ = io.WriteString(w, `{"data":{"metadata":{"version":1}}}`)
 				}
 			})
 			ref := testRef()
 			path, err := v.Reserve(ref)
 			require.NoError(t, err)
 			require.NoError(t, v.Abandon(t.Context(), ref, path), "placeholder answered %d", refused)
-			assert.Equal(t, []string{"POST /v1/secret/data/" + path, "PUT /v1/secret/destroy/" + path}, *calls)
+			assert.Equal(t, []string{"POST /v1/secret/data/" + path, "GET /v1/secret/data/" + path, "PUT /v1/secret/destroy/" + path}, *calls)
 		}
 	})
 }
@@ -157,6 +160,10 @@ func TestSealRefusesValuesItCouldNotReadBack(t *testing.T) {
 	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
 		stored := map[string][]byte{}
 		v, _ := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/secret/data/amp/healthz" {
+				_, _ = fmt.Fprintf(w, `{"data":{"data":{"value":"%s"},"metadata":{"version":1}}}`, "YW1wLWhlYWx0aHo=")
+				return
+			}
 			switch r.Method {
 			case http.MethodPost:
 				var req writeRequest
@@ -281,6 +288,10 @@ func TestSealOpenDestroyRoundTrip(t *testing.T) {
 	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
 		stored := map[string][]byte{}
 		v, calls := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == "/v1/secret/data/amp/healthz" {
+				_, _ = fmt.Fprintf(w, `{"data":{"data":{"value":"%s"},"metadata":{"version":1}}}`, "YW1wLWhlYWx0aHo=")
+				return
+			}
 			switch r.Method {
 			case http.MethodPost:
 				var body writeRequest
@@ -465,4 +476,40 @@ func TestReaderChecksAnUninitializedMountWithoutWriting(t *testing.T) {
 			assert.Equal(t, []string{"GET /v1/secret/data/amp/healthz", "GET /v1/sys/internal/ui/mounts/secret/data/amp/healthz"}, *calls)
 		})
 	}
+}
+
+func TestSealChecksMountBeforeSendingCredentials(t *testing.T) {
+	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
+		v, calls := newTestVault(t, flavor, kvServer(t, false))
+		_, err := v.Seal(t.Context(), testRef(), []byte("credential"), nil)
+		require.ErrorContains(t, err, "not KV v2")
+		for _, call := range *calls {
+			assert.True(t, strings.HasSuffix(call, "/data/amp/healthz"), call)
+		}
+	})
+}
+
+func TestAbandonRequiresEvidenceAfterDeniedMarker(t *testing.T) {
+	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
+		for _, body := range []string{`{"errors":[]}`, `{"data":{"metadata":{"version":1,"destroyed":true}}}`} {
+			v, calls := newTestVault(t, flavor, func(w http.ResponseWriter, r *http.Request) {
+				if r.Method == http.MethodPost {
+					w.WriteHeader(http.StatusForbidden)
+					return
+				}
+				w.WriteHeader(http.StatusNotFound)
+				_, _ = io.WriteString(w, body)
+			})
+			ref := testRef()
+			path, err := v.Reserve(ref)
+			require.NoError(t, err)
+			err = v.Abandon(t.Context(), ref, path)
+			if strings.Contains(body, "destroyed") {
+				require.NoError(t, err)
+			} else {
+				require.Error(t, err)
+			}
+			assert.Len(t, *calls, 2)
+		}
+	})
 }

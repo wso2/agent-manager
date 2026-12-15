@@ -220,6 +220,13 @@ type authResponse struct {
 }
 
 func readSecretID(path string) (string, error) {
+	info, err := os.Stat(path)
+	if err != nil {
+		return "", fmt.Errorf("stat the AppRole secret ID file: %w", err)
+	}
+	if !info.Mode().IsRegular() {
+		return "", errors.New("the AppRole secret ID file must be a regular file")
+	}
 	raw, err := os.ReadFile(path)
 	if err != nil {
 		return "", fmt.Errorf("read the AppRole secret ID file: %w", err)
@@ -262,14 +269,15 @@ func (a *appRole) renew(ctx context.Context, v *Vault) error {
 		return errors.New(v.flavor.Product + " renewal returned no lease")
 	}
 	lease := time.Duration(out.Auth.LeaseDuration) * time.Second
-	if lease < a.loginLease/2 {
-		return fmt.Errorf("%s token is near its maximum TTL (%s left)", v.flavor.Product, lease)
-	}
 	tok := a.cached
 	if out.Auth.ClientToken != "" {
 		tok = out.Auth.ClientToken
 	}
 	a.store(tok, out.Auth.LeaseDuration, out.Auth.Renewable)
+	// Even a capped renewal supersedes the previous lease if login fails.
+	if lease < a.loginLease/2 {
+		return fmt.Errorf("%s token is near its maximum TTL (%s left)", v.flavor.Product, lease)
+	}
 	return nil
 }
 

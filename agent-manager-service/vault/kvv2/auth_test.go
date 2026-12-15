@@ -298,6 +298,23 @@ func TestStaticTokenIsNeverReplaced(t *testing.T) {
 	})
 }
 
+func TestShortRenewalSupersedesPreviousExpiry(t *testing.T) {
+	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
+		f := newFakeBao()
+		v, c, _ := newAppRoleVault(t, flavor, f)
+		require.NoError(t, v.Check(t.Context()))
+		c.advance(55 * time.Second)
+		f.renewLease = 15
+		f.loginStatus = http.StatusServiceUnavailable
+		require.NoError(t, v.Check(t.Context()))
+		f.renewStatus = http.StatusServiceUnavailable
+		c.advance(6 * time.Second)
+		require.NoError(t, v.Check(t.Context()))
+		c.advance(10 * time.Second)
+		require.Error(t, v.Check(t.Context()))
+	})
+}
+
 func TestAppRoleConfigValidation(t *testing.T) {
 	forEachFlavor(t, func(t *testing.T, flavor Flavor) {
 		_, err := AppRole(flavor, AppRoleConfig{RoleID: "", SecretIDFile: "/f"})
@@ -306,6 +323,8 @@ func TestAppRoleConfigValidation(t *testing.T) {
 		require.ErrorContains(t, err, "SECRET_ID_FILE")
 		_, err = AppRole(flavor, AppRoleConfig{Mount: "bad mount", RoleID: "role", SecretIDFile: "/f"})
 		require.ErrorContains(t, err, "MOUNT")
+		_, err = readSecretID(t.TempDir())
+		require.ErrorContains(t, err, "regular file")
 		secretFile := filepath.Join(t.TempDir(), "secret-id")
 		_, err = AppRole(flavor, AppRoleConfig{Mount: "/team/approle/", RoleID: "role", SecretIDFile: secretFile})
 		require.Error(t, err)
