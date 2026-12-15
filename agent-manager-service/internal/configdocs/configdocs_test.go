@@ -29,7 +29,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	_ "github.com/wso2/agent-manager/agent-manager-service/modules/all"
-	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao" // registers the OpenBao vault's settings
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/hashicorp" // registers the HashiCorp Vault vault's settings
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao"   // registers the OpenBao vault's settings
 )
 
 // TestEverySettingIsDocumented: config.Settings documents exactly the

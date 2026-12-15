@@ -41,7 +41,8 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 	"github.com/wso2/agent-manager/agent-manager-service/vault"
 
-	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao" // Register the standalone vault provider.
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/hashicorp" // Register the HashiCorp Vault provider.
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao"   // Register the standalone vault provider.
 )
 
 // AppParams contains all wired application dependencies

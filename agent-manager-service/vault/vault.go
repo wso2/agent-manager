@@ -220,7 +220,9 @@ func Open(provider string, cfg Config, readers ...string) (*Vaults, error) {
 func Of(writer Vault, readers ...Vault) *Vaults {
 	set := &Vaults{writer: writer, byName: map[string]Vault{writer.Provider(): writer}}
 	for _, r := range readers {
-		set.byName[r.Provider()] = r
+		if r.Provider() != writer.Provider() {
+			set.byName[r.Provider()] = r
+		}
 	}
 	return set
 }

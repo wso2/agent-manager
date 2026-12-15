@@ -40,36 +40,90 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/vault"
-	"github.com/wso2/agent-manager/agent-manager-service/vault/openbao"
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/hashicorp" // registers the "hcvault" provider vault.Open builds
+	"github.com/wso2/agent-manager/agent-manager-service/vault/kvv2"
+	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao" // registers the "openbao" provider vault.Open builds
 )
 
-// openBaoAdminClient bounds every policy, token and mount request the test
+// kvAdminClient bounds every policy, token and mount request the test
 // sends, response body included: Client.Timeout covers reading the body.
-var openBaoAdminClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
+var kvAdminClient = &http.Client{Timeout: 15 * time.Second, CheckRedirect: func(*http.Request, []*http.Request) error { return http.ErrUseLastResponse }}
 
-// openBaoOptions mirrors the server's OPENBAO_ALLOW_INSECURE_HTTP opt-in for
-// the vaults the test builds directly, as CI reaches OpenBao by a bridge IP.
-func openBaoOptions() []openbao.Option {
-	if allow, _ := strconv.ParseBool(os.Getenv("OPENBAO_ALLOW_INSECURE_HTTP")); allow {
-		return []openbao.Option{openbao.AllowInsecureHTTP()}
-	}
-	return nil
+// kvServer is one KV v2 server product the tests run against. Both share the
+// Vault HTTP API, so each test below runs unchanged for each of them.
+type kvServer struct {
+	flavor kvv2.Flavor
+	// policy is the policy file the provider ships, relative to this package.
+	policy string
+	// bundled is the standalone bundle's copy of policy, relative to this package.
+	bundled string
 }
 
-func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
-	if os.Getenv("OPENBAO_ADDR") == "" {
-		t.Skip("set OPENBAO_ADDR and OPENBAO_TOKEN to test a standalone OpenBao KV v2 server")
+var (
+	openBaoServer = kvServer{flavor: kvv2.OpenBao, policy: "../vault/openbao/policy.hcl", bundled: "../../deployments/compose/openbao-policy.hcl"}
+	hcVaultServer = kvServer{flavor: kvv2.HashiCorpVault, policy: "../vault/hashicorp/policy.hcl", bundled: "../../deployments/compose/hcvault-policy.hcl"}
+)
+
+// env reads the server's setting with suffix, such as OPENBAO_ADDR.
+func (k kvServer) env(suffix string) string { return os.Getenv(k.key(suffix)) }
+
+func (k kvServer) key(suffix string) string { return k.flavor.EnvPrefix + "_" + suffix }
+
+// skipUnlessConfigured skips the test unless the server's address is set.
+func (k kvServer) skipUnlessConfigured(t *testing.T) {
+	t.Helper()
+	if k.env("ADDR") == "" {
+		t.Skipf("set %s and %s to test a standalone %s KV v2 server", k.key("ADDR"), k.key("TOKEN"), k.flavor.Product)
 	}
-	adminToken := os.Getenv("OPENBAO_TOKEN")
-	// Validate the transport before any privileged setup request.
-	_, validationErr := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
-	require.NoError(t, validationErr)
-	t.Setenv("OPENBAO_TOKEN", tokenWithDocumentedPolicy(t))
+}
+
+// options mirrors the server's <prefix>_ALLOW_INSECURE_HTTP opt-in and namespace
+// for the vaults the test builds directly, as CI reaches the server by a bridge IP.
+func (k kvServer) options() []kvv2.Option {
+	var opts []kvv2.Option
+	if allow, _ := strconv.ParseBool(k.env("ALLOW_INSECURE_HTTP")); allow {
+		opts = append(opts, kvv2.AllowInsecureHTTP())
+	}
+	if ns := k.env("NAMESPACE"); k.flavor.Namespaces && ns != "" {
+		opts = append(opts, kvv2.Namespace(ns))
+	}
+	return opts
+}
+
+// newVault builds the server's vault on auth and mount.
+func (k kvServer) newVault(t *testing.T, auth kvv2.Auth, mount string) *kvv2.Vault {
+	t.Helper()
+	v, err := kvv2.New(k.flavor, k.env("ADDR"), auth, mount, k.options()...)
+	require.NoError(t, err)
+	return v
+}
+
+func TestStandaloneOpenBaoReferenceOnly(t *testing.T) { testKVReferenceOnly(t, openBaoServer) }
+
+func TestStandaloneHashiCorpVaultReferenceOnly(t *testing.T) { testKVReferenceOnly(t, hcVaultServer) }
+
+func TestStandaloneOpenBaoAppRole(t *testing.T) { testKVAppRole(t, openBaoServer) }
+
+func TestStandaloneHashiCorpVaultAppRole(t *testing.T) { testKVAppRole(t, hcVaultServer) }
+
+func testKVReferenceOnly(t *testing.T, k kvServer) {
+	k.skipUnlessConfigured(t)
+	adminToken := k.env("TOKEN")
+	k.newVault(t, k.staticToken(t, adminToken), k.env("KV_MOUNT")) // Validate transport before privileged setup.
+	fresh := "amp-kv2-" + NewID().String()
+	k.adminCall(t, t.Context(), adminToken, http.MethodPost, "sys/mounts/"+fresh, map[string]any{"type": "kv", "options": map[string]string{"version": "2"}})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
+		defer cancel()
+		k.adminCall(t, ctx, adminToken, http.MethodDelete, "sys/mounts/"+fresh, nil)
+	})
+	t.Setenv(k.key("KV_MOUNT"), fresh)
+	t.Setenv(k.key("TOKEN"), k.tokenWithDocumentedPolicy(t))
 	ctx := t.Context()
 	gdb := db.GetDB()
 	org := newOrg(t)
 	id := NewID()
-	vaults, err := vault.Open(openbao.Provider, vault.Config{EncryptionKey: make([]byte, vault.KeySize)})
+	vaults, err := vault.Open(k.flavor.Provider, vault.Config{EncryptionKey: make([]byte, vault.KeySize)})
 	require.NoError(t, err)
 	store := NewSecretStore(vaults)
 	runner := NewSecretJobRunner(gdb, vaults, slog.New(slog.DiscardHandler))
@@ -82,7 +136,7 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 	checkValue := func(want string) models.Secret {
 		t.Helper()
 		row := secretRow(t, id)
-		require.Equal(t, openbao.Provider, row.Provider)
+		require.Equal(t, k.flavor.Provider, row.Provider)
 		require.Nil(t, row.Ciphertext)
 		require.Nil(t, row.KeyID)
 		var referenceOnly int64
@@ -104,6 +158,12 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, found)
 	require.Equal(t, "legacy", string(legacy))
+
+	// A scoped reader can check the mount before any writer has created the probe.
+	readOnly := k.newVault(t, k.staticToken(t, k.tokenWithPolicy(t, adminToken, "amp-api-read-only-"+NewID().String(),
+		`path "`+fresh+`/data/amp/*" { capabilities = ["read"] }
+path "sys/capabilities-self" { capabilities = ["update"] }`)), fresh)
+	require.NoError(t, readOnly.CheckRead(ctx))
 
 	require.NoError(t, write(gdb, "first"))
 	first := checkValue("first")
@@ -149,31 +209,18 @@ func TestStandaloneOpenBaoReferenceOnly(t *testing.T) {
 	}), "different value")
 	checkValue("first")
 
-	// A scoped reader can check the mount before any writer has created the probe.
-	kvMount := os.Getenv("OPENBAO_KV_MOUNT")
-	if kvMount == "" {
-		kvMount = "secret"
-	}
-	readOnly, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, tokenWithPolicy(t, adminToken, "amp-api-read-only",
-		`path "`+kvMount+`/data/amp/*" { capabilities = ["read"] }
-path "sys/capabilities-self" { capabilities = ["update"] }`)), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
-	require.NoError(t, err)
-	require.NoError(t, readOnly.CheckRead(ctx))
-
 	// The health check passes on the configured mount and fails on one that does not exist, even for a token that
-	// may read anywhere: OpenBao answers 404 for both a missing key and a missing mount.
+	// may read anywhere: the server answers 404 for both a missing key and a missing mount.
 	require.NoError(t, writer.(vault.Checker).Check(ctx))
 	require.NoError(t, writer.(vault.WriteChecker).CheckWrite(ctx), "the documented policy is enough to write and clean up")
 	require.NoError(t, vaults.Check(ctx))
 
 	require.NoError(t, readOnly.CheckRead(ctx))
 	require.ErrorContains(t, readOnly.CheckWrite(ctx), "lacks create on data, update on destroy, delete on metadata")
-	wrongMount, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), "amp-no-such-mount", openBaoOptions()...)
-	require.NoError(t, err)
+	wrongMount := k.newVault(t, k.staticToken(t, adminToken), "amp-no-such-mount")
 	require.ErrorContains(t, wrongMount.Check(ctx), "mount does not exist")
 
-	bad, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, "invalid-test-token"), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
-	require.NoError(t, err)
+	bad := k.newVault(t, k.staticToken(t, "invalid-test-token"), k.env("KV_MOUNT"))
 	badStore := NewSecretStore(vault.Of(bad))
 	require.Error(t, badStore.Write(ctx, gdb, org, "test_owner", id, id, []byte("unavailable")))
 	checkValue("first")
@@ -198,25 +245,24 @@ path "sys/capabilities-self" { capabilities = ["update"] }`)), os.Getenv("OPENBA
 	// A KV v1 mount answers a missing key exactly as KV v2 does, and the documented policy lets the token create and
 	// read there too, but it lacks the CAS and versioned cleanup this vault relies on.
 	kv1 := "amp-kv1-" + NewID().String()
-	adminCall(t, t.Context(), adminToken, http.MethodPost, "sys/mounts/"+kv1, map[string]any{"type": "kv", "options": map[string]string{"version": "1"}})
+	k.adminCall(t, t.Context(), adminToken, http.MethodPost, "sys/mounts/"+kv1, map[string]any{"type": "kv", "options": map[string]string{"version": "1"}})
 	// Cleanup runs after the test context is canceled, so it has its own bound.
 	t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), openBaoAdminClient.Timeout)
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
 		defer cancel()
-		adminCall(t, cleanupCtx, adminToken, http.MethodDelete, "sys/mounts/"+kv1, nil)
+		k.adminCall(t, cleanupCtx, adminToken, http.MethodDelete, "sys/mounts/"+kv1, nil)
 	})
-	// Last: the policy installed here replaces the one the token above runs under.
-	t.Setenv("OPENBAO_KV_MOUNT", kv1)
-	t.Setenv("OPENBAO_TOKEN", adminToken)
-	kv1Vault, err := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, tokenWithDocumentedPolicy(t)), kv1, openBaoOptions()...)
-	require.NoError(t, err)
+	// Scope a separate policy to the temporary KV v1 mount.
+	t.Setenv(k.key("KV_MOUNT"), kv1)
+	t.Setenv(k.key("TOKEN"), adminToken)
+	kv1Vault := k.newVault(t, k.staticToken(t, k.tokenWithDocumentedPolicy(t)), kv1)
 	require.ErrorContains(t, kv1Vault.Check(ctx), "not KV v2")
 	require.ErrorContains(t, kv1Vault.Check(ctx), "not KV v2", "the probe an earlier check left changes nothing")
 }
 
-func staticOpenBaoToken(t *testing.T, token string) openbao.Auth {
+func (k kvServer) staticToken(t *testing.T, token string) kvv2.Auth {
 	t.Helper()
-	auth, err := openbao.StaticToken(token)
+	auth, err := kvv2.StaticToken(k.flavor, token)
 	require.NoError(t, err)
 	return auth
 }
@@ -224,19 +270,24 @@ func staticOpenBaoToken(t *testing.T, token string) openbao.Auth {
 // tokenWithDocumentedPolicy installs the policy the deployment docs give the API
 // and returns a token limited to it, so the test runs with the access a real
 // deployment has rather than the admin token it was handed.
-func tokenWithDocumentedPolicy(t *testing.T) string {
+func (k kvServer) tokenWithDocumentedPolicy(t *testing.T) string {
 	t.Helper()
-	policy, err := os.ReadFile("../vault/openbao/policy.hcl")
+	return k.tokenWithPolicyName(t, "amp-api-test-"+NewID().String())
+}
+
+func (k kvServer) tokenWithPolicyName(t *testing.T, policyName string) string {
+	t.Helper()
+	policy, err := os.ReadFile(k.policy)
 	require.NoError(t, err)
 	docs, err := os.ReadFile("../../docs/platform/database-schema.md")
 	require.NoError(t, err)
 	_, rules, hasHeader := strings.Cut(string(policy), "\n\n")
 	require.True(t, hasHeader, "policy has a license header")
-	require.Contains(t, string(docs), "```hcl\n"+rules+"```", "the documented OpenBao policy must match vault/openbao/policy.hcl")
-	bundled, err := os.ReadFile("../../deployments/compose/openbao-policy.hcl")
+	require.Contains(t, string(docs), "```hcl\n"+rules+"```", "the documented %s policy must match %s", k.flavor.Product, k.policy)
+	bundled, err := os.ReadFile(k.bundled)
 	require.NoError(t, err)
-	require.Equal(t, string(policy), string(bundled), "the standalone bundle's openbao-policy.hcl must match vault/openbao/policy.hcl")
-	if mount := os.Getenv("OPENBAO_KV_MOUNT"); mount != "" && mount != "secret" {
+	require.Equal(t, string(policy), string(bundled), "the standalone bundle's %s must match %s", k.bundled, k.policy)
+	if mount := k.env("KV_MOUNT"); mount != "" && mount != "secret" {
 		policy = []byte(strings.ReplaceAll(string(policy), `"secret/`, `"`+mount+`/`))
 	}
 
@@ -244,10 +295,9 @@ func tokenWithDocumentedPolicy(t *testing.T) string {
 		t.Helper()
 		encoded, err := json.Marshal(body)
 		require.NoError(t, err)
-		req, err := http.NewRequestWithContext(t.Context(), method, strings.TrimRight(os.Getenv("OPENBAO_ADDR"), "/")+"/v1/"+path, bytes.NewReader(encoded))
+		req, err := k.adminRequest(t.Context(), k.env("TOKEN"), method, path, bytes.NewReader(encoded))
 		require.NoError(t, err)
-		req.Header.Set("X-Vault-Token", os.Getenv("OPENBAO_TOKEN"))
-		res, err := openBaoAdminClient.Do(req)
+		res, err := kvAdminClient.Do(req)
 		require.NoError(t, err)
 		defer func() { _ = res.Body.Close() }()
 		require.Less(t, res.StatusCode, 300, "%s %s", method, path)
@@ -255,26 +305,37 @@ func tokenWithDocumentedPolicy(t *testing.T) string {
 			require.NoError(t, json.NewDecoder(res.Body).Decode(out))
 		}
 	}
-	call(http.MethodPut, "sys/policies/acl/amp-api-test", map[string]string{"policy": string(policy)}, nil)
+	policyPath := "sys/policies/acl/" + policyName
+	adminToken := k.env("TOKEN")
+	call(http.MethodPut, policyPath, map[string]string{"policy": string(policy)}, nil)
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
+		defer cancel()
+		k.adminCall(t, ctx, adminToken, http.MethodDelete, policyPath, nil)
+	})
 	var created struct {
 		Auth struct {
 			ClientToken string `json:"client_token"`
 		} `json:"auth"`
 	}
-	call(http.MethodPost, "auth/token/create", map[string]any{"policies": []string{"amp-api-test"}, "no_default_policy": true, "ttl": "15m"}, &created)
+	call(http.MethodPost, "auth/token/create", map[string]any{"policies": []string{policyName}, "no_default_policy": true, "ttl": "15m"}, &created)
 	require.NotEmpty(t, created.Auth.ClientToken)
 	return created.Auth.ClientToken
 }
 
 // tokenWithPolicy installs policy as name and returns a short-lived token limited to it.
-func tokenWithPolicy(t *testing.T, adminToken, name, policy string) string {
+func (k kvServer) tokenWithPolicy(t *testing.T, adminToken, name, policy string) string {
 	t.Helper()
-	adminCall(t, t.Context(), adminToken, http.MethodPut, "sys/policies/acl/"+name, map[string]string{"policy": policy})
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodPost, strings.TrimRight(os.Getenv("OPENBAO_ADDR"), "/")+"/v1/auth/token/create",
+	k.adminCall(t, t.Context(), adminToken, http.MethodPut, "sys/policies/acl/"+name, map[string]string{"policy": policy})
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
+		defer cancel()
+		k.adminCall(t, ctx, adminToken, http.MethodDelete, "sys/policies/acl/"+name, nil)
+	})
+	req, err := k.adminRequest(t.Context(), adminToken, http.MethodPost, "auth/token/create",
 		strings.NewReader(`{"policies":["`+name+`"],"no_default_policy":true,"ttl":"5m"}`))
 	require.NoError(t, err)
-	req.Header.Set("X-Vault-Token", adminToken)
-	res, err := openBaoAdminClient.Do(req)
+	res, err := kvAdminClient.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = res.Body.Close() }()
 	require.Less(t, res.StatusCode, 300)
@@ -288,9 +349,23 @@ func tokenWithPolicy(t *testing.T, adminToken, name, policy string) string {
 	return created.Auth.ClientToken
 }
 
-// adminCall sends an OpenBao API request with token and requires it to succeed.
+// adminRequest builds a request for path under /v1 on the server, with token
+// and the configured namespace.
+func (k kvServer) adminRequest(ctx context.Context, token, method, path string, body io.Reader) (*http.Request, error) {
+	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(k.env("ADDR"), "/")+"/v1/"+path, body)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("X-Vault-Token", token)
+	if ns := k.env("NAMESPACE"); k.flavor.Namespaces && ns != "" {
+		req.Header.Set("X-Vault-Namespace", ns)
+	}
+	return req, nil
+}
+
+// adminCall sends an API request with token and requires it to succeed.
 // It reports only the method, path and status, never the token or the body.
-func adminCall(t *testing.T, ctx context.Context, token, method, path string, body any) {
+func (k kvServer) adminCall(t *testing.T, ctx context.Context, token, method, path string, body any) {
 	t.Helper()
 	var source io.Reader
 	if body != nil {
@@ -298,48 +373,43 @@ func adminCall(t *testing.T, ctx context.Context, token, method, path string, bo
 		require.NoError(t, err)
 		source = bytes.NewReader(encoded)
 	}
-	req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(os.Getenv("OPENBAO_ADDR"), "/")+"/v1/"+path, source)
+	req, err := k.adminRequest(ctx, token, method, path, source)
 	require.NoError(t, err)
-	req.Header.Set("X-Vault-Token", token)
-	res, err := openBaoAdminClient.Do(req)
+	res, err := kvAdminClient.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = res.Body.Close() }()
 	_, _ = io.Copy(io.Discard, res.Body)
 	require.Less(t, res.StatusCode, 300, "%s %s", method, path)
 }
 
-// TestStandaloneOpenBaoAppRole runs the vault on AppRole tokens that expire
-// within seconds: it must renew them, log in again at their maximum TTL, pick
-// up a rotated secret ID, and fail once no valid secret ID or token is left.
-func TestStandaloneOpenBaoAppRole(t *testing.T) {
-	if os.Getenv("OPENBAO_ADDR") == "" {
-		t.Skip("set OPENBAO_ADDR and OPENBAO_TOKEN to test a standalone OpenBao KV v2 server")
-	}
-	adminToken := os.Getenv("OPENBAO_TOKEN")
-	// Validate the transport before any privileged setup request.
-	_, validationErr := openbao.New(os.Getenv("OPENBAO_ADDR"), staticOpenBaoToken(t, adminToken), os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
-	require.NoError(t, validationErr)
+// testKVAppRole runs the vault on AppRole tokens that expire within seconds:
+// it must renew them, log in again at their maximum TTL, pick up a rotated
+// secret ID, and fail once no valid secret ID or token is left.
+func testKVAppRole(t *testing.T, k kvServer) {
+	k.skipUnlessConfigured(t)
+	adminToken := k.env("TOKEN")
+	k.newVault(t, k.staticToken(t, adminToken), k.env("KV_MOUNT")) // Validate transport before privileged setup.
 	ctx := t.Context()
-	tokenWithDocumentedPolicy(t) // installs the amp-api-test policy
+	policyName := "amp-api-test-" + NewID().String()
+	k.tokenWithPolicyName(t, policyName)
 
 	mount := "amp-approle-" + NewID().String()
-	adminCall(t, ctx, adminToken, http.MethodPost, "sys/auth/"+mount, map[string]any{"type": "approle"})
+	k.adminCall(t, ctx, adminToken, http.MethodPost, "sys/auth/"+mount, map[string]any{"type": "approle"})
 	t.Cleanup(func() {
-		cleanupCtx, cancel := context.WithTimeout(context.Background(), openBaoAdminClient.Timeout)
+		cleanupCtx, cancel := context.WithTimeout(context.Background(), kvAdminClient.Timeout)
 		defer cancel()
-		adminCall(t, cleanupCtx, adminToken, http.MethodDelete, "sys/auth/"+mount, nil)
+		k.adminCall(t, cleanupCtx, adminToken, http.MethodDelete, "sys/auth/"+mount, nil)
 	})
 	role := "auth/" + mount + "/role/amp-api"
-	adminCall(t, ctx, adminToken, http.MethodPost, role, map[string]any{
-		"token_policies": []string{"amp-api-test"}, "token_no_default_policy": true,
+	k.adminCall(t, ctx, adminToken, http.MethodPost, role, map[string]any{
+		"token_policies": []string{policyName}, "token_no_default_policy": true,
 		"token_ttl": "6s", "token_max_ttl": "15s", "secret_id_num_uses": 0,
 	})
 	adminRead := func(method, path string) map[string]any {
 		t.Helper()
-		req, err := http.NewRequestWithContext(ctx, method, strings.TrimRight(os.Getenv("OPENBAO_ADDR"), "/")+"/v1/"+path, strings.NewReader("{}"))
+		req, err := k.adminRequest(ctx, adminToken, method, path, strings.NewReader("{}"))
 		require.NoError(t, err)
-		req.Header.Set("X-Vault-Token", adminToken)
-		res, err := openBaoAdminClient.Do(req)
+		res, err := kvAdminClient.Do(req)
 		require.NoError(t, err)
 		defer func() { _ = res.Body.Close() }()
 		require.Less(t, res.StatusCode, 300, "%s %s", method, path)
@@ -360,10 +430,9 @@ func TestStandaloneOpenBaoAppRole(t *testing.T) {
 	first := newSecretID()
 	require.NoError(t, os.WriteFile(secretFile, []byte(first), 0o600))
 
-	auth, err := openbao.AppRole(openbao.AppRoleConfig{Mount: mount, RoleID: roleID, SecretIDFile: secretFile})
+	auth, err := kvv2.AppRole(k.flavor, kvv2.AppRoleConfig{Mount: mount, RoleID: roleID, SecretIDFile: secretFile})
 	require.NoError(t, err)
-	v, err := openbao.New(os.Getenv("OPENBAO_ADDR"), auth, os.Getenv("OPENBAO_KV_MOUNT"), openBaoOptions()...)
-	require.NoError(t, err)
+	v := k.newVault(t, auth, k.env("KV_MOUNT"))
 
 	org := NewID().String()
 	roundTrip := func(value string) {
@@ -385,7 +454,7 @@ func TestStandaloneOpenBaoAppRole(t *testing.T) {
 		roundTrip(fmt.Sprintf("value-%d", i))
 		if !rotated && time.Since(start) > 10*time.Second {
 			require.NoError(t, os.WriteFile(secretFile, []byte(newSecretID()), 0o600))
-			adminCall(t, ctx, adminToken, http.MethodPost, role+"/secret-id/destroy", map[string]string{"secret_id": first})
+			k.adminCall(t, ctx, adminToken, http.MethodPost, role+"/secret-id/destroy", map[string]string{"secret_id": first})
 			rotated = true
 		}
 		time.Sleep(1500 * time.Millisecond)

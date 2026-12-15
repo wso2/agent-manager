@@ -166,8 +166,12 @@ func (r *identityProviderRepository) Create(ctx context.Context, idp *models.Ide
 	return nil
 }
 
-func (r *identityProviderRepository) Update(ctx context.Context, idp *models.IdentityProvider) error {
+func (r *identityProviderRepository) Update(ctx context.Context, original *models.IdentityProvider) error {
+	// Each retry starts from the caller's revision. Publish changes only after commit.
+	var updated models.IdentityProvider
 	err := WithCredentialStaging(ctx, r.db, func(ctx context.Context, tx *gorm.DB) error {
+		updated = *original
+		idp := &updated
 		tx = tx.WithContext(ctx)
 		if err := dbx.LockRow(tx, "identity_providers", "handle", "org_id = ? AND id = ?", idp.OUID, idp.ID); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -215,8 +219,9 @@ func (r *identityProviderRepository) Update(ctx context.Context, idp *models.Ide
 			UpdateColumns(idp).Error
 	})
 	if err != nil {
-		return fmt.Errorf("failed to update identity provider %q: %w", idp.Handle, err)
+		return fmt.Errorf("failed to update identity provider %q: %w", original.Handle, err)
 	}
+	original.UpdatedAt, original.CredentialRef = updated.UpdatedAt, updated.CredentialRef
 	return nil
 }
 

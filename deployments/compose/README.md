@@ -224,6 +224,66 @@ AMP reads the secret ID file at each AppRole login. Rotate the ID before its TTL
 
 For development you can use a fixed token instead: leave out `auth_method` and the `approle_*` keys and set `token: "${file:/run/secrets/openbao-token}"`, creating that file with the same permissions. AMP never renews a fixed token, so when it expires, replace the file and restart `amp-api`. [database-schema.md](../../docs/platform/database-schema.md#standalone-openbao) covers how values are stored and switching back to the local vault.
 
+### Store secrets in HashiCorp Vault
+
+HashiCorp Vault works the same way as OpenBao, under its own provider name `hcvault` and an `hcvault:` block. Follow the OpenBao steps above with these changes:
+
+1. Use the `vault` CLI, and install `hcvault-policy.hcl` next to this README as the policy. On Vault Enterprise or HCP Vault Dedicated, run the commands in the namespace AMP will use (for example `export VAULT_NAMESPACE=admin`).
+
+   ```bash
+   vault secrets enable -path=secret kv-v2
+   # For a custom kv_mount, change the secret/ prefix in all three KV paths first.
+   vault policy write amp-api hcvault-policy.hcl
+   vault auth enable approle
+   vault write auth/approle/role/amp-api token_policies=amp-api token_ttl=1h token_max_ttl=24h secret_id_num_uses=0
+   vault read -field=role_id auth/approle/role/amp-api/role-id
+   # Define only the write_secret_id function from OpenBao step 2 above.
+   write_secret_id vault hcvault-secret-id
+   ```
+
+   Use `write_secret_id vault hcvault-secret-id` for rotation as well. Stop on any failure and confirm fresh logins before revoking the old ID.
+
+2. Set the block in `amp.yaml`. Leave `namespace` out on Vault Community Edition:
+
+   ```yaml
+   secret:
+     vault_provider: hcvault
+   hcvault:
+     addr: https://vault.example.com:8200
+     namespace: admin
+     auth_method: approle
+     approle_role_id: YOUR_ROLE_ID
+     approle_secret_id_file: /run/secrets/hcvault-secret-id
+     kv_mount: secret
+   ```
+
+For a highly available Vault cluster, point `hcvault.addr` at the active node or at an endpoint that forwards requests to it server-side. AMP treats redirects from standby nodes as errors.
+
+`addr`, `allow_insecure_http`, the fixed `token` alternative and secret ID rotation work as for OpenBao.
+
+#### Retire the OpenBao reader
+
+Changing the writer does not copy existing values. Switch every API instance to `hcvault` and keep `openbao` in `secret.vault_readers` with cleanup permissions. Wait for old writers and in-flight writes to finish. Re-save each credential with its value or rotate it through the owning resource.
+
+Run this read-only query on the primary AMP database across all organizations. It counts credentials and outstanding jobs, including jobs that reference OpenBao as their staging target.
+
+```sql
+SELECT
+  (SELECT COUNT(*) FROM secrets WHERE provider = 'openbao') AS remaining_credentials,
+  (SELECT COUNT(*) FROM secret_jobs
+   WHERE provider = 'openbao' OR staged_provider = 'openbao') AS remaining_jobs;
+```
+
+If credentials remain, identify the resources that still need a rewrite without reading secret values.
+
+```sql
+SELECT org_id, owner_kind, owner_id
+FROM secrets
+WHERE provider = 'openbao';
+```
+
+Let the worker finish cleanup and investigate any jobs that keep retrying. Remove `openbao` from `secret.vault_readers` only when both counts are zero. Restart the API instances and verify `/healthz/vault` before retiring the old credentials.
+
 ## Spend and restarts
 
 The bundled gateway keeps what it has counted (budget spend and request costs) in the gateway controller's memory. When the controller restarts, the counters start from zero: a Block budget counts again from zero, while the console adds the new spend to what it was given before, so it shows more than the gateway enforces against. For spend that survives restarts, run Redis and turn on `[redis]` in the gateway's `config.toml` (`APIP_GW_REDIS_ENABLED`, `APIP_GW_REDIS_ADDRESS`).
@@ -242,7 +302,7 @@ make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 
 ## Files
 
-- `secrets/` — files `amp.yaml` reads by `${file:/run/secrets/...}` reference, such as the OpenBao token; git-ignored.
+- `secrets/` — files `amp.yaml` reads by `${file:/run/secrets/...}` reference, such as the OpenBao or HashiCorp Vault token; git-ignored.
 - `docker-compose.yml` — every service: Agent Manager, ThunderID, the bundled gateway, and the optional modules' containers in their profiles.
 - `amp.yaml` — Agent Manager's settings, read by `amp-init` and `amp-api`.
 - `.env.example` — what Compose runs, images, ports and host names; copy to `.env` to change them.
