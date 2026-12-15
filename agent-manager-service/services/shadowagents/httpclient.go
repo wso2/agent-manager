@@ -44,6 +44,12 @@ const (
 	DefaultRequestTimeout = 60 * time.Second
 	// MaxJSONBody bounds a JSON response read into memory.
 	MaxJSONBody = 32 << 20
+	// MaxJSONValues bounds how many JSON values one response holds. Decoding
+	// costs memory per value, not per byte: a list of 100,000 zeros decoded
+	// into a connector's agent type grows the heap by up to about 47 MiB (on
+	// top of the body and its strings), and 32 MiB of zeros, under
+	// MaxJSONBody, by gigabytes. A real page of 100 agents holds far fewer.
+	MaxJSONValues = 100_000
 	// MaxLine bounds one line of a JSONL file read in memory.
 	MaxLine = 8 << 20
 	// defaultMaxAttempts is how many times a request is tried on 429/5xx.
@@ -55,13 +61,14 @@ const (
 
 // NewHTTPClient returns the HTTP client every connector and SDK uses. It
 // follows a redirect only to the same scheme and host, so a stored
-// credential is never sent somewhere the user did not configure.
+// credential is never sent somewhere the user did not configure, and it
+// fails a read past MaxJSONBody of any response body (see limitedBodies).
 func NewHTTPClient(rt http.RoundTripper) *http.Client {
 	if rt == nil {
 		rt = http.DefaultTransport
 	}
 	return &http.Client{
-		Transport:     rt,
+		Transport:     limitedBodies{next: rt},
 		Timeout:       DefaultRequestTimeout,
 		CheckRedirect: sameOriginRedirect,
 	}
@@ -90,7 +97,7 @@ func NewPublicHTTPClient() *http.Client {
 			return conn, withoutHostDetail(err)
 		}
 	}
-	client.Transport = httpsOnly{next: client.Transport}
+	client.Transport = limitedBodies{next: httpsOnly{next: client.Transport}}
 	publicRedirect := client.CheckRedirect
 	client.CheckRedirect = func(req *http.Request, via []*http.Request) error {
 		if err := sameOriginRedirect(req, via); err != nil {
@@ -113,6 +120,132 @@ func (t httpsOnly) RoundTrip(req *http.Request) (*http.Response, error) {
 	}
 	return t.next.RoundTrip(req)
 }
+
+// ErrResponseTooLarge fails a read past MaxJSONBody bytes, or past
+// MaxJSONValues values, of a response body. The second says so in its
+// text, so a page that holds too many values is not taken for a large one.
+var ErrResponseTooLarge error = responseTooLargeError{}
+
+// errTooManyValues is ErrResponseTooLarge for a body past MaxJSONValues
+// values: errors.Is(errTooManyValues, ErrResponseTooLarge) holds.
+var errTooManyValues error = responseTooLargeError{values: true}
+
+type responseTooLargeError struct{ values bool }
+
+func (e responseTooLargeError) Error() string {
+	if e.values {
+		return fmt.Sprintf("response has more than %d JSON values", MaxJSONValues)
+	}
+	return "response larger than the allowed size"
+}
+
+// Is makes both kinds match ErrResponseTooLarge.
+func (responseTooLargeError) Is(target error) bool {
+	_, ok := target.(responseTooLargeError)
+	return ok
+}
+
+// tooLargeMessage is the call message for err, a body over either bound.
+func tooLargeMessage(err error) string {
+	var e responseTooLargeError
+	if errors.As(err, &e) {
+		return e.Error()
+	}
+	return ErrResponseTooLarge.Error()
+}
+
+// NonRetriable stops the Azure SDK's retry policy from downloading the same
+// oversized body again: the platform would send it again each time.
+func (responseTooLargeError) NonRetriable() {}
+
+// limitedBodies bounds every response body to MaxJSONBody bytes and
+// MaxJSONValues values. API reads its responses with the byte bound already,
+// but the AWS and Azure SDKs read whole bodies on their own (results, errors,
+// sign-in): without this a platform, or an endpoint an org admin sets, could
+// make them read any amount into memory. The values are counted as the bytes
+// arrive, before anything decodes them, so a small body of many values (a
+// list of zeros becomes one empty agent per zero) is refused too. A read past
+// either bound fails with ErrResponseTooLarge rather than ending the body
+// early, so a cut body is never parsed as a whole one.
+type limitedBodies struct{ next http.RoundTripper }
+
+func (t limitedBodies) RoundTrip(req *http.Request) (*http.Response, error) {
+	resp, err := t.next.RoundTrip(req)
+	if resp != nil && resp.Body != nil {
+		resp.Body = &limitedBody{rc: resp.Body, left: MaxJSONBody, maxValues: MaxJSONValues}
+	}
+	return resp, err
+}
+
+// limitedBody is a response body that fails a read past left more bytes,
+// as http.MaxBytesReader does for a request body, or past maxValues
+// JSON values.
+type limitedBody struct {
+	rc        io.ReadCloser
+	left      int64
+	maxValues int
+	values    jsonValueCounter
+	err       error
+}
+
+// jsonValueCounter counts the JSON values of a body read in chunks: one at
+// each [ or { that opens a list or an object, and one at each comma between
+// values, outside strings. A list of n values counts at least n, whatever the
+// values are, so every element a decoder could make is counted. A body that
+// is not JSON is counted the same way; only a very large one reaches the
+// bound.
+type jsonValueCounter struct {
+	n                 int
+	inString, escaped bool
+}
+
+func (c *jsonValueCounter) add(b []byte) {
+	for _, ch := range b {
+		switch {
+		case c.escaped:
+			c.escaped = false
+		case c.inString:
+			switch ch {
+			case '\\':
+				c.escaped = true
+			case '"':
+				c.inString = false
+			}
+		case ch == '"':
+			c.inString = true
+		case ch == '[', ch == '{', ch == ',':
+			c.n++
+		}
+	}
+}
+
+func (b *limitedBody) Read(p []byte) (int, error) {
+	if b.err != nil {
+		return 0, b.err
+	}
+	if len(p) == 0 {
+		return 0, nil
+	}
+	// One byte more than is left tells a body that ends at the bound from
+	// one that goes on.
+	if int64(len(p))-1 > b.left {
+		p = p[:b.left+1]
+	}
+	n, err := b.rc.Read(p)
+	if int64(n) > b.left {
+		n = int(b.left)
+		err = ErrResponseTooLarge
+	}
+	b.left -= int64(n)
+	b.values.add(p[:n])
+	if b.values.n > b.maxValues {
+		err = errTooManyValues
+	}
+	b.err = err
+	return n, err
+}
+
+func (b *limitedBody) Close() error { return b.rc.Close() }
 
 // NotPublicCallError returns the call error for an endpoint the public-only
 // client refused (a host that is not public, or plain http://), or nil when
@@ -255,11 +388,11 @@ func (a *API) DoJSON(ctx context.Context, r Request, out any) error {
 	}
 	defer func() { _ = resp.Body.Close() }()
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxJSONBody+1))
+	if len(body) > MaxJSONBody || errors.Is(err, ErrResponseTooLarge) {
+		return &CallError{Outcome: models.ShadowCallFailed, Message: tooLargeMessage(err)}
+	}
 	if err != nil {
 		return &CallError{Outcome: models.ShadowCallFailed, Message: ScrubText("reading the response: " + err.Error())}
-	}
-	if len(body) > MaxJSONBody {
-		return &CallError{Outcome: models.ShadowCallFailed, Message: "response larger than the allowed size"}
 	}
 	if out == nil {
 		return nil
@@ -272,7 +405,8 @@ func (a *API) DoJSON(ctx context.Context, r Request, out any) error {
 
 // EachLine GETs u and calls fn for each non-empty line of the response (a
 // JSONL file), in memory, stopping early when fn returns false. Lines are
-// bounded by MaxLine and the whole read by maxBytes.
+// bounded by MaxLine and the whole read by maxBytes. The client's bounds
+// apply to the whole response too, MaxJSONValues included, not to each line.
 func (a *API) EachLine(ctx context.Context, r Request, maxBytes int64, fn func(line []byte) bool) error {
 	resp, err := a.Do(ctx, r)
 	if err != nil {

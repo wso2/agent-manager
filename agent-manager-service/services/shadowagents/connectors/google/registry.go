@@ -105,6 +105,9 @@ func (s *scanner) listAgents(ctx context.Context, project, location string) {
 		for i := range resp.Agents {
 			s.addRegistryAgent(project, location, &resp.Agents[i])
 		}
+		if s.findings.Full() {
+			return "", len(resp.Agents), nil
+		}
 		return resp.NextPageToken, len(resp.Agents), nil
 	})
 }

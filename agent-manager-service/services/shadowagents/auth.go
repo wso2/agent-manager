@@ -170,11 +170,11 @@ func (c *AzureClient) GetJSON(ctx context.Context, u string, out any) error {
 		return errorFromResponse(resp)
 	}
 	body, err := io.ReadAll(io.LimitReader(resp.Body, MaxJSONBody+1))
+	if len(body) > MaxJSONBody || errors.Is(err, ErrResponseTooLarge) {
+		return &CallError{Outcome: models.ShadowCallFailed, Message: tooLargeMessage(err)}
+	}
 	if err != nil {
 		return &CallError{Outcome: models.ShadowCallFailed, Message: ScrubText("reading the response: " + err.Error())}
-	}
-	if len(body) > MaxJSONBody {
-		return &CallError{Outcome: models.ShadowCallFailed, Message: "response larger than the allowed size"}
 	}
 	if err := jsonUnmarshal(body, out); err != nil {
 		return Unsupported("the response did not match the documented shape: %s", jsonErrorKind(err))

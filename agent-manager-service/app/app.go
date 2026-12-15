@@ -28,6 +28,7 @@ import (
 	"maps"
 	"net/http"
 	"os"
+	"runtime/debug"
 	"sync"
 	"time"
 
@@ -189,6 +190,14 @@ func Run(authProvider occlient.AuthProvider, secretProvider secretmanagersvc.Pro
 			slog.Error("Failed to set maxprocs", "error", err)
 			os.Exit(1)
 		}
+	}
+
+	switch limit, err := goMemoryLimit(os.Getenv); {
+	case err != nil:
+		slog.Warn("The Go memory limit was not set", "error", err)
+	case limit > 0:
+		debug.SetMemoryLimit(limit)
+		slog.Info("Set the Go memory limit to 90% of the container's memory limit", "bytes", limit)
 	}
 
 	if opts.Migrate {

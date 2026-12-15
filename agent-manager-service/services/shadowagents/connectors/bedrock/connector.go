@@ -80,6 +80,7 @@ func (c *Connector) Scan(ctx context.Context, conn sa.Connection) *sa.Result {
 	s := newScan(c, conn)
 	s.calls = sa.NewCallsFor(ctx)
 	s.run(ctx)
+	s.fs.RecordLimit(s.calls)
 	res := &sa.Result{Findings: s.fs.All(), Calls: s.calls.Results()}
 	c.logger.Info("Shadow agent discovery Bedrock scan finished",
 		"connectionId", conn.ID.String(), "regions", len(conn.Config.Regions),
@@ -139,7 +140,7 @@ func (s *scan) run(ctx context.Context) {
 	// Runtimes and classic agents first, in every region, so registry
 	// records can be merged into the runtimes they describe.
 	for i, rc := range s.regions {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || s.fs.Full() {
 			break
 		}
 		if on(sa.OptBedrockAgentCore) {
@@ -152,13 +153,13 @@ func (s *scan) run(ctx context.Context) {
 				return
 			}
 		}
-		if on(sa.OptBedrockClassicAgents) {
+		if on(sa.OptBedrockClassicAgents) && !s.fs.Full() {
 			s.scanClassicAgents(ctx, rc)
 		}
 	}
 	if on(sa.OptBedrockRegistry) {
 		for _, rc := range s.regions {
-			if ctx.Err() != nil {
+			if ctx.Err() != nil || s.fs.Full() {
 				break
 			}
 			s.scanRegistry(ctx, rc)
@@ -204,6 +205,9 @@ func cleanRegions(in []string) []string {
 
 // paginate drives an SDK paginator: next fetches one page and returns its
 // item count. It stops at the first error or after limit pages.
+//
+// A listing that adds agents stops once the scan's findings are full: its
+// hasMore is listingMore(s.fs, p.HasMorePages).
 func paginate(ctx context.Context, limit int, hasMore func() bool, next func(context.Context) (int, error)) (int, error) {
 	items, pages := 0, 0
 	for hasMore() {
@@ -221,6 +225,12 @@ func paginate(ctx context.Context, limit int, hasMore func() bool, next func(con
 		items += n
 	}
 	return items, nil
+}
+
+// listingMore is the hasMore of a listing that adds agents: it stops once
+// fs is full (sa.MaxFindings).
+func listingMore(fs *sa.Findings, hasMore func() bool) func() bool {
+	return func() bool { return !fs.Full() && hasMore() }
 }
 
 func str(p *string) string {

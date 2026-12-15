@@ -125,6 +125,8 @@ func routeKey(p string) string {
 		return "subscriptions"
 	case strings.EqualFold(p, accountsPath):
 		return "accounts"
+	case len(parts) == 5 && parts[0] == "subscriptions" && strings.EqualFold(parts[4], "accounts"):
+		return "accounts:" + parts[1] // another subscription's accounts
 	case strings.HasPrefix(p, "/api/projects/"):
 		proj := parts[2]
 		rest := strings.Join(parts[3:], "/")

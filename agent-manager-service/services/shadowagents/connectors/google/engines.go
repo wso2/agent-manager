@@ -79,6 +79,9 @@ func (s *scanner) listEngines(ctx context.Context, project, location string) {
 		for i := range resp.ReasoningEngines {
 			s.addEngine(project, location, &resp.ReasoningEngines[i])
 		}
+		if s.findings.Full() {
+			return "", len(resp.ReasoningEngines), nil
+		}
 		return resp.NextPageToken, len(resp.ReasoningEngines), nil
 	})
 }
@@ -128,6 +131,9 @@ func (s *scanner) addEngine(project, location string, re *reasoningEngine) {
 	}})
 
 	s.addAlias(project, ref.project)
+	if !s.findings.Kept(f) {
+		return
+	}
 	for _, e := range s.engines {
 		if e.finding == f {
 			return

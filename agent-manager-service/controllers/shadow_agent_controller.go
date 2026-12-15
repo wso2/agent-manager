@@ -17,7 +17,6 @@
 package controllers
 
 import (
-	"bytes"
 	"crypto/sha256"
 	"encoding/json"
 	"errors"
@@ -33,6 +32,7 @@ import (
 	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
@@ -89,11 +89,75 @@ type ShadowAgentController interface {
 
 type shadowAgentController struct {
 	svc services.ShadowAgentService
+	// uploads holds a slot for each publish, results upload and inventory
+	// upload being read and saved.
+	uploads chan struct{}
 }
 
 // NewShadowAgentController creates a ShadowAgentController.
 func NewShadowAgentController(svc services.ShadowAgentService) ShadowAgentController {
-	return &shadowAgentController{svc: svc}
+	return &shadowAgentController{svc: svc, uploads: shadowUploadSlots()}
+}
+
+// shadowUploadSlots are the slots of this server process: every controller
+// shares them. A source code scan publish, a results upload and an
+// inventory upload hold their agents in memory until they are saved, so at
+// most SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS of them run at once.
+var shadowUploadSlots = sync.OnceValue(func() chan struct{} {
+	return make(chan struct{}, max(config.GetConfig().ShadowAgentsMaxConcurrentUploads, 1))
+})
+
+const msgShadowBusy = "Agent Manager is busy saving other uploads. Try again in a few seconds."
+
+// shadowBusyRetryAfter is the Retry-After of a 503 answered while every
+// upload slot is taken, in seconds. One save can hold a slot for minutes;
+// the scan command waits as long as Retry-After asks, up to 60 seconds.
+const shadowBusyRetryAfter = "30"
+
+// takeUploadSlot takes an upload slot before the request body is read, or
+// answers 503 with Retry-After when every slot is taken. The caller defers
+// the release it returns. A busy answer first reads past the body, up to
+// limit bytes and without keeping it: the server would otherwise close the
+// connection under a large body, and the client would not see the 503.
+func (c *shadowAgentController) takeUploadSlot(w http.ResponseWriter, r *http.Request, limit int64) (func(), bool) {
+	select {
+	case c.uploads <- struct{}{}:
+		return func() { <-c.uploads }, true
+	default:
+		_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, limit))
+		w.Header().Set("Retry-After", shadowBusyRetryAfter)
+		utils.WriteErrorResponse(w, http.StatusServiceUnavailable, msgShadowBusy)
+		return nil, false
+	}
+}
+
+// maxShadowRequestBodyBytes bounds the body of every other Shadow Agent
+// Discovery request. The largest is a GitHub platform naming its
+// repositories: 5000 names, as many as one scan can publish, take under
+// 800 KiB even at GitHub's longest names.
+const maxShadowRequestBodyBytes = 1 << 20
+
+// decodeShadowJSON decodes a request body of at most
+// maxShadowRequestBodyBytes into v, and writes the error response (413 over
+// the limit, 400 otherwise) when it cannot.
+func decodeShadowJSON(w http.ResponseWriter, r *http.Request, v any) bool {
+	body := http.MaxBytesReader(w, r.Body, maxShadowRequestBodyBytes)
+	err := json.NewDecoder(body).Decode(v)
+	if err == nil {
+		// Decode stops after one value: read the rest, so a body over the
+		// limit is refused however much of it comes after that value.
+		_, err = io.Copy(io.Discard, body)
+	}
+	if err == nil {
+		return true
+	}
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		utils.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+	} else {
+		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+	}
+	return false
 }
 
 func (c *shadowAgentController) ListProviders(w http.ResponseWriter, _ *http.Request) {
@@ -241,9 +305,7 @@ func (c *shadowAgentController) ListConnections(w http.ResponseWriter, r *http.R
 
 func decodeShadowConnectionRequest(w http.ResponseWriter, r *http.Request) (services.ShadowConnectionInput, bool) {
 	var req spec.ShadowConnectionRequest
-	dec := json.NewDecoder(r.Body)
-	if err := dec.Decode(&req); err != nil {
-		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+	if !decodeShadowJSON(w, r, &req) {
 		return services.ShadowConnectionInput{}, false
 	}
 	in := services.ShadowConnectionInput{
@@ -335,8 +397,7 @@ func (c *shadowAgentController) CreateRunnerScan(w http.ResponseWriter, r *http.
 		return
 	}
 	var req spec.ShadowRunnerScanRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+	if !decodeShadowJSON(w, r, &req) {
 		return
 	}
 	opts := models.ShadowScanOptions{AIReview: req.AiReview, DirectUpload: req.GetDirectUpload()}
@@ -368,8 +429,8 @@ const msgShadowInventorySuperseded = "A newer file was uploaded to this source w
 
 // Deadlines of an inventory upload and of a source code scan publish or
 // results upload, longer than the server's defaults: a 5 MB file or an 8 MB
-// publish can take a while to send on a slow link, and saving up to
-// sa.MaxInventoryAgents or 1000 agents takes a while too. Without them the
+// publish can take a while to send on a slow link, and saving thousands of
+// agents takes a while too. Without them the
 // sender can time out on a save that later commits.
 const (
 	shadowUploadReadTimeout  = 2 * time.Minute
@@ -403,11 +464,16 @@ func (c *shadowAgentController) GetInventoryTemplate(w http.ResponseWriter, r *h
 // UploadInventory handles POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory:
 // a Bring your own inventory file in the multipart part named file.
 func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.Request) {
+	extendShadowUploadDeadlines(w, r)
+	release, ok := c.takeUploadSlot(w, r, maxShadowInventoryRequestBytes)
+	if !ok {
+		return
+	}
+	defer release()
 	id, ok := shadowConnectionID(w, r)
 	if !ok {
 		return
 	}
-	extendShadowUploadDeadlines(w, r)
 	name, data, ok := readShadowInventoryFile(w, r)
 	if !ok {
 		return
@@ -534,13 +600,18 @@ func readShadowInventoryFile(w http.ResponseWriter, r *http.Request) (string, []
 	}
 }
 
-// maxShadowPublishBodyBytes bounds a source code scan publish: up to 1000
+// maxShadowPublishBodyBytes bounds a source code scan publish: up to 5000
 // agents with their evidence and two lists of up to 5000 repositories.
 const maxShadowPublishBodyBytes = 8 << 20
 
 // PublishScanResults handles POST /shadow-agent-publisher/scans/{scanId}/results.
 func (c *shadowAgentController) PublishScanResults(w http.ResponseWriter, r *http.Request) {
 	extendShadowUploadDeadlines(w, r)
+	release, ok := c.takeUploadSlot(w, r, maxShadowPublishBodyBytes)
+	if !ok {
+		return
+	}
+	defer release()
 	id, req, sum, ok := decodeShadowScanResults(w, r)
 	if !ok {
 		return
@@ -561,6 +632,11 @@ func (c *shadowAgentController) PublishScanResults(w http.ResponseWriter, r *htt
 // console. The body and its checks are those of PublishScanResults.
 func (c *shadowAgentController) UploadScanResults(w http.ResponseWriter, r *http.Request) {
 	extendShadowUploadDeadlines(w, r)
+	release, ok := c.takeUploadSlot(w, r, maxShadowPublishBodyBytes)
+	if !ok {
+		return
+	}
+	defer release()
 	id, req, _, ok := decodeShadowScanResults(w, r)
 	if !ok {
 		return
@@ -587,27 +663,33 @@ func decodeShadowScanResults(
 		return uuid.Nil, nil, sum, false
 	}
 	// Unknown fields are ignored, so a newer scan command that sends one more
-	// field does not lose a long scan.
-	var req models.PublishShadowScanRequest
-	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxShadowPublishBodyBytes))
-	if err == nil {
-		dec := json.NewDecoder(bytes.NewReader(body))
-		err = dec.Decode(&req)
-		if err == nil && dec.More() {
-			err = errors.New("unexpected data after the request body")
-		}
-	}
+	// field does not lose a long scan. The body is read one agent at a time,
+	// and results over the publish limits are refused with their real count.
+	body := http.MaxBytesReader(w, r.Body, maxShadowPublishBodyBytes)
+	req, sum, err := services.DecodeShadowScanPublish(body)
 	if err != nil {
+		// A refusal can come before the end of the body. Read the rest (still
+		// bounded), so a client that sends the whole body before reading the
+		// answer gets the refusal, not a closed connection, and a body over
+		// the size limit is refused as too large whatever else is wrong with it.
 		var tooLarge *http.MaxBytesError
-		if errors.As(err, &tooLarge) {
-			utils.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
-			return uuid.Nil, nil, sum, false
+		if !errors.As(err, &tooLarge) {
+			if _, drainErr := io.Copy(io.Discard, body); errors.As(drainErr, &tooLarge) {
+				err = drainErr
+			}
 		}
-		logger.GetLogger(r.Context()).Warn("Failed to parse scan results", "scanId", id, "error", err)
-		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		switch {
+		case errors.As(err, &tooLarge):
+			utils.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+		case utils.IsValidationError(err) != nil:
+			utils.WriteErrorResponse(w, http.StatusBadRequest, utils.IsValidationError(err).Message)
+		default:
+			logger.GetLogger(r.Context()).Warn("Failed to parse scan results", "scanId", id, "error", err)
+			utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		}
 		return uuid.Nil, nil, sum, false
 	}
-	return id, &req, sha256.Sum256(body), true
+	return id, req, sum, true
 }
 
 // ---- scans ----
@@ -650,11 +732,8 @@ func (c *shadowAgentController) ListScans(w http.ResponseWriter, r *http.Request
 
 func (c *shadowAgentController) CreateScan(w http.ResponseWriter, r *http.Request) {
 	var req spec.ShadowScanRequest
-	if r.ContentLength != 0 {
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
-			return
-		}
+	if r.ContentLength != 0 && !decodeShadowJSON(w, r, &req) {
+		return
 	}
 	ids := make([]uuid.UUID, 0, len(req.ConnectionIds))
 	for _, s := range req.ConnectionIds {
@@ -817,8 +896,7 @@ func (c *shadowAgentController) OnboardFinding(w http.ResponseWriter, r *http.Re
 		return
 	}
 	var req spec.ShadowOnboardingRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+	if !decodeShadowJSON(w, r, &req) {
 		return
 	}
 	v, err := c.svc.Onboard(r.Context(), middleware.OUIDFromRequest(r), id, req.ProjectName, req.AgentName)
@@ -837,8 +915,7 @@ func (c *shadowAgentController) SetFindingHidden(w http.ResponseWriter, r *http.
 		return
 	}
 	var req spec.ShadowFindingHiddenRequest
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		utils.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+	if !decodeShadowJSON(w, r, &req) {
 		return
 	}
 	v, err := c.svc.SetFindingHidden(r.Context(), middleware.OUIDFromRequest(r), id, req.Hidden)

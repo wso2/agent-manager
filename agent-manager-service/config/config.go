@@ -161,6 +161,12 @@ type Config struct {
 	// where a platform is reached through a private gateway or proxy, or for
 	// local development.
 	ShadowAgentsAllowPrivateEndpoints bool
+	// ShadowAgentsMaxConcurrentUploads is how many source code scan
+	// publishes, results uploads and inventory uploads one server process
+	// reads and saves at once (SHADOW_AGENTS_MAX_CONCURRENT_UPLOADS, default
+	// 2). Each holds its decoded agents in memory until they are saved; one
+	// more is answered 503 with Retry-After.
+	ShadowAgentsMaxConcurrentUploads int
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string

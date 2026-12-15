@@ -304,6 +304,31 @@ func TestAgentsPageLimit(t *testing.T) {
 	}
 }
 
+func TestAgentsStopAtTheAgentLimit(t *testing.T) {
+	defer sa.SetMaxFindingsForTest(1)()
+	h := newHarness(t)
+	conn := h.conn()
+	conn.Secret.ScopedKeys[wsB] = wsKeyB
+	res := h.scan(conn)
+	// Workspaces are listed in key order: B's one agent fills the limit.
+	if got := ids(res); fmt.Sprint(got) != fmt.Sprint([]string{agentB}) {
+		t.Errorf("agents = %v; what was read is kept, up to the limit", got)
+	}
+	c := callOf(t, res, sa.CallAgentLimit)
+	if c.Outcome != models.ShadowCallFailed || !strings.Contains(c.Message, "stopped after 1 agents; the rest were not listed") {
+		t.Errorf("agent limit = %+v; a listing cut at the limit is incomplete", c)
+	}
+	pages := 0
+	for _, r := range h.m.requestsTo("/v1/agents") {
+		if r.WS == wsA {
+			pages++
+		}
+	}
+	if pages != 1 {
+		t.Errorf("workspace A pages = %d; the listing stops at the first agent past the limit", pages)
+	}
+}
+
 func TestHasMoreWithoutCursorIsIncomplete(t *testing.T) {
 	for _, body := range []string{
 		`{"data":[{"id":"agent_001","name":"a","model":{"id":"m"},"tools":[]}],"has_more":true}`,

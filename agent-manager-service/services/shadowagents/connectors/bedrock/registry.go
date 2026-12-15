@@ -48,7 +48,7 @@ func (s *scan) scanRegistry(ctx context.Context, rc *regionClients) {
 	})
 	s.calls.Record(callListRegistries, n, err)
 	for _, id := range ids {
-		if ctx.Err() != nil {
+		if ctx.Err() != nil || s.fs.Full() {
 			return
 		}
 		s.registryRecords(ctx, rc, id)
@@ -63,7 +63,7 @@ func (s *scan) registryRecords(ctx context.Context, rc *regionClients, registryI
 	p := reg.NewListRegistryRecordsPaginator(rc.registry, &reg.ListRegistryRecordsInput{
 		RegistryId: aws.String(registryID), Filters: nil, MaxResults: aws.Int32(pageSize), NextToken: nil,
 	})
-	n, err := paginate(ctx, maxPages, p.HasMorePages, func(ctx context.Context) (int, error) {
+	n, err := paginate(ctx, maxPages, listingMore(s.fs, p.HasMorePages), func(ctx context.Context) (int, error) {
 		out, err := p.NextPage(ctx)
 		if err != nil {
 			return 0, err

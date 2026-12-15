@@ -31,6 +31,7 @@ package shadowagents
 
 import (
 	"context"
+	"fmt"
 	"time"
 
 	"github.com/google/uuid"
@@ -148,11 +149,35 @@ func toInt64(v any) (int64, bool) {
 	}
 }
 
+// MaxFindings is the most agents one connection's scan keeps. A connection
+// can reach many projects, regions or workspaces, each listed up to its page
+// limit, so this bounds what one scan holds in memory and saves.
+const MaxFindings = 20000
+
+// maxFindings is the limit Findings keeps to: MaxFindings, lowered only by
+// tests through SetMaxFindingsForTest.
+var maxFindings = MaxFindings
+
+// SetMaxFindingsForTest lowers the most agents a connection's scan keeps to
+// n, so a test can reach the limit with a few agents, and returns the
+// function that restores MaxFindings. Only tests call it, and not in
+// parallel.
+func SetMaxFindingsForTest(n int) (restore func()) {
+	maxFindings = n
+	return func() { maxFindings = MaxFindings }
+}
+
+// CallAgentLimit is the call a connection's result records, as failed, when
+// its listing stopped at MaxFindings.
+const CallAgentLimit = "Agent limit"
+
 // Findings indexes a scan's findings by kind and external ID, so evidence
-// about the same agent from different calls lands on one finding.
+// about the same agent from different calls lands on one finding. It keeps
+// at most MaxFindings.
 type Findings struct {
 	order []*Finding
 	byKey map[string]*Finding
+	full  bool
 }
 
 // NewFindings returns an empty index.
@@ -161,15 +186,47 @@ func NewFindings() *Findings {
 }
 
 // Get returns the finding of (kind, externalID), creating it the first time.
+// Once MaxFindings are kept, a new agent is not: Get returns a finding that
+// is not in the index, so the caller can fill it in as usual, and Full
+// reports true from then on.
 func (fs *Findings) Get(kind, externalID string) *Finding {
 	k := kind + "\x00" + externalID
 	if f, ok := fs.byKey[k]; ok {
 		return f
 	}
 	f := &Finding{Kind: kind, ExternalID: externalID, Attributes: map[string]any{}}
+	if len(fs.order) >= maxFindings {
+		fs.full = true
+		return f
+	}
 	fs.byKey[k] = f
 	fs.order = append(fs.order, f)
 	return f
+}
+
+// Full reports whether an agent was left out because MaxFindings were
+// kept. A connector stops listing once it is.
+func (fs *Findings) Full() bool {
+	return fs.full
+}
+
+// RecordLimit records, when an agent was left out, that the listing stopped
+// at MaxFindings. The call fails, so the connection is partial: the agents
+// read are saved, and none that went unlisted is marked as gone.
+func (fs *Findings) RecordLimit(calls *Calls) {
+	if fs.full {
+		calls.Record(CallAgentLimit, 0, &CallError{
+			Outcome: models.ShadowCallFailed,
+			Message: fmt.Sprintf("stopped after %d agents; the rest were not listed", maxFindings),
+		})
+	}
+}
+
+// Kept reports whether f is in the index: false for the finding Get
+// returns for an agent past MaxFindings, which a connector need not read
+// further.
+func (fs *Findings) Kept(f *Finding) bool {
+	return fs.byKey[f.Kind+"\x00"+f.ExternalID] == f
 }
 
 // Lookup returns the finding of (kind, externalID) if it exists.
