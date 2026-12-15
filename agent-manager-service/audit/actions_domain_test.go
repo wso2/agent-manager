@@ -100,6 +100,11 @@ func TestDomainActionsMatchRouteDerivedActions(t *testing.T) {
 			ActionShadowScanPublish,
 		},
 		{
+			"POST /shadow-agent-publisher/scans/{scanId}/result-parts",
+			[]rbac.Permission{rbac.ShadowAgentPublish},
+			ActionShadowScanPublish,
+		},
+		{
 			"POST /orgs/{orgName}/shadow-agents/scans/{scanId}/results",
 			[]rbac.Permission{rbac.ShadowAgentManage},
 			ActionShadowScanPublish,

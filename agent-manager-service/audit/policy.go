@@ -401,7 +401,8 @@ var actionOverrides = map[string]Action{
 	"POST /build-publisher/builds/{buildName}/workload": "build-workload:publish",
 	// The scan publisher route is gated by the publish permission, which a
 	// scan token alone carries; the action names what it does to the scan.
-	"POST /shadow-agent-publisher/scans/{scanId}/results": "shadow-scan:publish",
+	"POST /shadow-agent-publisher/scans/{scanId}/results":      "shadow-scan:publish",
+	"POST /shadow-agent-publisher/scans/{scanId}/result-parts": "shadow-scan:publish",
 
 	"POST /orgs/{orgName}/repositories/branches":         "repository:list-branches",
 	"POST /orgs/{orgName}/repositories/commits":          "repository:list-commits",

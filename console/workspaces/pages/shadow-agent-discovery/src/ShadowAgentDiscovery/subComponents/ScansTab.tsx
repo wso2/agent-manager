@@ -43,7 +43,7 @@ import {
   useConfirmationDialog,
 } from "@agent-management-platform/shared-component";
 import { absoluteRouteMap, type ShadowScanResponse } from "@agent-management-platform/types";
-import { ScanStatusChip } from "../shadowUi";
+import { partsUploadedLabel, ScanStatusChip } from "../shadowUi";
 import { UploadResultsDialog, useConfirmCancelScan } from "./UploadResultsDialog";
 import { finishedCount, isCancelledScan } from "./ScanProgress";
 
@@ -229,6 +229,11 @@ export function ScansTab({
                       <Typography variant="caption" color="text.secondary">
                         {finishedCount(s)} of {s.connectionIds.length}{" "}
                         {s.connectionIds.length === 1 ? "connector" : "connectors"} done
+                      </Typography>
+                    )}
+                    {partsUploadedLabel(s) && (
+                      <Typography variant="caption" color="text.secondary">
+                        {partsUploadedLabel(s)}
                       </Typography>
                     )}
                   </Stack>

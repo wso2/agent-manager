@@ -41,9 +41,11 @@ import {
 import {
   SHADOW_SCAN_RESULTS_FORMAT,
   type ShadowScanResponse,
+  type ShadowScanResults,
   type ShadowScanResultsFile,
+  type ShadowScanResultsUploadResponse,
 } from "@agent-management-platform/types";
-import { formatCount, SCAN_STATUS_LABELS } from "../shadowUi";
+import { formatCount, partsUploadedLabel, SCAN_STATUS_LABELS } from "../shadowUi";
 
 /** The largest results Agent Manager accepts (as the upload endpoint), as sent. */
 export const MAX_RESULTS_BYTES = 8 * 1024 * 1024;
@@ -55,7 +57,11 @@ export const MAX_RESULTS_BYTES = 8 * 1024 * 1024;
  */
 export const MAX_RESULTS_FILE_BYTES = 32 * 1024 * 1024;
 
+/** The most parts a scan's results come in, so the most files chosen at once. */
+export const MAX_RESULTS_PARTS = 8;
+
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const RESULTS_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
 const CHOOSE_FILE = "Choose the results-<scan ID>.json file the scan command saved.";
 
@@ -66,10 +72,24 @@ export type ParsedResultsFile =
 const isObject = (v: unknown): v is Record<string, unknown> =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
+const isInt = (v: unknown, min: number, max: number): v is number =>
+  typeof v === "number" && Number.isInteger(v) && v >= min && v <= max;
+
+/** Whether results carry valid part fields: part 1..parts, parts 1..8 and a results ID. */
+function hasValidPart(r: Record<string, unknown>): boolean {
+  return (
+    isInt(r.parts, 1, MAX_RESULTS_PARTS) &&
+    isInt(r.part, 1, r.parts) &&
+    typeof r.resultsId === "string" &&
+    RESULTS_ID.test(r.resultsId)
+  );
+}
+
 /**
  * Reads a results file's text: it must be JSON in the scan command's results
- * format, version 1, with a scan ID and a results object. The results are not
- * checked further here; the server validates them.
+ * format, with a scan ID and a results object. Version 1 holds all the results
+ * and no part fields; version 2 holds one part, with valid part fields. The
+ * results are not checked further here; the server validates them.
  */
 export function parseResultsFile(text: string): ParsedResultsFile {
   let data: unknown;
@@ -81,14 +101,19 @@ export function parseResultsFile(text: string): ParsedResultsFile {
   if (!isObject(data) || data.format !== SHADOW_SCAN_RESULTS_FORMAT) {
     return { ok: false, error: `This is not a scan results file. ${CHOOSE_FILE}` };
   }
-  if (data.version !== 1) {
+  if (data.version !== 1 && data.version !== 2) {
     return {
       ok: false,
       error: "This results file has a version Agent Manager cannot read. Update the scan " +
         "command and scan again.",
     };
   }
-  if (typeof data.scanId !== "string" || !UUID.test(data.scanId) || !isObject(data.results)) {
+  const r = data.results;
+  const partOk = isObject(r) &&
+    (data.version === 2
+      ? hasValidPart(r)
+      : r.part === undefined && r.parts === undefined && r.resultsId === undefined);
+  if (typeof data.scanId !== "string" || !UUID.test(data.scanId) || !partOk) {
     return { ok: false, error: `This results file is incomplete. ${CHOOSE_FILE}` };
   }
   if (new TextEncoder().encode(JSON.stringify(data.results)).length > MAX_RESULTS_BYTES) {
@@ -132,6 +157,43 @@ function num(v: unknown, fallback: unknown[] | undefined): number | undefined {
   return Array.isArray(fallback) ? fallback.length : undefined;
 }
 
+/** The agents a file holds: a part file's own; a whole file's as its summary says. */
+function agentCount(f: ShadowScanResultsFile): number {
+  if (f.version === 2) return f.results.agents?.length ?? 0;
+  return num(f.summary?.agents, f.results.agents) ?? 0;
+}
+
+/** Why parsed results files cannot be uploaded together, if they cannot. */
+export function filesSetError(files: ShadowScanResultsFile[]): string | null {
+  if (files.length < 2) return null;
+  if (files.some((f) => f.version !== 2)) {
+    return "A results file without parts cannot be uploaded with other files. Choose the one " +
+      "results file, or the part files of one run of the scan command.";
+  }
+  const { resultsId, parts } = files[0].results;
+  if (files.some((f) => f.results.resultsId !== resultsId || f.results.parts !== parts)) {
+    return "These part files are from different runs of the scan command. Choose the part " +
+      "files of one run.";
+  }
+  const seen = new Set<number | undefined>();
+  for (const f of files) {
+    if (seen.has(f.results.part)) {
+      return `Part ${f.results.part} is chosen twice. Choose each part once.`;
+    }
+    seen.add(f.results.part);
+  }
+  return null;
+}
+
+/** A chosen file: what it holds or why it cannot be read, and how its upload went. */
+interface ChosenFile {
+  name: string;
+  file: ShadowScanResultsFile | null;
+  error: string | null;
+  uploaded?: boolean;
+  uploadError?: string;
+}
+
 function readText(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -139,6 +201,23 @@ function readText(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error);
     reader.readAsText(file, "utf-8");
   });
+}
+
+async function readChosen(f: File): Promise<ChosenFile> {
+  const chosen = { name: f.name, file: null };
+  if (f.size > MAX_RESULTS_FILE_BYTES) {
+    return { ...chosen, error: "This file is larger than 32 MiB, too large for a results file." };
+  }
+  let text: string;
+  try {
+    text = await readText(f);
+  } catch {
+    return { ...chosen, error: "The file could not be read. Try again." };
+  }
+  const parsed = parseResultsFile(text);
+  return parsed.ok
+    ? { ...chosen, file: parsed.file, error: null }
+    : { ...chosen, error: parsed.error };
 }
 
 function PreviewRow({ label, value }: { label: string; value: string }) {
@@ -155,9 +234,11 @@ function PreviewRow({ label, value }: { label: string; value: string }) {
 }
 
 /**
- * Uploads the results file a scan command saved to the scan it was opened for:
- * the file must be that scan's, and the scan must be waiting for results. The
- * file is read in the browser and only its results are sent.
+ * Uploads the results file a scan command saved, or its part files, to the
+ * scan it was opened for: each file must be that scan's, and the scan must be
+ * waiting for results. The files are read in the browser and only their
+ * results are sent, one file at a time in part order. A file that fails can be
+ * sent again alone; the dialog closes once the scan has all its results.
  */
 export function UploadResultsDialog({
   orgName,
@@ -173,21 +254,22 @@ export function UploadResultsDialog({
 }) {
   const upload = useUploadShadowScanResults(orgName);
   const inputRef = useRef<HTMLInputElement>(null);
-  // The newest file read wins when files are picked one after another.
+  // The newest files read win when files are picked one after another.
   const readSeq = useRef(0);
-  const [fileName, setFileName] = useState("");
-  const [file, setFile] = useState<ShadowScanResultsFile | null>(null);
-  const [fileError, setFileError] = useState<string | null>(null);
-  const [submitError, setSubmitError] = useState<string | null>(null);
+  const [chosen, setChosen] = useState<ChosenFile[]>([]);
+  const [pickError, setPickError] = useState<string | null>(null);
+  // The scan's answer to the last part sent: how many parts it has.
+  const [answer, setAnswer] = useState<ShadowScanResultsUploadResponse | null>(null);
+  const [sending, setSending] = useState(false);
   const [dragging, setDragging] = useState(false);
 
   const { reset } = upload;
   const clear = () => {
     readSeq.current += 1;
-    setFileName("");
-    setFile(null);
-    setFileError(null);
-    setSubmitError(null);
+    setChosen([]);
+    setPickError(null);
+    setAnswer(null);
+    setSending(false);
     setDragging(false);
   };
   // Every opening starts empty; reset() drops the last upload from the cache.
@@ -195,45 +277,51 @@ export function UploadResultsDialog({
     if (!open) return;
     reset();
     readSeq.current += 1;
-    setFileName("");
-    setFile(null);
-    setFileError(null);
-    setSubmitError(null);
+    setChosen([]);
+    setPickError(null);
+    setAnswer(null);
+    setSending(false);
     setDragging(false);
   }, [open, reset]);
 
+  const busy = sending || upload.isPending;
+  const fileError = (c: ChosenFile): string | null =>
+    c.error ??
+    (c.file && scan && c.file.scanId.toLowerCase() !== scan.id.toLowerCase()
+      ? `This file is for another scan. Choose results-${scan.id}.json.`
+      : null);
+  const files = chosen.flatMap((c) => (c.file ? [c.file] : []));
+  const allRead = chosen.length > 0 && chosen.every((c) => !fileError(c));
+  const groupError = allRead ? filesSetError(files) : null;
   let scanError: string | null = null;
-  if (file && scan) {
-    if (file.scanId.toLowerCase() !== scan.id.toLowerCase()) {
-      scanError = `This file is for another scan. Choose results-${scan.id}.json.`;
-    } else if (scan.status !== "pending") {
-      scanError =
-        "This scan is no longer waiting for results. Its status is " +
-        `${SCAN_STATUS_LABELS[scan.status] ?? scan.status}.`;
-    }
+  if (files.length > 0 && scan && scan.status !== "pending") {
+    scanError =
+      "This scan is no longer waiting for results. Its status is " +
+      `${SCAN_STATUS_LABELS[scan.status] ?? scan.status}.`;
   }
+  const ready = allRead && !groupError && !scanError && !!scan;
+  // The files not uploaded yet, by their place in the list, in part order.
+  const toSend = chosen
+    .map((c, i) => ({ c, i }))
+    .filter(({ c }) => !c.uploaded)
+    .sort((a, b) => (a.c.file?.results.part ?? 0) - (b.c.file?.results.part ?? 0));
+  // How many parts the scan has so far: the last answer, or the scan as last read.
+  const partsLine = partsUploadedLabel(answer ?? scan ?? { status: "failed" });
 
-  const read = async (f: File | undefined) => {
-    if (!f) return;
+  const read = async (list: FileList | null | undefined) => {
+    const picked = Array.from(list ?? []);
+    if (picked.length === 0) return;
     const seq = ++readSeq.current;
-    setFile(null);
-    setSubmitError(null);
-    setFileName(f.name);
-    if (f.size > MAX_RESULTS_FILE_BYTES) {
-      setFileError("This file is larger than 32 MiB, too large for a results file.");
+    setChosen([]);
+    setPickError(null);
+    if (picked.length > MAX_RESULTS_PARTS) {
+      setPickError(
+        `Choose at most ${MAX_RESULTS_PARTS} files: the results file, or its part files.`,
+      );
       return;
     }
-    let text: string;
-    try {
-      text = await readText(f);
-    } catch {
-      if (seq === readSeq.current) setFileError("The file could not be read. Try again.");
-      return;
-    }
-    if (seq !== readSeq.current) return;
-    const parsed = parseResultsFile(text);
-    setFileError(parsed.ok ? null : parsed.error);
-    setFile(parsed.ok ? parsed.file : null);
+    const results = await Promise.all(picked.map(readChosen));
+    if (seq === readSeq.current) setChosen(results);
   };
 
   const finish = () => {
@@ -243,33 +331,55 @@ export function UploadResultsDialog({
   };
   // Closing is held while the upload runs.
   const close = () => {
-    if (!upload.isPending) finish();
+    if (!busy) finish();
   };
 
-  const submit = () => {
-    if (!file || !scan || scanError) return;
-    setSubmitError(null);
-    upload.mutate(
-      { scanId: scan.id, results: file.results },
-      {
-        onSuccess: () => finish(),
-        onError: (e) => setSubmitError(uploadErrorMessage(e)),
-      },
+  const send = (scanId: string, results: ShadowScanResults) =>
+    new Promise<ShadowScanResultsUploadResponse | undefined>((resolve, reject) =>
+      upload.mutate({ scanId, results }, { onSuccess: resolve, onError: reject }),
     );
+  const mark = (i: number, change: Partial<ChosenFile>) =>
+    setChosen((list) => list.map((c, j) => (j === i ? { ...c, ...change } : c)));
+
+  const submit = async () => {
+    if (!ready || !scan || busy) return;
+    const seq = readSeq.current;
+    setSending(true);
+    for (const { c, i } of toSend) {
+      if (!c.file) continue;
+      try {
+        const r = await send(scan.id, c.file.results);
+        if (seq !== readSeq.current) return;
+        mark(i, { uploaded: true, uploadError: undefined });
+        if (r) setAnswer(r);
+        // The scan has all its results (or no longer waits): done.
+        if (r?.status !== "pending") {
+          finish();
+          return;
+        }
+      } catch (e) {
+        if (seq !== readSeq.current) return;
+        mark(i, { uploadError: uploadErrorMessage(e) });
+      }
+    }
+    setSending(false);
   };
 
   const onDrop = (e: DragEvent) => {
     e.preventDefault();
     setDragging(false);
-    if (!upload.isPending) void read(e.dataTransfer.files?.[0]);
+    if (!busy) void read(e.dataTransfer.files);
   };
 
-  const summary = file?.summary;
-  const results = file?.results;
-  const scanned = num(summary?.repositoriesScanned, results?.scannedRepositories);
-  const failed = num(summary?.repositoriesFailed, results?.failedRepositories);
-  const agents = num(summary?.agents, results?.agents);
+  const first = files[0];
+  const summary = first?.summary;
+  const scanned = num(summary?.repositoriesScanned, first?.results.scannedRepositories);
+  const failed = num(summary?.repositoriesFailed, first?.results.failedRepositories);
+  const agents = files.reduce((n, f) => n + agentCount(f), 0);
   const started = scan ? formatRelativeTime(scan.startedAt ?? scan.createdAt) : "";
+  let dropLabel = "Drop the results file or its part files here, or click to choose them";
+  if (chosen.length === 1) dropLabel = chosen[0].name;
+  else if (chosen.length > 1) dropLabel = `${chosen.length} files chosen`;
 
   return (
     <Dialog open={open} onClose={close} maxWidth="sm" fullWidth>
@@ -278,17 +388,18 @@ export function UploadResultsDialog({
         <Stack spacing={2}>
           <Typography variant="body2" color="text.secondary">
             Upload the results-&lt;scan ID&gt;.json file the scan command saved in the folder you
-            ran it from. Only the agents it confirmed are sent.
+            ran it from. If it saved the results in parts, choose all the part files. Only the
+            agents it confirmed are sent.
           </Typography>
           <Box
             role="button"
             tabIndex={0}
-            aria-label="Choose a results file"
-            onClick={() => !upload.isPending && inputRef.current?.click()}
+            aria-label="Choose results files"
+            onClick={() => !busy && inputRef.current?.click()}
             onKeyDown={(e) => {
               if (e.key !== "Enter" && e.key !== " ") return;
               e.preventDefault();
-              if (!upload.isPending) inputRef.current?.click();
+              if (!busy) inputRef.current?.click();
             }}
             onDragOver={(e) => {
               e.preventDefault();
@@ -309,11 +420,9 @@ export function UploadResultsDialog({
           >
             <Stack spacing={1} alignItems="center">
               <FileUp size={24} />
-              <Typography variant="body2">
-                {fileName || "Drop the results file here, or click to choose it"}
-              </Typography>
+              <Typography variant="body2">{dropLabel}</Typography>
               <Typography variant="caption" color="text.secondary">
-                A .json file with up to 8 MiB of results
+                .json files with up to 8 MiB of results each, up to {MAX_RESULTS_PARTS} part files
               </Typography>
             </Stack>
           </Box>
@@ -321,16 +430,56 @@ export function UploadResultsDialog({
             ref={inputRef}
             type="file"
             accept=".json,application/json"
+            multiple
             hidden
             data-testid="results-file-input"
             onChange={(e) => {
-              void read(e.target.files?.[0]);
+              void read(e.target.files);
               e.target.value = "";
             }}
           />
-          {fileError && <Alert severity="error">{fileError}</Alert>}
-          {file && !fileError && scanError && <Alert severity="error">{scanError}</Alert>}
-          {file && scan && !scanError && (
+          {pickError && <Alert severity="error">{pickError}</Alert>}
+          {chosen.length > 0 && (
+            <Stack component="ul" aria-label="Chosen files" spacing={1} sx={{ m: 0, p: 0 }}>
+              {chosen.map((c, i) => {
+                const error = fileError(c) ?? c.uploadError;
+                const n = c.file ? agentCount(c.file) : 0;
+                const details = c.file
+                  ? [
+                      c.file.version === 2
+                        ? `Part ${c.file.results.part} of ${c.file.results.parts}`
+                        : "",
+                      `${formatCount(n)} ${n === 1 ? "agent" : "agents"}`,
+                    ].filter(Boolean)
+                  : [];
+                return (
+                  <Box component="li" key={i} sx={{ listStyle: "none" }}>
+                    <Typography variant="body2" sx={{ wordBreak: "break-word" }}>
+                      {c.name}
+                    </Typography>
+                    {details.length > 0 && (
+                      <Typography variant="caption" color="text.secondary">
+                        {details.join(" · ")}
+                      </Typography>
+                    )}
+                    {c.uploaded && (
+                      <Typography variant="body2" color="success.main">
+                        Uploaded
+                      </Typography>
+                    )}
+                    {error && (
+                      <Typography variant="body2" color="error">
+                        {error}
+                      </Typography>
+                    )}
+                  </Box>
+                );
+              })}
+            </Stack>
+          )}
+          {groupError && <Alert severity="error">{groupError}</Alert>}
+          {scanError && <Alert severity="error">{scanError}</Alert>}
+          {ready && (
             <Stack spacing={1} sx={{ border: 1, borderColor: "divider", borderRadius: 1, p: 2 }}>
               <PreviewRow label="Organization" value={summary?.organization || "Not given"} />
               <PreviewRow label="Scan started" value={started} />
@@ -341,18 +490,20 @@ export function UploadResultsDialog({
               <PreviewRow label="Agents" value={formatCount(agents)} />
             </Stack>
           )}
-          {submitError && <Alert severity="error">{submitError}</Alert>}
+          {partsLine && (
+            <Alert severity="info">{partsLine}. Upload the remaining part files.</Alert>
+          )}
         </Stack>
       </DialogContent>
       <DialogActions sx={{ justifyContent: "flex-start", px: 3, pb: 2 }}>
         <Button
           variant="contained"
-          onClick={submit}
-          disabled={!file || !scan || !!scanError || upload.isPending}
+          onClick={() => void submit()}
+          disabled={!ready || toSend.length === 0 || busy}
         >
           Upload
         </Button>
-        <Button variant="outlined" onClick={close} disabled={upload.isPending}>
+        <Button variant="outlined" onClick={close} disabled={busy}>
           Cancel
         </Button>
       </DialogActions>

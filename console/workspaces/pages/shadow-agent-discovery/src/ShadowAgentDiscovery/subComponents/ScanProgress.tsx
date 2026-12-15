@@ -42,6 +42,7 @@ import {
   itemCount,
   OutcomeChip,
   outcomeLabel,
+  partsUploadedLabel,
   providerLabel,
   ScanStatusChip,
   SOURCE_HOSTS,
@@ -393,6 +394,8 @@ function summaryLine(scan: ShadowScanResponse, rows: ConnectorProgress[]): strin
   if (isShadowScanActive(scan.status)) {
     return `${done} of ${connectors} done. The agents found show up below as each connector finishes.`;
   }
+  const parts = partsUploadedLabel(scan);
+  if (parts) return `${parts}. Waiting for the remaining part files.`;
   if (scan.status === "pending") return "Waiting for the results of its scan command.";
   const agents = `${scan.findingsCount} ${scan.findingsCount === 1 ? "agent" : "agents"} found`;
   if (scan.inventoryUpload) return `Inventory file uploaded · ${agents}.`;

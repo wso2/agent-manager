@@ -352,6 +352,10 @@ export interface ShadowScanResponse {
   createdAt: string;
   /** Recorded by an inventory file upload, not a scan; summary.latestScan excludes these. */
   inventoryUpload?: boolean;
+  /** Set only when the scan's results come in parts: how many parts are in so far. */
+  partsReceived?: number;
+  /** Set only when the scan's results come in parts: how many parts there are. */
+  partsTotal?: number;
 }
 
 /** GET .../scans: one page of scans, newest first. */
@@ -545,12 +549,23 @@ export interface ShadowScanResultsAgent {
   evidence: ShadowScanResultsSignal[];
 }
 
-/** The results of a source code scan: the body the scan command uploads. */
+/**
+ * The results of a source code scan: the body the scan command uploads. Results
+ * too large for one body come in parts: each part repeats the repositories and
+ * `complete`, and holds some of the agents. part, parts and resultsId are
+ * either all set or none.
+ */
 export interface ShadowScanResults {
   complete: boolean;
   scannedRepositories: string[];
   failedRepositories: ShadowScanResultsFailedRepository[];
   agents: ShadowScanResultsAgent[];
+  /** This part's number, 1 to parts. */
+  part?: number;
+  /** How many parts the results come in, 1 to 8. */
+  parts?: number;
+  /** The same in every part of one run of the scan command. */
+  resultsId?: string;
 }
 
 /** What the results file says about itself; for display only. */
@@ -561,10 +576,14 @@ export interface ShadowScanResultsSummary {
   agents?: number;
 }
 
-/** The results file the scan command saves (results-<scanId>.json). */
+/**
+ * The results file the scan command saves (results-<scanId>.json). Version 1
+ * holds all the results; version 2 holds one part of them, with part, parts
+ * and resultsId set.
+ */
 export interface ShadowScanResultsFile {
   format: typeof SHADOW_SCAN_RESULTS_FORMAT;
-  version: 1;
+  version: 1 | 2;
   scanId: string;
   createdAt?: string;
   summary?: ShadowScanResultsSummary;
@@ -574,6 +593,12 @@ export interface ShadowScanResultsFile {
 /** The answer to uploaded scan results. */
 export interface ShadowScanResultsUploadResponse {
   scanId: string;
+  /** The scan's status: pending while some parts are still missing. */
   status: ShadowScanStatus;
+  /** The scan's agents saved so far. */
   findingsCount: number;
+  /** Set when the results come in parts: how many parts are in so far. */
+  partsReceived?: number;
+  /** Set when the results come in parts: how many parts there are. */
+  partsTotal?: number;
 }

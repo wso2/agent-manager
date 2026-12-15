@@ -82,9 +82,11 @@ func TestDecodeShadowScanPublish_MatchesDecode(t *testing.T) {
 		"repeated fields": `{"agents":[{"externalId":"b","attributes":{"x":1},"attributes":{"y":2}}],"complete":false,"complete":true}`,
 		"huge numbers in unknown fields": `{"score":1e400,"agents":[{"externalId":"e","confidence":-1e400,` +
 			`"extra":[1e999999,{"n":123456789012345678901234567890}]}]}`,
-		"null lists and elements": `{"agents":null,"scannedRepositories":[null,"a"],"failedRepositories":[null]}`,
-		"white space around":      " \n\t{\"agents\":[]}\r\n ",
-		"full size":               string(fullShadowPublishBody(t)),
+		"null lists and elements":            `{"agents":null,"scannedRepositories":[null,"a"],"failedRepositories":[null]}`,
+		"white space around":                 " \n\t{\"agents\":[]}\r\n ",
+		"a part":                             `{"part":2,"parts":3,"resultsId":"run-1","complete":true,"agents":[]}`,
+		"part keys in another case and null": `{"PART":1,"Parts":2,"resultsid":"r","part":null}`,
+		"full size":                          string(fullShadowPublishBody(t)),
 	}
 	for name, body := range bodies {
 		t.Run(name, func(t *testing.T) {

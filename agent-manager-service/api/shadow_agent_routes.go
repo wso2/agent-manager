@@ -77,4 +77,11 @@ func registerShadowAgentRoutes(rr *middleware.RouteRegistrar, controller control
 	publish := jwtassertion.ShadowPublisherAuthMiddleware()(http.HandlerFunc(controller.PublishScanResults))
 	rr.HandleFuncWithValidationAndAuthz(route("POST", "/shadow-agent-publisher/scans/{scanId}/results"),
 		rbac.ShadowAgentPublish, publish.ServeHTTP)
+	// POST /shadow-agent-publisher/scans/{scanId}/result-parts - the same
+	// publish, for one part of results split into parts, with the same token
+	// rules. It requires the part fields: a server without this route
+	// answers 404 instead of finishing the scan from its first part.
+	publishPart := jwtassertion.ShadowPublisherAuthMiddleware()(http.HandlerFunc(controller.PublishScanResultParts))
+	rr.HandleFuncWithValidationAndAuthz(route("POST", "/shadow-agent-publisher/scans/{scanId}/result-parts"),
+		rbac.ShadowAgentPublish, publishPart.ServeHTTP)
 }

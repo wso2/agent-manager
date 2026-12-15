@@ -381,6 +381,18 @@ export function formatCount(n: number | undefined): string {
   return (n ?? 0).toLocaleString();
 }
 
+/**
+ * "2 of 3 parts uploaded" for a scan waiting for the rest of its results'
+ * parts; null for any other scan.
+ */
+export function partsUploadedLabel(
+  s: Pick<ShadowScanResponse, "status" | "partsReceived" | "partsTotal">,
+): string | null {
+  if (s.status !== "pending" || !s.partsTotal) return null;
+  const noun = s.partsTotal === 1 ? "part" : "parts";
+  return `${s.partsReceived ?? 0} of ${s.partsTotal} ${noun} uploaded`;
+}
+
 /** "1 item" / "3 items", with thousands separators. */
 export function itemCount(n: number | undefined): string {
   return `${formatCount(n)} ${n === 1 ? "item" : "items"}`;

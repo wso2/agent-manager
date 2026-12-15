@@ -157,6 +157,12 @@ func decodeShadowPublishRequest(dec *shadowJSONDecoder, req *models.PublishShado
 		switch {
 		case strings.EqualFold(key, "complete"):
 			err = dec.Decode(&req.Complete)
+		case strings.EqualFold(key, "part"):
+			err = dec.Decode(&req.Part)
+		case strings.EqualFold(key, "parts"):
+			err = dec.Decode(&req.Parts)
+		case strings.EqualFold(key, "resultsId"):
+			err = dec.Decode(&req.ResultsID)
 		case strings.EqualFold(key, "scannedRepositories"):
 			err = decodeShadowJSONList(dec, &req.ScannedRepositories, maxShadowPublishRepositories,
 				func(_ int, v *string) error { return dec.Decode(v) },

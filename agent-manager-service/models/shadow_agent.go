@@ -269,9 +269,35 @@ type ShadowScan struct {
 	// publish gets its saved outcome. It is nil for every other scan,
 	// including one whose results file was uploaded from the console.
 	PublishBodySHA256 []byte `gorm:"column:publish_body_sha256" json:"-"`
+	// PartsTotal, ResultsID and CoverageSHA256 are set by the first part
+	// received of results split into parts: how many parts there are, the
+	// run they come from, and the SHA-256 of their coverage (the repository
+	// lists and complete), which every later part must repeat. Nil for
+	// every other scan.
+	PartsTotal     *int    `gorm:"column:parts_total"`
+	ResultsID      *string `gorm:"column:results_id"`
+	CoverageSHA256 []byte  `gorm:"column:coverage_sha256" json:"-"`
+	// PartsReceived is how many parts of the results were received. It is
+	// read (GetScan, ListScans), never written: the parts are rows of
+	// shadow_scan_parts.
+	PartsReceived int `gorm:"column:parts_received;->"`
 }
 
 func (ShadowScan) TableName() string { return "shadow_scans" }
+
+// ShadowScanPart is one received part of a scan's results split into parts.
+type ShadowScanPart struct {
+	OUID   string    `gorm:"column:ou_id;not null"`
+	ScanID uuid.UUID `gorm:"column:scan_id;primaryKey;type:uuid"`
+	Part   int       `gorm:"column:part;primaryKey"`
+	// BodySHA256 is the SHA-256 of the part's request body, so a repeat of
+	// the same part is told apart from a different one.
+	BodySHA256    []byte    `gorm:"column:body_sha256;not null"`
+	FindingsCount int       `gorm:"column:findings_count;not null"`
+	ReceivedAt    time.Time `gorm:"column:received_at;not null"`
+}
+
+func (ShadowScanPart) TableName() string { return "shadow_scan_parts" }
 
 // ShadowScanOptions are the choices made in Generate command for a source
 // code scan. Cloud scans have none.

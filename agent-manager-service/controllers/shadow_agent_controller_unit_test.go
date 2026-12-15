@@ -1060,3 +1060,87 @@ func TestShadowUploads_EveryAnswerGivesTheSlotBack(t *testing.T) {
 		})
 	}
 }
+
+func postScanResultParts(svc services.ShadowAgentService, scanID, body string) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, "/shadow-agent-publisher/scans/"+scanID+"/result-parts",
+		strings.NewReader(body))
+	r.SetPathValue(PathParamShadowScanID, scanID)
+	w := httptest.NewRecorder()
+	NewShadowAgentController(svc).PublishScanResultParts(w, r)
+	return w
+}
+
+// The parts route takes only a part: the part fields are required, and the
+// body is read with the publish's decoder and limits.
+func TestShadowPublishScanResultParts(t *testing.T) {
+	id := uuid.NewString()
+	for name, body := range map[string]string{
+		"no part fields":    `{"complete":true}`,
+		"part alone":        `{"part":1}`,
+		"no resultsId":      `{"part":1,"parts":2}`,
+		"a null resultsId":  `{"part":1,"parts":2,"resultsId":null}`,
+		"part as a string":  `{"part":"1","parts":2,"resultsId":"r"}`,
+		"part as a decimal": `{"part":1.5,"parts":2,"resultsId":"r"}`,
+	} {
+		t.Run(name, func(t *testing.T) {
+			svc := &publishScanService{}
+			w := postScanResultParts(svc, id, body)
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
+			assert.False(t, svc.called)
+		})
+	}
+
+	svc := &publishScanService{}
+	body := `{"part":2,"parts":3,"resultsId":"run-1","complete":true,"scannedRepositories":["a"],"agents":[]}`
+	w := postScanResultParts(svc, id, body)
+	require.Equal(t, http.StatusOK, w.Code, w.Body.String())
+	require.True(t, svc.called)
+	assert.Equal(t, 2, *svc.req.Part)
+	assert.Equal(t, 3, *svc.req.Parts)
+	assert.Equal(t, "run-1", *svc.req.ResultsID)
+	want := sha256.Sum256([]byte(body))
+	assert.Equal(t, want[:], svc.sum)
+
+	// The results route and the console upload take a part too.
+	svc = &publishScanService{}
+	require.Equal(t, http.StatusOK, postScanResults(svc, id, body).Code)
+	assert.Equal(t, 2, *svc.req.Part)
+	upload := &uploadScanService{}
+	require.Equal(t, http.StatusOK, uploadScanResults(upload, id, body).Code)
+	assert.Equal(t, 2, *upload.req.Part)
+
+	// The publish's body limit.
+	svc = &publishScanService{}
+	big := `{"part":1,"parts":1,"resultsId":"r","scannedRepositories":["` +
+		strings.Repeat("a", maxShadowPublishBodyBytes) + `"]}`
+	w = postScanResultParts(svc, id, big)
+	assert.Equal(t, http.StatusRequestEntityTooLarge, w.Code)
+	assert.False(t, svc.called)
+}
+
+func TestShadowPublishScanResultParts_Refusals(t *testing.T) {
+	body := `{"part":1,"parts":2,"resultsId":"r","complete":true}`
+	cases := []struct {
+		err  error
+		code int
+	}{
+		{
+			&utils.ShadowScanPartError{Sentinel: utils.ErrShadowScanPartMismatch, Message: "These results are from another run."},
+			http.StatusBadRequest,
+		},
+		{
+			&utils.ShadowScanPartError{Sentinel: utils.ErrShadowScanPartConflict, Message: "Part 1 of this scan was already uploaded."},
+			http.StatusConflict,
+		},
+		{utils.ErrShadowScanTokenNotForScan, http.StatusForbidden},
+		{utils.ErrShadowScanNotPending, http.StatusConflict},
+	}
+	for _, tc := range cases {
+		w := postScanResultParts(&publishScanService{err: tc.err}, uuid.NewString(), body)
+		assert.Equal(t, tc.code, w.Code, tc.err.Error())
+		var part *utils.ShadowScanPartError
+		if errors.As(tc.err, &part) {
+			assert.Contains(t, w.Body.String(), part.Message, "the plain message reaches the user")
+		}
+	}
+}

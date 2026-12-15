@@ -27,6 +27,12 @@ type ShadowScanResultsRequest struct {
 	FailedRepositories []ShadowScanResultsFailedRepository `json:"failedRepositories"`
 	// The confirmed code agents.
 	Agents []ShadowScanResultsAgent `json:"agents"`
+	// For results split into parts, this part's number (1 to parts). part, parts and resultsId are set together or not at all. Every part repeats the same complete and repository lists.
+	Part *int32 `json:"part,omitempty"`
+	// For results split into parts, how many parts there are.
+	Parts *int32 `json:"parts,omitempty"`
+	// For results split into parts, the scan command's run the parts come from.
+	ResultsId *string `json:"resultsId,omitempty"`
 }
 
 // NewShadowScanResultsRequest instantiates a new ShadowScanResultsRequest object
@@ -146,6 +152,102 @@ func (o *ShadowScanResultsRequest) SetAgents(v []ShadowScanResultsAgent) {
 	o.Agents = v
 }
 
+// GetPart returns the Part field value if set, zero value otherwise.
+func (o *ShadowScanResultsRequest) GetPart() int32 {
+	if o == nil || IsNil(o.Part) {
+		var ret int32
+		return ret
+	}
+	return *o.Part
+}
+
+// GetPartOk returns a tuple with the Part field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ShadowScanResultsRequest) GetPartOk() (*int32, bool) {
+	if o == nil || IsNil(o.Part) {
+		return nil, false
+	}
+	return o.Part, true
+}
+
+// HasPart returns a boolean if a field has been set.
+func (o *ShadowScanResultsRequest) HasPart() bool {
+	if o != nil && !IsNil(o.Part) {
+		return true
+	}
+
+	return false
+}
+
+// SetPart gets a reference to the given int32 and assigns it to the Part field.
+func (o *ShadowScanResultsRequest) SetPart(v int32) {
+	o.Part = &v
+}
+
+// GetParts returns the Parts field value if set, zero value otherwise.
+func (o *ShadowScanResultsRequest) GetParts() int32 {
+	if o == nil || IsNil(o.Parts) {
+		var ret int32
+		return ret
+	}
+	return *o.Parts
+}
+
+// GetPartsOk returns a tuple with the Parts field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ShadowScanResultsRequest) GetPartsOk() (*int32, bool) {
+	if o == nil || IsNil(o.Parts) {
+		return nil, false
+	}
+	return o.Parts, true
+}
+
+// HasParts returns a boolean if a field has been set.
+func (o *ShadowScanResultsRequest) HasParts() bool {
+	if o != nil && !IsNil(o.Parts) {
+		return true
+	}
+
+	return false
+}
+
+// SetParts gets a reference to the given int32 and assigns it to the Parts field.
+func (o *ShadowScanResultsRequest) SetParts(v int32) {
+	o.Parts = &v
+}
+
+// GetResultsId returns the ResultsId field value if set, zero value otherwise.
+func (o *ShadowScanResultsRequest) GetResultsId() string {
+	if o == nil || IsNil(o.ResultsId) {
+		var ret string
+		return ret
+	}
+	return *o.ResultsId
+}
+
+// GetResultsIdOk returns a tuple with the ResultsId field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *ShadowScanResultsRequest) GetResultsIdOk() (*string, bool) {
+	if o == nil || IsNil(o.ResultsId) {
+		return nil, false
+	}
+	return o.ResultsId, true
+}
+
+// HasResultsId returns a boolean if a field has been set.
+func (o *ShadowScanResultsRequest) HasResultsId() bool {
+	if o != nil && !IsNil(o.ResultsId) {
+		return true
+	}
+
+	return false
+}
+
+// SetResultsId gets a reference to the given string and assigns it to the ResultsId field.
+func (o *ShadowScanResultsRequest) SetResultsId(v string) {
+	o.ResultsId = &v
+}
+
 func (o ShadowScanResultsRequest) MarshalJSON() ([]byte, error) {
 	toSerialize, err := o.ToMap()
 	if err != nil {
@@ -160,6 +262,15 @@ func (o ShadowScanResultsRequest) ToMap() (map[string]interface{}, error) {
 	toSerialize["scannedRepositories"] = o.ScannedRepositories
 	toSerialize["failedRepositories"] = o.FailedRepositories
 	toSerialize["agents"] = o.Agents
+	if !IsNil(o.Part) {
+		toSerialize["part"] = o.Part
+	}
+	if !IsNil(o.Parts) {
+		toSerialize["parts"] = o.Parts
+	}
+	if !IsNil(o.ResultsId) {
+		toSerialize["resultsId"] = o.ResultsId
+	}
 	return toSerialize, nil
 }
 

@@ -1974,6 +1974,14 @@ describe("ScanProgressCard", () => {
     expect(screen.queryByText("Cancelled")).not.toBeInTheDocument();
   });
 
+  it("says how many parts a waiting scan has", () => {
+    const waiting = { ...sourceScan(), status: "pending" as const, partsReceived: 2, partsTotal: 3 };
+    render(<ScanProgressCard scan={waiting} connections={[]} />);
+    expect(
+      screen.getByText("2 of 3 parts uploaded. Waiting for the remaining part files."),
+    ).toBeInTheDocument();
+  });
+
   it("shows no repositories for an AI platform", () => {
     render(<ScanProgressCard scan={scan()} connections={[]} />);
     expect(screen.getByText("OpenAI prod")).toBeInTheDocument();
