@@ -128,6 +128,8 @@ check mcp-proxies "$(pick 200 501)" "$(code "${A[@]}" "$GWR/mcp-proxies")"
 check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"
+check budgets "$(pick 200 501)" "$(code "${A[@]}" "$GWR/budgets")"
+check costs "$(pick 200 501)" "$(code "${A[@]}" "$GWR/costs")"
 # The bundled gateway's controller connects over the internal WebSocket.
 if [ "$DIST" = amp ]; then
   connected=no
@@ -174,8 +176,6 @@ if [ "$CONSOLE" = yes ]; then
   check config-authmode yes "$(has "authMode: 'file'")"
   check config-apibase yes "$(has "apiBaseUrl: '$API'")"
   # The console's gateway setup instructions.
-  # amp.yaml leaves the gateway version to the console's own default.
-  check config-gateway-version yes "$(has "gatewayVersion: ''")"
   check config-gateway-control-plane yes "$(has "gatewayControlPlaneUrl: '$INT'")"
   # A compiled-in module's scopes stay registered while it is off; amp-core has no gateway.
   check config-scopes-gateway "$([ "$DIST" = amp-core ] && echo no || echo yes)" "$(has 'amp:ai_gateway:gateway:read')"

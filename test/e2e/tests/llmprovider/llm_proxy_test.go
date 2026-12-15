@@ -237,7 +237,7 @@ var _ = Describe("Project LLM proxies:", Label("llm-provider", "llm-proxy"), Ord
 
 // invokeStatus is the status a keyless chat completion at url gets.
 func invokeStatus(g Gomega, url string) int {
-	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(`{"model":"gpt-5-mini","messages":[]}`))
+	req, err := http.NewRequest(http.MethodPost, url, strings.NewReader(fmt.Sprintf(`{"model":%q,"messages":[]}`, Cfg.OpenAIModel)))
 	g.Expect(err).NotTo(HaveOccurred())
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := (&http.Client{Timeout: 30 * time.Second}).Do(req)

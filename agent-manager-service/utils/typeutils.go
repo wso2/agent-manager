@@ -34,6 +34,14 @@ func StrAsStrPointer(v string) *string {
 	return &v
 }
 
+// StrAsStrPointerIfNotEmpty is StrAsStrPointer, but nil for an empty string.
+func StrAsStrPointerIfNotEmpty(v string) *string {
+	if v == "" {
+		return nil
+	}
+	return &v
+}
+
 func ParseUUID(s string) (uuid.UUID, error) {
 	id, err := uuid.Parse(s)
 	if err != nil {

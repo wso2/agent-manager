@@ -35,19 +35,30 @@ const (
 
 // Path parameter names used in HTTP routes
 const (
-	PathParamOrgName     = "orgName"
-	PathParamProjName    = "projName"
-	PathParamAgentName   = "agentName"
-	PathParamUserID      = "userID"
-	PathParamGroupID     = "groupID"
-	PathParamRoleID      = "roleID"
-	PathParamTemplateID  = "templateId"
-	PathParamProviderID  = "providerId"
-	PathParamMCPServerID = "mcpServerId"
+	PathParamOrgName              = "orgName"
+	PathParamProjName             = "projName"
+	PathParamAgentName            = "agentName"
+	PathParamUserID               = "userID"
+	PathParamGroupID              = "groupID"
+	PathParamRoleID               = "roleID"
+	PathParamTemplateID           = "templateId"
+	PathParamProviderID           = "providerId"
+	PathParamMCPServerID          = "mcpServerId"
+	PathParamIdentityProviderName = "identityProviderName"
+	PathParamOAuth2KeyName        = "keyName"
 )
 
 // QueryParamProject names the project on a route whose path does not carry it.
 const QueryParamProject = "project"
+
+// DocumentGroupVersion is the apiVersion of every document kind.
+const DocumentGroupVersion = "ai-control-plane.choreolabs.com/v1"
+
+// Kinds of the core's documents.
+const (
+	KindIdentityProvider = "IdentityProvider"
+	KindOAuth2Key        = "OAuth2Key"
+)
 
 // Pagination constants
 const (

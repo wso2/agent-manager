@@ -44,7 +44,7 @@ import {
   updateMCPServer,
 } from "../apis/mcp-servers";
 import { useApiMutation, useApiQuery } from "../../shared/react-query-notifications";
-import { readAllPages } from "../../shared/readAllPages";
+import { readAllPages } from "../../shared/pagination";
 
 export function useListMCPServers(params: ListMCPServersPathParams, query?: ListMCPServersQuery) {
   const { getToken } = useAuthHooks();
@@ -61,9 +61,10 @@ export function useListAllMCPServers(params: ListMCPServersPathParams) {
   return useApiQuery<MCPServerListResponse>({
     queryKey: ["mcp-servers", params, "all"],
     queryFn: () =>
-      readAllPages((page) => listMCPServers(params, page, getToken)).then(
-        mcpServerListFromDocuments,
-      ),
+      readAllPages(async (limit, offset) => {
+        const page = await listMCPServers(params, { limit, offset }, getToken);
+        return { items: page.list, total: page.pagination?.total };
+      }).then((list) => mcpServerListFromDocuments({ list, pagination: { total: list.length } })),
     enabled: !!params.orgName,
   });
 }

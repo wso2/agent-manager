@@ -33,8 +33,10 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/coreext"
 	"github.com/wso2/agent-manager/agent-manager-service/events"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
@@ -713,4 +715,48 @@ func TestDestinationHealthOf(t *testing.T) {
 	assert.Equal(t, DestinationFailing, DestinationHealthOf(repositories.DestinationStats{
 		LastStatus: models.EventDeliveryPending, ConsecutiveFailures: 3,
 	}))
+}
+
+// refusingModules answers every destination hook with a module's 409 and keeps the requests it saw.
+type refusingModules struct {
+	message string
+	seen    []modkit.HookRequest
+}
+
+func (m *refusingModules) Begin(context.Context, string) coreext.Operation { return refusingOp{m} }
+func (*refusingModules) Capability(string) (any, bool)                     { return nil, false }
+
+type refusingOp struct{ m *refusingModules }
+
+func (o refusingOp) Run(_ context.Context, _ *gorm.DB, _ modkit.Phase, req modkit.HookRequest) error {
+	o.m.seen = append(o.m.seen, req)
+	return &modkit.Error{Status: 409, Message: o.m.message}
+}
+func (refusingOp) Emit(context.Context, *gorm.DB, modkit.Event) error { return nil }
+
+// A module that names channels can refuse a delete, in its own words, as the 409 of a channel still in use. A
+// rename is not hooked: modules never hook an update.
+func TestEventDestinationService_DeleteRefusedByAModule(t *testing.T) {
+	svc, _, repo := newTestDestinationService(&fakeDestinationDriver{})
+	ctx := auditCtx(&recordingAuditor{})
+	d, _, err := svc.Create(ctx, "ou-1", validDestinationInput())
+	require.NoError(t, err)
+	modules := &refusingModules{message: "budget(s) team-cap send warnings to it; remove it from them first"}
+	coreext.Set(modules)
+	t.Cleanup(func() { coreext.Set(nil) })
+
+	renamed := validDestinationInput()
+	renamed.Name = "renamed"
+	_, err = svc.Update(ctx, "ou-1", d.ID, renamed)
+	require.NoError(t, err, "a rename is not refused")
+	assert.Empty(t, modules.seen, "a rename asks no module")
+
+	err = svc.Delete(ctx, "ou-1", d.ID)
+	require.ErrorIs(t, err, utils.ErrEventDestinationInUse)
+	assert.EqualError(t, err, modules.message)
+	assert.Empty(t, repo.DeleteDestinationCalls(), "nothing is deleted when a module refuses")
+	require.Len(t, modules.seen, 1)
+	assert.Equal(t, modkit.ActionDelete, modules.seen[0].Action)
+	assert.Equal(t, "ou-1", modules.seen[0].OrgID)
+	assert.Equal(t, "renamed", modules.seen[0].Object["name"])
 }

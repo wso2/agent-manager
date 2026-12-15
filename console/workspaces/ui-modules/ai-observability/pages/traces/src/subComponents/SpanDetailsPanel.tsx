@@ -115,6 +115,7 @@ export function SpanDetailsPanel({ span, tokens }: SpanDetailsPanelProps) {
               {span.name}
             </Typography>
           </Tooltip>
+          {span.source === "gateway" && <Chip size="small" variant="outlined" label="Gateway" />}
           <StatusChip span={span} />
           <Box sx={{ flexGrow: 1 }} />
           <Typography

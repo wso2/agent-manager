@@ -9,7 +9,7 @@
 # Weekly, and when run by hand with key_checks, it adds --key-checks (about
 # 3 minutes): the keys with amp-api down and through a signing key rotation.
 # GitHub runs the schedule from the default branch's copy of this file.
-name: Standalone smoke
+name: Compose smoke
 
 on:
   pull_request:
@@ -75,6 +75,11 @@ jobs:
       - name: Smoke checks
         if: matrix.smoke != 'observability'
         run: deployments/compose/scripts/smoke.sh ${{ matrix.smoke }} --no-console
+
+      # A gateway of your own, from gateway-standalone/, against the stack.
+      - name: Standalone gateway smoke
+        if: matrix.smoke == 'amp'
+        run: deployments/compose/scripts/smoke-gateway-standalone.sh
 
       - name: Observability smoke checks
         if: matrix.smoke == 'observability'

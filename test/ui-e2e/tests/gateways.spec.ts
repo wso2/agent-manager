@@ -2,7 +2,6 @@ import {
   AddGatewayPage,
   GatewaysPage,
   GatewayViewPage,
-  IdentityProviderDrawer,
   SetupGatewayPage,
 } from '../pages/GatewayPages';
 import { uniqueName } from '../support/env';
@@ -19,11 +18,10 @@ test.describe('gateways', () => {
     if (gatewayId) await api.delete(api.gatewayPath(gatewayId));
   });
 
-  test('register a self-hosted gateway, issue a token, add an identity provider and remove it', async ({ page, api }) => {
+  test('register a self-hosted gateway, issue a token and remove it', async ({ page, api }) => {
     const gateways = new GatewaysPage(page);
     const addPage = new AddGatewayPage(page);
     const setup = new SetupGatewayPage(page);
-    const idpName = uniqueName('idp');
     let command = '';
 
     await test.step('register', async () => {
@@ -39,8 +37,8 @@ test.describe('gateways', () => {
       gatewayId = page.url().split('/').pop();
       await expect(setup.created).toBeVisible();
 
-      // The configure command carries the registration token.
-      await setup.copyConfigure.click();
+      // The token Secret command carries the registration token.
+      await setup.copyTokenCommand.click();
       command = await page.evaluate(() => navigator.clipboard.readText());
       expect(command.length).toBeGreaterThan(20);
       await setup.finishLater.click();
@@ -58,7 +56,7 @@ test.describe('gateways', () => {
       // Registration issued the first token.
       await expect(revoke).toHaveCount(1);
       // The listing shows only the token's start, enough to match it to the
-      // token in the configure command.
+      // token in the copied command.
       await expect(view.tokenPrefixes).toHaveCount(1);
       const shown = (await view.tokenPrefixes.textContent()) ?? '';
       const prefix = shown.split('-•')[0];
@@ -72,31 +70,6 @@ test.describe('gateways', () => {
         .getByRole('button', { name: 'Revoke' }).click();
       await expect(page.getByText('Revoked').first()).toBeVisible();
       await expect(revoke).toHaveCount(1);
-    });
-
-    await test.step('record a trusted identity provider for the owner to apply', async () => {
-      const view = new GatewayViewPage(page);
-      const drawer = new IdentityProviderDrawer(page);
-      const issuer = `https://${idpName}.example.com`;
-
-      await view.addIdentityProvider.click();
-      await drawer.name.fill(idpName);
-      await drawer.issuer.fill(issuer);
-      await drawer.jwksUri.fill(`${issuer}/jwks`);
-      // A self-hosted gateway is MANUAL: the drawer hands over the config.toml entry.
-      await expect(drawer.addManualNote).toBeVisible();
-      await expect(drawer.snippet(issuer)).toBeVisible();
-      await drawer.add.click();
-      await expect(view.identityProviderRow(idpName)).toBeVisible();
-      await expect.poll(async () => {
-        const { body } = await api.get(`${api.gatewayPath(gatewayId!)}/identity-providers`);
-        return (body?.list ?? []).map((p: { name: string }) => p.name);
-      }).toContain(idpName);
-
-      await view.removeIdentityProvider(idpName);
-      await expect(drawer.removeManualNote).toBeVisible();
-      await drawer.remove.click();
-      await expect(view.identityProviderRow(idpName)).toHaveCount(0);
     });
 
     await test.step('remove', async () => {

@@ -60,27 +60,26 @@ describe("coming-soon pages", () => {
     const byLabel = Object.fromEntries(navItems.map((item) => [item.label, item]));
     expect(Object.keys(byLabel)).toEqual(
       expect.arrayContaining([
-        "Home", "Catalog", "Models", "Credentials", "Analytics", "Budgets", "Price catalog",
-        "Token IdP configs",
+        "Home", "Catalog", "Models", "Analytics",
       ]),
     );
     expect(byLabel.Skills).toBeUndefined();
+    // Budgets and the price catalog are the AI Gateway module's cost pages.
+    expect(byLabel.Budgets).toBeUndefined();
+    expect(byLabel["Price catalog"]).toBeUndefined();
     // Items of optional modules come from the modules' own plugins, locked while off.
     for (const label of [
       "Agent identities", "Groups", "Roles", "Evaluators", "Traces", "Logs", "Metrics", "Monitors",
     ]) {
       expect(byLabel[label]).toBeUndefined();
     }
-    expect(byLabel.Credentials.section).toBe("agent-identities");
     expect(byLabel.Analytics.section).toBe("observability");
-    expect(byLabel["Token IdP configs"].section).toBe("infrastructure");
 
     const routeIds = overviewPlugin.contributions
       .filter((c) => c.type === "route")
       .map((c) => c.id);
     for (const id of [
-      "catalog", "models", "credentials", "analytics", "budgets", "price-catalog",
-      "token-idp-configs",
+      "catalog", "models", "analytics",
     ]) {
       expect(routeIds).toContain(`${id}-page`);
     }

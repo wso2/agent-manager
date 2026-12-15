@@ -28,6 +28,7 @@
 // the page code is pulled into the shell's main chunk.
 
 import type { ComponentType } from "react";
+import type { MCPProxy } from "../api/mcp-proxies";
 import type { IconType } from "../page-metadata";
 
 /** Version of this contract. The shell rejects manifests built for another one. */
@@ -345,7 +346,25 @@ export interface PluginPageTabContribution extends PluginContributionBase {
 export const PLUGIN_PAGE_TABS = {
   /** An LLM provider's page. Props: LLMProviderTabProps. */
   llmProvider: "llm-provider",
+  /** The organization's Credentials page, after its own tabs. Props: CredentialsTabProps. */
+  credentials: "credentials",
+  /** An organization MCP proxy's page. Props: MCPProxyTabProps. */
+  mcpProxy: "mcp-proxy",
 } as const;
+
+/** What an organization MCP proxy's contributed tabs receive. */
+export interface MCPProxyTabProps {
+  orgName: string;
+  proxy: MCPProxy;
+}
+
+/**
+ * What the Credentials page's contributed tabs receive. A tab puts its create button beside the
+ * tabs with the page's TabActionsProvider slot.
+ */
+export interface CredentialsTabProps {
+  orgName: string;
+}
 
 /** What an LLM provider's contributed tabs receive. */
 export interface LLMProviderTabProps {

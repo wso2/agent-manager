@@ -14,7 +14,7 @@ Startup, in order:
 1. `amp-init` (the `amp-api` image, `amp init thunder … ai-gateway … fileauth …`) generates the secrets nothing sets (client secrets, the admin password) into the `amp-secrets` volume, then writes Agent Manager's ThunderID bootstrap resources (its clients, users, roles and resource servers) from `amp.yaml`: public URLs, client IDs and secrets, default users. Scope lists and role grants come from Agent Manager's own permission catalog. On the first run it also creates the gateway's registration token in the `gateway-config` volume, and keeps all of these afterwards.
 2. `thunder-setup` renders ThunderID's own configuration from its service's environment (`THUNDER_PORT`, `THUNDER_PUBLIC_URL`, the `THUNDER_CORS_ORIGINS` browsers may call it from, and its admin account, `THUNDER_ADMIN_*`), and runs ThunderID's setup when that or amp-init's bootstrap differs from the one last applied. A rerun is additive: it updates AMP's clients, roles and settings and keeps everything else in ThunderID's database. It also sets the admin password to the one in `amp-secrets` again.
 3. `amp-api` (`amp serve`) migrates the core's and every module's tables on SQLite (on PostgreSQL it checks the schema instead), starts each module that is on, and, with file sign-in, gives the trial organization (`DEFAULT_ORG_*`) its `default` environment if needed. The `ai-gateway` module, on by default, then registers the default gateway (its `default_gateway_*` settings in `amp.yaml`) with the token from step 1 ([how the default gateway registers itself](../../docs/platform/ai-gateway.md#how-the-default-gateway-registers-itself)).
-4. `gateway-config` (the `gateway-controller` image, `gateway/render.sh`) renders the gateway's `config.toml` from `gateway/config.toml.tmpl` with that token and its service's environment (`GATEWAY_CONTROLPLANE_HOST`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`, and the ThunderID issuer from `THUNDER_PUBLIC_URL` and key set it trusts agent identities from). On the first run it also creates the gateway's admin password, encryption key and listener certificate, and keeps them afterwards. Every file is the gateway user's (10001), readable by it alone.
+4. `gateway-config` (the `gateway-controller` image, `gateway/render.sh`) renders the gateway's `config.toml` from `gateway/config.toml.tmpl` with that token and its service's environment (`GATEWAY_CONTROLPLANE_URL`, `GATEWAY_CONTROLPLANE_INSECURE`, `GATEWAY_AMP_JWKS_URL`, `GATEWAY_HOST`, and the ThunderID issuer from `THUNDER_PUBLIC_URL` and key set it trusts agent identities from). On the first run it also creates the gateway's admin password, encryption key and listener certificate, and keeps them afterwards. Every file is the gateway user's (10001), readable by it alone.
 5. `gateway-controller` connects to `amp-api` with that token and receives its APIs.
 
 The base stack keeps no traces. `COMPOSE_PROFILES=observability` in `.env` adds the observability data plane, whose OTel collector agents send spans to directly, with a bundled ClickHouse, or your own: see [Traces](#traces).
@@ -46,7 +46,7 @@ Each file configures one thing:
 | [`observability.yaml`](observability.yaml) | The observability data plane: its trace store, and who may read traces | `observability-init` |
 | [`gateway/`](gateway), [`thunder/`](thunder) | The bundled gateway's and ThunderID's own configuration templates | `gateway-config`, `thunder-setup` |
 
-Every key `amp.yaml` takes is in the [configuration reference](../../docs/platform/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port also appears in `amp.yaml` (`server.public_url`) and `observability.yaml` (`query.allowed-origins`), so change it there too.
+Every key `amp.yaml` takes is in the [configuration reference](../../docs/platform/configuration.md); a value can be a `${env:...}` or `${file:...}` reference. Every value in `.env` has a default. `amp-api` gets only `AMP_CONFIG`, `AMP_DATA_DIR`, `AMP_MODULES` and the `STACK_*` values `amp.yaml` reads with `${env:STACK_...}`, so most ports and hosts changed in `.env` reach it. The API port also appears in `amp.yaml` (`server.public_url`), so change it there too.
 
 ### Modules and bundled workloads
 
@@ -75,7 +75,7 @@ Sign in to the console (http://localhost:9000, served by `amp-api`) as `admin` w
 
 `amp secret list` names the generated secrets; they live in the `amp-secrets` volume and are kept across restarts. To choose a secret instead, set it in `amp.yaml` (for example `amp: {admin_password: ...}`, or a `${file:...}` reference); a set value always wins.
 
-The console's settings are `console:` keys in `amp.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v1/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `THUNDER_CORS_ORIGINS` in `.env` to the console's origin so ThunderID accepts its sign-in calls (it defaults to `http://localhost:AMP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`). ThunderID's public URL is `THUNDER_PUBLIC_URL` in `.env` (default `http://THUNDER_HOST:THUNDER_PORT`); ThunderID, `gateway-config` and `amp-api` (`thunder.base_url` in `amp.yaml`, as `STACK_THUNDER_PUBLIC_URL`) all take it from there.
+The console's settings are `console:` keys in `amp.yaml` (`CONSOLE_<NAME>` fills the `$NAME` of the same name in the console's `config.js`); which of its pages run comes from the modules that are on (`GET /api/v1/config`), and a page of a module that is off shows locked. Behind a reverse proxy, set `server.public_url` to the public origin, and set `THUNDER_CORS_ORIGINS` in `.env` to the console's origin so ThunderID accepts its sign-in calls, and observability-query its trace reads (it defaults to `http://localhost:AMP_API_PORT` and the development console, `http://localhost:CONSOLE_PORT`). ThunderID's public URL is `THUNDER_PUBLIC_URL` in `.env` (default `http://THUNDER_HOST:THUNDER_PORT`); ThunderID, `gateway-config` and `amp-api` (`thunder.base_url` in `amp.yaml`, as `STACK_THUNDER_PUBLIC_URL`) all take it from there.
 
 An environment variable of a setting's name still wins over `amp.yaml`, so a setting given on `amp-api`'s `environment:` in an overlay overrides the file.
 
@@ -145,13 +145,17 @@ Set `COMPOSE_PROFILES=observability` in `.env` (or run `COMPOSE_PROFILES=observa
 
 To use your own ClickHouse, set its URL as `clickhouse.url` in `observability.yaml`, set `BUNDLED_CLICKHOUSE=0` in `.env`, and apply the setup SQL `make observability-store-setup` prints once. [Traces](../../docs/platform/observability.md) has the steps, and covers reading traces, how the collector checks keys, rotating the signing key and turning it off.
 
-For production, run the data plane on its own from [`observability/`](observability/), on your own ClickHouse, apart from Agent Manager: set `AMP_MODULES=ai-gateway,observability` here, leave `observability` out of `COMPOSE_PROFILES`, and give `amp.yaml` the data plane's two addresses. [The data plane on its own](../../docs/platform/observability.md#the-data-plane-on-its-own) has the steps.
+For production, run the data plane in hybrid mode, on its own machine, from [`observability/`](observability/), on your own ClickHouse, apart from Agent Manager: set `AMP_MODULES=ai-gateway,observability` here, leave `observability` out of `COMPOSE_PROFILES`, and give `amp.yaml` the data plane's two addresses. [Hybrid mode](../../docs/platform/observability.md#hybrid-mode) has the steps.
 
 ### PostgreSQL
 
 SQLite is the default database, and `amp-api` migrates it on start. The stack bundles no PostgreSQL: to use your own, create its tables from [`db/postgres/schema.sql`](db/postgres/schema.sql) and set the `db:` block in `amp.yaml` to a login that only reads and writes data. [db/postgres/README.md](db/postgres/README.md) has the steps. Agent Manager never changes a PostgreSQL schema, and refuses to start against one that doesn't match its build. Switching does not copy data between the two.
 
 On macOS with Colima, keep this folder inside your home folder: Colima shares only that with its VM, and the bind mounts come up empty anywhere else.
+
+## Spend and restarts
+
+The bundled gateway keeps what it has counted (budget spend and request costs) in the gateway controller's memory. When the controller restarts, the counters start from zero: a Block budget counts again from zero, while the console adds the new spend to what it was given before, so it shows more than the gateway enforces against. For spend that survives restarts, run Redis and turn on `[redis]` in the gateway's `config.toml` (`APIP_GW_REDIS_ENABLED`, `APIP_GW_REDIS_ADDRESS`).
 
 ## Host names
 
@@ -171,12 +175,12 @@ make down / make reset     # the same, whatever COMPOSE_PROFILES says now
 - `amp.yaml` — Agent Manager's settings, read by `amp-init` and `amp-api`.
 - `.env.example` — what Compose runs, images, ports and host names; copy to `.env` to change them.
 - `observability.yaml` — the observability data plane's settings, read by `observability-init`.
-- `observability/` — the observability data plane on its own, apart from Agent Manager, for production: its `docker-compose.yml` and `.env.example`.
+- `observability/` — the observability data plane in hybrid mode, apart from Agent Manager, for production: its `docker-compose.yml` and `.env.example`.
 - `docker-compose.build.yml` — builds the Agent Manager and observability images from the checkout (`make up`). Not in the release bundle.
 - `docker-compose.dev.yml` — runs the API from source under air (`make dev-up`). Not in the release bundle.
 - `docker-compose.core.yml` — the amp-core binary, without the gateway (`make up-core`). Not in the release bundle.
 - `db/postgres/schema.sql` — the PostgreSQL tables, generated by `make schema`; [db/postgres/README.md](db/postgres/README.md) explains how to apply it.
 - `scripts/smoke.sh`, `scripts/smoke-observability.sh` — the smoke tests (`make smoke`, `make smoke-observability`).
 - `thunder/` — ThunderID's own configuration: `entrypoint.sh` renders `deployment.yaml`, its console and gate `config.js` and its CORS, admin and System resource server bootstrap documents (`bootstrap/`) from the service's environment, adds the bootstrap resources `amp-init` generated (templates in `agent-manager-service/ampinit`), and runs ThunderID's setup or server.
-- `gateway/config.toml.tmpl` and `gateway/render.sh` — the gateway's `config.toml` and the `gateway-config` service that renders it.
+- `gateway/config.toml.tmpl` and `gateway/render.sh` — the gateway's `config.toml`, its `gateway-runtime.toml` (the same with the policy engine's tracing on, which `gateway-runtime` reads with the `observability` profile), and the `gateway-config` service that renders them.
 - `gateway/model_prices.json` — LLM pricing data for the gateway's cost policies.

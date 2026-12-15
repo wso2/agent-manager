@@ -19,17 +19,17 @@ var _ MappedNullable = &IdentityProviderListResponse{}
 
 // IdentityProviderListResponse struct for IdentityProviderListResponse
 type IdentityProviderListResponse struct {
-	// Number of identity providers in this response
-	Count int32 `json:"count"`
-	// List of identity providers
-	List []IdentityProvider `json:"list"`
+	// Number of items in this page.
+	Count      int32                      `json:"count"`
+	List       []IdentityProviderDocument `json:"list"`
+	Pagination *Pagination                `json:"pagination,omitempty"`
 }
 
 // NewIdentityProviderListResponse instantiates a new IdentityProviderListResponse object
 // This constructor will assign default values to properties that have it defined,
 // and makes sure properties required by API are set, but the set of arguments
 // will change when the set of required properties is changed
-func NewIdentityProviderListResponse(count int32, list []IdentityProvider) *IdentityProviderListResponse {
+func NewIdentityProviderListResponse(count int32, list []IdentityProviderDocument) *IdentityProviderListResponse {
 	this := IdentityProviderListResponse{}
 	this.Count = count
 	this.List = list
@@ -69,9 +69,9 @@ func (o *IdentityProviderListResponse) SetCount(v int32) {
 }
 
 // GetList returns the List field value
-func (o *IdentityProviderListResponse) GetList() []IdentityProvider {
+func (o *IdentityProviderListResponse) GetList() []IdentityProviderDocument {
 	if o == nil {
-		var ret []IdentityProvider
+		var ret []IdentityProviderDocument
 		return ret
 	}
 
@@ -80,7 +80,7 @@ func (o *IdentityProviderListResponse) GetList() []IdentityProvider {
 
 // GetListOk returns a tuple with the List field value
 // and a boolean to check if the value has been set.
-func (o *IdentityProviderListResponse) GetListOk() ([]IdentityProvider, bool) {
+func (o *IdentityProviderListResponse) GetListOk() ([]IdentityProviderDocument, bool) {
 	if o == nil {
 		return nil, false
 	}
@@ -88,8 +88,40 @@ func (o *IdentityProviderListResponse) GetListOk() ([]IdentityProvider, bool) {
 }
 
 // SetList sets field value
-func (o *IdentityProviderListResponse) SetList(v []IdentityProvider) {
+func (o *IdentityProviderListResponse) SetList(v []IdentityProviderDocument) {
 	o.List = v
+}
+
+// GetPagination returns the Pagination field value if set, zero value otherwise.
+func (o *IdentityProviderListResponse) GetPagination() Pagination {
+	if o == nil || IsNil(o.Pagination) {
+		var ret Pagination
+		return ret
+	}
+	return *o.Pagination
+}
+
+// GetPaginationOk returns a tuple with the Pagination field value if set, nil otherwise
+// and a boolean to check if the value has been set.
+func (o *IdentityProviderListResponse) GetPaginationOk() (*Pagination, bool) {
+	if o == nil || IsNil(o.Pagination) {
+		return nil, false
+	}
+	return o.Pagination, true
+}
+
+// HasPagination returns a boolean if a field has been set.
+func (o *IdentityProviderListResponse) HasPagination() bool {
+	if o != nil && !IsNil(o.Pagination) {
+		return true
+	}
+
+	return false
+}
+
+// SetPagination gets a reference to the given Pagination and assigns it to the Pagination field.
+func (o *IdentityProviderListResponse) SetPagination(v Pagination) {
+	o.Pagination = &v
 }
 
 func (o IdentityProviderListResponse) MarshalJSON() ([]byte, error) {
@@ -104,6 +136,9 @@ func (o IdentityProviderListResponse) ToMap() (map[string]interface{}, error) {
 	toSerialize := map[string]interface{}{}
 	toSerialize["count"] = o.Count
 	toSerialize["list"] = o.List
+	if !IsNil(o.Pagination) {
+		toSerialize["pagination"] = o.Pagination
+	}
 	return toSerialize, nil
 }
 
