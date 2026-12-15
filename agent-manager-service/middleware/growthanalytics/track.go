@@ -311,7 +311,8 @@ func reportEvent(
 		stats = &mcpDelivery
 	}
 	factory := newSender
-	stats.submit(requestCtx, eventSendSlots, 1, token != "" || ga.MoesifApplicationID != "", func(ctx context.Context) error {
+	ctx := deliveryContext(requestCtx, "feature", featureCode, "org_id", companyID)
+	stats.submit(ctx, eventSendSlots, 1, token != "" || ga.MoesifApplicationID != "", func(ctx context.Context) error {
 		return factory(ga, token).SendEvent(ctx, evt)
 	})
 }

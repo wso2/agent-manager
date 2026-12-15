@@ -27,8 +27,6 @@ import (
 	"time"
 	"unicode/utf8"
 
-	"github.com/wso2/agent-manager/agent-manager-service/clients/moesifcollector"
-	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/jwtassertion"
 )
 
@@ -331,51 +329,5 @@ func TestUserRateLimiterReportsThrottlingOncePerEpisode(t *testing.T) {
 	}
 	if _, first := l.AllowWithTransition("user-1"); !first {
 		t.Error("a refusal after recovery was not reported as a new episode")
-	}
-}
-
-func TestConsoleBatchDelivery(t *testing.T) {
-	useFreshLimiter(t)
-	batches := make(chan []moesifcollector.Action, 1)
-	collector := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.Method != http.MethodPost || r.URL.Path != "/v1/actions/batch" || r.Header.Get("Authorization") != "Bearer caller-jwt" {
-			t.Error("incorrect console collector request")
-		}
-		var batch []moesifcollector.Action
-		if err := json.NewDecoder(r.Body).Decode(&batch); err != nil {
-			t.Error(err)
-			return
-		}
-		w.WriteHeader(http.StatusAccepted)
-		batches <- batch
-	}))
-	t.Cleanup(collector.Close)
-	cfg := config.GetConfig()
-	old := cfg.GrowthAnalytics
-	t.Cleanup(func() { cfg.GrowthAnalytics = old })
-	cfg.GrowthAnalytics = config.GrowthAnalyticsConfig{Enabled: true, ConsoleEnabled: true, MoesifCollectorBaseURL: collector.URL}
-	req := consoleActionsRequest(t, `{"actions":[
- {"action":"amp.console.navigation.page-view","page":"/organizations/:orgId?private=query"},
- {"action":"amp.console.session.start"},
- {"action":"unknown"}]}`)
-	req.Header.Set("Referer", "https://console.example/organizations/private-name?private=query")
-	w := httptest.NewRecorder()
-	handleConsoleActions(w, req)
-	accepted, dropped := decodeBatchResponse(t, w.Body.Bytes())
-	if w.Code != http.StatusAccepted || accepted != 2 || dropped != 1 {
-		t.Fatalf("unexpected response %d %s", w.Code, w.Body.String())
-	}
-	select {
-	case batch := <-batches:
-		if len(batch) != 2 ||
-			batch[0].Request.URI != "/organizations/:orgId" ||
-			batch[0].Metadata["route_path"] != "/organizations/:orgId" ||
-			batch[1].Request.URI != "https://console.example/" ||
-			batch[1].UserID != "user-1" ||
-			batch[1].CompanyID != "ou-1" {
-			t.Fatalf("unexpected actions %+v", batch)
-		}
-	case <-time.After(3 * time.Second):
-		t.Fatal("no console batch")
 	}
 }

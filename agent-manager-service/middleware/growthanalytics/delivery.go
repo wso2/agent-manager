@@ -21,6 +21,9 @@ import (
 	"errors"
 	"log/slog"
 	"sync/atomic"
+
+	"github.com/wso2/agent-manager/agent-manager-service/middleware/logger"
+	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // Count records, not HTTP requests. A console batch may contain many actions.
@@ -36,6 +39,13 @@ var (
 	consoleDelivery = deliveryStats{transport: "console"}
 )
 
+// The general request logger also carries the concrete URL path. Keep only
+// correlation and the explicitly supplied analytics fields on delivery logs.
+func deliveryContext(ctx context.Context, fields ...any) context.Context {
+	log := slog.Default().With("correlation_id", utils.GetCorrelationId(ctx))
+	return logger.WithLogger(ctx, log.With(fields...))
+}
+
 // submit never queues or retries. Acquire before spawning so a slow collector
 // bounds both the number of active clients and the number of goroutines.
 func (d *deliveryStats) submit(ctx context.Context, slots chan struct{}, count int, authorized bool, send func(context.Context) error) {
@@ -45,37 +55,37 @@ func (d *deliveryStats) submit(ctx context.Context, slots chan struct{}, count i
 	n := uint64(count)
 	d.attempted.Add(n)
 	if !authorized {
-		d.record("missing_credentials", n, &d.dropped)
+		d.record(ctx, "missing_credentials", n, &d.dropped)
 		return
 	}
 	select {
 	case slots <- struct{}{}:
 	default:
-		d.record("pool_full", n, &d.dropped)
+		d.record(ctx, "pool_full", n, &d.dropped)
 		return
 	}
 	go func() {
 		defer func() { <-slots }()
 		defer func() {
 			if recover() != nil {
-				d.record("sender_panic", n, &d.failed)
+				d.record(ctx, "sender_panic", n, &d.failed)
 			}
 		}()
 		sendCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), eventSendTimeout)
 		defer cancel()
 		if err := send(sendCtx); err != nil {
 			if errors.Is(err, context.DeadlineExceeded) || sendCtx.Err() != nil {
-				d.record("timeout", n, &d.failed)
+				d.record(ctx, "timeout", n, &d.failed)
 			} else {
-				d.record("collector_error", n, &d.failed, "error", err)
+				d.record(ctx, "collector_error", n, &d.failed, "error", err)
 			}
 			return
 		}
-		d.record("delivered", n, &d.delivered)
+		d.record(ctx, "delivered", n, &d.delivered)
 	}()
 }
 
-func (d *deliveryStats) record(reason string, n uint64, counter *atomic.Uint64, details ...any) {
+func (d *deliveryStats) record(ctx context.Context, reason string, n uint64, counter *atomic.Uint64, details ...any) {
 	counter.Add(n)
 	level := slog.LevelDebug
 	if reason != "delivered" {
@@ -86,5 +96,5 @@ func (d *deliveryStats) record(reason string, n uint64, counter *atomic.Uint64, 
 		"attempted", d.attempted.Load(), "delivered", d.delivered.Load(),
 		"failed", d.failed.Load(), "dropped", d.dropped.Load(),
 	}
-	slog.Log(context.Background(), level, "growthanalytics: collector delivery", append(attrs, details...)...)
+	logger.GetLogger(ctx).Log(ctx, level, "growthanalytics: collector delivery", append(attrs, details...)...)
 }

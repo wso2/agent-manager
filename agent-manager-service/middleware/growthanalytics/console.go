@@ -385,7 +385,7 @@ func ReportConsoleActions(
 		return
 	}
 	factory := newConsoleSender
-	consoleDelivery.submit(requestCtx, consoleSendSlots, len(actions), token != "" || ga.MoesifApplicationID != "", func(ctx context.Context) error {
+	consoleDelivery.submit(deliveryContext(requestCtx), consoleSendSlots, len(actions), token != "" || ga.MoesifApplicationID != "", func(ctx context.Context) error {
 		return factory(ga, token).SendActions(ctx, actions)
 	})
 }
