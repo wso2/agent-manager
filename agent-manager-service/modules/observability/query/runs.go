@@ -1,0 +1,290 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+package query
+
+import (
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/google/uuid"
+	"gorm.io/gorm"
+
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
+)
+
+// runRoutes serve a monitor's runs from the plane's own database, to the user tokens of its organization.
+type runRoutes struct {
+	db  *gorm.DB
+	log *slog.Logger
+}
+
+// runRoute is a run route with the permission its token needs.
+type runRoute struct {
+	method, pattern string
+	needs           permission
+	handler         http.HandlerFunc
+}
+
+// routes are the run routes, as the OpenAPI document describes them.
+func (h runRoutes) routes() []runRoute {
+	read := permission{obsproto.UserMonitorReadScope, "read monitors"}
+	run := permission{obsproto.UserMonitorExecuteScope, "run monitors"}
+	return []runRoute{
+		{http.MethodGet, "/monitors/{monitorId}/runs", read, h.list},
+		{http.MethodGet, "/monitors/{monitorId}/runs/{runId}", read, h.get},
+		{http.MethodPost, "/monitors/{monitorId}/runs/{runId}/rerun", run, h.rerun},
+	}
+}
+
+// RunResponse is a run, with its totals for each evaluator.
+type RunResponse struct {
+	ID           string                      `json:"id"`
+	MonitorName  string                      `json:"monitorName,omitempty"`
+	Evaluators   []obsproto.MonitorEvaluator `json:"evaluators"`
+	TraceStart   time.Time                   `json:"traceStart"`
+	TraceEnd     time.Time                   `json:"traceEnd"`
+	StartedAt    *time.Time                  `json:"startedAt,omitempty"`
+	CompletedAt  *time.Time                  `json:"completedAt,omitempty"`
+	Status       string                      `json:"status"`
+	ErrorMessage *string                     `json:"errorMessage,omitempty"`
+	Scores       []ScoreSummary              `json:"scores,omitempty"`
+}
+
+// ScoreSummary is a run's totals for one evaluator, by the name it has in the monitor. aggregations always holds
+// "mean": a number from 0 to 1, or null when nothing was scored.
+type ScoreSummary struct {
+	EvaluatorName string         `json:"evaluatorName"`
+	Level         string         `json:"level"`
+	Count         int            `json:"count"`
+	SkippedCount  int            `json:"skippedCount"`
+	FailedCount   int            `json:"failedCount"`
+	Aggregations  map[string]any `json:"aggregations"`
+}
+
+// RunListResponse is a page of a monitor's runs, newest first.
+type RunListResponse struct {
+	Runs  []RunResponse `json:"runs"`
+	Total int           `json:"total"`
+}
+
+// response is the run's response, with totals when it has them.
+func (row runRow) response(monitorName string, totals []runTotalRow) RunResponse {
+	out := RunResponse{
+		ID: row.ID, MonitorName: monitorName, Evaluators: row.Evaluators, TraceStart: row.TraceStart.UTC(), TraceEnd: row.TraceEnd.UTC(),
+		StartedAt: row.StartedAt, CompletedAt: row.CompletedAt, Status: row.State, ErrorMessage: row.Error,
+	}
+	if out.Evaluators == nil {
+		out.Evaluators = []obsproto.MonitorEvaluator{}
+	}
+	for _, t := range totals {
+		mean := any(nil)
+		if t.MeanPPM != nil {
+			mean = float64(*t.MeanPPM) / 1e6
+		}
+		out.Scores = append(out.Scores, ScoreSummary{
+			EvaluatorName: t.DisplayName, Level: t.Level, Count: t.Total, SkippedCount: t.Skipped, FailedCount: t.Failed,
+			Aggregations: map[string]any{"mean": mean},
+		})
+	}
+	return out
+}
+
+// totalsOf is the totals of runs, by run.
+func totalsOf(db *gorm.DB, orgID string, runIDs []string) (map[string][]runTotalRow, error) {
+	out := map[string][]runTotalRow{}
+	if len(runIDs) == 0 {
+		return out, nil
+	}
+	var rows []runTotalRow
+	if err := db.Where("org_id = ? AND run_id IN ?", orgID, runIDs).Order("run_id, display_name").Find(&rows).Error; err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		out[row.RunID] = append(out[row.RunID], row)
+	}
+	return out, nil
+}
+
+// monitor is the monitor the path names, in the token's organization and the project and agent the request names;
+// false means it answered 404 or 500.
+func (h runRoutes) monitor(w http.ResponseWriter, r *http.Request) (monitorCopy, bool) {
+	sc := scopeFrom(r.Context())
+	id := r.PathValue("monitorId")
+	var rows []monitorCopy
+	// A project or agent that is no UUID names no monitor; asking the database would fail on its ID columns.
+	if uuid.Validate(id) == nil && uuid.Validate(sc.OrgID) == nil && uuid.Validate(sc.ProjectID) == nil && uuid.Validate(sc.AgentID) == nil {
+		err := h.db.WithContext(r.Context()).Where("org_id = ? AND id = ? AND project_id = ? AND agent_id = ?", sc.OrgID, id, sc.ProjectID, sc.AgentID).
+			Find(&rows).Error
+		if err != nil {
+			h.fail(w, r, "reading the monitor", err)
+			return monitorCopy{}, false
+		}
+	}
+	if len(rows) == 0 {
+		writeError(w, http.StatusNotFound, "monitor not found")
+		return monitorCopy{}, false
+	}
+	return rows[0], true
+}
+
+// page reads limit and offset: limit 20 unless given, at most 100.
+func page(r *http.Request) (limit, offset int, ok bool) {
+	limit, offset = 20, 0
+	q := r.URL.Query()
+	if s := q.Get("limit"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 1 {
+			return 0, 0, false
+		}
+		limit = min(n, 100)
+	}
+	if s := q.Get("offset"); s != "" {
+		n, err := strconv.Atoi(s)
+		if err != nil || n < 0 {
+			return 0, 0, false
+		}
+		offset = n
+	}
+	return limit, offset, true
+}
+
+// list serves GET /monitors/{monitorId}/runs: the monitor's runs, newest first, with their totals.
+func (h runRoutes) list(w http.ResponseWriter, r *http.Request) {
+	limit, offset, ok := page(r)
+	if !ok {
+		writeError(w, http.StatusBadRequest, "limit must be a positive number and offset zero or more")
+		return
+	}
+	mon, ok := h.monitor(w, r)
+	if !ok {
+		return
+	}
+	db := h.db.WithContext(r.Context())
+	q := db.Model(&runRow{}).Where("org_id = ? AND monitor_id = ?", mon.OrgID, mon.ID)
+	var total int64
+	if err := q.Count(&total).Error; err != nil {
+		h.fail(w, r, "listing runs", err)
+		return
+	}
+	var rows []runRow
+	if err := q.Order("created_at DESC, id").Limit(limit).Offset(offset).Find(&rows).Error; err != nil {
+		h.fail(w, r, "listing runs", err)
+		return
+	}
+	ids := make([]string, len(rows))
+	for i, row := range rows {
+		ids[i] = row.ID
+	}
+	totals, err := totalsOf(db, mon.OrgID, ids)
+	if err != nil {
+		h.fail(w, r, "listing runs", err)
+		return
+	}
+	resp := RunListResponse{Runs: make([]RunResponse, 0, len(rows)), Total: int(total)}
+	for _, row := range rows {
+		resp.Runs = append(resp.Runs, row.response(mon.Name, totals[row.ID]))
+	}
+	writeJSON(w, http.StatusOK, resp)
+}
+
+// get serves GET /monitors/{monitorId}/runs/{runId}: one run of the monitor, with its totals.
+func (h runRoutes) get(w http.ResponseWriter, r *http.Request) {
+	mon, ok := h.monitor(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("runId")
+	db := h.db.WithContext(r.Context())
+	var rows []runRow
+	if uuid.Validate(id) == nil {
+		if err := db.Where("org_id = ? AND monitor_id = ? AND id = ?", mon.OrgID, mon.ID, id).Find(&rows).Error; err != nil {
+			h.fail(w, r, "reading the run", err)
+			return
+		}
+	}
+	if len(rows) == 0 {
+		writeError(w, http.StatusNotFound, "run not found")
+		return
+	}
+	totals, err := totalsOf(db, mon.OrgID, []string{id})
+	if err != nil {
+		h.fail(w, r, "reading the run", err)
+		return
+	}
+	writeJSON(w, http.StatusOK, rows[0].response(mon.Name, totals[id]))
+}
+
+// errRunNotFound is a rerun of a run its monitor doesn't have.
+var errRunNotFound = errors.New("run not found")
+
+// rerun serves POST /monitors/{monitorId}/runs/{runId}/rerun: a new pending run over the same window with the same
+// evaluators; 409 while the monitor has maxWaitingRuns runs waiting.
+func (h runRoutes) rerun(w http.ResponseWriter, r *http.Request) {
+	mon, ok := h.monitor(w, r)
+	if !ok {
+		return
+	}
+	id := r.PathValue("runId")
+	if uuid.Validate(id) != nil {
+		writeError(w, http.StatusNotFound, "run not found")
+		return
+	}
+	var run runRow
+	err := h.db.WithContext(r.Context()).Transaction(func(tx *gorm.DB) error {
+		// Locked for addPendingRun.
+		if err := lockMonitor(tx, mon.OrgID, mon.ID); err != nil {
+			return err
+		}
+		var orig runRow
+		err := tx.Where("org_id = ? AND monitor_id = ? AND id = ?", mon.OrgID, mon.ID, id).Take(&orig).Error
+		if errors.Is(err, gorm.ErrRecordNotFound) {
+			return errRunNotFound
+		}
+		if err != nil {
+			return err
+		}
+		run = runRow{
+			ID: uuid.NewString(), OrgID: mon.OrgID, MonitorID: mon.ID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
+			Evaluators: orig.Evaluators, State: runPending, CreatedAt: dbx.Now(),
+		}
+		return addPendingRun(tx, run)
+	})
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		writeError(w, http.StatusNotFound, "monitor not found")
+	case errors.Is(err, errRunNotFound):
+		writeError(w, http.StatusNotFound, "run not found")
+	case errors.Is(err, errTooManyWaiting):
+		writeError(w, http.StatusConflict, fmt.Sprintf("the monitor already has %d runs waiting; rerun once one has started", maxWaitingRuns))
+	case err != nil:
+		h.fail(w, r, "rerunning the run", err)
+	default:
+		h.log.InfoContext(r.Context(), "observability-query: a run was asked for again", "org", mon.OrgID, "monitor", mon.ID, "run", run.ID, "rerunOf", id, "user", userFrom(r.Context()))
+		writeJSON(w, http.StatusCreated, run.response(mon.Name, nil))
+	}
+}
+
+// fail answers a failure the caller can't fix with 500, logging it.
+func (h runRoutes) fail(w http.ResponseWriter, r *http.Request, what string, err error) {
+	h.log.ErrorContext(r.Context(), "observability-query: "+what+" failed", "error", err)
+	writeError(w, http.StatusInternalServerError, what+" failed")
+}

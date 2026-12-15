@@ -32,6 +32,8 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
@@ -39,10 +41,10 @@ import (
 //go:embed api/openapi.yaml
 var openAPI []byte
 
-// OpenAPI describes the trace routes.
+// OpenAPI describes the trace and run routes.
 func OpenAPI() []byte { return openAPI }
 
-// Server serves the trace routes.
+// Server serves the trace routes and, with ServeRuns, the run routes.
 type Server struct {
 	traces  store.TraceStore
 	users   UserTokens
@@ -51,6 +53,7 @@ type Server struct {
 	now     func() time.Time
 	module  moduleState
 	signer  *Signer
+	runs    *gorm.DB
 }
 
 // NewServer serves traces to users' tokens, for browsers at origins.
@@ -70,6 +73,12 @@ func (s *Server) ServeKeys(signer *Signer) *Server {
 	return s
 }
 
+// ServeRuns serves the runs of the monitors in db, the plane's own database.
+func (s *Server) ServeRuns(db *gorm.DB) *Server {
+	s.runs = db
+	return s
+}
+
 // Handler is the routes, with CORS and the access log.
 func (s *Server) Handler() http.Handler {
 	mux := http.NewServeMux()
@@ -77,14 +86,21 @@ func (s *Server) Handler() http.Handler {
 	return s.logged(s.cors(mux))
 }
 
-// observabilityQueryRoutes registers the trace routes, each needing a user
-// token, /healthz, which needs none and says only that the server answers,
-// and the keys URL, which needs none either.
+// observabilityQueryRoutes registers the trace and run routes, each needing a
+// user token, /healthz, which needs none and says only that the server
+// answers, and the keys URL, which needs none either.
 func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 	h := handlers{traces: s.traces, log: s.log}
+	readTraces := permission{obsproto.UserTracesScope, "read traces"}
 	for pattern, route := range h.routes() {
-		mux.HandleFunc("GET "+pattern, s.authorized(route))
-		mux.HandleFunc("OPTIONS "+pattern, s.preflight)
+		mux.HandleFunc("GET "+pattern, s.authorized(readTraces, route))
+		mux.HandleFunc("OPTIONS "+pattern, s.preflight(http.MethodGet))
+	}
+	if s.runs != nil {
+		for _, route := range (runRoutes{db: s.runs, log: s.log}).routes() {
+			mux.HandleFunc(route.method+" "+route.pattern, s.authorized(route.needs, route.handler))
+			mux.HandleFunc("OPTIONS "+route.pattern, s.preflight(route.method))
+		}
 	}
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", "text/plain")
@@ -106,8 +122,21 @@ func (h handlers) routes() map[string]http.HandlerFunc {
 	}
 }
 
+// permission is the scope a route asks of a user token, and what it lets the
+// user do, for the 403.
+type permission struct{ scope, allows string }
+
 // scopeKey carries a request's scope.
 type scopeKey struct{}
+
+// userKey carries the user of a request's verified token.
+type userKey struct{}
+
+// userFrom is the user of the request's verified token.
+func userFrom(ctx context.Context) string {
+	u, _ := ctx.Value(userKey{}).(string)
+	return u
+}
 
 // scopeFrom is the request's scope, its organization from its verified token.
 func scopeFrom(ctx context.Context) store.Scope {
@@ -118,19 +147,19 @@ func scopeFrom(ctx context.Context) store.Scope {
 // authorized runs h with the scope of the request: the organization of its
 // user token, and the project and agent it names. It answers 503 while the
 // module is off or it has no keys to check a token with, 401 without a valid
-// token, 403 to one that may not read traces, and 400 when the project or
-// agent is missing.
-func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
+// token, 403 to one without the permission the route needs, and 400 when the
+// project or agent is missing.
+func (s *Server) authorized(needs permission, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.module != nil && s.module.Off() {
 			writeError(w, http.StatusServiceUnavailable, "the observability module is off")
 			return
 		}
-		orgID, err := s.users.verify(bearer(r), s.now())
+		orgID, user, err := s.users.verify(bearer(r), s.now(), needs.scope)
 		switch {
 		case errors.Is(err, errPermission):
 			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
-			writeError(w, http.StatusForbidden, "the permission to read traces is required")
+			writeError(w, http.StatusForbidden, "the permission to "+needs.allows+" is required")
 			return
 		case errors.Is(err, errNoKeys):
 			writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
@@ -153,7 +182,8 @@ func (s *Server) authorized(h http.HandlerFunc) http.HandlerFunc {
 		if e, ok := r.Context().Value(logEntryKey{}).(*logEntry); ok {
 			e.org, e.agent = sc.OrgID, sc.AgentID
 		}
-		h(w, r.WithContext(context.WithValue(r.Context(), scopeKey{}, sc)))
+		ctx := context.WithValue(r.Context(), scopeKey{}, sc)
+		h(w, r.WithContext(context.WithValue(ctx, userKey{}, user)))
 	}
 }
 
@@ -183,17 +213,19 @@ func (s *Server) cors(next http.Handler) http.Handler {
 	})
 }
 
-// preflight answers a browser's preflight from an allowed origin, and
-// refuses any other.
-func (s *Server) preflight(w http.ResponseWriter, r *http.Request) {
-	if w.Header().Get("Access-Control-Allow-Origin") == "" {
-		w.WriteHeader(http.StatusForbidden)
-		return
+// preflight answers a browser's preflight for a route served with method
+// from an allowed origin, and refuses any other.
+func (s *Server) preflight(method string) http.HandlerFunc {
+	return func(w http.ResponseWriter, _ *http.Request) {
+		if w.Header().Get("Access-Control-Allow-Origin") == "" {
+			w.WriteHeader(http.StatusForbidden)
+			return
+		}
+		w.Header().Set("Access-Control-Allow-Methods", method)
+		w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
+		w.Header().Set("Access-Control-Max-Age", "600")
+		w.WriteHeader(http.StatusNoContent)
 	}
-	w.Header().Set("Access-Control-Allow-Methods", "GET")
-	w.Header().Set("Access-Control-Allow-Headers", "Authorization, Content-Type")
-	w.Header().Set("Access-Control-Max-Age", "600")
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // logEntryKey carries a request's logEntry.

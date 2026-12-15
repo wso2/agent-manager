@@ -20,7 +20,6 @@ import (
 	"bytes"
 	"encoding/json"
 	"log/slog"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -340,8 +339,8 @@ var traceFilterParams = []string{
 }
 
 // TestOpenAPIDescribesTheRoutes: the document has exactly the served routes,
-// each a GET that takes the project and agent; the list and export take the
-// filters, and only the list a cursor.
+// each with the method it is served with and taking the project and agent; the
+// trace list and export take the filters, and only the list a cursor.
 func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 	var doc struct {
 		Paths map[string]map[string]struct {
@@ -356,16 +355,13 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 	}
 	var documented []string
 	for path, ops := range doc.Paths {
-		documented = append(documented, path)
 		for method, op := range ops {
-			if method != "get" {
-				t.Errorf("%s %s: only GET is served", method, path)
-			}
+			documented = append(documented, strings.ToUpper(method)+" "+path)
 			var refs []string
 			for _, p := range op.Parameters {
 				refs = append(refs, p.Ref)
 				if p.Name == "cursor" && path != "/traces" {
-					t.Errorf("GET %s documents a cursor it refuses", path)
+					t.Errorf("%s %s documents a cursor it refuses", method, path)
 				}
 			}
 			want := []string{"projectId", "agentId"}
@@ -374,12 +370,18 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 			}
 			for _, p := range want {
 				if !slices.Contains(refs, "#/components/parameters/"+p) {
-					t.Errorf("GET %s doesn't document %s", path, p)
+					t.Errorf("%s %s doesn't document %s", method, path, p)
 				}
 			}
 		}
 	}
-	served := slices.Collect(maps.Keys(handlers{}.routes()))
+	var served []string
+	for pattern := range (handlers{}).routes() {
+		served = append(served, "GET "+pattern)
+	}
+	for _, route := range (runRoutes{}).routes() {
+		served = append(served, route.method+" "+route.pattern)
+	}
 	slices.Sort(documented)
 	slices.Sort(served)
 	if !slices.Equal(documented, served) {

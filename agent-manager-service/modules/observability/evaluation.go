@@ -43,7 +43,7 @@ const (
 	PermMonitorCreate      = "monitor:create"
 	PermMonitorUpdate      = "monitor:update"
 	PermMonitorDelete      = "monitor:delete"
-	// PermMonitorExecute starts and stops a monitor.
+	// PermMonitorExecute starts and stops a monitor, and runs it again on observability-query.
 	PermMonitorExecute = "monitor:execute"
 )
 
@@ -74,11 +74,11 @@ var evaluationPermissions = []modkit.Permission{
 	{Name: PermEvaluatorUpdate, DisplayName: "Update Evaluators", Description: "Change custom evaluators"},
 	{Name: PermEvaluatorDelete, DisplayName: "Delete Evaluators", Description: "Delete custom evaluators"},
 	{Name: PermEvaluatorWriteCode, DisplayName: "Write Evaluator Code", Description: "Create, change and delete custom evaluators that run Python code"},
-	{Name: PermMonitorRead, DisplayName: "Read Monitors", Description: "List and read monitors"},
+	{Name: PermMonitorRead, DisplayName: "Read Monitors", Description: "List and read monitors and their runs"},
 	{Name: PermMonitorCreate, DisplayName: "Create Monitors", Description: "Create monitors"},
 	{Name: PermMonitorUpdate, DisplayName: "Update Monitors", Description: "Change monitors"},
 	{Name: PermMonitorDelete, DisplayName: "Delete Monitors", Description: "Delete monitors"},
-	{Name: PermMonitorExecute, DisplayName: "Run Monitors", Description: "Start and stop monitors"},
+	{Name: PermMonitorExecute, DisplayName: "Run Monitors", Description: "Start and stop monitors, and run them again"},
 	{Name: PermJudgeManage, DisplayName: "Manage Judge Connection", Description: "Set and read the address, model and key LLM judges call; the key is never shown"},
 }
 

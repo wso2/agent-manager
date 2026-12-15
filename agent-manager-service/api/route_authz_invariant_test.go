@@ -105,6 +105,10 @@ var unguardedRouteAllowlist = map[routeKey]string{
 		"each is wrapped in Server.authorized, which verifies the user token and its permission to read traces, and reads only the token's organization.",
 	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS pattern"}: "observability-query's CORS preflights, outside amp: they answer only the configured console origins " +
 		"and read nothing.",
+	{"observabilityQueryRoutes", "HandleFunc", "route.method route.pattern"}: "observability-query's run routes, in the amp-observability binary, never linked into amp: " +
+		"each is wrapped in Server.authorized, which verifies the user token and the monitor permission the route names, and reads only the token's organization.",
+	{"observabilityQueryRoutes", "HandleFunc", "OPTIONS route.pattern"}: "observability-query's CORS preflights for its run routes, outside amp: they answer only the " +
+		"configured console origins and read nothing.",
 	{"observabilityQueryRoutes", "HandleFunc", "GET /healthz"}:          "observability-query's liveness check, outside amp: it says only that the server answers.",
 	{"registerJWKSRoute", "HandleFunc", "GET /auth/external/jwks.json"}: "publishes public signing keys and must be unauthenticated.",
 	{"registerFileAuthRoutes", "Handle", "POST /auth/login"}: "file-mode sign-in: this is where a caller goes to obtain a token, so it cannot " +

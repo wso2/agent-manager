@@ -32,6 +32,16 @@ func TestUserTracesScope(t *testing.T) {
 	}
 }
 
+// TestUserMonitorScopes: the scopes observability-query asks of a user token
+// on its run routes are the module's permissions to read and to run monitors.
+func TestUserMonitorScopes(t *testing.T) {
+	for permission, scope := range map[string]string{MonitorRead: obsproto.UserMonitorReadScope, MonitorExecute: obsproto.UserMonitorExecuteScope} {
+		if got := rbac.Permission(permission).Scope(); got != scope {
+			t.Errorf("a user token carries %q, observability-query asks for %q", got, scope)
+		}
+	}
+}
+
 // TestWorkloads: observability-query is the only workload; it is required
 // and holds only the channel's scope, never traces.read.
 func TestWorkloads(t *testing.T) {

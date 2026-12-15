@@ -28,8 +28,6 @@ import (
 	"time"
 
 	"github.com/golang-jwt/jwt/v5"
-
-	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
 // maxTokenBytes caps a bearer token; a user token lists all its permissions.
@@ -45,8 +43,8 @@ const issueSkew = time.Minute
 var (
 	// errToken refuses a token; callers learn nothing more.
 	errToken = errors.New("invalid token")
-	// errPermission is a good token that may not read traces.
-	errPermission = errors.New("no permission to read traces")
+	// errPermission is a good token without the scope the route needs.
+	errPermission = errors.New("the token lacks the permission")
 	// errNoKeys is any token while there are no keys to check it with.
 	errNoKeys = errors.New("no public keys yet")
 )
@@ -145,8 +143,8 @@ func parseKeySet(b []byte) (map[string]*rsa.PublicKey, error) {
 	return out, nil
 }
 
-// UserTokens are the tokens that may read traces: signed with one of Keys, by
-// one of Issuers, for one of Audiences.
+// UserTokens are the user tokens the routes accept: signed with one of Keys,
+// by one of Issuers, for one of Audiences.
 type UserTokens struct {
 	Keys      *Keys
 	Issuers   []string
@@ -163,17 +161,17 @@ type userClaims struct {
 // parser checks the header and signature; userClaims.valid checks the claims.
 var parser = jwt.NewParser(jwt.WithValidMethods([]string{"RS256", "RS384", "RS512"}), jwt.WithoutClaimsValidation())
 
-// verify checks a user token and returns its organization's ID. It fails with
-// errPermission for a good token that may not read traces, with errNoKeys
+// verify checks a user token and returns its organization's ID and its user.
+// It fails with errPermission for a good token without scope, with errNoKeys
 // before the first keys arrive, and with errToken for any other.
-func (u UserTokens) verify(raw string, now time.Time) (orgID string, err error) {
+func (u UserTokens) verify(raw string, now time.Time, scope string) (orgID, user string, err error) {
 	if raw == "" || len(raw) > maxTokenBytes {
-		return "", errToken
+		return "", "", errToken
 	}
 	select {
 	case <-u.Keys.Ready():
 	default:
-		return "", errNoKeys
+		return "", "", errNoKeys
 	}
 	var c userClaims
 	_, err = parser.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
@@ -185,12 +183,12 @@ func (u UserTokens) verify(raw string, now time.Time) (orgID string, err error) 
 		return pub, nil
 	})
 	if err != nil || !u.valid(c, now) {
-		return "", errToken
+		return "", "", errToken
 	}
-	if c.OrgID == "" || !slices.Contains(strings.Fields(c.Scope), obsproto.UserTracesScope) {
-		return "", errPermission
+	if c.OrgID == "" || !slices.Contains(strings.Fields(c.Scope), scope) {
+		return "", "", errPermission
 	}
-	return c.OrgID, nil
+	return c.OrgID, c.Subject, nil
 }
 
 // audienceAllowed matches aud, trimmed, exactly or by prefix to an entry ending in *, as the core does.

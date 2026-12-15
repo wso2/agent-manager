@@ -34,6 +34,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 )
 
@@ -101,7 +102,7 @@ func jsonLog() (*slog.Logger, *lockedBuffer) {
 // verifies reports whether keys accept a user token signed by s.
 func verifies(t *testing.T, keys *Keys, s querytest.Signer) bool {
 	t.Helper()
-	_, err := fileLogin(keys).verify(userToken(t, s, "acme"), testNow)
+	_, _, err := fileLogin(keys).verify(userToken(t, s, "acme"), testNow, obsproto.UserTracesScope)
 	return err == nil
 }
 
@@ -259,7 +260,7 @@ func TestStartKeysRefusesTokensUntilTheFirstGoodKeys(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	keys := StartKeys(ctx, "amp-api", core.URL, "", log)
-	if _, err := fileLogin(keys).verify(userToken(t, signer, "acme"), testNow); !errors.Is(err, errNoKeys) {
+	if _, _, err := fileLogin(keys).verify(userToken(t, signer, "acme"), testNow, obsproto.UserTracesScope); !errors.Is(err, errNoKeys) {
 		t.Errorf("a token before any keys: %v, want errNoKeys", err)
 	}
 	core.answer(http.StatusOK, querytest.KeySet(t, signer))

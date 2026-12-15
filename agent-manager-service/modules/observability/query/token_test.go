@@ -38,7 +38,7 @@ import (
 func TestVerifyReadsTheOrganizationFromTheToken(t *testing.T) {
 	core := querytest.NewSigner(t, "k1")
 	keys := loadKeys(t, core)
-	if org, err := fileLogin(keys).verify(userToken(t, core, "acme"), testNow); err != nil || org != "acme-id" {
+	if org, _, err := fileLogin(keys).verify(userToken(t, core, "acme"), testNow, obsproto.UserTracesScope); err != nil || org != "acme-id" {
 		t.Errorf("verify = %q, %v; want acme-id", org, err)
 	}
 }
@@ -102,11 +102,11 @@ func TestVerifyRefusals(t *testing.T) {
 		"an empty organization":  {signed("ouId", ""), errPermission},
 		"no permission, expired": {core.Sign(t, with(with(user(), "scope", ""), "exp", testNow.Unix())), errToken},
 	} {
-		if org, err := users.verify(tc.raw, testNow); !errors.Is(err, tc.want) || org != "" {
+		if org, _, err := users.verify(tc.raw, testNow, obsproto.UserTracesScope); !errors.Is(err, tc.want) || org != "" {
 			t.Errorf("%s: verify = %q, %v; want %v", name, org, err, tc.want)
 		}
 	}
-	if _, err := (UserTokens{Keys: keys}).verify(userToken(t, core, "acme"), testNow); !errors.Is(err, errToken) {
+	if _, _, err := (UserTokens{Keys: keys}).verify(userToken(t, core, "acme"), testNow, obsproto.UserTracesScope); !errors.Is(err, errToken) {
 		t.Errorf("no issuer or audience configured: %v, want every token refused", err)
 	}
 }
@@ -120,7 +120,7 @@ func TestVerifyRefusesATamperedPayload(t *testing.T) {
 		t.Fatal(err)
 	}
 	parts[1] = base64.RawURLEncoding.EncodeToString(bytes.ReplaceAll(payload, []byte("acme-id"), []byte("evil-id")))
-	if _, err := fileLogin(keys).verify(strings.Join(parts, "."), testNow); err == nil {
+	if _, _, err := fileLogin(keys).verify(strings.Join(parts, "."), testNow, obsproto.UserTracesScope); err == nil {
 		t.Error("a token naming another organization after signing: accepted")
 	}
 }
@@ -134,7 +134,7 @@ func TestVerifyAllowances(t *testing.T) {
 	users := fileLogin(keys)
 	users.Issuers = append([]string{"https://idp.example.com"}, users.Issuers...)
 	for _, method := range []jwt.SigningMethod{jwt.SigningMethodRS256, jwt.SigningMethodRS384, jwt.SigningMethodRS512} {
-		if _, err := users.verify(core.SignWith(t, method, core.Key, c), testNow); err != nil {
+		if _, _, err := users.verify(core.SignWith(t, method, core.Key, c), testNow, obsproto.UserTracesScope); err != nil {
 			t.Errorf("%s: a token from a clock 30 s ahead, with another audience too: %v", method.Alg(), err)
 		}
 	}
@@ -154,7 +154,7 @@ func TestVerifyMatchesAudiencesAsTheCoreDoes(t *testing.T) {
 		"urn:tenant":         errToken,
 		"urn:other:console":  errToken,
 	} {
-		if _, err := users.verify(core.Sign(t, with(querytest.User("acme", testNow), "aud", aud)), testNow); !errors.Is(err, want) {
+		if _, _, err := users.verify(core.Sign(t, with(querytest.User("acme", testNow), "aud", aud)), testNow, obsproto.UserTracesScope); !errors.Is(err, want) {
 			t.Errorf("audience %q: err = %v, want %v", aud, err, want)
 		}
 	}

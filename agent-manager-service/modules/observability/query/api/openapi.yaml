@@ -2,16 +2,21 @@ openapi: 3.0.3
 info:
   title: observability-query API
   description: |
-    The trace routes of observability-query, the observability module's query service,
-    which runs outside Agent Manager. A trace or span has the Agent Manager Observer's
-    shape; a list holds its items and a `pagination` object with the page's paging state.
-    The trace list and export take the observer's trace filters, with its rules and 400
-    messages; the list pages with `cursor`.
+    The trace and run routes of observability-query, the observability module's query
+    service, which runs outside Agent Manager. A trace or span has the Agent Manager
+    Observer's shape; a list holds its items and a `pagination` object with the page's
+    paging state. The trace list and export take the observer's trace filters, with its
+    rules and 400 messages; the list pages with `cursor`.
 
-    Every trace route needs a user token, the one a user gets by signing in, sent as
-    `Authorization: Bearer`, with the permission to read traces. The organization comes
+    The run routes serve the runs of a monitor: observability-query makes them on the
+    monitor's schedule and keeps them in its own database. Monitors themselves are
+    created and changed in Agent Manager.
+
+    Every route needs a user token, the one a user gets by signing in, sent as
+    `Authorization: Bearer`, with the permission the route names. The organization comes
     from the token alone; `projectId` and `agentId` name the project and agent whose
-    traces are read. Another organization's project or agent has no traces.
+    traces or monitor are read. Another organization's project or agent has no traces
+    and no monitors.
   version: 1.0.0
   license:
     name: Apache 2.0
@@ -216,6 +221,119 @@ paths:
         "503":
           $ref: "#/components/responses/Unavailable"
 
+  /monitors/{monitorId}/runs:
+    get:
+      tags: [runs]
+      summary: List a monitor's runs
+      description: |
+        Newest first, each with its totals for each evaluator. Needs the scope
+        `amp:observability:monitor:read`.
+      operationId: listMonitorRuns
+      parameters:
+        - $ref: "#/components/parameters/monitorId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
+        - name: limit
+          in: query
+          description: How many runs to return; more than 100 returns 100
+          schema:
+            type: integer
+            minimum: 1
+            default: 20
+        - name: offset
+          in: query
+          description: How many runs to skip
+          schema:
+            type: integer
+            minimum: 0
+            default: 0
+      responses:
+        "200":
+          description: A page of runs
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunListResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /monitors/{monitorId}/runs/{runId}:
+    get:
+      tags: [runs]
+      summary: Get a run of a monitor
+      description: Needs the scope `amp:observability:monitor:read`.
+      operationId: getMonitorRun
+      parameters:
+        - $ref: "#/components/parameters/monitorId"
+        - $ref: "#/components/parameters/runId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
+      responses:
+        "200":
+          description: The run, with its totals for each evaluator
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
+  /monitors/{monitorId}/runs/{runId}/rerun:
+    post:
+      tags: [runs]
+      summary: Run a monitor again over one of its runs' window
+      description: |
+        Adds a pending run over the named run's time window, with its evaluators and their
+        settings. Needs the scope `amp:observability:monitor:execute`. A monitor has at most
+        5 runs waiting to start; a rerun beyond that answers 409.
+      operationId: rerunMonitorRun
+      parameters:
+        - $ref: "#/components/parameters/monitorId"
+        - $ref: "#/components/parameters/runId"
+        - $ref: "#/components/parameters/projectId"
+        - $ref: "#/components/parameters/agentId"
+      responses:
+        "201":
+          description: The new run
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/RunResponse"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        "500":
+          $ref: "#/components/responses/InternalError"
+        "503":
+          $ref: "#/components/responses/Unavailable"
+
 components:
   securitySchemes:
     bearerAuth:
@@ -223,8 +341,9 @@ components:
       scheme: bearer
       bearerFormat: JWT
       description: |
-        The token a user gets by signing in, with the scope `amp:observability:trace:read`.
-        An agent key or a heartbeat token is refused.
+        The token a user gets by signing in, with the scope the route needs:
+        `amp:observability:trace:read` for the trace routes, and the scope each run route
+        names. An agent key or a heartbeat token is refused.
 
   parameters:
     traceId:
@@ -233,6 +352,22 @@ components:
       required: true
       schema:
         type: string
+    monitorId:
+      name: monitorId
+      in: path
+      required: true
+      description: The monitor's ID, as Agent Manager's monitor routes give it
+      schema:
+        type: string
+        format: uuid
+    runId:
+      name: runId
+      in: path
+      required: true
+      description: The run's ID
+      schema:
+        type: string
+        format: uuid
     projectId:
       name: projectId
       in: query
@@ -374,13 +509,19 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     Forbidden:
-      description: The user may not read traces
+      description: The user lacks the permission the route needs
       content:
         application/json:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     NotFound:
-      description: The agent has no such span
+      description: The agent has no such span, monitor or run
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorResponse"
+    Conflict:
+      description: The monitor already has 5 runs waiting to start
       content:
         application/json:
           schema:
@@ -392,7 +533,7 @@ components:
           schema:
             $ref: "#/components/schemas/ErrorResponse"
     InternalError:
-      description: The trace store failed
+      description: The trace store or observability-query's database failed
       content:
         application/json:
           schema:
@@ -870,3 +1011,90 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/ToolDefinition"
+
+    RunListResponse:
+      type: object
+      required: [runs, total]
+      properties:
+        runs:
+          type: array
+          maxItems: 100
+          items:
+            $ref: "#/components/schemas/RunResponse"
+        total:
+          type: integer
+          description: How many runs the monitor has
+
+    RunResponse:
+      type: object
+      required: [id, evaluators, traceStart, traceEnd, status]
+      properties:
+        id:
+          type: string
+          format: uuid
+        monitorName:
+          type: string
+        evaluators:
+          type: array
+          maxItems: 50
+          description: The monitor's evaluators when the run was made
+          items:
+            $ref: "#/components/schemas/RunEvaluator"
+        traceStart:
+          type: string
+          format: date-time
+        traceEnd:
+          type: string
+          format: date-time
+        startedAt:
+          type: string
+          format: date-time
+        completedAt:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum: [pending, running, success, failed]
+        errorMessage:
+          type: string
+        scores:
+          type: array
+          maxItems: 50
+          description: The run's totals for each evaluator, once it has them
+          items:
+            $ref: "#/components/schemas/ScoreSummary"
+
+    RunEvaluator:
+      type: object
+      required: [identifier, displayName]
+      properties:
+        identifier:
+          type: string
+        displayName:
+          type: string
+          description: The evaluator's name in the monitor
+        config:
+          type: object
+          additionalProperties: true
+
+    ScoreSummary:
+      type: object
+      required: [evaluatorName, level, count, skippedCount, failedCount, aggregations]
+      properties:
+        evaluatorName:
+          type: string
+          description: The evaluator's display name in the monitor
+        level:
+          type: string
+          enum: [trace, agent, llm]
+        count:
+          type: integer
+          description: Every trace or span the evaluator was given, skipped and failed ones included
+        skippedCount:
+          type: integer
+        failedCount:
+          type: integer
+        aggregations:
+          type: object
+          additionalProperties: true
+          description: '"mean" is always present: a number from 0 to 1, or null when nothing was scored'
