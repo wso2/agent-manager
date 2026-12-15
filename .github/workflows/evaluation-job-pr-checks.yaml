@@ -1,13 +1,23 @@
-name: Evaluation Job
+name: Evaluation Runner
 
-# Evaluation is out of AMP 2.x until it returns as a module; run by hand only.
+# The runner image installs libs/amp-evaluation, so a change there runs these checks too.
 on:
+  pull_request:
+    branches: ["main", "amp-2.x"]
+    paths:
+      - "evaluation-job/**"
+      - "libs/amp-evaluation/**"
+      - ".github/workflows/evaluation-job-pr-checks.yaml"
   workflow_dispatch:
 
 # Default token scope is read-only; jobs that publish, push or deploy
 # request the extra scopes they need at job level.
 permissions:
   contents: read
+
+concurrency:
+  group: evaluation-runner-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   lint:
@@ -24,7 +34,7 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install dependencies
         run: |
@@ -53,18 +63,16 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ../libs/amp-evaluation
-          pip install -r requirements.txt
-          pip install pytest pytest-cov
+          pip install -c constraints.txt ../libs/amp-evaluation -r requirements.txt
+          pip install pytest
 
       - name: Run tests
-        run: |
-          pytest test_main.py -v
+        run: make test
 
   type-check:
     name: Type Check
@@ -80,14 +88,39 @@ jobs:
       - name: Setup Python
         uses: actions/setup-python@v6
         with:
-          python-version: "3.11"
+          python-version: "3.13"
 
       - name: Install dependencies
         run: |
           python -m pip install --upgrade pip
-          pip install ../libs/amp-evaluation
-          pip install -r requirements.txt
+          pip install -c constraints.txt ../libs/amp-evaluation -r requirements.txt
           pip install mypy
 
       - name: Run mypy
-        run: mypy main.py --install-types --non-interactive
+        run: make type-check
+
+  # Builds the image and attacks its sandbox in containers with the README's settings.
+  image:
+    name: Image and sandbox
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: evaluation-job
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v6
+
+      - name: Setup Python
+        uses: actions/setup-python@v6
+        with:
+          python-version: "3.13"
+
+      - name: Build the image
+        run: make docker-build TAG=ci
+
+      - name: Run the sandbox image test
+        run: |
+          python -m pip install --upgrade pip
+          pip install pytest
+          make sandbox-test TAG=ci

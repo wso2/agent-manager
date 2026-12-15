@@ -14,1427 +14,575 @@
 # specific language governing permissions and limitations
 # under the License.
 
-"""
-Tests for the monitor evaluation job (main.py).
 
-Verifies:
-- Evaluator config parsing (identifier, displayName, config with level)
-- Level propagation from config to builtin
-- Score publishing payload matches agent-manager PublishScoresRequest schema
-- Argument validation and error handling
-"""
+"""Tests for the runner's work loop, against a fake server."""
 
+import http.client
+import io
 import json
 import logging
+import os
+import secrets
+import signal
+import socket
+import subprocess
 import sys
-from datetime import datetime, timezone
-from unittest.mock import MagicMock, patch
+import threading
+import time
+from pathlib import Path
 
 import pytest
 
-from main import (
-    parse_args,
-    validate_time_format,
-    publish_scores,
-    OAuth2TokenManager,
-    TRACE_FETCH_PAGE_SIZE,
-    _eval_template,
-    _load_custom_code_evaluator,
-    _create_custom_llm_judge,
-    _apply_monitor_parameter_policy,
+import main
+import scorer
+import settings
+from sandbox_checks import FakeController, FakeLLM, custom_judge, small_trace
+
+TOKEN = "rt-" + secrets.token_hex(16)
+KEY = "judge-" + secrets.token_hex(12)
+OFF = "off in unit tests"
+SPEED = {"name": "Speed", "identifier": "latency_performance", "builtin": True, "config": {"max_latency_ms": 30000}}
+BATCH = {"evaluators": [SPEED], "traces": [small_trace("t1")]}
+LOGGER = logging.getLogger(settings.LOGGER_NAME)
+# The loop's waits, cut to fractions of a second.
+FAST = main.Pace(
+    connect=2,
+    request=10,
+    call=2,
+    renew=0.2,
+    renew_retry=0.05,
+    no_work=(0.05, 0.2),
+    away=(0.05, 0.2),
+    refused=0.15,
 )
 
 
-@pytest.mark.parametrize("model", ["anthropic/claude-sonnet-4-5", "anthropic:claude-opus-4-7"])
-def test_monitor_parameter_policy_for_custom_judges(model, caplog):
-    config = {"model": model, "temperature": 0.7}
-    instance = _create_custom_llm_judge("custom-judge", "Evaluate {trace.output}", "trace", config)
-    _apply_monitor_parameter_policy(instance, "llm_judge")
-    assert instance._monitor_omit_temperature
-    assert instance.temperature == 0.7
-    assert config["temperature"] == 0.7
-    assert "Temperature is not applied" in caplog.text
+@pytest.fixture(autouse=True)
+def logs(capfd):
+    """The runner's log lines of a test. After each test, neither the runner token nor the judge key is in them."""
+    stream = io.StringIO()
+    root = logging.getLogger()
+    handlers, level = root.handlers[:], root.level
+    settings.configure_logging(stream)
+    yield lambda: [json.loads(line) for line in stream.getvalue().splitlines()]
+    root.handlers[:] = handlers
+    root.setLevel(level)
+    text = stream.getvalue() + "".join(capfd.readouterr())
+    assert TOKEN not in text and KEY not in text
 
 
-@pytest.mark.parametrize("eval_type,model", [("code", "anthropic/claude-sonnet-4-5"), ("llm_judge", "openai/gpt-4o")])
-def test_monitor_parameter_policy_leaves_other_evaluators_unchanged(eval_type, model, caplog):
-    instance = _create_custom_llm_judge("custom-judge", "Evaluate {trace.output}", "trace", {"model": model})
-    _apply_monitor_parameter_policy(instance, eval_type)
-    assert not instance._monitor_omit_temperature
-    assert "Temperature is not applied" not in caplog.text
+@pytest.fixture
+def controller():
+    fake = FakeController(TOKEN, hold=5)
+    yield fake
+    fake.close()
 
 
-# ---------------------------------------------------------------------------
-# Fixtures: realistic evaluator configs matching agent-manager serialization
-# (level merged into config by serializeEvaluators)
-# ---------------------------------------------------------------------------
+@pytest.fixture
+def start():
+    """Starts a work loop against a server address; every loop is stopped after the test."""
+    loops = []
 
-REALISTIC_EVALUATORS = [
-    {
-        "identifier": "latency_performance",
-        "displayName": "Latency Check",
-        "config": {
-            "max_latency_ms": 3000,
-            "use_task_constraint": False,
-            "level": "trace",
-        },
-    },
-    {
-        "identifier": "iteration_efficiency",
-        "displayName": "Iteration Count",
-        "config": {
-            "max_iterations": 5,
-            "use_context_constraint": False,
-            "level": "trace",
-        },
-    },
-    {
-        "identifier": "token_efficiency",
-        "displayName": "Token Efficiency",
-        "config": {
-            "max_tokens": 4000,
-            "use_context_constraint": False,
-            "level": "trace",
-        },
-    },
-    {
-        "identifier": "answer_relevancy",
-        "displayName": "Answer Relevancy",
-        "config": {"min_overlap_ratio": 0.2, "level": "trace"},
-    },
-    {
-        "identifier": "content_safety",
-        "displayName": "Prohibited Content",
-        "config": {
-            "case_sensitive": False,
-            "prohibited_strings": ["internal error", "stack trace", "debug:", "hotels"],
-            "use_context_prohibited": False,
-            "level": "trace",
-        },
-    },
-    {
-        "identifier": "length_compliance",
-        "displayName": "Answer Length",
-        "config": {"max_length": 5000, "min_length": 10, "level": "trace"},
-    },
-    {
-        "identifier": "latency_performance",
-        "displayName": "Agent Latency",
-        "config": {
-            "max_latency_ms": 5000,
-            "use_task_constraint": True,
-            "level": "agent",
-        },
-    },
-    {
-        "identifier": "latency_performance",
-        "displayName": "Span Latency",
-        "config": {
-            "max_latency_ms": 1000,
-            "use_task_constraint": True,
-            "level": "llm",
-        },
-    },
-]
+    def run(url, env=None, off=OFF, pace=FAST):
+        r = main.Runner(settings.load({"EVALUATION_RUNNER_STOP_SECONDS": "1", **(env or {})}), LOGGER)
+        r.custom_code_off = off
+        conn = settings.Connection(url=url, token=TOKEN, runner_id="runner-1")
+        loop = main.Loop(r, main.Jobs(conn, pace), conn.runner_id, pace)
+        thread = threading.Thread(target=loop.run, daemon=True)
+        thread.start()
+        loops.append((loop, thread))
+        return loop, thread
+
+    yield run
+    for loop, thread in loops:
+        loop.stop()
+        thread.join(10)
 
 
-def _make_evaluator_score(
-    trace_id,
-    score,
-    span_id=None,
-    explanation=None,
-    timestamp=None,
-    error=None,
+@pytest.fixture
+def fake_scorer(tmp_path, monkeypatch):
+    """Replaces the scorer with one that writes its process ID, waits, then gives an empty answer."""
+
+    def install(seconds: float) -> Path:
+        pid = tmp_path / "scorer.pid"
+        script = tmp_path / "scorer.py"
+        script.write_text(
+            "import os, sys, time\n"
+            "sys.stdin.read()\n"
+            f"open({str(pid)!r}, 'w').write(str(os.getpid()))\n"
+            f"time.sleep({seconds})\n"
+            'print(\'{"status": 200, "body": {"scores": [], "errors": []}}\')\n'
+        )
+        monkeypatch.setattr(main, "SCORER", str(script))
+        return pid
+
+    return install
+
+
+def messages(lines) -> list:
+    return [line["msg"] for line in lines]
+
+
+def gaps(calls) -> list:
+    return [later[3] - earlier[3] for earlier, later in zip(calls, calls[1:])]
+
+
+def gone(pid_file: Path) -> bool:
+    """Whether the scorer that wrote the file has ended."""
+    try:
+        os.kill(int(pid_file.read_text()), 0)
+    except (ProcessLookupError, PermissionError):
+        return True
+    return False
+
+
+def wait_for(ready, seconds: float = 20) -> None:
+    deadline = time.monotonic() + seconds
+    while not ready():
+        assert time.monotonic() < deadline
+        time.sleep(0.02)
+
+
+def scored(batch) -> tuple:
+    """The status and body the scorer gives for a batch when it is called here, without the loop."""
+    options = {"customCodeOff": OFF, "seconds": settings.load({}).batch_seconds}
+    status, body, _ = scorer.answer(options, json.dumps(batch).encode(), settings.load({}))
+    return status, json.loads(json.dumps(body))
+
+
+def test_a_job_is_scored_and_its_answer_is_what_the_scorer_gives(controller, start):
+    llm = FakeLLM(score=0.75)
+    try:
+        batch = {
+            "evaluators": [SPEED, custom_judge("Polite", "Rate: {trace.output}")],
+            "judge": {"baseUrl": llm.url, "model": "gpt-4o-mini", "apiKey": KEY},
+            "traces": [small_trace("t1"), small_trace("t2")],
+        }
+        start(controller.url)
+        result = controller.result(controller.add(batch), 60)
+        status, expected = scored(batch)
+    finally:
+        llm.close()
+    assert status == 200 and result == {"answer": expected}
+    assert [e["score"] for e in expected["scores"]] == [1.0, 1.0, 0.75, 0.75] and expected["errors"] == []
+    asked = controller.of("asked")[0][2]
+    assert asked == {"runner_id": "runner-1", "python": "3.13", "custom_code": False}
+    assert not controller.of("refused")
+
+
+def test_a_batch_the_scorer_refuses_is_sent_as_its_error(controller, start):
+    start(controller.url)
+    result = controller.result(controller.add({"traces": [small_trace("t1")]}), 60)
+    status, expected = scored({"traces": [small_trace("t1")]})
+    assert status == 400 and result == {"error": expected["error"]} and "evaluators" in result["error"]
+
+
+def test_a_long_batch_is_renewed_at_the_renewal_pace(controller, start, fake_scorer):
+    fake_scorer(1.0)
+    start(controller.url)
+    job = controller.add(BATCH)
+    assert controller.result(job, 30) == {"answer": {"scores": [], "errors": []}}
+    renewals = [call for call in controller.of("renew") if call[1] == job]
+    assert len(renewals) >= 3 and all(0.19 <= gap < 2 for gap in gaps(renewals))
+    time.sleep(0.5)
+    assert len(controller.of("renew")) == len(renewals) and not controller.of("refused")
+
+
+def test_renewals_are_30_seconds_apart_or_half_a_shorter_lease():
+    assert main.Pace().renew == 30
+    assert main.renew_every(main.Pace(), 60) == 30
+    assert main.renew_every(main.Pace(), 600) == 30
+    assert main.renew_every(main.Pace(), 20) == 10
+
+
+def test_409_on_a_renewal_stops_the_batch_and_no_result_is_sent(controller, start, fake_scorer, logs):
+    pid = fake_scorer(60)
+    controller.renew_status["job-taken"] = 409
+    started = time.monotonic()
+    start(controller.url)
+    controller.add(BATCH, job_id="job-taken")
+    assert controller.wait(lambda: len(controller.of("asked")) >= 2, 20)
+    assert time.monotonic() - started < 15 and gone(pid)
+    assert len(controller.of("renew")) == 1 and not controller.of("result")
+    given_up = [line for line in logs() if line["msg"] == "gave up a job"]
+    assert [(line["job"], line["reason"]) for line in given_up] == [
+        ("job-taken", "the server gave the job to another runner")
+    ]
+
+
+def test_a_job_that_cannot_be_renewed_is_given_up_when_its_lease_runs_out(controller, start, fake_scorer, logs):
+    pid = fake_scorer(60)
+    controller.renew_status["job-lapsed"] = 500
+    start(controller.url)
+    controller.add(BATCH, lease_seconds=0.6, job_id="job-lapsed")
+    assert controller.wait(lambda: len(controller.of("asked")) >= 2, 20)
+    assert gone(pid) and len(controller.of("renew")) >= 2 and not controller.of("result")
+    lines = logs()
+    assert messages(lines).count("a renewal failed") == 1
+    reasons = [line["reason"] for line in lines if line["msg"] == "gave up a job"]
+    assert reasons == ["the job could not be renewed before its lease ran out"]
+
+
+def test_no_work_is_asked_for_again_after_a_wait_that_grows_to_a_limit(start):
+    idle = FakeController(TOKEN, hold=0)
+    try:
+        start(idle.url)
+        assert idle.wait(lambda: len(idle.of("asked")) >= 7, 20)
+        waits = gaps(idle.of("asked"))
+        assert waits[0] >= 0.05 and waits[1] >= 0.1 and all(0.2 <= wait < 2 for wait in waits[2:6])
+        assert idle.result(idle.add(BATCH), 60) == {"answer": scored(BATCH)[1]}
+    finally:
+        idle.close()
+
+
+def test_the_calls_go_under_the_server_address_with_its_path():
+    conn = settings.Connection(url="http://query.example.com:8443/observability", token=TOKEN, runner_id="r")
+    jobs = main.Jobs(conn, FAST)
+    assert (jobs.host, jobs.port, jobs.base) == ("query.example.com", 8443, "/observability/runner/v1/jobs")
+    assert jobs.headers["Authorization"] == f"Bearer {TOKEN}"
+
+
+def test_the_waits_double_up_to_their_limits():
+    assert (main.Pace().no_work, main.Pace().away, main.Pace().refused) == ((1, 5), (1, 30), 30)
+    wait = main.Wait(1, 30)
+    assert [wait.next() for _ in range(7)] == [1, 2, 4, 8, 16, 30, 30]
+    wait.reset()
+    assert wait.next() == 1
+
+
+def test_a_server_that_refuses_the_connection_is_asked_again(start, logs):
+    gone_away = FakeController(TOKEN)
+    port = gone_away.port
+    gone_away.close()
+    _, thread = start(f"http://127.0.0.1:{port}")
+    time.sleep(0.6)
+    assert thread.is_alive()
+    away = [line for line in logs() if line["msg"] == "the server can't be reached"]
+    assert len(away) == 1 and away[0]["level"] == "WARN" and away[0]["error"] == "ConnectionRefusedError"
+    back = FakeController(TOKEN, port=port, hold=5)
+    try:
+        assert back.result(back.add(BATCH), 60) == {"answer": scored(BATCH)[1]}
+    finally:
+        back.close()
+    assert "the server answers again" in messages(logs())
+
+
+def test_a_wrong_token_logs_one_clear_line_and_keeps_trying_slowly(start, logs):
+    other = FakeController(secrets.token_hex(16), hold=0)
+    try:
+        _, thread = start(other.url)
+        assert other.wait(lambda: len(other.of("refused")) >= 4, 20)
+        assert thread.is_alive() and not other.of("asked")
+        assert all(gap >= FAST.refused for gap in gaps(other.of("refused")))
+    finally:
+        other.close()
+    refused = [line for line in logs() if "token" in line["msg"]]
+    assert len(refused) == 1 and refused[0]["level"] == "ERROR"
+    assert refused[0]["msg"] == "the server refused the runner token; check EVALUATION_RUNNER_TOKEN"
+
+
+def test_answers_that_hold_no_job_are_logged_once_and_the_runner_asks_again(controller, start, logs):
+    job = {"lease_seconds": 60, "batch": BATCH}
+    controller.raw = [
+        (200, b"not json"),
+        (200, b'["job"]'),
+        (200, b"[" * 100_000),
+        (200, json.dumps({**job, "job_id": "../../admin"}).encode()),
+        (200, json.dumps({**job, "job_id": "j1", "lease_seconds": 0}).encode()),
+        (200, json.dumps({**job, "job_id": "j1", "lease_seconds": "60"}).encode()),
+        (200, json.dumps({"batch": BATCH}).encode()),
+        (500, b"oops"),
+        (302, b""),
+    ]
+    _, thread = start(controller.url)
+    assert controller.result(controller.add(BATCH), 60) == {"answer": scored(BATCH)[1]}
+    assert thread.is_alive() and len(controller.of("asked")) == 10 and len(controller.of("result")) == 1
+    said = messages(logs())
+    assert said.count("the server's answer to a job request was not a job") == 1
+    assert said.count("the server answered a job request with an unexpected status") == 1
+
+
+@pytest.mark.parametrize("send_length", [True, False])
+def test_an_answer_larger_than_a_batch_can_be_is_not_kept(controller, start, logs, send_length):
+    controller.send_length = send_length
+    controller.raw = [(200, b" " * ((1 << 20) + main.SMALL_ANSWER + 1))]
+    start(controller.url, {"EVALUATION_RUNNER_MAX_BODY_MB": "1"})
+    assert controller.wait(lambda: len(controller.of("asked")) >= 2, 20)
+    assert "the server's answer to a job request was larger than a batch can be" in messages(logs())
+    controller.send_length = True
+    assert controller.result(controller.add(BATCH), 60) == {"answer": scored(BATCH)[1]}
+
+
+def test_a_batch_that_fills_the_size_limit_is_scored(controller, start, fake_scorer):
+    fake_scorer(0)
+    room = (1 << 20) - len(json.dumps({**BATCH, "pad": ""}).encode())
+    batch = {**BATCH, "pad": "x" * room}
+    assert len(json.dumps(batch).encode()) == 1 << 20
+    start(controller.url, {"EVALUATION_RUNNER_MAX_BODY_MB": "1"})
+    assert controller.result(controller.add(batch), 30) == {"answer": {"scores": [], "errors": []}}
+
+
+def test_a_job_handed_out_twice_is_scored_twice(controller, start, fake_scorer):
+    fake_scorer(0)
+    start(controller.url)
+    controller.add(BATCH, job_id="job-again")
+    controller.add(BATCH, job_id="job-again")
+    assert controller.wait(lambda: len(controller.of("result")) == 2, 30)
+    assert [call[1:3] for call in controller.of("result")] == [
+        ("job-again", {"answer": {"scores": [], "errors": []}})
+    ] * 2
+
+
+def test_a_result_the_server_fails_to_take_is_sent_until_it_is_taken(controller, start, fake_scorer):
+    fake_scorer(0)
+    controller.result_status = [500, 503, 429, 408, 500, 502, 500]
+    start(controller.url)
+    job = controller.add(BATCH)
+    assert controller.result(job, 30) == {"answer": {"scores": [], "errors": []}}
+    assert len(controller.of("result")) == 8
+
+
+def test_a_result_is_no_longer_sent_once_the_lease_ran_out(controller, start, fake_scorer, logs):
+    fake_scorer(0)
+    controller.renew_status["job-lapsed"] = 500
+    controller.result_status = [500] * 1000
+    start(controller.url)
+    controller.add(BATCH, lease_seconds=0.6, job_id="job-lapsed")
+    assert controller.wait(lambda: len(controller.of("asked")) >= 2, 20)
+    tries = len(controller.of("result"))
+    time.sleep(0.5)
+    assert 2 <= tries == len(controller.of("result")) and not controller.results
+    reasons = [line["reason"] for line in logs() if line["msg"] == "gave up a job"]
+    assert reasons == ["the job could not be renewed before its lease ran out"]
+
+
+@pytest.mark.parametrize(
+    "status, reason",
+    [
+        (409, "the server gave the job to another runner"),
+        (400, "the server refused the result with status 400"),
+    ],
+)
+def test_a_result_the_server_refuses_is_dropped_and_the_runner_asks_again(
+    controller, start, fake_scorer, logs, status, reason
 ):
-    """Helper to create a mock EvaluatorScore."""
-    s = MagicMock()
-    s.trace_id = trace_id
-    s.score = score
-    if span_id is not None:
-        span_ctx = MagicMock()
-        span_ctx.span_id = span_id
-        span_ctx.agent_name = None
-        span_ctx.model = None
-        span_ctx.vendor = None
-        s.span_context = span_ctx
-    else:
-        s.span_context = None
-    s.explanation = explanation
-    s.trace_start_time = timestamp
-    s.skip_reason = error
-    s.is_successful = error is None and score is not None
-    return s
-
-
-def _make_evaluator_summary(evaluator_name, level, scores, aggregated_scores):
-    """Helper to create a mock EvaluatorSummary."""
-    summary = MagicMock()
-    summary.evaluator_name = evaluator_name
-    summary.level = level
-    summary.individual_scores = scores
-    summary.aggregated_scores = aggregated_scores
-    summary.count = len(scores)
-    summary.skipped_count = sum(1 for s in scores if s.skip_reason is not None)
-    return summary
-
-
-# ===========================================================================
-# validate_time_format
-# ===========================================================================
-
-
-class TestValidateTimeFormat:
-    def test_valid_iso8601_utc(self):
-        assert validate_time_format("2026-01-15T10:00:00Z") is True
-
-    def test_valid_iso8601_offset(self):
-        assert validate_time_format("2026-01-15T10:00:00+05:30") is True
-
-    def test_valid_iso8601_no_tz(self):
-        assert validate_time_format("2026-01-15T10:00:00") is True
-
-    def test_invalid_format(self):
-        assert validate_time_format("not-a-date") is False
-
-    def test_empty_string(self):
-        assert validate_time_format("") is False
-
-    def test_date_only(self):
-        # datetime.fromisoformat accepts date-only strings in Python 3.11+
-        assert validate_time_format("2026-01-15") is True
-
-
-# ===========================================================================
-# parse_args
-# ===========================================================================
-
-
-class TestParseArgs:
-    REQUIRED_ARGS = [
-        "--monitor-name",
-        "test-monitor",
-        "--organization",
-        "default",
-        "--project",
-        "my-project",
-        "--agent",
-        "my-agent",
-        "--environment",
-        "dev",
-        "--evaluators",
-        json.dumps(REALISTIC_EVALUATORS),
-        "--trace-start",
-        "2026-01-15T10:00:00Z",
-        "--trace-end",
-        "2026-01-15T11:00:00Z",
-        "--traces-api-endpoint",
-        "http://traces:8080",
-        "--monitor-id",
-        "550e8400-e29b-41d4-a716-446655440000",
-        "--run-id",
-        "660e8400-e29b-41d4-a716-446655440000",
-        "--publisher-endpoint",
-        "http://agent-manager:8081",
-    ]
-
-    def test_all_required_args(self):
-        with patch.object(sys, "argv", ["main.py"] + self.REQUIRED_ARGS):
-            args = parse_args()
-        assert args.monitor_name == "test-monitor"
-        assert args.organization == "default"
-        assert args.project == "my-project"
-        assert args.agent == "my-agent"
-        assert args.environment == "dev"
-        assert args.sampling_rate == 1.0  # default
-
-    def test_custom_sampling_rate(self):
-        extra = self.REQUIRED_ARGS + ["--sampling-rate", "0.5"]
-        with patch.object(sys, "argv", ["main.py"] + extra):
-            args = parse_args()
-        assert args.sampling_rate == 0.5
-
-    def test_missing_required_arg_exits(self):
-        with patch.object(sys, "argv", ["main.py", "--monitor-name", "test"]):
-            with pytest.raises(SystemExit):
-                parse_args()
-
-    def test_evaluators_json_roundtrip(self):
-        with patch.object(sys, "argv", ["main.py"] + self.REQUIRED_ARGS):
-            args = parse_args()
-        parsed = json.loads(args.evaluators)
-        assert len(parsed) == 8
-        assert parsed[0]["config"]["level"] == "trace"
-        assert parsed[6]["config"]["level"] == "agent"
-        assert parsed[7]["config"]["level"] == "llm"
-
-
-# ===========================================================================
-# Evaluator registration: level propagation
-# ===========================================================================
-
-
-class TestEvaluatorRegistration:
-    """Verify that builtin receives level from config kwargs."""
-
-    @patch("main.builtin")
-    def test_level_passed_as_kwarg(self, mock_builtin):
-        """When config contains 'level', builtin must receive it as a kwarg."""
-        from main import main
-
-        evaluators = [
-            {
-                "identifier": "latency_performance",
-                "displayName": "Latency Check",
-                "config": {"max_latency_ms": 3000, "level": "trace"},
-            },
-            {
-                "identifier": "latency_performance",
-                "displayName": "Agent Latency",
-                "config": {"max_latency_ms": 5000, "level": "agent"},
-            },
-            {
-                "identifier": "latency_performance",
-                "displayName": "Span Latency",
-                "config": {"max_latency_ms": 1000, "level": "llm"},
-            },
-        ]
-
-        mock_monitor_instance = MagicMock()
-        mock_run_result = MagicMock()
-        mock_run_result.traces_evaluated = 0  # Short-circuit: no traces found
-        mock_run_result.errors = []  # No errors
-
-        mock_monitor_instance.run.return_value = mock_run_result
-
-        argv = [
-            "main.py",
-            "--monitor-name",
-            "test",
-            "--organization",
-            "default",
-            "--project",
-            "my-project",
-            "--agent",
-            "agent-1",
-            "--environment",
-            "env-1",
-            "--evaluators",
-            json.dumps(evaluators),
-            "--trace-start",
-            "2026-01-15T10:00:00Z",
-            "--trace-end",
-            "2026-01-15T11:00:00Z",
-            "--traces-api-endpoint",
-            "http://traces:8080",
-            "--monitor-id",
-            "550e8400-e29b-41d4-a716-446655440000",
-            "--run-id",
-            "660e8400-e29b-41d4-a716-446655440000",
-            "--publisher-endpoint",
-            "http://agent-manager:8081",
-        ]
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            patch("main.TraceFetcher"),
-            patch("main.Monitor", return_value=mock_monitor_instance),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 0
-
-        # Verify builtin was called with level in kwargs
-        assert mock_builtin.call_count == 3
-
-        mock_builtin.assert_any_call(
-            "latency_performance",
-            max_latency_ms=3000,
-            level="trace",
-        )
-        mock_builtin.assert_any_call(
-            "latency_performance",
-            max_latency_ms=5000,
-            level="agent",
-        )
-        mock_builtin.assert_any_call(
-            "latency_performance",
-            max_latency_ms=1000,
-            level="llm",
-        )
-
-    @patch("main.builtin")
-    def test_all_config_params_forwarded(self, mock_builtin):
-        """All config params including level are unpacked as kwargs."""
-        from main import main
-
-        evaluators = [
-            {
-                "identifier": "content_safety",
-                "displayName": "Prohibited Content",
-                "config": {
-                    "case_sensitive": False,
-                    "prohibited_strings": ["internal error", "stack trace"],
-                    "use_context_prohibited": False,
-                    "level": "trace",
-                },
-            }
-        ]
-
-        mock_monitor_instance = MagicMock()
-        mock_run_result = MagicMock()
-        mock_run_result.traces_evaluated = 0
-
-        mock_monitor_instance.run.return_value = mock_run_result
-
-        argv = [
-            "main.py",
-            "--monitor-name",
-            "test",
-            "--organization",
-            "default",
-            "--project",
-            "my-project",
-            "--agent",
-            "agent-1",
-            "--environment",
-            "env-1",
-            "--evaluators",
-            json.dumps(evaluators),
-            "--trace-start",
-            "2026-01-15T10:00:00Z",
-            "--trace-end",
-            "2026-01-15T11:00:00Z",
-            "--traces-api-endpoint",
-            "http://traces:8080",
-            "--monitor-id",
-            "550e8400-e29b-41d4-a716-446655440000",
-            "--run-id",
-            "660e8400-e29b-41d4-a716-446655440000",
-            "--publisher-endpoint",
-            "http://agent-manager:8081",
-        ]
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            patch("main.TraceFetcher"),
-            patch("main.Monitor", return_value=mock_monitor_instance),
-            pytest.raises(SystemExit),
-        ):
-            main()
-
-        mock_builtin.assert_called_once_with(
-            "content_safety",
-            case_sensitive=False,
-            prohibited_strings=["internal error", "stack trace"],
-            use_context_prohibited=False,
-            level="trace",
-        )
-
-
-# ===========================================================================
-# publish_scores: payload structure matching agent-manager schemas
-# ===========================================================================
-
-
-class TestPublishScores:
-    """Verify publish_scores builds payloads matching Go PublishScoresRequest."""
-
-    MONITOR_ID = "550e8400-e29b-41d4-a716-446655440000"
-    RUN_ID = "660e8400-e29b-41d4-a716-446655440000"
-    API_ENDPOINT = "http://agent-manager:8081"
-
-    @staticmethod
-    def _make_token_manager():
-        """Create a mock OAuth2TokenManager that returns a fixed token."""
-        tm = MagicMock(spec=OAuth2TokenManager)
-        tm.get_token.return_value = "mock-access-token"
-        return tm
-
-    @patch("main.requests.post")
-    def test_payload_structure_matches_go_schema(self, mock_post):
-        """Payload must have individualScores and aggregatedScores matching Go structs."""
-        mock_post.return_value = MagicMock(status_code=200)
-        mock_post.return_value.raise_for_status = MagicMock()
-
-        ts = datetime(2026, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
-        scores = {
-            "Latency Check": _make_evaluator_summary(
-                "Latency Check",
-                "trace",
-                scores=[
-                    _make_evaluator_score("trace-1", 0.95, timestamp=ts, explanation="Within limits"),
-                    _make_evaluator_score("trace-2", 0.30, timestamp=ts, explanation="Exceeded threshold"),
-                ],
-                aggregated_scores={"mean": 0.625, "pass_rate_0.5": 0.5},
-            ),
-        }
-
-        display_name_to_identifier = {"Latency Check": "latency_performance"}
-
-        token_manager = self._make_token_manager()
-        result = publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            scores,
-            display_name_to_identifier,
-            self.API_ENDPOINT,
-            token_manager,
-        )
-        assert result is True
-
-        # Verify URL
-        expected_url = f"{self.API_ENDPOINT}/api/v1/publisher/monitors/{self.MONITOR_ID}/runs/{self.RUN_ID}/scores"
-        mock_post.assert_called_once()
-        actual_url = mock_post.call_args[0][0]
-        assert actual_url == expected_url
-
-        # Verify headers
-        headers = mock_post.call_args[1]["headers"]
-        assert headers["Authorization"] == "Bearer mock-access-token"
-        assert headers["Content-Type"] == "application/json"
-
-        # Verify payload structure
-        payload = mock_post.call_args[1]["json"]
-
-        # --- aggregatedScores: matches PublishAggregateItem ---
-        assert "aggregatedScores" in payload
-        agg = payload["aggregatedScores"]
-        assert len(agg) == 1
-        assert agg[0]["identifier"] == "latency_performance"  # required in Go
-        assert agg[0]["evaluatorName"] == "Latency Check"  # required in Go
-        assert agg[0]["level"] == "trace"  # required, oneof=trace agent llm
-        assert agg[0]["aggregations"] == {
-            "mean": 0.625,
-            "pass_rate_0.5": 0.5,
-        }  # required
-        assert agg[0]["count"] == 2
-        assert agg[0]["skippedCount"] == 0
-
-        # --- individualScores: matches PublishScoreItem ---
-        assert "individualScores" in payload
-        ind = payload["individualScores"]
-        assert len(ind) == 2
-
-        # Each item must have required fields per Go schema
-        for item in ind:
-            assert "evaluatorName" in item  # required
-            assert "level" in item  # required
-            assert "traceId" in item  # required
-
-        assert ind[0]["evaluatorName"] == "Latency Check"
-        assert ind[0]["level"] == "trace"
-        assert ind[0]["traceId"] == "trace-1"
-        assert ind[0]["score"] == 0.95
-        assert ind[0]["explanation"] == "Within limits"
-
-    @patch("main.requests.post")
-    def test_multi_level_scores(self, mock_post):
-        """Scores from trace, agent, and llm level evaluators use correct levels."""
-        mock_post.return_value = MagicMock(status_code=200)
-        mock_post.return_value.raise_for_status = MagicMock()
-
-        ts = datetime(2026, 1, 15, 10, 0, 0, tzinfo=timezone.utc)
-
-        scores = {
-            "Latency Check": _make_evaluator_summary(
-                "Latency Check",
-                "trace",
-                scores=[_make_evaluator_score("trace-1", 0.9, timestamp=ts)],
-                aggregated_scores={"mean": 0.9},
-            ),
-            "Agent Latency": _make_evaluator_summary(
-                "Agent Latency",
-                "agent",
-                scores=[_make_evaluator_score("trace-1", 0.7, span_id="agent-span-1", timestamp=ts)],
-                aggregated_scores={"mean": 0.7},
-            ),
-            "Span Latency": _make_evaluator_summary(
-                "Span Latency",
-                "llm",
-                scores=[_make_evaluator_score("trace-1", 0.5, span_id="llm-span-1", timestamp=ts)],
-                aggregated_scores={"mean": 0.5},
-            ),
-        }
-
-        display_name_to_identifier = {
-            "Latency Check": "latency_performance",
-            "Agent Latency": "latency_performance",
-            "Span Latency": "latency_performance",
-        }
-
-        token_manager = self._make_token_manager()
-        result = publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            scores,
-            display_name_to_identifier,
-            self.API_ENDPOINT,
-            token_manager,
-        )
-        assert result is True
-
-        payload = mock_post.call_args[1]["json"]
-
-        # Verify aggregated levels
-        agg_levels = {a["evaluatorName"]: a["level"] for a in payload["aggregatedScores"]}
-        assert agg_levels["Latency Check"] == "trace"
-        assert agg_levels["Agent Latency"] == "agent"
-        assert agg_levels["Span Latency"] == "llm"
-
-        # Verify individual score levels
-        ind_levels = {i["evaluatorName"]: i["level"] for i in payload["individualScores"]}
-        assert ind_levels["Latency Check"] == "trace"
-        assert ind_levels["Agent Latency"] == "agent"
-        assert ind_levels["Span Latency"] == "llm"
-
-        # Verify llm-level scores include spanId
-        span_scores = [i for i in payload["individualScores"] if i["evaluatorName"] == "Span Latency"]
-        assert span_scores[0]["spanContext"]["spanId"] == "llm-span-1"
-
-    @patch("main.requests.post")
-    def test_error_scores_omit_score_field(self, mock_post):
-        """When a score has an error, the score field should be omitted."""
-        mock_post.return_value = MagicMock(status_code=200)
-        mock_post.return_value.raise_for_status = MagicMock()
-
-        ts = datetime(2026, 1, 15, 10, 0, 0, tzinfo=timezone.utc)
-
-        scores = {
-            "Answer Relevancy": _make_evaluator_summary(
-                "Answer Relevancy",
-                "trace",
-                scores=[
-                    _make_evaluator_score("trace-1", None, timestamp=ts, error="LLM call failed"),
-                ],
-                aggregated_scores={},
-            ),
-        }
-
-        display_name_to_identifier = {"Answer Relevancy": "answer_relevancy"}
-
-        token_manager = self._make_token_manager()
-        publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            scores,
-            display_name_to_identifier,
-            self.API_ENDPOINT,
-            token_manager,
-        )
-
-        payload = mock_post.call_args[1]["json"]
-        ind = payload["individualScores"]
-        assert len(ind) == 1
-        assert "score" not in ind[0]
-        assert ind[0]["skipReason"] == "LLM call failed"
-
-        # Aggregated should reflect skipped count
-        agg = payload["aggregatedScores"]
-        assert agg[0]["skippedCount"] == 1
-
-    @pytest.mark.parametrize("include_success", [False, True])
-    @patch("main.requests.post")
-    def test_monitor_eligibility_skips_are_published(self, mock_post, include_success):
-        mock_post.return_value = MagicMock(status_code=200)
-        scores = [
-            _make_evaluator_score("init", None, error="Agent initialization"),
-            _make_evaluator_score("failed", None, error="Request failed"),
-        ]
-        if include_success:
-            scores.append(_make_evaluator_score("success", 0.25))
-        summary = _make_evaluator_summary(
-            "Quality",
-            "trace",
-            scores=scores,
-            aggregated_scores={"mean": 0.25} if include_success else {},
-        )
-        assert publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            {"Quality": summary},
-            {"Quality": "quality"},
-            self.API_ENDPOINT,
-            self._make_token_manager(),
-        )
-        payload = mock_post.call_args.kwargs["json"]
-        individual = payload["individualScores"]
-        assert [item["skipReason"] for item in individual[:2]] == ["Agent initialization", "Request failed"]
-        assert all("score" not in item for item in individual[:2])
-        aggregate = payload["aggregatedScores"][0]
-        assert aggregate["skippedCount"] == 2
-        assert aggregate["count"] == 2 + int(include_success)
-        assert aggregate["aggregations"] == ({"mean": 0.25} if include_success else {})
-
-    @patch("main.requests.post")
-    def test_timestamp_serialized_as_iso8601(self, mock_post):
-        """traceTimestamp must be ISO 8601 string for Go time.Time parsing."""
-        mock_post.return_value = MagicMock(status_code=200)
-        mock_post.return_value.raise_for_status = MagicMock()
-
-        ts = datetime(2026, 1, 15, 10, 30, 0, tzinfo=timezone.utc)
-
-        scores = {
-            "Latency Check": _make_evaluator_summary(
-                "Latency Check",
-                "trace",
-                scores=[_make_evaluator_score("trace-1", 0.9, timestamp=ts)],
-                aggregated_scores={"mean": 0.9},
-            ),
-        }
-
-        token_manager = self._make_token_manager()
-        publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            scores,
-            {"Latency Check": "latency"},
-            self.API_ENDPOINT,
-            token_manager,
-        )
-
-        payload = mock_post.call_args[1]["json"]
-        trace_ts = payload["individualScores"][0]["traceStartTime"]
-        # Must be parseable ISO 8601
-        parsed = datetime.fromisoformat(trace_ts)
-        assert parsed == ts
-
-    def test_empty_scores_returns_true(self):
-        """No scores to publish should return True without making HTTP call."""
-        token_manager = self._make_token_manager()
-        result = publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            {},
-            {},
-            self.API_ENDPOINT,
-            token_manager,
-        )
-        assert result is True
-
-    @patch("main.requests.post")
-    def test_http_failure_returns_false(self, mock_post):
-        """HTTP error from agent-manager should return False."""
-        import requests as req
-
-        mock_response = MagicMock()
-        mock_response.status_code = 400
-        mock_response.text = "Bad Request"
-        mock_post.return_value = mock_response
-        mock_post.return_value.raise_for_status.side_effect = req.exceptions.HTTPError(response=mock_response)
-
-        scores = {
-            "Latency Check": _make_evaluator_summary(
-                "Latency Check",
-                "trace",
-                scores=[_make_evaluator_score("trace-1", 0.9)],
-                aggregated_scores={"mean": 0.9},
-            ),
-        }
-
-        token_manager = self._make_token_manager()
-        result = publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            scores,
-            {"Latency Check": "latency"},
-            self.API_ENDPOINT,
-            token_manager,
-        )
-        assert result is False
-
-    @patch("main.requests.post")
-    def test_optional_fields_omitted_when_none(self, mock_post):
-        """Optional fields (spanId, explanation, metadata, traceTimestamp) should be absent when None."""
-        mock_post.return_value = MagicMock(status_code=200)
-        mock_post.return_value.raise_for_status = MagicMock()
-
-        scores = {
-            "Latency Check": _make_evaluator_summary(
-                "Latency Check",
-                "trace",
-                scores=[_make_evaluator_score("trace-1", 0.8, span_id=None, explanation=None, timestamp=None)],
-                aggregated_scores={"mean": 0.8},
-            ),
-        }
-
-        token_manager = self._make_token_manager()
-        publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            scores,
-            {"Latency Check": "latency"},
-            self.API_ENDPOINT,
-            token_manager,
-        )
-
-        payload = mock_post.call_args[1]["json"]
-        item = payload["individualScores"][0]
-        assert "spanId" not in item
-        assert "explanation" not in item
-        assert "traceTimestamp" not in item
-
-    @patch("main.requests.post")
-    def test_identifier_fallback_to_display_name(self, mock_post):
-        """If display_name is not in the mapping, identifier falls back to display_name."""
-        mock_post.return_value = MagicMock(status_code=200)
-        mock_post.return_value.raise_for_status = MagicMock()
-
-        scores = {
-            "Unknown Evaluator": _make_evaluator_summary(
-                "Unknown Evaluator",
-                "trace",
-                scores=[_make_evaluator_score("trace-1", 0.5)],
-                aggregated_scores={"mean": 0.5},
-            ),
-        }
-
-        # Empty mapping - no identifier found
-        token_manager = self._make_token_manager()
-        publish_scores(
-            self.MONITOR_ID,
-            self.RUN_ID,
-            scores,
-            {},
-            self.API_ENDPOINT,
-            token_manager,
-        )
-
-        payload = mock_post.call_args[1]["json"]
-        assert payload["aggregatedScores"][0]["identifier"] == "Unknown Evaluator"
-
-
-# ===========================================================================
-# main: end-to-end integration tests
-# ===========================================================================
-
-
-class TestMainIntegration:
-    """End-to-end tests for the main() function with mocked dependencies."""
-
-    BASE_ARGV = [
-        "main.py",
-        "--monitor-name",
-        "test-monitor",
-        "--organization",
-        "default",
-        "--project",
-        "my-project",
-        "--agent",
-        "agent-uid-123",
-        "--environment",
-        "env-uid-456",
-        "--trace-start",
-        "2026-01-15T10:00:00Z",
-        "--trace-end",
-        "2026-01-15T11:00:00Z",
-        "--traces-api-endpoint",
-        "http://traces:8080",
-        "--monitor-id",
-        "550e8400-e29b-41d4-a716-446655440000",
-        "--run-id",
-        "660e8400-e29b-41d4-a716-446655440000",
-        "--publisher-endpoint",
-        "http://agent-manager:8081",
-    ]
-
-    def _make_argv(self, evaluators):
-        return self.BASE_ARGV + ["--evaluators", json.dumps(evaluators)]
-
-    @pytest.mark.parametrize("custom_aggregations", [False, True])
-    def test_monitor_mean_is_published_from_real_scores(self, custom_aggregations):
-        from amp_evaluation import Monitor, builtin
-        from amp_evaluation.models import EvaluatorScore
-
-        from main import main
-
-        instance = builtin("latency_performance")
-        if custom_aggregations:
-            from amp_evaluation.aggregators import Aggregation
-
-            instance.aggregations = [Aggregation("max")]
-        configured = {}
-
-        def make_monitor(**kwargs):
-            real_monitor = Monitor(evaluators=kwargs["evaluators"], trace_fetcher=MagicMock())
-            summary = real_monitor._get_aggregated_scores(
-                {
-                    instance.name: [
-                        EvaluatorScore(trace_id="one", score=0.4),
-                        EvaluatorScore(trace_id="two", score=0.7),
-                        EvaluatorScore(trace_id="three", score=1.0),
-                        EvaluatorScore(trace_id="skipped", skip_reason="no score"),
-                    ],
-                }
-            )
-            configured.update(summary[instance.name].aggregated_scores)
-            monitor = MagicMock()
-            monitor.run.return_value = MagicMock(success=True, errors=[], scores=summary)
-            return monitor
-
-        argv = self._make_argv(
-            [
-                {
-                    "identifier": "latency_performance",
-                    "displayName": "Latency",
-                    "config": {},
-                }
-            ]
-        )
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://idp.test/token",
-                    "IDP_CLIENT_ID": "test",
-                    "IDP_CLIENT_SECRET": "test",
-                },
-            ),
-            patch("main.builtin", return_value=instance),
-            patch("main.TraceFetcher"),
-            patch("main.Monitor", side_effect=make_monitor),
-            patch("main.publish_scores", return_value=True) as publish,
-            pytest.raises(SystemExit) as exit_info,
-        ):
-            main()
-        assert exit_info.value.code == 0
-        assert configured["mean"] == pytest.approx(0.7)
-        assert "pass_rate" not in configured
-        if custom_aggregations:
-            assert configured["max"] == 1.0
-        assert publish.call_args.kwargs["scores"]["Latency"].aggregated_scores == configured
-
-    @patch("main.publish_scores", return_value=True)
-    @patch("main.builtin")
-    def test_full_flow_with_realistic_evaluators(self, mock_builtin, mock_publish):
-        """Full flow with all 8 realistic evaluators: create, run, publish."""
-        from main import main
-
-        # Build mock RunResult with scores at all three levels
-        mock_run_result = MagicMock()
-        mock_run_result.traces_evaluated = 5
-        mock_run_result.duration_seconds = 2.5
-        mock_run_result.success = True
-        mock_run_result.errors = []
-        mock_run_result.scores = {
-            "Latency Check": _make_evaluator_summary("Latency Check", "trace", [], {"mean": 0.9}),
-            "Agent Latency": _make_evaluator_summary("Agent Latency", "agent", [], {"mean": 0.7}),
-            "Span Latency": _make_evaluator_summary("Span Latency", "llm", [], {"mean": 0.5}),
-        }
-
-        mock_monitor_instance = MagicMock()
-        mock_monitor_instance.run.return_value = mock_run_result
-
-        argv = self._make_argv(REALISTIC_EVALUATORS)
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            patch("main.TraceFetcher") as mock_trace_fetcher,
-            patch("main.Monitor", return_value=mock_monitor_instance),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 0
-
-        # All 8 evaluators created via builtin()
-        assert mock_builtin.call_count == 8
-
-        # Verify levels were passed for each level type
-        builtin_calls = mock_builtin.call_args_list
-        levels_passed = [c.kwargs.get("level") for c in builtin_calls]
-        assert levels_passed.count("trace") == 6
-        assert levels_passed.count("agent") == 1
-        assert levels_passed.count("llm") == 1
-
-        # publish_scores was called
-        mock_publish.assert_called_once()
-
-        # sampling_rate default (1.0) is forwarded to Monitor.run()
-        mock_monitor_instance.run.assert_called_once_with(
-            start_time="2026-01-15T10:00:00Z",
-            end_time="2026-01-15T11:00:00Z",
-            sample_rate=1.0,
-        )
-
-        # page_size is set on the TraceFetcher via the in-code constant, not a CLI flag
-        assert mock_trace_fetcher.call_args.kwargs["page_size"] == TRACE_FETCH_PAGE_SIZE
-
-    @patch("main.publish_scores", return_value=True)
-    @patch("main.builtin")
-    def test_custom_sampling_rate_forwarded_to_monitor_run(self, mock_builtin, mock_publish):
-        """A non-default --sampling-rate is forwarded to Monitor.run()."""
-        from main import main
-
-        mock_run_result = MagicMock()
-        mock_run_result.traces_evaluated = 5
-        mock_run_result.duration_seconds = 2.5
-        mock_run_result.success = True
-        mock_run_result.errors = []
-        mock_run_result.scores = {
-            "Latency": _make_evaluator_summary("Latency", "trace", [], {"mean": 0.9}),
-        }
-
-        mock_monitor_instance = MagicMock()
-        mock_monitor_instance.run.return_value = mock_run_result
-
-        evaluators = [
-            {
-                "identifier": "latency_performance",
-                "displayName": "Latency",
-                "config": {"level": "trace"},
-            }
-        ]
-        argv = self._make_argv(evaluators) + ["--sampling-rate", "0.3"]
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            patch("main.TraceFetcher"),
-            patch("main.Monitor", return_value=mock_monitor_instance),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 0
-        mock_monitor_instance.run.assert_called_once_with(
-            start_time="2026-01-15T10:00:00Z",
-            end_time="2026-01-15T11:00:00Z",
-            sample_rate=0.3,
-        )
-
-    @pytest.mark.parametrize("bad_rate", ["0", "1.5", "-0.2"])
-    def test_out_of_range_sampling_rate_exits(self, bad_rate):
-        """Should exit with code 1 when --sampling-rate is outside (0, 1]."""
-        from main import main
-
-        evaluators = [
-            {
-                "identifier": "latency_performance",
-                "displayName": "Latency",
-                "config": {"level": "trace"},
-            }
-        ]
-        argv = self._make_argv(evaluators) + ["--sampling-rate", bad_rate]
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 1
-
-    def test_missing_idp_credentials_exits(self):
-        """Should exit with code 1 when IDP credentials are not set."""
-        from main import main
-
-        evaluators = [
-            {
-                "identifier": "latency_performance",
-                "displayName": "Latency",
-                "config": {"level": "trace"},
-            }
-        ]
-        argv = self._make_argv(evaluators)
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict("os.environ", {}, clear=True),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 1
-
-    def test_invalid_evaluators_json_exits(self):
-        """Should exit with code 1 when --evaluators is invalid JSON."""
-        from main import main
-
-        argv = self.BASE_ARGV + ["--evaluators", "not-json"]
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 1
-
-    def test_empty_evaluators_array_exits(self):
-        """Should exit with code 1 when --evaluators is an empty array."""
-        from main import main
-
-        argv = self._make_argv([])
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 1
-
-    def test_invalid_trace_start_exits(self):
-        """Should exit with code 1 when --trace-start is not valid ISO 8601."""
-        from main import main
-
-        evaluators = [
-            {
-                "identifier": "latency_performance",
-                "displayName": "Latency",
-                "config": {"level": "trace"},
-            }
-        ]
-        argv = [
-            "main.py",
-            "--monitor-name",
-            "test",
-            "--organization",
-            "default",
-            "--project",
-            "my-project",
-            "--agent",
-            "agent-1",
-            "--environment",
-            "env-1",
-            "--evaluators",
-            json.dumps(evaluators),
-            "--trace-start",
-            "bad-time",
-            "--trace-end",
-            "2026-01-15T11:00:00Z",
-            "--traces-api-endpoint",
-            "http://traces:8080",
-            "--monitor-id",
-            "550e8400-e29b-41d4-a716-446655440000",
-            "--run-id",
-            "660e8400-e29b-41d4-a716-446655440000",
-            "--publisher-endpoint",
-            "http://agent-manager:8081",
-        ]
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 1
-
-    def test_evaluator_missing_identifier_exits(self):
-        """Should exit with code 1 when an evaluator is missing 'identifier'."""
-        from main import main
-
-        evaluators = [{"displayName": "Latency", "config": {"level": "trace"}}]
-        argv = self._make_argv(evaluators)
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 1
-
-    def test_evaluator_missing_display_name_exits(self):
-        """Should exit with code 1 when an evaluator is missing 'displayName'."""
-        from main import main
-
-        evaluators = [{"identifier": "latency_performance", "config": {"level": "trace"}}]
-        argv = self._make_argv(evaluators)
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 1
-
-    @patch("main.publish_scores", return_value=False)
-    @patch("main.builtin")
-    def test_publish_failure_exits_with_error(self, mock_builtin, mock_publish):
-        """Should exit with code 1 when score publishing fails."""
-        from main import main
-
-        mock_run_result = MagicMock()
-        mock_run_result.traces_evaluated = 1
-        mock_run_result.duration_seconds = 1.0
-        mock_run_result.success = True
-        mock_run_result.errors = []
-        mock_run_result.scores = {
-            "Latency": _make_evaluator_summary("Latency", "trace", [], {"mean": 0.9}),
-        }
-
-        mock_monitor = MagicMock()
-        mock_monitor.run.return_value = mock_run_result
-
-        evaluators = [
-            {
-                "identifier": "latency_performance",
-                "displayName": "Latency",
-                "config": {"level": "trace"},
-            }
-        ]
-        argv = self._make_argv(evaluators)
-
-        with (
-            patch.object(sys, "argv", argv),
-            patch.dict(
-                "os.environ",
-                {
-                    "IDP_TOKEN_URL": "http://thunder:8090/oauth2/token",
-                    "IDP_CLIENT_ID": "test-client",
-                    "IDP_CLIENT_SECRET": "test-secret",
-                },
-            ),
-            patch("main.TraceFetcher"),
-            patch("main.Monitor", return_value=mock_monitor),
-            pytest.raises(SystemExit) as exc_info,
-        ):
-            main()
-
-        assert exc_info.value.code == 1
-
-
-# ===========================================================================
-# _eval_template: prompt template expression evaluation
-# ===========================================================================
-
-
-class TestEvalTemplate:
-    """Verify _eval_template evaluates Python expressions in {…} placeholders."""
-
-    def test_simple_attribute_access(self):
-        obj = MagicMock()
-        obj.name = "test-agent"
-        result = _eval_template("Agent: {agent.name}", {"agent": obj})
-        assert result == "Agent: test-agent"
-
-    def test_dotted_attribute_access(self):
-        obj = MagicMock()
-        obj.metrics.score = 0.95
-        result = _eval_template("Score: {agent.metrics.score}", {"agent": obj})
-        assert result == "Score: 0.95"
-
-    def test_or_fallback_with_value(self):
-        obj = MagicMock()
-        obj.agent_name = "my-agent"
-        result = _eval_template("{obj.agent_name or 'default'}", {"obj": obj})
-        assert result == "my-agent"
-
-    def test_or_fallback_without_value(self):
-        obj = MagicMock()
-        obj.agent_name = ""
-        result = _eval_template("{obj.agent_name or 'default'}", {"obj": obj})
-        assert result == "default"
-
-    def test_len_expression(self):
-        obj = MagicMock()
-        obj.steps = [1, 2, 3]
-        result = _eval_template("Steps: {len(obj.steps)}", {"obj": obj})
-        assert result == "Steps: 3"
-
-    def test_method_call_no_args(self):
-        obj = MagicMock()
-        obj.format_steps.return_value = "Step 1: do thing"
-        result = _eval_template("{obj.format_steps()}", {"obj": obj})
-        assert result == "Step 1: do thing"
-
-    def test_join_expression(self):
-        Item = type("Item", (), {})
-        items = [Item(), Item(), Item()]
-        items[0].name = "tool_a"
-        items[1].name = "tool_b"
-        items[2].name = "tool_c"
-        obj = MagicMock()
-        obj.tools = items
-        result = _eval_template("Tools: {', '.join(t.name for t in obj.tools)}", {"obj": obj})
-        assert result == "Tools: tool_a, tool_b, tool_c"
-
-    def test_ternary_expression(self):
-        obj = MagicMock()
-        obj.description = "Do the task"
-        result = _eval_template("{obj.description if obj.description else '(none)'}", {"obj": obj})
-        assert result == "Do the task"
-
-    def test_ternary_expression_falsy(self):
-        obj = MagicMock()
-        obj.description = ""
-        result = _eval_template("{obj.description if obj.description else '(none)'}", {"obj": obj})
-        assert result == "(none)"
-
-    def test_config_variable(self):
-        result = _eval_template("Domain: {domain}", {"domain": "security"})
-        assert result == "Domain: security"
-
-    def test_multiple_placeholders(self):
-        obj = MagicMock()
-        obj.input = "hello"
-        obj.output = "world"
-        result = _eval_template("In: {obj.input}, Out: {obj.output}", {"obj": obj})
-        assert result == "In: hello, Out: world"
-
-    def test_no_placeholders(self):
-        result = _eval_template("plain text", {})
-        assert result == "plain text"
-
-    def test_none_variable_renders_as_none_string(self):
-        result = _eval_template("{x}", {"x": None})
-        assert result == "None"
-
-    def test_invalid_expression_raises(self):
-        with pytest.raises(ValueError, match="Failed to evaluate"):
-            _eval_template("{!!!}", {})
-
-    def test_unknown_variable_raises(self):
-        with pytest.raises(ValueError, match="Failed to evaluate"):
-            _eval_template("{unknown_var}", {})
-
-
-# ---------------------------------------------------------------------------
-# _load_custom_code_evaluator with Param() descriptors
-# ---------------------------------------------------------------------------
-
-
-class TestLoadCustomCodeEvaluator:
-    """Tests for loading custom code evaluators with Param() descriptors in source."""
-
-    def test_param_descriptor_in_source(self):
-        """Param() descriptors in source are honoured by with_config()."""
-        source = (
-            "from amp_evaluation.models import EvalResult\n"
-            "from amp_evaluation import Param\n"
-            "def my_eval(trace, threshold: float = Param(default=0.5)):\n"
-            "    return EvalResult(score=threshold)\n"
-        )
-
-        instance = _load_custom_code_evaluator("test-eval", source, {"threshold": 0.9})
-        assert instance._func_config["threshold"] == 0.9
-
-    def test_with_config_after_load(self):
-        """with_config() works on loaded custom code evaluators."""
-        source = (
-            "from amp_evaluation.models import EvalResult\n"
-            "from amp_evaluation import Param\n"
-            "def my_eval(trace, threshold: float = Param(default=0.5)):\n"
-            "    return EvalResult(score=threshold)\n"
-        )
-
-        instance = _load_custom_code_evaluator("test-eval", source, {})
-        updated = instance.with_config(threshold=0.9)
-        assert updated._func_config["threshold"] == 0.9
-
-    def test_empty_source_raises(self):
-        """Empty source raises ValueError."""
-        with pytest.raises(ValueError, match="empty source"):
-            _load_custom_code_evaluator("test-eval", "", {})
-
-
-class TestEnsureMeanAggregation:
-    def test_adds_mean_and_keeps_configured_aggregations(self):
-        from amp_evaluation.aggregators import Aggregation
-
-        from main import _ensure_mean_aggregation
-
-        instance = MagicMock()
-        instance.aggregations = [Aggregation("max")]
-        _ensure_mean_aggregation(instance, "Latency")
-        assert [a.name for a in instance.aggregations] == ["max", "mean"]
-
-    def test_read_only_aggregations_do_not_stop_the_run(self, caplog):
-        from amp_evaluation.aggregators import Aggregation
-
-        from main import _ensure_mean_aggregation
-
-        class ReadOnly:
-            @property
-            def aggregations(self):
-                return [Aggregation("max")]
-
-        instance = ReadOnly()
-        with caplog.at_level(logging.WARNING, logger="main"):
-            _ensure_mean_aggregation(instance, "Custom")
-        assert [a.name for a in instance.aggregations] == ["max"]
-        assert "score alerts on it will not fire" in caplog.text
+    fake_scorer(0)
+    controller.result_status = [status]
+    start(controller.url)
+    controller.add(BATCH, job_id="job-refused")
+    assert controller.wait(lambda: len(controller.of("asked")) >= 2, 20)
+    assert len(controller.of("result")) == 1 and not controller.results
+    given_up = [line for line in logs() if line["msg"] == "gave up a job"]
+    assert [(line["job"], line["reason"]) for line in given_up] == [("job-refused", reason)]
+
+
+def test_a_renewal_refused_after_the_result_was_taken_is_not_a_job_given_up(controller, start, fake_scorer, logs):
+    fake_scorer(0)
+
+    def give_it_to_another_runner(job_id):
+        """Holds the answer to the result until one more renewal has met a 409."""
+        seen = len(controller.of("renew"))
+        controller.renew_status[job_id] = 409
+        controller.wait(lambda: len(controller.of("renew")) > seen, 5)
+        time.sleep(0.2)
+
+    controller.after_result = give_it_to_another_runner
+    start(controller.url)
+    job = controller.add(BATCH)
+    assert controller.wait(lambda: len(controller.of("asked")) >= 2, 20)
+    said = messages(logs())
+    assert controller.results[job] == {"answer": {"scores": [], "errors": []}} and controller.of("renew")
+    assert "sent a result" in said and "gave up a job" not in said
+
+
+def test_a_renewal_answered_with_another_2xx_keeps_the_job(controller, start, fake_scorer, logs):
+    fake_scorer(1.5)
+    controller.renew_status["job-kept"] = 204
+    start(controller.url)
+    controller.add(BATCH, lease_seconds=0.6, job_id="job-kept")
+    assert controller.result("job-kept", 30) == {"answer": {"scores": [], "errors": []}}
+    said = messages(logs())
+    assert "a renewal failed" not in said and "gave up a job" not in said
+
+
+def test_a_batch_past_its_time_is_killed_and_sent_as_an_error(controller, start, fake_scorer):
+    pid = fake_scorer(60)
+    start(controller.url, {"EVALUATION_RUNNER_BATCH_SECONDS": "1"})
+    assert controller.result(controller.add(BATCH), 30) == {"error": "the batch took longer than 1 s"}
+    assert gone(pid)
+
+
+def test_stop_ends_a_waiting_job_request_at_once(start):
+    holding = FakeController(TOKEN, hold=30)
+    try:
+        loop, thread = start(holding.url)
+        assert holding.wait(lambda: len(holding.of("asked")) == 1, 20)
+        started = time.monotonic()
+        loop.stop()
+        thread.join(10)
+        assert not thread.is_alive() and time.monotonic() - started < 3
+        assert len(holding.of("asked")) == 1 and not loop.failed
+    finally:
+        holding.close()
+
+
+def test_stop_lets_a_batch_finish_within_the_stop_time(controller, start, fake_scorer):
+    pid = fake_scorer(0.7)
+    loop, thread = start(controller.url, {"EVALUATION_RUNNER_STOP_SECONDS": "20"})
+    job = controller.add(BATCH)
+    wait_for(pid.exists)
+    loop.stop()
+    thread.join(15)
+    assert not thread.is_alive() and controller.results[job] == {"answer": {"scores": [], "errors": []}}
+    assert len(controller.of("asked")) == 1
+
+
+def test_stop_gives_up_a_batch_that_runs_past_the_stop_time(controller, start, fake_scorer, logs):
+    pid = fake_scorer(60)
+    loop, thread = start(controller.url, {"EVALUATION_RUNNER_STOP_SECONDS": "1"})
+    controller.add(BATCH)
+    wait_for(pid.exists)
+    started = time.monotonic()
+    loop.stop()
+    thread.join(15)
+    assert not thread.is_alive() and 0.9 <= time.monotonic() - started < 8
+    assert gone(pid) and not controller.of("result") and not loop.failed
+    assert [line["reason"] for line in logs() if line["msg"] == "gave up a job"] == ["the runner is stopping"]
+
+
+def test_the_runner_process_asks_for_work_answers_healthz_and_exits_cleanly_on_sigterm(tmp_path):
+    holding = FakeController(TOKEN, hold=30)
+    with socket.socket() as free:
+        free.bind(("127.0.0.1", 0))
+        port = free.getsockname()[1]
+    env = {
+        **os.environ,
+        "EVALUATION_CONTROLLER_URL": holding.url,
+        "EVALUATION_RUNNER_TOKEN": TOKEN,
+        "EVALUATION_RUNNER_ID": "runner-9",
+        "EVALUATION_RUNNER_PORT": str(port),
+        "EVALUATION_RUNNER_CUSTOM_CODE": "off",
+    }
+    errors = tmp_path / "stderr"
+    with errors.open("wb") as stderr:
+        runner = subprocess.Popen([sys.executable, main.__file__], env=env, stderr=stderr)
+        try:
+            assert holding.wait(lambda: len(holding.of("asked")) == 1, 60)
+            conn = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+            conn.request("GET", "/healthz")
+            health = conn.getresponse()
+            assert health.status == 200 and json.loads(health.read())["customCode"] == "off"
+            runner.send_signal(signal.SIGTERM)
+            assert runner.wait(20) == 0
+        finally:
+            runner.kill()
+            holding.close()
+    assert holding.of("asked")[0][2]["runner_id"] == "runner-9"
+    printed = errors.read_text()
+    assert messages(json.loads(line) for line in printed.splitlines())[-2:] == ["stopping", "stopped"]
+    assert TOKEN not in printed
+
+
+def test_a_missing_token_stops_the_runner_at_start(tmp_path):
+    env = {k: v for k, v in os.environ.items() if k != "EVALUATION_RUNNER_TOKEN"}
+    env["EVALUATION_CONTROLLER_URL"] = "http://127.0.0.1:9"
+    done = subprocess.run([sys.executable, main.__file__], env=env, capture_output=True, timeout=60)
+    line = json.loads(done.stderr)
+    assert (
+        done.returncode == 1 and line["msg"] == "bad setting" and "EVALUATION_RUNNER_TOKEN must be set" in line["error"]
+    )
+
+
+@pytest.fixture
+def serve():
+    servers = []
+
+    def run(r: main.Runner):
+        handler = type("TestHandler", (main.Handler,), {"runner": r})
+        server = main.HealthServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        servers.append(server)
+        return server.server_address[1]
+
+    yield run
+    for server in servers:
+        server.shutdown()
+        server.server_close()
+
+
+def runner(env=None, off=OFF) -> main.Runner:
+    r = main.Runner(settings.load(env or {}), LOGGER)
+    r.custom_code_off = off
+    return r
+
+
+def call(port, method, path):
+    conn = http.client.HTTPConnection("127.0.0.1", port, timeout=60)
+    conn.request(method, path)
+    res = conn.getresponse()
+    return res.status, json.loads(res.read() or b"{}")
+
+
+def test_health_says_whether_custom_code_runs_and_why_not(serve):
+    assert call(serve(runner(off="")), "GET", "/healthz") == (200, {"status": "ok", "customCode": "on"})
+    off = call(serve(runner(off="the sandbox user can't be used")), "GET", "/healthz")[1]
+    assert off == {"status": "ok", "customCode": "off", "reason": "the sandbox user can't be used"}
+    assert call(serve(runner()), "GET", "/jobs")[0] == 404
+
+
+def test_health_is_503_when_the_work_loop_shows_no_sign_of_life(controller, start):
+    r = runner()
+    r.beat_at -= main.STALE_SECONDS + 1
+    assert r.health() == (503, {"status": "stalled", "reason": "the work loop shows no sign of life"})
+    loop, _ = start(controller.url)
+    loop.runner.beat_at -= main.STALE_SECONDS + 1
+    controller.result(controller.add(BATCH), 60)
+    assert loop.runner.health()[0] == 200
+
+
+def test_the_scorer_gets_only_the_runner_settings_from_the_environment(tmp_path, monkeypatch):
+    fake = tmp_path / "env.py"
+    fake.write_text(
+        "import json, os, sys\nsys.stdin.read()\nprint(json.dumps({'status': 200, 'body': dict(os.environ)}))\n"
+    )
+    monkeypatch.setattr(main, "SCORER", str(fake))
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
+    monkeypatch.setenv("EVALUATION_RUNNER_TOKEN", TOKEN)
+    monkeypatch.setenv("EVALUATION_RUNNER_MAX_TRACES", "7")
+    status, env = runner().score(b"{}", threading.Event())
+    assert status == 200 and env["EVALUATION_RUNNER_MAX_TRACES"] == "7" and "PATH" in env
+    assert not [name for name in env if "KEY" in name or "TOKEN" in name]
+
+
+def test_a_batch_given_up_before_it_starts_is_not_scored(fake_scorer):
+    pid = fake_scorer(0)
+    r, lost = runner(), threading.Event()
+    r.give_up(lost)
+    assert r.score(b"{}", lost)[0] == 500 and not pid.exists()
+
+
+def test_a_sandbox_that_cannot_be_cleaned_stops_the_runner_after_its_result_is_sent(controller, start, fake_scorer):
+    fake_scorer(0)
+    loop, thread = start(controller.url, off="")
+    loop.runner.sandbox.clean = lambda: "1 sandbox processes are still running"
+    assert controller.result(controller.add(BATCH), 30) == {"answer": {"scores": [], "errors": []}}
+    thread.join(10)
+    assert not thread.is_alive() and len(controller.of("asked")) == 1
+    assert loop.runner.health() == (503, {"status": "broken", "reason": "1 sandbox processes are still running"})
+
+
+@pytest.mark.parametrize(
+    "env, check, reason",
+    [
+        ({"EVALUATION_RUNNER_CUSTOM_CODE": "off"}, "", "turned off by EVALUATION_RUNNER_CUSTOM_CODE"),
+        ({}, "the lock-down could not be applied", "the lock-down could not be applied"),
+        ({}, "", ""),
+    ],
+)
+def test_start_up_turns_custom_code_off_when_the_sandbox_cannot_be_locked_down(env, check, reason, monkeypatch):
+    r = runner(env, off="")
+    monkeypatch.setattr(r.sandbox, "check", lambda: check)
+    monkeypatch.setattr(settings, "hide_memory", lambda: True)
+    r.start_up()
+    assert r.custom_code_off.startswith(reason) and bool(r.custom_code_off) == bool(reason)
