@@ -18,6 +18,7 @@ package schema
 
 import (
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -241,4 +242,27 @@ tables:
     primary_key: [id]
     foreign_keys: [{columns: [code], references: parent, ref_columns: [code]}]`))
 	require.NoError(t, err, "both widen")
+}
+
+// A foreign key naming a column its table lacks is a validation error, not a panic.
+func TestForeignKeyToAMissingColumnIsRefused(t *testing.T) {
+	_, err := Parse([]byte(`
+tables:
+  - name: parent
+    columns: [{name: code, type: text, size: 10}]
+    primary_key: [code]
+  - name: child
+    columns:
+      - {name: id, type: id}
+      - {name: code, type: text, size: 10}
+    primary_key: [id]
+    foreign_keys: [{columns: [code], references: parent, ref_columns: [missing]}]`))
+	require.ErrorContains(t, err, "child: foreign key to parent(missing) needs a primary or unique key there")
+}
+
+// A file checked out with CRLF line endings splits into the same statements, so its checksum matches.
+func TestStatementsIgnoreCRLF(t *testing.T) {
+	lf := "-- header\nCREATE TABLE a (\n    id INT\n);\nCREATE TABLE b (\n    id INT\n);\n"
+	assert.Equal(t, Statements(lf), Statements(strings.ReplaceAll(lf, "\n", "\r\n")))
+	assert.Len(t, Statements(lf), 2)
 }

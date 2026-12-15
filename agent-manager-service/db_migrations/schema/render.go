@@ -352,6 +352,8 @@ func renderSeed(b *strings.Builder, d dialect, t *Table, row Row) {
 // Statements splits rendered DDL on StatementSeparator, dropping comment lines and empty chunks. Hand-written
 // migrations follow the same layout: each statement ends with ";" at the end of a line.
 func Statements(body string) []string {
+	// A CRLF checkout would otherwise read as one statement, with a checksum the database doesn't have.
+	body = strings.ReplaceAll(body, "\r\n", "\n")
 	var out []string
 	for _, chunk := range strings.Split(body, StatementSeparator) {
 		var lines []string

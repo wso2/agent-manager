@@ -384,7 +384,7 @@ func (s *Schema) validate() error {
 				col, rc := t.column(c), ref.column(fk.RefColumns[i])
 				if col != nil && rc != nil && (col.Type != rc.Type || col.Size != rc.Size) {
 					fail("%s.%s: type differs from %s.%s", t.Name, c, ref.Name, rc.Name)
-				} else if col != nil && col.Type == TypeText && sqlServerNarrowText(t)[c] != sqlServerNarrowText(ref)[rc.Name] {
+				} else if col != nil && rc != nil && col.Type == TypeText && sqlServerNarrowText(t)[c] != sqlServerNarrowText(ref)[rc.Name] {
 					// SQL Server needs a foreign key's columns as wide as those it references.
 					fail("%s.%s: renders a different SQL Server width from %s.%s, as one is in a key too wide to widen", t.Name, c, ref.Name, rc.Name)
 				}
