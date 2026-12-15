@@ -236,8 +236,9 @@ type Config struct {
 
 	// CostManagementDisabled is COST_MANAGEMENT_ENABLED false: budgets, AI costs and the price
 	// catalog are off. The console hides the Cost pages (it asks GET /api/v1/config), their REST
-	// APIs answer 404, and what gateways report is ignored. Stated as off so that a Config
-	// built without it keeps cost management on.
+	// APIs answer 404, and what gateways report is ignored. Gateways keep enforcing the budgets
+	// they already have from the control plane; those can be changed or deleted only when it is
+	// on again. Stated as off so that a Config built without it keeps cost management on.
 	CostManagementDisabled bool
 
 	// TLS Configurations

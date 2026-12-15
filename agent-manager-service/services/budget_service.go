@@ -326,7 +326,7 @@ func (s *budgetService) List(ctx context.Context, ouID, orgHandle string, q Budg
 		}
 	}
 	if !pageHere {
-		page, err := s.responses(ctx, ouID, orgHandle, matched)
+		page, _, err := s.responses(ctx, ouID, orgHandle, matched)
 		if err != nil {
 			return nil, err
 		}
@@ -334,13 +334,13 @@ func (s *budgetService) List(ctx context.Context, ouID, orgHandle string, q Budg
 	}
 	if q.Status == budgetListStatusLimitReached {
 		// Needs this period's spend: read for every match, then paged.
-		resps, err := s.responses(ctx, ouID, orgHandle, matched)
+		resps, spends, err := s.responses(ctx, ouID, orgHandle, matched)
 		if err != nil {
 			return nil, err
 		}
 		reached := make([]spec.Budget, 0, len(resps))
 		for i := range resps {
-			if budgetLimitReached(&resps[i]) {
+			if budgetLimitReached(&resps[i], spends[i]) {
 				reached = append(reached, resps[i])
 			}
 		}
@@ -350,7 +350,7 @@ func (s *budgetService) List(ctx context.Context, ouID, orgHandle string, q Budg
 	}
 	total := int32(len(matched)) //nolint:gosec // bounded by the organization's budgets
 	start, end := pageBounds(offset, limit, total)
-	page, err := s.responses(ctx, ouID, orgHandle, matched[start:end])
+	page, _, err := s.responses(ctx, ouID, orgHandle, matched[start:end])
 	if err != nil {
 		return nil, err
 	}
@@ -368,7 +368,7 @@ func unstorableQuery(search string, labels []string, filters []budgetListFilter)
 
 // response is a budget as the API returns it, with its spend this period.
 func (s *budgetService) response(ctx context.Context, ouID, orgHandle string, b *models.Budget) (*spec.Budget, error) {
-	resps, err := s.responses(ctx, ouID, orgHandle, []*models.Budget{b})
+	resps, _, err := s.responses(ctx, ouID, orgHandle, []*models.Budget{b})
 	if err != nil {
 		return nil, err
 	}
@@ -388,8 +388,9 @@ func (s *budgetService) committed(ctx context.Context, ouID, orgHandle string, b
 
 // responses are budgets as the API returns them, each with its spend this period
 // (status.currentPeriod), read in one query.
-func (s *budgetService) responses(ctx context.Context, ouID, orgHandle string, budgets []*models.Budget) ([]spec.Budget, error) {
+func (s *budgetService) responses(ctx context.Context, ouID, orgHandle string, budgets []*models.Budget) ([]spec.Budget, []*big.Rat, error) {
 	out := make([]spec.Budget, len(budgets))
+	spends := make([]*big.Rat, len(budgets)) // each budget's exact spend: the response shows it rounded
 	ids := make([]uuid.UUID, len(budgets))
 	for i, b := range budgets {
 		out[i] = *budgetAsKind(b, orgHandle)
@@ -399,7 +400,7 @@ func (s *budgetService) responses(ctx context.Context, ouID, orgHandle string, b
 	if len(ids) > 0 {
 		var err error
 		if rows, err = s.usageRepo.ForBudgets(ctx, ouID, ids); err != nil {
-			return nil, fmt.Errorf("failed to read budget usage: %w", err)
+			return nil, nil, fmt.Errorf("failed to read budget usage: %w", err)
 		}
 	}
 	byBudget := map[uuid.UUID][]models.BudgetUsage{}
@@ -417,8 +418,9 @@ func (s *budgetService) responses(ctx context.Context, ouID, orgHandle string, b
 		}
 		out[i].Status.CurrentPeriod = spec.NewBudgetCurrentPeriod(
 			start.Format(time.DateOnly), utils.USDString(spent), unpriced)
+		spends[i] = spent
 	}
-	return out, nil
+	return out, spends, nil
 }
 
 // budgetPeriodStart is the start of the budget period that holds now: the UTC day, the week from
@@ -712,13 +714,12 @@ func describeBudgets(names []string) string {
 
 // budgetLimitReached reports whether a budget with one shared limit has spent up to the point it
 // acts at this period. A split budget has a limit per value, so it never does.
-func budgetLimitReached(b *spec.Budget) bool {
+func budgetLimitReached(b *spec.Budget, spent *big.Rat) bool {
 	if b.Spec.Limit.SplitBy != nil || b.Status == nil || b.Status.CurrentPeriod == nil {
 		return false
 	}
 	limit, ok := new(big.Rat).SetString(b.Spec.Limit.Amount)
-	spent, ok2 := new(big.Rat).SetString(b.Status.CurrentPeriod.Spent)
-	if !ok || !ok2 || limit.Sign() <= 0 {
+	if !ok || limit.Sign() <= 0 {
 		return false
 	}
 	point := new(big.Rat).Set(limit)

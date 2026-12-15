@@ -379,7 +379,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `authz:root-ou-bypass` | authz | 4 critical | `rootOUBypass` |
 | `budget:create` | config | 1 info | `action`, `budgetName`, `period` |
 | `budget:delete` | config | 2 notice | `budgetName` |
-| `budget:import` | config | 2 notice | `createdCount`, `dryRun`, `onExisting`, `skippedCount`, `updatedCount` |
+| `budget:import` | config | 2 notice | `createdCount`, `createdNames`, `dryRun`, `onExisting`, `skippedCount`, `updatedCount`, `updatedNames` |
 | `budget:update` | config | 1 info | `action`, `budgetName`, `period` |
 | `build-token:issue` | credential | 4 critical | `clientId` |
 | `build-workload:publish` | deployment | 2 notice | `agentName`, `buildName`, `imageId` |

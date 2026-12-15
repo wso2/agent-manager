@@ -745,6 +745,8 @@ func init() {
 		"createdCount": KindCount,
 		"updatedCount": KindCount,
 		"skippedCount": KindCount,
+		"createdNames": KindNameList,
+		"updatedNames": KindNameList,
 	})
 
 	Register(ActionSystemAgentIdentityProvisioned, ClassCredential, SeverityNotice)

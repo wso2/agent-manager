@@ -305,16 +305,30 @@ func (s *budgetService) requireImportChannelAccess(ctx context.Context, ouID str
 	return requireChannelAccess(ctx, ouID, current, next)
 }
 
-// auditImport records an import with what it did, in counts.
+// auditImport records an import with what it did: counts, and once applied the names of the budgets
+// it created and updated (a record lists at most 64 of each; the counts are of all).
 func (s *budgetService) auditImport(ctx context.Context, ouID string, opts BudgetImportOptions, onExisting string, r *spec.BudgetImportResult) {
-	audit.Record(ctx, audit.ActionBudgetImport,
+	fields := []audit.Option{
 		audit.Org(ouID),
 		audit.Detail("onExisting", onExisting),
 		audit.Detail("dryRun", opts.DryRun),
 		audit.Detail("createdCount", r.Summary.Created),
 		audit.Detail("updatedCount", r.Summary.Updated),
 		audit.Detail("skippedCount", r.Summary.Skipped),
-	)
+	}
+	if r.Applied {
+		var created, updated []string
+		for _, row := range r.Results { // every row of an applied import has a name and an action
+			switch *row.Action {
+			case importCreate:
+				created = append(created, *row.Name)
+			case importUpdate:
+				updated = append(updated, *row.Name)
+			}
+		}
+		fields = append(fields, audit.Detail("createdNames", created), audit.Detail("updatedNames", updated))
+	}
+	audit.Record(ctx, audit.ActionBudgetImport, fields...)
 }
 
 // readBudgetCSV reads the header and the rows, refusing a file that cannot be read as a whole: not
