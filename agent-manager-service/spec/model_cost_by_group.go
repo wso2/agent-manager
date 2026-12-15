@@ -17,7 +17,7 @@ import (
 // checks if the CostByGroup type satisfies the MappedNullable interface at compile time
 var _ MappedNullable = &CostByGroup{}
 
-// CostByGroup What one value of groupBy cost. Amounts are decimal strings; a month without traffic is \"0\".
+// CostByGroup What one value of groupBy cost. Amounts are decimal strings in USD: \"0\" when zero, otherwise at least two decimals and at most six (312.40, 0.025). A month without traffic is \"0\".
 type CostByGroup struct {
 	// The groupBy value (a project, agent, environment, LLM provider or organization handle, an API key name, a user id or a model); null when requests carried none (e.g. no user).
 	Id NullableString `json:"id"`

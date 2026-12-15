@@ -19,7 +19,7 @@ var _ MappedNullable = &BudgetSpec{}
 
 // BudgetSpec struct for BudgetSpec
 type BudgetSpec struct {
-	// What gateways count the budget's spend under. Made when the budget is created (the name, a dash and 8 random characters) and returned on every budget. A create may send its own, 1-64 characters of letters, digits, '.', '_' or '-' that no other budget of the organization has; a budget created again with the key of a deleted one continues its spend. An update may send only the budget's own key: it cannot change.
+	// What gateways count the budget's spend under. Made when the budget is created (its name cut to 55 characters, a dash and 8 hex characters) and returned on every budget. A create may send its own, 1-64 characters of letters, digits, '.', '_' or '-' that no other budget of the organization has; a budget created again with the key of a deleted one continues its spend. An update may send only the budget's own key: it cannot change.
 	BudgetKey *string `json:"budgetKey,omitempty"`
 	// Defaults to the name. Control plane only; not sent to gateways
 	DisplayName *string `json:"displayName,omitempty"`

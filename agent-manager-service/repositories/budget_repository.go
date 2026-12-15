@@ -74,7 +74,8 @@ type BudgetSearch struct {
 	Status string
 	// Labels are all on the budget.
 	Labels []string
-	// Naming are each named by a filter or exemption of the budget.
+	// Naming are each named by a filter or exemption of the budget; a project is also matched by
+	// a budget on any agent that names no project.
 	Naming []BudgetRef
 	// Limit is the page size and Offset the matches skipped; a Limit of 0 returns every match.
 	Limit, Offset int
@@ -330,6 +331,12 @@ func (r *budgetRepository) Search(ctx context.Context, ouID string, search Budge
 	return budgetsFromRows(rows), total, nil
 }
 
+// countsEveryAgent matches a budget with a filter on any agent and none that names an agent or a
+// project: it counts the agents of every project.
+const countsEveryAgent = `(filters @> '[{"type":"agent"}]'::jsonb AND NOT EXISTS (` +
+	`SELECT 1 FROM jsonb_array_elements(filters) AS f ` +
+	`WHERE f->>'type' IN ('agent', 'project') AND f->>'id' IS NOT NULL))`
+
 // matching is a query of the organization's budgets that match search, before order and paging.
 func (r *budgetRepository) matching(ctx context.Context, ouID string, search BudgetSearch) (*gorm.DB, error) {
 	q := r.db.WithContext(ctx).Model(&budgetRow{}).Where("ou_id = ?", ouID)
@@ -357,6 +364,9 @@ func (r *budgetRepository) matching(ctx context.Context, ouID string, search Bud
 			}
 			conditions = append(conditions, "filters @> ?::jsonb", "exemptions @> ?::jsonb")
 			args = append(args, string(element), string(element))
+		}
+		if ref.Type == models.BudgetTypeProject {
+			conditions = append(conditions, countsEveryAgent)
 		}
 		q = q.Where("("+strings.Join(conditions, " OR ")+")", args...)
 	}
