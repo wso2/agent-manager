@@ -368,12 +368,11 @@ func (s *shadowAgentService) UpdateConnection(
 // shadowCredentialConfigChanged reports whether an update changes any
 // endpoint (any change of a URL, not only of its origin) or a setting that
 // names the identity the secret belongs to: the Entra tenant and app, the AWS
-// access key ID, role and external ID.
+// access key ID and role.
 func shadowCredentialConfigChanged(before, after models.ShadowConnectionConfig) bool {
 	return !maps.Equal(before.Endpoints, after.Endpoints) ||
 		before.TenantID != after.TenantID || before.ClientID != after.ClientID ||
-		before.AccessKeyID != after.AccessKeyID || before.RoleARN != after.RoleARN ||
-		before.ExternalID != after.ExternalID
+		before.AccessKeyID != after.AccessKeyID || before.RoleARN != after.RoleARN
 }
 
 // applyConnectionUpdate applies an update's settings over a connection's
@@ -1288,8 +1287,6 @@ func setShadowText(cfg *models.ShadowConnectionConfig, key, v string) {
 		cfg.ClientID = v
 	case "roleArn":
 		cfg.RoleARN = v
-	case "externalId":
-		cfg.ExternalID = v
 	case "accessKeyId":
 		cfg.AccessKeyID = v
 	case "organization":
@@ -1334,7 +1331,7 @@ func shadowSettingsOf(provider string, cfg models.ShadowConnectionConfig) map[st
 		return out
 	}
 	text := map[string]string{
-		"tenantId": cfg.TenantID, "clientId": cfg.ClientID, "roleArn": cfg.RoleARN, "externalId": cfg.ExternalID,
+		"tenantId": cfg.TenantID, "clientId": cfg.ClientID, "roleArn": cfg.RoleARN,
 		"accessKeyId": cfg.AccessKeyID, "organization": cfg.Organization,
 	}
 	lists := map[string][]string{
