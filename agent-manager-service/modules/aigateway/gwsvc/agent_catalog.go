@@ -185,7 +185,8 @@ func cardEndpoint(card json.RawMessage) string {
 }
 
 // cardServedBy reports whether every interface the card lists is on the
-// gateway's host, which is how the gateway rewrites the card it serves.
+// gateway's host and under the agent's gateway path, which is how the gateway
+// rewrites the card it serves.
 func cardServedBy(card json.RawMessage, gatewayURL string) bool {
 	gw, err := url.Parse(gatewayURL)
 	if err != nil || gw.Host == "" {

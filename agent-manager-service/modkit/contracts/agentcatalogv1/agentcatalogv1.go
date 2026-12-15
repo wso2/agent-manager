@@ -37,7 +37,8 @@ var (
 	// external agents can, as the gateway fetches cards only for them.
 	ErrNotA2A = errors.New("agent does not serve A2A")
 	// ErrNotExposed means the agent can be read by no one: the gateway does not
-	// serve it (it has no A2A proxy) and it has no Agent Card URL registered.
+	// serve it (it has no A2A proxy) and it has no Agent Card URL registered, or
+	// it has an A2A proxy but the environment has no ingress gateway with a host.
 	// Describe returns the agent with its URLs and card left empty.
 	ErrNotExposed = errors.New("agent is not served by a gateway and has no card URL")
 	// ErrCardNotReady means the agent's Agent Card has not been fetched yet:
