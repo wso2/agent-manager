@@ -71,6 +71,15 @@ def logs(capfd):
     assert TOKEN not in text and KEY not in text
 
 
+@pytest.fixture(autouse=True)
+def interpreter_libraries(monkeypatch):
+    """Lets the scorer start under a Python that finds its own library through LD_LIBRARY_PATH."""
+    path = os.environ.get("LD_LIBRARY_PATH")
+    if path:
+        strict = main.scorer_env
+        monkeypatch.setattr(main, "scorer_env", lambda: {**strict(), "LD_LIBRARY_PATH": path})
+
+
 @pytest.fixture
 def controller():
     fake = FakeController(TOKEN, hold=5)
