@@ -28,6 +28,7 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -126,6 +127,7 @@ type spanRecord struct {
 	SpanKind           string            `json:"SpanKind"`
 	ServiceName        string            `json:"ServiceName"`
 	ResourceAttributes map[string]string `json:"ResourceAttributes"`
+	ScopeName          string            `json:"ScopeName"`
 	SpanAttributes     map[string]string `json:"SpanAttributes"`
 	Duration           int64             `json:"Duration"`
 	StatusCode         string            `json:"StatusCode"`
@@ -144,7 +146,13 @@ func records(seeds []storetest.Seed) []spanRecord {
 				Timestamp: d.StartTime.UTC().Format("2006-01-02 15:04:05.000000000"),
 				TraceID:   sd.Trace.TraceID, SpanID: d.SpanID, ParentSpanID: d.ParentSpanID,
 				SpanName: d.SpanName, SpanKind: d.Kind, ServiceName: sd.Scope.AgentID,
-				ResourceAttributes: res, SpanAttributes: map[string]string{}, Duration: d.DurationNs,
+				ResourceAttributes: res, ScopeName: d.ScopeName, SpanAttributes: map[string]string{}, Duration: d.DurationNs,
+			}
+			if len(d.ResourceAttributes) > 0 {
+				r.ResourceAttributes = maps.Clone(res)
+				for k, v := range d.ResourceAttributes {
+					r.ResourceAttributes[k] = fmt.Sprint(v)
+				}
 			}
 			for k, v := range d.Attributes {
 				r.SpanAttributes[k] = fmt.Sprint(v)

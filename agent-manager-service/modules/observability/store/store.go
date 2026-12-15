@@ -41,7 +41,8 @@ var (
 
 // TraceStore reads traces for one Scope at a time. A trace list's span counts
 // and a span list's spans are both read within TraceBounds of the window, so
-// a trace shows the same spans in both.
+// a trace shows the same spans in both. No method counts, lists or reads a
+// span in ScoreScope: those are scores, which a ScoreReader reads.
 type TraceStore interface {
 	// QueryTraces lists the traces whose root span starts in the window.
 	QueryTraces(ctx context.Context, s Scope, q TraceQuery) (*TracePage, error)
@@ -111,6 +112,8 @@ type TraceQuery struct {
 	Filters   TraceFilters
 	// Cursor is an earlier page's NextCursor for the same query; empty starts at the first page.
 	Cursor string
+	// ScoreMonitors are the monitors whose scores a score filter reads; with none, a score filter keeps no trace.
+	ScoreMonitors []string
 }
 
 // TraceFilters narrow a trace list; set fields combine with AND. Min* are
@@ -132,6 +135,13 @@ type TraceFilters struct {
 	ToolError bool
 	// MissingConversationID keeps traces with no conversation ID.
 	MissingConversationID bool
+	// MinScore and MaxScore bound a score, each from 0 to 1 and either open; a skipped score never matches.
+	MinScore *float64
+	MaxScore *float64
+	// Evaluator applies the score bounds to that evaluator only; empty means any evaluator.
+	Evaluator string
+	// ScoreLevel is ScoreLevelTrace (the trace's own scores) or ScoreLevelSpan (any span's); empty means ScoreLevelTrace.
+	ScoreLevel string
 }
 
 // SpanQuery is the time window and paging of a span list. The window is the

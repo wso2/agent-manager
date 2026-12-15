@@ -57,6 +57,12 @@ func Run(t *testing.T, newStore NewStore) {
 	t.Run("RareFilterFillsTheFirstPage", func(t *testing.T) { testRareFilter(t, newStore) })
 	t.Run("InvalidCursor", func(t *testing.T) { testInvalidCursor(t, newStore) })
 	t.Run("CursorIsBoundToItsFilters", func(t *testing.T) { testCursorFilters(t, newStore) })
+	t.Run("EveryTraceQueryIsChecked", testEveryTraceQueryIsChecked)
+	t.Run("TraceQueriesSkipScoreSpans", func(t *testing.T) { testTraceQueriesSkipScoreSpans(t, newStore) })
+	t.Run("TraceScores", func(t *testing.T) { testTraceScores(t, newStore) })
+	t.Run("ScoreFilter", func(t *testing.T) { testScoreFilter(t, newStore) })
+	t.Run("RunScores", func(t *testing.T) { testRunScores(t, newStore) })
+	t.Run("TraceSeries", func(t *testing.T) { testTraceSeries(t, newStore) })
 }
 
 // testNewestSpan: a store with a newest-span method finds the newest span of

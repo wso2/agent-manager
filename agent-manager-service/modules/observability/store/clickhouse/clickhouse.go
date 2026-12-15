@@ -80,9 +80,17 @@ func databaseOr(db string) string {
 	return db
 }
 
-// scopeFilter is the WHERE clause for a Scope: always the org, and the
-// project and agent when set.
+// noScores leaves score spans out; every read of the span table but a score read has it.
+const noScores = "ScopeName != '" + store.ScoreScope + "'"
+
+// scopeFilter is the WHERE clause for a Scope's spans, score spans left out:
+// always the org, and the project and agent when set.
 func scopeFilter(sc store.Scope, params map[string]string) string {
+	return scopeIDs(sc, params) + " AND " + noScores
+}
+
+// scopeIDs narrows to a Scope: always the org, and the project and agent when set.
+func scopeIDs(sc store.Scope, params map[string]string) string {
 	params["org"] = strParam(sc.OrgID)
 	where := "org_id = {org:String}"
 	if sc.ProjectID != "" {
@@ -212,18 +220,19 @@ func (s *Store) QueryTraces(ctx context.Context, sc store.Scope, q store.TraceQu
 	scope := scopeFilter(sc, params)
 	window, empty := windowFilter(q.StartTime, q.EndTime, params)
 	if empty {
-		out := &store.TracePage{Traces: []store.Trace{}}
-		if q.Cursor == "" {
-			zero := 0
-			out.Total = &zero
-		}
-		return out, nil
+		return emptyTracePage(q), nil
 	}
 	// Widening a window that is not empty never empties it.
 	traceFrom, traceTo := store.TraceBounds(q.StartTime, q.EndTime)
 	spread, _ := timeFilter(traceFrom, traceTo, "trace_from", "trace_to", params)
 	where := scope + spread + " AND TraceId IN (SELECT TraceId FROM " + Table + " WHERE " + scope +
 		" AND ParentSpanId = ''" + window + ")"
+	if q.Filters.HasScoreFilter() {
+		if len(q.ScoreMonitors) == 0 {
+			return emptyTracePage(q), nil
+		}
+		where += scoreFilter(sc, q.Filters, q.ScoreMonitors, spread, params)
+	}
 	columns, having := traceFilters(q.Filters, params)
 	havingClause := ""
 	if len(having) > 0 {
@@ -292,6 +301,16 @@ ORDER BY start_ns ` + dir + `, trace_id ` + dir + limitClause(nextLimit(q.Limit)
 		return nil, err
 	}
 	return out, nil
+}
+
+// emptyTracePage is a page of no trace, its total known on the first page only.
+func emptyTracePage(q store.TraceQuery) *store.TracePage {
+	out := &store.TracePage{Traces: []store.Trace{}}
+	if q.Cursor == "" {
+		zero := 0
+		out.Total = &zero
+	}
+	return out
 }
 
 // columnList is columns as SELECT lines, each ending in a comma.
@@ -436,7 +455,7 @@ const spanColumns = `SpanId, SpanName, ParentSpanId, toUnixTimestamp64Nano(Times
 // which name no agent.
 func gatewayFilter(sc store.Scope, params map[string]string) string {
 	params["org"] = strParam(sc.OrgID)
-	return "org_id = {org:String} AND agent_id = '' AND " + attr(store.AttrSpanSource) + " = " + lit(store.SourceGateway)
+	return "org_id = {org:String} AND agent_id = '' AND " + attr(store.AttrSpanSource) + " = " + lit(store.SourceGateway) + " AND " + noScores
 }
 
 // keptGatewaySpans reads the organization's gateway spans in the traces that
@@ -677,7 +696,7 @@ var _ store.NewestSpanReader = (*Store)(nil)
 func (s *Store) NewestSpan(ctx context.Context, from, to time.Time) (time.Time, error) {
 	params := map[string]string{"from": strconv.FormatInt(from.UnixNano(), 10), "to": strconv.FormatInt(to.UnixNano(), 10)}
 	sql := "SELECT toUnixTimestamp64Nano(maxOrNull(Timestamp)) AS newest_ns FROM " + Table +
-		" WHERE Timestamp >= fromUnixTimestamp64Nano({from:Int64}) AND Timestamp <= fromUnixTimestamp64Nano({to:Int64})"
+		" WHERE Timestamp >= fromUnixTimestamp64Nano({from:Int64}) AND Timestamp <= fromUnixTimestamp64Nano({to:Int64}) AND " + noScores
 	var newest *int64
 	err := s.c.query(ctx, sql, params, func(line []byte) error {
 		var r struct {

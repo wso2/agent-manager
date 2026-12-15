@@ -19,6 +19,7 @@ package memory
 
 import (
 	"context"
+	"slices"
 	"sort"
 	"sync"
 	"time"
@@ -36,6 +37,8 @@ type entry struct {
 type Store struct {
 	mu      sync.Mutex
 	entries []entry
+	// scores are the spans in store.ScoreScope, which no trace query reads.
+	scores  []scoreEntry
 	queries int
 }
 
@@ -49,11 +52,35 @@ func New() *Store {
 	return &Store{}
 }
 
-// Add stores trace and its spans under scope.
+// Add stores trace and its spans under scope; its spans in store.ScoreScope are kept apart, as AddSpans keeps them.
 func (m *Store) Add(scope store.Scope, trace store.Trace, spans ...store.SpanDetails) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.entries = append(m.entries, entry{scope: scope, trace: trace, spans: spans})
+	kept := m.keepScores(scope, trace.TraceID, spans)
+	if len(spans) > 0 && len(kept) == 0 {
+		return
+	}
+	m.entries = append(m.entries, entry{scope: scope, trace: trace, spans: kept})
+}
+
+// AddSpans stores spans in store.ScoreScope under scope, for a trace it may already hold; other spans are dropped.
+func (m *Store) AddSpans(scope store.Scope, traceID string, spans ...store.SpanDetails) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	m.keepScores(scope, traceID, spans)
+}
+
+// keepScores stores the spans in store.ScoreScope apart and returns the others.
+func (m *Store) keepScores(scope store.Scope, traceID string, spans []store.SpanDetails) []store.SpanDetails {
+	var others []store.SpanDetails
+	for _, d := range spans {
+		if d.ScopeName == store.ScoreScope {
+			m.scores = append(m.scores, scoreEntry{scope: scope, traceID: traceID, span: d})
+			continue
+		}
+		others = append(others, d)
+	}
+	return others
 }
 
 // Queries counts the lookups the Store has run.
@@ -78,6 +105,7 @@ func (m *Store) DeleteAgent(_ context.Context, orgID, agentID string) error {
 	}
 	clear(m.entries[len(kept):])
 	m.entries = kept
+	m.scores = slices.DeleteFunc(m.scores, func(e scoreEntry) bool { return e.scope.OrgID == orgID && e.scope.AgentID == agentID })
 	return nil
 }
 
@@ -135,7 +163,7 @@ func (m *Store) QueryTraces(_ context.Context, s store.Scope, q store.TraceQuery
 			e.trace.SpanCount = len(e.spans)
 			e.trace = withSpanTimes(e.trace, e.spans)
 		}
-		if store.MatchTrace(q.Filters, e.trace, e.spans) {
+		if store.MatchTrace(q.Filters, e.trace, e.spans) && m.matchScore(s, q, e.trace.TraceID) {
 			matched = append(matched, e)
 		}
 	}
