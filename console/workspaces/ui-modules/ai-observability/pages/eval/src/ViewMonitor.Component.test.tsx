@@ -1,0 +1,227 @@
+/**
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+ *
+ * Choreo Labs LLC licenses this file to you under the Apache License,
+ * Version 2.0 (the "License"); you may not use this file except
+ * in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ * http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing,
+ * software distributed under the License is distributed on an
+ * "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+ * KIND, either express or implied.  See the License for the
+ * specific language governing permissions and limitations
+ * under the License.
+ */
+
+import type { ReactNode } from "react";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { MemoryRouter, Route, Routes, generatePath, useLocation } from "react-router-dom";
+import { absoluteRouteMap } from "@agent-management-platform/types";
+
+// api-client crashes at import time outside a configured app shell.
+vi.mock("@agent-management-platform/api-client", () => ({
+  useGetMonitor: vi.fn(),
+  useGroupedScores: vi.fn(),
+  useListMonitorRuns: vi.fn(),
+  useListMonitors: vi.fn(),
+  useMonitorScores: vi.fn(),
+}));
+vi.mock("@agent-management-platform/feature-management", () => ({
+  useFeatureAccess: vi.fn(),
+}));
+vi.mock("@agent-management-platform/views", () => ({
+  PageLayout: (p: {
+    title: ReactNode;
+    titleTail?: ReactNode;
+    actions?: ReactNode;
+    children: ReactNode;
+  }) => (
+    <div>
+      <h1>{p.title}</h1>
+      {p.titleTail}
+      {p.actions}
+      {p.children}
+    </div>
+  ),
+  StateNotice: (p: { title: string; description?: string }) => (
+    <div>
+      <p>{p.title}</p>
+      <p>{p.description}</p>
+    </div>
+  ),
+  TimeRangeSelector: () => <div>time range</div>,
+  useTimeRangeParams: () => ({ hasCustomRange: false, handleCustomRangeApply: vi.fn() }),
+  formatTraceWindow: (start: string, end: string) => `${start} to ${end}`,
+  MONITOR_TIME_RANGE_OPTIONS: [{ value: "7d", label: "Last 7 days" }],
+}));
+vi.mock("./subComponents/AgentPerformanceCard", () => ({ default: () => <div>radar</div> }));
+vi.mock("./subComponents/EvaluationSummaryCard", () => ({
+  default: (p: { averageScore: number | null }) => <div>{`average ${p.averageScore}`}</div>,
+}));
+vi.mock("./subComponents/RunSummaryCard", () => ({ default: () => <div>run summary</div> }));
+vi.mock("./subComponents/PerformanceByEvaluatorCard", () => ({
+  default: () => <div>performance</div>,
+}));
+vi.mock("./subComponents/ScoreBreakdownCard", () => ({
+  default: (p: { level: string }) => <div>{`breakdown ${p.level}`}</div>,
+}));
+vi.mock("./subComponents/MonitorRunList", () => ({ default: () => <div>run list</div> }));
+
+import {
+  useGetMonitor,
+  useGroupedScores,
+  useListMonitorRuns,
+  useListMonitors,
+  useMonitorScores,
+} from "@agent-management-platform/api-client";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
+import { ViewMonitorComponent } from "./ViewMonitor.Component";
+
+const monitorRoutes =
+  absoluteRouteMap.children.org.children.projects.children.agents.children.environment
+    .children.evaluation.children.monitor.children;
+const PARAMS = { orgId: "default", projectId: "shop", agentId: "bot", envId: "dev", monitorId: "tone" };
+
+const refetch = vi.fn();
+const mocked = <T,>(value: unknown) => value as T;
+
+function setUp({
+  scores,
+  evaluators = [],
+  runner = "ready",
+  failure,
+  monitor = { name: "tone", displayName: "Tone check", type: "future" },
+  loading = false,
+}: {
+  scores: boolean;
+  evaluators?: unknown[];
+  runner?: string;
+  failure?: string;
+  monitor?: Record<string, unknown>;
+  loading?: boolean;
+}) {
+  vi.mocked(useFeatureAccess).mockImplementation(
+    (feature: string) => scores || feature !== "score_read",
+  );
+  vi.mocked(useGetMonitor).mockReturnValue(
+    mocked({ data: monitor, refetch, isLoading: loading, isRefetching: false }),
+  );
+  vi.mocked(useMonitorScores).mockReturnValue(
+    mocked({ data: { evaluators }, refetch, isLoading: false, isRefetching: false }),
+  );
+  vi.mocked(useGroupedScores).mockReturnValue(
+    mocked({ data: undefined, isLoading: false, refetch }),
+  );
+  vi.mocked(useListMonitorRuns).mockReturnValue(
+    mocked({
+      data: {
+        evaluationRunner: runner,
+        runs: failure ? [{ status: "failed", errorMessage: failure }] : [],
+      },
+    }),
+  );
+  vi.mocked(useListMonitors).mockReturnValue(
+    mocked({
+      data: { monitors: [{ name: "tone" }, { name: "help", displayName: "Helpfulness" }] },
+    }),
+  );
+}
+
+function Where() {
+  const location = useLocation();
+  return <div>{`at ${location.pathname}${location.search}`}</div>;
+}
+
+const renderPage = () =>
+  render(
+    <ThemeProvider theme={createTheme()}>
+      <QueryClientProvider client={new QueryClient()}>
+        <MemoryRouter initialEntries={[generatePath(monitorRoutes.view.path, PARAMS)]}>
+          <Routes>
+            <Route path={`${monitorRoutes.view.path}/*`} element={<ViewMonitorComponent />} />
+            <Route path={monitorRoutes.compare.path} element={<Where />} />
+          </Routes>
+        </MemoryRouter>
+      </QueryClientProvider>
+    </ThemeProvider>,
+  );
+
+const EVALUATORS = [
+  { evaluatorName: "Tone", level: "agent", count: 4, skippedCount: 0, aggregations: { mean: 0.5 } },
+  { evaluatorName: "Faith", level: "llm", count: 2, skippedCount: 1, aggregations: {} },
+];
+
+describe("ViewMonitorComponent", () => {
+  beforeEach(() => vi.clearAllMocks());
+
+  it("hides scores and Compare without the permission to read scores", () => {
+    setUp({ scores: false, runner: "none", failure: "judge refused" });
+    renderPage();
+    expect(screen.getByText("Scores are hidden")).toBeInTheDocument();
+    expect(screen.getByText("run summary")).toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Compare" })).not.toBeInTheDocument();
+    expect(screen.getByText("No evaluation runner is set up")).toBeInTheDocument();
+    expect(screen.getByText("The latest run failed: judge refused")).toBeInTheDocument();
+    expect(vi.mocked(useMonitorScores).mock.lastCall?.[2]).toEqual({ enabled: false });
+  });
+
+  it("says when the runner stopped answering", () => {
+    setUp({ scores: true, runner: "unreachable", evaluators: EVALUATORS });
+    renderPage();
+    expect(screen.getByText("The evaluation runner can't be reached")).toBeInTheDocument();
+  });
+
+  it("shows the score cards and both breakdowns with scores", () => {
+    setUp({ scores: true, evaluators: EVALUATORS });
+    renderPage();
+    expect(screen.getByText("radar")).toBeInTheDocument();
+    expect(screen.getByText("average 0.5")).toBeInTheDocument();
+    expect(screen.getByText("performance")).toBeInTheDocument();
+    expect(screen.getByText("breakdown agent")).toBeInTheDocument();
+    expect(screen.getByText("breakdown llm")).toBeInTheDocument();
+    expect(screen.queryByText("Scores are hidden")).not.toBeInTheDocument();
+    expect(vi.mocked(useMonitorScores).mock.lastCall?.[2]).toEqual({ enabled: true });
+  });
+
+  it("compares with another monitor of the agent", () => {
+    setUp({ scores: true, evaluators: EVALUATORS });
+    renderPage();
+    fireEvent.click(screen.getByRole("button", { name: "Compare" }));
+    expect(screen.queryByRole("menuitem", { name: "tone" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("menuitem", { name: "Helpfulness" }));
+    expect(
+      screen.getByText(`at ${generatePath(monitorRoutes.compare.path, PARAMS)}?with=help`),
+    ).toBeInTheDocument();
+  });
+
+  it("refreshes the monitor and its scores", () => {
+    setUp({ scores: true, evaluators: EVALUATORS });
+    renderPage();
+    fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0]);
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("says a new continuous monitor is scheduled", () => {
+    setUp({ scores: true });
+    renderPage();
+    expect(screen.getByText("Your monitor is scheduled")).toBeInTheDocument();
+  });
+
+  it("shows a historical monitor's trace window", () => {
+    setUp({
+      scores: true,
+      evaluators: EVALUATORS,
+      monitor: { name: "tone", type: "past", traceStart: "A", traceEnd: "B" },
+    });
+    renderPage();
+    expect(screen.getByText("Historical")).toBeInTheDocument();
+    expect(screen.getByText("A to B")).toBeInTheDocument();
+    expect(vi.mocked(useMonitorScores).mock.lastCall?.[1]).toEqual({ startTime: "A", endTime: "B" });
+  });
+});

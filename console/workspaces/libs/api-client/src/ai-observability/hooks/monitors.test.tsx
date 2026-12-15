@@ -17,11 +17,14 @@
  */
 
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { TraceListTimeRange } from "@agent-management-platform/types";
 import { renderHook, waitFor, type RenderedHook } from "../../test-utils/render-hook";
 
 const ui = vi.hoisted(() => ({ getToken: async () => "tok" }));
 const reader = vi.hoisted(() => vi.fn());
 const api = vi.hoisted(() => ({
+  listMonitors: vi.fn(),
+  listMonitorRuns: vi.fn(),
   getMonitor: vi.fn(),
   getMonitorScores: vi.fn(),
   getMonitorScoresTimeSeries: vi.fn(),
@@ -42,7 +45,10 @@ vi.mock("../apis/monitors", async (importOriginal) => ({
 }));
 
 import {
+  useGetMonitor,
   useGroupedScores,
+  useListMonitorRuns,
+  useListMonitors,
   useMonitorScores,
   useMonitorScoresTimeSeriesForEvaluators,
 } from "./monitors";
@@ -107,5 +113,61 @@ describe("monitor score hooks", () => {
       { ...WINDOW, evaluators: ["Tone", "Help"] },
       reader,
     );
+  });
+});
+
+describe("monitor and run hooks", () => {
+  const AGENT = { orgName: "default", projName: "shop", agentName: "bot" };
+
+  it("list an agent's monitors, and read one by name", async () => {
+    api.listMonitors.mockResolvedValue({ monitors: [], total: 0 });
+    api.getMonitor.mockResolvedValue({ id: "m-1", name: "tone" });
+    const list = await renderHook(() => useListMonitors(AGENT));
+    await waitFor(() => list.result.current.isSuccess);
+    list.unmount();
+    const r = await renderHook(() => useGetMonitor(MONITOR));
+    rendered = r;
+    await waitFor(() => r.result.current.isSuccess);
+    expect(api.listMonitors).toHaveBeenCalledWith(AGENT, ui.getToken);
+    expect(api.getMonitor).toHaveBeenCalledWith(MONITOR, ui.getToken);
+  });
+
+  it("ask nothing without the agent", async () => {
+    rendered = await renderHook(() => useListMonitors({ ...AGENT, agentName: "" }));
+    expect(api.listMonitors).not.toHaveBeenCalled();
+  });
+
+  it("list a monitor's runs with the query", async () => {
+    api.listMonitorRuns.mockResolvedValue({ runs: [], total: 0 });
+    const r = await renderHook(() => useListMonitorRuns(MONITOR, { limit: 1 }));
+    rendered = r;
+    await waitFor(() => r.result.current.isSuccess);
+    expect(api.listMonitorRuns).toHaveBeenCalledWith(MONITOR, { limit: 1 }, ui.getToken);
+  });
+
+  it("answer an empty time series without asking when no evaluator is named", async () => {
+    api.getMonitor.mockResolvedValue({ id: "m-1", name: "tone" });
+    const r = await renderHook(() =>
+      useMonitorScoresTimeSeriesForEvaluators(MONITOR, { ...WINDOW, evaluators: [""] }),
+    );
+    rendered = r;
+    await waitFor(() => r.result.current.isSuccess);
+    expect(r.result.current.data).toEqual({ monitorId: "m-1", granularity: "trace", evaluators: [] });
+    expect(api.getMonitorScoresTimeSeries).not.toHaveBeenCalled();
+  });
+
+  it("turn a time range into a window for grouped scores", async () => {
+    api.getMonitor.mockResolvedValue({ id: "m-1", name: "tone" });
+    api.getGroupedScores.mockResolvedValue({ level: "agent", groups: [] });
+    const r = await renderHook(() =>
+      useGroupedScores(MONITOR, { level: "agent", timeRange: TraceListTimeRange.ONE_DAY }),
+    );
+    rendered = r;
+    await waitFor(() => r.result.current.isSuccess);
+    const [id, query, using] = api.getGroupedScores.mock.calls[0];
+    expect(id).toBe("m-1");
+    expect(query.level).toBe("agent");
+    expect(Date.parse(query.endTime) - Date.parse(query.startTime)).toBe(24 * 60 * 60 * 1000);
+    expect(using).toBe(reader);
   });
 });
