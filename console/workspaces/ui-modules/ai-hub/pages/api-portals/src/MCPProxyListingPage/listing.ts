@@ -186,18 +186,6 @@ export function serverChanges(
 }
 
 /**
- * Whether the MCP server now offers an entirely different set (for example, after its
- * endpoint changed): both offer something, and no entry is in both.
- */
-export function isNewEntrySet(synced: MCPProxyDefinition, server: MCPProxyDefinition): boolean {
-  if (countEntries(synced) === 0 || countEntries(server) === 0) return false;
-  return LISTING_KINDS.every((kind) => {
-    const was = byKey(kind, synced[kind]);
-    return (server[kind] ?? []).every((entry) => !was.has(entryKey(kind, entry)));
-  });
-}
-
-/**
  * The listing after syncing with the MCP server: what stays listed takes the server's
  * content, what the server dropped goes, and new entries are added, ticked. Entries
  * the user left out stay left out.

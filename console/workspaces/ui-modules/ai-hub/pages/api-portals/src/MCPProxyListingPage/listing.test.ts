@@ -33,7 +33,6 @@ import {
   toggleListingPlan,
   urlProblem,
   serverChanges,
-  isNewEntrySet,
   syncDefinition,
   stableJSON,
   type ListingDetails,
@@ -278,11 +277,9 @@ describe("syncing a listing with its MCP server", () => {
     );
   });
 
-  it("tells an entirely different set from a few changes", () => {
-    expect(isNewEntrySet(def(ask, read), def(search))).toBe(true);
-    expect(isNewEntrySet(def(ask, read), def(ask, search))).toBe(false);
-    expect(isNewEntrySet(def(), def(search)), "nothing synced yet").toBe(false);
-    expect(isNewEntrySet(def(ask), def()), "the server offers nothing").toBe(false);
+  it("takes the whole new set, ticked, when nothing the listing had is on the server any more", () => {
+    const now = def(search);
+    expect(syncDefinition(def(ask), def(ask, read), now)).toEqual(now);
   });
 });
 

@@ -45,6 +45,7 @@ const state = vi.hoisted(() => ({
   liveDefinitionFails: false,
   refetch: vi.fn(),
   draftState: undefined as Record<string, unknown> | undefined,
+  proxyState: undefined as Record<string, unknown> | undefined,
 }));
 
 vi.mock("@agent-management-platform/feature-management", () => ({
@@ -72,7 +73,7 @@ vi.mock("@agent-management-platform/api-client", () => {
     isListingChangedError: (err: { body?: { code?: string } }) =>
       err?.body?.code === "PUBLICATION_CHANGED",
     useGetAPIPortal: () => loaded({ handle: "partners", name: "Partners", status: "active" }),
-    useGetMCPProxy: () => loaded(state.proxy),
+    useGetMCPProxy: () => loaded(state.proxy, state.proxyState),
     // Without an organization the query is off and never loads, as the real one.
     useGetMCPProxyPublicationDraft: (p: { orgName?: string }) =>
       p.orgName
@@ -210,6 +211,7 @@ beforeEach(() => {
   state.plans = [gold];
   state.plansState = undefined;
   state.draftState = undefined;
+  state.proxyState = undefined;
   state.image = null;
   for (const fn of [state.save, state.definition, state.synced, state.content, state.publish]) {
     fn.mockResolvedValue(undefined);
@@ -272,6 +274,30 @@ describe("MCPProxyListingPage", () => {
     fireEvent.click(button("Sync"));
     expect(screen.getByText("Selected: 2 of 2")).toBeInTheDocument();
     expect(button("Publish")).toBeEnabled();
+  });
+
+  it("keeps saying the server changed while the listing is read again", () => {
+    state.draft = listing;
+    state.draftDefinition = { ...definition, tools: [{ name: "ask" }] };
+    const { rerender } = renderPage();
+    openTab("Tools");
+    expect(screen.getByText("The MCP server has changed")).toBeInTheDocument();
+    // As on coming back to the browser tab.
+    state.draftState = { isFetching: true };
+    state.proxyState = { isFetching: true };
+    rerender(page());
+    expect(screen.getByText("The MCP server has changed")).toBeInTheDocument();
+  });
+
+  it("opens only once the server's tools are read again, not on a cached copy", () => {
+    state.draft = listing;
+    state.draftDefinition = definition;
+    state.proxyState = { isFetching: true };
+    const { rerender } = renderPage();
+    expect(screen.queryByRole("tab", { name: /Tools/ })).not.toBeInTheDocument();
+    state.proxyState = undefined;
+    rerender(page());
+    expect(screen.getByRole("tab", { name: /Tools/ })).toBeInTheDocument();
   });
 
   it("starts a new draft from the live listing, keeping what isn't edited here", async () => {
@@ -765,7 +791,7 @@ describe("MCPProxyListingPage", () => {
     openTab("Tools");
     expect(screen.getByText(/tools couldn't be read/)).toBeInTheDocument();
     expect(screen.queryByText(/Removed tool/)).not.toBeInTheDocument();
-    expect(screen.queryByText("Not on this MCP server")).not.toBeInTheDocument();
+    expect(screen.queryByText("The MCP server has changed")).not.toBeInTheDocument();
     expect(screen.getByText("Selected: 2 of 2")).toBeInTheDocument();
   });
 
