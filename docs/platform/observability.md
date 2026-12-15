@@ -399,6 +399,7 @@ observability-query works from a copy of these settings in [its own database](#o
 | `observability:evaluator:write_code` | Needed as well to create, change or delete a `code` evaluator | Agent Manager Admin |
 | `observability:monitor:read`, `observability:monitor:create`, `observability:monitor:update`, `observability:monitor:delete` | List and read monitors and their runs; create, change and delete monitors | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
 | `observability:monitor:execute` | Start and stop monitors, and run them again | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
+| `observability:score:read` | Read scores from observability-query, with their explanations; needed besides `observability:trace:read` | Agent Manager Admin, AI Lead, Developer, Platform Engineer |
 | `observability:judge:manage` | Read and set the judge connection | Agent Manager Admin |
 
 Every change is written to the audit log. A custom evaluator's record has its kind and a hash of its source, never the source; the judge connection's record says whether the key changed, never the key. A change to a custom evaluator or to the judge connection is refused when it can't be recorded.

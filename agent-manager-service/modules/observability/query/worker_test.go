@@ -56,6 +56,8 @@ type fakeSink struct {
 	sends  int
 	spans  []store.ScoreSpan
 	scopes []store.Scope
+	// into, when set, stores each accepted score span as the collector would.
+	into *memory.Store
 }
 
 func (f *fakeSink) Send(_ context.Context, sc store.Scope, spans []store.ScoreSpan) error {
@@ -71,6 +73,9 @@ func (f *fakeSink) Send(_ context.Context, sc store.Scope, spans []store.ScoreSp
 	for _, s := range spans {
 		f.spans = append(f.spans, s)
 		f.scopes = append(f.scopes, sc)
+		if f.into != nil {
+			f.into.AddSpans(sc, s.TraceID, s.Details())
+		}
 	}
 	return nil
 }
@@ -106,6 +111,7 @@ func newScoring(t *testing.T, db *gorm.DB) *scoring {
 		db: db, settings: newTestSettings(t, db), traces: memory.New(), sink: &fakeSink{}, clock: &testClock{t: dbx.Now()},
 		token: randomToken(), logs: &lockedBuffer{},
 	}
+	s.sink.into = s.traces
 	log := slog.New(slog.NewTextHandler(s.logs, &slog.HandlerOptions{Level: slog.LevelDebug}))
 	var err error
 	s.runners, err = NewRunners(s.token, log)

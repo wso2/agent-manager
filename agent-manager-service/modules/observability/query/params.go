@@ -17,6 +17,7 @@
 package query
 
 import (
+	"math"
 	"net/url"
 	"strconv"
 	"strings"
@@ -87,7 +88,43 @@ func parseTraceFilters(query url.Values) (store.TraceFilters, error) {
 	if f.MissingConversationID && f.ConversationID != "" {
 		return store.TraceFilters{}, badRequest("%s and missing=%s can't be combined", conversationKey, conversationKey)
 	}
+	if err := parseScoreFilter(query, &f); err != nil {
+		return store.TraceFilters{}, err
+	}
 	return f, nil
+}
+
+// parseScoreFilter reads minScore, maxScore, evaluator and scoreLevel into f.
+func parseScoreFilter(query url.Values, f *store.TraceFilters) error {
+	for _, p := range []struct {
+		name string
+		dst  **float64
+	}{
+		{"minScore", &f.MinScore},
+		{"maxScore", &f.MaxScore},
+	} {
+		s := query.Get(p.name)
+		if s == "" {
+			continue
+		}
+		v, err := strconv.ParseFloat(s, 64)
+		if err != nil || math.IsNaN(v) || v < 0 || v > 1 {
+			return badRequest("%s must be a number from 0 to 1", p.name)
+		}
+		*p.dst = &v
+	}
+	if f.MinScore != nil && f.MaxScore != nil && *f.MinScore > *f.MaxScore {
+		return badRequest("minScore must not be above maxScore")
+	}
+	if f.Evaluator = query.Get("evaluator"); utf8.RuneCountInString(f.Evaluator) > maxFilterValueLen {
+		return badRequest("evaluator must be at most %d characters", maxFilterValueLen)
+	}
+	switch f.ScoreLevel = query.Get("scoreLevel"); f.ScoreLevel {
+	case "", store.ScoreLevelTrace, store.ScoreLevelSpan:
+	default:
+		return badRequest("scoreLevel must be '%s' or '%s'", store.ScoreLevelTrace, store.ScoreLevelSpan)
+	}
+	return nil
 }
 
 // parseMinThreshold sets dst to an optional non-negative integer filter.

@@ -32,6 +32,13 @@ func TestUserTracesScope(t *testing.T) {
 	}
 }
 
+// TestUserScoresScope: the scope observability-query asks of a user token to read scores is the module's permission.
+func TestUserScoresScope(t *testing.T) {
+	if got := rbac.Permission(ScoreRead).Scope(); got != obsproto.UserScoresScope {
+		t.Errorf("a user token carries %q, observability-query asks for %q", got, obsproto.UserScoresScope)
+	}
+}
+
 // TestUserMonitorScopes: the scopes observability-query asks of a user token
 // on its run routes are the module's permissions to read and to run monitors.
 func TestUserMonitorScopes(t *testing.T) {
@@ -68,7 +75,7 @@ func TestSpanKeysNeedTheAgentKeyPermission(t *testing.T) {
 // TestEvaluationGrants: every role keeps trace:read, and only the admin writes code and manages the judge connection.
 func TestEvaluationGrants(t *testing.T) {
 	grants := (module{}).Manifest().RoleGrants
-	monitors := []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
+	monitors := []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute, PermScoreRead}
 	for role, want := range map[string][]string{
 		"Agent Manager Admin": {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete, PermEvaluatorWriteCode, PermJudgeManage},
 		"AI Lead":             {PermEvaluatorRead, PermEvaluatorCreate, PermEvaluatorUpdate, PermEvaluatorDelete},

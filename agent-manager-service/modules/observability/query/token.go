@@ -161,20 +161,29 @@ type userClaims struct {
 // parser checks the header and signature; userClaims.valid checks the claims.
 var parser = jwt.NewParser(jwt.WithValidMethods([]string{"RS256", "RS384", "RS512"}), jwt.WithoutClaimsValidation())
 
-// verify checks a user token and returns its organization's ID and its user.
-// It fails with errPermission for a good token without scope, with errNoKeys
-// before the first keys arrive, and with errToken for any other.
-func (u UserTokens) verify(raw string, now time.Time, scope string) (orgID, user string, err error) {
+// tokenGrant is a good user token's organization, user and scopes.
+type tokenGrant struct {
+	OrgID  string
+	User   string
+	scopes []string
+}
+
+// has reports whether the token carries scope.
+func (g tokenGrant) has(scope string) bool { return slices.Contains(g.scopes, scope) }
+
+// grant checks a user token and returns what it grants. It fails with errPermission for a good token of no
+// organization, with errNoKeys before the first keys arrive, and with errToken for any other.
+func (u UserTokens) grant(raw string, now time.Time) (tokenGrant, error) {
 	if raw == "" || len(raw) > maxTokenBytes {
-		return "", "", errToken
+		return tokenGrant{}, errToken
 	}
 	select {
 	case <-u.Keys.Ready():
 	default:
-		return "", "", errNoKeys
+		return tokenGrant{}, errNoKeys
 	}
 	var c userClaims
-	_, err = parser.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
+	_, err := parser.ParseWithClaims(raw, &c, func(t *jwt.Token) (any, error) {
 		kid, _ := t.Header["kid"].(string)
 		pub, ok := u.Keys.key(kid)
 		if !ok {
@@ -183,12 +192,12 @@ func (u UserTokens) verify(raw string, now time.Time, scope string) (orgID, user
 		return pub, nil
 	})
 	if err != nil || !u.valid(c, now) {
-		return "", "", errToken
+		return tokenGrant{}, errToken
 	}
-	if c.OrgID == "" || !slices.Contains(strings.Fields(c.Scope), scope) {
-		return "", "", errPermission
+	if c.OrgID == "" {
+		return tokenGrant{}, errPermission
 	}
-	return c.OrgID, c.Subject, nil
+	return tokenGrant{OrgID: c.OrgID, User: c.Subject, scopes: strings.Fields(c.Scope)}, nil
 }
 
 // audienceAllowed matches aud, trimmed, exactly or by prefix to an entry ending in *, as the core does.

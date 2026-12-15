@@ -28,6 +28,8 @@ import (
 	"strings"
 	"time"
 
+	"gorm.io/gorm"
+
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
 )
 
@@ -46,7 +48,11 @@ const (
 
 type handlers struct {
 	traces store.TraceStore
-	log    *slog.Logger
+	// scores is nil when the trace store reads no scores.
+	scores store.ScoreReader
+	// db is the plane's own database, which says which monitors exist; nil serves no score.
+	db  *gorm.DB
+	log *slog.Logger
 }
 
 // statusError is a request error with its HTTP status.
@@ -84,12 +90,26 @@ func (h handlers) traceQuery(r *http.Request, limit int) (store.Scope, window, s
 		StartTime: win.start, EndTime: win.end, Limit: win.limit, SortOrder: win.sort,
 		Filters: filters, Cursor: query.Get("cursor"),
 	}
+	// Which traces a score filter keeps says what their scores are.
+	if filters.HasScoreFilter() {
+		if err := h.mayReadScores(r); err != nil {
+			return store.Scope{}, window{}, store.TraceQuery{}, err
+		}
+		if q.ScoreMonitors, err = h.monitorIDs(r); err != nil {
+			return store.Scope{}, window{}, store.TraceQuery{}, err
+		}
+	}
 	return scopeFrom(r.Context()), win, q, nil
 }
 
-// listTraces serves GET /traces.
+// listTraces serves GET /traces; with includeScores, each trace has its scores.
 func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 	s, window, q, err := h.traceQuery(r, defaultLimit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	withScores, err := h.wantsScores(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -105,6 +125,20 @@ func (h handlers) listTraces(w http.ResponseWriter, r *http.Request) {
 	}
 	for _, t := range page.Traces {
 		resp.Traces = append(resp.Traces, overview(t))
+	}
+	if withScores {
+		ids := make([]string, len(page.Traces))
+		for i, t := range page.Traces {
+			ids[i] = t.TraceID
+		}
+		sums, err := h.traceSummaries(r, ids, window)
+		if err != nil {
+			h.fail(w, r, err)
+			return
+		}
+		for i := range resp.Traces {
+			resp.Traces[i].Scores = sums[resp.Traces[i].TraceID]
+		}
 	}
 	h.ok(w, r, resp)
 }
@@ -167,7 +201,7 @@ func (h handlers) exportTraces(w http.ResponseWriter, r *http.Request) {
 	h.ok(w, r, resp)
 }
 
-// listSpans serves GET /traces/{traceId}/spans.
+// listSpans serves GET /traces/{traceId}/spans; with includeScores, the trace's scores come with them.
 func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 	query, err := url.ParseQuery(r.URL.RawQuery)
 	if err != nil {
@@ -175,6 +209,11 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	window, err := parseWindow(query, "asc", defaultLimit)
+	if err != nil {
+		h.fail(w, r, err)
+		return
+	}
+	withScores, err := h.wantsScores(r)
 	if err != nil {
 		h.fail(w, r, err)
 		return
@@ -205,6 +244,12 @@ func (h handlers) listSpans(w http.ResponseWriter, r *http.Request) {
 			}
 		}
 		resp.Spans = append(resp.Spans, sum)
+	}
+	if withScores {
+		if resp.Scores, err = h.scoresOfTrace(r, r.PathValue("traceId"), window.start, window.end); err != nil {
+			h.fail(w, r, err)
+			return
+		}
 	}
 	h.ok(w, r, resp)
 }
@@ -302,6 +347,9 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 	var se *statusError
 	switch {
 	case errors.As(err, &se):
+		if se.status == http.StatusForbidden {
+			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+		}
 		writeError(w, se.status, se.msg)
 	case errors.Is(err, store.ErrCursorFilters):
 		writeError(w, http.StatusBadRequest, "this cursor was issued for other filters")
@@ -313,9 +361,9 @@ func (h handlers) fail(w http.ResponseWriter, r *http.Request, err error) {
 		writeError(w, http.StatusUnauthorized, "the token names no organization")
 	default:
 		s := scopeFrom(r.Context())
-		h.log.ErrorContext(r.Context(), "observability-query: trace read failed",
+		h.log.ErrorContext(r.Context(), "observability-query: read failed",
 			"route", r.Pattern, "org", s.OrgID, "agent", s.AgentID, "error", err)
-		writeError(w, http.StatusInternalServerError, "failed to read traces")
+		writeError(w, http.StatusInternalServerError, "failed to read traces or scores")
 	}
 }
 

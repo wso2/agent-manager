@@ -17,6 +17,7 @@
 package query
 
 import (
+	"context"
 	"encoding/json"
 	"log/slog"
 	"net/http"
@@ -32,6 +33,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store/memory"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 // runServer serves the runs in db to tokens that core signs.
@@ -218,6 +220,39 @@ func rerunMakesANewRun(t *testing.T, db *gorm.DB) {
 	w := send(srv, http.MethodPost, paths["rerun"][1], token)
 	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 	require.Len(t, runsOf(t, db, mon.ID), 1+maxWaitingRuns)
+}
+
+// TestRerunOfARunThatNeverStartedIsRefusedOnceALaterRunCoversItsWindow: a run no runner started fails at its
+// deadline, and the monitor's next run takes its window again; a rerun of the failed run is then refused, so that
+// window isn't counted twice, while a rerun of the later run is taken.
+func TestRerunOfARunThatNeverStartedIsRefusedOnceALaterRunCoversItsWindow(t *testing.T) {
+	eachDB(t, rerunOfARunThatNeverStarted)
+}
+
+func rerunOfARunThatNeverStarted(t *testing.T, db *gorm.DB) {
+	srv, core := runServer(t, db)
+	token := tokenWith(t, core, orgOne, obsproto.UserMonitorReadScope, obsproto.UserMonitorExecuteScope)
+	ctx := context.Background()
+	clock := &testClock{t: dbx.Now()}
+	mon := addMonitor(t, db, orgOne, monitorFuture, at(clock.now()), clock.now())
+	sched := newTestScheduler(db, "q-0", clock)
+	require.NoError(t, sched.Tick(ctx))
+	clock.add(runDeadline + time.Second)
+	require.NoError(t, sched.Tick(ctx))
+	clock.add(time.Hour - runDeadline)
+	require.NoError(t, sched.Tick(ctx))
+	runs := runsOf(t, db, mon.ID)
+	require.Len(t, runs, 2)
+	unstarted, later := runs[0], runs[1]
+	require.Equal(t, runFailed, unstarted.State)
+	require.Nil(t, unstarted.StartedAt)
+	require.True(t, later.TraceStart.Equal(unstarted.TraceStart) && later.TraceEnd.After(unstarted.TraceEnd), "the later run covers the failed run's window")
+
+	w := send(srv, http.MethodPost, runPaths(mon, unstarted.ID)["rerun"][1], token)
+	require.Equal(t, http.StatusConflict, w.Code, w.Body.String())
+	require.Contains(t, w.Body.String(), "rerun the later run instead")
+	require.Len(t, runsOf(t, db, mon.ID), 2, "the refused rerun made a run")
+	require.Equal(t, http.StatusCreated, send(srv, http.MethodPost, runPaths(mon, later.ID)["rerun"][1], token).Code)
 }
 
 // TestRunRoutesAnswerABrowserOnlyWithTheirMethod: a preflight from the console is told the method each run route is

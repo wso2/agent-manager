@@ -37,6 +37,9 @@ const ProtocolRefused = "unsupported_protocol"
 // UserTracesScope is the scope a user token needs to read traces.
 const UserTracesScope = "amp:" + Module + ":trace:read"
 
+// UserScoresScope is the scope a user token needs, besides UserTracesScope, to read scores.
+const UserScoresScope = "amp:" + Module + ":score:read"
+
 // UserMonitorReadScope and UserMonitorExecuteScope are the scopes a user token needs to read a monitor's runs and to
 // run one again: the monitor permissions amp-api checks on its monitor routes.
 const (

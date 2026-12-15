@@ -74,7 +74,7 @@ const ampScopes = "amp:agent:build amp:agent:create amp:agent:delete amp:agent:r
 	"amp:observability:evaluator:read amp:observability:evaluator:create amp:observability:evaluator:update " +
 	"amp:observability:evaluator:delete amp:observability:evaluator:write_code " +
 	"amp:observability:monitor:read amp:observability:monitor:create amp:observability:monitor:update " +
-	"amp:observability:monitor:delete amp:observability:monitor:execute amp:observability:judge:manage " +
+	"amp:observability:monitor:delete amp:observability:monitor:execute amp:observability:score:read amp:observability:judge:manage " +
 	// The AI Hub module's permissions.
 	"amp:ai_hub:webhook_secret:read amp:ai_hub:webhook_secret:create amp:ai_hub:webhook_secret:rotate amp:ai_hub:webhook_secret:delete " +
 	"amp:ai_hub:api_portal:read amp:ai_hub:api_portal:create amp:ai_hub:api_portal:update amp:ai_hub:api_portal:delete " +

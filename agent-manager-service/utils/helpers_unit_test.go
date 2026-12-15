@@ -133,25 +133,6 @@ func TestTruncateForLog(t *testing.T) {
 	assert.Empty(t, TruncateForLog("anything", -1))
 }
 
-func TestCalculateAdaptiveGranularity(t *testing.T) {
-	for _, tc := range []struct {
-		span  time.Duration
-		count int64
-		want  string
-	}{
-		{90 * 24 * time.Hour, RawThreshold, "trace"},
-		{time.Minute, 0, "trace"},
-		{3 * time.Hour, RawThreshold + 1, "minute"},
-		{3*time.Hour + time.Second, 100, "hour"},
-		{7 * 24 * time.Hour, 100, "hour"},
-		{8 * 24 * time.Hour, 100, "day"},
-		{28 * 24 * time.Hour, 100, "day"},
-		{29 * 24 * time.Hour, 100, "week"},
-	} {
-		assert.Equal(t, tc.want, CalculateAdaptiveGranularity(tc.span, tc.count), "%s/%d", tc.span, tc.count)
-	}
-}
-
 func TestTypeHelpers(t *testing.T) {
 	s := "v"
 	assert.Equal(t, "v", StrPointerAsStr(&s, "d"))

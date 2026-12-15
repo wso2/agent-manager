@@ -69,6 +69,8 @@ type TraceOverview struct {
 	Tools       []string `json:"tools"`
 	FailedTools []string `json:"failedTools"`
 	MCPServers  []string `json:"mcpServers"`
+	// Scores are sent only when the list asks for them.
+	Scores *TraceScoreSummary `json:"scores,omitempty"`
 }
 
 // TraceExportResponse is the body of the trace export.
@@ -98,10 +100,11 @@ type TraceStatus struct {
 	ErrorCount int `json:"errorCount"`
 }
 
-// SpanListResponse is the body of a trace's span list.
+// SpanListResponse is the body of a trace's span list, with the trace's scores when asked for.
 type SpanListResponse struct {
-	Spans      []SpanSummary `json:"spans"`
-	Pagination Pagination    `json:"pagination"`
+	Spans      []SpanSummary        `json:"spans"`
+	Pagination Pagination           `json:"pagination"`
+	Scores     *TraceScoresResponse `json:"scores,omitempty"`
 }
 
 // SpanSummary is one span in the span list, without attributes.

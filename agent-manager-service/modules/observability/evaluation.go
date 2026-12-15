@@ -45,6 +45,8 @@ const (
 	PermMonitorDelete      = "monitor:delete"
 	// PermMonitorExecute starts and stops a monitor, and runs it again on observability-query.
 	PermMonitorExecute = "monitor:execute"
+	// PermScoreRead reads scores from observability-query; no amp-api route needs it.
+	PermScoreRead = "score:read"
 )
 
 // Evaluation's permissions by their full names, as the host names them.
@@ -59,6 +61,7 @@ const (
 	MonitorUpdate      = "observability:monitor:update"
 	MonitorDelete      = "observability:monitor:delete"
 	MonitorExecute     = "observability:monitor:execute"
+	ScoreRead          = "observability:score:read"
 )
 
 // Starting and stopping share monitor:execute, so each is recorded as its own action.
@@ -79,11 +82,12 @@ var evaluationPermissions = []modkit.Permission{
 	{Name: PermMonitorUpdate, DisplayName: "Update Monitors", Description: "Change monitors"},
 	{Name: PermMonitorDelete, DisplayName: "Delete Monitors", Description: "Delete monitors"},
 	{Name: PermMonitorExecute, DisplayName: "Run Monitors", Description: "Start and stop monitors, and run them again"},
+	{Name: PermScoreRead, DisplayName: "Read Scores", Description: "Read the scores monitors gave the organization's traces, with their explanations"},
 	{Name: PermJudgeManage, DisplayName: "Manage Judge Connection", Description: "Set and read the address, model and key LLM judges call; the key is never shown"},
 }
 
-// monitorPermissions are the monitor permissions every role has.
-var monitorPermissions = []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute}
+// monitorPermissions are the monitor and score permissions every role has.
+var monitorPermissions = []string{PermMonitorRead, PermMonitorCreate, PermMonitorUpdate, PermMonitorDelete, PermMonitorExecute, PermScoreRead}
 
 // evaluationGrants are the roles' evaluation permissions; only the admin writes code and manages the judge connection.
 var evaluationGrants = map[string][]string{

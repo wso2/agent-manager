@@ -132,23 +132,15 @@ func runTotals(db *gorm.DB, runIDs []string) (map[string][]runTotalRow, error) {
 // monitor is the monitor the path names, in the token's organization and the project and agent the request names;
 // false means it answered 404 or 500.
 func (h runRoutes) monitor(w http.ResponseWriter, r *http.Request) (monitorCopy, bool) {
-	sc := scopeFrom(r.Context())
-	id := r.PathValue("monitorId")
-	var rows []monitorCopy
-	// A project or agent that is no UUID names no monitor; asking the database would fail on its ID columns.
-	if uuid.Validate(id) == nil && uuid.Validate(sc.OrgID) == nil && uuid.Validate(sc.ProjectID) == nil && uuid.Validate(sc.AgentID) == nil {
-		err := h.db.WithContext(r.Context()).Where("org_id = ? AND id = ? AND project_id = ? AND agent_id = ?", sc.OrgID, id, sc.ProjectID, sc.AgentID).
-			Find(&rows).Error
-		if err != nil {
-			h.fail(w, r, "reading the monitor", err)
-			return monitorCopy{}, false
-		}
-	}
-	if len(rows) == 0 {
-		writeError(w, http.StatusNotFound, "monitor not found")
+	mon, ok, err := monitorIn(r.Context(), h.db, scopeFrom(r.Context()), r.PathValue("monitorId"))
+	if err != nil {
+		h.fail(w, r, "reading the monitor", err)
 		return monitorCopy{}, false
 	}
-	return rows[0], true
+	if !ok {
+		writeError(w, http.StatusNotFound, "monitor not found")
+	}
+	return mon, ok
 }
 
 // page reads limit and offset: limit 20 unless given, at most 100.
@@ -238,11 +230,15 @@ func (h runRoutes) get(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusOK, rows[0].response(mon.Name, totals[id]))
 }
 
-// errRunNotFound is a rerun of a run its monitor doesn't have.
-var errRunNotFound = errors.New("run not found")
+// Why a rerun is refused.
+var (
+	errRunNotFound = errors.New("run not found")
+	errWindowTaken = errors.New("a later run covers this run's window")
+)
 
 // rerun serves POST /monitors/{monitorId}/runs/{runId}/rerun: a new pending run over the same window with the same
-// evaluators; 409 while the monitor has maxWaitingRuns runs waiting.
+// evaluators; 409 while the monitor has maxWaitingRuns runs waiting, or for a run that failed without starting once
+// a later run over another window covers part of its window, since that time would count twice.
 func (h runRoutes) rerun(w http.ResponseWriter, r *http.Request) {
 	mon, ok := h.monitor(w, r)
 	if !ok {
@@ -267,6 +263,20 @@ func (h runRoutes) rerun(w http.ResponseWriter, r *http.Request) {
 		if err != nil {
 			return err
 		}
+		if orig.State == runFailed && orig.StartedAt == nil {
+			var later int64
+			err := tx.Model(&runRow{}).Where("org_id = ? AND monitor_id = ? AND created_at > ?", mon.OrgID, mon.ID, orig.CreatedAt).
+				Where("trace_start < ? AND trace_end > ?", orig.TraceEnd, orig.TraceStart).
+				Where("NOT (trace_start = ? AND trace_end = ?)", orig.TraceStart, orig.TraceEnd).
+				Where("NOT (state = ? AND started_at IS NULL)", runFailed).
+				Count(&later).Error
+			if err != nil {
+				return err
+			}
+			if later > 0 {
+				return errWindowTaken
+			}
+		}
 		run = runRow{
 			ID: uuid.NewString(), OrgID: mon.OrgID, MonitorID: mon.ID, TraceStart: orig.TraceStart, TraceEnd: orig.TraceEnd,
 			Evaluators: orig.Evaluators, State: runPending, CreatedAt: dbx.Now(),
@@ -280,6 +290,8 @@ func (h runRoutes) rerun(w http.ResponseWriter, r *http.Request) {
 		writeError(w, http.StatusNotFound, "run not found")
 	case errors.Is(err, errTooManyWaiting):
 		writeError(w, http.StatusConflict, fmt.Sprintf("the monitor already has %d runs waiting; rerun once one has started", maxWaitingRuns))
+	case errors.Is(err, errWindowTaken):
+		writeError(w, http.StatusConflict, "this run never started and a later run covers its window; rerun the later run instead, so no time counts twice")
 	case err != nil:
 		h.fail(w, r, "rerunning the run", err)
 	default:

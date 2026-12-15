@@ -86,19 +86,19 @@ func (s *Server) Handler() http.Handler {
 	return s.logged(s.cors(mux))
 }
 
-// observabilityQueryRoutes registers the trace and run routes, each needing a
-// user token, /healthz, which needs none and says only that the server
-// answers, and the keys URL, which needs none either.
+// observabilityQueryRoutes registers the trace, score and run routes, each
+// needing a user token, /healthz, which needs none and says only that the
+// server answers, and the keys URL, which needs none either.
 func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
-	h := handlers{traces: s.traces, log: s.log}
-	readTraces := permission{obsproto.UserTracesScope, "read traces"}
+	h := handlers{traces: s.traces, db: s.runs, log: s.log}
+	h.scores, _ = s.traces.(store.ScoreReader)
 	for pattern, route := range h.routes() {
-		mux.HandleFunc("GET "+pattern, s.authorized(readTraces, route))
+		mux.HandleFunc("GET "+pattern, s.authorized(route.needs, route.handler))
 		mux.HandleFunc("OPTIONS "+pattern, s.preflight(http.MethodGet))
 	}
 	if s.runs != nil {
 		for _, route := range (runRoutes{db: s.runs, log: s.log}).routes() {
-			mux.HandleFunc(route.method+" "+route.pattern, s.authorized(route.needs, route.handler))
+			mux.HandleFunc(route.method+" "+route.pattern, s.authorized([]permission{route.needs}, route.handler))
 			mux.HandleFunc("OPTIONS "+route.pattern, s.preflight(route.method))
 		}
 	}
@@ -111,15 +111,38 @@ func (s *Server) observabilityQueryRoutes(mux *http.ServeMux) {
 	}
 }
 
-// routes are the trace routes by path, each a GET, as the OpenAPI document
-// describes them.
-func (h handlers) routes() map[string]http.HandlerFunc {
-	return map[string]http.HandlerFunc{
-		"/traces":                          h.listTraces,
-		"/traces/export":                   h.exportTraces,
-		"/traces/{traceId}/spans":          h.listSpans,
-		"/traces/{traceId}/spans/{spanId}": h.getSpan,
+// The permissions the trace and score routes ask of a user token.
+var (
+	readTraces = permission{obsproto.UserTracesScope, "read traces"}
+	readScores = permission{obsproto.UserScoresScope, "read scores"}
+)
+
+// getRoute is a GET route with the permissions its token needs.
+type getRoute struct {
+	needs   []permission
+	handler http.HandlerFunc
+}
+
+// routes are the trace and score routes by path, each a GET, as the OpenAPI
+// document describes them. A score route needs the permission to read scores
+// besides the one to read traces, and is served only with the plane's own
+// database, which says which monitors exist.
+func (h handlers) routes() map[string]getRoute {
+	traces, scores := []permission{readTraces}, []permission{readTraces, readScores}
+	routes := map[string]getRoute{
+		"/traces":                          {traces, h.listTraces},
+		"/traces/export":                   {traces, h.exportTraces},
+		"/traces/{traceId}/spans":          {traces, h.listSpans},
+		"/traces/{traceId}/spans/{spanId}": {traces, h.getSpan},
 	}
+	if h.db != nil {
+		routes["/traces/{traceId}/scores"] = getRoute{scores, h.traceScores}
+		routes["/monitors/{monitorId}/runs/{runId}/scores"] = getRoute{scores, h.runScores}
+		routes["/monitors/{monitorId}/scores"] = getRoute{scores, h.monitorSummary}
+		routes["/monitors/{monitorId}/scores/timeseries"] = getRoute{scores, h.monitorSeries}
+		routes["/monitors/{monitorId}/scores/breakdown"] = getRoute{scores, h.monitorBreakdown}
+	}
+	return routes
 }
 
 // permission is the scope a route asks of a user token, and what it lets the
@@ -129,13 +152,19 @@ type permission struct{ scope, allows string }
 // scopeKey carries a request's scope.
 type scopeKey struct{}
 
-// userKey carries the user of a request's verified token.
-type userKey struct{}
+// grantKey carries what a request's verified token grants.
+type grantKey struct{}
 
 // userFrom is the user of the request's verified token.
 func userFrom(ctx context.Context) string {
-	u, _ := ctx.Value(userKey{}).(string)
-	return u
+	g, _ := ctx.Value(grantKey{}).(tokenGrant)
+	return g.User
+}
+
+// mayReadScores reports whether the request's token may read scores.
+func mayReadScores(ctx context.Context) bool {
+	g, _ := ctx.Value(grantKey{}).(tokenGrant)
+	return g.has(readScores.scope)
 }
 
 // scopeFrom is the request's scope, its organization from its verified token.
@@ -147,19 +176,24 @@ func scopeFrom(ctx context.Context) store.Scope {
 // authorized runs h with the scope of the request: the organization of its
 // user token, and the project and agent it names. It answers 503 while the
 // module is off or it has no keys to check a token with, 401 without a valid
-// token, 403 to one without the permission the route needs, and 400 when the
-// project or agent is missing.
-func (s *Server) authorized(needs permission, h http.HandlerFunc) http.HandlerFunc {
+// token, 403 to one without every permission the route needs, and 400 when
+// the project or agent is missing.
+func (s *Server) authorized(needs []permission, h http.HandlerFunc) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if s.module != nil && s.module.Off() {
 			writeError(w, http.StatusServiceUnavailable, "the observability module is off")
 			return
 		}
-		orgID, user, err := s.users.verify(bearer(r), s.now(), needs.scope)
+		g, err := s.users.grant(bearer(r), s.now())
+		if err == nil {
+			if i := slices.IndexFunc(needs, func(p permission) bool { return !g.has(p.scope) }); i >= 0 {
+				forbidden(w, needs[i])
+				return
+			}
+		}
 		switch {
 		case errors.Is(err, errPermission):
-			w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
-			writeError(w, http.StatusForbidden, "the permission to "+needs.allows+" is required")
+			forbidden(w, needs[0])
 			return
 		case errors.Is(err, errNoKeys):
 			writeError(w, http.StatusServiceUnavailable, "the public keys that check sign-in tokens could not be downloaded yet")
@@ -174,7 +208,7 @@ func (s *Server) authorized(needs permission, h http.HandlerFunc) http.HandlerFu
 			writeError(w, http.StatusBadRequest, "invalid query")
 			return
 		}
-		sc := store.Scope{OrgID: orgID, ProjectID: query.Get("projectId"), AgentID: query.Get("agentId")}
+		sc := store.Scope{OrgID: g.OrgID, ProjectID: query.Get("projectId"), AgentID: query.Get("agentId")}
 		if !idPattern.MatchString(sc.ProjectID) || !idPattern.MatchString(sc.AgentID) {
 			writeError(w, http.StatusBadRequest, "projectId and agentId are required, as IDs")
 			return
@@ -183,8 +217,14 @@ func (s *Server) authorized(needs permission, h http.HandlerFunc) http.HandlerFu
 			e.org, e.agent = sc.OrgID, sc.AgentID
 		}
 		ctx := context.WithValue(r.Context(), scopeKey{}, sc)
-		h(w, r.WithContext(context.WithValue(ctx, userKey{}, user)))
+		h(w, r.WithContext(context.WithValue(ctx, grantKey{}, g)))
 	}
+}
+
+// forbidden answers 403 to a good token without the permission needs.
+func forbidden(w http.ResponseWriter, needs permission) {
+	w.Header().Set("WWW-Authenticate", `Bearer error="insufficient_scope"`)
+	writeError(w, http.StatusForbidden, "the permission to "+needs.allows+" is required")
 }
 
 // idPattern is a project's or agent's ID.

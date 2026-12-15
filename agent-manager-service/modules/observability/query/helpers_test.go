@@ -46,3 +46,15 @@ func userToken(t *testing.T, s querytest.Signer, org string) string {
 	t.Helper()
 	return s.Sign(t, querytest.User(org, testNow))
 }
+
+// verify checks a user token as a route that needs scope does, and returns its organization's ID and its user.
+func (u UserTokens) verify(raw string, now time.Time, scope string) (orgID, user string, err error) {
+	g, err := u.grant(raw, now)
+	if err != nil {
+		return "", "", err
+	}
+	if !g.has(scope) {
+		return "", "", errPermission
+	}
+	return g.OrgID, g.User, nil
+}

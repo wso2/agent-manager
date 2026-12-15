@@ -30,6 +30,7 @@ import (
 	"time"
 
 	"gopkg.in/yaml.v3"
+	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/query/querytest"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/store"
@@ -336,11 +337,13 @@ func TestCheckOrigins(t *testing.T) {
 var traceFilterParams = []string{
 	"status", "minDurationMs", "minTokens", "minSpanCount", "model",
 	"conversationId", "tool", "toolError", "mcpServer", "missing",
+	"minScore", "maxScore", "scoreEvaluator", "scoreLevel",
 }
 
 // TestOpenAPIDescribesTheRoutes: the document has exactly the served routes,
 // each with the method it is served with and taking the project and agent; the
-// trace list and export take the filters, and only the list a cursor.
+// trace list and export take the filters, the score filters included, and only
+// the trace list and a run's scores a cursor.
 func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 	var doc struct {
 		Paths map[string]map[string]struct {
@@ -360,7 +363,7 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 			var refs []string
 			for _, p := range op.Parameters {
 				refs = append(refs, p.Ref)
-				if p.Name == "cursor" && path != "/traces" {
+				if p.Name == "cursor" && path != "/traces" && path != "/monitors/{monitorId}/runs/{runId}/scores" {
 					t.Errorf("%s %s documents a cursor it refuses", method, path)
 				}
 			}
@@ -376,7 +379,7 @@ func TestOpenAPIDescribesTheRoutes(t *testing.T) {
 		}
 	}
 	var served []string
-	for pattern := range (handlers{}).routes() {
+	for pattern := range (handlers{db: &gorm.DB{}}).routes() {
 		served = append(served, "GET "+pattern)
 	}
 	for _, route := range (runRoutes{}).routes() {
