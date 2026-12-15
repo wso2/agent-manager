@@ -41,8 +41,9 @@ const (
 )
 
 // perMinuteCount counts what was done in the current minute, per connection
-// and per organization, in this process. The counts start again at zero once
-// a minute has passed. The zero value is ready to use.
+// and per organization (takeWithin) or per organization only (takeOrgWithin),
+// in this process. Each limit has its own perMinuteCount. The counts start
+// again at zero once a minute has passed. The zero value is ready to use.
 type perMinuteCount struct {
 	mu      sync.Mutex
 	started time.Time
@@ -57,10 +58,7 @@ func (c *perMinuteCount) takeWithin(
 ) error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	// A new minute starts the counts again.
-	if c.counts == nil || !now.Before(c.started.Add(time.Minute)) {
-		c.started, c.counts = now, map[string]int{}
-	}
+	c.startMinute(now)
 	conn, org := "connection:"+connectionID.String(), "org:"+ouID
 	// Each source has its own share, so one source cannot use up another's.
 	if c.counts[conn] >= perConnection {
@@ -74,6 +72,28 @@ func (c *perMinuteCount) takeWithin(
 	c.counts[conn]++
 	c.counts[org]++
 	return nil
+}
+
+// takeOrgWithin counts one use by ouID at now. It fails with limitErr,
+// counting nothing, when the organization has had perOrg uses this minute.
+func (c *perMinuteCount) takeOrgWithin(perOrg int, limitErr error, ouID string, now time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.startMinute(now)
+	org := "org:" + ouID
+	if c.counts[org] >= perOrg {
+		return limitErr
+	}
+	c.counts[org]++
+	return nil
+}
+
+// startMinute starts the counts again once a minute has passed. c.mu must be
+// held.
+func (c *perMinuteCount) startMinute(now time.Time) {
+	if c.counts == nil || !now.Before(c.started.Add(time.Minute)) {
+		c.started, c.counts = now, map[string]int{}
+	}
 }
 
 // scanCommandCount counts the scan commands generated in the current minute.

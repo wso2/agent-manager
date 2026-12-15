@@ -448,3 +448,7 @@ var (
 	ErrMCPProxyBindingsChanged = errors.New("the MCP proxy has a binding this request does not cover; read it again and retry")
 	ErrMCPProxyURLChanged      = errors.New("the MCP proxy's URL moved to another host while this binding was saved; read it again and retry")
 )
+
+// ErrAgentRegistryRequestLimit is an Agent Registry request refused because its
+// organization made as many as it may this minute.
+var ErrAgentRegistryRequestLimit = errors.New("too many agent registry requests")

@@ -68,5 +68,8 @@ export function useGetAgentRegistryEntry(params: GetAgentRegistryEntryPathParams
     queryKey: ["agent-registry", "entry", params],
     queryFn: () => getAgentRegistryEntry(params, getToken),
     enabled: !!params.orgName && !!params.projName && !!params.agentName,
+    // Reused as long as the list: each fetch counts toward the organization's registry
+    // requests a minute.
+    staleTime: REGISTRY_LIST_STALE_MS,
   });
 }
