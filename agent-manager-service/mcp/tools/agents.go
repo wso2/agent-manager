@@ -18,15 +18,20 @@ package tools
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"math"
+	"net/url"
 	"strings"
 	"time"
 
 	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
+	"github.com/wso2/agent-manager/agent-manager-service/coreext"
+	"github.com/wso2/agent-manager/agent-manager-service/modkit/contracts/spankeyv1"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/apiv1"
+	reqlogger "github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 	"github.com/wso2/agent-manager/agent-manager-service/rbac"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
@@ -86,10 +91,19 @@ type tokenDetails struct {
 	ExpiresAt string `json:"expires_at"`
 }
 type createExternalAgentOutput struct {
-	ProjectName  string       `json:"project_name"`
-	AgentName    string       `json:"agent_name"`
-	TokenDetails tokenDetails `json:"token_details"`
+	ProjectName  string        `json:"project_name"`
+	AgentName    string        `json:"agent_name"`
+	TokenDetails *tokenDetails `json:"token_details,omitempty"`
+	// Note says why there is no span key and how to get one later.
+	Note string `json:"note,omitempty"`
 }
+
+const (
+	// spanKeyWait is how long create_external_agent waits for a span key.
+	spanKeyWait = 5 * time.Second
+	// spanKeyLifetime is how long that key lasts.
+	spanKeyLifetime = 365 * 24 * time.Hour
+)
 
 func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 	addTool(reg, server, &gomcp.Tool{
@@ -124,14 +138,15 @@ func (t *Toolsets) registerAgentTools(server *gomcp.Server, reg *toolRegistry) {
 		addTool(reg, server, &gomcp.Tool{
 			Name: "create_external_agent",
 			Description: "Register an external agent in a project. " +
-				"Returns the agent identity and an API token for it.",
+				"Returns the agent identity and a span key the agent sends its traces with. " +
+				"When observability is off, or its data plane doesn't answer within 5 seconds, the agent is still created and a note says how to get a key later.",
 			InputSchema: createSchema(map[string]any{
 				"project_name": stringProperty("Required. Project name where the agent will be registered."),
 				"agent_name":   stringProperty("Required. Unique name for the agent."),
 				"display_name": stringProperty("Required. Human-readable display name for the agent."),
 				"description":  stringProperty("Optional. Short description about what the agent does."),
 				"language":     stringProperty("Optional. Ignored; accepted so existing callers keep working."),
-				"environment":  stringProperty("Optional. Environment the generated API token is scoped to. If omitted, the organization's only environment is used; required when more than one environment is configured. Use list_environments to discover valid names."),
+				"environment":  stringProperty("Optional. Environment the span key is scoped to. If omitted, the organization's only environment is used; required when more than one environment is configured. Use list_environments to discover valid names."),
 			}, []string{"project_name", "agent_name", "display_name"}),
 		}, audit.ActionAgentCreate, createExternalAgent(t.AgentToolset, t.EnvironmentToolset), rbac.AgentCreate, rbac.AgentTokenManage)
 	}
@@ -261,8 +276,8 @@ func createExternalAgent(handler AgentToolsetHandler, envHandler EnvironmentTool
 		}
 		ouID := resolveOUID(ctx)
 
-		// resolve the token environment before creating the agent so a bad
-		// environment never leaves an agent behind without a token
+		// resolve the environment before creating the agent so a bad one
+		// never leaves an agent behind
 		environment, err := resolveTokenEnvironment(ctx, "create_external_agent", envHandler, ouID, input.Environment)
 		if err != nil {
 			return nil, nil, err
@@ -278,23 +293,61 @@ func createExternalAgent(handler AgentToolsetHandler, envHandler EnvironmentTool
 			return nil, nil, wrapToolError("create_external_agent", err)
 		}
 
-		// generate a token for the agent
-		expiresIn := "8760h"
-		tokenResp, err := handler.GenerateToken(ctx, ouID, input.ProjectName, agentName, environment, expiresIn)
-		if err != nil {
-			return nil, nil, fmt.Errorf("create_external_agent: agent %q was created but token generation failed: %w", agentName, err)
-		}
-
-		response := createExternalAgentOutput{
-			ProjectName: input.ProjectName,
-			AgentName:   agentName,
-			TokenDetails: tokenDetails{
-				Token:     tokenResp.Token,
-				ExpiresAt: time.Unix(tokenResp.ExpiresAt, 0).UTC().Format(time.RFC3339),
-			},
-		}
-		return handleToolResult(response, nil)
+		key, note := spanKey(ctx, ouID, input.ProjectName, agentName, environment)
+		return handleToolResult(createExternalAgentOutput{
+			ProjectName:  input.ProjectName,
+			AgentName:    agentName,
+			TokenDetails: key,
+			Note:         note,
+		}, nil)
 	}
+}
+
+// spanKey asks the observability module for the agent's span key in the
+// caller's organization ouID, waiting at most spanKeyWait; without a key it
+// returns a note on how to get one later.
+func spanKey(ctx context.Context, ouID, project, agent, environment string) (*tokenDetails, string) {
+	issuer, ok := coreext.Lookup[spankeyv1.Issuer](spankeyv1.ID.ID())
+	if !ok {
+		return nil, "Observability is off, so the agent has no span key."
+	}
+	later := fmt.Sprintf("Get one later with Setup Agent on the agent's page in the console, or POST /api/v1/observability/agents/%s/span-key?project=%s.",
+		agent, url.QueryEscape(project))
+	if ouID == "" {
+		return nil, "The agent has no span key yet: the caller's token names no organization. " + later
+	}
+
+	waitCtx, cancel := context.WithTimeout(ctx, spanKeyWait)
+	defer cancel()
+	key, err := issuer.AgentKey(waitCtx, spankeyv1.AgentKeyRequest{
+		OrgID:    ouID,
+		Project:  project,
+		Agent:    agent,
+		Lifetime: spanKeyLifetime,
+	})
+	switch {
+	case errors.Is(err, spankeyv1.ErrNoAnswer):
+		return nil, "The agent has no span key yet: the observability data plane didn't answer within 5 seconds. " + later
+	case errors.Is(err, spankeyv1.ErrBusy):
+		return nil, "The agent has no span key yet: too many span keys are waiting for this organization. " + later
+	case err != nil:
+		reqlogger.GetLogger(ctx).Error("create_external_agent: getting the span key failed", "agent", agent, "error", err)
+		return nil, "The agent has no span key yet: it could not be made. " + later
+	}
+
+	// recorded before the key is handed back; a key never returned is never used
+	if err := audit.RecordSync(ctx, audit.ActionAgentTokenMint,
+		audit.Org(ouID),
+		audit.ResourceNamed(audit.ResourceAgent, "", agent),
+		audit.Project(project),
+		audit.Environment(environment),
+		audit.Detail("agentName", agent),
+		audit.Detail("expiresIn", int64(spanKeyLifetime.Seconds())),
+	); err != nil {
+		reqlogger.GetLogger(ctx).Error("create_external_agent: refusing the span key, the audit record failed", "agent", agent, "error", err)
+		return nil, "The agent has no span key yet: it could not be recorded in the audit log. " + later
+	}
+	return &tokenDetails{Token: key.Token, ExpiresAt: key.ExpiresAt.UTC().Format(time.RFC3339)}, ""
 }
 
 func matchesSearch(value, search string) bool {

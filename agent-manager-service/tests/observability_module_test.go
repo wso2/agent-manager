@@ -43,6 +43,7 @@ import (
 	"github.com/golang-jwt/jwt/v5"
 	"github.com/google/uuid"
 	"github.com/gorilla/websocket"
+	gomcp "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
@@ -711,5 +712,89 @@ func TestObservabilitySpanKeys(t *testing.T) {
 	assert.Equal(t, http.StatusForbidden, code, "without agent:token_manage: "+string(body))
 
 	assert.Equal(t, 1, stop(), "one request, one key: the call that got no answer never reaches the plane")
+	assert.Zero(t, w.keyWorkLeft(t), "a key request or its message is left")
+}
+
+// withoutHandle is auth with the token's ouHandle claim left out.
+func withoutHandle(auth jwtassertion.Middleware) jwtassertion.Middleware {
+	return func(next http.Handler) http.Handler {
+		return auth(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := *jwtassertion.GetTokenClaims(r.Context())
+			claims.OuHandle = ""
+			next.ServeHTTP(w, r.WithContext(jwtassertion.ContextWithTokenClaimsAndScope(r.Context(), &claims)))
+		}))
+	}
+}
+
+// bearerHeader sends a bearer header, which the MCP route requires; the test's sign-in sets the claims and ignores its value.
+type bearerHeader struct{}
+
+func (bearerHeader) RoundTrip(r *http.Request) (*http.Response, error) {
+	r = r.Clone(r.Context())
+	r.Header.Set("Authorization", "Bearer signed-in-by-the-test")
+	return http.DefaultTransport.RoundTrip(r)
+}
+
+// externalAgentResult is create_external_agent's result.
+type externalAgentResult struct {
+	AgentName    string `json:"agent_name"`
+	TokenDetails *struct {
+		Token string `json:"token"`
+	} `json:"token_details"`
+	Note string `json:"note"`
+}
+
+// createOverMCP calls create_external_agent for agent in obsProject.
+func createOverMCP(t *testing.T, session *gomcp.ClientSession, agent string) externalAgentResult {
+	t.Helper()
+	res, err := session.CallTool(context.Background(), &gomcp.CallToolParams{
+		Name:      "create_external_agent",
+		Arguments: map[string]any{"project_name": obsProject, "agent_name": agent, "display_name": agent},
+	})
+	require.NoError(t, err)
+	require.False(t, res.IsError, "%+v", res.Content)
+	var out externalAgentResult
+	require.NoError(t, json.Unmarshal([]byte(mustJSON(t, res.StructuredContent)), &out))
+	require.Equal(t, agent, out.AgentName)
+	return out
+}
+
+// TestObservabilitySpanKeyOverMCP: create_external_agent, signed in with a token naming the organization's ID and no handle, gets the new agent's span key from the module, which observability-query signs when asked over the channel. With no plane connected, it returns the agent and a note within its 5-second wait, and nothing is left.
+func TestObservabilitySpanKeyOverMCP(t *testing.T) {
+	w := newObsWorld(t)
+	w = w.restart(observability.Name)
+	w.withAgents(t)
+	signer, err := query.LoadSigner(filepath.Join(t.TempDir(), "signing-key.pem"))
+	require.NoError(t, err)
+	srv := httptest.NewServer(w.handler(withoutHandle(moduleAuth(w.a.id, w.a.handle))))
+	t.Cleanup(srv.Close)
+	client := gomcp.NewClient(&gomcp.Implementation{Name: "obs-test", Version: "0.0.1"}, nil)
+	session, err := client.Connect(context.Background(), &gomcp.StreamableClientTransport{
+		Endpoint: srv.URL + "/mcp", HTTPClient: &http.Client{Transport: bearerHeader{}},
+	}, nil)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+
+	stop := w.answerKeys(t, signer)
+	out := createOverMCP(t, session, "withkey")
+	assert.Equal(t, 1, stop(), "one request, one key")
+	require.NotNil(t, out.TokenDetails, out.Note)
+	assert.Empty(t, out.Note)
+	assert.True(t, verifiesAt(t, signer, out.TokenDetails.Token), "the span key doesn't verify at the keys URL")
+	claims := claimsOf(t, out.TokenDetails.Token)
+	_, agentID := resolveIDs(t, w.db, w.a.id, obsProject, "withkey")
+	assert.Equal(t, w.a.id, claims["org_id"])
+	assert.Equal(t, agentID, claims["component_uid"])
+	assert.NotEmpty(t, claims["organization"])
+	assert.Zero(t, w.keyWorkLeft(t))
+
+	start := time.Now()
+	out = createOverMCP(t, session, "withoutkey")
+	took := time.Since(start)
+	assert.Nil(t, out.TokenDetails)
+	assert.Contains(t, out.Note, "didn't answer within 5 seconds")
+	assert.Contains(t, out.Note, "/api/v1/observability/agents/withoutkey/span-key?project="+obsProject)
+	assert.Less(t, took, 6*time.Second, "the tool waits 5 seconds")
+	resolveIDs(t, w.db, w.a.id, obsProject, "withoutkey")
 	assert.Zero(t, w.keyWorkLeft(t), "a key request or its message is left")
 }
