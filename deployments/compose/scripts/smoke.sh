@@ -128,6 +128,8 @@ check mcp-proxies "$(pick 200 501)" "$(code "${A[@]}" "$GWR/mcp-proxies")"
 check agent-deployments "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/deployments?project=$P")"
 check agent-config "$(pick 200 501)" "$(code "${A[@]}" "$GWR/agents/$AG/configurations?project=$P")"
 check catalog "$(pick 200 501)" "$(code "${A[@]}" "$GWR/catalog")"
+check budgets "$(pick 200 501)" "$(code "${A[@]}" "$GWR/budgets")"
+check costs "$(pick 200 501)" "$(code "${A[@]}" "$GWR/costs")"
 # The bundled gateway's controller connects over the internal WebSocket.
 if [ "$DIST" = amp ]; then
   connected=no

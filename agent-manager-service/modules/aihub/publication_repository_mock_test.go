@@ -20,7 +20,7 @@ import (
 //			ContentKindsFunc: func(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error) {
 //				panic("mock out the ContentKinds method")
 //			},
-//			CreateDraftFunc: func(ctx context.Context, p *Publication) error {
+//			CreateDraftFunc: func(ctx context.Context, p *Publication, match ListingMatch) error {
 //				panic("mock out the CreateDraft method")
 //			},
 //			DeleteByItemFunc: func(ctx context.Context, orgID string, itemID uuid.UUID) error {
@@ -47,7 +47,7 @@ import (
 //			PromoteFunc: func(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time, actor string) (*Publication, bool, error) {
 //				panic("mock out the Promote method")
 //			},
-//			PutDraftContentFunc: func(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string) error {
+//			PutDraftContentFunc: func(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time) (time.Time, error) {
 //				panic("mock out the PutDraftContent method")
 //			},
 //			UpdateDraftFunc: func(ctx context.Context, p *Publication, readAt time.Time) error {
@@ -64,7 +64,7 @@ type PublicationRepositoryMock struct {
 	ContentKindsFunc func(ctx context.Context, orgID string, publicationID uuid.UUID) ([]string, error)
 
 	// CreateDraftFunc mocks the CreateDraft method.
-	CreateDraftFunc func(ctx context.Context, p *Publication) error
+	CreateDraftFunc func(ctx context.Context, p *Publication, match ListingMatch) error
 
 	// DeleteByItemFunc mocks the DeleteByItem method.
 	DeleteByItemFunc func(ctx context.Context, orgID string, itemID uuid.UUID) error
@@ -91,7 +91,7 @@ type PublicationRepositoryMock struct {
 	PromoteFunc func(ctx context.Context, orgID string, draftID uuid.UUID, readAt time.Time, actor string) (*Publication, bool, error)
 
 	// PutDraftContentFunc mocks the PutDraftContent method.
-	PutDraftContentFunc func(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string) error
+	PutDraftContentFunc func(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time) (time.Time, error)
 
 	// UpdateDraftFunc mocks the UpdateDraft method.
 	UpdateDraftFunc func(ctx context.Context, p *Publication, readAt time.Time) error
@@ -113,6 +113,8 @@ type PublicationRepositoryMock struct {
 			Ctx context.Context
 			// P is the p argument value.
 			P *Publication
+			// Match is the match argument value.
+			Match ListingMatch
 		}
 		// DeleteByItem holds details about calls to the DeleteByItem method.
 		DeleteByItem []struct {
@@ -216,6 +218,8 @@ type PublicationRepositoryMock struct {
 			C *Content
 			// Actor is the actor argument value.
 			Actor string
+			// ReadAt is the readAt argument value.
+			ReadAt *time.Time
 		}
 		// UpdateDraft holds details about calls to the UpdateDraft method.
 		UpdateDraft []struct {
@@ -282,21 +286,23 @@ func (mock *PublicationRepositoryMock) ContentKindsCalls() []struct {
 }
 
 // CreateDraft calls CreateDraftFunc.
-func (mock *PublicationRepositoryMock) CreateDraft(ctx context.Context, p *Publication) error {
+func (mock *PublicationRepositoryMock) CreateDraft(ctx context.Context, p *Publication, match ListingMatch) error {
 	if mock.CreateDraftFunc == nil {
 		panic("PublicationRepositoryMock.CreateDraftFunc: method is nil but PublicationRepository.CreateDraft was just called")
 	}
 	callInfo := struct {
-		Ctx context.Context
-		P   *Publication
+		Ctx   context.Context
+		P     *Publication
+		Match ListingMatch
 	}{
-		Ctx: ctx,
-		P:   p,
+		Ctx:   ctx,
+		P:     p,
+		Match: match,
 	}
 	mock.lockCreateDraft.Lock()
 	mock.calls.CreateDraft = append(mock.calls.CreateDraft, callInfo)
 	mock.lockCreateDraft.Unlock()
-	return mock.CreateDraftFunc(ctx, p)
+	return mock.CreateDraftFunc(ctx, p, match)
 }
 
 // CreateDraftCalls gets all the calls that were made to CreateDraft.
@@ -304,12 +310,14 @@ func (mock *PublicationRepositoryMock) CreateDraft(ctx context.Context, p *Publi
 //
 //	len(mockedPublicationRepository.CreateDraftCalls())
 func (mock *PublicationRepositoryMock) CreateDraftCalls() []struct {
-	Ctx context.Context
-	P   *Publication
+	Ctx   context.Context
+	P     *Publication
+	Match ListingMatch
 } {
 	var calls []struct {
-		Ctx context.Context
-		P   *Publication
+		Ctx   context.Context
+		P     *Publication
+		Match ListingMatch
 	}
 	mock.lockCreateDraft.RLock()
 	calls = mock.calls.CreateDraft
@@ -670,7 +678,7 @@ func (mock *PublicationRepositoryMock) PromoteCalls() []struct {
 }
 
 // PutDraftContent calls PutDraftContentFunc.
-func (mock *PublicationRepositoryMock) PutDraftContent(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string) error {
+func (mock *PublicationRepositoryMock) PutDraftContent(ctx context.Context, orgID string, draftID uuid.UUID, kind string, c *Content, actor string, readAt *time.Time) (time.Time, error) {
 	if mock.PutDraftContentFunc == nil {
 		panic("PublicationRepositoryMock.PutDraftContentFunc: method is nil but PublicationRepository.PutDraftContent was just called")
 	}
@@ -681,6 +689,7 @@ func (mock *PublicationRepositoryMock) PutDraftContent(ctx context.Context, orgI
 		Kind    string
 		C       *Content
 		Actor   string
+		ReadAt  *time.Time
 	}{
 		Ctx:     ctx,
 		OrgID:   orgID,
@@ -688,11 +697,12 @@ func (mock *PublicationRepositoryMock) PutDraftContent(ctx context.Context, orgI
 		Kind:    kind,
 		C:       c,
 		Actor:   actor,
+		ReadAt:  readAt,
 	}
 	mock.lockPutDraftContent.Lock()
 	mock.calls.PutDraftContent = append(mock.calls.PutDraftContent, callInfo)
 	mock.lockPutDraftContent.Unlock()
-	return mock.PutDraftContentFunc(ctx, orgID, draftID, kind, c, actor)
+	return mock.PutDraftContentFunc(ctx, orgID, draftID, kind, c, actor, readAt)
 }
 
 // PutDraftContentCalls gets all the calls that were made to PutDraftContent.
@@ -706,6 +716,7 @@ func (mock *PublicationRepositoryMock) PutDraftContentCalls() []struct {
 	Kind    string
 	C       *Content
 	Actor   string
+	ReadAt  *time.Time
 } {
 	var calls []struct {
 		Ctx     context.Context
@@ -714,6 +725,7 @@ func (mock *PublicationRepositoryMock) PutDraftContentCalls() []struct {
 		Kind    string
 		C       *Content
 		Actor   string
+		ReadAt  *time.Time
 	}
 	mock.lockPutDraftContent.RLock()
 	calls = mock.calls.PutDraftContent

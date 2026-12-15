@@ -66,6 +66,10 @@ const (
 func serve(ctx context.Context, config func(string) string, log *slog.Logger) error {
 	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
+	config, err := coreHostDefaults(config)
+	if err != nil {
+		return err
+	}
 	b := backends.Pick(config)
 	if b == nil {
 		return fmt.Errorf("observability: no trace store configured: set %s", backends.Keys())
@@ -93,6 +97,9 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 	session, err := newSession(config, log)
 	if err != nil {
 		return err
+	}
+	if config("query.keys-url") == "" {
+		return coreAddressNotSet("query.keys-url")
 	}
 	keysURL, err := urlSetting(config, "query.keys-url")
 	if err != nil {
@@ -203,6 +210,43 @@ func intSetting(config func(string) string, key string, def, most int) (int, err
 	return n, nil
 }
 
+// coreHostDefaults fills the addresses query.core-host stands for where unset.
+func coreHostDefaults(config func(string) string) (func(string) string, error) {
+	host := config("query.core-host")
+	if host == "" {
+		return config, nil
+	}
+	if !bareHost(host) {
+		return nil, fmt.Errorf("observability: %s must be a host name alone, with no scheme, port or path", backends.EnvName("query.core-host"))
+	}
+	derived := map[string]string{
+		"query.heartbeat-url":   "https://" + host + ":9243/api/internal/v1/workloads/heartbeat",
+		"query.keys-url":        "https://" + host + "/auth/external/jwks.json",
+		"query.allowed-origins": "https://" + strings.ToLower(host),
+	}
+	return func(key string) string { return cmp.Or(config(key), derived[key]) }, nil
+}
+
+// bareHost reports whether v is dot-separated labels of letters, digits and hyphens.
+func bareHost(v string) bool {
+	for label := range strings.SplitSeq(v, ".") {
+		if label == "" || label[0] == '-' || label[len(label)-1] == '-' {
+			return false
+		}
+		for _, r := range label {
+			if r > unicode.MaxASCII || (!unicode.IsLetter(r) && !unicode.IsDigit(r) && r != '-') {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// coreAddressNotSet is the error for a core address that no key sets.
+func coreAddressNotSet(key string) error {
+	return fmt.Errorf("observability: %s is not set: set it, or %s to Agent Manager's host name", backends.EnvName(key), backends.EnvName("query.core-host"))
+}
+
 // version is reported in heartbeats; the image sets it at build time.
 var version = "dev"
 
@@ -212,7 +256,7 @@ var version = "dev"
 func newSession(config func(string) string, log *slog.Logger) (*query.Session, error) {
 	heartbeat := config("query.heartbeat-url")
 	if heartbeat == "" {
-		return nil, fmt.Errorf("observability: %s is not set", backends.EnvName("query.heartbeat-url"))
+		return nil, coreAddressNotSet("query.heartbeat-url")
 	}
 	skipVerify, err := coreSkipVerify(config)
 	if err != nil {
@@ -279,13 +323,10 @@ func userTokens(config func(string) string) (users query.UserTokens, idp identit
 	return users, idp, fmt.Errorf("observability: %s names an identity provider and other issuers, so set %s to the keys address they share", backends.EnvName(issuerKey), backends.EnvName(keysKey))
 }
 
-// urlSetting is the URL in key, which must be set to one keys can be
-// downloaded from.
+// urlSetting is the URL in key, which must be one keys can be downloaded
+// from.
 func urlSetting(config func(string) string, key string) (string, error) {
 	v := config(key)
-	if v == "" {
-		return "", fmt.Errorf("observability: %s is not set", backends.EnvName(key))
-	}
 	if err := query.CheckKeysURL(v); err != nil {
 		return "", fmt.Errorf("observability: %s %w", backends.EnvName(key), err)
 	}

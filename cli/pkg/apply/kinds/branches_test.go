@@ -213,7 +213,7 @@ func TestMcpServerUpdateAndDelete(t *testing.T) {
 		t.Fatalf("writes = %v", got)
 	}
 	act, err := h.Delete(context.Background(), d, true)
-	if err != nil || act != apply.WouldDelete || s.count("DELETE /mcp-servers/github-server") != 0 {
+	if err != nil || act != apply.Deleted || s.count("DELETE /mcp-servers/github-server") != 0 {
 		t.Fatalf("dry = %v, %v", act, err)
 	}
 	act, err = h.Delete(context.Background(), d, false)
@@ -243,7 +243,7 @@ func TestMcpProxyDeleteDryRunAndAbsent(t *testing.T) {
 	})
 	h := NewMcpProxy(c)
 	d := mcpProxyDoc(mcpProxySpec())
-	if act, err := h.Delete(context.Background(), d, true); err != nil || act != apply.WouldDelete {
+	if act, err := h.Delete(context.Background(), d, true); err != nil || act != apply.Deleted {
 		t.Fatalf("dry = %v, %v", act, err)
 	}
 	if act, err := h.Delete(context.Background(), d, false); err != nil || act != apply.Absent {

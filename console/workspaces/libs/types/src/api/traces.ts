@@ -162,6 +162,9 @@ export interface AmpAttributes {
   data?: LLMData | ToolData | EmbeddingData | RetrieverData | AgentData | CrewAITaskData;
 }
 
+/** Who sent a span: an agent, or an AI gateway through the gateway intake. */
+export type SpanSource = "agent" | "gateway";
+
 export interface Span {
   traceId?: string;
   spanId: string;
@@ -179,6 +182,8 @@ export interface Span {
   ampAttributes?: AmpAttributes;
   /** The span's own token usage, from the span list; absent when it reports none. */
   tokenUsage?: LLMTokenUsage;
+  /** Absent from servers that don't send it; treat that as "agent". */
+  source?: SpanSource;
 }
 
 /** Lightweight span row from GET /api/v1/traces/{traceId}/spans (no attributes). */
@@ -194,6 +199,7 @@ export interface TraceSpanSummary {
   statusMessage?: string;
   /** The span's own token usage; absent when it reports none. */
   tokenUsage?: LLMTokenUsage;
+  source?: SpanSource;
 }
 
 export interface TraceSpanSummaryListResponse {

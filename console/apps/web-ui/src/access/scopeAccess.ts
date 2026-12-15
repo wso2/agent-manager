@@ -113,6 +113,10 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   api_portal_create: apiPortal.create,
   api_portal_update: apiPortal.update,
   api_portal_delete: apiPortal.delete,
+  api_portal_publications_read: { anyOf: [portalScope('publication', 'read')] },
+  api_portal_draft_read: { anyOf: [portalScope('publication', 'draft_read')] },
+  api_portal_draft_update: { anyOf: [portalScope('publication', 'draft_update')] },
+  api_portal_mcp_proxy_publish: { anyOf: [portalScope('publication', 'mcp_proxy_publish')] },
   // Webhook secrets: the AI Hub's own scopes (amp:ai_hub:webhook_secret:<action>).
   webhook_secret_read: { anyOf: ['amp:ai_hub:webhook_secret:read'] },
   webhook_secret_create: { anyOf: ['amp:ai_hub:webhook_secret:create'] },
@@ -123,6 +127,14 @@ export const SCOPE_RULES: Record<keyof FeatureAccessConfig, ScopeRule> = {
   monitor_read: monitor.read,
   monitor_write: monitor.write,
   monitor_execute: { anyOf: ['amp:monitor:execute'] },
+
+  // Cost management: cost read opens the dashboard, cost panels, budgets and prices. Each budget
+  // action has its own scope, as for subscription plans: a role that may only update budgets
+  // doesn't get the create page.
+  cost_read: { anyOf: [gatewayScope('cost', 'read')] },
+  budget_create: { anyOf: [gatewayScope('budget', 'create')] },
+  budget_update: { anyOf: [gatewayScope('budget', 'update')] },
+  budget_delete: { anyOf: [gatewayScope('budget', 'delete')] },
   // The Users page has no read scope of its own; either member scope opens it.
   member_read: { anyOf: members },
   member_invite: { anyOf: ['amp:org:invite_member'] },

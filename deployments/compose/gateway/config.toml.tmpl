@@ -133,6 +133,15 @@ format = "json"
 [controller.metrics]
 enabled = false
 port = 9091
+# Spend limits on LLM traffic, and what every LLM request costs, reported to Agent Manager.
+# This gateway runs alone, so the counters stay in the controller's memory; turn on [redis]
+# for spend that survives a restart, or for several gateways that share one total.
+[ai_cost.tracking]
+enabled = true
+
+[ai_cost.budgets]
+enabled = true
+
 [policy_engine]
 tracing_service_name = "policy-engine"
 [policy_engine.request_body]
@@ -223,3 +232,11 @@ enabled = false
 artifacts_dir = "/etc/api-platform-gateway/immutable_gateway/artifacts"
 [mcp]
 append_resource_path_to_backend = false
+# Off in the shared file, so the router makes no spans. On in gateway-runtime.toml,
+# so the policy engine sends its spans to the observability collector's port 4319
+# with the gateway key from OTEL_EXPORTER_OTLP_TRACES_HEADERS.
+[tracing]
+enabled = {{GATEWAY_TRACING}}
+endpoint = "otel-collector:4319"
+insecure = true
+sampling_rate = 1.0

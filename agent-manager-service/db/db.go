@@ -127,7 +127,9 @@ func Open(dbCfg config.DatabaseConfig, cfg config.POSTGRESQL) (*gorm.DB, error) 
 		logger.Config{
 			SlowThreshold:             time.Duration(cfg.SlowThresholdMilliseconds) * time.Millisecond,
 			IgnoreRecordNotFoundError: true,
-			LogLevel:                  logger.Warn,
+			// Identity values also occur in internal event payloads. Keep SQL shape and timing, never parameters.
+			ParameterizedQueries: true,
+			LogLevel:             logger.Warn,
 		},
 	)
 

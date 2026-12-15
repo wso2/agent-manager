@@ -120,6 +120,8 @@ type SpanSummary struct {
 	StatusMessage string    `json:"statusMessage,omitempty"`
 	// TokenUsage is the span's own token usage; left out when it reports none.
 	TokenUsage *LLMTokenUsage `json:"tokenUsage,omitempty"`
+	// Source is "gateway" for a gateway's span, else "agent".
+	Source string `json:"source"`
 }
 
 // Span is one span with its attributes.
@@ -138,6 +140,8 @@ type Span struct {
 	Attributes      map[string]any `json:"attributes,omitempty"`
 	Resource        map[string]any `json:"resource,omitempty"`
 	AmpAttributes   *AmpAttributes `json:"ampAttributes,omitempty"`
+	// Source is "gateway" for a gateway's span, else "agent".
+	Source string `json:"source"`
 }
 
 // AmpAttributes are the attributes Agent Manager derives for a span.
