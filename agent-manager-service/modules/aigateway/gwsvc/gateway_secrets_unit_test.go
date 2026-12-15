@@ -91,6 +91,29 @@ func newSecretFixture(t *testing.T, delivery string) secretFixture {
 	return secretFixture{svc: svc, secrets: secrets, ref: ref}
 }
 
+func TestGatewayWithoutDeliverySettingUsesReferences(t *testing.T) {
+	for _, properties := range []map[string]interface{}{nil, {}, {"region": "eu"}} {
+		f := newSecretFixture(t, gwmodels.SecretDeliveryReference)
+		repo := gatewayWithDelivery(gwmodels.SecretDeliveryReference)
+		repo.GetByUUIDFunc = func(string) (*gwmodels.Gateway, error) {
+			return &gwmodels.Gateway{OUID: "ou-1", Properties: properties}, nil
+		}
+		f.svc.gatewayRepo = repo
+		ctx := t.Context()
+		got, err := f.svc.GetActiveAgentDeploymentByGateway(ctx, testArtifactID, "ou-1", "gw-1")
+		require.NoError(t, err)
+		listed, err := f.svc.ListGatewaySecrets(ctx, "ou-1", "gw-1", false)
+		require.NoError(t, err)
+		require.Len(t, listed, 1)
+		assert.Nil(t, listed[0].Value)
+		assert.NotContains(t, got[testArtifactID], "s3cret")
+		assert.Contains(t, got[testArtifactID], secretPlaceholder(listed[0].Handle))
+		value, err := f.svc.GetGatewaySecretValue(ctx, "ou-1", "gw-1", listed[0].Handle)
+		require.NoError(t, err)
+		assert.Equal(t, "s3cret", value)
+	}
+}
+
 func TestReferenceDeliverySendsAPlaceholderTheGatewayCanFetch(t *testing.T) {
 	f := newSecretFixture(t, gwmodels.SecretDeliveryReference)
 	ctx := context.Background()

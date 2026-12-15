@@ -146,7 +146,7 @@ func Load(get func(key string) string) (Settings, error) {
 			Token:             strings.TrimSpace(r.str("DEFAULT_GATEWAY_TOKEN", "")),
 			TokenFile:         r.str("DEFAULT_GATEWAY_TOKEN_FILE", ""),
 			SpanKeyFile:       strings.TrimSpace(r.str("DEFAULT_GATEWAY_SPAN_KEY_FILE", "")),
-			SecretDelivery:    strings.TrimSpace(r.str("DEFAULT_GATEWAY_SECRET_DELIVERY", "inline")),
+			SecretDelivery:    strings.TrimSpace(r.str("DEFAULT_GATEWAY_SECRET_DELIVERY", "reference")),
 		},
 		SpanKeysFile:         strings.TrimSpace(r.str("SPAN_KEYS_FILE", "")),
 		A2ACardFetchDialAddr: r.str("A2A_CARD_FETCH_DIAL_ADDR", ""),

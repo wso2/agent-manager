@@ -55,7 +55,7 @@ const (
 )
 
 // Secret delivery: how a gateway receives the credentials its artifacts use. Stored in the gateway's properties
-// under SecretDeliveryProperty; absent means inline.
+// under SecretDeliveryProperty; absent means reference.
 const (
 	// SecretDeliveryProperty is the gateway property naming its secret delivery.
 	SecretDeliveryProperty = "secretDelivery"
@@ -67,12 +67,12 @@ const (
 	SecretDeliveryReference = "reference"
 )
 
-// SecretDelivery is the gateway's secret delivery, inline unless its properties say reference.
+// SecretDelivery only embeds credentials when the gateway explicitly opts into inline delivery.
 func (g *Gateway) SecretDelivery() string {
-	if v, ok := g.Properties[SecretDeliveryProperty].(string); ok && v == SecretDeliveryReference {
-		return SecretDeliveryReference
+	if v, ok := g.Properties[SecretDeliveryProperty].(string); ok && v == SecretDeliveryInline {
+		return SecretDeliveryInline
 	}
-	return SecretDeliveryInline
+	return SecretDeliveryReference
 }
 
 // ValidSecretDelivery reports whether v names a secret delivery.

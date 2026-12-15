@@ -26,6 +26,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"testing"
 
 	"github.com/google/uuid"
@@ -234,4 +235,16 @@ func TestINTRoutesAPISubscriptionsAreEmpty(t *testing.T) {
 	subs := expectInto[[]map[string]any](t, a.call(http.MethodGet, "/apis/"+uuid.NewString()+"/subscriptions", nil), http.StatusOK)
 	require.Empty(t, subs)
 	require.NotNil(t, subs, "an empty JSON array, not null")
+}
+
+// pullSecret follows the same placeholder the gateway receives in a deployment.
+func (a *intAPI) pullSecret(placeholder, token string) string {
+	a.t.Helper()
+	match := regexp.MustCompile(`^{{ secret "(amp-[a-f0-9]+-[a-f0-9]+)" }}$`).FindStringSubmatch(placeholder)
+	require.Len(a.t, match, 2, "expected a secret reference in the artifact")
+	rec := a.call(http.MethodGet, "/secrets/"+match[1]+"/value", nil, intKey(token))
+	require.Equal(a.t, "no-store", rec.Header().Get("Cache-Control"))
+	return expectInto[struct {
+		Value string `json:"value"`
+	}](a.t, rec, http.StatusOK).Value
 }

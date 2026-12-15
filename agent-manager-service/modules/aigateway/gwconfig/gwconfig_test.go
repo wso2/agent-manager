@@ -38,6 +38,12 @@ func TestDefaults(t *testing.T) {
 	assert.Equal(t, "*", s.AgentCORS.AllowOrigin)
 	assert.Equal(t, 5*time.Second, s.BudgetUsageFlush)
 	assert.Empty(t, s.DefaultGateway.Name, "no default gateway unless named")
+	assert.Equal(t, "reference", s.DefaultGateway.SecretDelivery)
+}
+
+func TestDefaultGatewayAllowsExplicitInlineDelivery(t *testing.T) {
+	s, err := Load(from(map[string]string{"DEFAULT_GATEWAY_SECRET_DELIVERY": "inline"}))
+	require.NoError(t, err)
 	assert.Equal(t, "inline", s.DefaultGateway.SecretDelivery)
 }
 

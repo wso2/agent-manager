@@ -142,7 +142,7 @@ func TestUpstreamChangeRedeploysEveryPlacement(t *testing.T) {
 			15*time.Second, 100*time.Millisecond, "gateway %s gets one more deployment", gatewayID)
 		pulled := a.pull(uid, key)
 		require.Equal(t, "https://u2.example.com/v1", pulled.Spec.Upstream.URL)
-		require.Equal(t, "Bearer sk-pulled", pulled.Spec.Upstream.Auth.Value, "the credential is read at pull")
+		require.Equal(t, "Bearer sk-pulled", a.pullSecret(pulled.Spec.Upstream.Auth.Value, key))
 	}
 }
 
@@ -176,7 +176,7 @@ func TestRestoreRendersAgainstTheCurrentUpstream(t *testing.T) {
 	pulled := a.pull(uid, a.token)
 	require.Equal(t, "/first", pulled.Spec.Context, "the restored deployment's own gateway settings")
 	require.Equal(t, "https://u2.example.com/v1", pulled.Spec.Upstream.URL, "the current upstream")
-	require.Equal(t, "Bearer sk-pulled", pulled.Spec.Upstream.Auth.Value)
+	require.Equal(t, "Bearer sk-pulled", a.pullSecret(pulled.Spec.Upstream.Auth.Value, a.token))
 	require.Equal(t, "openai", pulled.Spec.Template)
 }
 

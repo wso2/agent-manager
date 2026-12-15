@@ -125,9 +125,11 @@ A gateway sends its spans to the observability collector with a gateway key, a s
 
 ## How credentials reach the gateway
 
-The gateway property `secretDelivery` controls how Agent Manager delivers upstream credentials for LLM providers, LLM proxies, MCP servers and A2A agents. Existing gateways default to `inline`, which places the credential in the artifact's auth value.
+The gateway property `secretDelivery` controls how Agent Manager delivers upstream credentials for LLM providers, LLM proxies, MCP servers and A2A agents. New and existing gateways without this property use `reference`. The bundled Compose gateway configures AES-GCM encryption and persists its key. For self-hosted gateways, verify secret sync support and configure a persistent encryption key before upgrading.
 
-Set `properties.secretDelivery` to `reference` when registering or updating a gateway to keep credentials out of fetched artifacts. Configure the gateway's encryption provider before enabling this mode. For the bundled gateway, set `default_gateway_secret_delivery` under `config` in the `modules` entry named `ai-gateway` in `amp.yaml` or `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY` in the service environment. On each startup the service overwrites the bundled gateway’s stored delivery mode with this setting, which defaults to `inline`.
+For a legacy gateway that cannot resolve references, explicitly set `properties.secretDelivery` to `inline` when registering or updating it. This places plaintext credentials in fetched artifacts and can persist them in the gateway database. The bundled gateway takes its mode from `default_gateway_secret_delivery` under `config` in the `modules` entry named `ai-gateway` in `amp.yaml`, or from `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY`. The service reapplies this setting at startup.
+
+Redeploy existing artifacts to replace inline credentials with references. The change does not erase plaintext from historical records or backups. Rotate previously exposed credentials and revoke the old values after rollout.
 
 In reference mode the gateway receives a placeholder such as `{{ secret "amp-<id>-<version>" }}`. It uses its registration token to call two endpoints.
 

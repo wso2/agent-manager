@@ -203,7 +203,7 @@ func TestDefaultGatewaySeederAppliesSecretDelivery(t *testing.T) {
 	cfg.SecretDelivery = gwmodels.SecretDeliveryReference
 	gw := &gwmodels.Gateway{
 		UUID: uuid.New(), OUID: seedOUID, Name: "default", Vhost: cfg.Vhost,
-		Properties: map[string]interface{}{"region": "eu"},
+		Properties: map[string]interface{}{"region": "eu", gwmodels.SecretDeliveryProperty: gwmodels.SecretDeliveryInline},
 	}
 	salt, _ := generateSalt()
 	existing := &gwmodels.GatewayToken{GatewayUUID: gw.UUID, TokenHash: hashToken(token, salt), Salt: hexOf(salt)}
