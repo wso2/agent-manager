@@ -83,12 +83,16 @@ func loadSettings(strict bool) {
 	}
 	// The server settings are required only when the database is a server.
 	readServerString := r.readOptionalString
-	if config.Database.Driver == DBDriverPostgres {
+	if config.Database.Driver == DBDriverPostgres || config.Database.Driver == DBDriverSQLServer {
 		readServerString = func(key, _ string) string { return r.readRequiredString(key) }
 	}
-	config.POSTGRESQL = POSTGRESQL{
+	defaultPort := int64(5432)
+	if config.Database.Driver == DBDriverSQLServer {
+		defaultPort = 1433
+	}
+	config.DBServer = DBServer{
 		Host:     readServerString("DB_HOST", ""),
-		Port:     int(r.readOptionalInt64("DB_PORT", 5432)),
+		Port:     int(r.readOptionalInt64("DB_PORT", defaultPort)),
 		User:     readServerString("DB_USER", ""),
 		Password: readServerString("DB_PASSWORD", ""),
 		DBName:   readServerString("DB_NAME", ""),
@@ -98,7 +102,7 @@ func loadSettings(strict bool) {
 		SSLMode:     strings.TrimSpace(r.readOptionalString("DB_SSL_MODE", "")),
 		SSLRootCert: strings.TrimSpace(r.readOptionalString("DB_SSL_ROOT_CERT", "")),
 	}
-	config.POSTGRESQL.DbConfigs = DbConfigs{
+	config.DBServer.DbConfigs = DbConfigs{
 		// gorm configs
 		SkipDefaultTransaction:    r.readOptionalBool("GORM_SKIP_DEFAULT_TRANSACTION", true),
 		SlowThresholdMilliseconds: r.readOptionalInt64("GORM_SLOW_THRESHOLD_MILLISECONDS", 200),
@@ -375,7 +379,7 @@ func loadSettings(strict bool) {
 	validatePublicURL("INTERNAL_SERVER_PUBLIC_URL", config.InternalServerPublicURL, r)
 	validateGrowthAnalyticsConfig(config)
 	validateDatabaseConfig(config, r)
-	validatePostgresTLSConfig(config, r)
+	validateDBTLSConfig(config, r)
 	validateSecretManagerConfig(config, r)
 
 	pendingErrors = nil
@@ -424,14 +428,40 @@ func requirePositive(r *configReader, fields ...positiveField) {
 
 func validateDatabaseConfig(cfg *Config, r *configReader) {
 	switch cfg.Database.Driver {
-	case DBDriverPostgres:
+	case DBDriverPostgres, DBDriverSQLServer:
 	case DBDriverSQLite:
 		if cfg.Database.SQLitePath == "" {
 			r.errors = append(r.errors, fmt.Errorf("DB_PATH is required when DB_DRIVER=%s", DBDriverSQLite))
 		}
 	default:
 		r.errors = append(r.errors, fmt.Errorf(
-			"DB_DRIVER %q is not supported (%s, %s)", cfg.Database.Driver, DBDriverPostgres, DBDriverSQLite,
+			"DB_DRIVER %q is not supported (%s, %s, %s)", cfg.Database.Driver, DBDriverPostgres, DBDriverSQLServer, DBDriverSQLite,
+		))
+	}
+}
+
+// validSQLServerSSLModes are the DB_SSL_MODE values the SQL Server connection maps onto the driver's encrypt settings
+// (see db.makeSQLServerConnString).
+var validSQLServerSSLModes = map[string]struct{}{
+	"disable":     {},
+	"require":     {},
+	"verify-full": {},
+	"strict":      {},
+}
+
+// validateDBTLSConfig checks DB_SSL_MODE against the values the configured driver accepts.
+func validateDBTLSConfig(cfg *Config, r *configReader) {
+	if cfg.Database.Driver != DBDriverSQLServer {
+		validatePostgresTLSConfig(cfg, r)
+		return
+	}
+	mode := strings.TrimSpace(cfg.DBServer.SSLMode)
+	if mode == "" {
+		return
+	}
+	if _, ok := validSQLServerSSLModes[mode]; !ok {
+		r.errors = append(r.errors, fmt.Errorf(
+			"DB_SSL_MODE %q is not valid for SQL Server (disable, require, verify-full, strict)", mode,
 		))
 	}
 }
@@ -440,7 +470,7 @@ func validatePostgresTLSConfig(cfg *Config, r *configReader) {
 	// loadEnvs already trims, so in the real flow this value is exactly what
 	// makeConnString puts in the DSN. Trimmed again here so the check holds for
 	// callers that build a Config directly rather than from the environment.
-	mode := strings.TrimSpace(cfg.POSTGRESQL.SSLMode)
+	mode := strings.TrimSpace(cfg.DBServer.SSLMode)
 	if mode == "" {
 		return
 	}

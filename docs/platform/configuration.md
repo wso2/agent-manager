@@ -58,15 +58,15 @@ Settings marked **Advanced** are tuning knobs (timeouts, pool sizes, reconcile a
 
 | Setting | amp.yaml | Default | Description |
 |---|---|---|---|
-| `DB_DRIVER` | `db.driver` | `sqlite, or postgres when DB_HOST is set` | sqlite or postgres. |
+| `DB_DRIVER` | `db.driver` | `sqlite, or postgres when DB_HOST is set` | sqlite, postgres or sqlserver. |
 | `DB_PATH` | `db.path` | `<data dir>/agent-manager.db` | The SQLite file. |
-| `DB_HOST` | `db.host` |  | PostgreSQL host. |
-| `DB_PORT` | `db.port` | `5432` | PostgreSQL port. |
-| `DB_USER` | `db.user` |  | PostgreSQL user. |
-| `DB_PASSWORD` | `db.password` |  | PostgreSQL password. **Secret.** |
-| `DB_NAME` | `db.name` |  | PostgreSQL database. |
-| `DB_SSL_MODE` | `db.ssl_mode` |  | PostgreSQL sslmode (disable, require, verify-full, ...); empty leaves the driver default. |
-| `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | PostgreSQL sslrootcert: a CA bundle path, or "system". |
+| `DB_HOST` | `db.host` |  | Database server host (PostgreSQL or SQL Server). |
+| `DB_PORT` | `db.port` | `5432 (postgres), 1433 (sqlserver)` | Database server port. |
+| `DB_USER` | `db.user` |  | Database server user. |
+| `DB_PASSWORD` | `db.password` |  | Database server password. **Secret.** |
+| `DB_NAME` | `db.name` |  | Database name on the server. |
+| `DB_SSL_MODE` | `db.ssl_mode` |  | TLS mode. PostgreSQL: its sslmode (disable, require, verify-full, ...). SQL Server: disable, require, verify-full or strict. Empty leaves the driver default. |
+| `DB_SSL_ROOT_CERT` | `db.ssl_root_cert` |  | CA bundle that verifies the server: a path, or "system" on PostgreSQL. |
 | `DB_MAX_IDLE_COUNT` | `db.max_idle_count` | `2` | Idle connections kept open; negative keeps none. **Advanced.** |
 | `DB_MAX_OPEN_COUNT` | `db.max_open_count` | `unlimited` | Most open connections. **Advanced.** |
 | `DB_MAX_IDLE_TIME_SECONDS` | `db.max_idle_time_seconds` |  | How long a connection may stay idle. **Advanced.** |

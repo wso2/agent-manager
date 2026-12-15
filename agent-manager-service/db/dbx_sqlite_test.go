@@ -31,7 +31,7 @@ import (
 
 func sqliteBaseline(t *testing.T) *gorm.DB {
 	t.Helper()
-	gormDB, err := db.Open(config.DatabaseConfig{Driver: config.DBDriverSQLite, SQLitePath: filepath.Join(t.TempDir(), "amp.db")}, config.POSTGRESQL{})
+	gormDB, err := db.Open(config.DatabaseConfig{Driver: config.DBDriverSQLite, SQLitePath: filepath.Join(t.TempDir(), "amp.db")}, config.DBServer{})
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		if sqlDB, err := gormDB.DB(); err == nil {

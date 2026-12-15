@@ -19,6 +19,7 @@ package connpool
 import (
 	"context"
 	"database/sql"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -46,6 +47,8 @@ type connPool struct {
 	retryParams RetryParams
 	// gate, when set, lets one writer run at a time, in the order they came (see WithWriterGate).
 	gate *writerGate
+	// jsonText sends json.RawMessage arguments as text (see WithJSONAsText).
+	jsonText bool
 }
 
 // ErrWriterBusy means a transaction waited longer than the writer gate allows for the one before it to end.
@@ -61,6 +64,14 @@ type Option func(*connPool)
 func WithWriterGate(wait time.Duration) Option {
 	return func(c *connPool) {
 		c.gate = &writerGate{wait: wait}
+	}
+}
+
+// WithJSONAsText sends json.RawMessage arguments as text. They are bytes in Go, which SQL Server takes as binary and
+// converts to text as UTF-16, so a JSON column refuses them.
+func WithJSONAsText() Option {
+	return func(c *connPool) {
+		c.jsonText = true
 	}
 }
 
@@ -106,7 +117,7 @@ func (c *connPool) BeginTx(ctx context.Context, opts *sql.TxOptions) (gorm.ConnP
 		release()
 		return nil, err
 	}
-	return &txPool{Tx: tx, db: c.DB, release: release}, nil
+	return &txPool{Tx: tx, db: c.DB, release: release, jsonText: c.jsonText}, nil
 }
 
 // isWrite reports a statement that writes, which waits for the writer gate like a transaction does. Reads run
@@ -246,7 +257,7 @@ func (c *connPool) ExecContext(ctx context.Context, query string, args ...interf
 	}
 	defer release()
 	retryErr := c.retry(ctx, "ExecContext", func() error {
-		result, err = c.DB.ExecContext(ctx, query, utcArgs(args)...)
+		result, err = c.DB.ExecContext(ctx, query, normalize(args, c.jsonText)...)
 		return err
 	})
 	if err == nil {
@@ -266,7 +277,7 @@ func (c *connPool) QueryContext(ctx context.Context, query string, args ...inter
 		defer release()
 	}
 	retryErr := c.retry(ctx, "QueryContext", func() error {
-		rows, err = c.DB.QueryContext(ctx, query, utcArgs(args)...)
+		rows, err = c.DB.QueryContext(ctx, query, normalize(args, c.jsonText)...)
 		return err
 	})
 	if err == nil {
@@ -292,12 +303,12 @@ func (c *connPool) QueryRowContext(ctx context.Context, query string, args ...in
 		}
 	}
 	_ = c.retry(ctx, "QueryRowContext", func() error {
-		val = c.DB.QueryRowContext(ctx, query, utcArgs(args)...)
+		val = c.DB.QueryRowContext(ctx, query, normalize(args, c.jsonText)...)
 		return val.Err()
 	})
 	if val == nil {
 		// Never run because ctx ended: the row carries ctx's error.
-		val = c.DB.QueryRowContext(ctx, query, utcArgs(args)...)
+		val = c.DB.QueryRowContext(ctx, query, normalize(args, c.jsonText)...)
 	}
 	return val
 }
@@ -376,8 +387,9 @@ const (
 // txPool is a transaction begun on the pool.
 type txPool struct {
 	*sql.Tx
-	db      *sql.DB
-	release func()
+	db       *sql.DB
+	release  func()
+	jsonText bool
 }
 
 // Commit ends the transaction and hands the writer turn on.
@@ -395,39 +407,48 @@ func (t *txPool) Rollback() error {
 func (t *txPool) GetDBConn() (*sql.DB, error) { return t.db, nil }
 
 func (t *txPool) ExecContext(ctx context.Context, query string, args ...interface{}) (sql.Result, error) {
-	return t.Tx.ExecContext(ctx, query, utcArgs(args)...)
+	return t.Tx.ExecContext(ctx, query, normalize(args, t.jsonText)...)
 }
 
 func (t *txPool) QueryContext(ctx context.Context, query string, args ...interface{}) (*sql.Rows, error) {
-	return t.Tx.QueryContext(ctx, query, utcArgs(args)...)
+	return t.Tx.QueryContext(ctx, query, normalize(args, t.jsonText)...)
 }
 
 func (t *txPool) QueryRowContext(ctx context.Context, query string, args ...interface{}) *sql.Row {
-	return t.Tx.QueryRowContext(ctx, query, utcArgs(args)...)
+	return t.Tx.QueryRowContext(ctx, query, normalize(args, t.jsonText)...)
 }
 
-// utcArgs converts time arguments to UTC. Every database stores the same instant either way, but SQLite keeps times
-// as text with their offset and compares them as text, which orders correctly only when every value is in one zone.
-func utcArgs(args []interface{}) []interface{} {
+// normalize converts arguments before they reach the driver. Times become UTC: every database stores the same instant
+// either way, but SQLite keeps times as text with their offset and compares them as text, which orders correctly only
+// when every value is in one zone. With jsonText, json.RawMessage becomes text (see WithJSONAsText); a nil one stays
+// NULL.
+func normalize(args []interface{}, jsonText bool) []interface{} {
 	out := args
 	for i, arg := range args {
-		var utc interface{}
+		var norm interface{}
 		switch v := arg.(type) {
 		case time.Time:
-			utc = v.UTC()
+			norm = v.UTC()
 		case *time.Time:
 			if v == nil {
 				continue
 			}
 			u := v.UTC()
-			utc = &u
+			norm = &u
+		case json.RawMessage:
+			if !jsonText {
+				continue
+			}
+			if v != nil {
+				norm = string(v)
+			}
 		default:
 			continue
 		}
 		if &out[0] == &args[0] {
 			out = append([]interface{}(nil), args...)
 		}
-		out[i] = utc
+		out[i] = norm
 	}
 	return out
 }
