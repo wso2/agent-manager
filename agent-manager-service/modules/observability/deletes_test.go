@@ -197,18 +197,32 @@ func TestLeaseTakesTheLeastTriedFirst(t *testing.T) {
 	assert.Len(t, seen, 3, "each delete is leased once before any is leased twice")
 }
 
-// TestAgentDeletedDeletesItsMonitors: a deleted agent's monitors go, with their evaluators; other agents' stay.
-func TestAgentDeletedDeletesItsMonitors(t *testing.T) {
+// hookCapture records the delete hooks the module registers.
+type hookCapture struct {
+	modkit.Hooks
+	hooks map[string]modkit.HookFunc
+}
+
+func (c hookCapture) OnDelete(resource string, phase modkit.Phase, h modkit.HookFunc) {
+	c.hooks[resource+"/"+string(phase)] = h
+}
+
+// TestAgentDeleteHookDeletesItsMonitors: the agent's Finalize hook deletes its monitors, with their evaluators; other agents' stay.
+func TestAgentDeleteHookDeletesItsMonitors(t *testing.T) {
 	w := newEvalWorld(t)
-	var a, b MonitorResponse
-	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &a))
+	var b MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("speed", eval("latency_performance", "Latency", nil)), nil))
 	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), &b))
 
-	d := deletes{db: func() *gorm.DB { return w.db }, log: slog.New(slog.DiscardHandler)}
-	event := agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)
-	require.NoError(t, d.agentDeleted(context.Background(), event))
-	require.NoError(t, d.agentDeleted(context.Background(), event), "a redelivery")
+	c := hookCapture{hooks: map[string]modkit.HookFunc{}}
+	module{}.DeleteHooks(c)
+	require.Len(t, c.hooks, 1)
+	hook := c.hooks[modkit.ResourceAgent+"/"+string(modkit.Finalize)]
+	require.NotNil(t, hook, "a Finalize hook on agents")
+	require.NoError(t, w.db.Transaction(func(tx *gorm.DB) error {
+		return hook(context.Background(), modkit.HookRequest{Resource: modkit.ResourceAgent, Action: modkit.ActionDelete, OrgID: orgA, ID: agent1, Tx: tx})
+	}))
 
 	var n int64
 	require.NoError(t, w.db.Table(monitorsTable).Where("org_id = ?", orgA).Count(&n).Error)
@@ -219,7 +233,5 @@ func TestAgentDeletedDeletesItsMonitors(t *testing.T) {
 	assert.Equal(t, int64(1), n, "orgB's agent keeps its monitor")
 	require.NoError(t, w.db.Table(monitorEvaluatorsTable).Where("monitor_id = ?", b.ID).Count(&n).Error)
 	assert.Equal(t, int64(1), n)
-	require.NoError(t, w.db.Table(spanDeletesTable).Where("org_id = ? AND agent_id = ?", orgA, agent1).Count(&n).Error)
-	assert.Equal(t, int64(1), n, "the span delete is still queued, once")
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, nil))
 }

@@ -19,6 +19,7 @@ package observability
 import (
 	"bytes"
 	"cmp"
+	"context"
 	"encoding/json"
 	"errors"
 	"math"
@@ -288,23 +289,27 @@ func (e evaluation) updateMonitor(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	now := dbx.Now()
-	fields := map[string]any{"updated_at": now}
-	if req.DisplayName != nil {
-		row.DisplayName, fields["display_name"] = *req.DisplayName, *req.DisplayName
-	}
-	if req.Description != nil {
-		row.Description, fields["description"] = *req.Description, *req.Description
-	}
-	err := checkMonitorFields(row)
-	if err == nil {
-		err = changeSchedule(&row, req, now, fields)
-	}
-	if e.refused(w, r, "changing the monitor", err) {
-		return
-	}
-	err = e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
-		// Locked first, so two changes at once can't both compare against the same saved evaluators.
+	err := e.db().WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// Locked and read again, so two changes at once each work from the saved monitor.
 		if err := dbx.LockRow(tx, monitorsTable, "updated_at", "org_id = ? AND id = ?", row.OrgID, row.ID); err != nil {
+			return err
+		}
+		var locked monitorRow
+		if err := tx.Where("org_id = ? AND id = ?", row.OrgID, row.ID).Take(&locked).Error; err != nil {
+			return err
+		}
+		row = locked
+		fields := map[string]any{"updated_at": now}
+		if req.DisplayName != nil {
+			row.DisplayName, fields["display_name"] = *req.DisplayName, *req.DisplayName
+		}
+		if req.Description != nil {
+			row.Description, fields["description"] = *req.Description, *req.Description
+		}
+		if err := checkMonitorFields(row); err != nil {
+			return err
+		}
+		if err := changeSchedule(&row, req, now, fields); err != nil {
 			return err
 		}
 		evalsChanged := false
@@ -388,6 +393,11 @@ func (e evaluation) deleteMonitor(w http.ResponseWriter, r *http.Request) {
 	}
 	auditMonitor(r, t, row, nil)
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// deleteAgentMonitors deletes a deleted agent's monitors through the delete's transaction; their evaluators go with them.
+func deleteAgentMonitors(_ context.Context, req modkit.HookRequest) error {
+	return req.Tx.Where("org_id = ? AND agent_id = ?", req.OrgID, req.ID).Delete(&monitorRow{}).Error
 }
 
 // startMonitor serves POST .../{monitorName}/start: a stopped future monitor is stored as started.
@@ -513,17 +523,19 @@ func setInterval(row *monitorRow, minutes int) error {
 
 // setWindow checks and sets a past monitor's window.
 func setWindow(row *monitorRow, start, end *time.Time, now time.Time) error {
-	switch {
-	case start == nil || end == nil:
+	if start == nil || end == nil {
 		return badRequest("traceStart and traceEnd are required for a past monitor")
-	case !end.After(*start):
+	}
+	// Cut to microseconds, as the database stores them, before the checks.
+	s, e := start.UTC().Truncate(time.Microsecond), end.UTC().Truncate(time.Microsecond)
+	switch {
+	case !e.After(s):
 		return badRequest("traceEnd must be after traceStart")
-	case end.After(now):
+	case e.After(now):
 		return badRequest("traceEnd must not be in the future")
-	case now.Sub(*start) > maxPastWindow:
+	case now.Sub(s) > maxPastWindow:
 		return badRequest("traceStart must be within the last 30 days")
 	}
-	s, e := start.UTC(), end.UTC()
 	row.TraceStart, row.TraceEnd = &s, &e
 	return nil
 }

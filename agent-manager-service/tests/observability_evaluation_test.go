@@ -406,7 +406,7 @@ func TestObservabilityJudgeConnection(t *testing.T) {
 	assert.NotContains(t, w.logs.String(), key, "no log line carries the key")
 }
 
-// TestObservabilityAgentDeleteDeletesItsMonitors: deleting an agent deletes its monitors and leaves another organization's.
+// TestObservabilityAgentDeleteDeletesItsMonitors: deleting an agent deletes its monitors, with the module on or off, and leaves another organization's.
 func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
@@ -428,9 +428,18 @@ func TestObservabilityAgentDeleteDeletesItsMonitors(t *testing.T) {
 
 	code, body := w.call(t, w.a.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
 	require.Equal(t, http.StatusNoContent, code, string(body))
-	eventually(t, "the deleted agent's monitors are gone", func() bool { return count("mod_observability_monitors", w.a.id) == 0 })
+	assert.Zero(t, count("mod_observability_monitors", w.a.id), "deleted in the agent's delete")
 	assert.Zero(t, count("mod_observability_monitor_evaluators", w.a.id))
 	assert.Equal(t, int64(1), count("mod_observability_monitors", w.b.id), "another organization's agent keeps its monitor")
 	assert.Equal(t, int64(1), count("mod_observability_monitor_evaluators", w.b.id))
 	eventually(t, "the span delete queued", func() bool { return count("mod_observability_span_deletes", w.a.id) == 1 })
+
+	// With the module off, an agent's delete still deletes its monitors.
+	w = w.restart()
+	code, body = w.call(t, w.b.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
+	require.Equal(t, http.StatusNoContent, code, string(body))
+	assert.Zero(t, count("mod_observability_monitors", w.b.id), "deleted while the module is off")
+	assert.Zero(t, count("mod_observability_monitor_evaluators", w.b.id))
+	w = w.restart(observability.Name)
+	eventually(t, "the span delete queued once the module is on", func() bool { return count("mod_observability_span_deletes", w.b.id) == 1 })
 }

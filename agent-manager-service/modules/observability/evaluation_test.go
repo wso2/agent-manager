@@ -436,6 +436,8 @@ func TestMonitorChecksItsEvaluators(t *testing.T) {
 	}
 	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPost, monitorsURL,
 		futureMonitor("m", eval("accuracy", "Same", nil), eval("clarity", "Same", nil)), nil), "two evaluators with one display name")
+	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPost, monitorsURL,
+		futureMonitor("m", eval("accuracy", "Same", nil), eval("clarity", "Same ", nil)), nil), "display names that differ by a trailing space")
 	assert.Equal(t, http.StatusBadRequest, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("m"), nil), "no evaluators")
 
 	var m MonitorResponse
@@ -654,6 +656,7 @@ func TestPastMonitorChange(t *testing.T) {
 	require.Len(t, m.Evaluators, 2)
 	assert.Equal(t, 0.5, m.Evaluators[1].Config["temperature"])
 	assert.True(t, m.TraceEnd.Equal(end.Add(-time.Minute)), m.TraceEnd)
+	assert.Equal(t, http.StatusBadRequest, patch(map[string]any{"traceStart": start, "traceEnd": start.Add(400 * time.Nanosecond)}), "a window under a microsecond")
 	assert.Equal(t, http.StatusBadRequest, patch(map[string]any{"evaluators": []any{eval("no-such-evaluator", "X", nil)}}))
 	_, evals := monitorState(t, w.db, id)
 	assert.Len(t, evals, 2, "a refused change keeps the evaluators")
@@ -664,6 +667,31 @@ func TestPastMonitorChange(t *testing.T) {
 	assert.Equal(t, http.StatusOK, patch(map[string]any{"samplingRate": 0.75}), "the old window isn't checked again")
 	assert.Equal(t, http.StatusOK, patch(map[string]any{"traceStart": oldStart, "traceEnd": oldEnd}), "nor when it's sent back unchanged")
 	assert.Equal(t, http.StatusBadRequest, patch(map[string]any{"traceEnd": oldEnd.Add(-time.Minute)}), "a changed window is checked")
+}
+
+// TestPastWindowChangesAtOnce: two changes at once, each naming one end, never save a window that ends before it starts.
+func TestPastWindowChangesAtOnce(t *testing.T) {
+	w := newEvalWorld(t)
+	now := time.Now().UTC().Truncate(time.Second)
+	start, end := now.Add(-4*time.Hour), now.Add(-time.Hour)
+	var m MonitorResponse
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, dev, http.MethodPost, monitorsURL, map[string]any{
+		"name": "window", "displayName": "Window", "type": "past", "evaluators": []any{eval("accuracy", "Accuracy", nil)}, "traceStart": start, "traceEnd": end,
+	}, &m))
+	// Each fits the saved window; the two together do not.
+	changes := []map[string]any{{"traceStart": now.Add(-2 * time.Hour)}, {"traceEnd": now.Add(-3 * time.Hour)}}
+	for range 10 {
+		require.NoError(t, w.db.Model(&monitorRow{}).Where("id = ?", m.ID).Updates(map[string]any{"trace_start": start, "trace_end": end}).Error)
+		codes := make([]int, len(changes))
+		var wg sync.WaitGroup
+		for i, body := range changes {
+			wg.Go(func() { codes[i] = w.call(t, orgA, dev, http.MethodPatch, monitorURL("window", ""), body, nil) })
+		}
+		wg.Wait()
+		assert.ElementsMatch(t, []int{http.StatusOK, http.StatusBadRequest}, codes, "the later change is checked against the earlier one")
+		row, _ := monitorState(t, w.db, m.ID)
+		assert.True(t, row.TraceEnd.After(*row.TraceStart), "the saved window ends after it starts")
+	}
 }
 
 // TestMonitorsAreOrgScoped: orgB never reaches orgA's monitors, even by the same project and agent names.

@@ -108,8 +108,10 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// DeleteHooks registers none: an agent's queued span delete is raised on agent.deleted.
-func (module) DeleteHooks(modkit.Hooks) {}
+// DeleteHooks deletes a deleted agent's monitors in the delete's transaction, with the module on or off.
+func (module) DeleteHooks(h modkit.Hooks) {
+	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, deleteAgentMonitors)
+}
 
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	warnStoreSettings(rt.Config, rt.Logger())

@@ -197,7 +197,7 @@ func (row judgeConnectionRow) response() JudgeConnectionResponse {
 func checkJudge(req JudgeConnectionRequest) error {
 	u, err := url.Parse(req.BaseURL)
 	switch {
-	case len(req.BaseURL) > maxJudgeURL || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" ||
+	case len(req.BaseURL) > maxJudgeURL || err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Hostname() == "" ||
 		u.User != nil || u.RawQuery != "" || u.ForceQuery || u.Fragment != "":
 		return badRequest("baseUrl must be an http(s) URL of at most 2048 characters, with no login, query or fragment")
 	case !lengthOK(req.Model, 1, maxJudgeModel) || strings.TrimSpace(req.Model) != req.Model || hasControl(req.Model):

@@ -482,7 +482,7 @@ The `observability` module is split as the AI Gateway is: the binary holds only 
 - declares observability-query as a required service workload with the scopes `traces.delete` and `health.report`; the collector sends no heartbeat, so it isn't declared, and its Health names it from observability-query's report;
 - queues a delete of a deleted agent's spans on `agent.deleted`, in its own table, which observability-query leases (`/internal/deletes/lease` and `/internal/deletes/done`) and runs as the store's cleaner login;
 - keeps observability-query's last report (`/internal/report`) and shows the newest in its Health;
-- owns the evaluation settings: custom evaluators, monitors and the judge connection, in its own tables and the module's secret store, with their own permissions and audit actions ([Evaluation settings](observability.md#evaluation-settings)). Nothing in the control part runs a monitor; a deleted agent's monitors are deleted on `agent.deleted`.
+- owns the evaluation settings: custom evaluators, monitors and the judge connection, in its own tables and the module's secret store, with their own permissions and audit actions ([Evaluation settings](observability.md#evaluation-settings)). Nothing in the control part runs a monitor; a deleted agent's monitors are deleted in the agent's delete, by a finalize hook, also while the module is off.
 
 It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
 
