@@ -79,7 +79,7 @@ func (module) Manifest() modkit.Manifest {
 		},
 		Subscribes: []string{
 			modkit.EventAgentDeleted, modkit.EventLLMProviderUpdated, modkit.EventLLMProviderDeleted,
-			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(),
+			modkit.EventMCPServerUpdated, subplanv1.SubscriptionChanged.Name(), spankeyv1.PlaneChanged.Name(),
 		},
 		AuditActions: gwaudit.Actions,
 		Manages: []string{
@@ -161,6 +161,17 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			gw.WebSocketController.UseTracing(gwtracing.New(gw.SpanKeys, rt.Logger()))
 		}
 	}
+	// An organization that moved to another observability plane has its old gateway keys dropped and its gateways
+	// sent the new plane's address, with a key that plane signed.
+	var planeKeys gwsvc.PlaneKeys
+	var tracingChanged func(ctx context.Context, tx *gorm.DB, gatewayID string) error
+	if gw.SpanKeys != nil {
+		planeKeys = gw.SpanKeys
+	}
+	if gw.EventHub != nil {
+		tracingChanged = gwsvc.NewGatewayEventsService(gw.EventHub).PublishTracingChanged
+	}
+	modkit.On(rt, spankeyv1.PlaneChanged, gwsvc.PlaneChangeHandler(planeKeys, gwrepo.NewGatewayRepo(rt.DB()), tracingChanged))
 	// The core reports how many MCP proxies offer a plan (offering doesn't lock it): it asks this module.
 	modkit.Provide(rt, subplanv1.Offers, gwsvc.NewPlanOffers(rt.DB()).ProxiesOffering)
 	// Each subscription change is pushed to the organization's gateways, for the MCP proxy it is to, after its

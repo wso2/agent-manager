@@ -87,6 +87,8 @@ type fakeIssuer struct {
 	nextID   string
 	block    chan struct{}
 	endpoint string
+	// noPlane makes the fake answer as the module does for an organization no plane serves.
+	noPlane bool
 }
 
 func newFakeIssuer() *fakeIssuer { return &fakeIssuer{keys: map[string]signedKey{}} }
@@ -147,6 +149,9 @@ func (f *fakeIssuer) CancelGatewayKeys(_ context.Context, _ *gorm.DB, c spankeyv
 func (f *fakeIssuer) GatewayEndpoint(context.Context, string) (string, error) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
+	if f.noPlane {
+		return "", spankeyv1.ErrNoPlane
+	}
 	return f.endpoint, nil
 }
 
@@ -759,6 +764,63 @@ func TestWithNoAddressForGatewaysTheConnectionGetsNoKey(t *testing.T) {
 	assert.ErrorIs(t, err, ErrNoGatewayEndpoint)
 	assert.Zero(t, issuer.asked())
 	assert.Empty(t, listed(t, svc, org, gw.UUID.String()))
+}
+
+func TestWithNoPlaneTheConnectionIsToldTracingOffAndNoKeyIsAsked(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	issuer := newFakeIssuer()
+	issuer.endpoint, issuer.noPlane = "http://otel-collector:4319", true
+	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+
+	target, err := svc.ConnectionTarget(ctx, org, gw.UUID.String())
+	require.NoError(t, err)
+	assert.Equal(t, Target{}, target)
+	assert.Zero(t, issuer.asked())
+	assert.Empty(t, listed(t, svc, org, gw.UUID.String()))
+}
+
+func TestWithNoPlaneTheRegisteredGatewayGetsNoKey(t *testing.T) {
+	ctx := context.Background()
+	org := dbtest.Org(t, db.GetDB())
+	gw := gwtest.Gateway(t, db.GetDB(), org, "both")
+	keyFile := filepath.Join(t.TempDir(), "span-key")
+	issuer := newFakeIssuer()
+	issuer.set(spankeyv1.ErrNoPlane)
+	svc := newService(t, gwconfig.DefaultGateway{Name: gw.Name, SpanKeyFile: keyFile}, org, issuer)
+
+	require.NoError(t, svc.EnsureBundled(ctx), "no plane is nothing to retry")
+	assert.NoFileExists(t, keyFile)
+	assert.Empty(t, listed(t, svc, org, gw.UUID.String()))
+}
+
+// TestAPlaneChangeDropsTheOrganizationsKeys: after an organization moves to another plane its keys leave the list,
+// each gateway's with one cancel of all its keys on the plane that serves it now, and another organization's stay.
+func TestAPlaneChangeDropsTheOrganizationsKeys(t *testing.T) {
+	ctx := context.Background()
+	org, other := dbtest.Org(t, db.GetDB()), dbtest.Org(t, db.GetDB())
+	gw1, gw2 := gwtest.Gateway(t, db.GetDB(), org, "both"), gwtest.Gateway(t, db.GetDB(), org, "both")
+	theirs := gwtest.Gateway(t, db.GetDB(), other, "both")
+	issuer := newFakeIssuer()
+	svc := newService(t, gwconfig.DefaultGateway{}, "", issuer)
+	for _, g := range []string{gw1.UUID.String(), gw1.UUID.String(), gw2.UUID.String()} {
+		_, err := svc.Make(ctx, org, g)
+		require.NoError(t, err)
+	}
+	kept, err := svc.Make(ctx, other, theirs.UUID.String())
+	require.NoError(t, err)
+
+	require.NoError(t, newService(t, gwconfig.DefaultGateway{}, "", nil).PlaneChanged(ctx, org), "with the module off nothing is done")
+	assert.Len(t, listed(t, svc, org, gw1.UUID.String()), 2)
+
+	require.NoError(t, svc.PlaneChanged(ctx, org))
+	assert.Empty(t, listed(t, svc, org, gw1.UUID.String()))
+	assert.Empty(t, listed(t, svc, org, gw2.UUID.String()))
+	assert.ElementsMatch(t, []spankeyv1.GatewayKeyCancel{{OrgID: org, GatewayID: gw1.UUID.String()}, {OrgID: org, GatewayID: gw2.UUID.String()}},
+		issuer.cancelsOf(org))
+	assert.Equal(t, []string{kept.ID}, listed(t, svc, other, theirs.UUID.String()))
+	assert.Empty(t, issuer.cancelsOf(other))
 }
 
 func TestWithObservabilityOffTheConnectionIsToldTracingOffAndNoKeyIsAsked(t *testing.T) {
