@@ -33,7 +33,8 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-type UnsetOptions struct {
+// DeleteOptions holds the dependencies and resolved inputs for "agent llm delete".
+type DeleteOptions struct {
 	IO           *iostreams.IOStreams
 	Prompter     prompter.Prompter
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
@@ -56,8 +57,10 @@ type UnsetResult struct {
 	Deleted bool   `json:"deleted"`
 }
 
-func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &UnsetOptions{
+// NewDeleteCmd builds "agent llm delete", which removes an agent's LLM
+// config. It is also registered as the deprecated "agent llm unset".
+func NewDeleteCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &DeleteOptions{
 		IO:           f.IOStreams,
 		Prompter:     f.Prompter,
 		Client:       f.AIGateway,
@@ -67,7 +70,7 @@ func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		Use:   "unset [agent] --name <config>",
+		Use:   "delete [agent] --name <config>",
 		Short: "Remove an LLM provider binding from an agent",
 		Long:  "Deletes the whole LLM configuration.",
 		Args:  cobra.MaximumNArgs(1),
@@ -83,7 +86,7 @@ func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
 			}
 			opts.Org, opts.Proj, opts.Scope = org, proj, scope
 			opts.AgentName = agent
-			return runUnset(cmd.Context(), opts)
+			return runDelete(cmd.Context(), opts)
 		},
 	}
 	cmd.Flags().StringVar(&opts.Name, "name", "", "Name of the LLM configuration (required)")
@@ -92,7 +95,7 @@ func NewUnsetCmd(f *cmdutil.Factory) *cobra.Command {
 	return cmd
 }
 
-func runUnset(ctx context.Context, o *UnsetOptions) error {
+func runDelete(ctx context.Context, o *DeleteOptions) error {
 	if err := cmdutil.ValidatePathParam("agent name", o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -118,10 +121,10 @@ func runUnset(ctx context.Context, o *UnsetOptions) error {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.NotFound, "no LLM configuration named %q for agent %q", o.Name, o.AgentName))
 	}
 
-	return runUnsetDelete(ctx, o, client, id)
+	return runDeleteConfig(ctx, o, client, id)
 }
 
-func runUnsetDelete(ctx context.Context, o *UnsetOptions, client *amsvc.ClientWithResponses, id openapi_types.UUID) error {
+func runDeleteConfig(ctx context.Context, o *DeleteOptions, client *amsvc.ClientWithResponses, id openapi_types.UUID) error {
 	resp, err := client.DeleteAgentModelConfigWithResponse(ctx, o.AgentName, id, &amsvc.DeleteAgentModelConfigParams{Project: o.Proj})
 	if err != nil {
 		return render.Error(o.IO, o.Scope, clierr.Newf(clierr.Transport, "%v", err))

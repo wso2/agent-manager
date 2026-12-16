@@ -39,8 +39,8 @@ const (
 	notFetchedYetLabel = "(not fetched yet)"
 )
 
-// GetOptions holds the dependencies and resolved inputs for card get.
-type GetOptions struct {
+// ShowOptions holds the dependencies and resolved inputs for card show.
+type ShowOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
 	AgentManager func(context.Context) (*amsvc.ClientWithResponses, error)
@@ -54,16 +54,16 @@ type GetOptions struct {
 	Scope     render.Scope
 }
 
-// CardStatus is the --json payload of card get.
+// CardStatus is the --json payload of card show.
 type CardStatus struct {
 	Card           *amsvc.AgentCardResponse `json:"card"`                     // nil when no card row exists
 	Proxy          *amsvc.A2AProxyResponse  `json:"proxy"`                    // nil when direct, internal or unknown
 	RoutingUnknown bool                     `json:"routingUnknown,omitempty"` // caller may not read the routing
 }
 
-// NewGetCmd returns the "agent card get" command.
-func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
-	opts := &GetOptions{
+// NewShowCmd returns the "agent card show" command.
+func NewShowCmd(f *cmdutil.Factory) *cobra.Command {
+	opts := &ShowOptions{
 		IO:           f.IOStreams,
 		Client:       f.AIGateway,
 		AgentManager: f.AgentManager,
@@ -73,7 +73,7 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		Use:   "get [agent]",
+		Use:   "show [agent]",
 		Short: "Show an agent's card and routing",
 		Args:  cobra.MaximumNArgs(1),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -87,14 +87,14 @@ func NewGetCmd(f *cmdutil.Factory) *cobra.Command {
 			}
 			opts.Org, opts.Proj, opts.AgentName = org, proj, agentName
 			opts.Scope = opts.MakeScope(org, proj, agentName)
-			return runGet(cmd.Context(), opts)
+			return runShow(cmd.Context(), opts)
 		},
 	}
 	cmd.ValidArgsFunction = completeAgentArg(f)
 	return cmd
 }
 
-func runGet(ctx context.Context, o *GetOptions) error {
+func runShow(ctx context.Context, o *ShowOptions) error {
 	if err := validateTarget(o.AgentName); err != nil {
 		return render.Error(o.IO, o.Scope, err)
 	}
@@ -140,7 +140,7 @@ func runGet(ctx context.Context, o *GetOptions) error {
 }
 
 // fetchProxy returns nil when the card is direct, and unknown when the caller may not read the routing.
-func fetchProxy(ctx context.Context, client *amsvc.ClientWithResponses, o *GetOptions) (proxy *amsvc.A2AProxyResponse, unknown bool, err error) {
+func fetchProxy(ctx context.Context, client *amsvc.ClientWithResponses, o *ShowOptions) (proxy *amsvc.A2AProxyResponse, unknown bool, err error) {
 	resp, err := client.GetA2AProxyWithResponse(ctx, o.AgentName, &amsvc.GetA2AProxyParams{Project: o.Proj})
 	if err != nil {
 		return nil, false, clierr.Newf(clierr.Transport, "%v", err)
@@ -158,7 +158,7 @@ func fetchProxy(ctx context.Context, client *amsvc.ClientWithResponses, o *GetOp
 }
 
 // fetchCard returns nil when no card row exists.
-func fetchCard(ctx context.Context, client *amsvc.ClientWithResponses, o *GetOptions) (*amsvc.AgentCardResponse, error) {
+func fetchCard(ctx context.Context, client *amsvc.ClientWithResponses, o *ShowOptions) (*amsvc.AgentCardResponse, error) {
 	resp, err := client.GetAgentCardWithResponse(ctx, o.AgentName, &amsvc.GetAgentCardParams{Project: o.Proj})
 	if err != nil {
 		return nil, clierr.Newf(clierr.Transport, "%v", err)
@@ -173,14 +173,14 @@ func fetchCard(ctx context.Context, client *amsvc.ClientWithResponses, o *GetOpt
 		cmdutil.FirstNonNil(resp.JSON401, resp.JSON404, resp.JSON500))
 }
 
-func printCardStatus(ios *iostreams.IOStreams, o *GetOptions, external bool, s CardStatus) {
+func printCardStatus(ios *iostreams.IOStreams, o *ShowOptions, external bool, s CardStatus) {
 	w := ios.Out
 	if external {
 		printRouting(w, s.Proxy, s.RoutingUnknown)
 	}
 	if s.Card == nil {
 		if external {
-			fmt.Fprintf(w, "no card URL registered; run: amctl agent card set %s --url <url>\n", o.AgentName)
+			fmt.Fprintf(w, "no card URL registered; run: amctl agent card update %s --url <url>\n", o.AgentName)
 		} else {
 			fmt.Fprintln(w, "no card fetched yet")
 		}

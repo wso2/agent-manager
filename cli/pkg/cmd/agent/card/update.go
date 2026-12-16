@@ -29,7 +29,7 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/render"
 )
 
-// SetOptions holds the dependencies and resolved inputs for card set.
+// UpdateOptions holds the dependencies and resolved inputs for card update.
 type SetOptions struct {
 	IO           *iostreams.IOStreams
 	Client       func(context.Context) (*amsvc.ClientWithResponses, error)
@@ -46,8 +46,8 @@ type SetOptions struct {
 	Proxy bool
 }
 
-// NewSetCmd returns the "agent card set" command.
-func NewSetCmd(f *cmdutil.Factory) *cobra.Command {
+// NewUpdateCmd returns the "agent card update" command.
+func NewUpdateCmd(f *cmdutil.Factory) *cobra.Command {
 	opts := &SetOptions{
 		IO:           f.IOStreams,
 		Client:       f.AIGateway,
@@ -57,7 +57,7 @@ func NewSetCmd(f *cmdutil.Factory) *cobra.Command {
 	}
 
 	cmd := &cobra.Command{
-		Use:   "set [agent] --url <card-url> [--proxy]",
+		Use:   "update [agent] --url <card-url> [--proxy]",
 		Short: "Register an agent's card URL",
 		Long: "Register the URL the agent's A2A card is fetched from. " +
 			"With --proxy the agent is routed through its gateway. " +
@@ -107,6 +107,6 @@ func runSet(ctx context.Context, o *SetOptions) error {
 	}
 	cs := o.IO.StderrColorScheme()
 	fmt.Fprintf(o.IO.ErrOut, "%s Registered card URL (%s)\n", cs.SuccessIcon(), res.Routing)
-	fmt.Fprintf(o.IO.ErrOut, "  Check it with: amctl agent card get %s\n", o.AgentName)
+	fmt.Fprintf(o.IO.ErrOut, "  Check it with: amctl agent card show %s\n", o.AgentName)
 	return nil
 }

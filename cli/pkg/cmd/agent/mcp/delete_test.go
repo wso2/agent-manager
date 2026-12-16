@@ -28,14 +28,14 @@ import (
 	"github.com/wso2/agent-manager/cli/pkg/iostreams"
 )
 
-func newUnsetOpts(io *iostreams.IOStreams, client clientFn) *UnsetOptions {
-	return &UnsetOptions{
+func newUnsetOpts(io *iostreams.IOStreams, client clientFn) *DeleteOptions {
+	return &DeleteOptions{
 		IO: io, Prompter: &fakePrompter{}, Client: client, Scope: baseScope(),
 		Org: "acme", Proj: "triage", AgentName: "order-bot", Name: "primary",
 	}
 }
 
-func Test_runUnset_deletesWholeConfig(t *testing.T) {
+func Test_runDelete_deletesWholeConfig(t *testing.T) {
 	io, _, errOut := newTestIO(false)
 	io.SetTerminal(true, true, true)
 	prompter := &fakePrompter{}
@@ -47,7 +47,7 @@ func Test_runUnset_deletesWholeConfig(t *testing.T) {
 
 	opts := newUnsetOpts(io, client)
 	opts.Prompter = prompter
-	if err := runUnset(context.Background(), opts); err != nil {
+	if err := runDelete(context.Background(), opts); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if prompter.calls != 1 {
@@ -61,7 +61,7 @@ func Test_runUnset_deletesWholeConfig(t *testing.T) {
 	}
 }
 
-func Test_runUnset_deleteJSON(t *testing.T) {
+func Test_runDelete_deleteJSON(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	client, cleanup := newClient(t, map[string]route{
 		listPath:                      okJSON(listResponse(mcpItem("primary", getUUID))),
@@ -71,7 +71,7 @@ func Test_runUnset_deleteJSON(t *testing.T) {
 
 	opts := newUnsetOpts(io, client)
 	opts.Yes = true
-	if err := runUnset(context.Background(), opts); err != nil {
+	if err := runDelete(context.Background(), opts); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	data := decodeEnvelope(t, out.String())["data"].(map[string]any)
@@ -80,7 +80,7 @@ func Test_runUnset_deleteJSON(t *testing.T) {
 	}
 }
 
-func Test_runUnset_deleteYesSkipsPrompt(t *testing.T) {
+func Test_runDelete_deleteYesSkipsPrompt(t *testing.T) {
 	io, _, _ := newTestIO(false)
 	prompter := &fakePrompter{}
 	client, cleanup := newClient(t, map[string]route{
@@ -92,7 +92,7 @@ func Test_runUnset_deleteYesSkipsPrompt(t *testing.T) {
 	opts := newUnsetOpts(io, client)
 	opts.Prompter = prompter
 	opts.Yes = true
-	if err := runUnset(context.Background(), opts); err != nil {
+	if err := runDelete(context.Background(), opts); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	if prompter.calls != 0 {
@@ -100,7 +100,7 @@ func Test_runUnset_deleteYesSkipsPrompt(t *testing.T) {
 	}
 }
 
-func Test_runUnset_deleteNonTTYWithoutYes(t *testing.T) {
+func Test_runDelete_deleteNonTTYWithoutYes(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	called := false
 	client := func(context.Context) (*amsvc.ClientWithResponses, error) {
@@ -108,7 +108,7 @@ func Test_runUnset_deleteNonTTYWithoutYes(t *testing.T) {
 		return nil, errors.New("client should not be constructed")
 	}
 
-	if err := runUnset(context.Background(), newUnsetOpts(io, client)); err == nil {
+	if err := runDelete(context.Background(), newUnsetOpts(io, client)); err == nil {
 		t.Fatal("expected error for non-TTY without --yes")
 	}
 	if called {
@@ -120,14 +120,14 @@ func Test_runUnset_deleteNonTTYWithoutYes(t *testing.T) {
 	}
 }
 
-func Test_runUnset_deleteConfirmationMismatch(t *testing.T) {
+func Test_runDelete_deleteConfirmationMismatch(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	io.SetTerminal(true, true, true)
 	prompter := &fakePrompter{confirmDeletionErr: errors.New("confirmation mismatch")}
 	opts := newUnsetOpts(io, unreachableClient)
 	opts.Prompter = prompter
 
-	if err := runUnset(context.Background(), opts); err == nil {
+	if err := runDelete(context.Background(), opts); err == nil {
 		t.Fatal("expected error from confirmation mismatch")
 	}
 	errBody := decodeEnvelope(t, out.String())["error"].(map[string]any)
@@ -136,7 +136,7 @@ func Test_runUnset_deleteConfirmationMismatch(t *testing.T) {
 	}
 }
 
-func Test_runUnset_nameNotFound(t *testing.T) {
+func Test_runDelete_nameNotFound(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	client, cleanup := newClient(t, map[string]route{
 		listPath: okJSON(listResponse(mcpItem("other", getUUID))),
@@ -145,7 +145,7 @@ func Test_runUnset_nameNotFound(t *testing.T) {
 
 	opts := newUnsetOpts(io, client)
 	opts.Yes = true
-	if err := runUnset(context.Background(), opts); err == nil {
+	if err := runDelete(context.Background(), opts); err == nil {
 		t.Fatal("expected error")
 	}
 	if code := decodeEnvelope(t, out.String())["error"].(map[string]any)["code"]; code != clierr.NotFound {
@@ -153,7 +153,7 @@ func Test_runUnset_nameNotFound(t *testing.T) {
 	}
 }
 
-func Test_runUnset_deleteServerError(t *testing.T) {
+func Test_runDelete_deleteServerError(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	client, cleanup := newClient(t, map[string]route{
 		listPath:                      okJSON(listResponse(mcpItem("primary", getUUID))),
@@ -163,7 +163,7 @@ func Test_runUnset_deleteServerError(t *testing.T) {
 
 	opts := newUnsetOpts(io, client)
 	opts.Yes = true
-	if err := runUnset(context.Background(), opts); err == nil {
+	if err := runDelete(context.Background(), opts); err == nil {
 		t.Fatal("expected error")
 	}
 	if status := decodeEnvelope(t, out.String())["error"].(map[string]any)["status"]; status.(float64) != 404 {

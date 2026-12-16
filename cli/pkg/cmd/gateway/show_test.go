@@ -31,7 +31,7 @@ func TestGet_SuccessJSON(t *testing.T) {
 	clientFn, captured, closeFn := newTestClient(t, http.StatusOK, gw)
 	defer closeFn()
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), Gateway: "edge",
 	})
 	if err != nil {
@@ -54,12 +54,12 @@ func TestGet_AcceptsUUIDAndName(t *testing.T) {
 		clientFn, captured, closeFn := newTestClient(t, http.StatusOK,
 			sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeBOTH))
 
-		err := runGet(context.Background(), &GetOptions{
+		err := runShow(context.Background(), &ShowOptions{
 			IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), Gateway: identifier,
 		})
 		closeFn()
 		if err != nil {
-			t.Fatalf("runGet(%q): %v", identifier, err)
+			t.Fatalf("runShow(%q): %v", identifier, err)
 		}
 		if want := "/gateways/" + identifier; captured.path != want {
 			t.Errorf("path = %q, want %q", captured.path, want)
@@ -73,7 +73,7 @@ func TestGet_TextOutputShowsUUIDAndType(t *testing.T) {
 		sampleGateway("edge", "11111111-1111-1111-1111-111111111111", amsvc.GatewayTypeEGRESS))
 	defer closeFn()
 
-	if err := runGet(context.Background(), &GetOptions{
+	if err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), Gateway: "edge",
 	}); err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -90,7 +90,7 @@ func TestGet_RejectsEmptyIdentifierWithoutCallingServer(t *testing.T) {
 	clientFn, captured, closeFn := newTestClient(t, http.StatusOK, nil)
 	defer closeFn()
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), Gateway: "  ",
 	})
 	if err == nil {
@@ -107,7 +107,7 @@ func TestGet_NotFoundSurfacesServerMessage(t *testing.T) {
 		map[string]string{"code": "NOT_FOUND", "message": "gateway not found"})
 	defer closeFn()
 
-	err := runGet(context.Background(), &GetOptions{
+	err := runShow(context.Background(), &ShowOptions{
 		IO: io, Client: clientFn, Org: "acme", Scope: baseScope(), Gateway: "ghost",
 	})
 	if err == nil {

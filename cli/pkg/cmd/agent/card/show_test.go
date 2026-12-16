@@ -50,9 +50,9 @@ func a2aExternal() amsvc.AgentDocument {
 }
 func a2aInternal() amsvc.AgentDocument { return a2aAgent(amsvc.Internal) }
 
-func getOpts(client func(context.Context) (*amsvc.ClientWithResponses, error), jsonMode bool) (*GetOptions, func() string) {
+func getOpts(client func(context.Context) (*amsvc.ClientWithResponses, error), jsonMode bool) (*ShowOptions, func() string) {
 	ios, out, _ := newTestIO(jsonMode)
-	return &GetOptions{
+	return &ShowOptions{
 			IO: ios, Client: client, AgentManager: coreClientOf(client), Scope: baseScope(),
 			Org: "acme", Proj: "triage", AgentName: "order-bot",
 		},
@@ -76,8 +76,8 @@ func Test_runGet_direct(t *testing.T) {
 			Card: &map[string]interface{}{"name": "Echo"},
 		}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	for _, want := range []string{"direct", "Card source: https://agent.example/card", "Echo"} {
 		if !strings.Contains(got(), want) {
@@ -92,8 +92,8 @@ func Test_runGet_directJSON(t *testing.T) {
 		proxyKey: notFound,
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), true)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	data := decodeEnvelope(t, got())["data"].(map[string]any)
 	if v, ok := data["proxy"]; !ok || v != nil {
@@ -107,8 +107,8 @@ func Test_runGet_proxied(t *testing.T) {
 		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED, GatewayUrl: "https://gw.example/order-bot"}),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	for _, want := range []string{"proxied (DEPLOYED)", "https://gw.example/order-bot"} {
 		if !strings.Contains(got(), want) {
@@ -123,8 +123,8 @@ func Test_runGet_proxiedWithoutGateway(t *testing.T) {
 		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED}),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	if !strings.Contains(got(), "no ingress gateway mapped") {
 		t.Errorf("out = %s", got())
@@ -137,8 +137,8 @@ func Test_runGet_proxyFailedShowsStatusReason(t *testing.T) {
 		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusFAILED, StatusReason: "DEPLOYMENT_TIMEOUT"}),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "pending"}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	if !strings.Contains(got(), "Routing reason: DEPLOYMENT_TIMEOUT") {
 		t.Errorf("out = %s", got())
@@ -151,8 +151,8 @@ func Test_runGet_pendingWithoutCard(t *testing.T) {
 		proxyKey: okJSON(amsvc.A2AProxyResponse{Status: amsvc.A2AProxyResponseStatusDEPLOYED}),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "pending", SourceUrl: "https://agent.example/card"}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	if !strings.Contains(got(), "(not fetched yet)") {
 		t.Errorf("out = %s", got())
@@ -165,8 +165,8 @@ func Test_runGet_pendingShowsLastError(t *testing.T) {
 		proxyKey: notFound,
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "pending", LastError: "connection refused"}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	if !strings.Contains(got(), "Card error: connection refused") {
 		t.Errorf("out = %s", got())
@@ -178,8 +178,8 @@ func Test_runGet_internalSkipsProxy(t *testing.T) {
 		agentKey: okJSON(a2aInternal()),
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched", Card: &map[string]interface{}{"name": "Echo"}}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	if strings.Contains(got(), "Routing:") {
 		t.Errorf("internal agent should not show Routing:\n%s", got())
@@ -192,10 +192,10 @@ func Test_runGet_noCardExternal(t *testing.T) {
 		proxyKey: notFound,
 		cardKey:  notFound,
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
-	if !strings.Contains(got(), "amctl agent card set") {
+	if !strings.Contains(got(), "amctl agent card update") {
 		t.Errorf("out = %s", got())
 	}
 }
@@ -205,8 +205,8 @@ func Test_runGet_noCardInternal(t *testing.T) {
 		agentKey: okJSON(a2aInternal()),
 		cardKey:  notFound,
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	if !strings.Contains(got(), "no card fetched yet") {
 		t.Errorf("out = %s", got())
@@ -219,8 +219,8 @@ func Test_runGet_noCardJSON(t *testing.T) {
 		proxyKey: notFound,
 		cardKey:  notFound,
 	}), true)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	data := decodeEnvelope(t, got())["data"].(map[string]any)
 	if v, ok := data["card"]; !ok || v != nil {
@@ -232,7 +232,7 @@ func Test_runGet_notA2A(t *testing.T) {
 	sub := "chat-api"
 	agent := agentDoc(amsvc.AgentType{Type: "agent-api", SubType: &sub}, amsvc.Internal)
 	o, _ := getOpts(newClient(t, map[string]route{agentKey: okJSON(agent)}), true)
-	err := runGet(context.Background(), o)
+	err := runShow(context.Background(), o)
 	if err == nil {
 		t.Fatal("expected error")
 	}
@@ -250,8 +250,8 @@ func Test_runGet_untypedCardFields(t *testing.T) {
 			Card:   &map[string]interface{}{"name": 42, "version": "v1.2"},
 		}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	if !strings.Contains(got(), "v1.2") || strings.Contains(got(), "vv1.2") || strings.Contains(got(), "42") {
 		t.Errorf("out = %s", got())
@@ -266,8 +266,8 @@ func Test_runGet_stripsControlCharsFromCardText(t *testing.T) {
 			Card:   &map[string]interface{}{"name": "Echo", "description": "\x1b[31mred\u009b"},
 		}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	if strings.ContainsAny(got(), "\x1b\u009b") || !strings.Contains(got(), "[31mred") {
 		t.Errorf("out = %q", got())
@@ -280,8 +280,8 @@ func Test_runGet_proxyForbiddenShowsCard(t *testing.T) {
 		proxyKey: {status: http.StatusForbidden, body: map[string]any{"code": "FORBIDDEN", "message": "missing scope"}},
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched", Card: &map[string]interface{}{"name": "Echo"}}),
 	}), false)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	for _, want := range []string{"Routing: unknown", "Echo"} {
 		if !strings.Contains(got(), want) {
@@ -296,8 +296,8 @@ func Test_runGet_proxyForbiddenJSON(t *testing.T) {
 		proxyKey: {status: http.StatusForbidden, body: map[string]any{"code": "FORBIDDEN", "message": "missing scope"}},
 		cardKey:  okJSON(amsvc.AgentCardResponse{Status: "fetched"}),
 	}), true)
-	if err := runGet(context.Background(), o); err != nil {
-		t.Fatalf("runGet: %v", err)
+	if err := runShow(context.Background(), o); err != nil {
+		t.Fatalf("runShow: %v", err)
 	}
 	data := decodeEnvelope(t, got())["data"].(map[string]any)
 	if data["routingUnknown"] != true || data["proxy"] != nil {

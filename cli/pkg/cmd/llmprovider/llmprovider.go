@@ -31,6 +31,7 @@ func NewLLMProviderCmd(f *cmdutil.Factory) *cobra.Command {
 		Aliases: []string{"llm-providers"},
 	}
 	cmd.AddCommand(NewListCmd(f))
+	cmd.AddCommand(NewShowCmd(f))
 	cmd.AddCommand(NewCreateCmd(f))
 	cmd.AddCommand(NewDeployCmd(f))
 	cmd.AddCommand(NewDeleteCmd(f))

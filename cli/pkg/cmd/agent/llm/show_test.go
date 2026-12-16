@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-package mcp
+package llm
 
 import (
 	"context"
@@ -31,19 +31,19 @@ import (
 
 const getUUID = "11111111-1111-1111-1111-111111111111"
 
-func getResponseFixture() amsvc.AgentMcpConfigDocument {
-	desc := "primary github binding"
+func getResponseFixture() amsvc.AgentModelConfigDocument {
+	desc := "primary openai binding"
 	uid := mustUUID(getUUID)
-	url := "https://default.mcp"
+	url := "https://default.llm"
 	policies := []amsvc.LLMPolicy{{Name: "rate-limit", Version: "v1"}}
 	vars := []amsvc.EnvironmentVariableConfig{
-		{Key: "url", Name: "MCP_URL"},
-		{Key: "apikey", Name: "MCP_KEY"},
+		{Key: "url", Name: "OPENAI_URL"},
+		{Key: "apikey", Name: "OPENAI_KEY"},
 	}
-	return amsvc.AgentMcpConfigDocument{
+	return amsvc.AgentModelConfigDocument{
 		Metadata: amsvc.GatewayDocumentMetadata{Name: "primary", Annotations: cmdutil.ProjectAnnotations("triage"), Uid: &uid},
-		Spec: amsvc.AgentMcpConfigSpec{
-			ProxyName:            "github",
+		Spec: amsvc.AgentModelConfigSpec{
+			ProviderName:         "openai",
 			Description:          &desc,
 			Configuration:        &amsvc.EnvProviderConfiguration{Policies: &policies},
 			EnvironmentVariables: &vars,
@@ -52,28 +52,28 @@ func getResponseFixture() amsvc.AgentMcpConfigDocument {
 	}
 }
 
-func newGetOpts(io *iostreams.IOStreams, client clientFn) *GetOptions {
-	return &GetOptions{IO: io, Client: client, Scope: baseScope(), Org: "acme", Proj: "triage", AgentName: "order-bot", Name: "primary"}
+func newGetOpts(io *iostreams.IOStreams, client clientFn) *ShowOptions {
+	return &ShowOptions{IO: io, Client: client, Scope: baseScope(), Org: "acme", Proj: "triage", AgentName: "order-bot", Name: "primary"}
 }
 
 func Test_runGet_humanOutput(t *testing.T) {
 	io, out, _ := newTestIO(false)
 	io.SetTerminal(true, true, true)
 	client, cleanup := newClient(t, map[string]route{
-		listPath:                   okJSON(listResponse(mcpItem("primary", getUUID))),
+		listPath:                   okJSON(listResponse(llmItem("primary", getUUID))),
 		configPath("GET", getUUID): okJSON(getResponseFixture()),
 	})
 	defer cleanup()
 
-	if err := runGet(context.Background(), newGetOpts(io, client)); err != nil {
+	if err := runShow(context.Background(), newGetOpts(io, client)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	got := out.String()
 	for _, want := range []string{
-		"primary", "primary github binding",
-		"PROXY", "URL",
-		"github", "https://default.mcp",
-		"MCP_URL", "MCP_KEY",
+		"primary", "primary openai binding",
+		"PROVIDER", "URL",
+		"openai", "https://default.llm",
+		"OPENAI_URL", "OPENAI_KEY",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("output missing %q in:\n%s", want, got)
@@ -84,20 +84,20 @@ func Test_runGet_humanOutput(t *testing.T) {
 func Test_runGet_json(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	client, cleanup := newClient(t, map[string]route{
-		listPath:                   okJSON(listResponse(mcpItem("primary", getUUID))),
+		listPath:                   okJSON(listResponse(llmItem("primary", getUUID))),
 		configPath("GET", getUUID): okJSON(getResponseFixture()),
 	})
 	defer cleanup()
 
-	if err := runGet(context.Background(), newGetOpts(io, client)); err != nil {
+	if err := runShow(context.Background(), newGetOpts(io, client)); err != nil {
 		t.Fatalf("unexpected error: %v", err)
 	}
 	data := decodeEnvelope(t, out.String())["data"].(map[string]any)
 	if meta := data["metadata"].(map[string]any); meta["name"] != "primary" {
 		t.Errorf("metadata.name = %v, want primary", meta["name"])
 	}
-	if spec := data["spec"].(map[string]any); spec["proxyName"] != "github" {
-		t.Errorf("spec.proxyName = %v, want github", spec["proxyName"])
+	if spec := data["spec"].(map[string]any); spec["providerName"] != "openai" {
+		t.Errorf("spec.providerName = %v, want openai", spec["providerName"])
 	}
 }
 
@@ -105,13 +105,13 @@ func Test_runGet_nameNotFound(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	// Only list is stubbed; if get() were called the mock returns NOT_STUBBED.
 	client, cleanup := newClient(t, map[string]route{
-		listPath: okJSON(listResponse(mcpItem("other", getUUID))),
+		listPath: okJSON(listResponse(llmItem("other", getUUID))),
 	})
 	defer cleanup()
 
 	opts := newGetOpts(io, client)
 	opts.Name = "primary"
-	if err := runGet(context.Background(), opts); err == nil {
+	if err := runShow(context.Background(), opts); err == nil {
 		t.Fatal("expected error")
 	}
 	errBody := decodeEnvelope(t, out.String())["error"].(map[string]any)
@@ -123,12 +123,12 @@ func Test_runGet_nameNotFound(t *testing.T) {
 func Test_runGet_detailServerError(t *testing.T) {
 	io, out, _ := newTestIO(true)
 	client, cleanup := newClient(t, map[string]route{
-		listPath:                   okJSON(listResponse(mcpItem("primary", getUUID))),
+		listPath:                   okJSON(listResponse(llmItem("primary", getUUID))),
 		configPath("GET", getUUID): {status: http.StatusNotFound, body: map[string]any{"code": "MODEL_CONFIG_NOT_FOUND", "message": "gone"}},
 	})
 	defer cleanup()
 
-	if err := runGet(context.Background(), newGetOpts(io, client)); err == nil {
+	if err := runShow(context.Background(), newGetOpts(io, client)); err == nil {
 		t.Fatal("expected error")
 	}
 	if status := decodeEnvelope(t, out.String())["error"].(map[string]any)["status"]; status.(float64) != 404 {

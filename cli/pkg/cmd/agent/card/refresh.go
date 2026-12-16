@@ -100,6 +100,6 @@ func runRefresh(ctx context.Context, o *RefreshOptions) error {
 	}
 	cs := o.IO.StderrColorScheme()
 	fmt.Fprintf(o.IO.ErrOut, "%s Card refresh queued\n", cs.SuccessIcon())
-	fmt.Fprintf(o.IO.ErrOut, "  Check it with: amctl agent card get %s\n", o.AgentName)
+	fmt.Fprintf(o.IO.ErrOut, "  Check it with: amctl agent card show %s\n", o.AgentName)
 	return nil
 }
