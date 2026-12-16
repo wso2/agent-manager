@@ -29,6 +29,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"strings"
 	"sync"
 	"testing"
@@ -462,14 +463,19 @@ func TestShadowUploadScanResults_RejectsBadBodies(t *testing.T) {
 }
 
 // deadlineRecorder is a response recorder that can set deadlines, as the
-// server's connection writer can, and records them.
+// server's connection writer can, and records them. read is the first read
+// deadline, set before the body is read; lastRead is the last one, which the
+// body moves as it arrives.
 type deadlineRecorder struct {
 	*httptest.ResponseRecorder
-	read, write time.Time
+	read, lastRead, write time.Time
 }
 
 func (d *deadlineRecorder) SetReadDeadline(t time.Time) error {
-	d.read = t
+	if d.read.IsZero() {
+		d.read = t
+	}
+	d.lastRead = t
 	return nil
 }
 
@@ -513,6 +519,7 @@ func TestShadowUploads_ExtendDeadlines(t *testing.T) {
 			serve(w)
 			require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 			assert.WithinRange(t, w.read, before.Add(shadowUploadReadTimeout), time.Now().Add(shadowUploadReadTimeout))
+			assert.False(t, w.lastRead.After(w.read), "the body never moves the read deadline later")
 			assert.WithinRange(t, w.write, before.Add(shadowUploadWriteTimeout), time.Now().Add(shadowUploadWriteTimeout))
 		})
 	}
@@ -1412,7 +1419,8 @@ func TestShadowUploads_CountPanicGivesTheSlotBack(t *testing.T) {
 	w := httptest.NewRecorder()
 	r := withOrg(httptest.NewRequest(http.MethodPost, "/", strings.NewReader(`{}`)), "ou-acme")
 	assert.Panics(t, func() {
-		_, _ = c.startUpload(w, r, "ou-acme", "", maxShadowPublishBodyBytes, func() error { panic("count failed") })
+		_, _ = c.startUpload(w, r, "ou-acme", "", maxShadowPublishBodyBytes, time.Now().Add(time.Minute),
+			func() error { panic("count failed") })
 	})
 	assert.Empty(t, c.uploads)
 	assert.Empty(t, c.orgUploads.orgs)
@@ -1955,6 +1963,160 @@ func TestShadowUploads_StoredAgentsCapIs409(t *testing.T) {
 			assert.Equal(t, http.StatusConflict, w.Code, w.Body.String())
 			assert.Equal(t, msg, errorMessage(t, w))
 			assert.Empty(t, w.Header().Get("Retry-After"), "waiting does not help")
+		})
+	}
+}
+
+// An upload has 10 seconds, then the time its bytes take at 64 KiB/s, and
+// never past the read deadline of the whole body.
+func TestShadowUploadReadDeadline(t *testing.T) {
+	start := time.Date(2026, 12, 16, 10, 0, 0, 0, time.UTC)
+	limit := start.Add(2 * time.Minute)
+	for read, want := range map[int64]time.Duration{
+		0:        10 * time.Second,
+		32 << 10: 10*time.Second + 500*time.Millisecond,
+		64 << 10: 11 * time.Second,
+		1 << 20:  26 * time.Second,
+		7 << 20:  2 * time.Minute, // 122 seconds, past the body's deadline
+		8 << 20:  2 * time.Minute,
+	} {
+		assert.Equal(t, start.Add(want), shadowUploadReadDeadline(start, read, limit), read)
+	}
+}
+
+// slowBody sends data, then fails as a read past the connection's read
+// deadline does.
+type slowBody struct {
+	data []byte
+}
+
+func (b *slowBody) Read(p []byte) (int, error) {
+	if len(b.data) == 0 {
+		return 0, fmt.Errorf("read tcp 127.0.0.1:9000: %w", os.ErrDeadlineExceeded)
+	}
+	n := copy(p, b.data[:min(len(b.data), 1000)])
+	b.data = b.data[n:]
+	return n, nil
+}
+
+func (b *slowBody) Close() error { return nil }
+
+// The body moves the read deadline as bytes arrive, and a read that fails at
+// that deadline fails as too slow. One that fails at the deadline of the
+// whole body keeps its error.
+func TestShadowRateBody(t *testing.T) {
+	start := time.Now()
+	limit := start.Add(2 * time.Minute)
+	var set []time.Time
+	b := &shadowRateBody{
+		ReadCloser: &slowBody{data: make([]byte, 64<<10)}, start: start, limit: limit,
+		setReadDeadline: func(at time.Time) error { set = append(set, at); return nil },
+	}
+	b.moveDeadline()
+	_, err := io.ReadAll(b)
+	require.ErrorIs(t, err, errShadowUploadTooSlow)
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	assert.Equal(t, start.Add(10*time.Second), set[0])
+	assert.Equal(t, start.Add(11*time.Second), set[len(set)-1], "64 KiB read: one more second")
+	for i := 1; i < len(set); i++ {
+		assert.False(t, set[i].Before(set[i-1]), "the deadline only moves later")
+	}
+
+	// At the end of the body the read deadline goes back to the deadline of
+	// the whole body, and stays there.
+	set = nil
+	done := &shadowRateBody{
+		ReadCloser: io.NopCloser(bytes.NewReader(make([]byte, 1000))), start: start, limit: limit,
+		setReadDeadline: func(at time.Time) error { set = append(set, at); return nil },
+	}
+	data, err := io.ReadAll(done)
+	require.NoError(t, err)
+	assert.Len(t, data, 1000)
+	assert.Equal(t, limit, set[len(set)-1])
+	n := len(set)
+	_, err = done.Read(make([]byte, 10))
+	assert.ErrorIs(t, err, io.EOF)
+	assert.Len(t, set, n, "not moved after the end")
+
+	atLimit := &shadowRateBody{
+		ReadCloser: &slowBody{data: []byte("x")}, start: start, limit: start.Add(5 * time.Second),
+		setReadDeadline: func(time.Time) error { return nil },
+	}
+	atLimit.moveDeadline()
+	_, err = io.ReadAll(atLimit)
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	assert.NotErrorIs(t, err, errShadowUploadTooSlow)
+
+	// A writer that cannot set deadlines keeps the server's, so a read that
+	// fails at a deadline keeps its error.
+	w := httptest.NewRecorder()
+	notSet := newShadowRateBody(w, &slowBody{data: make([]byte, 64<<10)}, start, limit)
+	_, err = io.ReadAll(notSet)
+	require.ErrorIs(t, err, os.ErrDeadlineExceeded)
+	assert.NotErrorIs(t, err, errShadowUploadTooSlow)
+}
+
+// An upload that sends too slowly is answered 408 with a short message, and
+// gives its slot and organization hold back at once. Other body errors keep
+// their answers.
+func TestShadowUploads_TooSlowIs408(t *testing.T) {
+	scanClientInTest(t)
+	file, ct := multipartBody(t, map[string][]byte{"file": bytes.Repeat([]byte("a,A\n"), 1000)}, "agents.csv")
+	routes := map[string]struct {
+		body  []byte
+		serve func(c *shadowAgentController, w http.ResponseWriter, body io.ReadCloser) bool
+	}{
+		"publish": {[]byte(`{"complete":true,"agents":[{"externalId":"e"`), func(
+			c *shadowAgentController, w http.ResponseWriter, body io.ReadCloser,
+		) bool {
+			svc := &publishScanService{}
+			c.svc = svc
+			r := publishWithScanToken("/results", "ou-acme", "")
+			r.Body = body
+			c.PublishScanResults(w, r)
+			return svc.called
+		}},
+		"console upload": {[]byte(`{"complete":true,"scannedRepositories":["a"`), func(
+			c *shadowAgentController, w http.ResponseWriter, body io.ReadCloser,
+		) bool {
+			svc := &uploadScanService{}
+			c.svc = svc
+			r := orgScanRequest("/results", uuid.NewString(), "")
+			r.Body = body
+			c.UploadScanResults(w, r)
+			return svc.called
+		}},
+		"inventory": {file.Bytes()[:file.Len()/2], func(
+			c *shadowAgentController, w http.ResponseWriter, body io.ReadCloser,
+		) bool {
+			svc := &inventoryService{}
+			c.svc = svc
+			id := uuid.NewString()
+			r := httptest.NewRequest(http.MethodPost, "/orgs/acme/shadow-agents/connections/"+id+"/inventory", body)
+			r.Header.Set("Content-Type", ct)
+			r.SetPathValue(PathParamShadowConnectionID, id)
+			c.UploadInventory(w, withOrg(r, "ou-acme"))
+			return svc.called
+		}},
+	}
+	for name, route := range routes {
+		t.Run(name, func(t *testing.T) {
+			c := &shadowAgentController{uploads: make(chan struct{}, 1), orgUploads: newShadowOrgUploads()}
+			// The server's connection writer can set the read deadline the
+			// body moves.
+			w := &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			called := route.serve(c, w, &slowBody{data: route.body})
+			assert.False(t, called)
+			assert.Equal(t, http.StatusRequestTimeout, w.Code, w.Body.String())
+			assert.Equal(t, "The upload was sent too slowly; try again on a faster connection, "+
+				"or upload the file in the console", errorMessage(t, w.ResponseRecorder))
+			assert.Empty(t, c.uploads, "the slot was given back")
+			assert.Empty(t, c.orgUploads.orgs, "and the organization hold")
+
+			// A body that ends early is answered as before.
+			w = &deadlineRecorder{ResponseRecorder: httptest.NewRecorder()}
+			route.serve(c, w, io.NopCloser(bytes.NewReader(route.body)))
+			assert.Equal(t, http.StatusBadRequest, w.Code, w.Body.String())
 		})
 	}
 }

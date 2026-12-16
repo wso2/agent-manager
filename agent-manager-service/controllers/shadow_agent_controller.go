@@ -25,6 +25,7 @@ import (
 	"io"
 	"math"
 	"net/http"
+	"os"
 	"strconv"
 	"strings"
 	"sync"
@@ -242,9 +243,10 @@ const shadowSameScanWait = 2 * time.Minute
 // returns. A refusal gives back what it took, then reads past the body, up
 // to limit bytes and without keeping it: the server would otherwise close
 // the connection under a large body, and the client would not see the
-// answer.
+// answer. After a wait it extends the deadlines again, and sets *readBy to
+// the new read deadline.
 func (c *shadowAgentController) takeUploadSlot(
-	w http.ResponseWriter, r *http.Request, ouID, scanID string, limit int64,
+	w http.ResponseWriter, r *http.Request, ouID, scanID string, limit int64, readBy *time.Time,
 ) (func(), bool) {
 	refuse := func(status int, msg, code string) (func(), bool) {
 		_, _ = io.Copy(io.Discard, http.MaxBytesReader(w, r.Body, limit))
@@ -265,7 +267,7 @@ func (c *shadowAgentController) takeUploadSlot(
 	}
 	if waited {
 		// The wait used up part of the time to read the body.
-		extendShadowUploadDeadlines(w, r)
+		*readBy = extendShadowUploadDeadlines(w, r)
 	}
 	select {
 	case c.uploads <- struct{}{}:
@@ -286,12 +288,14 @@ func (c *shadowAgentController) takeUploadSlot(
 // gives the slot back at once and answers 429, after reading past the body,
 // up to limit bytes and without keeping it, as a busy answer does. Every
 // attempt that gets a slot counts, even one refused later. scanID is the scan
-// a publish publishes to, "" for other uploads. The caller defers the release
-// it returns.
+// a publish publishes to, "" for other uploads. readBy is the read deadline
+// extendShadowUploadDeadlines set. Once counted, the body must arrive at
+// shadowUploadMinRate (see shadowRateBody), and by readBy at the latest. The
+// caller defers the release it returns.
 func (c *shadowAgentController) startUpload(
-	w http.ResponseWriter, r *http.Request, ouID, scanID string, limit int64, count func() error,
+	w http.ResponseWriter, r *http.Request, ouID, scanID string, limit int64, readBy time.Time, count func() error,
 ) (func(), bool) {
-	release, ok := c.takeUploadSlot(w, r, ouID, scanID, limit)
+	release, ok := c.takeUploadSlot(w, r, ouID, scanID, limit, &readBy)
 	if !ok {
 		return nil, false
 	}
@@ -310,7 +314,90 @@ func (c *shadowAgentController) startUpload(
 		writeShadowError(w, r, err, "Failed to count the upload")
 		return nil, false
 	}
+	r.Body = newShadowRateBody(w, r.Body, time.Now(), readBy)
 	return release, true
+}
+
+// An upload that holds an upload slot must send its body at an average of at
+// least shadowUploadMinRate bytes a second, after the first
+// shadowUploadRateGrace. A slower one is stopped and gives its slot back.
+// 8 MiB at that rate takes about 128 seconds.
+const (
+	shadowUploadMinRate   = 64 << 10
+	shadowUploadRateGrace = 10 * time.Second
+)
+
+const msgShadowUploadTooSlow = "The upload was sent too slowly; try again on a faster connection, " +
+	"or upload the file in the console"
+
+// errShadowUploadTooSlow is a body read that failed because the upload did
+// not keep shadowUploadMinRate.
+var errShadowUploadTooSlow = errors.New("the upload was sent more slowly than the server accepts")
+
+// shadowUploadReadDeadline is when an upload that took its slot at start must
+// have sent more than its first read bytes: start, plus the grace, plus the
+// time read bytes take at shadowUploadMinRate. It is never later than limit.
+func shadowUploadReadDeadline(start time.Time, read int64, limit time.Time) time.Time {
+	at := start.Add(shadowUploadRateGrace + time.Duration(read*int64(time.Second)/shadowUploadMinRate))
+	if at.After(limit) {
+		return limit
+	}
+	return at
+}
+
+// shadowRateBody is an upload's body that moves the connection's read
+// deadline as bytes arrive (see shadowUploadReadDeadline). A read that fails
+// at a deadline the rate set, before limit, fails with
+// errShadowUploadTooSlow. At the end of the body the read deadline goes back
+// to limit: the server keeps reading the connection while the upload is
+// saved, and a deadline that passes then would end the request.
+type shadowRateBody struct {
+	io.ReadCloser
+	setReadDeadline func(time.Time) error
+	start, limit    time.Time
+	read            int64
+	deadline        time.Time
+	ended           bool
+}
+
+func newShadowRateBody(w http.ResponseWriter, body io.ReadCloser, start, limit time.Time) *shadowRateBody {
+	b := &shadowRateBody{
+		ReadCloser: body, setReadDeadline: http.NewResponseController(w).SetReadDeadline,
+		start: start, limit: limit, deadline: limit,
+	}
+	b.moveDeadline()
+	return b
+}
+
+// moveDeadline sets the read deadline for the bytes read so far, and records
+// it only when it was set. A writer that cannot set deadlines keeps the
+// server's (see extendShadowUploadDeadlines), and a read that fails at that
+// deadline keeps its error.
+func (b *shadowRateBody) moveDeadline() {
+	at := shadowUploadReadDeadline(b.start, b.read, b.limit)
+	if b.setReadDeadline(at) == nil {
+		b.deadline = at
+	}
+}
+
+func (b *shadowRateBody) Read(p []byte) (int, error) {
+	n, err := b.ReadCloser.Read(p)
+	if b.ended {
+		return n, err
+	}
+	if n > 0 {
+		b.read += int64(n)
+		b.moveDeadline()
+	}
+	switch {
+	case errors.Is(err, io.EOF):
+		b.ended = true
+		b.deadline = b.limit
+		_ = b.setReadDeadline(b.limit)
+	case errors.Is(err, os.ErrDeadlineExceeded) && b.deadline.Before(b.limit):
+		err = fmt.Errorf("%w: %w", errShadowUploadTooSlow, err)
+	}
+	return n, err
 }
 
 // maxShadowRequestBodyBytes bounds the body of every other Shadow Agent
@@ -681,9 +768,10 @@ func (c *shadowAgentController) GetInventoryTemplate(w http.ResponseWriter, r *h
 // UploadInventory handles POST /orgs/{orgName}/shadow-agents/connections/{connectionId}/inventory:
 // a Bring your own inventory file in the multipart part named file.
 func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.Request) {
-	extendShadowUploadDeadlines(w, r)
+	readBy := extendShadowUploadDeadlines(w, r)
 	ouID := middleware.OUIDFromRequest(r)
-	release, ok := c.startUpload(w, r, ouID, "", maxShadowInventoryRequestBytes, func() error { return c.svc.CountInventoryUpload(ouID) })
+	release, ok := c.startUpload(w, r, ouID, "", maxShadowInventoryRequestBytes, readBy,
+		func() error { return c.svc.CountInventoryUpload(ouID) })
 	if !ok {
 		return
 	}
@@ -733,8 +821,8 @@ var shadowUploadDeadlinesUnsupported sync.Once
 // timeouts, or the server's own when they are longer still. A writer that
 // cannot set deadlines keeps the server's, logged once, as it means a
 // wrapper of the writer has no Unwrap (test recorders cannot set deadlines
-// either).
-func extendShadowUploadDeadlines(w http.ResponseWriter, r *http.Request) {
+// either). It returns the read deadline.
+func extendShadowUploadDeadlines(w http.ResponseWriter, r *http.Request) time.Time {
 	read, write := shadowUploadReadTimeout, shadowUploadWriteTimeout
 	if srv, ok := r.Context().Value(http.ServerContextKey).(*http.Server); ok && srv != nil {
 		read, write = max(read, srv.ReadTimeout), max(write, srv.WriteTimeout)
@@ -762,6 +850,7 @@ func extendShadowUploadDeadlines(w http.ResponseWriter, r *http.Request) {
 				"error", err)
 		}
 	}
+	return now.Add(read)
 }
 
 // readShadowInventoryFile reads the part named file of a multipart request,
@@ -778,6 +867,8 @@ func readShadowInventoryFile(w http.ResponseWriter, r *http.Request) (string, []
 		var tooLarge *http.MaxBytesError
 		if errors.As(err, &tooLarge) {
 			utils.WriteErrorResponse(w, http.StatusBadRequest, msgShadowInventoryTooLarge)
+		} else if errors.Is(err, errShadowUploadTooSlow) {
+			utils.WriteErrorResponse(w, http.StatusRequestTimeout, msgShadowUploadTooSlow)
 		} else {
 			utils.WriteErrorResponse(w, http.StatusBadRequest, "The upload could not be read; try again")
 		}
@@ -833,7 +924,7 @@ func (c *shadowAgentController) PublishScanResultParts(w http.ResponseWriter, r 
 }
 
 func (c *shadowAgentController) publishScanResults(w http.ResponseWriter, r *http.Request, partRequired bool) {
-	extendShadowUploadDeadlines(w, r)
+	readBy := extendShadowUploadDeadlines(w, r)
 	// The organization comes only from the scan token, never from the
 	// request: jwtassertion.ShadowPublisherAuthMiddleware admitted the caller
 	// because its token is a scan token, issued for that organization.
@@ -855,7 +946,7 @@ func (c *shadowAgentController) publishScanResults(w http.ResponseWriter, r *htt
 	}
 	// A scan command's retry of this publish waits for it rather than being
 	// answered busy.
-	release, ok := c.startUpload(w, r, ouID, id.String(), maxShadowPublishBodyBytes,
+	release, ok := c.startUpload(w, r, ouID, id.String(), maxShadowPublishBodyBytes, readBy,
 		func() error { return c.svc.CountResultUpload(ouID) })
 	if !ok {
 		return
@@ -882,10 +973,11 @@ func (c *shadowAgentController) publishScanResults(w http.ResponseWriter, r *htt
 // the results object of a scan command's results file, uploaded from the
 // console. The body and its checks are those of PublishScanResults.
 func (c *shadowAgentController) UploadScanResults(w http.ResponseWriter, r *http.Request) {
-	extendShadowUploadDeadlines(w, r)
+	readBy := extendShadowUploadDeadlines(w, r)
 	ouID := middleware.OUIDFromRequest(r)
 	// The same count as a publish with a scan token.
-	release, ok := c.startUpload(w, r, ouID, "", maxShadowPublishBodyBytes, func() error { return c.svc.CountResultUpload(ouID) })
+	release, ok := c.startUpload(w, r, ouID, "", maxShadowPublishBodyBytes, readBy,
+		func() error { return c.svc.CountResultUpload(ouID) })
 	if !ok {
 		return
 	}
@@ -934,6 +1026,8 @@ func decodeShadowScanResults(
 		switch {
 		case errors.As(err, &tooLarge):
 			utils.WriteErrorResponse(w, http.StatusRequestEntityTooLarge, "Request body is too large")
+		case errors.Is(err, errShadowUploadTooSlow):
+			utils.WriteErrorResponse(w, http.StatusRequestTimeout, msgShadowUploadTooSlow)
 		case utils.IsValidationError(err) != nil:
 			utils.WriteErrorResponse(w, http.StatusBadRequest, utils.IsValidationError(err).Message)
 		default:
