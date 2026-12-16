@@ -229,7 +229,9 @@ def run(args, sample: ExternalSample):
             phase = "external agent registration"
             print(f"==> {phase}", flush=True)
             registered = True
-            token = client.register_external_agent(args.org, name)
+            client.register_external_agent(args.org, name)
+            # The sink only checks that the instrumentation sends the key it was given.
+            token = "smoke-" + uuid.uuid4().hex
 
             phase = "model stub and services"
             print(f"==> {phase}", flush=True)

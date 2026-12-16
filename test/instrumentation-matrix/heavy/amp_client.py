@@ -9,7 +9,7 @@ endpoints and payloads:
      or file sign-in as a user                                  (POST /auth/login)
   2. POST create project                                        (project/create_project.go)
   3. POST create external agent                                 (agent/create_agent.go)
-  4. POST mint the agent's trace token                          (agent/generate_agent_token.go)
+  4. POST get the agent's span key                              (POST /api/v1/observability/agents/{agent}/span-key)
 """
 from __future__ import annotations
 
@@ -180,12 +180,11 @@ class AmpClient:
 
     # ── provisioning ────────────────────────────────────────────────────
 
-    def register_external_agent(self, org: str, name: str) -> str:
-        """Create project `name` with an external agent of the same name and
-        return the agent's trace token (sent as AMP_AGENT_API_KEY).
+    def register_external_agent(self, org: str, name: str) -> None:
+        """Create project `name` with an external agent of the same name.
 
         An external agent runs wherever its owner runs it; Agent Manager only
-        issues the token its spans are accepted with at the AI Gateway."""
+        registers it."""
         self._request(
             "POST", "/api/v1/projects",
             json={
@@ -213,8 +212,12 @@ class AmpClient:
             },
             expect=(202,),
         )
+
+    def span_key(self, name: str) -> str:
+        """Return a span key for agent `name` of project `name`, sent as
+        AMP_AGENT_API_KEY. 501 means the observability module is off."""
         resp = self._request(
-            "POST", f"/api/v1/agents/{name}/token?project={name}",
+            "POST", f"/api/v1/observability/agents/{name}/span-key?project={name}",
             json={"expires_in": "24h"}, expect=(200,),
         )
         return resp.json()["token"]

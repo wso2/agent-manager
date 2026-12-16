@@ -36,10 +36,6 @@ import {
   type CreateAgentRequest,
   type UpdateAgentPathParams,
   type UpdateAgentRequest,
-  type GenerateAgentTokenPathParams,
-  type GenerateAgentTokenQuery,
-  type TokenRequest,
-  type TokenResponse,
   type GetAgentRolesPathParams,
   type GetAgentRolesQuery,
   type AgentRolesResponse,
@@ -219,20 +215,6 @@ export async function updateAgent(
     searchParams: { project: params.projName ?? "" },
     token,
   });
-  if (!res.ok) throw await res.json();
-  return res.json();
-}
-
-export async function generateAgentToken(
-  params: GenerateAgentTokenPathParams,
-  body?: TokenRequest,
-  query?: GenerateAgentTokenQuery,
-  getToken?: () => Promise<string>,
-): Promise<TokenResponse> {
-  const url = agentURL(params.projName, params.agentName, "/token");
-  const token = getToken ? await getToken() : undefined;
-  const search = searchRecord({ environment: query?.environment, project: params.projName });
-  const res = await httpPOST(url, body || {}, { searchParams: search, token });
   if (!res.ok) throw await res.json();
   return res.json();
 }

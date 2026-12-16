@@ -233,6 +233,8 @@ describe("MCP proxy document conversions", () => {
     expect(list.count).toBe(1);
     expect(list.pagination).toEqual({ count: 7, limit: 20, offset: 0 });
     expect(list.list[0]).toEqual({
+      managed: undefined,
+      gateways: undefined,
       id: "orders",
       name: "Orders MCP",
       version: "v1.0",
@@ -244,6 +246,39 @@ describe("MCP proxy document conversions", () => {
       createdAt: undefined,
       updatedAt: undefined,
     });
+  });
+
+  const managed = {
+  manager: "ai-gateway", managerDisplayName: "AI Gateway", managerActive: true,
+  sourceLabel: "edge-1", editableFields: ["description"],
+};
+
+  it("maps status.managed to a flat managed, absent when the proxy is not imported", () => {
+    const base = documentFromProxy(full as never);
+    expect(proxyFromDocument({ ...base, status: { managed } }).managed).toEqual(managed);
+    expect(proxyFromDocument(base).managed).toBeUndefined();
+  });
+
+  it("carries managed and the placed gateway ids onto the list row", () => {
+    const base = documentFromProxy(full as never);
+    const list = proxyListFromDocuments({
+      list: [
+        {
+          ...base,
+          status: {
+            managed,
+            gateways: [
+              { gatewayId: "gw-1", gatewayName: "default", status: "DEPLOYED", endpoint: "primary" },
+            ],
+          },
+        },
+        base,
+      ],
+    } as never);
+    expect(list.list[0].managed).toEqual(managed);
+    expect(list.list[0].gateways).toEqual(["gw-1"]);
+    expect(list.list[1].managed).toBeUndefined();
+    expect(list.list[1].gateways).toBeUndefined();
   });
 
   it("never sends the MCP server's upstream, capabilities or versions on an endpoint", () => {

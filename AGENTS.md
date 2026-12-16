@@ -14,7 +14,7 @@ This repo is a **multi-aspect monorepo**. Each aspect has its own `AGENTS.md` wi
 | **CLI (`amctl`)** | `cli/` | Go, cobra-style, factory-injected deps | [`cli/AGENTS.md`](cli/AGENTS.md) |
 | **Instrumentation lib** | `libs/amp-instrumentation/` | Python, OpenTelemetry / Traceloop | [`libs/amp-instrumentation/AGENTS.md`](libs/amp-instrumentation/AGENTS.md) |
 | **Evaluation lib** | `libs/amp-evaluation/` | Python, Pydantic v2 | [`libs/amp-evaluation/AGENTS.md`](libs/amp-evaluation/AGENTS.md) |
-| **Evaluation job** | `evaluation-job/` | Python (Dockerized Argo job) | [`evaluation-job/AGENTS.md`](evaluation-job/AGENTS.md) |
+| **Evaluation runner** | `evaluation-job/` | Python 3.13 (Docker image that asks observability-query for work) | [`evaluation-job/AGENTS.md`](evaluation-job/AGENTS.md) |
 | **E2E tests** | `test/e2e/` | Go, Ginkgo + Gomega | [`test/e2e/AGENTS.md`](test/e2e/AGENTS.md) |
 
 Other dirs: `deployments/` (Docker Compose stack in `deployments/compose`), `samples/` (example agents), `scripts/` (dev tooling). These have no dedicated guide yet. The documentation site lives in a separate repository, [wso2/docs-agent-platform](https://github.com/wso2/docs-agent-platform).
@@ -44,7 +44,7 @@ cli (amctl) ──HTTP──▶ agent-manager-service   (same API as the console
 
 - **`agent-manager-service`** is the hub — the REST and MCP API the console and CLI both call. It also serves the built console on its own port. Its core imports no module; the AI Gateway is the `ai-gateway` module, on by default in `amp`; the modules that are on are chosen at boot from `amp.yaml`, which `AMP_MODULES` overrides (see [Writing a module](docs/platform/modules.md)).
 - **Traces** are the `observability` module's: with its data plane on (`COMPOSE_PROFILES=observability`), agents instrumented with `libs/amp-instrumentation` send spans to its OTel collector and the console reads them from its query service ([Traces](docs/platform/observability.md)).
-- **Not in the AMP 2.x stack:** `evaluation-job` and `amp-evaluation` are neither built nor run; evaluation is not part of AMP 2.x.
+- **Not in the AMP 2.x stack:** no deployment builds or runs the evaluation runner (`evaluation-job`) or `amp-evaluation`; evaluation is not part of AMP 2.x. CI checks the runner and runs the library's tests on pull requests; the library's lint and type check run by hand.
 
 ## Local dev environment (from repo root)
 

@@ -19,7 +19,7 @@ var _ MappedNullable = &TokenRequest{}
 
 // TokenRequest struct for TokenRequest
 type TokenRequest struct {
-	// Optional token expiry duration in Go duration format (e.g., \"720h\" for 30 days, \"8760h\" for 1 year). If not provided, the default expiry from configuration is used.
+	// Optional token expiry duration in Go duration format (e.g., \"720h\" for 30 days, \"8760h\" for 1 year). If not provided, the key lasts 90 days.
 	ExpiresIn *string `json:"expires_in,omitempty"`
 }
 

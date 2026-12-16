@@ -1,0 +1,9 @@
+# The build context is the repository root; send only what the Dockerfile copies.
+*
+!libs/amp-evaluation/pyproject.toml
+!libs/amp-evaluation/README.md
+!libs/amp-evaluation/src
+!evaluation-job/*.py
+!evaluation-job/requirements.txt
+!evaluation-job/constraints.txt
+**/__pycache__

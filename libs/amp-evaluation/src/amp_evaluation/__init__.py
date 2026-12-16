@@ -117,7 +117,7 @@ from .evaluators.params import EvaluationLevel, EvalMode, Param
 # ============================================================================
 # BASE CLASSES
 # ============================================================================
-from .evaluators.base import BaseEvaluator, LLMAsJudgeEvaluator
+from .evaluators.base import BaseEvaluator, LLMAsJudgeEvaluator, fence_untrusted
 
 # ============================================================================
 # DECORATORS
@@ -155,6 +155,7 @@ __all__ = [
     # -------------------------------------------------------------------------
     "BaseEvaluator",
     "LLMAsJudgeEvaluator",
+    "fence_untrusted",
     # -------------------------------------------------------------------------
     # Parameter descriptor
     # -------------------------------------------------------------------------

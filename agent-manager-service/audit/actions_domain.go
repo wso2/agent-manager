@@ -33,8 +33,6 @@ const (
 	// from failure into two actions makes that query a union of two.
 	ActionAuthLogin Action = "authn:login"
 
-	ActionAgentTokenMint Action = "agent-token:mint"
-
 	// A module's workload credentials, and the tokens its workloads exchange
 	// them for.
 	ActionWorkloadCredentialIssue  Action = "workload-credential:issue"
@@ -266,10 +264,6 @@ func init() {
 		"expiresIn": KindCount,
 	})
 
-	registerCredential(ActionAgentTokenMint, map[string]FieldKind{
-		"agentName": KindName,
-		"expiresIn": KindCount,
-	})
 	registerCredential(ActionWorkloadCredentialIssue, map[string]FieldKind{
 		"module":   KindName,
 		"workload": KindName,

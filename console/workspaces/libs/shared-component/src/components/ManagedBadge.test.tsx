@@ -31,28 +31,52 @@ const managed: ManagedStatus = {
 };
 
 describe("managedLockReason", () => {
-  it("names the module and the source, and how to take the resource over", () => {
+  it("names the gateway a gateway import came from", () => {
     expect(managedLockReason(managed)).toBe(
-      "Managed by AI Gateway from prod-eu. Change or remove it there, or detach it to manage it here.",
+      'Managed by the gateway "prod-eu". Change or remove it there.',
     );
+  });
+
+  it("names another module and its source", () => {
+    expect(
+      managedLockReason({ ...managed, manager: "catalog-sync", managerDisplayName: "Catalog Sync" }),
+    ).toBe("Managed by Catalog Sync from prod-eu. Change or remove it there.");
   });
 
   it("says the resource stays locked while its module is off", () => {
     expect(managedLockReason({ ...managed, managerActive: false })).toMatch(
-      /AI Gateway is off; it stays locked until detached\.$/,
+      /AI Gateway is off; it stays locked\.$/,
     );
   });
 });
 
 describe("ManagedBadge", () => {
-  it("shows the module and source, with the reason on hover", async () => {
+  it("shows a gateway import, with its source and the reason on hover", async () => {
     render(
       <ThemeProvider theme={createTheme()}>
         <ManagedBadge managed={managed} />
       </ThemeProvider>,
     );
-    const chip = screen.getByText("Managed by AI Gateway · prod-eu");
+    const chip = screen.getByText("Gateway import");
     fireEvent.mouseOver(chip);
-    expect(await screen.findByRole("tooltip")).toHaveTextContent("Change or remove it there");
+    expect(await screen.findByRole("tooltip")).toHaveTextContent(
+      'Managed by the gateway "prod-eu". Change or remove it there.',
+    );
+  });
+
+  it("names another module and its source", () => {
+    render(
+      <ThemeProvider theme={createTheme()}>
+        <ManagedBadge
+          managed={{ ...managed, manager: "catalog-sync", managerDisplayName: "Catalog Sync" }}
+        />
+      </ThemeProvider>,
+    );
+    expect(screen.getByText("Managed by Catalog Sync · prod-eu")).toBeInTheDocument();
+  });
+
+  it("shows nothing for a resource no module manages", () => {
+    const { container } = render(<ManagedBadge />);
+    expect(container).toBeEmptyDOMElement();
   });
 });

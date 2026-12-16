@@ -80,6 +80,8 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	}
 	if err := d.AgentDeleted(ctx, agentDeleted("m2", "org-b", "y")); err == nil {
 		t.Error("a delete the store failed was reported done")
+	} else if !strings.Contains(err.Error(), "agent y in organization org-b") || !strings.Contains(err.Error(), "store down") {
+		t.Errorf("a failed delete's error = %q, want the agent, its organization and the store's error", err)
 	}
 	for name, body := range map[string]string{"no agent": `{"orgId":"org-a"}`, "no organization": `{"agentId":"x"}`, "not JSON": `x`} {
 		if err := d.AgentDeleted(ctx, obsproto.Message{ID: "m3", Kind: obsproto.KindAgentDeleted, Body: json.RawMessage(body)}); err != nil {
@@ -100,22 +102,17 @@ func TestDeleterDeletesTheNamedAgentsSpans(t *testing.T) {
 	}
 }
 
-// TestDeleterWithNoCleanerConfirmsAndDeletesNothing: with no cleaner login each agent.deleted message is confirmed, so it doesn't wait in amp-api for ever.
-func TestDeleterWithNoCleanerConfirmsAndDeletesNothing(t *testing.T) {
+// TestDeleteWithNoHandlerWaitsInAmpAPI: with no cleaner login no handler is set, so an agent.deleted message is left unconfirmed.
+func TestDeleteWithNoHandlerWaitsInAmpAPI(t *testing.T) {
 	f, c, logs := newFakeAmp(t)
-	c.Handle(obsproto.KindAgentDeleted, NewDeleter(nil, slog.New(slog.DiscardHandler)).AgentDeleted)
 	run(t, c)
 	ws := f.accepted(t)
-	for _, id := range []string{"m1", "m2"} {
-		if err := ws.WriteJSON(agentDeleted(id, "org-a", "x")); err != nil {
-			t.Fatal(err)
-		}
-		if got := f.sent(t); got.Kind != obsproto.KindConfirm || got.ID != id {
-			t.Fatalf("the plane sent %s %s, want the confirmation of %s", got.Kind, got.ID, id)
-		}
+	if err := ws.WriteJSON(agentDeleted("m1", "org-a", "x")); err != nil {
+		t.Fatal(err)
 	}
-	if strings.Contains(logs.String(), "handles no kind of") || strings.Contains(logs.String(), "trying it again later") {
-		t.Errorf("a delete with no cleaner was left unconfirmed:\n%s", logs.String())
+	f.silent(t, "a delete with no cleaner is not confirmed")
+	if !strings.Contains(logs.String(), "it waits in amp-api") {
+		t.Errorf("the unhandled delete was not logged:\n%s", logs.String())
 	}
 }
 
@@ -172,6 +169,29 @@ type brokenStore struct {
 
 func (b brokenStore) NewestSpan(context.Context, time.Time, time.Time) (time.Time, error) {
 	return time.Time{}, b.err
+}
+
+// stoppingStore ends the reporter's context while its newest-span query runs.
+type stoppingStore struct {
+	store.TraceStore
+	stop context.CancelFunc
+}
+
+func (s stoppingStore) NewestSpan(ctx context.Context, _, _ time.Time) (time.Time, error) {
+	s.stop()
+	return time.Time{}, ctx.Err()
+}
+
+// TestReporterSendsNoReportOnceStopped: a report whose store check was cut short by the stop is not sent.
+func TestReporterSendsNoReportOnceStopped(t *testing.T) {
+	f, c, _ := newFakeAmp(t)
+	keys := loadKeys(t, querytest.NewSigner(t, "k1"))
+	run(t, c)
+	f.accepted(t)
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	NewReporter(c, "memory", stoppingStore{stop: cancel}, keys, slog.New(slog.DiscardHandler)).Run(ctx)
+	f.silent(t, "a report made while stopping")
 }
 
 // TestReporterReportsOnceConnected: the first report follows the channel opening, not the report interval, and goes on the channel.

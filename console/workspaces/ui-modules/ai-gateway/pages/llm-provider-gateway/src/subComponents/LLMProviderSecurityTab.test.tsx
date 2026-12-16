@@ -25,7 +25,8 @@ vi.mock("@agent-management-platform/api-client", () => ({
 }));
 
 import type { LLMProviderResponse } from "@agent-management-platform/types";
-import { makeProvider, renderWithProviders } from "../__test__/renderWithProviders";
+import { managedLockReason } from "@agent-management-platform/shared-component";
+import { managedByGateway, makeProvider, renderWithProviders } from "../__test__/renderWithProviders";
 import { LLMProviderSecurityTab } from "./LLMProviderSecurityTab";
 
 const onUpdate = vi.fn();
@@ -142,5 +143,35 @@ describe("LLMProviderSecurityTab", () => {
       <LLMProviderSecurityTab providerData={undefined} onUpdate={onUpdate} isUpdating={false} />,
     );
     expect(container).toBeEmptyDOMElement();
+  });
+});
+
+describe("LLMProviderSecurityTab of a managed provider", () => {
+  it("disables the fields, hides Save and Discard, and says why", () => {
+    renderTab({ ...withApiKey(), managed: managedByGateway });
+    expect(screen.getByLabelText("Header Key")).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Save" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Discard" })).not.toBeInTheDocument();
+    expect(screen.getByText(managedLockReason(managedByGateway))).toBeInTheDocument();
+  });
+
+  it("puts the lock notice before the Authentication heading", () => {
+    renderTab({ ...withApiKey(), managed: managedByGateway });
+    const notice = screen.getByText(managedLockReason(managedByGateway));
+    const heading = screen.getByText("Authentication");
+    expect(notice.compareDocumentPosition(heading) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+  });
+
+  it("is unchanged without managed", () => {
+    renderTab(withApiKey());
+    expect(screen.getByLabelText("Header Key")).toBeEnabled();
+    expect(screen.getByRole("button", { name: "Save" })).toBeInTheDocument();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
+  });
+
+  it("shows no reason to a read-only user of an unmanaged provider", () => {
+    renderTab(withApiKey(), { access: { llm_provider_gateway_write: false } });
+    expect(screen.getByLabelText("Header Key")).toBeDisabled();
+    expect(screen.queryByText(/^Managed by/)).not.toBeInTheDocument();
   });
 });

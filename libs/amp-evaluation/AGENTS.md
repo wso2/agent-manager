@@ -41,6 +41,7 @@ def evaluate(trace: Trace) -> EvalResult:      # first-arg type → level
 - **First parameter type** sets the level: `Trace` → TRACE, `AgentTrace` → AGENT, `LLMSpan` → LLM.
 - A required `task: Task` param makes it **EXPERIMENT-only**; `task: Optional[Task] = None` makes it work in **both** modes.
 - LLM-as-judge evaluators implement `build_prompt()` instead of `evaluate()`, with the same level/mode detection. Tag them `["llm-judge", <aspect>]`.
+- Wrap every trace-derived value in a judge prompt with `fence_untrusted()`: it caps the length and marks the text as data, which the appended output instructions tell the judge never to obey.
 - Configurable knobs use the `Param` descriptor: `max_latency_ms: float = Param(default=5000, description="…")`.
 - Names **must be unique** (enforced in `runner.run()`).
 
@@ -71,4 +72,4 @@ Config: **ruff/black** line-length 120; **mypy** ignores missing imports for dee
 - LLM-judge built-ins need LLM config via the `any-llm` extra; `semantic_similarity` needs `expected_output` on the task.
 - The dataset loader auto-generates task IDs when missing.
 
-Consumed as a dependency by `../../evaluation-job/AGENTS.md` (the K8s job that runs Monitor evaluations).
+Consumed as a dependency by `../../evaluation-job/AGENTS.md` (evaluation-runner, which scores monitor runs).
