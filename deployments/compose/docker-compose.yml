@@ -363,8 +363,7 @@ services:
     user: "0:0"
     command: ["init", "/out", "--config", "/etc/amp/observability.yaml"]
     environment:
-      # Who reads each folder, where amp-api is and where the collector mounts
-      # the gateways' keys file amp-api writes: what only Compose knows.
+      # Who reads each folder and where amp-api is: what only Compose knows.
       MODULE_OBSERVABILITY_QUERY_FILE_OWNER: &query-user "1000:1000"
       MODULE_OBSERVABILITY_MIGRATE_FILE_OWNER: &migrate-user "65532:65532"
       MODULE_OBSERVABILITY_COLLECTOR_FILE_OWNER: "10001:10001"
@@ -372,7 +371,6 @@ services:
       MODULE_OBSERVABILITY_QUERY_CHANNEL_URL: wss://amp-api:9243/api/internal/v1/ws/observability/connect
       MODULE_OBSERVABILITY_QUERY_KEYS_URL: http://amp-api:8080/auth/external/jwks.json
       MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE: /amp/credential/observability-query
-      MODULE_OBSERVABILITY_COLLECTOR_GATEWAY_KEYS_FILE: /amp/gateway-keys/jwks.json
       # The consoles that may read traces: the ones ThunderID takes sign-ins from.
       MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS: ${THUNDER_CORS_ORIGINS:-http://localhost:${AMP_API_PORT:-9000},http://localhost:${CONSOLE_PORT:-3000}}
       # amp-api's internal certificate is self-signed for localhost.
@@ -471,11 +469,12 @@ services:
   # by default). Opens one WebSocket to amp-api's internal port with its
   # credential, and downloads amp-api's public keys, which check file login's
   # user tokens. Signs agents' span keys with its own key, made on the first
-  # start in its signing folder, and serves the public key at /keys with no
-  # sign-in, for the collector. Over the WebSocket it is told whose spans to
-  # delete and which span keys to sign, and reports the store's health. The
-  # only holder of the store's reader and cleaner logins and of the signing
-  # key; it never mounts amp-api's data.
+  # start in its signing folder, and each gateway key with a key pair of its
+  # own, and serves their public keys at /keys with no sign-in, for the
+  # collector. Over the WebSocket it is told whose spans to delete, which span
+  # keys and gateway keys to sign and which gateway keys to cancel, and
+  # reports the store's health. The only holder of the store's reader and
+  # cleaner logins and of the signing key; it never mounts amp-api's data.
   observability-query:
     <<: *observability-image
     user: *query-user
@@ -511,8 +510,8 @@ services:
     networks: [observability-core, observability-query, observability-store, observability-keys]
     restart: unless-stopped
 
-  # Checks each agent key against observability-query's keys URL, over the
-  # observability-keys network, and writes spans as the writer login; its config and password are in its
+  # Checks each agent key and gateway key against observability-query's keys
+  # URL, over the observability-keys network, and writes spans as the writer login; its config and password are in its
   # own folder. Agents send spans to its OTLP/HTTP port, on 127.0.0.1 only
   # (AMP_OTLP_PORT, 4318 by default). AI gateways send theirs with their
   # gateway key to its OTLP/gRPC port 4319 on the observability-gateway
@@ -524,7 +523,6 @@ services:
       - "127.0.0.1:${AMP_OTLP_PORT:-4318}:4318"
     volumes:
       - observability-collector-files:/etc/otelcol-contrib:ro
-      - gateway-keys:/amp/gateway-keys:ro
     depends_on:
       observability-query:
         condition: service_healthy

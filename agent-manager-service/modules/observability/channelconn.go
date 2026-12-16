@@ -156,8 +156,9 @@ func (h *hub) serveChannel(w http.ResponseWriter, r *http.Request) {
 		c.close(websocket.CloseInternalServerErr, "the full copy could not be sent")
 		return
 	}
-	h.register(c)
+	// Seen before it can get a message, so a call that gives up on a message sent to it cancels what it asked for.
 	h.seen(ctx, plane, true)
+	h.register(c)
 	h.log.InfoContext(ctx, "observability: a plane connected", "plane", plane, "instance", c.instance)
 	stop := make(chan struct{})
 	go h.keepAlive(ctx, c, in, stop)

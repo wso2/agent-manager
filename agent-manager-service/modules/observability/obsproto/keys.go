@@ -23,22 +23,35 @@ import (
 	"errors"
 )
 
-// KeyKindAgent is a key request for one agent's span key.
-const KeyKindAgent = "agent"
+// The kinds of key request.
+const (
+	// KeyKindAgent is a request for one agent's span key.
+	KeyKindAgent = "agent"
+	// KeyKindGateway is a request for a gateway key of one gateway, with a key pair of its own whose ID is the request's.
+	KeyKindGateway = "gateway"
+)
 
 // KeySign is the body of a key.sign message, whose ID is the request's: sign the key it describes.
 type KeySign struct {
 	Kind            string `json:"kind"`
 	OrgID           string `json:"orgId"`
-	ProjectID       string `json:"projectId"`
-	AgentID         string `json:"agentId"`
-	EnvironmentID   string `json:"environmentId"`
-	Organization    string `json:"organization"`
-	Project         string `json:"project"`
-	Agent           string `json:"agent"`
-	LifetimeSeconds int64  `json:"lifetimeSeconds"`
+	ProjectID       string `json:"projectId,omitempty"`
+	AgentID         string `json:"agentId,omitempty"`
+	EnvironmentID   string `json:"environmentId,omitempty"`
+	GatewayID       string `json:"gatewayId,omitempty"`
+	Organization    string `json:"organization,omitempty"`
+	Project         string `json:"project,omitempty"`
+	Agent           string `json:"agent,omitempty"`
+	LifetimeSeconds int64  `json:"lifetimeSeconds,omitempty"`
 	// SealKey is the public half of the waiting call's one-time pair.
 	SealKey string `json:"sealKey"`
+}
+
+// KeyCancel is the body of a key.cancel message: cancel the gateway's key KeyID, or all of the gateway's keys when KeyID is empty.
+type KeyCancel struct {
+	OrgID     string `json:"orgId"`
+	GatewayID string `json:"gatewayId"`
+	KeyID     string `json:"keyId,omitempty"`
 }
 
 // KeySigned is the body of a key.signed message: the key of request ID, sealed to its SealKey.

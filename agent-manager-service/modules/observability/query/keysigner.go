@@ -19,13 +19,14 @@ package query
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
 
-// KeySigner answers the channel's key.sign messages: it signs each key and sends it back sealed to the request's seal key. The key is never logged.
+// KeySigner answers the channel's key.sign messages: it signs each span key or gateway key and sends it back sealed to the request's seal key. It also carries out key.cancel messages. No key is logged.
 type KeySigner struct {
 	channel *Channel
 	signer  *Signer
@@ -35,6 +36,19 @@ type KeySigner struct {
 // NewKeySigner signs with signer and answers on channel.
 func NewKeySigner(channel *Channel, signer *Signer, log *slog.Logger) *KeySigner {
 	return &KeySigner{channel: channel, signer: signer, log: log}
+}
+
+// Register has the channel hand k its key.sign and key.cancel messages on one worker, in the order they came, so a cancel never overtakes the sign of its key.
+func (k *KeySigner) Register() {
+	k.channel.HandleInOrder(k.handle, obsproto.KindKeySign, obsproto.KindKeyCancel)
+}
+
+// handle passes a key.cancel message to Cancel and a key.sign message to Sign.
+func (k *KeySigner) handle(ctx context.Context, msg obsproto.Message) error {
+	if msg.Kind == obsproto.KindKeyCancel {
+		return k.Cancel(ctx, msg)
+	}
+	return k.Sign(ctx, msg)
 }
 
 // Sign handles one key.sign message; a request it can't answer is skipped, since its call gives up and is made again.
@@ -48,28 +62,56 @@ func (k *KeySigner) Sign(_ context.Context, msg obsproto.Message) error {
 		k.log.Warn("observability-query: skipped a key request with no ID")
 		return nil
 	}
-	log := k.log.With("request", msg.ID, "org", ask.OrgID, "agent", ask.AgentID)
-	if ask.Kind != obsproto.KeyKindAgent {
-		log.Warn("observability-query: skipped a key request of an unknown kind", "kind", ask.Kind)
+	log := k.log.With("request", msg.ID, "kind", ask.Kind, "org", ask.OrgID)
+	var key string
+	var err error
+	switch ask.Kind {
+	case obsproto.KeyKindAgent:
+		log = log.With("agent", ask.AgentID)
+		key, err = k.signer.SignAgentKey(AgentKey{
+			OrgID: ask.OrgID, ProjectID: ask.ProjectID, AgentID: ask.AgentID, EnvironmentID: ask.EnvironmentID,
+			Organization: ask.Organization, Project: ask.Project, Agent: ask.Agent,
+		}, time.Duration(ask.LifetimeSeconds)*time.Second)
+	case obsproto.KeyKindGateway:
+		log = log.With("gateway", ask.GatewayID)
+		key, err = k.signer.SignGatewayKey(GatewayKey{ID: msg.ID, OrgID: ask.OrgID, GatewayID: ask.GatewayID})
+	default:
+		log.Warn("observability-query: skipped a key request of an unknown kind")
 		return nil
 	}
-	key, err := k.signer.SignAgentKey(AgentKey{
-		OrgID: ask.OrgID, ProjectID: ask.ProjectID, AgentID: ask.AgentID, EnvironmentID: ask.EnvironmentID,
-		Organization: ask.Organization, Project: ask.Project, Agent: ask.Agent,
-	}, time.Duration(ask.LifetimeSeconds)*time.Second)
 	if err != nil {
 		log.Warn("observability-query: refused a key request", "error", err)
 		return nil
 	}
 	sealed, err := obsproto.Seal(ask.SealKey, msg.ID, []byte(key))
 	if err != nil {
-		log.Warn("observability-query: sealing a span key failed", "error", err)
+		log.Warn("observability-query: sealing a key failed", "error", err)
 		return nil
 	}
 	if err := k.channel.Send(obsproto.KindKeySigned, obsproto.KeySigned{ID: msg.ID, SealedKey: sealed}); err != nil {
-		log.Warn("observability-query: returning a span key failed", "error", err)
+		log.Warn("observability-query: returning a key failed", "error", err)
 		return nil
 	}
-	log.Info("observability-query: signed a span key")
+	log.Info("observability-query: signed a key")
+	return nil
+}
+
+// Cancel handles one key.cancel message: it removes the public halves of the gateway keys it names, so they no longer verify; a failure has it tried again.
+func (k *KeySigner) Cancel(_ context.Context, msg obsproto.Message) error {
+	var c obsproto.KeyCancel
+	if err := json.Unmarshal(msg.Body, &c); err != nil {
+		k.log.Warn("observability-query: skipped a gateway key cancel that is not readable", "message", msg.ID, "error", err)
+		return nil
+	}
+	if c.OrgID == "" || c.GatewayID == "" {
+		k.log.Warn("observability-query: skipped a gateway key cancel that names no organization and gateway", "message", msg.ID)
+		return nil
+	}
+	n, err := k.signer.CancelGatewayKeys(c.OrgID, c.GatewayID, c.KeyID)
+	if err != nil {
+		return fmt.Errorf("cancelling gateway keys: %w", err)
+	}
+	k.log.Info("observability-query: cancelled gateway keys", "message", msg.ID, "org", c.OrgID, "gateway", c.GatewayID,
+		"key", c.KeyID, "removed", n)
 	return nil
 }

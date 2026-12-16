@@ -19,7 +19,6 @@ package query
 import (
 	"crypto/ecdsa"
 	"crypto/elliptic"
-	"crypto/rand"
 	"crypto/sha256"
 	"crypto/x509"
 	"encoding/base64"
@@ -43,18 +42,22 @@ import (
 const signingKeyPEM = "PRIVATE KEY"
 
 // Signer signs span keys with observability-query's own key pair, whose
-// private half never leaves its file and this process, and serves the public
-// half at the keys URL.
+// private half never leaves its file and this process, and gateway keys each
+// with a key pair of its own, whose private half is dropped once signed. It
+// serves the public halves at the keys URL.
 type Signer struct {
-	key    *ecdsa.PrivateKey
-	kid    string
-	module moduleState
-	now    func() time.Time
+	key        *ecdsa.PrivateKey
+	kid        string
+	gatewayDir string
+	newKey     func() (*ecdsa.PrivateKey, error)
+	module     moduleState
+	now        func() time.Time
 }
 
 // LoadSigner reads the private key at path, or, when there is none, makes a
 // P-256 key pair and saves the private key there, mode 0600. A file others
-// may read is refused.
+// may read is refused. Gateway keys' public halves are kept in a folder
+// beside it.
 func LoadSigner(path string) (*Signer, error) {
 	key, err := readSigningKey(path)
 	if errors.Is(err, fs.ErrNotExist) {
@@ -67,7 +70,10 @@ func LoadSigner(path string) (*Signer, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &Signer{key: key, kid: kid, now: time.Now}, nil
+	return &Signer{
+		key: key, kid: kid, gatewayDir: filepath.Join(filepath.Dir(path), gatewayKeysDir),
+		newKey: newP256Key, now: time.Now,
+	}, nil
 }
 
 // RefuseWhileOff makes the keys URL serve no key while module is off.
@@ -108,7 +114,7 @@ func readSigningKey(path string) (*ecdsa.PrivateKey, error) {
 // createSigningKey makes a key pair and links its file into place, so two
 // instances starting together keep one key: the second reads the first's.
 func createSigningKey(path string) (*ecdsa.PrivateKey, error) {
-	key, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	key, err := newP256Key()
 	if err != nil {
 		return nil, err
 	}
@@ -185,8 +191,8 @@ func thumbprint(pub *ecdsa.PublicKey) (string, error) {
 	return base64.RawURLEncoding.EncodeToString(sum[:]), nil
 }
 
-// KeySet is the public keys as a JWK Set: the signer's key, or none while the
-// module is off.
+// KeySet is the public keys as a JWK Set: the signer's key and each gateway
+// key's, or none while the module is off.
 func (s *Signer) KeySet() ([]byte, error) {
 	set := struct {
 		Keys []publicJWK `json:"keys"`
@@ -198,6 +204,13 @@ func (s *Signer) KeySet() ([]byte, error) {
 		}
 		j.Kid, j.Use, j.Alg = s.kid, "sig", "ES256"
 		set.Keys = append(set.Keys, j)
+		gateways, err := s.gatewayKeys()
+		if err != nil {
+			return nil, err
+		}
+		for _, g := range gateways {
+			set.Keys = append(set.Keys, g.Key)
+		}
 	}
 	return json.Marshal(set)
 }

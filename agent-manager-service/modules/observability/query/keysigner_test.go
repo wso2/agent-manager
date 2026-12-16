@@ -18,10 +18,14 @@ package query
 
 import (
 	"context"
+	"crypto/ecdsa"
 	"encoding/json"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
 )
@@ -53,7 +57,7 @@ func TestKeySignerSignsSealsAndReturns(t *testing.T) {
 	run(t, c)
 	ws := f.accepted(t)
 	for _, msg := range []obsproto.Message{
-		keySign("r3", pair, func(k *obsproto.KeySign) { k.Kind = "gateway" }),
+		keySign("r3", pair, func(k *obsproto.KeySign) { k.Kind = "user" }),
 		keySign("r4", pair, func(k *obsproto.KeySign) { k.LifetimeSeconds = int64(11 * 365 * 24 * time.Hour / time.Second) }),
 		keySign("r5", pair, func(k *obsproto.KeySign) { k.SealKey = "not a key" }),
 		keySign("r1", pair, nil),
@@ -138,7 +142,150 @@ func TestKeySignerAnswersNothingWithNoChannel(t *testing.T) {
 	if err := k.Sign(context.Background(), keySign("r1", pair, nil)); err != nil {
 		t.Errorf("Sign = %v, want the request skipped", err)
 	}
-	if !strings.Contains(logs.String(), "returning a span key failed") {
+	if !strings.Contains(logs.String(), "returning a key failed") {
 		t.Errorf("a key that couldn't be returned was not logged:\n%s", logs.String())
+	}
+}
+
+// gatewaySign is a key.sign message for a key for gateway gw-1 of org-id, sealed to pair.
+func gatewaySign(id string, pair obsproto.SealPair) obsproto.Message {
+	body, _ := json.Marshal(obsproto.KeySign{Kind: obsproto.KeyKindGateway, OrgID: "org-id", GatewayID: "gw-1", SealKey: pair.Public()})
+	return obsproto.Message{ID: id, Kind: obsproto.KindKeySign, Seq: 1, Body: body}
+}
+
+// keyCancel is a key.cancel message for gateway gw-1 of org's key keyID, or all of its keys when keyID is empty.
+func keyCancel(id, org, keyID string) obsproto.Message {
+	body, _ := json.Marshal(obsproto.KeyCancel{OrgID: org, GatewayID: "gw-1", KeyID: keyID})
+	return obsproto.Message{ID: id, Kind: obsproto.KindKeyCancel, Seq: 2, Body: body}
+}
+
+// signedOver sends msg on ws and returns the key the plane answers with, opened with pair, once it confirmed msg.
+func signedOver(t *testing.T, f *fakeAmp, ws *websocket.Conn, pair obsproto.SealPair, msg obsproto.Message) string {
+	t.Helper()
+	if err := ws.WriteJSON(msg); err != nil {
+		t.Fatal(err)
+	}
+	var key string
+	for range 2 {
+		got := f.sent(t)
+		switch got.Kind {
+		case obsproto.KindKeySigned:
+			var answer obsproto.KeySigned
+			if err := json.Unmarshal(got.Body, &answer); err != nil || answer.ID != msg.ID {
+				t.Fatalf("a key.signed of %s: %v", got.Body, err)
+			}
+			opened, err := pair.Open(msg.ID, answer.SealedKey)
+			if err != nil {
+				t.Fatal(err)
+			}
+			key = string(opened)
+		case obsproto.KindConfirm:
+			if got.ID != msg.ID {
+				t.Fatalf("confirmed %s, want %s", got.ID, msg.ID)
+			}
+		default:
+			t.Fatalf("the plane sent a %s", got.Kind)
+		}
+	}
+	if key == "" {
+		t.Fatal("no key came back")
+	}
+	return key
+}
+
+// TestKeySignerSignsAndCancelsGatewayKeys: a gateway key request gets a key the keys URL verifies, named after its request; a cancel of another organization's gateway changes nothing; a cancel removes the key from the keys URL and is confirmed; no key is logged.
+func TestKeySignerSignsAndCancelsGatewayKeys(t *testing.T) {
+	f, c, logs := newFakeAmp(t)
+	signer, _ := newSigner(t)
+	pair, err := obsproto.NewSealPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	NewKeySigner(c, signer, c.log).Register()
+	run(t, c)
+	ws := f.accepted(t)
+	id := uuid.NewString()
+	key := signedOver(t, f, ws, pair, gatewaySign(id, pair))
+	verifies := func() bool {
+		_, body := keysURL(t, signer)
+		_, err := verifyGatewayKey(key, publicKeys(t, body))
+		return err == nil
+	}
+	_, body := keysURL(t, signer)
+	claims, err := verifyGatewayKey(key, publicKeys(t, body))
+	if err != nil {
+		t.Fatalf("the returned gateway key doesn't verify: %v", err)
+	}
+	if claims["sub"] != "gw-1" || claims["org_id"] != "org-id" || claims["jti"] != id {
+		t.Errorf("claims = %v", claims)
+	}
+
+	for _, msg := range []obsproto.Message{keyCancel("c1", "other-org", id), keyCancel("c2", "org-id", id)} {
+		if err := ws.WriteJSON(msg); err != nil {
+			t.Fatal(err)
+		}
+		if got := f.sent(t); got.Kind != obsproto.KindConfirm || got.ID != msg.ID {
+			t.Fatalf("got %s %s, want %s confirmed", got.Kind, got.ID, msg.ID)
+		}
+		if msg.ID == "c1" && !verifies() {
+			t.Error("another organization's cancel removed the key")
+		}
+	}
+	if verifies() {
+		t.Error("a cancelled gateway key still verifies")
+	}
+	for _, part := range strings.Split(key, ".") {
+		if strings.Contains(logs.String(), part) {
+			t.Errorf("a part of the gateway key is logged:\n%s", logs.String())
+		}
+	}
+}
+
+// TestKeySignerTriesAFailedCancelAgain: a cancel the signer can't carry out is not confirmed, so it is tried again; one that names no gateway is skipped and confirmed.
+func TestKeySignerTriesAFailedCancelAgain(t *testing.T) {
+	_, c, _ := newFakeAmp(t)
+	signer, _ := newSigner(t)
+	k := NewKeySigner(c, signer, c.log)
+	if err := k.Cancel(context.Background(), keyCancel("c1", "", "")); err != nil {
+		t.Errorf("a cancel naming no organization = %v, want it skipped", err)
+	}
+	signer.gatewayDir = "/dev/null/gateway-keys"
+	if err := k.Cancel(context.Background(), keyCancel("c2", "org-id", "")); err == nil {
+		t.Error("a cancel whose keys could not be read was confirmed")
+	}
+}
+
+// TestKeySignerNeverLetsACancelOvertakeItsSign: a cancel that comes right after the sign of its key, while the key pair is still being made, is carried out after the sign, so the key's public half doesn't stay at the keys URL.
+func TestKeySignerNeverLetsACancelOvertakeItsSign(t *testing.T) {
+	f, c, _ := newFakeAmp(t)
+	signer, _ := newSigner(t)
+	signer.newKey = func() (*ecdsa.PrivateKey, error) {
+		time.Sleep(300 * time.Millisecond)
+		return newP256Key()
+	}
+	pair, err := obsproto.NewSealPair()
+	if err != nil {
+		t.Fatal(err)
+	}
+	NewKeySigner(c, signer, c.log).Register()
+	run(t, c)
+	ws := f.accepted(t)
+	id := uuid.NewString()
+	for _, msg := range []obsproto.Message{gatewaySign(id, pair), keyCancel("c1", "org-id", id)} {
+		if err := ws.WriteJSON(msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	confirmed := map[string]bool{}
+	for range 3 {
+		if got := f.sent(t); got.Kind == obsproto.KindConfirm {
+			confirmed[got.ID] = true
+		}
+	}
+	if !confirmed[id] || !confirmed["c1"] {
+		t.Fatalf("confirmed %v, want the sign and the cancel", confirmed)
+	}
+	if _, body := keysURL(t, signer); strings.Contains(string(body), id) {
+		t.Errorf("a key cancelled right after its sign is still at the keys URL:\n%s", body)
 	}
 }

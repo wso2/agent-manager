@@ -107,6 +107,8 @@ type hub struct {
 	mu     sync.Mutex
 	planes map[string]*planeConns
 	tries  map[string][]time.Time
+	// marked is when this copy last recorded each plane as connected.
+	marked map[string]time.Time
 	wake   chan struct{}
 }
 
@@ -115,7 +117,7 @@ func newHub(db func() *gorm.DB, log *slog.Logger, checkIn func(context.Context, 
 	return &hub{
 		db: db, log: log, checkIn: checkIn, planeOf: planeOf, poll: channelPoll, pingEvery: pingEvery, pongWait: pongWait,
 		copies: map[string]copySource{}, handlers: map[string]inbound{},
-		planes: map[string]*planeConns{}, tries: map[string][]time.Time{}, wake: make(chan struct{}, 1),
+		planes: map[string]*planeConns{}, tries: map[string][]time.Time{}, marked: map[string]time.Time{}, wake: make(chan struct{}, 1),
 	}
 }
 
@@ -378,16 +380,30 @@ func (h *hub) fullCopy(ctx context.Context, plane string) (obsproto.Message, err
 	return obsproto.Message{Kind: obsproto.KindCopy, Body: body}, nil
 }
 
-// seen records that plane is connected now, or, with connected false, that its last connection here closed.
+// seen records that plane is connected now, or, with connected false, that its last connection here closed; that clears
+// seen_at only if no other copy recorded the plane as connected since this one did.
 func (h *hub) seen(ctx context.Context, plane string, connected bool) {
 	db := h.db().WithContext(ctx)
 	now := dbx.Now()
 	var at *time.Time
+	h.mu.Lock()
+	last, markedHere := h.marked[plane]
 	if connected {
 		at = &now
+		h.marked[plane] = now
+	} else {
+		delete(h.marked, plane)
+	}
+	h.mu.Unlock()
+	if !connected && !markedHere {
+		return
 	}
 	mark := func() (int64, error) {
-		r := db.Model(&planeState{}).Where("plane_id = ?", plane).Update("seen_at", at)
+		q := db.Model(&planeState{}).Where("plane_id = ?", plane)
+		if !connected {
+			q = q.Where("seen_at <= ?", last)
+		}
+		r := q.Update("seen_at", at)
 		return r.RowsAffected, r.Error
 	}
 	marked, err := mark()
@@ -403,6 +419,15 @@ func (h *hub) seen(ctx context.Context, plane string, connected bool) {
 	}
 }
 
+// seenConnected reports whether plane was seen connected to any amp-api copy within seenFor of now.
+func seenConnected(ctx context.Context, db *gorm.DB, plane string, now time.Time) (bool, error) {
+	var state planeState
+	if err := db.WithContext(ctx).Where("plane_id = ?", plane).Limit(1).Find(&state).Error; err != nil {
+		return false, err
+	}
+	return state.SeenAt != nil && now.Sub(*state.SeenAt) <= seenFor, nil
+}
+
 // Health's line for the channel.
 const (
 	channelLine         = "channel"
@@ -413,12 +438,11 @@ const (
 // channelHealth says whether the shared plane is connected to any amp-api copy, and how many messages wait if not.
 func channelHealth(ctx context.Context, db *gorm.DB, now time.Time) string {
 	db = db.WithContext(ctx)
-	var state planeState
-	err := db.Where("plane_id = ?", obsproto.SharedPlane).Limit(1).Find(&state).Error
+	connected, err := seenConnected(ctx, db, obsproto.SharedPlane, now)
 	if err != nil {
 		return "unknown: reading the plane's row failed"
 	}
-	if state.SeenAt != nil && now.Sub(*state.SeenAt) <= seenFor {
+	if connected {
 		return channelConnected
 	}
 	var waiting int64

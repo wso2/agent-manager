@@ -40,6 +40,7 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/observability/obsproto"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
 // lockedBuffer is a log buffer a test reads while the hub writes.
@@ -558,6 +559,7 @@ func TestChannelSendsTheFullCopyFirst(t *testing.T) {
 	mu.Lock()
 	failing = true
 	mu.Unlock()
+	require.Eventually(t, func() bool { return h.connected() == 2 }, 5*time.Second, 10*time.Millisecond)
 	before := h.connected()
 	broken := h.connect(t, credential, "q-2", true)
 	assert.Equal(t, websocket.CloseInternalServerErr, broken.gone(), "a connection with no copy is closed, not kept")
@@ -698,4 +700,29 @@ func TestChannelHealthLine(t *testing.T) {
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: obsproto.SharedPlane, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	require.NoError(t, db.Create(&planeMessage{ID: uuid.NewString(), PlaneID: orgA, Seq: 1, Kind: "test.work", Body: "{}", CreatedAt: now}).Error)
 	assert.Equal(t, "not connected: 1 message waits for observability-query", channelHealth(ctx, db, now.Add(time.Second)))
+}
+
+// TestAPlaneIsAwayOnlyOnceNoCopyHoldsIt: a copy whose connection of a plane closes leaves the plane connected while another copy recorded it since, and the plane is away once that copy's connection closes too.
+func TestAPlaneIsAwayOnlyOnceNoCopyHoldsIt(t *testing.T) {
+	db := queueDB(t)
+	ctx := context.Background()
+	a := newHub(func() *gorm.DB { return db }, slog.New(slog.DiscardHandler), (&fakeCore{}).checkIn)
+	b := newHub(func() *gorm.DB { return db }, slog.New(slog.DiscardHandler), (&fakeCore{}).checkIn)
+	connected := func() bool {
+		ok, err := seenConnected(ctx, db, obsproto.SharedPlane, dbx.Now())
+		require.NoError(t, err)
+		return ok
+	}
+
+	a.seen(ctx, obsproto.SharedPlane, true)
+	a.seen(ctx, obsproto.SharedPlane, false)
+	assert.False(t, connected(), "a plane whose only connection closed")
+
+	a.seen(ctx, obsproto.SharedPlane, true)
+	time.Sleep(2 * time.Millisecond)
+	b.seen(ctx, obsproto.SharedPlane, true)
+	a.seen(ctx, obsproto.SharedPlane, false)
+	assert.True(t, connected(), "a stale connection on one copy hid the plane connected to another")
+	b.seen(ctx, obsproto.SharedPlane, false)
+	assert.False(t, connected(), "a plane no copy holds")
 }

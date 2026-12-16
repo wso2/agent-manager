@@ -143,7 +143,7 @@ func serve(ctx context.Context, config func(string) string, log *slog.Logger) er
 		log.Warn("observability-query: no cleaner login; a deleted agent's spans stay until they expire")
 	}
 	channel.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, log).AgentDeleted)
-	channel.Handle(obsproto.KindKeySign, query.NewKeySigner(channel, signer, log).Sign)
+	query.NewKeySigner(channel, signer, log).Register()
 	go channel.Run(ctx)
 	go query.NewReporter(channel, b.Name, traces, users.Keys, log).Run(ctx)
 	log.Info("observability-query: serving", "addr", ln.Addr().String(), "store", b.Name)
