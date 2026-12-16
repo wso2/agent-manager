@@ -54,8 +54,7 @@ export function AgentCardStatusNote({
         title="The Agent Card hasn't been fetched yet"
         action={{ label: "Go to A2A settings", to: a2aSettingsTo }}
       >
-        A listing carries the agent&apos;s Agent Card. Wait a few minutes, or check the card URL
-        of the default environment under Configure → A2A.
+        Wait a few minutes, or check the card URL in the agent&apos;s A2A settings.
       </PublishNote>
     );
   }
@@ -67,8 +66,7 @@ export function AgentCardStatusNote({
         title="The Agent Card couldn't be fetched"
         action={{ label: "Go to A2A settings", to: a2aSettingsTo }}
       >
-        Check the agent&apos;s card URL in its A2A settings (default environment), then refresh the
-        card there.
+        Check the card URL in the agent&apos;s A2A settings, then refresh the card there.
       </PublishNote>
     );
   }
@@ -79,8 +77,8 @@ export function AgentCardStatusNote({
         title="The agent's card can't be read"
         action={{ label: "Go to A2A settings", to: a2aSettingsTo }}
       >
-        In the default environment the AI Gateway doesn&apos;t serve this agent and it has no card
-        URL. Listings that already hold a card can still be opened, updated and unpublished.
+        Check the card URL in the agent&apos;s A2A settings. Listings that already have a card can
+        still be updated and unpublished.
       </PublishNote>
     );
   }
@@ -97,7 +95,7 @@ export function NoAgentCardNotice({ a2aSettingsTo }: { a2aSettingsTo: string }) 
       icon={FileQuestion}
       tone="warning"
       title="Register the agent's card URL first"
-      description="A listing carries the agent's Agent Card. Add its card URL for the default environment under Configure → A2A, or route the agent through the AI Gateway there."
+      description="The AI Hub shows the agent from its Agent Card. Add the card URL in the agent's A2A settings."
       actions={
         <Button variant="contained" component={Link} to={a2aSettingsTo}>
           Go to A2A settings

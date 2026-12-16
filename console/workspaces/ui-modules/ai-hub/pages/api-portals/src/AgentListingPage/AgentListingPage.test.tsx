@@ -370,7 +370,9 @@ describe("AgentListingPage", () => {
     state.agentNow = { count: 0, list: [], cardStatus: "FAILED" };
     renderPage();
     expect(screen.getByText("The Agent Card couldn't be fetched")).toBeInTheDocument();
-    expect(screen.getByText(/Check the agent's card URL in its A2A settings/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/Check the card URL in the agent's A2A settings, then refresh/),
+    ).toBeInTheDocument();
     expect(screen.getByRole("link", { name: "Go to A2A settings" })).toHaveAttribute(
       "href",
       "/org/acme/project/finance/agents/triage/configure?tab=a2a&env=default",
