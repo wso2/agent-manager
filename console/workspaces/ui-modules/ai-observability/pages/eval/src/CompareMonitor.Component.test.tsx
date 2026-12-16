@@ -17,7 +17,7 @@
  */
 
 import type { ReactNode } from "react";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { MemoryRouter, Route, Routes, generatePath } from "react-router-dom";
@@ -25,7 +25,12 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
-  useGetMonitor: () => ({ data: { name: "tone" }, isLoading: false }),
+  isQueryUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
+  // Each monitor as Agent Manager returns it, with its own ID and its agent's.
+  useGetMonitor: (p: { monitorName: string }) => ({
+    data: { name: p.monitorName, id: `id-${p.monitorName}`, agentId: "a-1" },
+    isLoading: false,
+  }),
   useListMonitors: () => ({ data: { monitors: [] } }),
   useMonitorScores: vi.fn(() => ({ data: undefined, isLoading: false })),
 }));
@@ -39,10 +44,11 @@ vi.mock("@agent-management-platform/views", () => ({
       {p.children}
     </div>
   ),
-  StateNotice: (p: { title: string; description?: string }) => (
+  StateNotice: (p: { title: string; description?: string; actions?: ReactNode }) => (
     <div>
       <p>{p.title}</p>
       <p>{p.description}</p>
+      {p.actions}
     </div>
   ),
   formatTraceWindow: (start: string, end: string) => `${start} to ${end}`,
@@ -58,10 +64,10 @@ const comparePath =
     .children.evaluation.children.monitor.children.compare.path;
 const PARAMS = { orgId: "default", projectId: "shop", agentId: "bot", envId: "dev", monitorId: "tone" };
 
-const renderPage = () =>
+const renderPage = (search = "") =>
   render(
     <ThemeProvider theme={createTheme()}>
-      <MemoryRouter initialEntries={[generatePath(comparePath, PARAMS)]}>
+      <MemoryRouter initialEntries={[`${generatePath(comparePath, PARAMS)}${search}`]}>
         <Routes>
           <Route path={comparePath} element={<CompareMonitorComponent />} />
         </Routes>
@@ -90,5 +96,27 @@ describe("CompareMonitorComponent", () => {
     expect(screen.queryByText("Scores are hidden")).not.toBeInTheDocument();
     expect(screen.getByText(/No comparison monitor selected/)).toBeInTheDocument();
     expect(vi.mocked(useMonitorScores).mock.lastCall?.[2]).toEqual({ enabled: true });
+  });
+
+  it("reads each monitor's scores by the IDs it carries", () => {
+    vi.mocked(useFeatureAccess).mockReturnValue(true);
+    renderPage("?with=help");
+    const read = vi.mocked(useMonitorScores).mock.calls.map(([params]) => params);
+    const ids = { orgName: "default", projName: "shop", agentId: "a-1" };
+    expect(read).toContainEqual({ ...ids, monitorId: "id-tone" });
+    expect(read).toContainEqual({ ...ids, monitorId: "id-help" });
+  });
+
+  it("says observability-query isn't answering, and asks both monitors again", () => {
+    const refetch = vi.fn();
+    vi.mocked(useFeatureAccess).mockReturnValue(true);
+    vi.mocked(useMonitorScores).mockImplementation(
+      () =>
+        ({ data: undefined, isLoading: false, error: { unreachable: true }, refetch }) as never,
+    );
+    renderPage("?with=help");
+    expect(screen.getByText("The observability data plane isn't answering")).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalledTimes(2);
   });
 });

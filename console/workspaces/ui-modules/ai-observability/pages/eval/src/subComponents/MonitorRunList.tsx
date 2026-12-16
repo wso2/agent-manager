@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { useParams, useSearchParams } from "react-router-dom";
+import { useSearchParams } from "react-router-dom";
 import {
   ListingTable,
   Chip,
@@ -40,18 +40,21 @@ import {
   Repeat,
 } from "@wso2/oxygen-ui-icons-react";
 import {
+  isQueryUnreachable,
   useGetMonitorRun,
   useListMonitorRuns,
   useRerunMonitor,
 } from "@agent-management-platform/api-client";
 import {
   type EvaluatorScoreSummary,
+  type MonitorReadParams,
   type MonitorRunResponse,
 } from "@agent-management-platform/types";
 import { DrawerWrapper } from "@agent-management-platform/views";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import { useScoreAccess } from "../hooks/useScoreAccess";
 import { MonitorRunDrawer } from "./MonitorRunDrawer";
+import { PlaneUnavailableNotice } from "./PlaneUnavailableNotice";
 import ScoreChip from "./ScoreChip";
 
 const getRunAvgScore = (scores?: EvaluatorScoreSummary[]) => {
@@ -139,13 +142,12 @@ const partitionEvaluators = (evaluators?: MonitorRunResponse["evaluators"]) => {
   return { visible, extraLabels };
 };
 
-export default function MonitorRunList() {
-  const { orgId, projectId, agentId, monitorId } = useParams<{
-    orgId: string;
-    projectId: string;
-    agentId: string;
-    monitorId: string;
-  }>();
+interface MonitorRunListProps {
+  /** The monitor, by the IDs its runs are read with. */
+  monitor: MonitorReadParams;
+}
+
+export default function MonitorRunList({ monitor }: MonitorRunListProps) {
   const [page, setPage] = useState(0);
   const [rowsPerPage, setRowsPerPage] = useState(5);
   const [drawerFullscreen, setDrawerFullscreen] = useState(false);
@@ -173,19 +175,15 @@ export default function MonitorRunList() {
     [page, rowsPerPage],
   );
 
-  const monitorParams = useMemo(
-    () => ({
-      monitorName: monitorId ?? "",
-      orgName: orgId ?? "",
-      projName: projectId ?? "",
-      agentName: agentId ?? "",
-    }),
-    [monitorId, orgId, projectId, agentId],
-  );
-  const { data, isLoading, error, refetch, isRefetching } = useListMonitorRuns(
-    monitorParams,
-    paginationParams,
-  );
+  const {
+    data,
+    isLoading: isRunsLoading,
+    error,
+    refetch,
+    isRefetching,
+  } = useListMonitorRuns(monitor, paginationParams);
+  // Until the page has the monitor, its runs can't be asked for yet.
+  const isLoading = isRunsLoading || !monitor.monitorId;
 
   const runs = useMemo(() => data?.runs ?? [], [data]);
   const totalCount = data?.total ?? 0;
@@ -193,7 +191,7 @@ export default function MonitorRunList() {
   const selectedRunId = searchParams.get("runId");
   // The open run is read on its own, so a link to a run on another page opens too.
   const { data: openedRun } = useGetMonitorRun({
-    ...monitorParams,
+    ...monitor,
     runId: selectedRunId ?? undefined,
   });
 
@@ -266,6 +264,14 @@ export default function MonitorRunList() {
     }),
     [palette?.error.main, palette?.success.main, palette?.warning.main],
   );
+
+  if (isQueryUnreachable(error)) {
+    return (
+      <ListingTable.Container>
+        <PlaneUnavailableNotice compact onRetry={() => void refetch()} />
+      </ListingTable.Container>
+    );
+  }
 
   if (error) {
     return (
@@ -427,7 +433,7 @@ export default function MonitorRunList() {
                             run.status === "pending"
                           }
                           onClick={() =>
-                            rerunMonitor({ ...monitorParams, runId: run.id })
+                            rerunMonitor({ ...monitor, runId: run.id })
                           }
                         >
                           <Repeat size={16} />

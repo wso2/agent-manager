@@ -45,6 +45,7 @@ import {
 import { useListMonitorRuns } from "@agent-management-platform/api-client";
 import {
   type EvaluatorScoreSummary,
+  type MonitorReadParams,
   type MonitorRunResponse,
   absoluteRouteMap,
 } from "@agent-management-platform/types";
@@ -82,7 +83,12 @@ const getRunScoreDisplay = (scores?: EvaluatorScoreSummary[]) => {
   };
 };
 
-export default function RunSummaryCard() {
+interface RunSummaryCardProps {
+  /** The monitor, by the IDs its runs are read with. */
+  monitor: MonitorReadParams;
+}
+
+export default function RunSummaryCard({ monitor }: RunSummaryCardProps) {
   const { orgId, projectId, agentId, envId, monitorId } = useParams<{
     orgId: string;
     projectId: string;
@@ -94,15 +100,9 @@ export default function RunSummaryCard() {
   // A run's means are scores, shown only to users who may read them.
   const canReadScores = useScoreAccess();
 
-  const { data, isLoading, error } = useListMonitorRuns(
-    {
-      monitorName: monitorId ?? "",
-      orgName: orgId ?? "",
-      projName: projectId ?? "",
-      agentName: agentId ?? "",
-    },
-    { limit: 3 },
-  );
+  const { data, isLoading: isRunsLoading, error } = useListMonitorRuns(monitor, { limit: 3 });
+  // Until the page has the monitor, its runs can't be asked for yet.
+  const isLoading = isRunsLoading || !monitor.monitorId;
 
   const latestRuns: MonitorRunResponse[] = useMemo(
     () => data?.runs ?? [],

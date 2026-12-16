@@ -231,8 +231,9 @@ export type ApiQueryOptions<
    * (session-expiry logout, 401) still runs. Use for best-effort lookups that
    * only decorate a page — a caller lacking permission for the decoration
    * shouldn't get an error toast on a page whose own content loaded fine.
+   * A function keeps quiet only the failures it accepts, which the page shows itself.
    */
-  silent?: boolean;
+  silent?: boolean | ((error: unknown) => boolean);
 };
 
 export function useApiQuery<
@@ -315,7 +316,7 @@ function useQueryErrorReport(
   isError: boolean,
   error: unknown,
   queryKey: QueryKey | undefined,
-  silent: boolean,
+  silent: boolean | ((error: unknown) => boolean),
 ) {
   const { pushSnackBar } = useSnackBar();
   const { isAuthenticated, logout } = useAuthHooks();
@@ -367,7 +368,7 @@ function useQueryErrorReport(
 
     // An operation of a module that is off: the page shows the feature as
     // off, so there is no error to report.
-    if (silent || isModuleDisabledError(error)) {
+    if ((typeof silent === "function" ? silent(error) : silent) || isModuleDisabledError(error)) {
       lastErrorMessageRef.current = null;
       return;
     }

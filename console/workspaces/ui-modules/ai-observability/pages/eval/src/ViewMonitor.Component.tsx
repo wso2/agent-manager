@@ -59,6 +59,7 @@ import {
   absoluteRouteMap,
   relativeRouteMap,
   type EvaluationLevel,
+  type MonitorReadParams,
   TraceListTimeRange,
 } from "@agent-management-platform/types";
 import AgentPerformanceCard, {
@@ -71,13 +72,16 @@ import RunSummaryCard from "./subComponents/RunSummaryCard";
 import PerformanceByEvaluatorCard from "./subComponents/PerformanceByEvaluatorCard";
 import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
+  isQueryUnreachable,
   useGetMonitor,
   useGroupedScores,
+  useListMonitorRuns,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
 import { useQueryClient } from "@tanstack/react-query";
 import MonitorRunList from "./subComponents/MonitorRunList";
+import { PlaneUnavailableNotice } from "./subComponents/PlaneUnavailableNotice";
 import { useScoreAccess } from "./hooks/useScoreAccess";
 import {
   computeAverageScore,
@@ -182,6 +186,17 @@ export const ViewMonitorComponent: React.FC = () => {
     isRefetching: isMonitorRefetching,
   } = useGetMonitor(commonParams);
 
+  // Runs and scores are read by the IDs the monitor carries.
+  const readParams = useMemo<MonitorReadParams>(
+    () => ({
+      orgName: orgId ?? "",
+      projName: projectId ?? "",
+      agentId: monitorData?.agentId,
+      monitorId: monitorData?.id,
+    }),
+    [orgId, projectId, monitorData?.agentId, monitorData?.id],
+  );
+
   const isPastMonitor = monitorData?.type === "past";
 
   const scoreQueryParams = useMemo(() => {
@@ -204,10 +219,15 @@ export const ViewMonitorComponent: React.FC = () => {
 
   const {
     data: scoresMain,
+    error: scoresError,
     refetch: refetchMain,
     isLoading: isScoresMainLoading,
     isRefetching: isScoresMainRefetching,
-  } = useMonitorScores(commonParams, scoreQueryParams, { enabled: canReadScores });
+  } = useMonitorScores(readParams, scoreQueryParams, { enabled: canReadScores });
+
+  // Same query as the run summary's, so it adds no request.
+  const { error: runsError } = useListMonitorRuns(readParams, { limit: 3 });
+  const planeAway = isQueryUnreachable(scoresError) || isQueryUnreachable(runsError);
 
   // The last ended run, as Agent Manager holds it.
   const latestFailure =
@@ -336,7 +356,7 @@ export const ViewMonitorComponent: React.FC = () => {
     isLoading: isAgentGroupedLoading,
     refetch: refetchAgentGrouped,
   } = useGroupedScores(
-    commonParams,
+    readParams,
     { level: "agent", ...scoreQueryParams },
     { enabled: canReadScores && hasAgentLevel },
   );
@@ -346,7 +366,7 @@ export const ViewMonitorComponent: React.FC = () => {
     isLoading: isLlmGroupedLoading,
     refetch: refetchLlmGrouped,
   } = useGroupedScores(
-    commonParams,
+    readParams,
     { level: "llm", ...scoreQueryParams },
     { enabled: canReadScores && hasLlmLevel },
   );
@@ -391,7 +411,7 @@ export const ViewMonitorComponent: React.FC = () => {
               },
             )}
           >
-            <MonitorRunList />
+            <MonitorRunList monitor={readParams} />
           </PageLayout>
         }
       />
@@ -485,18 +505,21 @@ export const ViewMonitorComponent: React.FC = () => {
                     </Menu>
                   </>
                 )}
-                <IconButton
-                  size="small"
-                  onClick={handleRefresh}
-                  aria-label="Refresh"
-                  disabled={isRefetching}
-                >
-                  {isRefetching ? (
-                    <CircularProgress size={16} />
-                  ) : (
-                    <RefreshCcw size={16} />
-                  )}
-                </IconButton>
+                {/* While observability-query is away, the notice's Try again refreshes. */}
+                {!planeAway && (
+                  <IconButton
+                    size="small"
+                    onClick={handleRefresh}
+                    aria-label="Refresh"
+                    disabled={isRefetching}
+                  >
+                    {isRefetching ? (
+                      <CircularProgress size={16} />
+                    ) : (
+                      <RefreshCcw size={16} />
+                    )}
+                  </IconButton>
+                )}
               </Stack>
             }
           >
@@ -504,14 +527,16 @@ export const ViewMonitorComponent: React.FC = () => {
               {latestFailure && (
                 <Alert severity="error">The latest run failed: {latestFailure}</Alert>
               )}
-              {!canReadScores ? (
+              {planeAway ? (
+                <PlaneUnavailableNotice onRetry={handleRefresh} />
+              ) : !canReadScores ? (
                 <>
                   <StateNotice
                     icon={Lock}
                     title="Scores are hidden"
                     description="Seeing this monitor's scores needs the permissions to read scores and traces."
                   />
-                  <RunSummaryCard />
+                  <RunSummaryCard monitor={readParams} />
                 </>
               ) : isLoading ? (
                 <>
@@ -586,11 +611,12 @@ export const ViewMonitorComponent: React.FC = () => {
                           levels={levelSummaries}
                           averageScore={averageScore}
                         />
-                        <RunSummaryCard />
+                        <RunSummaryCard monitor={readParams} />
                       </Stack>
                     </Grid>
                   </Grid>
                   <PerformanceByEvaluatorCard
+                    monitor={readParams}
                     evaluators={evaluatorInfoList}
                     timeRange={timeRange}
                     traceStart={

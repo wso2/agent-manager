@@ -23,6 +23,7 @@ import {
   exportTraces,
   getSpanDetail,
   getTraceList,
+  isQueryUnreachable,
   listTraceSpans,
   queryGET,
   queryPOST,
@@ -130,6 +131,33 @@ describe("observability-query calls", () => {
       message: "observability-query is not reachable, or doesn't allow this console's address",
       cause,
     });
+  });
+
+  it("tell a missing answer from observability-query apart from a refusal", async () => {
+    /** getTraceList's error once observability-query answers status. */
+    const failure = (status: number) => {
+      mockFetch.mockResolvedValueOnce(new Response(null, { status }));
+      return getTraceList(BASE, reader).catch((e: unknown) => e);
+    };
+    mockFetch.mockRejectedValueOnce(new TypeError("Failed to fetch"));
+    const noAnswer = await getTraceList(BASE, reader).catch((e: unknown) => e);
+    expect(isQueryUnreachable(noAnswer)).toBe(true);
+    for (const status of [502, 503, 504]) {
+      expect(isQueryUnreachable(await failure(status))).toBe(true);
+    }
+    for (const status of [400, 403, 404, 500, 501]) {
+      expect(isQueryUnreachable(await failure(status))).toBe(false);
+    }
+    expect(isQueryUnreachable(new Error("boom"))).toBe(false);
+    expect(isQueryUnreachable(undefined)).toBe(false);
+  });
+
+  it("not take an Agent Manager lookup's gateway status for observability-query's", async () => {
+    const lookup = Object.assign(new Error("HTTP error! status: 503"), { status: 503 });
+    const err = await getTraceList(BASE, () => Promise.reject(lookup)).catch((e: unknown) => e);
+    expect(err).toBe(lookup);
+    expect(isQueryUnreachable(err)).toBe(false);
+    expect(mockFetch).not.toHaveBeenCalled();
   });
 
   it("reject a cancelled request with its AbortError", async () => {

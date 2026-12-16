@@ -149,3 +149,37 @@ describe("monitor score calls to observability-query", () => {
     expect(queryGET).toHaveBeenCalledWith("/monitors/m-1/scores/breakdown", { ...WINDOW, level: "llm" }, reader);
   });
 });
+
+describe("a monitor observability-query has no copy of yet", () => {
+  const notFound = () =>
+    Object.assign(new Error("The agent has no such span, monitor or run"), { status: 404 });
+  const window = { start: WINDOW.startTime, end: WINDOW.endTime };
+
+  it("has no runs and no scores yet", async () => {
+    vi.mocked(queryGET).mockRejectedValue(notFound());
+    await expect(listMonitorRuns("m-1", { limit: 3 }, reader)).resolves.toEqual({ runs: [], total: 0 });
+    await expect(getMonitorScores("m-1", WINDOW, reader)).resolves.toEqual({
+      monitorId: "m-1",
+      timeRange: window,
+      evaluators: [],
+    });
+    await expect(
+      getMonitorScoresTimeSeries("m-1", { ...WINDOW, evaluators: ["Tone"] }, reader),
+    ).resolves.toEqual({ monitorId: "m-1", granularity: "trace", timeRange: window, evaluators: [] });
+    await expect(getGroupedScores("m-1", { ...WINDOW, level: "agent" }, reader)).resolves.toEqual({
+      monitorId: "m-1",
+      level: "agent",
+      timeRange: window,
+      groups: [],
+    });
+  });
+
+  it("still fails on a missing run, and on any other error", async () => {
+    vi.mocked(queryGET).mockRejectedValue(notFound());
+    await expect(getMonitorRun("m-1", "r-1", reader)).rejects.toMatchObject({ status: 404 });
+    const broken = Object.assign(new Error("boom"), { status: 500 });
+    vi.mocked(queryGET).mockRejectedValue(broken);
+    await expect(listMonitorRuns("m-1", undefined, reader)).rejects.toBe(broken);
+    await expect(getMonitorScores("m-1", WINDOW, reader)).rejects.toBe(broken);
+  });
+});

@@ -26,8 +26,10 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
+  isQueryUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
   useGetMonitor: vi.fn(),
   useGroupedScores: vi.fn(),
+  useListMonitorRuns: vi.fn(),
   useListMonitors: vi.fn(),
   useMonitorScores: vi.fn(),
 }));
@@ -48,10 +50,11 @@ vi.mock("@agent-management-platform/views", () => ({
       {p.children}
     </div>
   ),
-  StateNotice: (p: { title: string; description?: string }) => (
+  StateNotice: (p: { title: string; description?: string; actions?: ReactNode }) => (
     <div>
       <p>{p.title}</p>
       <p>{p.description}</p>
+      {p.actions}
     </div>
   ),
   TimeRangeSelector: () => <div>time range</div>,
@@ -63,9 +66,11 @@ vi.mock("./subComponents/AgentPerformanceCard", () => ({ default: () => <div>rad
 vi.mock("./subComponents/EvaluationSummaryCard", () => ({
   default: (p: { averageScore: number | null }) => <div>{`average ${p.averageScore}`}</div>,
 }));
-vi.mock("./subComponents/RunSummaryCard", () => ({ default: () => <div>run summary</div> }));
+vi.mock("./subComponents/RunSummaryCard", () => ({
+  default: (p: { monitor: { monitorId?: string } }) => <div>{`run summary of ${p.monitor.monitorId}`}</div>,
+}));
 vi.mock("./subComponents/PerformanceByEvaluatorCard", () => ({
-  default: () => <div>performance</div>,
+  default: (p: { monitor: { monitorId?: string } }) => <div>{`performance of ${p.monitor.monitorId}`}</div>,
 }));
 vi.mock("./subComponents/ScoreBreakdownCard", () => ({
   default: (p: { level: string }) => <div>{`breakdown ${p.level}`}</div>,
@@ -75,6 +80,7 @@ vi.mock("./subComponents/MonitorRunList", () => ({ default: () => <div>run list<
 import {
   useGetMonitor,
   useGroupedScores,
+  useListMonitorRuns,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
@@ -86,21 +92,28 @@ const monitorRoutes =
     .children.evaluation.children.monitor.children;
 const PARAMS = { orgId: "default", projectId: "shop", agentId: "bot", envId: "dev", monitorId: "tone" };
 
-const refetch = vi.fn();
+// Runs and scores are read by the IDs the monitor carries.
+const READ = { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-1" };
+// Each part of the page asks again on its own.
+const refetch = { monitor: vi.fn(), scores: vi.fn(), agent: vi.fn(), llm: vi.fn() };
 const mocked = <T,>(value: unknown) => value as T;
 
 function setUp({
   scores,
   evaluators = [],
   failure,
-  monitor = { name: "tone", displayName: "Tone check", type: "future" },
+  monitor = { id: "m-1", agentId: "a-1", name: "tone", displayName: "Tone check", type: "future" },
   loading = false,
+  scoresError = null,
+  runsError = null,
 }: {
   scores: boolean;
   evaluators?: unknown[];
   failure?: string;
   monitor?: Record<string, unknown>;
   loading?: boolean;
+  scoresError?: unknown;
+  runsError?: unknown;
 }) {
   vi.mocked(useFeatureAccess).mockImplementation(
     (feature: string) => scores || feature !== "score_read",
@@ -109,13 +122,29 @@ function setUp({
     ? { id: "r-1", status: "failed", errorMessage: failure, scores: [] }
     : undefined;
   vi.mocked(useGetMonitor).mockReturnValue(
-    mocked({ data: { ...monitor, latestRun }, refetch, isLoading: loading, isRefetching: false }),
+    mocked({
+      data: { ...monitor, latestRun },
+      refetch: refetch.monitor,
+      isLoading: loading,
+      isRefetching: false,
+    }),
   );
   vi.mocked(useMonitorScores).mockReturnValue(
-    mocked({ data: { evaluators }, refetch, isLoading: false, isRefetching: false }),
+    mocked({
+      data: scoresError ? undefined : { evaluators },
+      error: scoresError,
+      refetch: refetch.scores,
+      isLoading: false,
+      isRefetching: false,
+    }),
   );
-  vi.mocked(useGroupedScores).mockReturnValue(
-    mocked({ data: undefined, isLoading: false, refetch }),
+  vi.mocked(useListMonitorRuns).mockReturnValue(mocked({ error: runsError }));
+  vi.mocked(useGroupedScores).mockImplementation((_params, query) =>
+    mocked({
+      data: undefined,
+      isLoading: false,
+      refetch: query.level === "agent" ? refetch.agent : refetch.llm,
+    }),
   );
   vi.mocked(useListMonitors).mockReturnValue(
     mocked({
@@ -129,10 +158,14 @@ function Where() {
   return <div>{`at ${location.pathname}${location.search}`}</div>;
 }
 
-const renderPage = () =>
-  render(
+let client: QueryClient;
+
+const renderPage = () => {
+  client = new QueryClient();
+  vi.spyOn(client, "invalidateQueries");
+  return render(
     <ThemeProvider theme={createTheme()}>
-      <QueryClientProvider client={new QueryClient()}>
+      <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={[generatePath(monitorRoutes.view.path, PARAMS)]}>
           <Routes>
             <Route path={`${monitorRoutes.view.path}/*`} element={<ViewMonitorComponent />} />
@@ -142,6 +175,16 @@ const renderPage = () =>
       </QueryClientProvider>
     </ThemeProvider>,
   );
+};
+
+/** Expects the monitor, its scores, both breakdowns, the runs and the chart asked again. */
+function expectEverythingAskedAgain() {
+  for (const fn of Object.values(refetch)) expect(fn).toHaveBeenCalledTimes(1);
+  expect(client.invalidateQueries).toHaveBeenCalledWith({ queryKey: ["monitor-runs"] });
+  expect(client.invalidateQueries).toHaveBeenCalledWith({
+    queryKey: ["monitor-scores-timeseries-batch"],
+  });
+}
 
 const EVALUATORS = [
   { evaluatorName: "Tone", level: "agent", count: 4, skippedCount: 0, aggregations: { mean: 0.5 } },
@@ -155,7 +198,7 @@ describe("ViewMonitorComponent", () => {
     setUp({ scores: false });
     renderPage();
     expect(screen.getByText("Scores are hidden")).toBeInTheDocument();
-    expect(screen.getByText("run summary")).toBeInTheDocument();
+    expect(screen.getByText("run summary of m-1")).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Compare" })).not.toBeInTheDocument();
     expect(vi.mocked(useMonitorScores).mock.lastCall?.[2]).toEqual({ enabled: false });
   });
@@ -179,7 +222,7 @@ describe("ViewMonitorComponent", () => {
     renderPage();
     expect(screen.getByText("radar")).toBeInTheDocument();
     expect(screen.getByText("average 0.5")).toBeInTheDocument();
-    expect(screen.getByText("performance")).toBeInTheDocument();
+    expect(screen.getByText("performance of m-1")).toBeInTheDocument();
     expect(screen.getByText("breakdown agent")).toBeInTheDocument();
     expect(screen.getByText("breakdown llm")).toBeInTheDocument();
     expect(screen.queryByText("Scores are hidden")).not.toBeInTheDocument();
@@ -206,17 +249,54 @@ describe("ViewMonitorComponent", () => {
     expect(empty).toHaveAttribute("aria-disabled", "true");
   });
 
+  it("reads runs and scores by the IDs the monitor carries", () => {
+    setUp({ scores: true, evaluators: EVALUATORS });
+    renderPage();
+    expect(vi.mocked(useMonitorScores).mock.lastCall?.[0]).toEqual(READ);
+    expect(vi.mocked(useListMonitorRuns).mock.lastCall?.[0]).toEqual(READ);
+    const levels = vi.mocked(useGroupedScores).mock.calls.map(([params, query]) => {
+      expect(params).toEqual(READ);
+      return query.level;
+    });
+    expect(new Set(levels)).toEqual(new Set(["agent", "llm"]));
+  });
+
   it("refreshes the monitor and its scores", () => {
     setUp({ scores: true, evaluators: EVALUATORS });
     renderPage();
-    fireEvent.click(screen.getAllByRole("button", { name: "Refresh" })[0]);
-    expect(refetch).toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Refresh" }));
+    expectEverythingAskedAgain();
   });
 
   it("says a new continuous monitor is scheduled", () => {
     setUp({ scores: true });
     renderPage();
     expect(screen.getByText("Your monitor is scheduled")).toBeInTheDocument();
+  });
+
+  it("says once that observability-query isn't answering, in place of the scores", () => {
+    const noAnswer = { unreachable: true };
+    setUp({ scores: true, evaluators: EVALUATORS, failure: "judge refused", scoresError: noAnswer });
+    renderPage();
+    expect(screen.getByText("The observability data plane isn't answering")).toBeInTheDocument();
+    expect(screen.getByText("The latest run failed: judge refused")).toBeInTheDocument();
+    expect(screen.queryByText("radar")).not.toBeInTheDocument();
+    expect(screen.queryByText(/run summary/)).not.toBeInTheDocument();
+    // The notice's Try again is the one way to ask again.
+    expect(screen.queryByRole("button", { name: "Refresh" })).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expectEverythingAskedAgain();
+  });
+
+  it("says it too when only the runs fail to answer, and not for a refusal", () => {
+    setUp({ scores: false, runsError: { unreachable: true } });
+    const { unmount } = renderPage();
+    expect(screen.getByText("The observability data plane isn't answering")).toBeInTheDocument();
+    expect(screen.queryByText("Scores are hidden")).not.toBeInTheDocument();
+    unmount();
+    setUp({ scores: true, evaluators: EVALUATORS, scoresError: { status: 403 } });
+    renderPage();
+    expect(screen.queryByText("The observability data plane isn't answering")).not.toBeInTheDocument();
   });
 
   it("shows a historical monitor's trace window", () => {

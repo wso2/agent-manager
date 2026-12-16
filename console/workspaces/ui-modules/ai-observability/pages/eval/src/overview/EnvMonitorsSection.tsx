@@ -34,6 +34,7 @@ import {
 } from "@wso2/oxygen-ui";
 import { ExternalLink } from "@wso2/oxygen-ui-icons-react";
 import {
+    isQueryUnreachable,
     useListMonitors,
     useMonitorScores,
 } from "@agent-management-platform/api-client";
@@ -41,10 +42,12 @@ import {
     absoluteRouteMap,
     TraceListTimeRange,
     type EvaluatorScoreSummary,
+    type MonitorReadParams,
     type MonitorResponse,
 } from "@agent-management-platform/types";
 import { formatTraceWindow } from "@agent-management-platform/views";
 import { generatePath, Link } from "react-router-dom";
+import { PlaneUnavailableNotice } from "../subComponents/PlaneUnavailableNotice";
 
 interface EnvMonitorsSectionProps {
     orgId: string;
@@ -59,6 +62,23 @@ const getMean = (evaluators: EvaluatorScoreSummary[]): number | null => {
         .filter((v): v is number => typeof v === "number");
     if (means.length === 0) return null;
     return means.reduce((a, b) => a + b, 0) / means.length;
+};
+
+/** A tile's score query: the monitor by its IDs, over the last seven days. */
+const tileScores = (orgId: string, projectId: string, monitor: MonitorResponse) => ({
+    params: {
+        orgName: orgId,
+        projName: projectId,
+        agentId: monitor.agentId,
+        monitorId: monitor.id,
+    } satisfies MonitorReadParams,
+    query: { timeRange: TraceListTimeRange.SEVEN_DAYS },
+});
+
+/** No monitor yet: a score query that asks nothing. */
+const NO_TILE = {
+    params: { orgName: "", projName: "", agentId: undefined, monitorId: undefined },
+    query: {},
 };
 
 /** Human-friendly run cadence for continuous monitors, e.g. "Runs every 10 mins". */
@@ -83,11 +103,13 @@ interface MonitorTileProps {
 
 const MonitorTile: React.FC<MonitorTileProps> = ({ monitor, orgId, projectId, agentId, envId }) => {
     const canReadScores = useScoreAccess();
-    const { data: scoresData, isLoading } = useMonitorScores(
-        { orgName: orgId, projName: projectId, agentName: agentId, monitorName: monitor.name },
-        { timeRange: TraceListTimeRange.SEVEN_DAYS },
-        { enabled: canReadScores },
+    const { params, query } = useMemo(
+        () => tileScores(orgId, projectId, monitor),
+        [orgId, projectId, monitor],
     );
+    const { data: scoresData, isLoading } = useMonitorScores(params, query, {
+        enabled: canReadScores,
+    });
 
     const scorePercent = useMemo(() => {
         if (!scoresData) return null;
@@ -177,6 +199,21 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
     );
 
     const monitors = monitorsList?.monitors ?? [];
+    const canReadScores = useScoreAccess();
+
+    // The first tile's query, shared with it: when observability-query doesn't answer, the
+    // section says so once instead of showing every tile without a score.
+    const firstMonitor = monitorsList?.monitors[0];
+    const first = useMemo(
+        () => (firstMonitor ? tileScores(orgId, projectId, firstMonitor) : NO_TILE),
+        [orgId, projectId, firstMonitor],
+    );
+    const { error: firstError, refetch: refetchFirst } = useMonitorScores(
+        first.params,
+        first.query,
+        { enabled: canReadScores && !!firstMonitor },
+    );
+    const planeAway = isQueryUnreachable(firstError);
 
     if (!isLoading && monitors.length === 0) {
         return null;
@@ -201,6 +238,8 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
                 <Box sx={gridSx}>
                     {[1, 2, 3].map((i) => <Skeleton key={i} variant="rounded" height={96} />)}
                 </Box>
+            ) : planeAway ? (
+                <PlaneUnavailableNotice compact onRetry={() => void refetchFirst()} />
             ) : (
                 <Box sx={gridSx}>
                     {monitors.map((monitor) => (

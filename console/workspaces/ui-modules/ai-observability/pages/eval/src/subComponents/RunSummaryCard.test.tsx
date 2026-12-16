@@ -31,7 +31,11 @@ vi.mock("@agent-management-platform/feature-management", () => ({
 
 import { useListMonitorRuns } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
+import type { MonitorReadParams } from "@agent-management-platform/types";
 import RunSummaryCard from "./RunSummaryCard";
+
+// The monitor as its runs are read: by the IDs Agent Manager's monitor carries.
+const READ = { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-1" };
 
 const RUN = {
   id: "r-1",
@@ -58,14 +62,14 @@ function setUp(
   } as unknown as ReturnType<typeof useListMonitorRuns>);
 }
 
-const renderCard = () =>
+const renderCard = (monitor: MonitorReadParams = READ) =>
   render(
     <ThemeProvider theme={createTheme()}>
       <MemoryRouter initialEntries={["/org/default/project/shop/agents/bot/environment/dev/monitors/tone"]}>
         <Routes>
           <Route
             path="/org/:orgId/project/:projectId/agents/:agentId/environment/:envId/monitors/:monitorId"
-            element={<RunSummaryCard />}
+            element={<RunSummaryCard monitor={monitor} />}
           />
         </Routes>
       </MemoryRouter>
@@ -78,10 +82,7 @@ describe("RunSummaryCard", () => {
   it("lists the last three runs with their scores", () => {
     setUp(true);
     renderCard();
-    expect(useListMonitorRuns).toHaveBeenCalledWith(
-      { monitorName: "tone", orgName: "default", projName: "shop", agentName: "bot" },
-      { limit: 3 },
-    );
+    expect(useListMonitorRuns).toHaveBeenCalledWith(READ, { limit: 3 });
     expect(screen.getByText("Run Score")).toBeInTheDocument();
     expect(screen.getByText("50.00%")).toBeInTheDocument();
   });
@@ -92,6 +93,13 @@ describe("RunSummaryCard", () => {
     expect(screen.getByText("Window Start")).toBeInTheDocument();
     expect(screen.queryByText("Run Score")).not.toBeInTheDocument();
     expect(screen.queryByText("50.00%")).not.toBeInTheDocument();
+  });
+
+  it("waits for the page's monitor before saying there are no runs", () => {
+    setUp(true, { data: undefined });
+    renderCard({ ...READ, monitorId: undefined });
+    expect(screen.queryByText("No runs yet")).not.toBeInTheDocument();
+    expect(screen.queryByText("Failed to load latest runs.")).not.toBeInTheDocument();
   });
 
   it("says when the runs can't be loaded", () => {

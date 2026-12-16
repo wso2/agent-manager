@@ -48,14 +48,17 @@ import {
   absoluteRouteMap,
   type EvaluationLevel,
   type EvaluatorScoreSummary,
+  type MonitorReadParams,
   type MonitorResponse,
   TraceListTimeRange,
 } from "@agent-management-platform/types";
 import {
+  isQueryUnreachable,
   useGetMonitor,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
+import { PlaneUnavailableNotice } from "./subComponents/PlaneUnavailableNotice";
 import AgentPerformanceCard, {
   type RadarDataPoint,
   type RadarDefinition,
@@ -254,6 +257,26 @@ export const CompareMonitorComponent: React.FC = () => {
   const { data: targetMonitor, isLoading: isTargetMonitorLoading } =
     useGetMonitor(targetParams);
 
+  // Scores are read by the IDs each monitor carries.
+  const sourceRead = useMemo<MonitorReadParams>(
+    () => ({
+      orgName: orgId ?? "",
+      projName: projectId ?? "",
+      agentId: sourceMonitor?.agentId,
+      monitorId: sourceMonitor?.id,
+    }),
+    [orgId, projectId, sourceMonitor?.agentId, sourceMonitor?.id],
+  );
+  const targetRead = useMemo<MonitorReadParams>(
+    () => ({
+      orgName: orgId ?? "",
+      projName: projectId ?? "",
+      agentId: targetMonitor?.agentId,
+      monitorId: targetMonitor?.id,
+    }),
+    [orgId, projectId, targetMonitor?.agentId, targetMonitor?.id],
+  );
+
   const canReadScores = useScoreAccess();
   const sourceScoreQuery = useMemo(
     () => buildScoreQueryParams(sourceMonitor, sourceTimeRange),
@@ -264,10 +287,20 @@ export const CompareMonitorComponent: React.FC = () => {
     [targetMonitor, targetTimeRange],
   );
 
-  const { data: sourceScores, isLoading: isSourceScoresLoading } =
-    useMonitorScores(sourceParams, sourceScoreQuery, { enabled: canReadScores });
-  const { data: targetScores, isLoading: isTargetScoresLoading } =
-    useMonitorScores(targetParams, targetScoreQuery, { enabled: canReadScores });
+  const {
+    data: sourceScores,
+    error: sourceScoresError,
+    isLoading: isSourceScoresLoading,
+    refetch: refetchSourceScores,
+  } = useMonitorScores(sourceRead, sourceScoreQuery, { enabled: canReadScores });
+  const {
+    data: targetScores,
+    error: targetScoresError,
+    isLoading: isTargetScoresLoading,
+    refetch: refetchTargetScores,
+  } = useMonitorScores(targetRead, targetScoreQuery, { enabled: canReadScores });
+  const planeAway =
+    isQueryUnreachable(sourceScoresError) || isQueryUnreachable(targetScoresError);
 
   const isLoading =
     isSourceMonitorLoading ||
@@ -497,7 +530,14 @@ export const CompareMonitorComponent: React.FC = () => {
       }
     >
       <Stack spacing={3}>
-        {isLoading ? (
+        {planeAway ? (
+          <PlaneUnavailableNotice
+            onRetry={() => {
+              void refetchSourceScores();
+              void refetchTargetScores();
+            }}
+          />
+        ) : isLoading ? (
           <Grid container spacing={3}>
             <Grid size={{ xs: 12, md: 6 }}>
               <Skeleton variant="rounded" height={460} />

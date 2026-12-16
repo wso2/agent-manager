@@ -35,6 +35,7 @@ import type {
   MonitorScoresTimeSeriesQueryParams,
   StartMonitorPathParams,
   StopMonitorPathParams,
+  TimeRange,
   UpdateMonitorPathParams,
   UpdateMonitorRequest,
 } from "@agent-management-platform/types";
@@ -44,6 +45,7 @@ import {
   httpGET,
   httpPATCH,
   httpPOST,
+  nullIfNotFound,
   SERVICE_BASE,
 } from "../../shared/utils";
 import { queryGET, queryPOST } from "./traces";
@@ -140,6 +142,14 @@ function runsPath(monitorId: string, suffix = ""): string {
   return `/monitors/${encodeRequired(monitorId, "monitorId")}/runs${suffix}`;
 }
 
+// observability-query answers 404 for a monitor whose copy from Agent Manager hasn't arrived
+// yet, so the run list and the scores read that as nothing yet.
+
+/** The window an empty score answer reports. */
+function windowOf(query: { startTime?: string; endTime?: string }): TimeRange {
+  return { start: query.startTime ?? "", end: query.endTime ?? "" };
+}
+
 /** A page of the monitor's runs, newest first, from observability-query. */
 export async function listMonitorRuns(
   monitorId: string,
@@ -153,8 +163,8 @@ export async function listMonitorRuns(
   if (queryParams?.offset != null) {
     searchParams.offset = String(queryParams.offset);
   }
-  const res = await queryGET(runsPath(monitorId), searchParams, reader);
-  return res.json();
+  const res = await nullIfNotFound(queryGET(runsPath(monitorId), searchParams, reader));
+  return res ? res.json() : { runs: [], total: 0 };
 }
 
 /** One run of the monitor, from observability-query. */
@@ -198,8 +208,8 @@ export async function getMonitorScores(
   };
   if (query.evaluator) searchParams.evaluator = query.evaluator;
   if (query.level) searchParams.level = query.level;
-  const res = await queryGET(scoresPath(monitorId), searchParams, reader);
-  return res.json();
+  const res = await nullIfNotFound(queryGET(scoresPath(monitorId), searchParams, reader));
+  return res ? res.json() : { monitorId, timeRange: windowOf(query), evaluators: [] };
 }
 
 /** Each named evaluator's points over the window, from observability-query. */
@@ -217,8 +227,12 @@ export async function getMonitorScoresTimeSeries(
   if (!query.evaluators.some((name) => name.includes(","))) {
     searchParams.evaluator = query.evaluators;
   }
-  const res = await queryGET(scoresPath(monitorId, "/timeseries"), searchParams, reader);
-  return res.json();
+  const res = await nullIfNotFound(
+    queryGET(scoresPath(monitorId, "/timeseries"), searchParams, reader),
+  );
+  return res
+    ? res.json()
+    : { monitorId, granularity: "trace", timeRange: windowOf(query), evaluators: [] };
 }
 
 /** Agent or LLM span scores by span label, from observability-query. */
@@ -232,6 +246,10 @@ export async function getGroupedScores(
     endTime: query.endTime ?? "",
     level: query.level,
   };
-  const res = await queryGET(scoresPath(monitorId, "/breakdown"), searchParams, reader);
-  return res.json();
+  const res = await nullIfNotFound(
+    queryGET(scoresPath(monitorId, "/breakdown"), searchParams, reader),
+  );
+  return res
+    ? res.json()
+    : { monitorId, level: query.level, timeRange: windowOf(query), groups: [] };
 }

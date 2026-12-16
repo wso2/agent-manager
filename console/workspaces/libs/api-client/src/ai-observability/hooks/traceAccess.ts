@@ -17,7 +17,7 @@
  */
 
 import { useCallback, useMemo } from "react";
-import { useQueryClient } from "@tanstack/react-query";
+import { type QueryClient, useQueryClient } from "@tanstack/react-query";
 import { useAuthHooks } from "@agent-management-platform/auth";
 import { agentFromDocument, getAgent } from "../../acp-core/apis/agents";
 import { getProject } from "../../acp-core/apis/projects";
@@ -30,43 +30,78 @@ import type { TraceReader, TraceScope } from "../apis/traceAccess";
  */
 const CACHED = { staleTime: 8000, retry: false } as const;
 
+/** The project's ID and the query URL, sharing the cache of useGetProject and useAgentSetup. */
+async function projectSource(
+  queryClient: QueryClient,
+  getToken: () => Promise<string>,
+  scope: { organization: string; project: string },
+): Promise<{ projectId?: string; queryUrl?: string }> {
+  const projectParams = { orgName: scope.organization, projName: scope.project };
+  const [project, setup] = await Promise.all([
+    queryClient.fetchQuery({
+      queryKey: ["project", projectParams],
+      queryFn: () => getProject(projectParams, getToken),
+      ...CACHED,
+    }),
+    queryClient.fetchQuery({
+      queryKey: ["observability-setup"],
+      queryFn: () => getAgentSetup(getToken),
+      ...CACHED,
+      staleTime: Infinity,
+    }),
+  ]);
+  return { projectId: project.metadata.uid, queryUrl: setup.queryUrl };
+}
+
+/** What the reader gives, once every part of it is known. */
+async function access(
+  { projectId, queryUrl }: { projectId?: string; queryUrl?: string },
+  agentId: string | undefined,
+  getToken: () => Promise<string>,
+) {
+  if (!projectId || !agentId || !queryUrl) {
+    throw new Error(
+      "The project or the agent has no ID, or the observability module gave no query URL",
+    );
+  }
+  return { queryUrl, projectId, agentId, token: await getToken() };
+}
+
 /** Readers of agents' traces, with the signed-in user's token. */
 export function useTraceReaders(): (scope: TraceScope) => TraceReader {
   const { getToken } = useAuthHooks();
   const queryClient = useQueryClient();
   return useCallback(
     (scope: TraceScope) => async () => {
-      const projectParams = { orgName: scope.organization, projName: scope.project };
-      const agentParams = { ...projectParams, agentName: scope.agent };
-      // The same queries as useGetProject, useGetAgent and useAgentSetup, to share their cache.
-      const [project, agent, setup] = await Promise.all([
-        queryClient.fetchQuery({
-          queryKey: ["project", projectParams],
-          queryFn: () => getProject(projectParams, getToken),
-          ...CACHED,
-        }),
+      const agentParams = {
+        orgName: scope.organization,
+        projName: scope.project,
+        agentName: scope.agent,
+      };
+      // The same query as useGetAgent, to share its cache.
+      const [source, agent] = await Promise.all([
+        projectSource(queryClient, getToken, scope),
         queryClient.fetchQuery({
           queryKey: ["agent", agentParams],
           queryFn: async () => agentFromDocument(await getAgent(agentParams, getToken)),
           ...CACHED,
         }),
-        queryClient.fetchQuery({
-          queryKey: ["observability-setup"],
-          queryFn: () => getAgentSetup(getToken),
-          ...CACHED,
-          staleTime: Infinity,
-        }),
       ]);
-      const projectId = project.metadata.uid;
-      const agentId = agent.uuid;
-      const queryUrl = setup.queryUrl;
-      if (!projectId || !agentId || !queryUrl) {
-        throw new Error(
-          "The project or the agent has no ID, or the observability module gave no query URL",
-        );
-      }
-      return { queryUrl, projectId, agentId, token: await getToken() };
+      return access(source, agent.uuid, getToken);
     },
+    [getToken, queryClient],
+  );
+}
+
+/** Readers of agents' traces by agent ID, as a monitor gives it; only the project is looked up. */
+export function useTraceReadersById(): (
+  scope: { organization: string; project: string; agentId: string },
+) => TraceReader {
+  const { getToken } = useAuthHooks();
+  const queryClient = useQueryClient();
+  return useCallback(
+    (scope) => async () =>
+      access(await projectSource(queryClient, getToken, scope), scope.agentId, getToken),
     [getToken, queryClient],
   );
 }

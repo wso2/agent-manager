@@ -34,6 +34,17 @@ import type { TraceReader } from "./traceAccess";
 const QUERY_UNREACHABLE =
   "observability-query is not reachable, or doesn't allow this console's address";
 
+/** Gateway statuses: observability-query, or a proxy in front of it, could not serve. */
+const UNAVAILABLE = new Set([502, 503, 504]);
+
+/**
+ * Whether observability-query itself didn't answer: no response came back, or a 502, 503
+ * or 504. A failed Agent Manager lookup before the call is not this.
+ */
+export function isQueryUnreachable(error: unknown): boolean {
+  return (error as { unreachable?: unknown } | null | undefined)?.unreachable === true;
+}
+
 /** GETs path from observability-query with the user token and no cookies. */
 export function queryGET(
   path: string,
@@ -71,7 +82,7 @@ async function queryCall(
   }).catch((cause: unknown) => {
     // A cancelled request stays an abort; any other rejection means no response came back.
     if ((cause as Error | undefined)?.name === "AbortError") throw cause;
-    throw Object.assign(new Error(QUERY_UNREACHABLE), { cause });
+    throw Object.assign(new Error(QUERY_UNREACHABLE), { cause, unreachable: true });
   });
   if (!res.ok) {
     // observability-query's error body says why, as {"message": "..."}.
@@ -80,7 +91,11 @@ async function queryCall(
       typeof body?.message === "string" && body.message
         ? body.message
         : `HTTP error! status: ${res.status}`;
-    throw Object.assign(new Error(message), { status: res.status, body });
+    throw Object.assign(new Error(message), {
+      status: res.status,
+      body,
+      unreachable: UNAVAILABLE.has(res.status),
+    });
   }
   return res;
 }

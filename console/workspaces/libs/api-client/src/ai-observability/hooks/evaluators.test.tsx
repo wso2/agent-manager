@@ -23,6 +23,7 @@ const ui = vi.hoisted(() => ({ getToken: async () => "tok" }));
 const api = vi.hoisted(() => ({
   listEvaluators: vi.fn(),
   getEvaluator: vi.fn(),
+  createCustomEvaluator: vi.fn(),
   updateCustomEvaluator: vi.fn(),
 }));
 
@@ -38,7 +39,12 @@ vi.mock("../apis/evaluators", async (importOriginal) => ({
   ...api,
 }));
 
-import { useGetEvaluator, useListEvaluators, useUpdateCustomEvaluator } from "./evaluators";
+import {
+  useCreateCustomEvaluator,
+  useGetEvaluator,
+  useListEvaluators,
+  useUpdateCustomEvaluator,
+} from "./evaluators";
 
 let rendered: RenderedHook<unknown> | undefined;
 afterEach(() => {
@@ -70,6 +76,21 @@ describe("evaluator hooks", () => {
     rendered = r;
     await waitFor(() => r.result.current.isSuccess);
     expect(api.getEvaluator).toHaveBeenCalledWith(params, ui.getToken);
+  });
+
+  it("create a custom evaluator in Agent Manager", async () => {
+    api.createCustomEvaluator.mockResolvedValue({ identifier: "tone" });
+    const body = {
+      displayName: "Tone",
+      type: "code" as const,
+      level: "trace" as const,
+      source: "def evaluate(trace): return 1",
+    };
+    const r = await renderHook(() => useCreateCustomEvaluator({ orgName: "default" }));
+    rendered = r;
+    r.result.current.mutate(body);
+    await waitFor(() => r.result.current.isSuccess);
+    expect(api.createCustomEvaluator).toHaveBeenCalledWith({ orgName: "default" }, body, ui.getToken);
   });
 
   it("update a custom evaluator", async () => {

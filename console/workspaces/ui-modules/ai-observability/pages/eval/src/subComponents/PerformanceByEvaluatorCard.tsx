@@ -35,6 +35,7 @@ import { generatePath, Link, useParams } from "react-router-dom";
 import {
   absoluteRouteMap,
   type EvaluationLevel,
+  type MonitorReadParams,
   TraceListTimeRange,
 } from "@agent-management-platform/types";
 import { useMonitorScoresTimeSeriesForEvaluators } from "@agent-management-platform/api-client";
@@ -60,6 +61,8 @@ export interface EvaluatorInfo {
 }
 
 interface PerformanceByEvaluatorCardProps {
+  /** The monitor, by the IDs its scores are read with. */
+  monitor: MonitorReadParams;
   evaluators: EvaluatorInfo[];
   timeRange: TraceListTimeRange;
   traceStart?: string;
@@ -67,6 +70,7 @@ interface PerformanceByEvaluatorCardProps {
 }
 
 const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
+  monitor,
   evaluators,
   timeRange,
   traceStart,
@@ -75,23 +79,12 @@ const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
   const theme = useTheme();
   const isDark = theme.palette.mode === "dark";
   const canReadScores = useScoreAccess();
-  const { orgId, projectId, agentId, envId, monitorId } = useParams<{
+  const { orgId, projectId, agentId, envId } = useParams<{
     orgId: string;
     projectId: string;
     agentId: string;
     envId: string;
-    monitorId: string;
   }>();
-
-  const commonParams = useMemo(
-    () => ({
-      orgName: orgId ?? "",
-      projName: projectId ?? "",
-      agentName: agentId ?? "",
-      monitorName: monitorId ?? "",
-    }),
-    [orgId, projectId, agentId, monitorId],
-  );
 
   const evaluatorNames = useMemo(
     () => evaluators.map((e) => e.name),
@@ -111,7 +104,7 @@ const PerformanceByEvaluatorCard: React.FC<PerformanceByEvaluatorCardProps> = ({
   );
 
   const { data: timeSeriesByEvaluator, isLoading: isFetching } =
-    useMonitorScoresTimeSeriesForEvaluators(commonParams, timeSeriesQuery, {
+    useMonitorScoresTimeSeriesForEvaluators(monitor, timeSeriesQuery, {
       enabled: canReadScores,
     });
 

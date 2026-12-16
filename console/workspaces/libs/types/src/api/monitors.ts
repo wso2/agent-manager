@@ -120,21 +120,26 @@ export type UpdateMonitorPathParams = MonitorPathParams;
 export type DeleteMonitorPathParams = MonitorPathParams;
 export type StopMonitorPathParams = MonitorPathParams;
 export type StartMonitorPathParams = MonitorPathParams;
-export type ListMonitorRunsPathParams = MonitorPathParams;
+
+/** A monitor whose runs and scores observability-query serves, by the IDs Agent Manager gives. */
+export interface MonitorReadParams {
+  orgName: string;
+  projName: string;
+  /** The monitor's agentId. */
+  agentId: string | undefined;
+  /** The monitor's id. */
+  monitorId: string | undefined;
+}
+
+/** One run of such a monitor. */
+export interface MonitorRunReadParams extends MonitorReadParams {
+  runId: string | undefined;
+}
 
 export interface ListMonitorRunsQueryParams {
   limit?: number;
   offset?: number;
 }
-export type MonitorScoresPathParams = MonitorPathParams;
-export type MonitorScoresTimeSeriesPathParams = MonitorPathParams;
-
-export interface MonitorRunPathParams extends MonitorPathParams {
-  runId: string | undefined;
-}
-
-export type GetMonitorRunPathParams = MonitorRunPathParams;
-export type RerunMonitorPathParams = MonitorRunPathParams;
 
 export interface MonitorScoresQueryParams {
   startTime?: string;
@@ -218,8 +223,6 @@ export interface GroupedScoresQueryParams {
   endTime?: string;
   level: BreakdownLevel;
 }
-
-export type GroupedScoresPathParams = MonitorPathParams;
 
 /** The address and model LLM judges call; the key is never returned. */
 export interface JudgeConnectionResponse {

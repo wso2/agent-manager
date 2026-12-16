@@ -24,6 +24,7 @@ import { MemoryRouter, Route, Routes } from "react-router-dom";
 
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
+  isQueryUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
   useListMonitorRuns: vi.fn(),
   useGetMonitorRun: vi.fn(),
   useRerunMonitor: vi.fn(),
@@ -45,10 +46,13 @@ import {
   useRerunMonitor,
 } from "@agent-management-platform/api-client";
 import { useFeatureAccess } from "@agent-management-platform/feature-management";
+import type { MonitorReadParams } from "@agent-management-platform/types";
 import MonitorRunList from "./MonitorRunList";
 
-const MONITOR = { monitorName: "tone", orgName: "default", projName: "shop", agentName: "bot" };
+// The monitor as its runs are read: by the IDs Agent Manager's monitor carries.
+const MONITOR = { orgName: "default", projName: "shop", agentId: "a-1", monitorId: "m-1" };
 const rerun = vi.fn();
+const refetch = vi.fn();
 const mocked = <T,>(value: unknown) => value as T;
 
 const run = (id: string, extra: Record<string, unknown> = {}) => ({
@@ -68,25 +72,37 @@ function setUp({
   opened,
   execute = true,
   scores = true,
-}: { runs?: unknown[]; opened?: unknown; execute?: boolean; scores?: boolean } = {}) {
+  error = null,
+}: {
+  runs?: unknown[];
+  opened?: unknown;
+  execute?: boolean;
+  scores?: boolean;
+  error?: unknown;
+} = {}) {
   vi.mocked(useFeatureAccess).mockImplementation((feature: string) =>
     feature === "monitor_execute" ? execute : feature !== "score_read" || scores,
   );
   vi.mocked(useListMonitorRuns).mockReturnValue(
-    mocked({ data: { runs, total: runs.length }, isLoading: false, error: null, refetch: vi.fn() }),
+    mocked({
+      data: error ? undefined : { runs, total: runs.length },
+      isLoading: false,
+      error,
+      refetch,
+    }),
   );
   vi.mocked(useGetMonitorRun).mockReturnValue(mocked({ data: opened }));
   vi.mocked(useRerunMonitor).mockReturnValue(mocked({ mutate: rerun, isPending: false }));
 }
 
-const renderList = (search = "") =>
+const renderList = (search = "", monitor: MonitorReadParams = MONITOR) =>
   render(
     <ThemeProvider theme={createTheme()}>
       <MemoryRouter initialEntries={[`/org/default/project/shop/agents/bot/monitors/tone${search}`]}>
         <Routes>
           <Route
             path="/org/:orgId/project/:projectId/agents/:agentId/monitors/:monitorId"
-            element={<MonitorRunList />}
+            element={<MonitorRunList monitor={monitor} />}
           />
         </Routes>
       </MemoryRouter>
@@ -96,12 +112,19 @@ const renderList = (search = "") =>
 describe("MonitorRunList", () => {
   beforeEach(() => vi.clearAllMocks());
 
-  it("lists the monitor's runs by its name, a page at a time", () => {
+  it("lists the monitor's runs by its IDs, a page at a time", () => {
     setUp();
     renderList();
     expect(useListMonitorRuns).toHaveBeenCalledWith(MONITOR, { limit: 5, offset: 0 });
     expect(screen.getByText("Tone")).toBeInTheDocument();
     expect(useGetMonitorRun).toHaveBeenLastCalledWith({ ...MONITOR, runId: undefined });
+  });
+
+  it("waits for the page's monitor before saying there are no runs", () => {
+    setUp({ runs: [] });
+    renderList("", { ...MONITOR, monitorId: undefined });
+    expect(screen.queryByText("No runs yet")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Refresh monitor runs" })).toBeDisabled();
   });
 
   it("reruns a run", () => {
@@ -150,6 +173,22 @@ describe("MonitorRunList", () => {
     expect(screen.queryByRole("tab", { name: "Scores" })).not.toBeInTheDocument();
     expect(screen.queryByText("Avg Score")).not.toBeInTheDocument();
     expect(screen.getByRole("tab", { name: "Evaluator Configs" })).toBeInTheDocument();
+  });
+
+  it("says observability-query isn't answering, and tries again", () => {
+    setUp({ error: Object.assign(new Error("not reachable"), { unreachable: true }) });
+    renderList();
+    expect(screen.getByText("The observability data plane isn't answering")).toBeInTheDocument();
+    expect(screen.queryByText("not reachable")).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(refetch).toHaveBeenCalled();
+  });
+
+  it("shows any other failure as it is", () => {
+    setUp({ error: new Error("The permission to read traces is required") });
+    renderList();
+    expect(screen.getByText("The permission to read traces is required")).toBeInTheDocument();
+    expect(screen.queryByText("The observability data plane isn't answering")).not.toBeInTheDocument();
   });
 
   it("says when there are no runs yet", () => {
