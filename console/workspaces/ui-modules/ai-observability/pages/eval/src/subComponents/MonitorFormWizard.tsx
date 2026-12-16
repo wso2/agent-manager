@@ -21,15 +21,28 @@ import { Alert, Box, Button, Stack } from "@wso2/oxygen-ui";
 import { ArrowLeft, ArrowRight } from "@wso2/oxygen-ui-icons-react";
 import { PageLayout } from "@agent-management-platform/views";
 import { useUnsavedChangesGuard } from "@agent-management-platform/shared-component";
+import { useEventsEnabled } from "@agent-management-platform/api-client";
 import {
   createMonitorSchema,
   type CreateMonitorFormValues,
 } from "../form/schema";
 import type { EvaluatorResponse } from "@agent-management-platform/types";
 import { CreateMonitorForm } from "./CreateMonitorForm";
+import { MonitorAlertSettings } from "./MonitorAlertSettings";
 import { SelectPresetMonitors } from "./SelectPresetMonitors";
-import { slugifyMonitorName } from "../utils/monitorFormUtils";
+import { slugifyMonitorName, withAlertRule } from "../utils/monitorFormUtils";
 import { useValidatedForm } from "../hooks/useValidatedForm";
+
+// The second page's fields: a submit refused only for them stays on that page.
+const PAGE_2_FIELDS = new Set(["evaluators", "alertBelow", "alertChannels"]);
+
+function failsOnlyOnPage2(values: CreateMonitorFormValues): boolean {
+  const result = createMonitorSchema.safeParse(values);
+  return (
+    !result.success &&
+    result.error.issues.every((issue) => PAGE_2_FIELDS.has(String(issue.path[0])))
+  );
+}
 
 interface MonitorFormWizardProps {
   title: string;
@@ -64,6 +77,8 @@ export function MonitorFormWizard({
   const [page, setPage] = useState<1 | 2>(1);
   const [formData, setFormData] =
     useState<CreateMonitorFormValues>(initialValues);
+  // Alerts are sent only while the deployment delivers events.
+  const eventsEnabled = useEventsEnabled();
 
   useEffect(() => {
     setFormData(initialValues);
@@ -180,6 +195,39 @@ export function MonitorFormWizard({
     [setFieldError, validateField],
   );
 
+  const handleAlertBelowChange = useCallback(
+    (identifier: string, text: string) => {
+      const next = {
+        ...formData,
+        alertBelow: withAlertRule(
+          formData.evaluators,
+          formData.alertBelow,
+          identifier,
+          text,
+        ),
+      };
+      setFormData(next);
+      setFieldError("alertBelow", validateField("alertBelow", next.alertBelow, next));
+      // A missing channel shown since a submit clears once no rule is left.
+      if (errors.alertChannels) {
+        setFieldError(
+          "alertChannels",
+          validateField("alertChannels", next.alertChannels, next),
+        );
+      }
+    },
+    [errors.alertChannels, formData, setFieldError, validateField],
+  );
+
+  const handleAlertChannelsChange = useCallback(
+    (alertChannels: string[]) => {
+      const next = { ...formData, alertChannels };
+      setFormData(next);
+      setFieldError("alertChannels", validateField("alertChannels", alertChannels, next));
+    },
+    [formData, setFieldError, validateField],
+  );
+
   const handleSubmit = useCallback(() => {
     if (missingParamsMessage) {
       setPage(1);
@@ -187,7 +235,7 @@ export function MonitorFormWizard({
     }
 
     if (!guardSubmit(formData)) {
-      setPage(1);
+      setPage(failsOnlyOnPage2(formData) ? 2 : 1);
       return;
     }
 
@@ -275,6 +323,16 @@ export function MonitorFormWizard({
             onToggleEvaluator={handleToggleEvaluator}
             onSaveEvaluatorConfig={handleSaveEvaluatorConfig}
             error={errors.evaluators}
+          />
+        )}
+        {page === 2 && eventsEnabled && (
+          <MonitorAlertSettings
+            evaluators={formData.evaluators}
+            alertBelow={formData.alertBelow}
+            alertChannels={formData.alertChannels}
+            onAlertBelowChange={handleAlertBelowChange}
+            onAlertChannelsChange={handleAlertChannelsChange}
+            channelsError={errors.alertChannels}
           />
         )}
         <Stack direction="row" gap={2}>

@@ -30,6 +30,8 @@ export interface MonitorEvaluator {
   identifier: string;
   displayName: string;
   config?: Record<string, unknown>;
+  /** The alert rule: a run whose mean is under it alerts. Above 0 and at most 1. */
+  alertBelow?: number;
 }
 
 export interface MonitorRunResponse {
@@ -59,6 +61,8 @@ export interface MonitorResponse {
   traceStart?: string;
   traceEnd?: string;
   samplingRate: number;
+  /** The notification channels, by name, the monitor's alerts go to. */
+  alertChannels: string[];
   status: MonitorStatus;
   latestRun?: MonitorLatestRun;
   createdAt: string;
@@ -96,6 +100,7 @@ export interface CreateMonitorRequest {
   traceStart?: string;
   traceEnd?: string;
   samplingRate?: number;
+  alertChannels?: string[];
 }
 
 export interface UpdateMonitorRequest {
@@ -106,6 +111,8 @@ export interface UpdateMonitorRequest {
   traceStart?: string;
   traceEnd?: string;
   samplingRate?: number;
+  /** Replaces the monitor's notification channels; an empty list removes them. */
+  alertChannels?: string[];
 }
 
 export type ListMonitorsPathParams = AgentPathParams;

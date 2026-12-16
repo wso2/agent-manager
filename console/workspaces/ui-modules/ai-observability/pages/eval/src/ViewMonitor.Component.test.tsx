@@ -17,7 +17,7 @@
  */
 
 import type { ReactNode } from "react";
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { ThemeProvider, createTheme } from "@wso2/oxygen-ui";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -27,6 +27,7 @@ import { absoluteRouteMap } from "@agent-management-platform/types";
 // api-client crashes at import time outside a configured app shell.
 vi.mock("@agent-management-platform/api-client", () => ({
   isQueryUnreachable: (e: { unreachable?: boolean } | null) => e?.unreachable === true,
+  useEventsEnabled: vi.fn(),
   useGetMonitor: vi.fn(),
   useGroupedScores: vi.fn(),
   useListMonitorRuns: vi.fn(),
@@ -61,6 +62,7 @@ vi.mock("@agent-management-platform/views", () => ({
   useTimeRangeParams: () => ({ hasCustomRange: false, handleCustomRangeApply: vi.fn() }),
   formatTraceWindow: (start: string, end: string) => `${start} to ${end}`,
   MONITOR_TIME_RANGE_OPTIONS: [{ value: "7d", label: "Last 7 days" }],
+  scoreColor: () => "inherit",
 }));
 vi.mock("./subComponents/AgentPerformanceCard", () => ({ default: () => <div>radar</div> }));
 vi.mock("./subComponents/EvaluationSummaryCard", () => ({
@@ -78,6 +80,7 @@ vi.mock("./subComponents/ScoreBreakdownCard", () => ({
 vi.mock("./subComponents/MonitorRunList", () => ({ default: () => <div>run list</div> }));
 
 import {
+  useEventsEnabled,
   useGetMonitor,
   useGroupedScores,
   useListMonitorRuns,
@@ -106,6 +109,8 @@ function setUp({
   loading = false,
   scoresError = null,
   runsError = null,
+  run,
+  events = true,
 }: {
   scores: boolean;
   evaluators?: unknown[];
@@ -114,13 +119,16 @@ function setUp({
   loading?: boolean;
   scoresError?: unknown;
   runsError?: unknown;
+  run?: Record<string, unknown>;
+  events?: boolean;
 }) {
   vi.mocked(useFeatureAccess).mockImplementation(
     (feature: string) => scores || feature !== "score_read",
   );
+  vi.mocked(useEventsEnabled).mockReturnValue(events);
   const latestRun = failure
     ? { id: "r-1", status: "failed", errorMessage: failure, scores: [] }
-    : undefined;
+    : run;
   vi.mocked(useGetMonitor).mockReturnValue(
     mocked({
       data: { ...monitor, latestRun },
@@ -297,6 +305,55 @@ describe("ViewMonitorComponent", () => {
     setUp({ scores: true, evaluators: EVALUATORS, scoresError: { status: 403 } });
     renderPage();
     expect(screen.queryByText("The observability data plane isn't answering")).not.toBeInTheDocument();
+  });
+
+  // A monitor whose Accuracy has a rule; its last run is held by Agent Manager.
+  const ALERTING = {
+    id: "m-1",
+    agentId: "a-1",
+    name: "tone",
+    displayName: "Tone check",
+    type: "future",
+    evaluators: [
+      { identifier: "accuracy", displayName: "Accuracy", alertBelow: 0.8 },
+      { identifier: "helpful", displayName: "Helpful" },
+    ],
+    alertChannels: ["ops-alerts"],
+  };
+  const LAST_RUN = {
+    id: "r-2",
+    status: "success",
+    scores: [
+      { evaluatorName: "Accuracy", level: "trace", count: 4, skippedCount: 0, aggregations: { mean: 0.725 } },
+      { evaluatorName: "Helpful", level: "trace", count: 4, skippedCount: 0, aggregations: { mean: 0.5 } },
+    ],
+  };
+
+  it("shows each rule next to the last run's mean, while observability-query is away", () => {
+    setUp({ scores: true, monitor: ALERTING, run: LAST_RUN, scoresError: { unreachable: true } });
+    renderPage();
+    expect(screen.getByText("The observability data plane isn't answering")).toBeInTheDocument();
+    const card = within(screen.getByText("Alert rules").closest(".MuiCard-root") as HTMLElement);
+    expect(card.getByText("ops-alerts")).toBeInTheDocument();
+    const row = within(card.getByText("Accuracy").closest("tr") as HTMLElement);
+    expect(row.getByText("80%")).toBeInTheDocument();
+    expect(row.getByText("72.5%")).toBeInTheDocument();
+    expect(row.getByText("Under the rule")).toBeInTheDocument();
+    // An evaluator without a rule isn't listed.
+    expect(card.queryByText("Helpful")).not.toBeInTheDocument();
+  });
+
+  it("shows the rules without means to users who can't read scores, and none with events off", () => {
+    setUp({ scores: false, monitor: ALERTING, run: LAST_RUN });
+    const { unmount } = renderPage();
+    const card = within(screen.getByText("Alert rules").closest(".MuiCard-root") as HTMLElement);
+    expect(card.getByText("80%")).toBeInTheDocument();
+    expect(card.queryByText("72.5%")).not.toBeInTheDocument();
+    expect(card.queryByText("Latest run mean")).not.toBeInTheDocument();
+    unmount();
+    setUp({ scores: true, monitor: ALERTING, run: LAST_RUN, events: false });
+    renderPage();
+    expect(screen.queryByText("Alert rules")).not.toBeInTheDocument();
   });
 
   it("shows a historical monitor's trace window", () => {

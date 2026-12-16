@@ -251,7 +251,19 @@ describe("while observability-query doesn't answer", () => {
     api.createMonitor.mockResolvedValue({ id: "m-2", name: "help" });
     api.updateMonitor.mockResolvedValue({ id: "m-1", name: "tone" });
     const AGENT = { orgName: "default", projName: "shop", agentName: "bot" };
-    const body = { name: "help", displayName: "Help", type: "future" as const, evaluators: [] };
+    // Alert rules and channels travel in the same calls.
+    const body = {
+      name: "help",
+      displayName: "Help",
+      type: "future" as const,
+      evaluators: [{ identifier: "accuracy", displayName: "Accuracy", alertBelow: 0.8 }],
+      alertChannels: ["ops-alerts"],
+    };
+    const change = {
+      description: "Checks tone",
+      evaluators: [{ identifier: "accuracy", displayName: "Accuracy" }],
+      alertChannels: [],
+    };
     const create = await renderHook(() => useCreateMonitor(AGENT));
     await act(async () => {
       await create.result.current.mutateAsync(body);
@@ -260,14 +272,10 @@ describe("while observability-query doesn't answer", () => {
     const update = await renderHook(() => useUpdateMonitor(MONITOR));
     rendered = update;
     await act(async () => {
-      await update.result.current.mutateAsync({ description: "Checks tone" });
+      await update.result.current.mutateAsync(change);
     });
     expect(api.createMonitor).toHaveBeenCalledWith(AGENT, body, ui.getToken);
-    expect(api.updateMonitor).toHaveBeenCalledWith(
-      MONITOR,
-      { description: "Checks tone" },
-      ui.getToken,
-    );
+    expect(api.updateMonitor).toHaveBeenCalledWith(MONITOR, change, ui.getToken);
     expect(reader).not.toHaveBeenCalled();
     expect(api.listMonitorRuns).not.toHaveBeenCalled();
   });

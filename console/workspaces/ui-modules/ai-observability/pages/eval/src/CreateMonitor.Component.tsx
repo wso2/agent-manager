@@ -38,7 +38,11 @@ import { PageLayout } from "@agent-management-platform/views";
 import { getErrorMessage } from "@agent-management-platform/shared-component";
 import { type CreateMonitorFormValues } from "./form/schema";
 import { MonitorFormWizard } from "./subComponents/MonitorFormWizard";
-import { slugifyMonitorName } from "./utils/monitorFormUtils";
+import {
+  evaluatorsWithRules,
+  slugifyMonitorName,
+  splitAlertRules,
+} from "./utils/monitorFormUtils";
 
 export const CreateMonitorComponent: React.FC = () => {
   const { agentId, orgId, projectId, envId } = useParams<{
@@ -86,6 +90,8 @@ export const CreateMonitorComponent: React.FC = () => {
         sourceMonitor.samplingRate !== undefined
           ? Math.min(100, Math.max(1, Math.round(sourceMonitor.samplingRate * 100)))
           : 100;
+      // A copy keeps the source's alert rules and channels.
+      const { evaluators, alertBelow } = splitAlertRules(sourceMonitor.evaluators);
       return {
         displayName,
         name: slugifyMonitorName(displayName),
@@ -95,7 +101,9 @@ export const CreateMonitorComponent: React.FC = () => {
         traceEnd: sourceMonitor.traceEnd ? new Date(sourceMonitor.traceEnd) : null,
         intervalMinutes: sourceMonitor.intervalMinutes ?? undefined,
         samplingRate: samplingRatePercent,
-        evaluators: sourceMonitor.evaluators ?? [],
+        evaluators,
+        alertChannels: sourceMonitor.alertChannels ?? [],
+        alertBelow,
       };
     }
 
@@ -109,6 +117,8 @@ export const CreateMonitorComponent: React.FC = () => {
       intervalMinutes: 60,
       samplingRate: 100,
       evaluators: [],
+      alertChannels: [],
+      alertBelow: {},
     };
   }, [duplicateFrom, sourceMonitor, defaultTimeRange]);
 
@@ -144,7 +154,7 @@ export const CreateMonitorComponent: React.FC = () => {
         name: values.name.trim(),
         displayName: values.displayName.trim(),
         description: values.description?.trim() || undefined,
-        evaluators: values.evaluators,
+        evaluators: evaluatorsWithRules(values),
         type: values.type,
         intervalMinutes: values.intervalMinutes ?? undefined,
         traceStart: values.traceStart
@@ -152,6 +162,7 @@ export const CreateMonitorComponent: React.FC = () => {
           : undefined,
         traceEnd: values.traceEnd ? values.traceEnd.toISOString() : undefined,
         samplingRate: (values.samplingRate ?? 100) / 100,
+        alertChannels: values.alertChannels,
       };
 
       const goToMonitors = () => allowNavigation(() => navigate(

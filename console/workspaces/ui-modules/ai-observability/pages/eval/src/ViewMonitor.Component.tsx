@@ -69,6 +69,7 @@ import EvaluationSummaryCard, {
   type LevelSummary,
 } from "./subComponents/EvaluationSummaryCard";
 import RunSummaryCard from "./subComponents/RunSummaryCard";
+import AlertRulesCard from "./subComponents/AlertRulesCard";
 import PerformanceByEvaluatorCard from "./subComponents/PerformanceByEvaluatorCard";
 import ScoreBreakdownCard from "./subComponents/ScoreBreakdownCard";
 import {
@@ -76,6 +77,7 @@ import {
   useGetMonitor,
   useGroupedScores,
   useListMonitorRuns,
+  useEventsEnabled,
   useListMonitors,
   useMonitorScores,
 } from "@agent-management-platform/api-client";
@@ -232,6 +234,11 @@ export const ViewMonitorComponent: React.FC = () => {
   // The last ended run, as Agent Manager holds it.
   const latestFailure =
     monitorData?.latestRun?.status === "failed" ? monitorData.latestRun.errorMessage : undefined;
+
+  // Alert rules come from Agent Manager, so they show while observability-query is away.
+  const eventsEnabled = useEventsEnabled();
+  const hasAlertRules =
+    monitorData?.evaluators?.some((e) => e.alertBelow !== undefined) ?? false;
 
   const isLoading = isMonitorLoading || isScoresMainLoading;
   const isRefetching = isMonitorRefetching || isScoresMainRefetching;
@@ -657,6 +664,14 @@ export const ViewMonitorComponent: React.FC = () => {
                     </Grid>
                   )}
                 </>
+              )}
+              {eventsEnabled && hasAlertRules && monitorData && (
+                <AlertRulesCard
+                  evaluators={monitorData.evaluators}
+                  channels={monitorData.alertChannels ?? []}
+                  latestRun={monitorData.latestRun}
+                  showMeans={canReadScores}
+                />
               )}
             </Stack>
           </PageLayout>

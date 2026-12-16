@@ -32,6 +32,11 @@ import {
 } from "@agent-management-platform/api-client";
 import { MonitorFormWizard } from "./subComponents/MonitorFormWizard";
 import type { CreateMonitorFormValues } from "./form/schema";
+import {
+  evaluatorsWithRules,
+  sameChannels,
+  splitAlertRules,
+} from "./utils/monitorFormUtils";
 
 export const EditMonitorComponent: React.FC = () => {
   const { orgId, projectId, agentId, envId, monitorId } = useParams<{
@@ -95,6 +100,7 @@ export const EditMonitorComponent: React.FC = () => {
       monitorData.samplingRate !== undefined
         ? Math.min(100, Math.max(0, Math.round(monitorData.samplingRate * 100)))
         : undefined;
+    const { evaluators, alertBelow } = splitAlertRules(monitorData.evaluators);
 
     return {
       displayName: monitorData.displayName ?? "",
@@ -105,7 +111,9 @@ export const EditMonitorComponent: React.FC = () => {
       traceEnd: toDate(monitorData.traceEnd),
       intervalMinutes: monitorData.intervalMinutes ?? undefined,
       samplingRate: samplingRatePercent,
-      evaluators: monitorData.evaluators ?? [],
+      evaluators,
+      alertChannels: monitorData.alertChannels ?? [],
+      alertBelow,
     };
   }, [monitorData]);
 
@@ -121,7 +129,8 @@ export const EditMonitorComponent: React.FC = () => {
       const payload: UpdateMonitorRequest = {
         displayName: values.displayName.trim(),
         description: values.description?.trim() ?? "",
-        evaluators: values.evaluators,
+        // Each evaluator carries its rule; the whole list replaces the saved one.
+        evaluators: evaluatorsWithRules(values),
         intervalMinutes: values.intervalMinutes ?? undefined,
         traceStart: values.traceStart?.toISOString(),
         traceEnd: values.traceEnd?.toISOString(),
@@ -129,13 +138,29 @@ export const EditMonitorComponent: React.FC = () => {
           values.samplingRate !== undefined
             ? values.samplingRate / 100
             : undefined,
+        // Sent only when changed, so an unrelated save isn't refused for a removed channel.
+        alertChannels: sameChannels(
+          values.alertChannels,
+          monitorData?.alertChannels ?? [],
+        )
+          ? undefined
+          : values.alertChannels,
       };
 
       updateMonitor(payload, {
         onSuccess: () => allowNavigation(() => navigate(backHref)),
       });
     },
-    [agentId, backHref, monitorId, navigate, orgId, projectId, updateMonitor],
+    [
+      agentId,
+      backHref,
+      monitorData?.alertChannels,
+      monitorId,
+      navigate,
+      orgId,
+      projectId,
+      updateMonitor,
+    ],
   );
 
   if (!canWrite) {

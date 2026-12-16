@@ -20,8 +20,64 @@
  * Shared helpers for monitor creation/editing forms.
  */
 
-import type { MonitorType } from "@agent-management-platform/types";
+import type {
+  MonitorEvaluator,
+  MonitorType,
+} from "@agent-management-platform/types";
 import type { CreateMonitorFormValues } from "../form/schema";
+
+/** A rule (0 to 1) as the percent the form shows. */
+export function percentText(fraction: number): string {
+  return String(Number((fraction * 100).toFixed(4)));
+}
+
+/** Splits a monitor's evaluators into the form's evaluators and its rule percents. */
+export function splitAlertRules(evaluators: MonitorEvaluator[] = []): {
+  evaluators: MonitorEvaluator[];
+  alertBelow: Record<string, string>;
+} {
+  const alertBelow: Record<string, string> = {};
+  const plain = evaluators.map(({ alertBelow: rule, ...evaluator }) => {
+    if (rule !== undefined) {
+      alertBelow[evaluator.identifier] = percentText(rule);
+    }
+    return evaluator;
+  });
+  return { evaluators: plain, alertBelow };
+}
+
+/** The form's evaluators with their rules, as the monitor API takes them. */
+export function evaluatorsWithRules(
+  values: Pick<CreateMonitorFormValues, "evaluators" | "alertBelow">,
+): MonitorEvaluator[] {
+  return values.evaluators.map((evaluator) => {
+    const text = values.alertBelow[evaluator.identifier]?.trim();
+    return text ? { ...evaluator, alertBelow: Number(text) / 100 } : evaluator;
+  });
+}
+
+/** The rule percents with one changed, in the evaluators' order, without empty ones. */
+export function withAlertRule(
+  evaluators: MonitorEvaluator[],
+  alertBelow: Record<string, string>,
+  identifier: string,
+  text: string,
+): Record<string, string> {
+  const next: Record<string, string> = {};
+  for (const evaluator of evaluators) {
+    const value =
+      evaluator.identifier === identifier ? text : alertBelow[evaluator.identifier];
+    if (value?.trim()) {
+      next[evaluator.identifier] = value;
+    }
+  }
+  return next;
+}
+
+/** Whether two channel lists name the same channels in the same order. */
+export function sameChannels(a: string[], b: string[]): boolean {
+  return a.length === b.length && a.every((name, i) => name === b[i]);
+}
 
 /**
  * Generates a slug friendly identifier from a free-form display name.
