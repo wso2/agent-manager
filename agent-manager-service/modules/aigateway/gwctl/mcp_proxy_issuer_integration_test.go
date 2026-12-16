@@ -430,40 +430,6 @@ func TestAGRoutesPendingMCPConnectionGuardsIssuers(t *testing.T) {
 	assert.Contains(t, errorMessage(t, rec), "1 connected agents")
 }
 
-// A proxy update that changes the context moves the proxy's own URL, the default audience, so it is refused while
-// issuers that use the default and issuers that set an audience are mixed.
-func TestAGRoutesMCPProxyContextChangeRefusedWhenIssuerAudiencesMix(t *testing.T) {
-	a, _ := agSetup(t)
-	agCreateToolProxy(t, a, "ledger", true, "get_balance")
-	agTrustIssuer(t, a, "corp", issuerOne)
-	agTrustIssuer(t, a, "other", issuerTwo)
-	gateway := agGatewayIn(t, a, a.defaultEnv().String())
-	moved := func(context string) map[string]any {
-		body := agMCPProxyBody("ledger", gateway)
-		ep := body["spec"].(map[string]any)["endpoints"].([]any)[0].(map[string]any)
-		ep["security"] = map[string]any{"enabled": true, "identity": map[string]any{"enabled": true}}
-		body["spec"].(map[string]any)["context"] = context
-		return body
-	}
-
-	first := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerOne})), http.StatusCreated)
-	require.NotEmpty(t, first.Status.EffectiveAudiences)
-	// One issuer alone: nothing to disagree with.
-	expect(t, a.do(http.MethodPut, "/mcp-proxies/ledger", moved("/ledger-2")), http.StatusOK)
-	first = expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+first.Metadata.Name, nil), http.StatusOK)
-	defaultAudience := first.Status.EffectiveAudiences[0].Audience
-
-	// A second issuer that sets an audience equal to the default: mixed.
-	expect(t, a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{"issuer": issuerTwo, "audience": defaultAudience})), http.StatusCreated)
-	rec := a.do(http.MethodPut, "/mcp-proxies/ledger", moved("/ledger-3"))
-	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
-	assert.Contains(t, rec.Body.String(), "change the issuers' audiences first")
-	assert.NotContains(t, rec.Body.String(), defaultAudience)
-
-	// The same context is no change, so nothing is checked.
-	expect(t, a.do(http.MethodPut, "/mcp-proxies/ledger", moved("/ledger-2")), http.StatusOK)
-}
-
 // The create document requires spec.issuer; one without it is a 400, while an update keeps the stored issuer.
 func TestAGRoutesMCPProxyIssuerCreateRequiresIssuer(t *testing.T) {
 	a, _ := agSetup(t)

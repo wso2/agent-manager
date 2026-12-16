@@ -272,22 +272,6 @@ func TestPruneRulesForServerWithManyKeepNames(t *testing.T) {
 	assert.EqualValues(t, 2, n)
 }
 
-// ProxyVersion changes when the proxy's artifact is updated.
-func TestProxyVersionFollowsTheProxyUpdate(t *testing.T) {
-	ctx := context.Background()
-	ou, proxy := issuerFixtureProxy(t, "issuer-version")
-	repo := NewMCPProxyIssuerRepository(db.GetDB())
-	v1, err := repo.ProxyVersion(ctx, ou, proxy.UUID)
-	require.NoError(t, err)
-	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_artifacts SET updated_at = ? WHERE org_id = ? AND id = ?",
-		v1.Add(time.Second), ou, proxy.UUID).Error)
-	v2, err := repo.ProxyVersion(ctx, ou, proxy.UUID)
-	require.NoError(t, err)
-	assert.True(t, v2.After(v1))
-	_, err = repo.ProxyVersion(ctx, ou, uuid.New())
-	require.True(t, errors.Is(err, gorm.ErrRecordNotFound))
-}
-
 // A rule saved exactly at notAfter survives; older ones for tools missing from keep are removed.
 func TestPruneRulesForServerKeepsRulesSavedAtNotAfter(t *testing.T) {
 	ctx := context.Background()
@@ -316,9 +300,9 @@ func TestPruneRulesForServerKeepsRulesSavedAtNotAfter(t *testing.T) {
 	assert.Equal(t, "at_cutoff", got.Rules[0].ToolName)
 }
 
-// Names are compared as the database compares them: SQL Server ignores trailing spaces, so either spelling in keep
-// retains the rule there; the other databases compare exactly. A genuinely stale name is removed everywhere.
-func TestPruneRulesForServerTrailingSpaces(t *testing.T) {
+// Names are exact on every database: "tool" and "tool " are different tools, so a rule is kept only when its own name
+// is listed, and a genuinely stale name is removed. Rules are deleted by id.
+func TestPruneRulesForServerNamesAreExact(t *testing.T) {
 	ctx := context.Background()
 	ou, proxy := issuerFixtureProxy(t, "issuer-prune-space")
 	serverID := uuid.NewString()
@@ -327,23 +311,16 @@ func TestPruneRulesForServerTrailingSpaces(t *testing.T) {
 	repo := NewMCPProxyIssuerRepository(db.GetDB())
 	issuer := &gwmodels.MCPProxyIssuer{
 		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com",
-		Rules: []gwmodels.MCPProxyToolRule{issuerRule("tool"), issuerRule("spaced "), issuerRule("stale")},
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("search "), issuerRule("kept"), issuerRule("stale")},
 	}
 	require.NoError(t, repo.Create(ctx, issuer))
 
-	n, err := repo.PruneRulesForServer(ctx, ou, serverID, []string{"tool ", "spaced"}, time.Now().UTC().Add(time.Minute))
+	// The server now lists "search" (no trailing space) and "kept": the rule for "search " is stale.
+	n, err := repo.PruneRulesForServer(ctx, ou, serverID, []string{"search", "kept"}, time.Now().UTC().Add(time.Minute))
 	require.NoError(t, err)
+	assert.EqualValues(t, 2, n, `"search " and "stale" are not listed as they are`)
 	got, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
 	require.NoError(t, err)
-	var tools []string
-	for _, r := range got.Rules {
-		tools = append(tools, r.ToolName)
-	}
-	if db.GetDB().Name() == "sqlserver" {
-		assert.EqualValues(t, 1, n, "only the stale name is removed")
-		assert.Equal(t, []string{"spaced ", "tool"}, tools)
-		return
-	}
-	assert.EqualValues(t, 3, n, "no listed name matches exactly")
-	assert.Empty(t, tools)
+	require.Len(t, got.Rules, 1)
+	assert.Equal(t, "kept", got.Rules[0].ToolName)
 }

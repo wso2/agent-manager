@@ -19,7 +19,6 @@ package gwrepo
 import (
 	"context"
 	"fmt"
-	"strings"
 	"time"
 
 	"github.com/google/uuid"
@@ -51,8 +50,6 @@ type MCPProxyIssuerRepository interface {
 	Delete(ctx context.Context, orgID string, proxyUUID, issuerUUID uuid.UUID) error
 	// IssuerConfigured reports whether the proxy accepts tokens from the exact issuer.
 	IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error)
-	// ProxyVersion is the proxy's version stamp (its artifact's updated_at), bumped by every proxy update.
-	ProxyVersion(ctx context.Context, orgID string, proxyUUID uuid.UUID) (time.Time, error)
 	// PruneRulesForServer deletes the tool rules of the proxies fronting the MCP server whose tool is not in keep,
 	// and returns how many it deleted. A rule saved at or after notAfter is kept: it may name a tool the caller's
 	// tool list predates. Tool names are compared without trailing spaces, as SQL Server does.
@@ -251,16 +248,6 @@ func (r *mcpProxyIssuerRepository) ConnectedAgentIDs(ctx context.Context, orgID 
 	return ids, nil
 }
 
-// ProxyVersion is the proxy's artifact updated_at, which every proxy update bumps. Read inside WithProxyLock it is
-// the version the writes under the lock see: a proxy update writes the locked row, so it waits for the lock.
-func (r *mcpProxyIssuerRepository) ProxyVersion(ctx context.Context, orgID string, proxyUUID uuid.UUID) (time.Time, error) {
-	var artifact gwmodels.Artifact
-	if err := r.conn(ctx).Select("updated_at").Where("org_id = ? AND id = ?", orgID, proxyUUID).First(&artifact).Error; err != nil {
-		return time.Time{}, err
-	}
-	return artifact.UpdatedAt, nil
-}
-
 func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string, notAfter time.Time) (int64, error) {
 	// The rules in scope: the server's proxies' issuers, saved strictly before notAfter.
 	scoped := func() *gorm.DB {
@@ -268,31 +255,28 @@ func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgI
 			JOIN mod_ai_gateway_mcp_proxies p ON p.org_id = i.org_id AND p.id = i.mcp_proxy_id
 			WHERE i.org_id = ? AND p.mcp_server_id = ?) AND updated_at < ?`, orgID, orgID, serverID, notAfter)
 	}
-	var names []string
-	if err := scoped().Distinct().Pluck("tool_name", &names).Error; err != nil {
+	// Names are exact, as validation and discovery treat them: a stale rule is one whose name is not listed as is.
+	// Deleting by id keeps a database that compares names loosely (SQL Server ignores trailing spaces) from touching
+	// a rule whose name is listed.
+	var rules []gwmodels.MCPProxyToolRule
+	if err := scoped().Select("id", "tool_name").Find(&rules).Error; err != nil {
 		return 0, fmt.Errorf("failed to list mcp proxy tool rules to prune: %w", err)
 	}
-	// SQL Server's = and IN ignore trailing spaces, so "tool" and "tool " are one name there; compare the same way
-	// there, and exactly on the other databases, as the NOT IN this replaces did.
-	name := func(n string) string { return n }
-	if r.conn(ctx).Name() == "sqlserver" {
-		name = func(n string) string { return strings.TrimRight(n, " ") }
-	}
-	kept := make(map[string]struct{}, len(keep))
+	listed := make(map[string]struct{}, len(keep))
 	for _, k := range keep {
-		kept[name(k)] = struct{}{}
+		listed[k] = struct{}{}
 	}
-	stale := make([]string, 0, len(names))
-	for _, n := range names {
-		if _, ok := kept[name(n)]; !ok {
-			stale = append(stale, n)
+	stale := make([]uuid.UUID, 0, len(rules))
+	for _, rule := range rules {
+		if _, ok := listed[rule.ToolName]; !ok {
+			stale = append(stale, rule.UUID)
 		}
 	}
-	// Chunks are disjoint sets of names, so the retained set is the same as one NOT IN (keep) delete, without a
-	// parameter list that outgrows SQL Server's limit.
+	// Chunks are disjoint sets of ids, so one delete per chunk removes the same rules as a single statement would,
+	// without a parameter list that outgrows SQL Server's limit.
 	var deleted int64
 	for _, chunk := range dbx.Chunks(stale) {
-		res := scoped().Where("tool_name IN ?", chunk).Delete(&gwmodels.MCPProxyToolRule{})
+		res := scoped().Where("id IN ?", chunk).Delete(&gwmodels.MCPProxyToolRule{})
 		if res.Error != nil {
 			return deleted, fmt.Errorf("failed to prune mcp proxy tool rules: %w", res.Error)
 		}
