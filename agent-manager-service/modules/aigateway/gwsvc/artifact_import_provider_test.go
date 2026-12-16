@@ -414,6 +414,24 @@ func TestImportProviderUserTwin(t *testing.T) {
 	assert.Nil(t, f.providerClaim(t))
 }
 
+func TestImportProviderRepeatedInOnePushKeepsItsLastStatus(t *testing.T) {
+	f := newTemplateFixture(t)
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Microsecond)
+	it := f.providerItem(t, "/openai", at)
+	id := f.run(it).Artifacts[it.DPID].ID
+	require.NotEmpty(t, id)
+	failed := f.providerItem(t, "/openai", at)
+	failed.Status = ImportStatusFailed
+	deployed := f.providerItem(t, "/openai", at)
+
+	resp := f.run(failed, deployed)
+
+	require.Equal(t, 2, resp.Success, "%+v", resp)
+	placed, ok := f.placement(t, f.gateway, id)
+	require.True(t, ok)
+	assert.Equal(t, gwmodels.DeploymentStatusDeployed, placed.Status)
+}
+
 func TestImportProviderUnchangedOpensNoUnit(t *testing.T) {
 	f := newTemplateFixture(t)
 	it := f.providerItem(t, "/openai", time.Now().UTC().Add(-time.Hour))

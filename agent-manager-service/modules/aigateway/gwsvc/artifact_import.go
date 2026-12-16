@@ -220,6 +220,8 @@ func (s *ArtifactImportService) Import(
 	}
 	slices.SortStableFunc(pushed, func(a, b pushedItem) int { return importKindOrder[a.kind] - importKindOrder[b.kind] })
 
+	// The snapshot predates the push, so it can't vouch for a handle an earlier item of the push wrote.
+	written := map[[2]string]bool{}
 	for _, p := range pushed {
 		imp := s.importers[p.kind]
 		in := importInput{
@@ -227,10 +229,12 @@ func (s *ArtifactImportService) Import(
 			Revision: importRevision(p.ImportArtifactRequest, p.kind, time.Now()), SourceLabel: importSourceLabel(gw.Name),
 			UpdatedAt: p.UpdatedAt, Snapshot: snapshot,
 		}
-		if !p.removal && imp.unchanged(in) {
+		key := [2]string{p.kind, p.handle}
+		if !p.removal && !written[key] && imp.unchanged(in) {
 			report(p, snapshot.rowID(p.kind, p.handle), nil)
 			continue
 		}
+		written[key] = true
 		var out importOutcome
 		if p.removal {
 			out = imp.remove(ctx, in)

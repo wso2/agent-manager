@@ -115,8 +115,8 @@ func descendRaw(cfg json.RawMessage, path []string) (json.RawMessage, error) {
 	return descend(root, path)
 }
 
-// withoutUpstreamAuthValues is cfg with the value of every auth under spec.upstream removed, so that what the
-// placement records holds no credential.
+// withoutUpstreamAuthValues is cfg with the value of every auth under spec.upstream and spec.upstreamDefinitions
+// removed, so that what the placement records holds no credential.
 func withoutUpstreamAuthValues(cfg json.RawMessage) (json.RawMessage, error) {
 	dec := json.NewDecoder(bytes.NewReader(cfg))
 	dec.UseNumber()
@@ -126,8 +126,10 @@ func withoutUpstreamAuthValues(cfg json.RawMessage) (json.RawMessage, error) {
 	}
 	for _, spec := range membersNamed(doc, "spec") {
 		if specMap, ok := spec.(map[string]any); ok {
-			for _, upstream := range membersNamed(specMap, "upstream") {
-				dropAuthValues(upstream)
+			for _, name := range []string{"upstream", "upstreamDefinitions"} {
+				for _, upstream := range membersNamed(specMap, name) {
+					dropAuthValues(upstream)
+				}
 			}
 		}
 	}
