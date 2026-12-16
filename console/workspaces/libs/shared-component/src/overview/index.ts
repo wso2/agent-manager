@@ -21,6 +21,7 @@
 // the props below); the sections and the overviews share the layout pieces.
 export * from "./panelProps";
 export * from "./OverviewPanels";
+export * from "./AgentOverviewActions";
 export * from "./SectionHeader";
 export * from "./DonutIcon";
 export * from "./useAgentSetupState";

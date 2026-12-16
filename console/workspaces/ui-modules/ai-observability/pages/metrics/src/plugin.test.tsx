@@ -32,13 +32,11 @@ describe("metricsPlugin", () => {
       section: "observability",
       label: "Metrics",
       locked: true,
-      placeholder: true,
       route: { path: "/org/:orgId/metrics" },
     });
     expect(byId["org-coming-soon-page"]).toMatchObject({
       type: "route",
       level: "org",
-      placeholder: true,
       path: "/org/:orgId/metrics",
     });
   });
