@@ -129,7 +129,7 @@ The gateway property `secretDelivery` controls how Agent Manager delivers upstre
 
 If an existing gateway cannot resolve references, set `spec.properties.secretDelivery` to `inline` in its update document **before upgrading Agent Manager**. Otherwise, the first deployment fetch after the upgrade uses `reference` mode. When registering a legacy gateway, set the same field in the registration document. Inline mode places plaintext credentials in fetched artifacts and can persist them in the gateway database.
 
-The bundled gateway takes its mode from `default_gateway_secret_delivery` under `config` in the `modules` entry named `ai-gateway` in `amp.yaml`, or from `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY`. The service reapplies this setting at startup.
+The update-document step does not apply to the bundled gateway: it is a managed gateway, and gateway updates refuse managed gateways. The bundled gateway takes its mode from `default_gateway_secret_delivery` under `config` in the `modules` entry named `ai-gateway` in `amp.yaml`, or from `MODULE_AI_GATEWAY_DEFAULT_GATEWAY_SECRET_DELIVERY`. The service reapplies this setting at every start. To keep the bundled gateway on inline delivery, set `default_gateway_secret_delivery: inline` **before upgrading Agent Manager**.
 
 Redeploy existing artifacts to replace inline credentials with references. The change does not erase plaintext from historical records or backups. Rotate previously exposed credentials and revoke the old values after rollout.
 
