@@ -197,8 +197,10 @@ func TestAIHubPermissionsGateRoutes(t *testing.T) {
 	}
 }
 
-// TestShadowAIDiscoveryRoutesAreAudited holds Shadow AI Discovery's routes to the same invariant. A route that adds,
-// changes or deletes a platform connection changes the credential it stores, so it refuses to run unrecorded.
+// TestShadowAIDiscoveryRoutesAreAudited holds Shadow AI Discovery's routes to the same invariant. Each changing route
+// records one of the module's audit actions, which says what it did, not the permission that allowed it. A route that
+// adds, changes or deletes a platform connection changes the credential it stores, and an inventory upload changes
+// the organization's agents, so these refuse to run unrecorded.
 func TestShadowAIDiscoveryRoutesAreAudited(t *testing.T) {
 	m := shadowaidiscovery.Module()
 	_, public, internal := mountedModule(t, m)
@@ -207,9 +209,6 @@ func TestShadowAIDiscoveryRoutesAreAudited(t *testing.T) {
 	assert.Empty(t, internal, "the module has no workload or webhook route")
 	mf := m.Manifest()
 	declared := map[audit.Action]bool{}
-	for _, p := range mf.Permissions {
-		declared[audit.Action(mf.PermissionName(p.Name))] = true
-	}
 	for _, a := range mf.AuditActions {
 		declared[audit.Action(mf.PermissionName(a.Name))] = true
 	}
@@ -230,9 +229,10 @@ func TestShadowAIDiscoveryRoutesAreAudited(t *testing.T) {
 		"POST /shadow-ai-discovery/connections",
 		"PUT /shadow-ai-discovery/connections/{connectionId}",
 		"DELETE /shadow-ai-discovery/connections/{connectionId}",
+		"POST /shadow-ai-discovery/connections/{connectionId}/inventory",
 	} {
 		require.Contains(t, byPattern, pattern)
-		assert.True(t, byPattern[pattern].FailClosed, "%s changes a stored credential", pattern)
+		assert.True(t, byPattern[pattern].FailClosed, "%s must refuse to run unrecorded", pattern)
 	}
 }
 

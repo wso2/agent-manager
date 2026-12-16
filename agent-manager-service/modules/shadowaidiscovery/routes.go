@@ -81,32 +81,81 @@ func newConnectors(allowPrivate bool, log *slog.Logger) services.ShadowConnector
 // registerRoutes mounts the module's routes under /api/v1/shadow-ai-discovery. It is an org admin feature: a
 // connection holds an AI platform's credential, and the agents it finds are the org's unmanaged agents.
 //
-// A route that adds, changes or deletes a connection changes its stored credential, so it refuses to run unless
-// the audit trail can record it first, as main's connection changes do.
+// Each changing route records its own audit action (main's shadow agent actions). A route that adds, changes or
+// deletes a connection changes its stored credential, and an inventory upload changes the organization's agents, so
+// these refuse to run unless the audit trail can record them first, as on main. The changing routes report main's
+// feature usage.
 func registerRoutes(rt modkit.Runtime, c controllers.ShadowAgentController) {
 	failClosed := modkit.AuditFailClosed()
+	audit := modkit.Audit
+	rr := tracker{rt: rt}
 
 	rt.Handle(http.MethodGet, routeBase+"/providers", PermFindingRead, c.ListProviders)
 	rt.Handle(http.MethodGet, routeBase+"/summary", PermFindingRead, c.GetSummary)
 
 	rt.Handle(http.MethodGet, routeBase+"/connections", PermFindingRead, c.ListConnections)
-	rt.Handle(http.MethodPost, routeBase+"/connections", PermFindingCreate, c.CreateConnection, failClosed)
+	rt.Handle(http.MethodPost, routeBase+"/connections", PermFindingCreate,
+		rr.Track("amp.discovery.manage-shadow-source", actionDims("created-shadow-source"), c.CreateConnection),
+		audit(ActionConnectionCreate), failClosed)
 	rt.Handle(http.MethodGet, routeBase+"/connections/{connectionId}", PermFindingRead, c.GetConnection)
-	rt.Handle(http.MethodPut, routeBase+"/connections/{connectionId}", PermFindingUpdate, c.UpdateConnection, failClosed)
-	rt.Handle(http.MethodDelete, routeBase+"/connections/{connectionId}", PermFindingDelete, c.DeleteConnection, failClosed)
+	rt.Handle(http.MethodPut, routeBase+"/connections/{connectionId}", PermFindingUpdate,
+		rr.Track("amp.discovery.manage-shadow-source", actionDims("updated-shadow-source"), c.UpdateConnection),
+		audit(ActionConnectionUpdate), failClosed)
+	rt.Handle(http.MethodDelete, routeBase+"/connections/{connectionId}", PermFindingDelete,
+		rr.Track("amp.discovery.manage-shadow-source", actionDims("deleted-shadow-source"), c.DeleteConnection),
+		audit(ActionConnectionDelete), failClosed)
 	// A test sends the stored credential to the connection's endpoints, so it needs the permission to change the
 	// connection, as on main.
-	rt.Handle(http.MethodPost, routeBase+"/connections/{connectionId}/test", PermFindingUpdate, c.TestConnection)
+	rt.Handle(http.MethodPost, routeBase+"/connections/{connectionId}/test", PermFindingUpdate,
+		rr.Track("amp.discovery.manage-shadow-source", actionDims("tested-shadow-source"), c.TestConnection),
+		audit(ActionConnectionTest))
+
+	rt.Handle(http.MethodGet, routeBase+"/inventory/template", PermFindingRead, c.GetInventoryTemplate)
+	rt.Handle(http.MethodPost, routeBase+"/connections/{connectionId}/inventory", PermFindingUpdate,
+		rr.Track("amp.discovery.run-shadow-scan", actionDims("uploaded-shadow-inventory"), c.UploadInventory),
+		audit(ActionInventoryUpload), failClosed)
 
 	rt.Handle(http.MethodGet, routeBase+"/scans", PermFindingRead, c.ListScans)
-	rt.Handle(http.MethodPost, routeBase+"/scans", PermFindingCreate, c.CreateScan)
-	rt.Handle(http.MethodDelete, routeBase+"/scans", PermFindingDelete, c.ClearScans)
+	rt.Handle(http.MethodPost, routeBase+"/scans", PermFindingCreate,
+		rr.Track("amp.discovery.run-shadow-scan", actionDims("started-shadow-scan"), c.CreateScan),
+		audit(ActionScanCreate))
+	rt.Handle(http.MethodDelete, routeBase+"/scans", PermFindingDelete,
+		rr.Track("amp.discovery.run-shadow-scan", actionDims("cleared-shadow-scans"), c.ClearScans),
+		audit(ActionScanClear))
 	rt.Handle(http.MethodGet, routeBase+"/scans/{scanId}", PermFindingRead, c.GetScan)
-	rt.Handle(http.MethodDelete, routeBase+"/scans/{scanId}", PermFindingDelete, c.DeleteScan)
-	rt.Handle(http.MethodPost, routeBase+"/scans/{scanId}/cancel", PermFindingUpdate, c.CancelScan)
+	rt.Handle(http.MethodDelete, routeBase+"/scans/{scanId}", PermFindingDelete,
+		rr.Track("amp.discovery.run-shadow-scan", actionDims("deleted-shadow-scan"), c.DeleteScan),
+		audit(ActionScanDelete))
+	rt.Handle(http.MethodPost, routeBase+"/scans/{scanId}/cancel", PermFindingUpdate,
+		rr.Track("amp.discovery.run-shadow-scan", actionDims("cancelled-shadow-scan"), c.CancelScan),
+		audit(ActionScanCancel))
 
 	rt.Handle(http.MethodGet, routeBase+"/findings", PermFindingRead, c.ListFindings)
-	rt.Handle(http.MethodDelete, routeBase+"/findings", PermFindingDelete, c.DeleteFindings)
+	rt.Handle(http.MethodDelete, routeBase+"/findings", PermFindingDelete,
+		rr.Track("amp.discovery.manage-shadow-agent", actionDims("deleted-all-shadow-agents"), c.DeleteFindings),
+		audit(ActionFindingClear))
 	rt.Handle(http.MethodGet, routeBase+"/findings/{findingId}", PermFindingRead, c.GetFinding)
-	rt.Handle(http.MethodDelete, routeBase+"/findings/{findingId}", PermFindingDelete, c.DeleteFinding)
+	rt.Handle(http.MethodDelete, routeBase+"/findings/{findingId}", PermFindingDelete,
+		rr.Track("amp.discovery.manage-shadow-agent", actionDims("deleted-shadow-agent"), c.DeleteFinding),
+		audit(ActionFindingDelete))
+	rt.Handle(http.MethodPost, routeBase+"/findings/{findingId}/onboarding", PermFindingUpdate,
+		rr.Track("amp.discovery.manage-shadow-agent", actionDims("onboarded-shadow-agent"), c.OnboardFinding),
+		audit(ActionFindingOnboard))
+}
+
+// tracker reports a route's requests as feature usage, named by a feature of the usage taxonomy
+// (middleware/growthanalytics/taxonomy.yaml), whose test reads these calls.
+type tracker struct{ rt modkit.Runtime }
+
+// Track reports each request h serves as usage of feature, with dimensions, once the response is written.
+func (t tracker) Track(feature string, dimensions map[string]any, h http.HandlerFunc) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		t.rt.Track(r.Context(), feature, dimensions)
+		h(w, r)
+	}
+}
+
+// actionDims are the dimensions of a feature usage: the action taken.
+func actionDims(action string) map[string]any {
+	return map[string]any{"action": action}
 }

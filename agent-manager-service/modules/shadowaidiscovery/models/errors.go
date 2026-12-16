@@ -32,6 +32,9 @@ var (
 	ErrShadowFindingNotFound        = errors.New("shadow agent finding not found")
 	ErrShadowScanCommandUnavailable = errors.New("source code scans are not set up on this server")
 	ErrShadowAlreadyOnboarded       = errors.New("the agent is already onboarded")
+	// ErrAgentNotFound is an onboarding that names an agent the project does
+	// not have, or one deleted meanwhile. Maps to 404.
+	ErrAgentNotFound = errors.New("the agent was not found in the project")
 	// ErrShadowScanNotPending is a publish to, or a cancel of, a source code
 	// scan that is no longer waiting for results: it was published already,
 	// cancelled, or it expired (before pending scans stopped expiring).

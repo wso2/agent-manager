@@ -462,7 +462,7 @@ func TestShadowAgentsAreDeduplicatedAcrossConnections(t *testing.T) {
 	// Onboarding links the agent on every connection, whichever row is used.
 	at := t0.Add(time.Minute)
 	agentID := uuid.New()
-	require.NoError(t, repo.OnboardFinding(ctx, org, shared.FoundBy[0].findingUUID(t), agentID, "user-1", at))
+	require.NoError(t, repo.OnboardFinding(ctx, org, shared.FoundBy[0].findingUUID(t), agentID, "user-1", at, nil))
 	for _, src := range shared.FoundBy {
 		got, err := repo.GetFinding(ctx, org, src.findingUUID(t))
 		require.NoError(t, err)
@@ -473,7 +473,7 @@ func TestShadowAgentsAreDeduplicatedAcrossConnections(t *testing.T) {
 		assert.True(t, got.OnboardedAt.Equal(at))
 		assert.Len(t, got.FoundBy, 2)
 	}
-	err = repo.OnboardFinding(ctx, org, shared.FoundBy[1].findingUUID(t), uuid.New(), "user-2", at)
+	err = repo.OnboardFinding(ctx, org, shared.FoundBy[1].findingUUID(t), uuid.New(), "user-2", at, nil)
 	assert.ErrorIs(t, err, models.ErrShadowAlreadyOnboarded, "an agent is onboarded once, through any connection")
 	on, off := true, false
 	_, total, err = repo.ListFindings(ctx, org, ShadowFindingFilter{Onboarded: &on, Limit: 10})
@@ -505,7 +505,7 @@ func TestShadowAgentsAreDeduplicatedAcrossConnections(t *testing.T) {
 		Where("org_id = ? AND external_id = ? AND linked_agent_id IS NULL", org, "agent_shared").Count(&unlinked).Error)
 	assert.Zero(t, unlinked, "every connection's row carries the link")
 
-	assert.True(t, IsShadowNotFound(repo.OnboardFinding(ctx, org, uuid.New(), uuid.New(), "u", at)))
+	assert.True(t, IsShadowNotFound(repo.OnboardFinding(ctx, org, uuid.New(), uuid.New(), "u", at, nil)))
 }
 
 func (s ShadowFindingSource) findingUUID(t *testing.T) uuid.UUID {
@@ -1690,9 +1690,9 @@ func TestShadowUnlinkAgent(t *testing.T) {
 	apply(org, b, t0.Add(time.Minute), "agent_deleted")
 	apply(otherOrg, other, t0, "agent_deleted")
 	myAgent, keptAgent := uuid.New(), uuid.New()
-	require.NoError(t, repo.OnboardFinding(ctx, org, findingID(org, "agent_deleted"), myAgent, "user-1", t0))
-	require.NoError(t, repo.OnboardFinding(ctx, org, findingID(org, "agent_kept"), keptAgent, "user-1", t0))
-	require.NoError(t, repo.OnboardFinding(ctx, otherOrg, findingID(otherOrg, "agent_deleted"), myAgent, "user-1", t0))
+	require.NoError(t, repo.OnboardFinding(ctx, org, findingID(org, "agent_deleted"), myAgent, "user-1", t0, nil))
+	require.NoError(t, repo.OnboardFinding(ctx, org, findingID(org, "agent_kept"), keptAgent, "user-1", t0, nil))
+	require.NoError(t, repo.OnboardFinding(ctx, otherOrg, findingID(otherOrg, "agent_deleted"), myAgent, "user-1", t0, nil))
 	sum, err := repo.Summary(ctx, org)
 	require.NoError(t, err)
 	require.Equal(t, 2, sum.Onboarded)
@@ -2048,7 +2048,7 @@ func TestShadowApplyConnectionResultDuplicates(t *testing.T) {
 	require.NoError(t, err)
 	require.Len(t, rows, 1)
 	agentID := uuid.New()
-	require.NoError(t, repo.OnboardFinding(ctx, org, rows[0].ID, agentID, "user-1", t0))
+	require.NoError(t, repo.OnboardFinding(ctx, org, rows[0].ID, agentID, "user-1", t0, nil))
 
 	t1 := t0.Add(time.Minute)
 	first, second := agentInput("agent_dup", "First name", t1), agentInput("agent_dup", "Second name", t1)

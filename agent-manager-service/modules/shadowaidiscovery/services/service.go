@@ -26,6 +26,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"regexp"
 	"slices"
 	"sort"
@@ -120,11 +121,25 @@ type ShadowAgentService interface {
 	DeleteFinding(ctx context.Context, orgID string, id uuid.UUID) error
 	// DeleteFindings deletes every agent of the org and returns how many.
 	DeleteFindings(ctx context.Context, orgID string) (int, error)
+	// Onboard links the agent, on every connection that found it, to the
+	// Agent Manager agent agentName of project projectName.
+	Onboard(ctx context.Context, orgID string, id uuid.UUID, projectName, agentName string) (*ShadowFindingView, error)
+	// UploadInventory saves a Bring your own inventory file as a finished
+	// scan of the connection.
+	UploadInventory(ctx context.Context, orgID string, id uuid.UUID, fileName string, data []byte) (*ShadowInventoryUpload, error)
+}
+
+// AgentDirectory is the part of the core's read API the service uses to find
+// the agent an unmanaged agent is onboarded as. rt.Core() implements it.
+type AgentDirectory interface {
+	GetAgentByName(ctx context.Context, orgID, projectName, name string) (modkit.Agent, error)
+	LockAgent(ctx context.Context, tx *gorm.DB, orgID, agentID string) (modkit.Agent, error)
 }
 
 type shadowAgentService struct {
 	repo       repositories.ShadowAgentRepository
 	connectors ShadowConnectors
+	agents     AgentDirectory
 	// secrets keeps each connection's credential, at shadowSecretPath.
 	secrets modkit.Secrets
 	// allowPrivateEndpoints lets a connection's endpoints use plain http://
@@ -139,11 +154,11 @@ type shadowAgentService struct {
 // then also reaches private addresses, so plain http:// endpoints are
 // allowed too.
 func NewShadowAgentService(
-	repo repositories.ShadowAgentRepository, connectors ShadowConnectors, secrets modkit.Secrets,
-	allowPrivateEndpoints bool, logger *slog.Logger,
+	repo repositories.ShadowAgentRepository, connectors ShadowConnectors, agents AgentDirectory,
+	secrets modkit.Secrets, allowPrivateEndpoints bool, logger *slog.Logger,
 ) ShadowAgentService {
 	return &shadowAgentService{
-		repo: repo, connectors: connectors, secrets: secrets, allowPrivateEndpoints: allowPrivateEndpoints,
+		repo: repo, connectors: connectors, agents: agents, secrets: secrets, allowPrivateEndpoints: allowPrivateEndpoints,
 		logger: logger, now: time.Now,
 	}
 }
@@ -229,6 +244,9 @@ func (s *shadowAgentService) CreateConnection(ctx context.Context, orgID string,
 		SecretHints: secretHints(secret),
 		CreatedBy:   caller(ctx),
 	}
+	// A source host or an uploaded inventory stores no secret, so creating
+	// one changes none.
+	auditConnection(ctx, c, spec.HoldsCredential())
 	// The row and its credential are written in one transaction.
 	ctx, storeSecret, err := s.secretWrite(ctx, spec, orgID, c.ID, secret)
 	if err != nil {
@@ -292,6 +310,8 @@ func (s *shadowAgentService) UpdateConnection(
 	c.Name = strings.TrimSpace(in.Name)
 	c.Config = cfg
 	c.SecretHints = secretHints(secret)
+	auditConnection(ctx, c, !reflect.DeepEqual(stored, secret))
+	modkit.AuditDetail(ctx, AuditDetailEndpointsChanged, endpointsChanged)
 	// The row and its credential are written in one transaction.
 	ctx, storeSecret, err := s.secretWrite(ctx, spec, orgID, c.ID, secret)
 	if err != nil {
@@ -383,6 +403,7 @@ func (s *shadowAgentService) DeleteConnection(ctx context.Context, orgID string,
 	if err != nil {
 		return err
 	}
+	auditConnection(ctx, c, true)
 	// The row and its credential are deleted in one transaction. A source
 	// host or an uploaded inventory stored none; deleting it is no error.
 	deleteSecret := func(tx *gorm.DB) error {
@@ -494,6 +515,37 @@ func (s *shadowAgentService) secretWrite(
 		}
 		return nil
 	}, nil
+}
+
+// The audit record detail keys. Each action that sets one declares it in the
+// manifest.
+const (
+	AuditResourceConnection     = "connection"
+	AuditResourceFinding        = "finding"
+	AuditDetailProvider         = "provider"
+	AuditDetailEndpoint         = "endpoint"
+	AuditDetailSecretChanged    = "secretChanged"
+	AuditDetailEndpointsChanged = "endpointsChanged"
+	AuditDetailScanID           = "scanId"
+	AuditDetailFormat           = "format"
+	AuditDetailAgentsRead       = "agentsRead"
+	AuditDetailAgents           = "agents"
+	AuditDetailLeftOut          = "leftOut"
+	AuditDetailIgnoredColumns   = "ignoredColumns"
+	AuditDetailAgentID          = "agentId"
+)
+
+// auditConnection names the connection on the request's audit record, with
+// its platform and the scheme and host of its main endpoint. The credential
+// never reaches the record.
+func auditConnection(ctx context.Context, c *models.ShadowConnection, secretChanged bool) {
+	modkit.AuditResource(ctx, AuditResourceConnection, c.ID.String(), c.Name)
+	modkit.AuditDetail(ctx, AuditDetailProvider, c.Provider)
+	modkit.AuditDetail(ctx, AuditDetailSecretChanged, secretChanged)
+	if spec, ok := sa.Provider(c.Provider); ok && len(spec.Endpoints) > 0 {
+		ep := strings.NewReplacer("{", "", "}", "").Replace(c.Config.Endpoints[spec.Endpoints[0].Key])
+		modkit.AuditDetail(ctx, AuditDetailEndpoint, sa.Origin(ep))
+	}
 }
 
 // caller is the signed-in user of the request, or nil when it names none.
@@ -1363,6 +1415,52 @@ func (s *shadowAgentService) DeleteFinding(ctx context.Context, orgID string, id
 		return models.ErrShadowFindingNotFound
 	}
 	return nil
+}
+
+// Onboard links the agent to the agent registered for it. The agent must
+// exist in the caller's organization (the org comes from the token, never
+// from the request) and in the project named. It is locked while the link is
+// saved, so a delete of it waits, and its delete hook then removes the link.
+func (s *shadowAgentService) Onboard(
+	ctx context.Context, orgID string, id uuid.UUID, projectName, agentName string,
+) (*ShadowFindingView, error) {
+	projectName, agentName = strings.TrimSpace(projectName), strings.TrimSpace(agentName)
+	if projectName == "" || agentName == "" {
+		return nil, fmt.Errorf("%w: projectName and agentName are required", models.ErrInvalidInput)
+	}
+	if _, err := s.GetFinding(ctx, orgID, id); err != nil {
+		return nil, err
+	}
+	agent, err := s.agents.GetAgentByName(ctx, orgID, projectName, agentName)
+	if errors.Is(err, modkit.ErrNotFound) {
+		return nil, models.ErrAgentNotFound
+	}
+	if err != nil {
+		return nil, fmt.Errorf("failed to find the agent: %w", err)
+	}
+	agentID, err := uuid.Parse(agent.ID)
+	if err != nil {
+		return nil, fmt.Errorf("the agent's id %q is not a UUID: %w", agent.ID, err)
+	}
+	modkit.AuditResource(ctx, AuditResourceFinding, id.String(), "")
+	modkit.AuditDetail(ctx, AuditDetailAgentID, agent.ID)
+	lockAgent := func(tx *gorm.DB) error {
+		_, err := s.agents.LockAgent(ctx, tx, orgID, agent.ID)
+		if errors.Is(err, modkit.ErrNotFound) {
+			return models.ErrAgentNotFound
+		}
+		return err
+	}
+	err = s.repo.OnboardFinding(ctx, orgID, id, agentID, deref(caller(ctx)), s.now().UTC(), lockAgent)
+	switch {
+	case errors.Is(err, gorm.ErrRecordNotFound):
+		return nil, models.ErrShadowFindingNotFound
+	case errors.Is(err, models.ErrShadowAlreadyOnboarded), errors.Is(err, models.ErrAgentNotFound):
+		return nil, err
+	case err != nil:
+		return nil, fmt.Errorf("failed to onboard the agent: %w", err)
+	}
+	return s.GetFinding(ctx, orgID, id)
 }
 
 func (s *shadowAgentService) DeleteFindings(ctx context.Context, orgID string) (int, error) {

@@ -288,8 +288,9 @@ type ShadowAgentRepository interface {
 	// OnboardFinding links the agent (its finding in every connection that
 	// found it) to the Agent Manager agent agentID registered for it. It fails
 	// with models.ErrShadowAlreadyOnboarded when the agent is already linked,
-	// and gorm.ErrRecordNotFound when the org has no such finding.
-	OnboardFinding(ctx context.Context, orgID string, id, agentID uuid.UUID, by string, at time.Time) error
+	// and gorm.ErrRecordNotFound when the org has no such finding. also runs
+	// first in the same transaction (to lock the agent).
+	OnboardFinding(ctx context.Context, orgID string, id, agentID uuid.UUID, by string, at time.Time, also TxStep) error
 	// UnlinkAgent removes the onboarding link to agent agentID, which is
 	// being deleted: every finding of the org linked to it, on every
 	// connection, is unmanaged again. It runs in tx, the agent delete's
@@ -1859,9 +1860,14 @@ func (r *shadowAgentRepository) ListSignals(ctx context.Context, orgID string, f
 }
 
 func (r *shadowAgentRepository) OnboardFinding(
-	ctx context.Context, orgID string, id, agentID uuid.UUID, by string, at time.Time,
+	ctx context.Context, orgID string, id, agentID uuid.UUID, by string, at time.Time, also TxStep,
 ) error {
 	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		// also runs first: it locks the agent being linked, so a delete of that
+		// agent waits until the link is saved, and its hook then removes it.
+		if err := also.run(tx); err != nil {
+			return err
+		}
 		agent, err := agentOf(tx, orgID, id)
 		if err != nil {
 			return err

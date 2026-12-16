@@ -24,8 +24,12 @@ package shadowaidiscovery
 import (
 	"context"
 	"embed"
+	"fmt"
 	"io/fs"
+	"maps"
 	"net/http"
+
+	"github.com/google/uuid"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery/controllers"
@@ -44,6 +48,67 @@ const (
 	PermFindingUpdate = "finding:update"
 	PermFindingDelete = "finding:delete"
 )
+
+// Audit actions, by their short names: the host records them as shadow_ai_discovery:<name>. They are main's
+// shadow agent actions, so each record says what was done, not only which permission allowed it.
+const (
+	ActionConnectionCreate = "connection:create"
+	ActionConnectionUpdate = "connection:update"
+	ActionConnectionDelete = "connection:delete"
+	ActionConnectionTest   = "connection:test"
+	ActionScanCreate       = "scan:create"
+	ActionScanCancel       = "scan:cancel"
+	ActionScanDelete       = "scan:delete"
+	ActionScanClear        = "scan:clear"
+	ActionFindingOnboard   = "finding:onboard"
+	ActionFindingDelete    = "finding:delete"
+	ActionFindingClear     = "finding:clear"
+	ActionInventoryUpload  = "inventory:upload"
+)
+
+// connectionDetails are what a connection change records: its platform, the scheme and host of its main endpoint, and
+// whether its credential changed. The credential never reaches the record.
+var connectionDetails = map[string]string{
+	services.AuditDetailProvider:      "enum",
+	services.AuditDetailEndpoint:      "url",
+	services.AuditDetailSecretChanged: "flag",
+}
+
+// auditActions are the module's audit actions. A connection holds an AI platform's credential, so its changes are
+// credential actions; the rest change the organization's configuration.
+func auditActions() []modkit.AuditAction {
+	updateDetails := maps.Clone(connectionDetails)
+	// An endpoint moved to another origin, so the stored credential was discarded and entered again.
+	updateDetails[services.AuditDetailEndpointsChanged] = "flag"
+	notice := func(name, description string, details map[string]string) modkit.AuditAction {
+		return modkit.AuditAction{Name: name, Class: "config", Severity: "notice", Description: description, Details: details}
+	}
+	return []modkit.AuditAction{
+		{Name: ActionConnectionCreate, Class: "credential", Description: "Add an AI platform connection", Details: connectionDetails},
+		{Name: ActionConnectionUpdate, Class: "credential", Description: "Change an AI platform connection", Details: updateDetails},
+		{Name: ActionConnectionDelete, Class: "credential", Description: "Delete an AI platform connection", Details: connectionDetails},
+		// A test reads the platform with the stored credential.
+		notice(ActionConnectionTest, "Test an AI platform connection", nil),
+		notice(ActionScanCreate, "Start a scan", nil),
+		notice(ActionScanCancel, "Cancel a scan", nil),
+		notice(ActionScanDelete, "Delete a scan", nil),
+		notice(ActionScanClear, "Delete the finished scans", nil),
+		notice(ActionFindingOnboard, "Onboard an unmanaged agent as an Agent Manager agent",
+			map[string]string{services.AuditDetailAgentID: "identifier"}),
+		notice(ActionFindingDelete, "Delete an unmanaged agent", nil),
+		notice(ActionFindingClear, "Delete every unmanaged agent", nil),
+		// The file's agents are counted, never named.
+		notice(ActionInventoryUpload, "Upload an agent inventory file", map[string]string{
+			services.AuditDetailProvider:       "enum",
+			services.AuditDetailScanID:         "identifier",
+			services.AuditDetailFormat:         "enum",
+			services.AuditDetailAgentsRead:     "count",
+			services.AuditDetailAgents:         "count",
+			services.AuditDetailLeftOut:        "count",
+			services.AuditDetailIgnoredColumns: "count",
+		}),
+	}
+}
 
 // roleAdmin is the predefined role the permissions are granted to. Only admins get them, as on main: a connection
 // holds an AI platform's credential, and whoever can change a connection can send that credential to an endpoint of
@@ -72,6 +137,7 @@ func (module) Manifest() modkit.Manifest {
 		RoleGrants: map[string][]string{
 			roleAdmin: {PermFindingRead, PermFindingCreate, PermFindingUpdate, PermFindingDelete},
 		},
+		AuditActions: auditActions(),
 	}
 }
 
@@ -87,8 +153,18 @@ func (module) Migrations() fs.FS {
 	return sub
 }
 
-// DeleteHooks registers nothing yet.
-func (module) DeleteHooks(modkit.Hooks) {}
+// DeleteHooks unlinks a deleted agent's unmanaged agents, in the delete's transaction, whether the module is on or
+// off: they are listed as unmanaged again. A project that has agents cannot be deleted, so no other delete is hooked.
+func (module) DeleteHooks(h modkit.Hooks) {
+	h.OnDelete(modkit.ResourceAgent, modkit.Finalize, func(ctx context.Context, req modkit.HookRequest) error {
+		agentID, err := uuid.Parse(req.ID)
+		if err != nil {
+			return fmt.Errorf("the deleted agent's id %q is not a UUID: %w", req.ID, err)
+		}
+		_, err = repositories.NewShadowAgentRepository(req.Tx).UnlinkAgent(ctx, req.Tx, req.OrgID, agentID)
+		return err
+	})
+}
 
 // Start mounts the module's routes: platform connections, scans and the agents they found.
 func (module) Start(_ context.Context, rt modkit.Runtime) error {
@@ -98,7 +174,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 	}
 	log := rt.Logger()
 	svc := services.NewShadowAgentService(repositories.NewShadowAgentRepository(rt.DB()), newConnectors(allowPrivate, log),
-		rt.Secrets(), allowPrivate, log)
+		rt.Core(), rt.Secrets(), allowPrivate, log)
 	// A connection is an organization's first row here: the core creates the organization first, if no core route
 	// has yet.
 	ensureOrg := func(r *http.Request, orgID string) error {

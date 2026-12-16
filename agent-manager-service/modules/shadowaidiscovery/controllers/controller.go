@@ -22,10 +22,15 @@ package controllers
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
+	"io"
 	"log/slog"
 	"math"
 	"net/http"
 	"strconv"
+	"strings"
+	"sync"
+	"time"
 
 	"github.com/google/uuid"
 
@@ -66,6 +71,9 @@ type ShadowAgentController interface {
 	GetFinding(w http.ResponseWriter, r *http.Request)
 	DeleteFinding(w http.ResponseWriter, r *http.Request)
 	DeleteFindings(w http.ResponseWriter, r *http.Request)
+	OnboardFinding(w http.ResponseWriter, r *http.Request)
+	GetInventoryTemplate(w http.ResponseWriter, r *http.Request)
+	UploadInventory(w http.ResponseWriter, r *http.Request)
 }
 
 type shadowAgentController struct {
@@ -560,12 +568,214 @@ func (c *shadowAgentController) writeShadowError(w http.ResponseWriter, r *http.
 		httpx.WriteErrorResponse(w, http.StatusConflict, err.Error())
 	case errors.Is(err, models.ErrShadowNoConnections):
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Add a platform before running a scan")
+	case errors.Is(err, models.ErrAgentNotFound):
+		httpx.WriteErrorResponse(w, http.StatusNotFound, "The registered agent was not found in the project")
+	case errors.Is(err, models.ErrShadowAlreadyOnboarded):
+		httpx.WriteErrorResponse(w, http.StatusConflict, "The agent is already onboarded")
 	case errors.Is(err, models.ErrInvalidInput):
 		httpx.WriteErrorResponse(w, http.StatusBadRequest, err.Error())
 	default:
 		c.log.Error(fallback, "error", err)
 		httpx.WriteErrorResponse(w, http.StatusInternalServerError, fallback)
 	}
+}
+
+// maxShadowInventoryRequestBytes bounds an inventory file upload: the file
+// and the multipart framing around it.
+const maxShadowInventoryRequestBytes = sa.MaxInventoryFileBytes + 64<<10
+
+const msgShadowInventoryTooLarge = "The file is larger than 5 MB. Remove the columns that are not in the format, " +
+	"then upload it again."
+
+const msgShadowInventorySuperseded = "A newer file was uploaded to this source while this one was being saved. " +
+	"Upload it again if it is the one you want."
+
+// Deadlines of an inventory upload and of a source code scan publish or
+// results upload, longer than the server's defaults: a 5 MB file or an 8 MB
+// publish can take a while to send on a slow link, and saving up to
+// sa.MaxInventoryAgents or 1000 agents takes a while too. Without them the
+// sender can time out on a save that later commits.
+const (
+	shadowUploadReadTimeout  = 2 * time.Minute
+	shadowUploadWriteTimeout = 5 * time.Minute
+)
+
+// GetInventoryTemplate handles GET /shadow-ai-discovery/inventory/template:
+// a template file in the format the format query parameter names (json,
+// csv or xlsx), as an attachment.
+func (c *shadowAgentController) GetInventoryTemplate(w http.ResponseWriter, r *http.Request) {
+	format := strings.ToLower(strings.TrimSpace(r.URL.Query().Get("format")))
+	if !sa.IsInventoryFormat(format) {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "format must be json, csv or xlsx")
+		return
+	}
+	body, err := sa.InventoryTemplate(format)
+	if err != nil {
+		c.log.Error("Failed to write the inventory template", "format", format, "error", err)
+		httpx.WriteErrorResponse(w, http.StatusInternalServerError, "Failed to create the template")
+		return
+	}
+	w.Header().Set("Content-Type", sa.InventoryContentType(format))
+	w.Header().Set("Content-Disposition", fmt.Sprintf(`attachment; filename=%q`, sa.InventoryTemplateFileName(format)))
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(http.StatusOK)
+	if _, err := w.Write(body); err != nil {
+		c.log.Warn("Failed to send the inventory template", "error", err)
+	}
+}
+
+// UploadInventory handles POST /shadow-ai-discovery/connections/{connectionId}/inventory:
+// a Bring your own inventory file in the multipart part named file.
+func (c *shadowAgentController) UploadInventory(w http.ResponseWriter, r *http.Request) {
+	id, ok := shadowConnectionID(w, r)
+	if !ok {
+		return
+	}
+	c.extendShadowUploadDeadlines(w, r)
+	name, data, ok := readShadowInventoryFile(w, r)
+	if !ok {
+		return
+	}
+	res, err := c.svc.UploadInventory(r.Context(), modkit.OrgID(r.Context()), id, name, data)
+	var bad *sa.InventoryFileError
+	if errors.As(err, &bad) {
+		// A plain message the console shows as it is.
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, bad.Message)
+		return
+	}
+	if errors.Is(err, models.ErrShadowScanSuperseded) {
+		httpx.WriteErrorResponse(w, http.StatusConflict, msgShadowInventorySuperseded)
+		return
+	}
+	if err != nil {
+		c.writeShadowError(w, r, err, "Failed to save the inventory file")
+		return
+	}
+	resp := apiv1.ShadowInventoryUploadResponse{
+		Scan:           toShadowScanResponse(res.Scan, false),
+		AgentsRead:     int32(res.AgentsRead),  //nolint:gosec // bounded by sa.MaxInventoryAgents
+		AgentsSaved:    int32(res.AgentsSaved), //nolint:gosec // bounded by sa.MaxInventoryAgents
+		LeftOut:        int32(res.LeftOut),     //nolint:gosec // bounded by sa.MaxInventoryAgents
+		Problems:       make([]apiv1.ShadowInventoryProblem, 0, len(res.Problems)),
+		ProblemCount:   int32(res.ProblemCount), //nolint:gosec // bounded by the rows of a 5 MB file
+		IgnoredColumns: append([]string{}, res.IgnoredColumns...),
+	}
+	for _, p := range res.Problems {
+		resp.Problems = append(resp.Problems, apiv1.ShadowInventoryProblem{
+			Row: int32(p.Row), Message: p.Message, LeftOut: p.LeftOut, //nolint:gosec // a row number of a 5 MB file
+		})
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, resp)
+}
+
+// shadowUploadDeadlinesUnsupported warns once that the response writer
+// cannot set deadlines.
+var shadowUploadDeadlinesUnsupported sync.Once
+
+// extendShadowUploadDeadlines gives an inventory upload, or a source code
+// scan publish or results upload, longer than the server's read and write
+// timeouts, or the server's own when they are longer still. A writer that
+// cannot set deadlines keeps the server's, logged once, as it means a
+// wrapper of the writer has no Unwrap (test recorders cannot set deadlines
+// either).
+func (c *shadowAgentController) extendShadowUploadDeadlines(w http.ResponseWriter, r *http.Request) {
+	read, write := shadowUploadReadTimeout, shadowUploadWriteTimeout
+	if srv, ok := r.Context().Value(http.ServerContextKey).(*http.Server); ok && srv != nil {
+		read, write = max(read, srv.ReadTimeout), max(write, srv.WriteTimeout)
+	}
+	rc := http.NewResponseController(w)
+	now := time.Now()
+	for _, d := range []struct {
+		name string
+		set  func(time.Time) error
+		at   time.Time
+	}{
+		{"read", rc.SetReadDeadline, now.Add(read)},
+		{"write", rc.SetWriteDeadline, now.Add(write)},
+	} {
+		err := d.set(d.at)
+		switch {
+		case err == nil:
+		case errors.Is(err, http.ErrNotSupported):
+			shadowUploadDeadlinesUnsupported.Do(func() {
+				c.log.Warn("The response writer cannot set deadlines; uploads and publishes "+
+					"keep the server's read and write timeouts", "writer", fmt.Sprintf("%T", w))
+			})
+		default:
+			c.log.Warn("Failed to extend the upload's deadline", "deadline", d.name,
+				"error", err)
+		}
+	}
+}
+
+// readShadowInventoryFile reads the part named file of a multipart request,
+// with its file name, and writes the error response when there is none or it
+// is too large. Other parts are skipped.
+func readShadowInventoryFile(w http.ResponseWriter, r *http.Request) (string, []byte, bool) {
+	r.Body = http.MaxBytesReader(w, r.Body, maxShadowInventoryRequestBytes)
+	mr, err := r.MultipartReader()
+	if err != nil {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Choose a file to upload. It must be sent as multipart/form-data in a part named file.")
+		return "", nil, false
+	}
+	fail := func(err error) (string, []byte, bool) {
+		var tooLarge *http.MaxBytesError
+		if errors.As(err, &tooLarge) {
+			httpx.WriteErrorResponse(w, http.StatusBadRequest, msgShadowInventoryTooLarge)
+		} else {
+			httpx.WriteErrorResponse(w, http.StatusBadRequest, "The upload could not be read; try again")
+		}
+		return "", nil, false
+	}
+	for {
+		part, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			httpx.WriteErrorResponse(w, http.StatusBadRequest, "Choose a file to upload. It must be sent in a part named file.")
+			return "", nil, false
+		}
+		if err != nil {
+			return fail(err)
+		}
+		if part.FormName() != "file" {
+			_, err := io.Copy(io.Discard, part)
+			_ = part.Close()
+			if err != nil {
+				return fail(err)
+			}
+			continue
+		}
+		data, err := io.ReadAll(io.LimitReader(part, sa.MaxInventoryFileBytes+1))
+		name := part.FileName()
+		_ = part.Close()
+		if err != nil {
+			return fail(err)
+		}
+		if len(data) > sa.MaxInventoryFileBytes {
+			httpx.WriteErrorResponse(w, http.StatusBadRequest, msgShadowInventoryTooLarge)
+			return "", nil, false
+		}
+		return name, data, true
+	}
+}
+
+// OnboardFinding links the agent to the externally-hosted agent registered
+// for it, on every connection that found it.
+func (c *shadowAgentController) OnboardFinding(w http.ResponseWriter, r *http.Request) {
+	id, ok := shadowFindingID(w, r)
+	if !ok {
+		return
+	}
+	var req apiv1.ShadowOnboardingRequest
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		httpx.WriteErrorResponse(w, http.StatusBadRequest, "Invalid request body")
+		return
+	}
+	v, err := c.svc.Onboard(r.Context(), modkit.OrgID(r.Context()), id, req.ProjectName, req.AgentName)
+	if err != nil {
+		c.writeShadowError(w, r, err, "Failed to onboard the agent")
+		return
+	}
+	httpx.WriteSuccessResponse(w, http.StatusOK, toShadowFindingDetail(v))
 }
 
 // ---- mapping ----

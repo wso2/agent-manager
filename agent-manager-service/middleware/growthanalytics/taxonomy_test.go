@@ -57,6 +57,7 @@ const (
 var routeDirs = [][2]string{
 	{apiRoutesDir, controllersDir},
 	{"../../modules/aigateway/gwapi", "../../modules/aigateway/gwctl"},
+	{"../../modules/shadowaidiscovery", "../../modules/shadowaidiscovery/controllers"},
 }
 
 // The structs mirror the skeleton field for field. Decoding with KnownFields
