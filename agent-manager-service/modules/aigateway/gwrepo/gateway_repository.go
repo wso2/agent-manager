@@ -135,6 +135,8 @@ type GatewayRepository interface {
 	GetEnvironmentMappingsByEnvironmentID(environmentID string) ([]gwmodels.GatewayEnvironmentMapping, error)
 	EnvironmentMappingExists(gatewayID, environmentID string) (bool, error)
 
+	WithContext(ctx context.Context) GatewayRepository
+
 	// WithTx returns the repository bound to tx.
 	WithTx(tx *gorm.DB) GatewayRepository
 }
@@ -152,6 +154,11 @@ func NewGatewayRepo(db *gorm.DB) GatewayRepository {
 // WithTx returns the repository bound to tx.
 func (r *GatewayRepo) WithTx(tx *gorm.DB) GatewayRepository {
 	return &GatewayRepo{db: tx}
+}
+
+// WithContext propagates cancellation to gateway queries.
+func (r *GatewayRepo) WithContext(ctx context.Context) GatewayRepository {
+	return &GatewayRepo{db: r.db.WithContext(ctx)}
 }
 
 // Create inserts a new gateway

@@ -17,7 +17,7 @@
  */
 
 import { CreateAgentRequest, OrgProjPathParams } from "@agent-management-platform/types";
-import { ConnectAgentFormValues } from "./schema";
+import { agentExternalIdentitySchema, ConnectAgentFormValues } from "./schema";
 
 /** The create request for an externally hosted agent. */
 export const buildAgentCreationPayload = (
@@ -30,6 +30,7 @@ export const buildAgentCreationPayload = (
     params,
     body: {
       name: data.name,
+      ...(data.identity ? { identity: agentExternalIdentitySchema.parse(data.identity) } : {}),
       displayName: data.displayName,
       description: data.description,
       ...(labels ? { labels } : {}),
