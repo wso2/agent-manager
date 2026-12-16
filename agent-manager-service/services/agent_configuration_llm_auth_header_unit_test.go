@@ -749,3 +749,16 @@ func TestValidateProxyAPIKeyLocation(t *testing.T) {
 		})
 	}
 }
+
+
+func TestMonitorProxyIngressSecurity(t *testing.T) {
+	provider := llmProviderWith("custom", enabledAPIKeySecurity("X-API-Key", "header"))
+	monitor := proxyIngressForConsumer(provider, true)
+	require.True(t, monitor.RequiresAPIKey())
+	require.Equal(t, models.DefaultLLMProxyAPIKeyHeader, monitor.APIKey.Key)
+	require.Equal(t, "header", monitor.APIKey.In)
+	agent := proxyIngressForConsumer(provider, false)
+	require.Equal(t, "X-API-Key", agent.APIKey.Key)
+	require.Equal(t, "X-API-Key", providerUpstreamAPIKeyHeader(provider))
+	require.False(t, proxyIngressForConsumer(nil, true).RequiresAPIKey())
+}

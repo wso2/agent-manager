@@ -1369,7 +1369,15 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 	proxyService *LLMProxyService,
 	proxyDeploymentService *LLMProxyDeploymentService,
 ) (bool, error) {
-	ingress := newProxyIngressSecurity(provider)
+	monitor := false
+	if s.monitorMappingRepo != nil {
+		consumers, err := s.monitorMappingRepo.ListMonitorConsumersByProxyUUIDs(ctx, []uuid.UUID{proxy.UUID})
+		if err != nil {
+			return false, fmt.Errorf("failed to identify monitor proxy %s: %w", proxy.Handle, err)
+		}
+		monitor = len(consumers) > 0
+	}
+	ingress := proxyIngressForConsumer(provider, monitor)
 	ingressStale := proxyIngressStale(proxy, ingress)
 	upstreamAction := proxyUpstreamAuthAction(proxy, upstreamHeader)
 	if !ingressStale && upstreamAction == upstreamAuthUnchanged {
