@@ -1,0 +1,93 @@
+module: observability
+# Evaluation's settings: an organization's custom evaluators, its monitors
+# with their evaluators, and its judge connection. Built-in evaluators are
+# compiled in (catalog/). Runs and scores are never kept here.
+# Fractions are stored as parts per million in int columns.
+tables:
+
+  # A custom evaluator: an LLM judge's prompt or Python code, by the
+  # identifier the API and monitors name it with, unique in its organization.
+  - name: mod_observability_evaluators
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: identifier, type: text, size: 128}
+      - {name: display_name, type: text, size: 128}
+      - {name: description, type: text, size: 512}
+      - {name: version, type: text, size: 16}
+      # code or llm_judge.
+      - {name: kind, type: text, size: 16}
+      # trace, agent or llm: what one score is for.
+      - {name: level, type: text, size: 16}
+      # The Python code or the judge's prompt.
+      - {name: source, type: longtext}
+      # The settings a monitor may give it, as EvaluatorConfigParam objects.
+      - {name: config_schema, type: json}
+      - {name: tags, type: json}
+      - {name: created_by, type: text, size: 255}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, identifier], [org_id, id]]
+    checks:
+      - "kind IN ('code', 'llm_judge')"
+      - "level IN ('trace', 'agent', 'llm')"
+
+  # A monitor: a saved choice of evaluators for one agent, for every
+  # interval_minutes from now on (future) or for trace_start to trace_end
+  # (past). started says whether it is started or stopped.
+  - name: mod_observability_monitors
+    columns:
+      - {name: id, type: id}
+      - {name: org_id, type: id}
+      - {name: project_id, type: id}
+      - {name: agent_id, type: id}
+      - {name: name, type: text, size: 63}
+      - {name: display_name, type: text, size: 128}
+      - {name: description, type: text, size: 512}
+      # future or past.
+      - {name: kind, type: text, size: 16}
+      - {name: interval_minutes, type: int, nullable: true}
+      - {name: trace_start, type: time, nullable: true}
+      - {name: trace_end, type: time, nullable: true}
+      # The share of traces scored, 1 to 1,000,000.
+      - {name: sampling_ppm, type: int}
+      - {name: started, type: bool}
+      - {name: created_by, type: text, size: 255}
+      - {name: created_at, type: time}
+      - {name: updated_at, type: time}
+    primary_key: [id]
+    unique: [[org_id, agent_id, name], [org_id, id]]
+    checks:
+      - "kind IN ('future', 'past')"
+      - "sampling_ppm BETWEEN 1 AND 1000000"
+
+  # A monitor's evaluators, in order. display_name names the evaluator in the
+  # monitor and in its scores; identifier is a built-in's or a custom
+  # evaluator's. config holds the settings, checked against its schema.
+  - name: mod_observability_monitor_evaluators
+    columns:
+      - {name: org_id, type: id}
+      - {name: monitor_id, type: id}
+      - {name: sort_order, type: int}
+      - {name: identifier, type: text, size: 128}
+      - {name: display_name, type: text, size: 128}
+      - {name: config, type: json}
+    primary_key: [monitor_id, sort_order]
+    unique: [[monitor_id, display_name]]
+    foreign_keys:
+      - {columns: [org_id, monitor_id], references: mod_observability_monitors, ref_columns: [org_id, id], on_delete: cascade}
+    indexes: [[org_id, identifier]]
+
+  # The organization's judge connection: the address and model LLM judges
+  # call. Its key is kept in the module's secret store (judge/api-key), never
+  # here; has_api_key says whether one is stored.
+  - name: mod_observability_judge_connections
+    columns:
+      - {name: org_id, type: id}
+      - {name: base_url, type: text, size: 2048}
+      - {name: model, type: text, size: 255}
+      - {name: has_api_key, type: bool}
+      - {name: updated_by, type: text, size: 255}
+      - {name: updated_at, type: time}
+    primary_key: [org_id]

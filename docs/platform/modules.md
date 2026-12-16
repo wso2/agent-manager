@@ -47,9 +47,9 @@ Today there is one, `ai-gateway`. At release, `.github/scripts/stamp-product.sh`
 | Core | Modules |
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry, LLM providers and their templates, MCP servers, subscription plans | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
-| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, deleted agents' span deletes); its data plane runs outside the binary |
+| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, deleted agents' span deletes) and the evaluation settings (evaluators, monitors, the judge connection); its data plane runs outside the binary |
 | Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): the subscriptions made in a developer portal, synced to the gateways, and the portal's plans, copied into the core; the developer-portal webhook receiver and its secrets, the API portal registry, and publishing MCP proxies and A2A agents to portals |
-| HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: evaluation, agent identity, A2A and other product areas as they are split out |
+| HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: running evaluation (with the observability data plane), agent identity, A2A and other product areas as they are split out |
 
 Before putting something in the core, ask:
 
@@ -481,7 +481,8 @@ The `observability` module is split as the AI Gateway is: the binary holds only 
 - serves `GET /setup` (where agents send spans and where observability-query is);
 - declares observability-query as a required service workload with the scopes `traces.delete` and `health.report`; the collector sends no heartbeat, so it isn't declared, and its Health names it from observability-query's report;
 - queues a delete of a deleted agent's spans on `agent.deleted`, in its own table, which observability-query leases (`/internal/deletes/lease` and `/internal/deletes/done`) and runs as the store's cleaner login;
-- keeps observability-query's last report (`/internal/report`) and shows the newest in its Health.
+- keeps observability-query's last report (`/internal/report`) and shows the newest in its Health;
+- owns the evaluation settings: custom evaluators, monitors and the judge connection, in its own tables and the module's secret store, with their own permissions and audit actions ([Evaluation settings](observability.md#evaluation-settings)). Nothing in the control part runs a monitor; a deleted agent's monitors are deleted in the agent's delete, by a finalize hook, also while the module is off.
 
 It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
 

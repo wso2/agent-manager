@@ -294,7 +294,7 @@ Stop AMP before copying its data, and keep the generated secrets with it: withou
 
 ## Limits of this preview
 
-- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluation (evaluators, monitors, scores and alerts) is not part of AMP 2.x and has no API routes. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
+- Only external agents are supported. Hosted agents (builds and deployments) are not available; they have no API routes. Evaluators, monitors and the judge connection can be set up through the observability module's API ([Evaluation settings](platform/observability.md#evaluation-settings)), but monitors don't run yet, so there are no scores; alerts are not part of AMP 2.x. Traces are stored only while the observability module's data plane runs ([Traces](platform/observability.md)).
 - Each organization has one internal environment, which the console doesn't show.
 - It is not production-ready: there is no high availability, and TLS is up to you. The Helm chart runs one replica of Agent Manager on SQLite.
 - Sign-in is file-based by default, which suits local and single-operator installs. Use `auth.mode: idp` for anything shared; see [How sign-in works](#how-sign-in-works).

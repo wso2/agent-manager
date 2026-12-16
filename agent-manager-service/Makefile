@@ -36,6 +36,10 @@ gen-instrumentation-contract: ## Regenerate the instrumentation-matrix JSON sche
 	@go run ./cmd/gen-instrumentation-contract ../test/instrumentation-matrix/contracts/traceloop/v1
 	@echo "Regenerated traceloop/v1 contract schemas."
 
+.PHONY: gen-evaluators
+gen-evaluators: ## Generate the observability module's built-in evaluator list from libs/amp-evaluation. Set PYTHON for a 3.10+ interpreter.
+	@bash scripts/generate-builtin-evaluators.sh
+
 .PHONY: codegen
 config-docs: ## Write the configuration reference (docs/platform/configuration.md).
 	@go run ./cmd/gen-config-docs ../docs/platform/configuration.md
