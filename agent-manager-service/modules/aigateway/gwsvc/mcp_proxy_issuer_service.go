@@ -23,6 +23,7 @@ import (
 	"fmt"
 	"log/slog"
 	"net/url"
+	"slices"
 	"sort"
 	"strings"
 	"unicode"
@@ -32,11 +33,13 @@ import (
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dberr"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
+	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
 )
 
 // Limits on what an owner may configure per issuer.
@@ -178,16 +181,13 @@ func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle st
 	if err := s.requireTrustedIssuer(ctx, ouID, issuerURL); err != nil {
 		return nil, err
 	}
-	if ok, err := s.repo.IssuerConfigured(ctx, ouID, proxy.UUID, issuerURL); err != nil {
-		return nil, err
-	} else if ok {
-		return nil, fmt.Errorf("%w: this issuer is already configured on the proxy", httpx.ErrConflict)
-	}
 	issuer, err := s.build(ctx, ouID, proxy, in)
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireCommonAudience(ctx, ouID, proxy, uuid.Nil, issuer.Audience); err != nil {
+	// Read before the lock: no other database connection or core call runs while it is held.
+	defaults, err := s.defaultAudiences(ctx, ouID, proxy)
+	if err != nil {
 		return nil, err
 	}
 	if thunder, err := s.hasConnectedThunderAgents(ctx, ouID, proxy); err != nil {
@@ -196,14 +196,42 @@ func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle st
 		return nil, fmt.Errorf("%w: agents that use the platform identity are connected to this proxy; disconnect them before adding an external issuer", httpx.ErrConflict)
 	}
 	issuer.Issuer = issuerURL
-	if err := s.repo.Create(ctx, issuer); err != nil {
-		if dberr.IsDuplicateKey(err) {
-			return nil, fmt.Errorf("%w: this issuer is already configured on the proxy", httpx.ErrConflict)
+	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
+		if ok, err := s.repo.IssuerConfigured(ctx, ouID, proxy.UUID, issuerURL); err != nil {
+			return err
+		} else if ok {
+			return fmt.Errorf("%w: this issuer is already configured on the proxy", httpx.ErrConflict)
 		}
-		return nil, err
+		issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
+		if err != nil {
+			return err
+		}
+		if err := requireCommonAudience(defaults, issuers, uuid.Nil, issuer.Audience); err != nil {
+			return err
+		}
+		if err := s.repo.Create(ctx, issuer); err != nil {
+			if dberr.IsDuplicateKey(err) {
+				return fmt.Errorf("%w: this issuer is already configured on the proxy", httpx.ErrConflict)
+			}
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, lockedWriteError(err)
 	}
-	s.logChange("create", proxy, issuer)
+	auditIssuerChange(ctx, issuer, nil)
+	s.logChange(ctx, ouID, "create", proxy, issuer)
 	return s.afterWrite(ctx, ouID, proxy, issuer)
+}
+
+// lockedWriteError maps what WithProxyLock returns: a record-not-found that escapes it is the proxy's, as the write
+// maps its own issuer-not-found inside.
+func lockedWriteError(err error) error {
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return gwerr.ErrMCPProxyNotFound
+	}
+	return err
 }
 
 func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, issuerID string, in gwmodels.MCPProxyIssuerInput) (*gwmodels.MCPProxyIssuerView, error) {
@@ -222,19 +250,49 @@ func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, i
 	if err != nil {
 		return nil, err
 	}
-	if err := s.requireCommonAudience(ctx, ouID, proxy, existing.UUID, issuer.Audience); err != nil {
+	// Read before the lock: no other database connection or core call runs while it is held.
+	defaults, err := s.defaultAudiences(ctx, ouID, proxy)
+	if err != nil {
 		return nil, err
 	}
-	issuer.UUID, issuer.Issuer = existing.UUID, existing.Issuer
-	if err := s.repo.Replace(ctx, issuer); err != nil {
-		if errors.Is(err, gorm.ErrRecordNotFound) {
-			return nil, gwerr.ErrMCPProxyIssuerNotFound
+	var before *string
+	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
+		issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
+		if err != nil {
+			return err
 		}
-		return nil, err
+		i := slices.IndexFunc(issuers, func(i gwmodels.MCPProxyIssuer) bool { return i.UUID == existing.UUID })
+		if i < 0 {
+			return gwerr.ErrMCPProxyIssuerNotFound
+		}
+		before = issuers[i].Audience
+		if err := requireCommonAudience(defaults, issuers, existing.UUID, issuer.Audience); err != nil {
+			return err
+		}
+		issuer.UUID, issuer.Issuer = existing.UUID, existing.Issuer
+		if err := s.repo.Replace(ctx, issuer); err != nil {
+			if errors.Is(err, gorm.ErrRecordNotFound) {
+				return gwerr.ErrMCPProxyIssuerNotFound
+			}
+			return err
+		}
+		return nil
+	})
+	if err != nil {
+		return nil, lockedWriteError(err)
 	}
 	issuer.CreatedAt = existing.CreatedAt
-	s.logChange("update", proxy, issuer)
+	changed := !equalAudience(before, issuer.Audience)
+	auditIssuerChange(ctx, issuer, &changed)
+	s.logChange(ctx, ouID, "update", proxy, issuer)
 	return s.afterWrite(ctx, ouID, proxy, issuer)
+}
+
+func equalAudience(a, b *string) bool {
+	if a == nil || b == nil {
+		return a == b
+	}
+	return *a == *b
 }
 
 func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, issuerID string) error {
@@ -259,7 +317,8 @@ func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, i
 		}
 		return err
 	}
-	s.logChange("delete", proxy, issuer)
+	auditIssuerChange(ctx, issuer, nil)
+	s.logChange(ctx, ouID, "delete", proxy, issuer)
 	if err := s.proxies.RedeployMCPProxy(ctx, proxy, ouID); err != nil {
 		return fmt.Errorf("issuer removed but gateway re-emission failed (retry by redeploying the proxy): %w", err)
 	}
@@ -282,9 +341,41 @@ func (s *mcpProxyIssuerService) afterWrite(ctx context.Context, ouID string, pro
 	return &views[0], nil
 }
 
-func (s *mcpProxyIssuerService) logChange(op string, proxy *gwmodels.MCPProxy, issuer *gwmodels.MCPProxyIssuer) {
-	s.logger.Info("MCP proxy issuer changed", "op", op, "proxyId", proxy.UUID, "issuerId", issuer.UUID,
-		"toolRuleCount", len(issuer.Rules), "audienceOverridden", issuer.Audience != nil)
+func (s *mcpProxyIssuerService) logChange(ctx context.Context, ouID, op string, proxy *gwmodels.MCPProxy, issuer *gwmodels.MCPProxyIssuer) {
+	s.logger.Info("MCP proxy issuer changed", "op", op, "ouID", ouID, "correlationID", logger.GetCorrelationId(ctx),
+		"proxyId", proxy.UUID, "issuerId", issuer.UUID, "toolRuleCount", len(issuer.Rules), "audienceOverridden", issuer.Audience != nil)
+}
+
+// auditIssuerChange annotates the request's audit record once the change is committed, before the gateway is
+// re-emitted, so a failed re-emission still leaves the record of the privilege change. It names the issuer by id and
+// the tools and claim keys of its rules, never the issuer URL, claim values or audience. audienceChanged is set on
+// an update only.
+func auditIssuerChange(ctx context.Context, issuer *gwmodels.MCPProxyIssuer, audienceChanged *bool) {
+	tools := make([]string, 0, len(issuer.Rules))
+	keySet := map[string]struct{}{}
+	for _, rule := range issuer.Rules {
+		tools = append(tools, rule.ToolName)
+		var claims []gwmodels.MCPToolClaim
+		if json.Unmarshal([]byte(rule.Claims), &claims) == nil {
+			for _, c := range claims {
+				keySet[c.Claim] = struct{}{}
+			}
+		}
+	}
+	sort.Strings(tools)
+	keys := make([]string, 0, len(keySet))
+	for k := range keySet {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	modkit.AuditResource(ctx, gwaudit.ResourceMCPProxyIssuer, issuer.UUID.String(), "")
+	modkit.AuditDetail(ctx, "toolRuleCount", len(issuer.Rules))
+	modkit.AuditDetail(ctx, "toolNames", tools)
+	modkit.AuditDetail(ctx, "claimKeys", keys)
+	modkit.AuditDetail(ctx, "audienceOverridden", issuer.Audience != nil)
+	if audienceChanged != nil {
+		modkit.AuditDetail(ctx, "audienceChanged", *audienceChanged)
+	}
 }
 
 // requireTrustedIssuer refuses an issuer that is not one of the organization's identity providers, and the
@@ -491,22 +582,12 @@ func (s *mcpProxyIssuerService) hasConnectedThunderAgents(ctx context.Context, o
 	return false, nil
 }
 
-// requireCommonAudience refuses an audience whose effective value differs from the proxy's other issuers' (self
-// excluded): the gateway enforces one audience on every method, so the renderer refuses differing ones.
-func (s *mcpProxyIssuerService) requireCommonAudience(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, self uuid.UUID, audience *string) error {
-	issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
-	if err != nil {
-		return err
-	}
-	var defaults []gwmodels.MCPEnvironmentAudience
+// requireCommonAudience refuses an audience whose effective value differs from the other issuers' (self excluded):
+// the gateway enforces one audience on every method, so the renderer refuses differing ones. defaults are the proxy's
+// default audiences, read by the caller.
+func requireCommonAudience(defaults []gwmodels.MCPEnvironmentAudience, issuers []gwmodels.MCPProxyIssuer, self uuid.UUID, audience *string) error {
 	for _, other := range issuers {
-		if other.UUID == self {
-			continue
-		}
-		if (other.Audience == nil) != (audience == nil) && defaults == nil {
-			defaults = s.defaultAudiences(ctx, ouID, proxy)
-		}
-		if !sameEffectiveAudience(defaults, other.Audience, audience) {
+		if other.UUID != self && !sameEffectiveAudience(defaults, other.Audience, audience) {
 			return fmt.Errorf("%w: spec.audience must be the same as the audience of the proxy's other issuers", httpx.ErrInvalidInput)
 		}
 	}
@@ -559,7 +640,10 @@ func (s *mcpProxyIssuerService) views(ctx context.Context, ouID string, proxy *g
 	if err != nil {
 		return nil, err
 	}
-	defaults := s.defaultAudiences(ctx, ouID, proxy)
+	defaults, err := s.defaultAudiences(ctx, ouID, proxy)
+	if err != nil {
+		return nil, err
+	}
 	for _, issuer := range issuers {
 		agents, err := s.connectedAgents(ctx, ouID, proxy, issuer.Issuer)
 		if err != nil {
@@ -603,12 +687,12 @@ func ruleViews(rules []gwmodels.MCPProxyToolRule, serverTools []string) ([]gwmod
 	return views, access
 }
 
-// defaultAudiences is the proxy's public URL per environment it is deployed to, the audience when none is set.
-func (s *mcpProxyIssuerService) defaultAudiences(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) []gwmodels.MCPEnvironmentAudience {
+// defaultAudiences is the proxy's public URL per environment it is deployed to, the audience when none is set. An
+// environment the proxy is not deployed to has none; any other failure is returned.
+func (s *mcpProxyIssuerService) defaultAudiences(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) ([]gwmodels.MCPEnvironmentAudience, error) {
 	envs, err := ListEnvironments(ctx, s.core, ouID)
 	if err != nil {
-		s.logger.Warn("MCP proxy issuer: listing environments failed", "proxyId", proxy.UUID, "error", err)
-		return nil
+		return nil, fmt.Errorf("failed to list environments: %w", err)
 	}
 	out := make([]gwmodels.MCPEnvironmentAudience, 0, len(envs))
 	for _, env := range envs {
@@ -619,14 +703,14 @@ func (s *mcpProxyIssuerService) defaultAudiences(ctx context.Context, ouID strin
 		audience, err := s.proxies.MCPResourceServerIdentifier(ctx, ouID, envID, proxy)
 		if err != nil {
 			if !errors.Is(err, ErrMCPProxyNotDeployedToEnvironment) {
-				s.logger.Warn("MCP proxy issuer: deriving the default audience failed", "proxyId", proxy.UUID, "environment", env.Name, "error", err)
+				return nil, fmt.Errorf("failed to derive the default audience of environment %q: %w", env.Name, err)
 			}
 			out = append(out, gwmodels.MCPEnvironmentAudience{Environment: env.Name})
 			continue
 		}
 		out = append(out, gwmodels.MCPEnvironmentAudience{Environment: env.Name, Audience: audience})
 	}
-	return out
+	return out, nil
 }
 
 // effectiveAudiences applies the issuer's override to each environment; an environment with neither an override nor a

@@ -791,6 +791,20 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="1775" y="1926" class="fnote">input, output, cached input;</text>
 <text x="1775" y="1942" class="fnote">USD</text>
 </g>
+<g class="card" id="card-missuer">
+<rect x="1500" y="2046" width="477" height="184" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1500" y="2046" width="6" height="184" rx="3" fill="#7c3aed"/>
+<text x="1514" y="2070" class="ctitle" fill="#0f172a">MCP proxy issuer</text>
+<text x="1514" y="2084" class="ctable">mcp_proxy_issuers, mcp_proxy_tool_rules</text>
+<text x="1514" y="2106" class="cpurpose" fill="#0f172a">An external issuer a proxy accepts, with its optional audience, and the</text>
+<text x="1514" y="2122" class="cpurpose" fill="#0f172a">claim rules that gate its tools.</text>
+<line x1="1514" y1="2131" x2="1965" y2="2131" stroke="#e2e8f0"/>
+<text x="1514" y="2148"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1514" y="2164"><tspan class="fkey">issuer</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
+<text x="1514" y="2180"><tspan class="fkey">audience</tspan><tspan class="fnote" dx="7">empty = the proxy's URL</tspan></text>
+<text x="1514" y="2196"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one rule per tool</tspan></text>
+<text x="1514" y="2212"><tspan class="fkey">claims</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
+</g>
 <g class="card" id="card-secret">
 <rect x="2050" y="190" width="300" height="276" rx="9" fill="#ffffff" stroke="#dc2626" stroke-width="1.6" filter="url(#shadow)"/>
 <rect x="2050" y="190" width="6" height="276" rx="3" fill="#dc2626"/>

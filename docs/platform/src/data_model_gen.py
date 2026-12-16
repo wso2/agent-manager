@@ -410,6 +410,11 @@ card("cost", "gateway", 1500, UY, TW, "Cost usage", "cost_usage",
 card("prices", "gateway", 1745, UY, 232, "Model price", "model_prices",
      "The org's catalog of model prices, filled from the price files gateways post. Read-only in the API.",
      [("model", "unique per org"), ("provider", ""), ("*_per_million", "input, output, cached input; USD")])
+card("missuer", "gateway", 1500, 0, 477, "MCP proxy issuer", "mcp_proxy_issuers, mcp_proxy_tool_rules",
+     "An external issuer a proxy accepts, with its optional audience, and the claim rules that gate its tools.",
+     [("issuer", "unique per proxy"), ("audience", "empty = the proxy's URL"), ("tool_name", "one rule per tool"),
+      ("claims", "JSON")])
+cards["missuer"].y = max(cards[k].y + cards[k].h for k in ("cost", "prices")) + 70
 
 # ---------------------------------------------------------------- Right column
 RX = 2050

@@ -292,13 +292,21 @@ func Merge(cur modkit.CoreAPI, next *Core) *Core {
 		GetAgentFunc: next.GetAgentFunc, GetProjectFunc: next.GetProjectFunc, GetEnvironmentFunc: next.GetEnvironmentFunc,
 		ListEnvironmentsFunc: next.ListEnvironmentsFunc, EnsureOrgFunc: next.EnsureOrgFunc, GetOrgFunc: next.GetOrgFunc,
 		GetLLMProviderTemplateFunc: next.GetLLMProviderTemplateFunc, providers: next.providers, servers: next.servers,
-		credentials: next.credentials,
+		credentials:      next.credentials,
+		GetAgentByIDFunc: next.GetAgentByIDFunc, TrustedIssuers: next.TrustedIssuers,
 	}
 	if m.providers == nil && m.servers == nil {
 		m.providers, m.servers, m.credentials = c.providers, c.servers, c.credentials
 	}
 	if m.GetAgentFunc == nil {
 		m.GetAgentFunc = c.GetAgentFunc
+	}
+	if m.GetAgentByIDFunc == nil {
+		m.GetAgentByIDFunc = c.GetAgentByIDFunc
+	}
+	// A non-nil empty slice is an explicit replacement.
+	if m.TrustedIssuers == nil {
+		m.TrustedIssuers = c.TrustedIssuers
 	}
 	if m.GetProjectFunc == nil {
 		m.GetProjectFunc = c.GetProjectFunc

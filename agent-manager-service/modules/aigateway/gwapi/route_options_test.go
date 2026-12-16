@@ -32,6 +32,7 @@ func TestCredentialRoutesAreFailClosed(t *testing.T) {
 		"gateway_token:rotate": true, "gateway_token:revoke": true, "gateway:delete": true,
 		"gateway_span_key:create": true, "gateway_span_key:cancel": true,
 		"agent:set_a2a_proxy": true, "agent:remove_a2a_proxy": true, "agent:remove_card_source": true,
+		"mcp_proxy_issuer:create": true, "mcp_proxy_issuer:update": true, "mcp_proxy_issuer:delete": true,
 	}
 	for pattern, opts := range routeOptions {
 		o := modkit.Options(opts)

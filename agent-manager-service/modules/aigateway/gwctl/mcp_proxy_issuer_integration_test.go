@@ -21,6 +21,7 @@ package gwctl_test
 import (
 	"fmt"
 	"net/http"
+	"sync"
 	"testing"
 	"time"
 
@@ -354,4 +355,36 @@ func TestAGRoutesServerUpdatePrunesRulesOfRemovedTools(t *testing.T) {
 	got := expectInto[apiv1.McpProxyIssuerDocument](t, a.do(http.MethodGet, issuersBase+"/"+created.Metadata.Name, nil), http.StatusOK)
 	require.Len(t, got.Spec.Tools, 1)
 	assert.Equal(t, "get_balance", got.Spec.Tools[0].Name)
+}
+
+// Two creates for different issuers with different audiences, sent together, cannot both succeed: the audience
+// check and the write run under the proxy's lock.
+func TestAGRoutesMCPProxyIssuerConcurrentAudienceCreates(t *testing.T) {
+	a, _ := agSetup(t)
+	agCreateToolProxy(t, a, "ledger", true, "get_balance", "transfer")
+	agTrustIssuer(t, a, "corp", issuerOne)
+	agTrustIssuer(t, a, "other", issuerTwo)
+
+	for round := 0; round < 3; round++ {
+		codes := make([]int, 2)
+		start := make(chan struct{})
+		var wg sync.WaitGroup
+		for i, issuer := range []string{issuerOne, issuerTwo} {
+			wg.Add(1)
+			go func() {
+				defer wg.Done()
+				<-start
+				codes[i] = a.do(http.MethodPost, issuersBase, agIssuerDoc("x", map[string]any{
+					"issuer": issuer, "audience": fmt.Sprintf("api://ledger-%d", i),
+				})).Code
+			}()
+		}
+		close(start)
+		wg.Wait()
+		assert.ElementsMatch(t, []int{http.StatusCreated, http.StatusBadRequest}, codes, "round %d: exactly one create succeeds", round)
+
+		list := expectInto[apiv1.MCPProxyIssuerListResponse](t, a.do(http.MethodGet, issuersBase, nil), http.StatusOK)
+		require.Len(t, list.List, 1)
+		expect(t, a.do(http.MethodDelete, issuersBase+"/"+list.List[0].Metadata.Name, nil), http.StatusNoContent)
+	}
 }

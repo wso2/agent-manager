@@ -53,9 +53,9 @@ var routeOptions = map[string][]modkit.RouteOption{
 	"POST /mcp-proxies/{proxyId}/scopes":                 {modkit.Audit("scope:create")},
 	"PUT /mcp-proxies/{proxyId}/scopes/{scopeAction}":    {modkit.Audit("scope:update")},
 	"DELETE /mcp-proxies/{proxyId}/scopes/{scopeAction}": {modkit.Audit("scope:delete")},
-	"POST /mcp-proxies/{proxyId}/issuers":                {modkit.Audit("mcp_proxy_issuer:create")},
-	"PUT /mcp-proxies/{proxyId}/issuers/{issuerId}":      {modkit.Audit("mcp_proxy_issuer:update")},
-	"DELETE /mcp-proxies/{proxyId}/issuers/{issuerId}":   {modkit.Audit("mcp_proxy_issuer:delete")},
+	"POST /mcp-proxies/{proxyId}/issuers":                {modkit.Audit("mcp_proxy_issuer:create"), modkit.AuditFailClosed()},
+	"PUT /mcp-proxies/{proxyId}/issuers/{issuerId}":      {modkit.Audit("mcp_proxy_issuer:update"), modkit.AuditFailClosed()},
+	"DELETE /mcp-proxies/{proxyId}/issuers/{issuerId}":   {modkit.Audit("mcp_proxy_issuer:delete"), modkit.AuditFailClosed()},
 
 	"DELETE /agent-identities/groups/{groupID}":                              {modkit.Audit("agent_identity:delete")},
 	"DELETE /agent-identities/roles/{roleID}":                                {modkit.Audit("agent_identity:delete")},

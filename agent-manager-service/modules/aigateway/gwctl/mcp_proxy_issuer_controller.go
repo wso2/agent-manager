@@ -23,7 +23,6 @@ import (
 	"net/http"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwaudit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwconv"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
@@ -118,7 +117,6 @@ func (c *mcpProxyIssuerController) CreateMCPProxyIssuer(w http.ResponseWriter, r
 		writeIssuerError(w, r, "create MCP proxy issuer", err)
 		return
 	}
-	auditIssuer(r, view)
 	httpx.WriteSuccessResponse(w, http.StatusCreated, gwconv.MCPProxyIssuerDocument(*view))
 }
 
@@ -138,7 +136,6 @@ func (c *mcpProxyIssuerController) UpdateMCPProxyIssuer(w http.ResponseWriter, r
 		writeIssuerError(w, r, "update MCP proxy issuer", err)
 		return
 	}
-	auditIssuer(r, view)
 	httpx.WriteSuccessResponse(w, http.StatusOK, gwconv.MCPProxyIssuerDocument(*view))
 }
 
@@ -149,14 +146,5 @@ func (c *mcpProxyIssuerController) DeleteMCPProxyIssuer(w http.ResponseWriter, r
 		writeIssuerError(w, r, "delete MCP proxy issuer", err)
 		return
 	}
-	modkit.AuditResource(r.Context(), gwaudit.ResourceMCPProxyIssuer, issuerID, "")
 	w.WriteHeader(http.StatusNoContent)
-}
-
-// auditIssuer annotates the record with the issuer id and counts, never the issuer URL or claim values.
-func auditIssuer(r *http.Request, view *gwmodels.MCPProxyIssuerView) {
-	ctx := r.Context()
-	modkit.AuditResource(ctx, gwaudit.ResourceMCPProxyIssuer, view.Issuer.UUID.String(), "")
-	modkit.AuditDetail(ctx, "toolRuleCount", len(view.Rules))
-	modkit.AuditDetail(ctx, "audienceOverridden", view.Issuer.Audience != nil)
 }

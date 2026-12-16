@@ -48,3 +48,28 @@ func TestMergeTakesGetOrgFromTheReplacementFirst(t *testing.T) {
 		assert.Equal(t, "acme", org.ID, name)
 	}
 }
+
+func TestMergeCarriesAgentByIDAndTrustedIssuers(t *testing.T) {
+	ctx := context.Background()
+	byID := func(name string) func(context.Context, string, string) (modkit.Agent, error) {
+		return func(context.Context, string, string) (modkit.Agent, error) { return modkit.Agent{Name: name}, nil }
+	}
+	base := []modkit.TrustedIssuer{{Name: "base", Issuer: "https://base.example.com"}}
+	next := []modkit.TrustedIssuer{{Name: "next", Issuer: "https://next.example.com"}}
+
+	got := Merge(&Core{GetAgentByIDFunc: byID("base"), TrustedIssuers: base}, &Core{})
+	agent, err := got.GetAgent(ctx, "o", "a")
+	require.NoError(t, err)
+	assert.Equal(t, "base", agent.Name, "inherited when the replacement sets none")
+	assert.Equal(t, base, got.TrustedIssuers)
+
+	got = Merge(&Core{GetAgentByIDFunc: byID("base"), TrustedIssuers: base}, &Core{GetAgentByIDFunc: byID("next"), TrustedIssuers: next})
+	agent, err = got.GetAgent(ctx, "o", "a")
+	require.NoError(t, err)
+	assert.Equal(t, "next", agent.Name)
+	assert.Equal(t, next, got.TrustedIssuers)
+
+	got = Merge(&Core{TrustedIssuers: base}, &Core{TrustedIssuers: []modkit.TrustedIssuer{}})
+	assert.NotNil(t, got.TrustedIssuers)
+	assert.Empty(t, got.TrustedIssuers, "a non-nil empty slice replaces the base's")
+}

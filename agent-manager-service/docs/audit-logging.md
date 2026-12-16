@@ -361,6 +361,7 @@ The operations below emit a record describing what actually changed, not just th
 Three of these carry detail worth calling out:
 
 - **Removing the card source of a proxied environment discards the stored upstream secret too**, so `ai_gateway:agent:remove_card_source` is fail-closed and carries the proxy's `upstreamAuthHeader` and `upstreamAuthChanged`.
+- **MCP proxy issuer writes are fail-closed**: a trusted issuer is a privilege change that lands at the gateway. The service annotates the record (`issuer id`, `toolNames`, `claimKeys`, never values or the audience) right after the change commits and before the gateway is re-emitted, so a failed re-emission still leaves the record. Deleting rules for tools an MCP server no longer lists is logged only: the module runtime has no way to record a system-actor event from an event handler.
 - **AI Gateway fail-closed routes are marked on the route** (`modkit.AuditFailClosed`): the core writes the intent record before the handler runs and answers 503 when it cannot; the route's record is the outcome record.
 - **`role:grant-permission` records the granted scopes in full.** Scope strings are identifiers, not secrets, and "alice granted SRE deploy-production" is the question the event exists to answer.
 
@@ -486,9 +487,9 @@ AI Gateway actions (`modules/aigateway/gwaudit/gwaudit.go`), all 48 the module's
 | `ai_gateway:mcp_proxy:delete` | config | 2 notice | — |
 | `ai_gateway:mcp_proxy:read` | read | 1 info | — |
 | `ai_gateway:mcp_proxy:update` | config | 1 info | — |
-| `ai_gateway:mcp_proxy_issuer:create` | identity | 4 critical | `audienceOverridden`, `toolRuleCount` |
-| `ai_gateway:mcp_proxy_issuer:delete` | identity | 4 critical | — |
-| `ai_gateway:mcp_proxy_issuer:update` | identity | 4 critical | `audienceOverridden`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:create` | identity | 4 critical | `audienceOverridden`, `claimKeys`, `toolNames`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:delete` | identity | 4 critical | `audienceOverridden`, `claimKeys`, `toolNames`, `toolRuleCount` |
+| `ai_gateway:mcp_proxy_issuer:update` | identity | 4 critical | `audienceChanged`, `audienceOverridden`, `claimKeys`, `toolNames`, `toolRuleCount` |
 | `ai_gateway:scope:create` | identity | 4 critical | — |
 | `ai_gateway:scope:delete` | identity | 4 critical | — |
 | `ai_gateway:scope:update` | identity | 4 critical | — |

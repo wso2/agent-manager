@@ -1,0 +1,197 @@
+// Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
+//
+// Choreo Labs LLC licenses this file to you under the Apache License,
+// Version 2.0 (the "License"); you may not use this file except
+// in compliance with the License.
+// You may obtain a copy of the License at
+//
+// http://www.apache.org/licenses/LICENSE-2.0
+//
+// Unless required by applicable law or agreed to in writing,
+// software distributed under the License is distributed on an
+// "AS IS" BASIS, WITHOUT WARRANTIES OR CONDITIONS OF ANY
+// KIND, either express or implied.  See the License for the
+// specific language governing permissions and limitations
+// under the License.
+
+//go:build integration
+
+package gwrepo
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"log"
+	"strings"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/google/uuid"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
+	"github.com/wso2/agent-manager/agent-manager-service/db"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/repositories"
+)
+
+func issuerRule(tool string) gwmodels.MCPProxyToolRule {
+	return gwmodels.MCPProxyToolRule{ToolName: tool, Claims: `[{"claim":"roles","values":["r"]}]`}
+}
+
+func issuerFixtureProxy(t *testing.T, handle string) (string, *gwmodels.MCPProxy) {
+	t.Helper()
+	ou := newOrg(t)
+	database := db.GetDB()
+	return ou, createMCPProxyForTest(t, NewMCPProxyRepo(database, repositories.NewCoreReadAPI(database, nil, nil)), ou, handle, nil, nil, nil)
+}
+
+// ListByProxy and Get read the issuers and their rules in one statement, so both come from one snapshot, ordered
+// by creation then id for issuers and by tool name for rules.
+func TestMCPProxyIssuerReadsAreOneStatement(t *testing.T) {
+	ctx := context.Background()
+	ou, proxy := issuerFixtureProxy(t, "issuer-read")
+	var logs bytes.Buffer
+	logged := db.GetDB().Session(&gorm.Session{Logger: logger.New(log.New(&logs, "", 0), logger.Config{LogLevel: logger.Info})})
+	repo := NewMCPProxyIssuerRepository(logged)
+
+	aud := "api://ledger"
+	first := &gwmodels.MCPProxyIssuer{
+		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com", Audience: &aud,
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("zeta"), issuerRule("alpha"), issuerRule("mid")},
+	}
+	second := &gwmodels.MCPProxyIssuer{OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://two.example.com"}
+	require.NoError(t, repo.Create(ctx, first))
+	require.NoError(t, repo.Create(ctx, second))
+
+	statements := func() int { return strings.Count(logs.String(), "[statement omitted]") }
+	logs.Reset()
+	list, err := repo.ListByProxy(ctx, ou, proxy.UUID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, statements(), "issuers and rules come from one statement")
+	require.Len(t, list, 2)
+	assert.Equal(t, []uuid.UUID{first.UUID, second.UUID}, []uuid.UUID{list[0].UUID, list[1].UUID}, "oldest issuer first")
+	assert.Equal(t, "https://one.example.com", list[0].Issuer)
+	assert.Equal(t, &aud, list[0].Audience)
+	assert.Nil(t, list[1].Audience)
+	var tools []string
+	for _, r := range list[0].Rules {
+		tools = append(tools, r.ToolName)
+		assert.Equal(t, first.UUID, r.IssuerUUID)
+		assert.Equal(t, ou, r.OrgID)
+		assert.False(t, r.CreatedAt.IsZero())
+	}
+	assert.Equal(t, []string{"alpha", "mid", "zeta"}, tools, "rules ordered by tool name")
+	assert.NotNil(t, list[1].Rules, "an issuer without rules has an empty, not nil, slice")
+	assert.Empty(t, list[1].Rules)
+	assert.False(t, list[0].CreatedAt.IsZero())
+
+	logs.Reset()
+	got, err := repo.Get(ctx, ou, proxy.UUID, first.UUID)
+	require.NoError(t, err)
+	assert.Equal(t, 1, statements())
+	assert.Len(t, got.Rules, 3)
+	assert.Equal(t, list[0].CreatedAt, got.CreatedAt)
+
+	otherOrg := uuid.NewString()
+	logs.Reset()
+	_, err = repo.Get(ctx, ou, proxy.UUID, uuid.New())
+	require.True(t, errors.Is(err, gorm.ErrRecordNotFound), "an unknown issuer is gorm.ErrRecordNotFound")
+	_, err = repo.Get(ctx, otherOrg, proxy.UUID, first.UUID)
+	require.True(t, errors.Is(err, gorm.ErrRecordNotFound), "every read filters by org")
+	other, err := repo.ListByProxy(ctx, otherOrg, proxy.UUID)
+	require.NoError(t, err)
+	assert.Empty(t, other)
+	assert.NotContains(t, logs.String(), "one.example.com")
+}
+
+// A rule saved after notAfter survives the prune even for a tool missing from keep.
+func TestPruneRulesForServerKeepsRulesSavedAfterNotAfter(t *testing.T) {
+	ctx := context.Background()
+	ou, proxy := issuerFixtureProxy(t, "issuer-prune")
+	serverID := uuid.NewString()
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxies SET mcp_server_id = ? WHERE org_id = ? AND id = ?",
+		serverID, ou, proxy.UUID).Error)
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+	issuer := &gwmodels.MCPProxyIssuer{
+		OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com",
+		Rules: []gwmodels.MCPProxyToolRule{issuerRule("kept"), issuerRule("stale"), issuerRule("saved_during_prune")},
+	}
+	require.NoError(t, repo.Create(ctx, issuer))
+	notAfter := time.Now().UTC().Truncate(time.Microsecond)
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxy_tool_rules SET updated_at = ? WHERE org_id = ? AND tool_name = ?",
+		notAfter.Add(time.Minute), ou, "saved_during_prune").Error)
+	require.NoError(t, db.GetDB().Exec("UPDATE mod_ai_gateway_mcp_proxy_tool_rules SET updated_at = ? WHERE org_id = ? AND tool_name <> ?",
+		notAfter.Add(-time.Minute), ou, "saved_during_prune").Error)
+
+	// Another server's proxies are untouched.
+	n, err := repo.PruneRulesForServer(ctx, ou, uuid.NewString(), []string{"kept"}, notAfter)
+	require.NoError(t, err)
+	assert.Zero(t, n)
+
+	n, err = repo.PruneRulesForServer(ctx, ou, serverID, []string{"kept"}, notAfter)
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n, "only the older rule of the tool missing from keep is removed")
+	got, err := repo.Get(ctx, ou, proxy.UUID, issuer.UUID)
+	require.NoError(t, err)
+	var tools []string
+	for _, r := range got.Rules {
+		tools = append(tools, r.ToolName)
+	}
+	assert.Equal(t, []string{"kept", "saved_during_prune"}, tools)
+}
+
+// WithProxyLock serializes the callers of one proxy: no two run fn at once. Methods called with fn's ctx use its
+// transaction, so a failed fn rolls the writes back.
+func TestWithProxyLockSerializesAndRollsBack(t *testing.T) {
+	ctx := context.Background()
+	ou, proxy := issuerFixtureProxy(t, "issuer-lock")
+	repo := NewMCPProxyIssuerRepository(db.GetDB())
+
+	var mu sync.Mutex
+	running, maxRunning := 0, 0
+	var wg sync.WaitGroup
+	errs := make([]error, 4)
+	for i := range errs {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			errs[i] = repo.WithProxyLock(ctx, ou, proxy.UUID, func(context.Context) error {
+				mu.Lock()
+				running++
+				maxRunning = max(maxRunning, running)
+				mu.Unlock()
+				time.Sleep(50 * time.Millisecond)
+				mu.Lock()
+				running--
+				mu.Unlock()
+				return nil
+			})
+		}()
+	}
+	wg.Wait()
+	for _, err := range errs {
+		require.NoError(t, err)
+	}
+	assert.Equal(t, 1, maxRunning, "the callers of one proxy run one at a time")
+
+	boom := errors.New("boom")
+	err := repo.WithProxyLock(ctx, ou, proxy.UUID, func(ctx context.Context) error {
+		require.NoError(t, repo.Create(ctx, &gwmodels.MCPProxyIssuer{OrgID: ou, MCPProxyUUID: proxy.UUID, Issuer: "https://one.example.com"}))
+		inside, err := repo.ListByProxy(ctx, ou, proxy.UUID)
+		require.NoError(t, err)
+		assert.Len(t, inside, 1, "a method sees the lock's own writes")
+		return boom
+	})
+	require.ErrorIs(t, err, boom)
+	after, err := repo.ListByProxy(ctx, ou, proxy.UUID)
+	require.NoError(t, err)
+	assert.Empty(t, after, "the write rolled back with the failed fn")
+
+	err = repo.WithProxyLock(ctx, ou, uuid.New(), func(context.Context) error { return nil })
+	require.True(t, errors.Is(err, gorm.ErrRecordNotFound), "a missing proxy is gorm.ErrRecordNotFound")
+}

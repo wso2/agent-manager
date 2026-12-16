@@ -19,11 +19,13 @@ package gwrepo
 import (
 	"context"
 	"fmt"
+	"time"
 
 	"github.com/google/uuid"
 	"gorm.io/gorm"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/dbx"
 )
 
@@ -32,6 +34,10 @@ import (
 //
 //go:generate moq -rm -fmt goimports -skip-ensure -pkg gwrepomocks -out gwrepomocks/mcp_proxy_issuer_repository_mock.go . MCPProxyIssuerRepository:MCPProxyIssuerRepositoryMock
 type MCPProxyIssuerRepository interface {
+	// WithProxyLock runs fn in a transaction that holds a row lock on the proxy, so issuer writes (and the checks
+	// that decide them) of one proxy run one at a time. The ctx fn receives carries the transaction, which every
+	// method of this repository then uses. Returns gorm.ErrRecordNotFound (unwrapped) when the proxy is gone.
+	WithProxyLock(ctx context.Context, orgID string, proxyUUID uuid.UUID, fn func(ctx context.Context) error) error
 	// ListByProxy returns the proxy's issuers with their rules, oldest first.
 	ListByProxy(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]gwmodels.MCPProxyIssuer, error)
 	// Get returns gorm.ErrRecordNotFound (unwrapped) when the proxy has no such issuer.
@@ -45,8 +51,9 @@ type MCPProxyIssuerRepository interface {
 	// IssuerConfigured reports whether the proxy accepts tokens from the exact issuer.
 	IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error)
 	// PruneRulesForServer deletes the tool rules of the proxies fronting the MCP server whose tool is not in keep,
-	// and returns how many it deleted.
-	PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string) (int64, error)
+	// and returns how many it deleted. A rule saved after notAfter is kept: it may name a tool the caller's tool
+	// list predates.
+	PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string, notAfter time.Time) (int64, error)
 	// ConnectedAgentIDs returns the distinct agents whose MCP configuration uses the proxy in an environment
 	// that is not excluded.
 	ConnectedAgentIDs(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]string, error)
@@ -59,27 +66,68 @@ func NewMCPProxyIssuerRepository(db *gorm.DB) MCPProxyIssuerRepository {
 	return &mcpProxyIssuerRepository{db: dbx.WithoutSQLValues(db)}
 }
 
-func (r *mcpProxyIssuerRepository) withRules(ctx context.Context, orgID string, issuers []gwmodels.MCPProxyIssuer) ([]gwmodels.MCPProxyIssuer, error) {
-	if len(issuers) == 0 {
-		return issuers, nil
-	}
-	ids := make([]uuid.UUID, len(issuers))
-	byID := make(map[uuid.UUID]int, len(issuers))
-	for i := range issuers {
-		ids[i] = issuers[i].UUID
-		byID[issuers[i].UUID] = i
-		issuers[i].Rules = []gwmodels.MCPProxyToolRule{}
-	}
-	for _, chunk := range dbx.Chunks(ids) {
-		var rules []gwmodels.MCPProxyToolRule
-		if err := r.db.WithContext(ctx).Where("org_id = ? AND mcp_proxy_issuer_id IN ?", orgID, chunk).
-			Order("tool_name").Find(&rules).Error; err != nil {
-			return nil, fmt.Errorf("failed to list mcp proxy tool rules: %w", err)
+// conn is the open transaction of ctx (see WithProxyLock), else the database.
+func (r *mcpProxyIssuerRepository) conn(ctx context.Context) *gorm.DB { return gwtx.Or(ctx, r.db) }
+
+func (r *mcpProxyIssuerRepository) WithProxyLock(ctx context.Context, orgID string, proxyUUID uuid.UUID, fn func(ctx context.Context) error) error {
+	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+		if err := dbx.LockRow(tx, gwmodels.MCPProxy{}.TableName(), "id", "org_id = ? AND id = ?", orgID, proxyUUID); err != nil {
+			return err
 		}
-		for _, rule := range rules {
-			i := byID[rule.IssuerUUID]
-			issuers[i].Rules = append(issuers[i].Rules, rule)
+		return fn(gwtx.With(ctx, tx))
+	})
+}
+
+// issuerRuleRow is one row of the issuers LEFT JOIN rules read; the rule columns are null for an issuer without rules.
+type issuerRuleRow struct {
+	IssuerID      uuid.UUID  `gorm:"column:issuer_id"`
+	OrgID         string     `gorm:"column:org_id"`
+	MCPProxyID    uuid.UUID  `gorm:"column:mcp_proxy_id"`
+	Issuer        string     `gorm:"column:issuer"`
+	Audience      *string    `gorm:"column:audience"`
+	CreatedAt     time.Time  `gorm:"column:created_at"`
+	UpdatedAt     time.Time  `gorm:"column:updated_at"`
+	RuleID        *uuid.UUID `gorm:"column:rule_id"`
+	ToolName      *string    `gorm:"column:tool_name"`
+	Claims        *string    `gorm:"column:claims"`
+	RuleCreatedAt *time.Time `gorm:"column:rule_created_at"`
+	RuleUpdatedAt *time.Time `gorm:"column:rule_updated_at"`
+}
+
+// readIssuers reads the proxy's issuers (one when issuerUUID is set) with their rules in ONE statement, so they
+// come from one snapshot. Issuers are ordered by created_at, id; rules by tool_name.
+func (r *mcpProxyIssuerRepository) readIssuers(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuerUUID *uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
+	q := r.conn(ctx).Table(gwmodels.MCPProxyIssuer{}.TableName()+" AS i").
+		Select(`i.id AS issuer_id, i.org_id, i.mcp_proxy_id, i.issuer, i.audience, i.created_at, i.updated_at,
+			r.id AS rule_id, r.tool_name, r.claims, r.created_at AS rule_created_at, r.updated_at AS rule_updated_at`).
+		Joins("LEFT JOIN "+gwmodels.MCPProxyToolRule{}.TableName()+" AS r ON r.org_id = i.org_id AND r.mcp_proxy_issuer_id = i.id").
+		Where("i.org_id = ? AND i.mcp_proxy_id = ?", orgID, proxyUUID)
+	if issuerUUID != nil {
+		q = q.Where("i.id = ?", *issuerUUID)
+	}
+	var rows []issuerRuleRow
+	if err := q.Order("i.created_at asc, i.id asc, r.tool_name asc").Scan(&rows).Error; err != nil {
+		return nil, fmt.Errorf("failed to list mcp proxy issuers: %w", err)
+	}
+	issuers := []gwmodels.MCPProxyIssuer{}
+	for _, row := range rows {
+		if n := len(issuers); n == 0 || issuers[n-1].UUID != row.IssuerID {
+			issuers = append(issuers, gwmodels.MCPProxyIssuer{
+				UUID: row.IssuerID, OrgID: row.OrgID, MCPProxyUUID: row.MCPProxyID, Issuer: row.Issuer,
+				Audience: row.Audience, Rules: []gwmodels.MCPProxyToolRule{}, CreatedAt: row.CreatedAt, UpdatedAt: row.UpdatedAt,
+			})
 		}
+		if row.RuleID == nil || row.ToolName == nil || row.Claims == nil {
+			continue
+		}
+		rule := gwmodels.MCPProxyToolRule{UUID: *row.RuleID, OrgID: row.OrgID, IssuerUUID: row.IssuerID, ToolName: *row.ToolName, Claims: *row.Claims}
+		if row.RuleCreatedAt != nil {
+			rule.CreatedAt = *row.RuleCreatedAt
+		}
+		if row.RuleUpdatedAt != nil {
+			rule.UpdatedAt = *row.RuleUpdatedAt
+		}
+		issuers[len(issuers)-1].Rules = append(issuers[len(issuers)-1].Rules, rule)
 	}
 	return issuers, nil
 }
@@ -106,23 +154,16 @@ func replaceRules(tx *gorm.DB, issuer *gwmodels.MCPProxyIssuer) error {
 const ruleInsertBatch = 100
 
 func (r *mcpProxyIssuerRepository) ListByProxy(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
-	var issuers []gwmodels.MCPProxyIssuer
-	if err := r.db.WithContext(ctx).Where("org_id = ? AND mcp_proxy_id = ?", orgID, proxyUUID).
-		Order("created_at asc, id asc").Find(&issuers).Error; err != nil {
-		return nil, fmt.Errorf("failed to list mcp proxy issuers: %w", err)
-	}
-	return r.withRules(ctx, orgID, issuers)
+	return r.readIssuers(ctx, orgID, proxyUUID, nil)
 }
 
 func (r *mcpProxyIssuerRepository) Get(ctx context.Context, orgID string, proxyUUID, issuerUUID uuid.UUID) (*gwmodels.MCPProxyIssuer, error) {
-	var issuer gwmodels.MCPProxyIssuer
-	if err := r.db.WithContext(ctx).Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyUUID, issuerUUID).
-		First(&issuer).Error; err != nil {
-		return nil, err
-	}
-	issuers, err := r.withRules(ctx, orgID, []gwmodels.MCPProxyIssuer{issuer})
+	issuers, err := r.readIssuers(ctx, orgID, proxyUUID, &issuerUUID)
 	if err != nil {
 		return nil, err
+	}
+	if len(issuers) == 0 {
+		return nil, gorm.ErrRecordNotFound
 	}
 	return &issuers[0], nil
 }
@@ -133,7 +174,7 @@ func (r *mcpProxyIssuerRepository) Create(ctx context.Context, issuer *gwmodels.
 	}
 	now := dbx.Now()
 	issuer.CreatedAt, issuer.UpdatedAt = now, now
-	err := r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	err := r.conn(ctx).Transaction(func(tx *gorm.DB) error {
 		if err := tx.Create(issuer).Error; err != nil {
 			return err
 		}
@@ -146,7 +187,7 @@ func (r *mcpProxyIssuerRepository) Create(ctx context.Context, issuer *gwmodels.
 }
 
 func (r *mcpProxyIssuerRepository) Replace(ctx context.Context, issuer *gwmodels.MCPProxyIssuer) error {
-	return r.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+	return r.conn(ctx).Transaction(func(tx *gorm.DB) error {
 		res := tx.Model(&gwmodels.MCPProxyIssuer{}).
 			Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", issuer.OrgID, issuer.MCPProxyUUID, issuer.UUID).
 			Updates(map[string]any{"audience": issuer.Audience, "updated_at": dbx.Now()})
@@ -164,7 +205,7 @@ func (r *mcpProxyIssuerRepository) Replace(ctx context.Context, issuer *gwmodels
 }
 
 func (r *mcpProxyIssuerRepository) Delete(ctx context.Context, orgID string, proxyUUID, issuerUUID uuid.UUID) error {
-	res := r.db.WithContext(ctx).Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyUUID, issuerUUID).
+	res := r.conn(ctx).Where("org_id = ? AND mcp_proxy_id = ? AND id = ?", orgID, proxyUUID, issuerUUID).
 		Delete(&gwmodels.MCPProxyIssuer{})
 	if res.Error != nil {
 		return fmt.Errorf("failed to delete mcp proxy issuer: %w", res.Error)
@@ -177,7 +218,7 @@ func (r *mcpProxyIssuerRepository) Delete(ctx context.Context, orgID string, pro
 
 func (r *mcpProxyIssuerRepository) IssuerConfigured(ctx context.Context, orgID string, proxyUUID uuid.UUID, issuer string) (bool, error) {
 	var count int64
-	if err := r.db.WithContext(ctx).Model(&gwmodels.MCPProxyIssuer{}).
+	if err := r.conn(ctx).Model(&gwmodels.MCPProxyIssuer{}).
 		Where("org_id = ? AND mcp_proxy_id = ? AND issuer = ?", orgID, proxyUUID, issuer).Count(&count).Error; err != nil {
 		return false, fmt.Errorf("failed to check mcp proxy issuer: %w", err)
 	}
@@ -186,7 +227,7 @@ func (r *mcpProxyIssuerRepository) IssuerConfigured(ctx context.Context, orgID s
 
 func (r *mcpProxyIssuerRepository) ConnectedAgentIDs(ctx context.Context, orgID string, proxyUUID uuid.UUID) ([]string, error) {
 	var ids []string
-	err := r.db.WithContext(ctx).
+	err := r.conn(ctx).
 		Table("mod_ai_gateway_agent_model_config_mcp_envs AS e").
 		Joins("JOIN mod_ai_gateway_agent_model_configs c ON c.org_id = e.org_id AND c.id = e.config_id").
 		Where("e.org_id = ? AND e.mcp_proxy_id = ? AND e.excluded = ?", orgID, proxyUUID, false).
@@ -197,10 +238,10 @@ func (r *mcpProxyIssuerRepository) ConnectedAgentIDs(ctx context.Context, orgID 
 	return ids, nil
 }
 
-func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string) (int64, error) {
-	q := r.db.WithContext(ctx).Where(`org_id = ? AND mcp_proxy_issuer_id IN (SELECT i.id FROM mod_ai_gateway_mcp_proxy_issuers i
+func (r *mcpProxyIssuerRepository) PruneRulesForServer(ctx context.Context, orgID, serverID string, keep []string, notAfter time.Time) (int64, error) {
+	q := r.conn(ctx).Where(`org_id = ? AND mcp_proxy_issuer_id IN (SELECT i.id FROM mod_ai_gateway_mcp_proxy_issuers i
 		JOIN mod_ai_gateway_mcp_proxies p ON p.org_id = i.org_id AND p.id = i.mcp_proxy_id
-		WHERE i.org_id = ? AND p.mcp_server_id = ?)`, orgID, orgID, serverID)
+		WHERE i.org_id = ? AND p.mcp_server_id = ?) AND updated_at <= ?`, orgID, orgID, serverID, notAfter)
 	if len(keep) > 0 {
 		q = q.Where("tool_name NOT IN ?", keep)
 	}

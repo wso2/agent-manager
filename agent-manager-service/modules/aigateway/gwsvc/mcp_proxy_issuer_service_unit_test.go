@@ -177,14 +177,26 @@ func TestEffectiveAudiences(t *testing.T) {
 	}, effectiveAudiences(defaults, &override))
 }
 
-type fakeProxies struct{ redeployed int }
+type fakeProxies struct {
+	redeployed int
+	// onRedeploy runs when the proxy is re-emitted; its error is returned.
+	onRedeploy func() error
+	// identifierErr is returned by MCPResourceServerIdentifier when set.
+	identifierErr error
+}
 
 func (f *fakeProxies) RedeployMCPProxy(context.Context, *gwmodels.MCPProxy, string) error {
 	f.redeployed++
+	if f.onRedeploy != nil {
+		return f.onRedeploy()
+	}
 	return nil
 }
 
 func (f *fakeProxies) MCPResourceServerIdentifier(context.Context, string, uuid.UUID, *gwmodels.MCPProxy) (string, error) {
+	if f.identifierErr != nil {
+		return "", f.identifierErr
+	}
 	return "https://gw.example.com/ledger/mcp", nil
 }
 
@@ -196,6 +208,7 @@ type issuerFixture struct {
 	logs    *bytes.Buffer
 	agents  map[string]modkit.Agent
 	stored  []gwmodels.MCPProxyIssuer
+	locked  int // WithProxyLock calls
 }
 
 func newIssuerFixture(t *testing.T, providers ...modkit.TrustedIssuer) *issuerFixture {
@@ -203,6 +216,10 @@ func newIssuerFixture(t *testing.T, providers ...modkit.TrustedIssuer) *issuerFi
 	f := &issuerFixture{proxies: &fakeProxies{}, logs: &bytes.Buffer{}, agents: map[string]modkit.Agent{}}
 	f.proxy = &gwmodels.MCPProxy{UUID: uuid.New()}
 	f.repo = &gwrepomocks.MCPProxyIssuerRepositoryMock{
+		WithProxyLockFunc: func(ctx context.Context, _ string, _ uuid.UUID, fn func(context.Context) error) error {
+			f.locked++
+			return fn(ctx)
+		},
 		ListByProxyFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) {
 			return f.stored, nil
 		},
@@ -471,7 +488,7 @@ func identityAgentService(t *testing.T, identity *modkit.AgentIdentity, configur
 				if configured {
 					return []gwmodels.MCPProxyIssuer{{Issuer: testIssuer}}, nil
 				}
-				return nil, nil
+				return []gwmodels.MCPProxyIssuer{}, nil
 			},
 		},
 	}

@@ -18,6 +18,7 @@ package aigateway
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -36,6 +37,7 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo"
+	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwsvc"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/sqlitedialect"
@@ -343,4 +345,87 @@ func TestDeleteHooksRefuseWhileBudgetsUseIt(t *testing.T) {
 		require.NoError(t, validate(ctx, req(org, "ops-email")), "no budget sends to it")
 		require.NoError(t, validate(ctx, req(other, channel)), "the budget is another organization's")
 	})
+}
+
+// pruneRuntime is the part of the module runtime the MCP server handler reads: the core and a logger.
+type pruneRuntime struct {
+	modkit.Runtime
+	core   modkit.CoreAPI
+	logger *slog.Logger
+}
+
+func (r pruneRuntime) Core() modkit.CoreAPI { return r.core }
+func (r pruneRuntime) Logger() *slog.Logger { return r.logger }
+
+type redeployerFunc func(ctx context.Context, orgID, serverID string) error
+
+func (f redeployerFunc) RedeployProxiesOn(ctx context.Context, orgID, serverID string) error {
+	return f(ctx, orgID, serverID)
+}
+
+// serverCore answers the one core call the handler makes.
+type serverCore struct {
+	modkit.CoreAPI
+	server modkit.MCPServer
+	err    error
+}
+
+func (c serverCore) GetMCPServerByID(context.Context, string, string) (modkit.MCPServer, error) {
+	return c.server, c.err
+}
+
+func serverWithTools(tools string) serverCore {
+	return serverCore{server: modkit.MCPServer{ID: "srv", Handle: "ledger", Tools: json.RawMessage(tools)}}
+}
+
+// The handler always redeploys, then returns the redeploy and cleanup errors together so the dispatcher retries.
+func TestMCPServerUpdatedRedeploysAndReturnsBothErrors(t *testing.T) {
+	event := modkit.Event{OrgID: "org1", Data: json.RawMessage(`{"id":"srv"}`)}
+	readErr, pruneErr, redeployErr := errors.New("core down"), errors.New("db down"), errors.New("queue down")
+	prune := func(err error, calls *[]time.Time) *gwrepomocks.MCPProxyIssuerRepositoryMock {
+		return &gwrepomocks.MCPProxyIssuerRepositoryMock{
+			PruneRulesForServerFunc: func(_ context.Context, _, _ string, keep []string, notAfter time.Time) (int64, error) {
+				assert.Equal(t, []string{"a"}, keep)
+				*calls = append(*calls, notAfter)
+				return 1, err
+			},
+		}
+	}
+	discard := slog.New(slog.DiscardHandler)
+	var calls []time.Time
+
+	for name, tc := range map[string]struct {
+		core       modkit.CoreAPI
+		repo       *gwrepomocks.MCPProxyIssuerRepositoryMock
+		redeploy   error
+		want       []error
+		wantPrunes int
+	}{
+		"all fine":             {serverWithTools(`[{"name":"a"}]`), prune(nil, &calls), nil, nil, 1},
+		"server read fails":    {serverCore{err: readErr}, prune(nil, &calls), nil, []error{readErr}, 0},
+		"prune fails":          {serverWithTools(`[{"name":"a"}]`), prune(pruneErr, &calls), nil, []error{pruneErr}, 1},
+		"redeploy fails":       {serverWithTools(`[{"name":"a"}]`), prune(nil, &calls), redeployErr, []error{redeployErr}, 1},
+		"both fail":            {serverWithTools(`[{"name":"a"}]`), prune(pruneErr, &calls), redeployErr, []error{redeployErr, pruneErr}, 1},
+		"redeploy after read":  {serverCore{err: readErr}, prune(nil, &calls), redeployErr, []error{redeployErr, readErr}, 0},
+		"unparsable tool list": {serverWithTools(`not json`), prune(nil, &calls), nil, nil, 0},
+		"no tools listed":      {serverWithTools(`[]`), prune(nil, &calls), nil, nil, 0},
+	} {
+		calls = nil
+		redeployed := 0
+		h := mcpServerUpdated(pruneRuntime{core: tc.core, logger: discard},
+			redeployerFunc(func(context.Context, string, string) error { redeployed++; return tc.redeploy }), tc.repo)
+		before := time.Now().UTC()
+		err := h(context.Background(), event)
+		assert.Equal(t, 1, redeployed, name+": the redeploy always runs")
+		assert.Len(t, calls, tc.wantPrunes, name)
+		if tc.wantPrunes > 0 {
+			assert.False(t, calls[0].After(before.Add(time.Second)) || calls[0].After(time.Now().UTC()), name+": notAfter is taken at the start")
+		}
+		if len(tc.want) == 0 {
+			assert.NoError(t, err, name)
+		}
+		for _, w := range tc.want {
+			assert.ErrorIs(t, err, w, name)
+		}
+	}
 }
