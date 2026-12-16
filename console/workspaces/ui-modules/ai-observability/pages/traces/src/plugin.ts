@@ -57,7 +57,6 @@ export const tracesPlugin: PluginManifest = {
       // While this plugin is off, the item instead says what to turn on.
       type: "route",
       id: "org-coming-soon-page",
-      placeholder: true,
       level: "org",
       path: orgNav.traces.path,
       // Imported statically: the shell already loads the views library, and a dynamic
@@ -67,7 +66,6 @@ export const tracesPlugin: PluginManifest = {
     {
       type: "nav-item",
       id: "org-coming-soon-nav",
-      placeholder: true,
       level: "org",
       section: "observability",
       order: 20,
@@ -93,6 +91,18 @@ export const tracesPlugin: PluginManifest = {
       order: 10,
       useActivation: useObservabilityModule,
       load: () => import("./index").then((m) => ({ default: m.SetupAgentStepsPanel as ComponentType })),
+    },
+    {
+      // External agent overview headers: opens the Set up agent drawer above.
+      type: "panel",
+      id: "overview-setup-instrumentation",
+      mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewActions,
+      order: 10,
+      useActivation: useObservabilityModule,
+      load: () =>
+        import("./index").then((m) => ({
+          default: m.ConfigureInstrumentationButton as ComponentType,
+        })),
     },
     {
       type: "route",

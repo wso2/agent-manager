@@ -52,6 +52,23 @@ type DeploymentRepository interface {
 	StartDeploy(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deployment *gwmodels.Deployment) error
 	StartRestore(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement, deploymentID uuid.UUID) error
 	BeginUndeploy(ctx context.Context, tx *gorm.DB, placement gwmodels.Placement) (sendEvent bool, err error)
+	// RecordImported records the config a gateway pushed as a gateway-import deployment plus the placement's status row,
+	// with nothing queued. It writes through tx without a savepoint. It writes nothing and returns false for a
+	// placement the control plane made, for an older revision, and for the same revision already in status; and
+	// ErrImportRemoved for a revision older than the gateway's removal. It locks the status row first.
+	RecordImported(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, d *gwmodels.Deployment, status gwmodels.DeploymentStatus, revision int64) (recorded bool, err error)
+	// RecordImportRemoved marks an import's row UNDEPLOYED at the given time, keeping its deployment. It leaves alone
+	// an absent row, a control-plane one, a newer deployment, and a removal that is not newer. Call it in a
+	// transaction: it locks the status row first, so a push of the same placement waits for it.
+	RecordImportRemoved(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, at time.Time) (recorded bool, err error)
+	// ImportRemovedAfter reports whether the gateway removed the placement's import after revision, which makes a push
+	// of that revision stale.
+	ImportRemovedAfter(ctx context.Context, tx *gorm.DB, p gwmodels.Placement, revision int64) (bool, error)
+	// ImportPlacements are the gateway's imported placements by artifact, with their status and revision.
+	ImportPlacements(ctx context.Context, ouID string, gatewayID uuid.UUID) (map[uuid.UUID]gwmodels.ImportPlacement, error)
+	// DropImportPlacements deletes the status rows and gateway-import deployments of the artifacts, on every gateway;
+	// control-plane placements stay.
+	DropImportPlacements(ctx context.Context, tx *gorm.DB, ouID string, artifactIDs []uuid.UUID) error
 	LockStatusRows(ctx context.Context, tx *gorm.DB, ouID string, artifactUUIDs []uuid.UUID) error
 	// LockEnvironmentMapping holds the gateway's mapping to the environment FOR SHARE until tx commits, so a
 	// placement on the gateway and the mapping's removal serialise; mapped is false when there is no mapping.
@@ -78,7 +95,8 @@ type DeploymentRepository interface {
 	PlacedGateways(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error)
 	SentGateways(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error)
 	// DeleteEventGateways are the gateways an artifact's delete events go to, in gateway order: every gateway it was
-	// ever sent, and every active gateway of its org, which also covers an artifact whose rows are gone.
+	// ever sent, and every active gateway of its org, which also covers an artifact whose rows are gone. A gateway
+	// holding an import of the artifact is left out.
 	DeleteEventGateways(ctx context.Context, ouID string, artifactUUID uuid.UUID) ([]string, error)
 	GetStatusRecord(ctx context.Context, placement gwmodels.Placement) (*gwmodels.DeploymentStatusRecord, error)
 	// StatusRecords are the artifact's status rows on every gateway, in gateway order.
@@ -108,55 +126,65 @@ func NewDeploymentRepo(db *gorm.DB) DeploymentRepository {
 
 // CreateWithLimitEnforcement records an immutable deployment, first pruning the oldest archived deployments of the
 // artifact on the gateway once it has hardLimit of them. It writes no status: StartDeploy points the status row at
-// the new deployment.
+// the new deployment. A non-zero CreatedAt is kept (normalised to UTC microseconds); a zero one becomes now.
 func (r *DeploymentRepo) CreateWithLimitEnforcement(deployment *gwmodels.Deployment, hardLimit int) error {
 	return r.db.Transaction(func(tx *gorm.DB) error {
-		// Generate UUID for deployment if not already set
-		if deployment.DeploymentID == uuid.Nil {
-			deployment.DeploymentID = uuid.Must(uuid.NewV7())
-		}
-		deployment.CreatedAt = dbx.Now()
+		return createWithLimit(tx, deployment, hardLimit)
+	})
+}
 
-		// Count total deployments for this artifact+Gateway
-		var count int64
-		if err := tx.Model(&gwmodels.Deployment{}).
-			Where("artifact_id = ? AND gateway_id = ? AND org_id = ?",
+// createWithLimit is CreateWithLimitEnforcement on the caller's transaction. It opens no savepoint, so a managed
+// unit's transaction can run it.
+func createWithLimit(tx *gorm.DB, deployment *gwmodels.Deployment, hardLimit int) error {
+	// Generate UUID for deployment if not already set
+	if deployment.DeploymentID == uuid.Nil {
+		deployment.DeploymentID = uuid.Must(uuid.NewV7())
+	}
+	if deployment.CreatedAt.IsZero() {
+		deployment.CreatedAt = dbx.Now()
+	} else {
+		deployment.CreatedAt = deployment.CreatedAt.UTC().Truncate(time.Microsecond)
+	}
+
+	// Count total deployments for this artifact+Gateway
+	var count int64
+	if err := tx.Model(&gwmodels.Deployment{}).
+		Where("artifact_id = ? AND gateway_id = ? AND org_id = ?",
+			deployment.ArtifactUUID, deployment.GatewayUUID, deployment.OUID).
+		Count(&count).Error; err != nil {
+		return err
+	}
+
+	// If at/over hard limit, delete oldest 5 ARCHIVED deployments
+	if count >= int64(hardLimit) {
+		// Get oldest 5 ARCHIVED deployment IDs
+		var idsToDelete []uuid.UUID
+		if err := tx.Table("mod_ai_gateway_artifact_deployments d").
+			Select("d.id").
+			Joins("LEFT JOIN mod_ai_gateway_artifact_gateway_status s ON d.id = s.deployment_id "+
+				"AND d.artifact_id = s.artifact_id "+
+				"AND d.gateway_id = s.gateway_id").
+			Where("d.artifact_id = ? AND d.gateway_id = ? AND d.org_id = ? AND s.deployment_id IS NULL",
 				deployment.ArtifactUUID, deployment.GatewayUUID, deployment.OUID).
-			Count(&count).Error; err != nil {
+			Order("d.created_at ASC").
+			Limit(5).
+			Pluck("d.id", &idsToDelete).Error; err != nil {
 			return err
 		}
 
-		// If at/over hard limit, delete oldest 5 ARCHIVED deployments
-		if count >= int64(hardLimit) {
-			// Get oldest 5 ARCHIVED deployment IDs
-			var idsToDelete []uuid.UUID
-			if err := tx.Table("mod_ai_gateway_artifact_deployments d").
-				Select("d.id").
-				Joins("LEFT JOIN mod_ai_gateway_artifact_gateway_status s ON d.id = s.deployment_id "+
-					"AND d.artifact_id = s.artifact_id "+
-					"AND d.gateway_id = s.gateway_id").
-				Where("d.artifact_id = ? AND d.gateway_id = ? AND d.org_id = ? AND s.deployment_id IS NULL",
-					deployment.ArtifactUUID, deployment.GatewayUUID, deployment.OUID).
-				Order("d.created_at ASC").
-				Limit(5).
-				Pluck("d.id", &idsToDelete).Error; err != nil {
+		// Delete one-by-one to use row-level locks; a deployment that is another's base loses that link first.
+		for _, id := range idsToDelete {
+			if err := tx.Model(&gwmodels.Deployment{}).Where("base_deployment_id = ?", id).
+				Update("base_deployment_id", nil).Error; err != nil {
 				return err
 			}
-
-			// Delete one-by-one to use row-level locks; a deployment that is another's base loses that link first.
-			for _, id := range idsToDelete {
-				if err := tx.Model(&gwmodels.Deployment{}).Where("base_deployment_id = ?", id).
-					Update("base_deployment_id", nil).Error; err != nil {
-					return err
-				}
-				if err := tx.Where("id = ?", id).Delete(&gwmodels.Deployment{}).Error; err != nil {
-					return err
-				}
+			if err := tx.Where("id = ?", id).Delete(&gwmodels.Deployment{}).Error; err != nil {
+				return err
 			}
 		}
+	}
 
-		return tx.Create(deployment).Error
-	})
+	return tx.Create(deployment).Error
 }
 
 // WithTx returns the repository bound to tx.

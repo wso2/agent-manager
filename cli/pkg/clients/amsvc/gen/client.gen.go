@@ -26633,6 +26633,7 @@ type UpdateLLMProviderTemplateGatewayConfigResp struct {
 	JSON200      *LlmProviderTemplateGatewayConfig
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -26980,6 +26981,7 @@ type RestoreLLMProviderDeploymentResp struct {
 	JSON200      *LLMDeploymentResponse
 	JSON400      *ErrorResponse
 	JSON401      *ErrorResponse
+	JSON403      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
 	JSON500      *ErrorResponse
@@ -27574,6 +27576,7 @@ type CreateMCPProxyIssuerResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -27598,6 +27601,7 @@ type DeleteMCPProxyIssuerResp struct {
 	HTTPResponse *http.Response
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -27648,6 +27652,7 @@ type UpdateMCPProxyIssuerResp struct {
 	JSON400      *ErrorResponse
 	JSON404      *ErrorResponse
 	JSON409      *ErrorResponse
+	JSON500      *ErrorResponse
 	JSON501      *ModuleDisabled
 }
 
@@ -42433,6 +42438,13 @@ func ParseUpdateLLMProviderTemplateGatewayConfigResp(rsp *http.Response) (*Updat
 		}
 		response.JSON401 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -43197,6 +43209,13 @@ func ParseRestoreLLMProviderDeploymentResp(rsp *http.Response) (*RestoreLLMProvi
 			return nil, err
 		}
 		response.JSON401 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 403:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON403 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 404:
 		var dest ErrorResponse
@@ -44540,6 +44559,13 @@ func ParseCreateMCPProxyIssuerResp(rsp *http.Response) (*CreateMCPProxyIssuerRes
 		}
 		response.JSON409 = &dest
 
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
+
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
 		var dest ModuleDisabled
 		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
@@ -44579,6 +44605,13 @@ func ParseDeleteMCPProxyIssuerResp(rsp *http.Response) (*DeleteMCPProxyIssuerRes
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
 		var dest ModuleDisabled
@@ -44673,6 +44706,13 @@ func ParseUpdateMCPProxyIssuerResp(rsp *http.Response) (*UpdateMCPProxyIssuerRes
 			return nil, err
 		}
 		response.JSON409 = &dest
+
+	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 500:
+		var dest ErrorResponse
+		if err := json.Unmarshal(bodyBytes, &dest); err != nil {
+			return nil, err
+		}
+		response.JSON500 = &dest
 
 	case strings.Contains(rsp.Header.Get("Content-Type"), "json") && rsp.StatusCode == 501:
 		var dest ModuleDisabled

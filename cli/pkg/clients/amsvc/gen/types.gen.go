@@ -6240,7 +6240,7 @@ type McpProxyIssuerCreateDocumentKind string
 
 // McpProxyIssuerCreateSpec Desired state of a new token issuer on an MCP proxy. Same as McpProxyIssuerSpec, but spec.issuer is required.
 type McpProxyIssuerCreateSpec struct {
-	// Audience Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment.
+	// Audience Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment. All issuers of a proxy must leave it null or set the same value.
 	Audience nullable.Nullable[string] `json:"audience,omitempty"`
 
 	// Issuer The exact issuer URL (iss), the issuer of one of the organization's identity providers. Fixed after creation.
@@ -6271,7 +6271,7 @@ type McpProxyIssuerDocumentKind string
 
 // McpProxyIssuerSpec Desired state of one token issuer on an MCP proxy.
 type McpProxyIssuerSpec struct {
-	// Audience Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment.
+	// Audience Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment. All issuers of a proxy must leave it null or set the same value.
 	Audience nullable.Nullable[string] `json:"audience,omitempty"`
 
 	// Issuer The exact issuer URL (iss), the issuer of one of the organization's identity providers. Required on create; fixed afterwards.

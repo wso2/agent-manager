@@ -26,7 +26,6 @@ import (
 	"slices"
 	"sort"
 	"strings"
-	"time"
 	"unicode"
 	"unicode/utf8"
 
@@ -186,21 +185,20 @@ func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle st
 	if err != nil {
 		return nil, err
 	}
-	// Read before the lock: no other database connection or core call runs while it is held. The proxy's version
-	// is checked again under the lock, as a proxy update in between makes these defaults stale.
-	seen := proxyVersion(proxy)
-	defaults, err := s.defaultAudiences(ctx, ouID, proxy)
+	// The agents are read before the core check, which runs outside the lock (no core call runs while it is held);
+	// any agent that connects after this read is new under the lock, so the write is refused instead of missing it.
+	seen, err := s.repo.ConnectedAgentIDs(ctx, ouID, proxy.UUID)
 	if err != nil {
 		return nil, err
 	}
-	if thunder, err := s.hasConnectedThunderAgents(ctx, ouID, proxy); err != nil {
+	if thunder, err := s.hasConnectedThunderAgents(ctx, ouID, seen); err != nil {
 		return nil, err
 	} else if thunder {
 		return nil, fmt.Errorf("%w: agents that use the platform identity are connected to this proxy; disconnect them before adding an external issuer", httpx.ErrConflict)
 	}
 	issuer.Issuer = issuerURL
 	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
-		if err := s.requireProxyUnchanged(ctx, ouID, proxy, seen); err != nil {
+		if err := s.requireNoNewAgents(ctx, ouID, proxy, seen); err != nil {
 			return err
 		}
 		if ok, err := s.repo.IssuerConfigured(ctx, ouID, proxy.UUID, issuerURL); err != nil {
@@ -212,7 +210,7 @@ func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle st
 		if err != nil {
 			return err
 		}
-		if err := requireCommonAudience(defaults, issuers, uuid.Nil, issuer.Audience); err != nil {
+		if err := requireCommonAudience(issuers, uuid.Nil, issuer.Audience); err != nil {
 			return err
 		}
 		if err := s.repo.Create(ctx, issuer); err != nil {
@@ -231,24 +229,17 @@ func (s *mcpProxyIssuerService) Create(ctx context.Context, ouID, proxyHandle st
 	return s.afterWrite(ctx, ouID, proxy, issuer)
 }
 
-// proxyVersion is the version stamp of the proxy as resolved: its artifact's updated_at.
-func proxyVersion(proxy *gwmodels.MCPProxy) time.Time {
-	if proxy.Artifact == nil {
-		return time.Time{}
-	}
-	return proxy.Artifact.UpdatedAt
-}
-
-// requireProxyUnchanged runs inside the proxy lock: it refuses the write when the proxy changed since it was
-// resolved, as the default audiences read before the lock may then be stale. A proxy update writes the locked row,
-// so none can commit between this check and the end of the lock.
-func (s *mcpProxyIssuerService) requireProxyUnchanged(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, seen time.Time) error {
-	now, err := s.repo.ProxyVersion(ctx, ouID, proxy.UUID)
+// requireNoNewAgents runs inside the proxy lock, the lock an agent's connection takes to re-check the proxy's issuers:
+// it refuses the write when an agent connected since seen was read, as the checks made on seen did not cover it.
+func (s *mcpProxyIssuerService) requireNoNewAgents(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy, seen []string) error {
+	now, err := s.repo.ConnectedAgentIDs(ctx, ouID, proxy.UUID)
 	if err != nil {
 		return err
 	}
-	if !now.Equal(seen) {
-		return fmt.Errorf("%w: the MCP proxy changed while saving, retry", httpx.ErrConflict)
+	for _, id := range now {
+		if !slices.Contains(seen, id) {
+			return fmt.Errorf("%w: an agent connected to the MCP proxy while saving; retry", httpx.ErrConflict)
+		}
 	}
 	return nil
 }
@@ -278,18 +269,8 @@ func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, i
 	if err != nil {
 		return nil, err
 	}
-	// Read before the lock: no other database connection or core call runs while it is held. The proxy's version
-	// is checked again under the lock, as a proxy update in between makes these defaults stale.
-	seen := proxyVersion(proxy)
-	defaults, err := s.defaultAudiences(ctx, ouID, proxy)
-	if err != nil {
-		return nil, err
-	}
 	var before *string
 	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
-		if err := s.requireProxyUnchanged(ctx, ouID, proxy, seen); err != nil {
-			return err
-		}
 		issuers, err := s.repo.ListByProxy(ctx, ouID, proxy.UUID)
 		if err != nil {
 			return err
@@ -299,7 +280,7 @@ func (s *mcpProxyIssuerService) Update(ctx context.Context, ouID, proxyHandle, i
 			return gwerr.ErrMCPProxyIssuerNotFound
 		}
 		before = issuers[i].Audience
-		if err := requireCommonAudience(defaults, issuers, existing.UUID, issuer.Audience); err != nil {
+		if err := requireCommonAudience(issuers, existing.UUID, issuer.Audience); err != nil {
 			return err
 		}
 		issuer.UUID, issuer.Issuer = existing.UUID, existing.Issuer
@@ -338,8 +319,13 @@ func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, i
 		return err
 	}
 	// The connected-agents check reads the core, so it runs before the lock; the issuer URL it depends on never
-	// changes, whatever an update does to the rest.
-	agents, err := s.connectedAgents(ctx, ouID, proxy, loaded.Issuer)
+	// changes, whatever an update does to the rest. The agents are read first, so one that connects after is new
+	// under the lock and the delete is refused instead of leaving it bound to an issuer that is gone.
+	seen, err := s.repo.ConnectedAgentIDs(ctx, ouID, proxy.UUID)
+	if err != nil {
+		return err
+	}
+	agents, err := s.agentsUsingIssuer(ctx, ouID, seen, loaded.Issuer)
 	if err != nil {
 		return err
 	}
@@ -350,6 +336,9 @@ func (s *mcpProxyIssuerService) Delete(ctx context.Context, ouID, proxyHandle, i
 	// replaced meanwhile.
 	var issuer *gwmodels.MCPProxyIssuer
 	err = s.repo.WithProxyLock(ctx, ouID, proxy.UUID, func(ctx context.Context) error {
+		if err := s.requireNoNewAgents(ctx, ouID, proxy, seen); err != nil {
+			return err
+		}
 		var err error
 		if issuer, err = s.repo.Get(ctx, ouID, proxy.UUID, loaded.UUID); err != nil {
 			if errors.Is(err, gorm.ErrRecordNotFound) {
@@ -588,6 +577,11 @@ func (s *mcpProxyIssuerService) connectedAgents(ctx context.Context, ouID string
 	if err != nil {
 		return nil, err
 	}
+	return s.agentsUsingIssuer(ctx, ouID, ids, issuer)
+}
+
+// agentsUsingIssuer is the agents among ids whose identity comes from issuer, sorted by project and name.
+func (s *mcpProxyIssuerService) agentsUsingIssuer(ctx context.Context, ouID string, ids []string, issuer string) ([]gwmodels.MCPAgentRef, error) {
 	refs := []gwmodels.MCPAgentRef{}
 	for _, id := range ids {
 		agent, err := s.core.GetAgent(ctx, ouID, id)
@@ -610,13 +604,9 @@ func (s *mcpProxyIssuerService) connectedAgents(ctx context.Context, ouID string
 	return refs, nil
 }
 
-// hasConnectedThunderAgents reports an agent connected to the proxy without an identity from a trusted identity
+// hasConnectedThunderAgents reports an agent among ids, those connected to the proxy, without an identity from a trusted identity
 // provider: it uses Thunder tokens, which the gateway cannot accept beside external issuers on one proxy.
-func (s *mcpProxyIssuerService) hasConnectedThunderAgents(ctx context.Context, ouID string, proxy *gwmodels.MCPProxy) (bool, error) {
-	ids, err := s.repo.ConnectedAgentIDs(ctx, ouID, proxy.UUID)
-	if err != nil {
-		return false, err
-	}
+func (s *mcpProxyIssuerService) hasConnectedThunderAgents(ctx context.Context, ouID string, ids []string) (bool, error) {
 	for _, id := range ids {
 		agent, err := s.core.GetAgent(ctx, ouID, id)
 		if errors.Is(err, modkit.ErrNotFound) {
@@ -632,42 +622,20 @@ func (s *mcpProxyIssuerService) hasConnectedThunderAgents(ctx context.Context, o
 	return false, nil
 }
 
-// requireCommonAudience refuses an audience whose effective value differs from the other issuers' (self excluded):
-// the gateway enforces one audience on every method, so the renderer refuses differing ones. defaults are the proxy's
-// default audiences, read by the caller.
-func requireCommonAudience(defaults []gwmodels.MCPEnvironmentAudience, issuers []gwmodels.MCPProxyIssuer, self uuid.UUID, audience *string) error {
+// requireCommonAudience refuses an audience that differs from the other issuers' (self excluded): the gateway
+// enforces one audience on every method. The issuers must all leave it empty, the proxy's own URL, or all set the same
+// one. Mixing the two is refused even when they agree today, as the proxy's URL moves with its context, vhost and
+// placement, which no issuer write sees.
+func requireCommonAudience(issuers []gwmodels.MCPProxyIssuer, self uuid.UUID, audience *string) error {
 	for _, other := range issuers {
-		if other.UUID != self && !sameEffectiveAudience(defaults, other.Audience, audience) {
-			return fmt.Errorf("%w: spec.audience must be the same as the audience of the proxy's other issuers", httpx.ErrInvalidInput)
+		if other.UUID == self {
+			continue
+		}
+		if (other.Audience == nil) != (audience == nil) || !equalAudience(other.Audience, audience) {
+			return fmt.Errorf("%w: set the same spec.audience on every issuer of this proxy, or leave it empty on all of them", httpx.ErrInvalidInput)
 		}
 	}
 	return nil
-}
-
-// sameEffectiveAudience reports whether two issuers' audiences (nil is the proxy's public URL) are equal in every
-// environment the proxy is deployed to. An override and the default are equal only where the default is known.
-func sameEffectiveAudience(defaults []gwmodels.MCPEnvironmentAudience, a, b *string) bool {
-	if a == nil || b == nil {
-		if a == b {
-			return true
-		}
-		override := a
-		if override == nil {
-			override = b
-		}
-		deployed := false
-		for _, d := range defaults {
-			if d.Audience == "" {
-				continue
-			}
-			deployed = true
-			if d.Audience != *override {
-				return false
-			}
-		}
-		return deployed
-	}
-	return *a == *b
 }
 
 // views derives each issuer's trust, connected agents, effective audiences and per-tool access.

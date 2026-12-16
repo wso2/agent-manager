@@ -17,3 +17,5 @@
  */
 
 export { ExternalAgentPage } from "./ExternalAgentPage";
+
+export { ExternalIdentityPage, ExternalIdentityEditPage } from "./ExternalIdentityPage";

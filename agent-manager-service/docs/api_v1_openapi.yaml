@@ -1455,7 +1455,8 @@ paths:
     post:
       summary: Generate authentication token for an agent
       description: |
-        Generates a signed JWT token for an external agent to authenticate API requests.
+        Generates a signed JWT token an external agent publishes its traces with: the
+        observability collector accepts it as the agent's key.
         The token includes claims for component, environment, organization, and project identifiers.
       operationId: generateAgentToken
       parameters:
@@ -5959,6 +5960,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The template is managed by a gateway import and is read-only here until detached (code ARTIFACT_READ_ONLY)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
         "404":
           description: Template not found
           content:
@@ -6118,7 +6125,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "403":
-          description: Forbidden
+          description: Forbidden; or the provider is managed by a gateway import and is read-only here until detached (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -7000,7 +7007,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: The issuer is already configured on the proxy, the proxy belongs to a project, or agents that use the platform identity are connected to the proxy
+          description: The issuer is already configured on the proxy, the proxy belongs to a project, agents that use the platform identity are connected to the proxy, or an agent connected while saving (retry)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: "MCP_PROXY_ISSUER_NOT_APPLIED: the change was saved but the gateway has not applied it yet; redeploy the MCP proxy, do not repeat the request. MCP_PROXY_ISSUER_SAVED: the change was saved and applied, but its details could not be returned; read the issuer, do not repeat the request. Any other code is an internal error."
           content:
             application/json:
               schema:
@@ -7086,6 +7099,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: "MCP_PROXY_ISSUER_NOT_APPLIED: the change was saved but the gateway has not applied it yet; redeploy the MCP proxy, do not repeat the request. MCP_PROXY_ISSUER_SAVED: the change was saved and applied, but its details could not be returned; read the issuer, do not repeat the request. Any other code is an internal error."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
 
     delete:
       x-amp-module: ai-gateway
@@ -7107,7 +7126,13 @@ paths:
               schema:
                 $ref: "#/components/schemas/ErrorResponse"
         "409":
-          description: Connected agents use the issuer, or the proxy belongs to a project
+          description: Connected agents use the issuer, the proxy belongs to a project, or an agent connected while deleting (retry)
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "500":
+          description: "MCP_PROXY_ISSUER_NOT_APPLIED: the change was saved but the gateway has not applied it yet; redeploy the MCP proxy, do not repeat the request. Any other code is an internal error."
           content:
             application/json:
               schema:
@@ -7237,6 +7262,12 @@ paths:
                 $ref: "#/components/schemas/ErrorResponse"
         "401":
           description: Unauthorized
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ErrorResponse"
+        "403":
+          description: The provider is managed by a gateway import and is read-only here until detached (code ARTIFACT_READ_ONLY)
           content:
             application/json:
               schema:
@@ -16032,7 +16063,7 @@ components:
           type: string
           nullable: true
           maxLength: 512
-          description: Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment.
+          description: Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment. All issuers of a proxy must leave it null or set the same value.
         tools:
           type: array
           maxItems: 500
@@ -16054,7 +16085,7 @@ components:
           type: string
           nullable: true
           maxLength: 512
-          description: Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment.
+          description: Absolute URI tokens must carry in aud. Null means the proxy's public URL in each environment. All issuers of a proxy must leave it null or set the same value.
         tools:
           type: array
           maxItems: 500

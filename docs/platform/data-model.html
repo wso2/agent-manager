@@ -690,22 +690,41 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="989" y="1550"><tspan class="fkey">template_handle</tspan><tspan class="fnote" dx="7">the core template</tspan></text>
 <text x="989" y="1566"><tspan class="fkey">configuration</tspan><tspan class="fnote" dx="7">JSON</tspan></text>
 </g>
+<g class="card" id="card-imports">
+<rect x="1255" y="1416" width="215" height="304" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1255" y="1416" width="6" height="304" rx="3" fill="#7c3aed"/>
+<text x="1269" y="1440" class="ctitle" fill="#0f172a">Gateway import</text>
+<text x="1269" y="1454" class="ctable">imported_artifacts,</text>
+<text x="1269" y="1468" class="ctable">import_claims,</text>
+<text x="1269" y="1482" class="ctable">import_refused_templates</text>
+<text x="1269" y="1504" class="cpurpose" fill="#0f172a">What the module imported from</text>
+<text x="1269" y="1520" class="cpurpose" fill="#0f172a">gateways: marks on artifacts,</text>
+<text x="1269" y="1536" class="cpurpose" fill="#0f172a">claims on the core rows it</text>
+<text x="1269" y="1552" class="cpurpose" fill="#0f172a">applied, refused twin</text>
+<text x="1269" y="1568" class="cpurpose" fill="#0f172a">templates.</text>
+<line x1="1269" y1="1577" x2="1458" y2="1577" stroke="#e2e8f0"/>
+<text x="1269" y="1594"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1269" y="1610"><tspan class="fkey">core_kind, core_id</tspan></text>
+<text x="1285" y="1626" class="fnote">the core row mirrored</text>
+<text x="1269" y="1642"><tspan class="fkey">source_label</tspan><tspan class="fnote" dx="7">gateway name</tspan></text>
+<text x="1269" y="1658"><tspan class="fkey">detached</tspan></text>
+<text x="1285" y="1674" class="fnote">claim kept after detach</text>
+<rect x="1269" y="1684" width="101" height="18" rx="9" fill="#f5f3ff"/>
+<text x="1320" y="1697" class="chip" fill="#6d28d9" text-anchor="middle">gateway module</text>
+</g>
 <g class="card" id="card-scopes">
-<rect x="1500" y="1416" width="215" height="224" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1500" y="1416" width="6" height="224" rx="3" fill="#7c3aed"/>
+<rect x="1500" y="1416" width="215" height="182" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1500" y="1416" width="6" height="182" rx="3" fill="#7c3aed"/>
 <text x="1514" y="1440" class="ctitle" fill="#0f172a">MCP scope</text>
 <text x="1514" y="1454" class="ctable">mcp_proxy_scopes,</text>
-<text x="1514" y="1468" class="ctable">mcp_proxy_scope_tools,</text>
-<text x="1514" y="1482" class="ctable">mcp_proxy_issuers,</text>
-<text x="1514" y="1496" class="ctable">mcp_proxy_tool_rules,</text>
-<text x="1514" y="1510" class="ctable">mcp_proxy_external_auth</text>
-<text x="1514" y="1532" class="cpurpose" fill="#0f172a">Scopes and issuer claim rules</text>
-<text x="1514" y="1548" class="cpurpose" fill="#0f172a">per tool. Explicit issuer mode</text>
-<text x="1514" y="1564" class="cpurpose" fill="#0f172a">survives issuer deletion.</text>
-<line x1="1514" y1="1573" x2="1703" y2="1573" stroke="#e2e8f0"/>
-<text x="1514" y="1590"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1514" y="1606"><tspan class="fkey">action</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
-<text x="1514" y="1622"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one row per tool</tspan></text>
+<text x="1514" y="1468" class="ctable">mcp_proxy_scope_tools</text>
+<text x="1514" y="1490" class="cpurpose" fill="#0f172a">Named permission on an MCP</text>
+<text x="1514" y="1506" class="cpurpose" fill="#0f172a">proxy, covering a set of</text>
+<text x="1514" y="1522" class="cpurpose" fill="#0f172a">tools.</text>
+<line x1="1514" y1="1531" x2="1703" y2="1531" stroke="#e2e8f0"/>
+<text x="1514" y="1548"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
+<text x="1514" y="1564"><tspan class="fkey">action</tspan><tspan class="fnote" dx="7">unique per proxy</tspan></text>
+<text x="1514" y="1580"><tspan class="fkey">tool_name</tspan><tspan class="fnote" dx="7">one row per tool</tspan></text>
 </g>
 <g class="card" id="card-endpoint">
 <rect x="1745" y="1416" width="232" height="242" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
@@ -800,7 +819,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <rect x="1500" y="2046" width="477" height="184" rx="9" fill="#ffffff" stroke="#7c3aed" stroke-width="1.6" filter="url(#shadow)"/>
 <rect x="1500" y="2046" width="6" height="184" rx="3" fill="#7c3aed"/>
 <text x="1514" y="2070" class="ctitle" fill="#0f172a">MCP proxy issuer</text>
-<text x="1514" y="2084" class="ctable">mcp_proxy_issuers, mcp_proxy_tool_rules</text>
+<text x="1514" y="2084" class="ctable">mcp_proxy_issuers, mcp_proxy_tool_rules, mcp_proxy_external_auth</text>
 <text x="1514" y="2106" class="cpurpose" fill="#0f172a">An external issuer a proxy accepts, with its optional audience, and the</text>
 <text x="1514" y="2122" class="cpurpose" fill="#0f172a">claim rules that gate its tools.</text>
 <line x1="1514" y1="2131" x2="1965" y2="2131" stroke="#e2e8f0"/>

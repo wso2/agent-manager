@@ -17,13 +17,14 @@
  */
 
 import { Box, Typography } from "@wso2/oxygen-ui";
-import { CodeBlock } from "../components";
+import { CommandBlock } from "../components";
 import { StepNumberBadge } from "./StepNumberBadge";
 
 interface SetupStepProps {
   stepNumber: number;
   title: string;
   code: string;
+  /** A constant naming the step in copy analytics, such as "install". */
   fieldId: string;
   description?: string;
 }
@@ -35,7 +36,7 @@ export const SetupStep = ({ stepNumber, title, code, fieldId, description }: Set
       <StepNumberBadge stepNumber={stepNumber} />
       <Typography variant="body1">{title}</Typography>
     </Box>
-    <CodeBlock code={code} language="bash" fieldId={fieldId} />
+    <CommandBlock display={code} copyLabel={title} analyticsId={fieldId} />
     {description && (
       <Typography variant="body2" color="textSecondary">
         {description}

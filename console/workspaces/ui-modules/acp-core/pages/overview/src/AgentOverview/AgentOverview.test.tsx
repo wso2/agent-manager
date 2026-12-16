@@ -27,6 +27,8 @@ const hoisted = vi.hoisted(() => ({
   displayName: undefined as string | undefined,
   environments: { data: undefined as unknown, isLoading: false, isError: false },
   panelProps: [] as unknown[],
+  // Mount points that some module contributes to, such as observability's setup steps.
+  contributedMounts: [] as string[],
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
@@ -65,6 +67,11 @@ vi.mock("@agent-management-platform/shared-component", async (importOriginal) =>
     return <div>environment panels</div>;
   },
 }));
+vi.mock("@agent-management-platform/views", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useExternalComponentModulesByMountPoint: (mount: string) =>
+    hoisted.contributedMounts.includes(mount) ? [{ moduleName: "m", kind: "component" }] : [],
+}));
 vi.mock("./SetupAgentDrawer", () => ({
   SetupAgentDrawer: ({
     open,
@@ -85,6 +92,7 @@ vi.mock("./SetupAgentDrawer", () => ({
     ) : null,
 }));
 
+import { PLUGIN_MOUNT_POINTS } from "@agent-management-platform/types";
 import { OverviewComponent } from "../Overview.Component";
 
 const Destination = () => {
@@ -141,6 +149,7 @@ beforeEach(() => {
     isError: false,
   };
   hoisted.panelProps = [];
+  hoisted.contributedMounts = [PLUGIN_MOUNT_POINTS.setupAgentSteps];
 });
 
 // Renders the real page layout and environment tabs, which is slow under load.
@@ -225,6 +234,14 @@ describe("AgentOverview", { timeout: 30000 }, () => {
     renderPage("/org/acme/project/shop/agents/support-bot?setup=true");
 
     expect(screen.getByText("setup drawer for production")).toBeInTheDocument();
+  });
+
+  it("leaves the setup drawer out when no module adds setup steps", () => {
+    hoisted.contributedMounts = [];
+    renderPage("/org/acme/project/shop/agents/support-bot?setup=true");
+
+    expect(screen.getByText("environment production")).toBeInTheDocument();
+    expect(screen.queryByText(/setup drawer for/)).not.toBeInTheDocument();
   });
 
   it("shows neither content nor environments while the agent loads", () => {

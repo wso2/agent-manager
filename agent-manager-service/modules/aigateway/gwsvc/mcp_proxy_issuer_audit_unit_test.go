@@ -22,7 +22,6 @@ import (
 	"fmt"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
@@ -32,7 +31,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwmodels"
-	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwrepo/gwrepomocks"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwtest"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/httpx"
 	"github.com/wso2/agent-manager/agent-manager-service/pkg/logger"
@@ -158,8 +156,8 @@ func TestIssuerWritesRunUnderTheProxyLock(t *testing.T) {
 	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerNotFound)
 }
 
-// The default audiences are read before the lock is taken: no core call runs while it is held.
-func TestIssuerDefaultAudiencesAreReadBeforeTheLock(t *testing.T) {
+// No core call runs while the proxy lock is held: environments and agents are read before it or after it.
+func TestIssuerCoreCallsRunOutsideTheLock(t *testing.T) {
 	f := trustedFixture(t)
 	inLock := false
 	f.repo.WithProxyLockFunc = func(ctx context.Context, _ string, _ uuid.UUID, fn func(context.Context) error) error {
@@ -192,7 +190,8 @@ func TestDefaultAudiencesPropagateFailures(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, view.EffectiveAudiences)
 
-	// Any other lookup failure is returned by reads and by writes.
+	// Any other lookup failure is returned by reads. Writes do not need the defaults, so the write commits and the
+	// failure to build its response is the saved error.
 	lookupErr := errors.New("resource server unavailable")
 	f.proxies.identifierErr = lookupErr
 	_, err = f.svc.List(ctx, testOrg, "ledger")
@@ -201,18 +200,16 @@ func TestDefaultAudiencesPropagateFailures(t *testing.T) {
 	require.ErrorIs(t, err, lookupErr)
 	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), in)
 	require.ErrorIs(t, err, lookupErr)
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerSaved)
 	f.stored = nil
 	_, err = f.svc.Create(ctx, testOrg, "ledger", in)
-	require.ErrorIs(t, err, lookupErr)
-	assert.Empty(t, f.stored, "nothing is written when the defaults cannot be read")
+	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerSaved)
+	assert.Len(t, f.stored, 1, "the write commits; only its response failed")
 
 	// So is a failure to list the environments.
 	f.proxies.identifierErr = nil
 	listErr := errors.New("core unavailable")
 	f.svc.core.(*gwtest.Core).ListEnvironmentsFunc = func(context.Context, string) ([]*modkit.Environment, error) { return nil, listErr }
-	_, err = f.svc.Create(ctx, testOrg, "ledger", in)
-	require.ErrorIs(t, err, listErr)
-	f.stored = []gwmodels.MCPProxyIssuer{{UUID: uuid.New(), Issuer: testIssuer}}
 	_, err = f.svc.List(ctx, testOrg, "ledger")
 	require.ErrorIs(t, err, listErr)
 }
@@ -228,25 +225,34 @@ func TestIssuerLogsCarryOrganizationAndCorrelation(t *testing.T) {
 	}
 }
 
-// The default audiences are read before the lock, so a proxy that changed since it was resolved refuses the write.
-func TestIssuerWriteRefusedWhenProxyChangedBeforeTheLock(t *testing.T) {
+// An agent that connects after the agents were checked, before the lock, refuses the write: the checks did not cover
+// it. Create would otherwise add an external issuer beside a platform-identity agent; Delete would leave an agent bound
+// to an issuer that is gone.
+func TestIssuerWriteRefusedWhenAnAgentConnectsBeforeTheLock(t *testing.T) {
 	ctx := context.Background()
 	f := trustedFixture(t)
 	in := gwmodels.MCPProxyIssuerInput{Issuer: testIssuer}
-	view, err := f.svc.Create(ctx, testOrg, "ledger", in)
-	require.NoError(t, err, "an unchanged proxy saves")
-	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), in)
-	require.NoError(t, err)
+	connect := func() { f.agents["late"] = modkit.Agent{ID: "late", Name: "late", ProjectName: "p"} }
 
-	f.beforeLock = func() { f.version = f.version.Add(time.Second) }
-	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), in)
+	f.beforeLock = connect
+	_, err := f.svc.Create(ctx, testOrg, "ledger", in)
 	require.ErrorIs(t, err, httpx.ErrConflict)
 	assert.Contains(t, err.Error(), "retry")
-	f.stored = nil
-	f.beforeLock = func() { f.version = f.version.Add(time.Second) }
-	_, err = f.svc.Create(ctx, testOrg, "ledger", in)
-	require.ErrorIs(t, err, httpx.ErrConflict)
 	assert.Empty(t, f.stored, "nothing is written")
+
+	delete(f.agents, "late")
+	f.beforeLock = nil
+	view, err := f.svc.Create(ctx, testOrg, "ledger", in)
+	require.NoError(t, err)
+	f.beforeLock = connect
+	err = f.svc.Delete(ctx, testOrg, "ledger", view.Issuer.UUID.String())
+	require.ErrorIs(t, err, httpx.ErrConflict)
+	assert.Len(t, f.stored, 1, "the issuer is kept")
+
+	// An agent already connected when the check ran is not new.
+	f.beforeLock = nil
+	_, err = f.svc.Update(ctx, testOrg, "ledger", view.Issuer.UUID.String(), in)
+	require.NoError(t, err)
 }
 
 // The version deleted and audited is the one under the lock, not the one loaded before an update committed.
@@ -263,36 +269,33 @@ func TestIssuerDeleteAuditsTheVersionDeleted(t *testing.T) {
 	assert.Empty(t, f.stored)
 }
 
-func TestRequireIssuerAudiencesStayEqual(t *testing.T) {
-	aud := "api://ledger"
-	other := "api://other"
+// The issuers of a proxy all leave the audience empty or all set the same one: mixing is refused even when the set
+// one equals the proxy's URL today, as that URL moves with the proxy's context, vhost and placement.
+func TestRequireCommonAudience(t *testing.T) {
+	aud, other := "api://ledger", "api://other"
+	self := uuid.New()
 	for name, tc := range map[string]struct {
 		issuers  []gwmodels.MCPProxyIssuer
-		conflict bool
+		audience *string
+		refused  bool
 	}{
-		"none":                {nil, false},
-		"one default":         {[]gwmodels.MCPProxyIssuer{{}}, false},
-		"one explicit":        {[]gwmodels.MCPProxyIssuer{{Audience: &aud}}, false},
-		"all default":         {[]gwmodels.MCPProxyIssuer{{}, {}}, false},
-		"all explicit":        {[]gwmodels.MCPProxyIssuer{{Audience: &aud}, {Audience: &other}}, false},
-		"mixed":               {[]gwmodels.MCPProxyIssuer{{}, {Audience: &aud}}, true},
-		"mixed among several": {[]gwmodels.MCPProxyIssuer{{}, {}, {Audience: &aud}}, true},
+		"first, default":                  {nil, nil, false},
+		"first, explicit":                 {nil, &aud, false},
+		"all default":                     {[]gwmodels.MCPProxyIssuer{{}}, nil, false},
+		"all the same explicit":           {[]gwmodels.MCPProxyIssuer{{Audience: &aud}}, &aud, false},
+		"explicit beside default":         {[]gwmodels.MCPProxyIssuer{{}}, &aud, true},
+		"default beside explicit":         {[]gwmodels.MCPProxyIssuer{{Audience: &aud}}, nil, true},
+		"different explicit":              {[]gwmodels.MCPProxyIssuer{{Audience: &aud}}, &other, true},
+		"the only issuer switches freely": {[]gwmodels.MCPProxyIssuer{{UUID: self, Audience: &aud}}, nil, false},
 	} {
-		svc := &MCPProxyService{issuerRepo: &gwrepomocks.MCPProxyIssuerRepositoryMock{
-			ListByProxyFunc: func(context.Context, string, uuid.UUID) ([]gwmodels.MCPProxyIssuer, error) { return tc.issuers, nil },
-		}}
-		err := svc.requireIssuerAudiencesStayEqual(context.Background(), nil, testOrg, uuid.New())
-		if tc.conflict {
-			require.ErrorIs(t, err, httpx.ErrConflict, name)
+		err := requireCommonAudience(tc.issuers, self, tc.audience)
+		if tc.refused {
+			require.ErrorIs(t, err, httpx.ErrInvalidInput, name)
 			assert.NotContains(t, err.Error(), "api://", name)
 		} else {
 			require.NoError(t, err, name)
 		}
 	}
-	assert.True(t, equalOptionalString(nil, nil))
-	same := "/a"
-	assert.True(t, equalOptionalString(&same, &same))
-	assert.False(t, equalOptionalString(&same, nil))
 }
 
 // A committed write whose re-emission fails returns the typed not-applied error, and the write stays committed.
@@ -385,14 +388,8 @@ func TestValidateClaimsCountsRunesInClaimNames(t *testing.T) {
 func TestIssuerCommittedWriteWithFailedResponseIsSaved(t *testing.T) {
 	f := trustedFixture(t)
 	core := f.svc.core.(*gwtest.Core)
-	listed := core.ListEnvironmentsFunc
-	calls := 0
-	core.ListEnvironmentsFunc = func(ctx context.Context, org string) ([]*modkit.Environment, error) {
-		calls++
-		if calls > 1 { // the first call reads the default audiences before the write; the second builds the response
-			return nil, errors.New("core down at 10.0.0.3")
-		}
-		return listed(ctx, org)
+	core.ListEnvironmentsFunc = func(context.Context, string) ([]*modkit.Environment, error) {
+		return nil, errors.New("core down at 10.0.0.3") // only the response reads the environments
 	}
 	_, err := f.svc.Create(context.Background(), testOrg, "ledger", twoToolInput("Pay"))
 	require.ErrorIs(t, err, gwerr.ErrMCPProxyIssuerSaved)

@@ -1173,7 +1173,8 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 	if err := requireSingleMCPProxy(proxiesByEnv); err != nil {
 		return nil, err
 	}
-	if err := s.requireProxiesAcceptAgentIdentity(ctx, ouID, projectName, agentID, proxiesByEnv); err != nil {
+	identity, err := s.requireProxiesAcceptAgentIdentity(ctx, ouID, projectName, agentID, proxiesByEnv)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1218,7 +1219,7 @@ func (s *agentConfigurationService) createMCPConfig(ctx context.Context, ouID, p
 	// carries a resolvable reference and stays reachable from ReconcileMCPBindingsForProxy.
 	// It cannot be part of the literal above: agent_mcp_config_proxy's composite foreign
 	// key requires the configuration row to exist first.
-	if err := s.setConfigMCPProxy(ctx, config, soleMCPProxyUUID(proxiesByEnv)); err != nil {
+	if err := s.connectConfigToProxy(ctx, ouID, config, proxiesByEnv, identity); err != nil {
 		s.cleanupMCPConfig(ctx, config.UUID, ouID)
 		return nil, err
 	}
@@ -1944,7 +1945,11 @@ func (s *agentConfigurationService) updateMCPConfig(ctx context.Context, existin
 		if err := requireSingleMCPProxy(proxiesByEnv); err != nil {
 			return nil, err
 		}
-		if err := s.requireProxiesAcceptAgentIdentity(ctx, ouID, projectName, agentName, proxiesByEnv); err != nil {
+		// shortcut: an update that moves the connection to another proxy writes its per-environment rows (with core
+		// calls between them) before the reference, so it is checked here only, not under the proxy lock as a create
+		// is; an issuer removed meanwhile leaves the agent refused at the gateway (fail-closed). Upgrade if updates
+		// that change the proxy become common.
+		if _, err := s.requireProxiesAcceptAgentIdentity(ctx, ouID, projectName, agentName, proxiesByEnv); err != nil {
 			return nil, err
 		}
 	}
