@@ -531,7 +531,8 @@ func (c *gatewayController) AssignGatewayToEnvironment(w http.ResponseWriter, r 
 	envID := strings.TrimSpace(r.PathValue("envID"))
 
 	// Verify gateway exists
-	if _, err := c.gatewayService.GetGateway(gatewayID, ouID); err != nil {
+	gateway, err := c.gatewayService.GetGateway(gatewayID, ouID)
+	if err != nil {
 		log.Error("AssignGatewayToEnvironment: gateway not found", "error", err)
 		handleGatewayErrors(w, err, "Failed to assign gateway")
 		return
@@ -584,6 +585,7 @@ func (c *gatewayController) AssignGatewayToEnvironment(w http.ResponseWriter, r 
 		} else {
 			reconcileMCPBindingsInBackground(ctx, log, "AssignGatewayToEnvironment",
 				func(reconcileCtx context.Context) error {
+					reconcileCtx = audit.WithCause(reconcileCtx, audit.CauseGatewayAssigned, gateway.Name)
 					return c.agentConfigService.ReconcileMCPBindingsForEnvironment(reconcileCtx, ouID, envUUID)
 				},
 				"ouID", ouID, "envID", resolvedEnvID)

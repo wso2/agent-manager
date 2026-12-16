@@ -2355,6 +2355,8 @@ func (c *openChoreoClient) UpdateReleaseBindingEnvVars(ctx context.Context, ouID
 		return fmt.Errorf("release binding spec is nil")
 	}
 
+	before := containerEnv(releaseBinding)
+
 	// Ensure WorkloadOverrides and Container exist.
 	if releaseBinding.Spec.WorkloadOverrides == nil {
 		releaseBinding.Spec.WorkloadOverrides = &gen.WorkloadOverrides{}
@@ -2404,6 +2406,10 @@ func (c *openChoreoClient) UpdateReleaseBindingEnvVars(ctx context.Context, ouID
 		})
 	}
 
+	added, changed, removed := diffEnvVars(before, containerEnv(releaseBinding))
+	recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
+		kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
+	})
 	return nil
 }
 
@@ -2593,6 +2599,8 @@ func (c *openChoreoClient) RemoveReleaseBindingEnvVars(ctx context.Context, ouID
 		return nil
 	}
 
+	before := containerEnv(releaseBinding)
+
 	// Build remove set and filter out matching keys.
 	removeSet := make(map[string]bool, len(envVarKeys))
 	for _, k := range envVarKeys {
@@ -2629,6 +2637,10 @@ func (c *openChoreoClient) RemoveReleaseBindingEnvVars(ctx context.Context, ouID
 		})
 	}
 
+	added, changed, removed := diffEnvVars(before, containerEnv(releaseBinding))
+	recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
+		kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
+	})
 	return nil
 }
 
@@ -2689,6 +2701,8 @@ func (c *openChoreoClient) ReplaceReleaseBindingEnvVars(ctx context.Context, ouI
 		return fmt.Errorf("release binding spec is nil")
 	}
 
+	before := containerEnv(releaseBinding)
+
 	if releaseBinding.Spec.WorkloadOverrides == nil {
 		releaseBinding.Spec.WorkloadOverrides = &gen.WorkloadOverrides{}
 	}
@@ -2742,6 +2756,10 @@ func (c *openChoreoClient) ReplaceReleaseBindingEnvVars(ctx context.Context, ouI
 		})
 	}
 
+	added, changed, removed := diffEnvVars(before, containerEnv(releaseBinding))
+	recordAgentRestart(ctx, ouID, releaseBinding, restartChange{
+		kind: restartChangeEnvVars, added: added, changed: changed, removed: removed,
+	})
 	return nil
 }
 

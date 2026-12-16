@@ -24,6 +24,7 @@ import (
 	"net/http"
 	"strconv"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware"
 	"github.com/wso2/agent-manager/agent-manager-service/middleware/growthanalytics"
@@ -291,6 +292,7 @@ func (c *mcpProxyController) UpdateMCPProxy(w http.ResponseWriter, r *http.Reque
 	// them still unbound.
 	reconcileMCPBindingsInBackground(ctx, log, "UpdateMCPProxy",
 		func(reconcileCtx context.Context) error {
+			reconcileCtx = audit.WithCause(reconcileCtx, audit.CauseMCPServerUpdated, proxyID)
 			return c.agentConfigService.ReconcileMCPBindingsForProxy(reconcileCtx, ouID, proxyID)
 		},
 		"ouID", ouID, "proxyID", proxyID)

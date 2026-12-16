@@ -22,6 +22,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -291,7 +292,7 @@ func (s *agentThunderReconcilerService) pageIdentityInjectionReconcile(ctx conte
 		}
 		for _, binding := range recent {
 			bindingCtx := agentThunderBindingOrgContext(ctx, binding)
-			reconcileWorkloadInjection(bindingCtx, s.injector, binding, s.logger)
+			reconcileWorkloadInjection(bindingCtx, s.injector, binding, audit.CauseIdentityReconciled, s.logger)
 		}
 		if len(recent) < reconcilerBatchSize {
 			return

@@ -410,7 +410,7 @@ func (s *agentThunderProvisioningService) getWorkloadInjector() AgentIdentityInj
 // build finishes minutes later — still gets its credentials the moment the
 // workload appears. Best-effort: internal agents only, errors logged and
 // never returned.
-func reconcileWorkloadInjection(ctx context.Context, injector AgentIdentityInjectionService, binding models.AgentThunderClient, logger *slog.Logger) {
+func reconcileWorkloadInjection(ctx context.Context, injector AgentIdentityInjectionService, binding models.AgentThunderClient, cause string, logger *slog.Logger) {
 	if binding.ProvisioningType != models.AgentProvisioningTypeInternal {
 		return
 	}
@@ -429,6 +429,10 @@ func reconcileWorkloadInjection(ctx context.Context, injector AgentIdentityInjec
 	// the binding's trusted OU identity in the context so deployments that use an
 	// M2M service token can send the target organization to OpenChoreo.
 	ctx = agentThunderBindingOrgContext(ctx, binding)
+	// A write here rolls the agent's pods. Name why, and — when no request is
+	// behind it — that the reconciler did it for the user who asked for the agent.
+	ctx = audit.WithCause(ctx, cause, "")
+	ctx = audit.WithWorker(ctx, systemActorAgentThunderReconciler, binding.RequestedBy)
 	if err := injector.ReconcileForEnvironment(ctx, binding.OUID, binding.ProjectName, binding.AgentName, binding.EnvironmentName); err != nil {
 		logger.Warn("Failed to reconcile agent identity credentials into workload",
 			"ouID", binding.OUID, "bindingID", binding.ID, "agentName", binding.AgentName, "envName", binding.EnvironmentName, "error", err)
@@ -1269,7 +1273,7 @@ func (s *agentThunderProvisioningService) AttemptProvision(ctx context.Context, 
 	// ReleaseBinding (minutes away), this reconcile no-ops now and the
 	// reconciler's periodic sweep lands the credentials once the workload
 	// appears — see reconcileWorkloadInjection.
-	reconcileWorkloadInjection(ctx, s.getWorkloadInjector(), binding, s.logger)
+	reconcileWorkloadInjection(ctx, s.getWorkloadInjector(), binding, audit.CauseIdentityProvisioned, s.logger)
 }
 
 // agentCreator returns the subject recorded as the agent's creator in a provider

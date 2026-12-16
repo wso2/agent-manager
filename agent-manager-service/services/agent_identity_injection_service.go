@@ -29,6 +29,7 @@ import (
 
 	"github.com/google/uuid"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -681,6 +682,8 @@ func identityEnvVarsInSync(desired []client.EnvVar, current []models.EnvVars) bo
 // otherwise every rotation restarts the pod, even ones already superseded by
 // a later rotation before their own wait finished.
 func (s *agentIdentityInjectionService) RefreshAfterRotation(ctx context.Context, ouID, projectName, agentName, envName string) error {
+	// The roll below happens after the request has returned; name why on its record.
+	ctx = audit.WithCause(ctx, audit.CauseIdentitySecretRotated, "")
 	envVars, err := s.envVarsForEnvironment(ctx, ouID, projectName, agentName, envName)
 	if err != nil {
 		return err

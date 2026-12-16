@@ -7993,6 +7993,9 @@ func (s *agentManagerService) reconcileIsolationRuntimeClass(ctx context.Context
 	if len(rcByEnv) == 0 {
 		return
 	}
+	// Runs on a read of the agent's deployments, so the route alone would not explain the
+	// restart a correction causes.
+	ctx = audit.WithCause(ctx, audit.CauseRuntimeClassReconciled, "")
 	for _, d := range deployments {
 		rc, ok := rcByEnv[d.Environment]
 		if !ok {

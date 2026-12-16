@@ -228,15 +228,27 @@ func (c *openChoreoClient) retryReleaseBindingUpdate(
 	namespaceName, bindingName string,
 	mutate func(*gen.ReleaseBinding),
 ) error {
+	_, err := c.retryReleaseBindingWrite(ctx, namespaceName, bindingName, mutate)
+	return err
+}
+
+// retryReleaseBindingWrite is retryReleaseBindingUpdate, and also reports whether an update was
+// sent: false when the mutate changed nothing. A caller that must know whether the write
+// happened — whether the pods were rolled — reads that.
+func (c *openChoreoClient) retryReleaseBindingWrite(
+	ctx context.Context,
+	namespaceName, bindingName string,
+	mutate func(*gen.ReleaseBinding),
+) (bool, error) {
 	const maxRetries = 3
 	var lastErr error
 	for attempt := 1; attempt <= maxRetries; attempt++ {
 		getResp, err := c.ocClient.GetReleaseBindingWithResponse(ctx, namespaceName, bindingName)
 		if err != nil {
-			return fmt.Errorf("failed to get release binding %q: %w", bindingName, err)
+			return false, fmt.Errorf("failed to get release binding %q: %w", bindingName, err)
 		}
 		if getResp.StatusCode() != http.StatusOK {
-			return handleErrorResponse(getResp.StatusCode(), ErrorResponses{
+			return false, handleErrorResponse(getResp.StatusCode(), ErrorResponses{
 				JSON401: getResp.JSON401,
 				JSON403: getResp.JSON403,
 				JSON404: getResp.JSON404,
@@ -244,26 +256,26 @@ func (c *openChoreoClient) retryReleaseBindingUpdate(
 			})
 		}
 		if getResp.JSON200 == nil || getResp.JSON200.Spec == nil {
-			return fmt.Errorf("empty response from get release binding %q", bindingName)
+			return false, fmt.Errorf("empty response from get release binding %q", bindingName)
 		}
 
 		binding := getResp.JSON200
 		before, beforeErr := json.Marshal(binding.Spec)
 		mutate(binding)
 		if binding.Spec.State != nil && *binding.Spec.State == gen.ReleaseBindingSpecStateActive && binding.Metadata.Annotations != nil && (*binding.Metadata.Annotations)["cloud.wso2.com/lifecycle-suspended-at"] != "" {
-			return workloadpolicy.ErrSuspended
+			return false, workloadpolicy.ErrSuspended
 		}
 		if after, afterErr := json.Marshal(binding.Spec); beforeErr == nil && afterErr == nil && bytes.Equal(before, after) {
-			return nil // mutate changed nothing; skip the no-op write
+			return false, nil // mutate changed nothing; skip the no-op write
 		}
 		binding.Metadata.Labels = c.withResourceLabels(binding.Metadata.Labels)
 
 		updateResp, err := c.ocClient.UpdateReleaseBindingWithResponse(ctx, namespaceName, bindingName, *binding)
 		if err != nil {
-			return fmt.Errorf("failed to update release binding %s: %w", bindingName, err)
+			return false, fmt.Errorf("failed to update release binding %s: %w", bindingName, err)
 		}
 		if updateResp.StatusCode() == http.StatusOK {
-			return nil
+			return true, nil
 		}
 		// 409 Conflict = stale resourceVersion; re-fetch and try again until we hit maxRetries.
 		// 500 is included because OpenChoreo currently surfaces conflict errors as a
@@ -275,14 +287,14 @@ func (c *openChoreoClient) retryReleaseBindingUpdate(
 			lastErr = fmt.Errorf("status %d on attempt %d", updateResp.StatusCode(), attempt)
 			continue
 		}
-		return handleErrorResponse(updateResp.StatusCode(), ErrorResponses{
+		return false, handleErrorResponse(updateResp.StatusCode(), ErrorResponses{
 			JSON401: updateResp.JSON401,
 			JSON403: updateResp.JSON403,
 			JSON404: updateResp.JSON404,
 			JSON500: updateResp.JSON500,
 		})
 	}
-	return fmt.Errorf("failed to update release binding %s after %d retries: %w", bindingName, maxRetries, lastErr)
+	return false, fmt.Errorf("failed to update release binding %s after %d retries: %w", bindingName, maxRetries, lastErr)
 }
 
 // findReleaseBindingForEnv lists release bindings for the named component and returns
@@ -435,7 +447,9 @@ func (c *openChoreoClient) UpdateReleaseBindingTraitConfigs(ctx context.Context,
 		return fmt.Errorf("no release binding found for component %q in environment %q: %w", componentName, environment, utils.ErrNotFound)
 	}
 
-	return c.retryReleaseBindingUpdate(ctx, namespaceName, binding.Metadata.Name, func(rb *gen.ReleaseBinding) {
+	var written *gen.ReleaseBinding
+	wrote, err := c.retryReleaseBindingWrite(ctx, namespaceName, binding.Metadata.Name, func(rb *gen.ReleaseBinding) {
+		written = nil
 		merged := mergeAgentAPIKeySecretRef(rb.Spec.TraitEnvironmentConfigs, traitConfigs, componentName)
 		mergedCT := mergeComponentTypeConfigs(rb.Spec.ComponentTypeEnvironmentConfigs, componentTypeConfigs)
 		if sameConfigs(rb.Spec.TraitEnvironmentConfigs, merged) && sameConfigs(rb.Spec.ComponentTypeEnvironmentConfigs, mergedCT) {
@@ -444,7 +458,12 @@ func (c *openChoreoClient) UpdateReleaseBindingTraitConfigs(ctx context.Context,
 		rb.Spec.TraitEnvironmentConfigs = &merged
 		rb.Spec.ComponentTypeEnvironmentConfigs = &mergedCT
 		bumpRestartedAt(rb)
+		written = rb
 	})
+	if err == nil && wrote && written != nil {
+		recordAgentRestart(ctx, ouID, written, restartChange{kind: restartChangeDeploySettings})
+	}
+	return err
 }
 
 // mergeComponentTypeConfigs overlays incoming onto a copy of existing (e.g. runtimeClassName
@@ -504,7 +523,9 @@ func (c *openChoreoClient) EnsureReleaseBindingRuntimeClass(ctx context.Context,
 		return nil // binding not created yet — nothing to reconcile
 	}
 
-	return c.retryReleaseBindingUpdate(ctx, namespaceName, binding.Metadata.Name, func(rb *gen.ReleaseBinding) {
+	var written *gen.ReleaseBinding
+	wrote, err := c.retryReleaseBindingWrite(ctx, namespaceName, binding.Metadata.Name, func(rb *gen.ReleaseBinding) {
+		written = nil
 		// Re-read desired-vs-current from the freshly fetched binding INSIDE the mutation
 		// closure (not from the stale outer read) so concurrent callers don't each bump
 		// restartedAt off the same pre-image and trigger redundant pod rolls.
@@ -535,7 +556,12 @@ func (c *openChoreoClient) EnsureReleaseBindingRuntimeClass(ctx context.Context,
 		// Bump restartedAt so the SandboxTemplate re-renders and the warm pods roll onto the
 		// isolation node. Only runs on correction (current != desired), so there is no restart loop.
 		(*rb.Spec.ComponentTypeEnvironmentConfigs)["restartedAt"] = time.Now().Format(time.RFC3339Nano)
+		written = rb
 	})
+	if err == nil && wrote && written != nil {
+		recordAgentRestart(ctx, ouID, written, restartChange{kind: restartChangeRuntimeClass})
+	}
+	return err
 }
 
 // SecretSyncRevisionField is the agent-api ComponentType environmentConfigs field that drives the
@@ -724,7 +750,13 @@ func (c *openChoreoClient) ReplaceReleaseBindingWorkloadOverrides(ctx context.Co
 		return fmt.Errorf("no release binding found for component %q in environment %q: %w", componentName, environment, utils.ErrNotFound)
 	}
 
-	return c.retryReleaseBindingUpdate(ctx, namespaceName, binding.Metadata.Name, func(rb *gen.ReleaseBinding) {
+	var (
+		written     *gen.ReleaseBinding
+		beforeEnv   []gen.EnvVar
+		beforeFiles []gen.FileVar
+	)
+	wrote, err := c.retryReleaseBindingWrite(ctx, namespaceName, binding.Metadata.Name, func(rb *gen.ReleaseBinding) {
+		beforeEnv, beforeFiles = containerEnv(rb), containerFiles(rb)
 		container := &gen.ContainerOverride{}
 		if envOverrides != nil {
 			envVars := toGenEnvVars(envOverrides)
@@ -741,7 +773,19 @@ func (c *openChoreoClient) ReplaceReleaseBindingWorkloadOverrides(ctx context.Co
 		rb.Spec.WorkloadOverrides = &gen.WorkloadOverrides{Container: container}
 
 		bumpRestartedAt(rb)
+		written = rb
 	})
+	if err == nil && wrote && written != nil {
+		added, changed, removed := diffEnvVars(beforeEnv, containerEnv(written))
+		recordAgentRestart(ctx, ouID, written, restartChange{
+			kind:         restartChangeWorkloadOverrides,
+			added:        added,
+			changed:      changed,
+			removed:      removed,
+			changedFiles: diffFileVars(beforeFiles, containerFiles(written)),
+		})
+	}
+	return err
 }
 
 // EnsureReleaseAndBinding cuts a ComponentRelease from the component's current state and binds

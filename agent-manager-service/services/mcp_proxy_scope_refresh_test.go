@@ -25,6 +25,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/assert"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
 )
@@ -113,14 +114,19 @@ func TestRefreshAgentsBoundToProxy_RefreshesEveryBoundAgent(t *testing.T) {
 	type call struct{ project, agent, env string }
 	var calls []call
 	svc.agentIdentityInjection = &agentIdentityInjectorStub{
-		ReconcileForEnvironmentFunc: func(_ context.Context, ouID, projectName, agentName, envName string) error {
+		ReconcileForEnvironmentFunc: func(ctx context.Context, ouID, projectName, agentName, envName string) error {
 			assert.Equal(t, "acme", ouID)
+			// Each agent this rolls is recorded as restarted by the server's update.
+			cause, name := audit.CauseFrom(ctx)
+			assert.Equal(t, audit.CauseMCPServerUpdated, cause)
+			assert.Equal(t, "weather", name)
 			calls = append(calls, call{projectName, agentName, envName})
 			return nil
 		},
 	}
 
-	svc.refreshAgentsBoundToProxy(context.Background(), &models.MCPProxy{UUID: proxyUUID}, "acme")
+	svc.refreshAgentsBoundToProxy(context.Background(),
+		&models.MCPProxy{UUID: proxyUUID, Artifact: &models.Artifact{Handle: "weather"}}, "acme")
 
 	sort.Slice(calls, func(i, j int) bool { return calls[i].agent < calls[j].agent })
 	assert.Equal(t, []call{

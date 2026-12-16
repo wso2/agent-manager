@@ -137,6 +137,12 @@ const (
 	ActionAgentChangeDeploymentState Action = "agent:change-deployment-state"
 	ActionAgentDelete                Action = "agent:delete"
 	ActionProjectDelete              Action = "project:delete"
+	// ActionAgentRestart is a write to an agent's release binding that rolls
+	// its pods: variables injected or removed, deploy settings or the runtime
+	// class changed. Recorded wherever the write comes from, with the cause on
+	// the context, because most of these writes are made by work other than
+	// the agent's own request and leave no other trace.
+	ActionAgentRestart Action = "agent:restart"
 
 	// Agent configuration (model and MCP configs attached to an agent).
 	ActionAgentConfigUpdate Action = "agent-config:update"
@@ -542,6 +548,25 @@ func init() {
 		"agentName":   KindName,
 		"environment": KindName,
 		"toState":     KindEnum,
+	})
+
+	// A restart takes the agent's pods down and up again, which is what an
+	// operator notices first. Ranked with a deploy: no credential is issued.
+	Register(ActionAgentRestart, ClassDeployment, SeverityNotice)
+	RegisterDetailSchema(ActionAgentRestart, map[string]FieldKind{
+		"agentName":   KindName,
+		"environment": KindName,
+		// Why: one of the Cause constants, and what caused it, by name.
+		"cause":     KindEnum,
+		"causeName": KindName,
+		// What the write changed: env-vars, workload-overrides,
+		// deploy-settings or runtime-class.
+		"change": KindEnum,
+		// Variable and file names only, never their values.
+		"addedVariables":   KindNameList,
+		"changedVariables": KindNameList,
+		"removedVariables": KindNameList,
+		"changedFiles":     KindNameList,
 	})
 
 	// Deletions are irreversible, so they rank above other config changes.

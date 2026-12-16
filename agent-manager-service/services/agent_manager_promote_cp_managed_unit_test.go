@@ -25,6 +25,7 @@ import (
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
@@ -427,7 +428,7 @@ func TestPromotionPlaceholdersAreReplacedByTheRealCredentialsOnCompletion(t *tes
 	binding := completedInternalBinding()
 	binding.PromotionSource = "dev"
 	injector := newTestIdentityInjectionService(identityRepoReturning(binding, nil), oc)
-	reconcileWorkloadInjection(context.Background(), injector, *binding, discardLogger())
+	reconcileWorkloadInjection(context.Background(), injector, *binding, audit.CauseIdentityProvisioned, discardLogger())
 
 	require.Equal(t, 1, rolls, "the placeholders must be replaced, with one rollout")
 	assert.Equal(t, "client-abc", releaseBinding[client.EnvVarAgentIDClientID].Value)
@@ -438,7 +439,7 @@ func TestPromotionPlaceholdersAreReplacedByTheRealCredentialsOnCompletion(t *tes
 	assert.NotContains(t, releaseBinding[client.EnvVarAgentIDTokenEndpoint].Value, "dev-thunder")
 
 	// 4. The next sweep finds it in sync and does not roll the pod again.
-	reconcileWorkloadInjection(context.Background(), injector, *binding, discardLogger())
+	reconcileWorkloadInjection(context.Background(), injector, *binding, audit.CauseIdentityProvisioned, discardLogger())
 	assert.Equal(t, 1, rolls, "an already injected workload must not be rolled again")
 }
 
@@ -742,7 +743,7 @@ func TestUpdateConfigurationPlaceholdersAreReplacedByTheRealCredentialsOnComplet
 	binding.PromotionSource = "dev"
 	injector := newTestIdentityInjectionService(identityRepoReturning(binding, nil), oc)
 
-	reconcileWorkloadInjection(context.Background(), injector, *binding, discardLogger())
+	reconcileWorkloadInjection(context.Background(), injector, *binding, audit.CauseIdentityProvisioned, discardLogger())
 
 	require.Equal(t, 1, rolls)
 	assert.Equal(t, "client-abc", releaseBinding[client.EnvVarAgentIDClientID].Value)

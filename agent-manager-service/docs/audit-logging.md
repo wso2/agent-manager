@@ -170,6 +170,15 @@ jq 'select(.event.action|startswith("role:"))
    | {who: .event.actorId, role: .event.resourceName, scopes: .event.details.permissions}'
 ```
 
+Why did this agent restart, and who or what caused it (see [Agent restarts](#agent-restarts)):
+
+```bash
+jq 'select(.event.action=="agent:restart" and .event.resourceName=="checkout-agent")
+   | {when: .event.occurredAt, env: .event.environment, why: .event.details.cause,
+      what: .event.details.causeName, who: .event.actorId, for: .event.onBehalfOf,
+      request: .event.correlationId, vars: [.event.details.addedVariables, .event.details.changedVariables, .event.details.removedVariables]}'
+```
+
 Anything critical that was refused:
 
 ```bash
@@ -320,6 +329,7 @@ The operations below emit a record describing what actually changed, not just th
 | Users | `user:invite` / `:create` / `:delete` | Fail-closed |
 | Agent lifecycle | `agent:deploy`, `agent:promote`, `agent:change-deployment-state`, `agent:delete`, `project:delete` | Fail-closed |
 | Agent lifecycle | `agent:build` | Fail-open |
+| Agent lifecycle | `agent:restart` (every write that rolls an agent's pods, whoever makes it; ancillary) | Fail-open |
 | Builds | `build-workload:publish` (a build's workload step, through the build publisher endpoint; service actor: the client its build token was issued to, `IDP_CLIENT_ID`) | Fail-closed |
 | Build token | `build-token:issue` (organization-scoped access token a build uses to call the build publisher endpoint, obtained with `IDP_CLIENT_ID` and stored in the secret store) | Fail-closed |
 | Shadow Agent Discovery | `shadow-scan-token:issue` (a pending source code scan and the organization-scoped scan token its scan command publishes with, obtained with the scan client `AMP_SHADOW_RUNNER_CLIENT_ID`; the token is returned once and never recorded) | Fail-closed |
@@ -339,7 +349,28 @@ Three of these carry detail worth calling out:
 
 - **`agent:deploy` and `agent:promote` both record the target environment and `isProduction`.** The route declares only the tier floor whatever the agent actually lands on, so the declared permission cannot tell a sandbox push from a production one — only the record can. Both flags come free: the environment-tier check (`requireEnvTier`) has already resolved the environment by the time the record is opened. `agent:promote` records both ends of the move as well.
 - **`agent:remove-a2a-proxy` is also written when the card source of a proxied environment is removed**, since that discards the stored upstream secret too; the card route's own `agent:remove-card-source` is written alongside it.
+- **`agent:restart` is recorded wherever the restart comes from.** See [Agent restarts](#agent-restarts).
 - **`role:grant-permission` records the granted scopes in full.** Scope strings are identifiers, not secrets, and "alice granted SRE deploy-production" is the question the event exists to answer.
+
+### Agent restarts
+
+Every write that sets `restartedAt` on an agent's ReleaseBinding rolls its pods. Most of those writes are made by work other than the agent's own request: the agent identity reconciler injecting a credential, the pod roll after an identity secret rotation, an MCP server update or a gateway assignment re-injecting variables into every bound agent, a read of the agent's deployments correcting its runtime class. `agent:restart` is written by the writes themselves (`clients/openchoreosvc/client/restart_audit.go`), so no caller can forget it, and only when a write was sent: a write that finds no binding in the environment, or nothing to change, records nothing.
+
+| Field | Holds |
+|---|---|
+| `resourceName` · `projectName` · `environment` | The agent, its project and the environment whose pods rolled. |
+| `details.cause` | Why: `identity-provisioned`, `identity-reconciled` (the reconciler's periodic sweep), `identity-secret-rotated`, `mcp-server-updated`, `gateway-assigned`, `runtime-class-reconciled`; `request` when the agent's own request made the change; `unattributed` for work outside a request that named no cause. |
+| `details.causeName` | What caused it, by name: the MCP server's handle, the gateway's name. |
+| `details.change` | What the write changed: `env-vars`, `workload-overrides`, `deploy-settings` or `runtime-class`. |
+| `details.addedVariables` · `changedVariables` · `removedVariables` · `changedFiles` | Variable and file-mount **names**. Values are compared to tell added from changed, and never recorded. |
+| `actorId` · `onBehalfOf` | The user, when their request started the work, even after it detached from the request. Otherwise the worker as `system:<worker>` (`system:agent-thunder-reconciler`), with the user who asked for the agent as `onBehalfOf`, or `system:agent-manager-service` when no worker is named. |
+| `correlationId` · `requestMethod` · `requestPath` | For work a request started, that request's, so the record joins the request's own record. Detached work keeps the request's context values. |
+
+The cause is carried on the context (`audit.WithCause`, `audit.WithWorker`). The outermost cause wins: an MCP server update reconciles each agent's identity, and the record names the server update, not the reconcile step.
+
+Inside the agent's own request — saving its environment variables, deploy settings or a config — the restart is recorded too, with `cause: request`, next to the route's record. It is written with `audit.RecordAncillary`, so it never stands in for the route's record: the request's record says what was changed, and the restart record says that pods rolled, in which environment, and which variables. Deploy and promote are not recorded as restarts: `agent:deploy` and `agent:promote` already describe them.
+
+Restarts issue no credential and are frequent, so the record is fail-open: a restart never waits on the audit sink.
 
 ## Action reference
 
@@ -366,6 +397,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `agent:read` | read | 1 info | — |
 | `agent:remove-a2a-proxy` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
 | `agent:remove-card-source` | config | 2 notice | `agentName` |
+| `agent:restart` | deployment | 2 notice | `addedVariables`, `agentName`, `cause`, `causeName`, `change`, `changedFiles`, `changedVariables`, `environment`, `removedVariables` |
 | `agent:set-a2a-proxy` | credential | 4 critical | `agentName`, `upstreamAuthChanged`, `upstreamAuthHeader` |
 | `agent:set-card-source` | config | 1 info | `agentName`, `sourceUrl` |
 | `api-key:create` | credential | 4 critical | `expiresAt`, `gatewayConnected`, `gatewayCount`, `keyName`, `ownerName`, `ownerType` |
@@ -1054,6 +1086,50 @@ Deploys through MCP (`deploy_agent`) additionally produce a bare wrapper record 
       "isProduction": true,
       "sourceEnv": "staging",
       "targetEnv": "production"
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><code>agent:restart</code> — RecordAncillary · `clients/openchoreosvc/client/restart_audit.go:95`</summary>
+
+The identity reconciler injecting a newly provisioned credential into a deployed agent, with no request behind it. From a request, the actor is the user and the record carries the request's `correlationId`, `requestMethod` and `requestPath`.
+
+```json
+{
+  "log_type": "audit",
+  "event": {
+    "eventId": "87b3970f-c1e4-4df4-befd-9dc02834dcfc",
+    "schemaVersion": 1,
+    "occurredAt": "2026-09-25T08:13:37Z",
+    "action": "agent:restart",
+    "actionClass": "deployment",
+    "severity": 2,
+    "actorType": "system",
+    "actorId": "system:agent-thunder-reconciler",
+    "onBehalfOf": "8c1f04b2-7e39-4a6d-9f5b-2d0ae83c1147",
+    "surface": "system",
+    "correlationId": "-",
+    "ouId": "ou-9f2",
+    "resourceType": "agent",
+    "resourceId": "checkout-agent",
+    "resourceName": "checkout-agent",
+    "projectName": "payments",
+    "environment": "production",
+    "outcome": "success",
+    "details": {
+      "addedVariables": [
+        "AMP_AGENTID_CLIENT_ID",
+        "AMP_AGENTID_CLIENT_SECRET",
+        "AMP_AGENTID_TOKEN_ENDPOINT"
+      ],
+      "agentName": "checkout-agent",
+      "cause": "identity-provisioned",
+      "change": "env-vars",
+      "environment": "production"
     }
   }
 }

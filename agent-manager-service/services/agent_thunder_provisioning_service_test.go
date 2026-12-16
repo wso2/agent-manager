@@ -32,6 +32,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
@@ -2770,7 +2771,7 @@ func TestReconcileWorkloadInjection_NoInjectorConfigured_LogsWarningInsteadOfSil
 
 	reconcileWorkloadInjection(context.Background(), nil, models.AgentThunderClient{
 		AgentName: "my-agent", EnvironmentName: "staging", ProvisioningType: models.AgentProvisioningTypeInternal,
-	}, logger)
+	}, audit.CauseIdentityReconciled, logger)
 
 	logged := buf.String()
 	assert.Contains(t, logged, "level=WARN")
@@ -2783,7 +2784,7 @@ func TestReconcileWorkloadInjection_ExternalAgent_NoInjectorConfigured_NoWarning
 
 	reconcileWorkloadInjection(context.Background(), nil, models.AgentThunderClient{
 		AgentName: "my-agent", EnvironmentName: "staging", ProvisioningType: models.AgentProvisioningTypeExternal,
-	}, logger)
+	}, audit.CauseIdentityReconciled, logger)
 
 	assert.Empty(t, buf.String(), "external agents are never injected regardless of injector configuration — no warning expected")
 }

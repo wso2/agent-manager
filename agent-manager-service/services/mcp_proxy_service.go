@@ -35,6 +35,7 @@ import (
 	"github.com/jackc/pgx/v5/pgconn"
 	"gorm.io/gorm"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/client"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/thundersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -689,6 +690,8 @@ func (s *MCPProxyService) Update(ctx context.Context, orgUUID, proxyID string, r
 // error from Update — it's logged and the corresponding agent simply picks up the change
 // on its next deploy/promote/rotation instead.
 func (s *MCPProxyService) refreshAgentsBoundToProxy(ctx context.Context, proxy *models.MCPProxy, orgUUID string) {
+	// Each agent this rolls gets a restart record naming the server whose update caused it.
+	ctx = audit.WithCause(ctx, audit.CauseMCPServerUpdated, mcpProxyHandle(proxy))
 	mappings, err := s.envMCPMappingRepo.ListByMCPProxy(ctx, proxy.UUID)
 	if err != nil {
 		s.logger.Warn("Failed to list agent bindings for scope refresh", "proxyUUID", proxy.UUID, "error", err)
