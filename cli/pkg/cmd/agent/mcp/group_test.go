@@ -30,7 +30,7 @@ func Test_NewMCPCmd_registersSubcommands(t *testing.T) {
 	if cmd.Use != "mcp" {
 		t.Errorf("Use = %q, want mcp", cmd.Use)
 	}
-	want := map[string]bool{"list": false, "get": false, "set": false, "unset": false}
+	want := map[string]bool{"list": false, "show": false, "create": false, "update": false, "delete": false, "set": false, "unset": false}
 	for _, c := range cmd.Commands() {
 		if _, ok := want[c.Name()]; ok {
 			want[c.Name()] = true

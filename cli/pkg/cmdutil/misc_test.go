@@ -228,6 +228,12 @@ func TestCompleteLLMProvidersTemplatesGateways(t *testing.T) {
 	if got := CompleteLLMProviderTemplates(cmd, f); !reflect.DeepEqual(got, []string{"anthropic", "openai"}) {
 		t.Errorf("CompleteLLMProviderTemplates = %v (want sorted)", got)
 	}
+	if got := CompleteMCPServers(cmd, f); !reflect.DeepEqual(got, []string{"github", "slack"}) {
+		t.Errorf("CompleteMCPServers = %v (want sorted)", got)
+	}
+	if got := CompleteMCPProxies(cmd, f); !reflect.DeepEqual(got, []string{"docs-proxy", "gh-proxy"}) {
+		t.Errorf("CompleteMCPProxies = %v (want sorted)", got)
+	}
 	// The fake platform has no gateway routes: 404 => nil, not a panic.
 	if got := CompleteGateways(cmd, f); got != nil {
 		t.Errorf("gateways on 404 = %v", got)
@@ -240,6 +246,7 @@ func TestCompleteAIGatewayCompletions_NoOrgOrNoClient(t *testing.T) {
 	noOrg := &Factory{Config: func() (*config.Config, error) { return &config.Config{}, nil }}
 	for name, fn := range map[string]func(*cobra.Command, *Factory) []string{
 		"providers": CompleteLLMProviders, "templates": CompleteLLMProviderTemplates, "gateways": CompleteGateways,
+		"mcp servers": CompleteMCPServers, "mcp proxies": CompleteMCPProxies,
 	} {
 		if got := fn(cmd, noOrg); got != nil {
 			t.Errorf("%s without org = %v", name, got)

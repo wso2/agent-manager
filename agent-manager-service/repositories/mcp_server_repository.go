@@ -453,6 +453,20 @@ func mcpServerCredential(ctx context.Context, db *gorm.DB, secrets *SecretStore,
 	return &s, value, err
 }
 
+// mcpServerSecretID is the id of the secret holding the server's upstream credential, nil when it has none. A
+// server the organization does not have is modkit.ErrNotFound.
+func mcpServerSecretID(ctx context.Context, db *gorm.DB, orgID, id uuid.UUID) (*uuid.UUID, error) {
+	var s models.MCPServer
+	err := db.WithContext(ctx).Select("id", "secret_id").Where("org_id = ? AND id = ?", orgID, id).First(&s).Error
+	if errors.Is(err, gorm.ErrRecordNotFound) {
+		return nil, modkit.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return s.SecretID, nil
+}
+
 // serverChanges names the locked fields in changes against the stored server.
 func serverChanges(s *models.MCPServer, in MCPServerInput) []string {
 	var fields []string

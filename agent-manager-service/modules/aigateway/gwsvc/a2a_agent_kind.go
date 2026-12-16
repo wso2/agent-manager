@@ -220,7 +220,8 @@ func (k *A2AAgentKind) externalOrigin(ctx context.Context, env a2aAgentEnv) (*a2
 	if err != nil {
 		return nil, err
 	}
-	if current.ID != proxy.ID || !current.UpdatedAt.Equal(proxy.UpdatedAt) || currentURL != cardURL {
+	if current.ID != proxy.ID || !current.UpdatedAt.Equal(proxy.UpdatedAt) || currentURL != cardURL ||
+		current.UpstreamAuthHeader != proxy.UpstreamAuthHeader || current.UpstreamAuthSecret != proxy.UpstreamAuthSecret {
 		return nil, errors.New("A2A origin changed while reading its credential")
 	}
 	origin.header = &A2ACardFetchHeader{Name: proxy.UpstreamAuthHeader, Value: value}

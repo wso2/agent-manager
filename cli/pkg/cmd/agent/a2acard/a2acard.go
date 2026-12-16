@@ -14,7 +14,7 @@
 // specific language governing permissions and limitations
 // under the License.
 
-// Package a2acard holds the card-source flow shared by agent card set and agent create.
+// Package a2acard holds the card-source flow shared by agent card update and agent create.
 package a2acard
 
 import (
