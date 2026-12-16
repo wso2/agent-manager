@@ -192,12 +192,13 @@ func (p *LLMProxyProvisioner) ProvisionProxy(ctx context.Context, params Provisi
 		Description: params.Description,
 		ProjectUUID: params.ProjectUUID,
 		Configuration: models.LLMProxyConfig{
-			Name:     params.ProxyName,
-			Version:  models.DefaultProxyVersion,
-			Context:  &contextPath,
-			Provider: provider.UUID.String(),
-			Policies: params.Policies,
-			Security: proxyIngressForConsumer(provider, params.MonitorIngress),
+			Name:           params.ProxyName,
+			Version:        models.DefaultProxyVersion,
+			Context:        &contextPath,
+			Provider:       provider.UUID.String(),
+			Policies:       params.Policies,
+			Security:       proxyIngressForConsumer(provider, params.MonitorIngress),
+			MonitorIngress: params.MonitorIngress,
 		},
 	}
 

@@ -1369,8 +1369,11 @@ func (s *LLMProviderService) syncProxyAuthHeader(
 	proxyService *LLMProxyService,
 	proxyDeploymentService *LLMProxyDeploymentService,
 ) (bool, error) {
-	monitor := false
-	if s.monitorMappingRepo != nil {
+	// The provisioning marker is already durable when the proxy first becomes
+	// visible to this sync. The mapping may not have been committed yet.
+	// Fall back to the mapping for monitor proxies created before the marker.
+	monitor := proxy.Configuration.MonitorIngress
+	if !monitor && s.monitorMappingRepo != nil {
 		consumers, err := s.monitorMappingRepo.ListMonitorConsumersByProxyUUIDs(ctx, []uuid.UUID{proxy.UUID})
 		if err != nil {
 			return false, fmt.Errorf("failed to identify monitor proxy %s: %w", proxy.Handle, err)
