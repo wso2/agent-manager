@@ -1004,8 +1004,6 @@ function Usages({ budget, orgName }: { budget: Budget; orgName?: string }) {
   );
 }
 
-// How the server names the one entry that sums the API keys the viewer is not shown.
-
 interface UsageRow {
   key: string;
   label: string;
