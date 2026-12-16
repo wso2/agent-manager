@@ -896,6 +896,14 @@
                   "title": "resultUploadsPerHour",
                   "type": "integer"
                 },
+                "scansPerHour": {
+                  "default": 10,
+                  "description": "How many platform scans (Scan now) an organization can start in an hour (SHADOW_AGENTS_SCANS_PER_HOUR). One more is answered 429 with Retry-After. Each pod keeps its own count.",
+                  "minimum": 1,
+                  "required": [],
+                  "title": "scansPerHour",
+                  "type": "integer"
+                },
                 "maxStoredAgents": {
                   "default": 50000,
                   "description": "How many discovered agents an organization can store, once for each source that found an agent, present or not (SHADOW_AGENTS_MAX_STORED_AGENTS). At or above it, inventory uploads and scan results uploads and publishes are answered 409; platform scans are never refused.",

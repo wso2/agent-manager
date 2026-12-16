@@ -225,6 +225,9 @@ var (
 	// refused because its organization made as many as it may this hour.
 	// Maps to 429.
 	ErrShadowResultUploadLimit = errors.New("too many scan result uploads")
+	// ErrShadowScanLimit is a platform scan (Scan now) refused because its
+	// organization started as many as it may this hour. Maps to 429.
+	ErrShadowScanLimit = errors.New("too many scans")
 	// ErrShadowStoredAgentsLimit is an inventory upload, or a scan results
 	// upload or publish, refused because its organization stores as many
 	// discovered agents as it may. Waiting does not help, so it maps to 409.

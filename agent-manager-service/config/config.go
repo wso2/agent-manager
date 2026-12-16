@@ -182,6 +182,10 @@ type Config struct {
 	// to the route's limit, and discarded. An upload answered 503 as busy
 	// does not count.
 	ShadowAgentsResultUploadsPerHour int
+	// ShadowAgentsScansPerHour is how many platform scans (Scan now) an
+	// organization may start in an hour, in one server process
+	// (SHADOW_AGENTS_SCANS_PER_HOUR, default 10). One more is answered 429.
+	ShadowAgentsScansPerHour int
 	// ShadowAgentsMaxStoredAgents is how many discovered agents (finding
 	// rows, one for each source that found an agent, present or not) an
 	// organization may store before an inventory upload or a scan results

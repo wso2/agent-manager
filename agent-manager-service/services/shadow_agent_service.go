@@ -136,7 +136,9 @@ type ShadowAgentService interface {
 	CancelRunnerScan(ctx context.Context, ouID string, scanID uuid.UUID) (*models.ShadowScan, error)
 
 	// CreateScan queues a scan of the given connections, or of every
-	// connection when none is given.
+	// connection when none is given. It fails with utils.ErrShadowScanLimit
+	// when the organization has started SHADOW_AGENTS_SCANS_PER_HOUR scans
+	// this hour.
 	CreateScan(ctx context.Context, ouID string, connectionIDs []uuid.UUID) (*models.ShadowScan, error)
 	// ListScans returns a page of the org's scans, newest first, and the
 	// count of all its scans.
@@ -182,6 +184,8 @@ type shadowAgentService struct {
 	// organization in an hour.
 	inventoryUploads *shadowUploadCount
 	resultUploads    *shadowUploadCount
+	// scans limits the platform scans each organization starts in an hour.
+	scans *shadowScanCount
 }
 
 // NewShadowAgentService creates a ShadowAgentService. It refuses source code
@@ -1450,6 +1454,13 @@ func (s *shadowAgentService) CreateScan(
 	if len(ids) == 0 {
 		return nil, utils.ErrShadowNoConnections
 	}
+	// Only a scan that is created counts: a request refused because a scan
+	// is already queued or running, or one that fails, does not. This is the
+	// only way a platform scan is created.
+	perOrg := max(config.GetConfig().ShadowAgentsScansPerHour, 1)
+	if err := s.scans.check(perOrg, ouID, s.now()); err != nil {
+		return nil, err
+	}
 	scan := &models.ShadowScan{
 		ID:            uuid.New(),
 		OUID:          ouID,
@@ -1465,6 +1476,7 @@ func (s *shadowAgentService) CreateScan(
 		}
 		return nil, fmt.Errorf("failed to queue the scan: %w", err)
 	}
+	s.scans.record(ouID, s.now())
 	return scan, nil
 }
 

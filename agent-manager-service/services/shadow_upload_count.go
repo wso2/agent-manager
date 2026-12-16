@@ -44,11 +44,43 @@ func (c *shadowUploadCount) take(perOrg int, what string, limitErr error, ouID s
 	if ok {
 		return nil
 	}
-	// Rounded up to the minute, so a retry at that time is not refused.
-	retry := ends.UTC().Add(time.Minute - time.Nanosecond).Truncate(time.Minute)
 	return &utils.ShadowLimitError{Sentinel: limitErr, Message: fmt.Sprintf(
 		"This organization uploaded %d %s in the last hour, the most it can. Try again after %s.",
-		perOrg, what, retry.Format("15:04 UTC")), RetryAfter: ends.Sub(now)}
+		perOrg, what, shadowRetryAt(ends)), RetryAfter: ends.Sub(now)}
+}
+
+// shadowRetryAt is when an hourly count that ends at ends lets a request
+// through, rounded up to the minute so a retry at that time is not refused.
+func shadowRetryAt(ends time.Time) string {
+	return ends.UTC().Add(time.Minute - time.Nanosecond).Truncate(time.Minute).Format("15:04 UTC")
+}
+
+// shadowScanCount counts the platform scans started in the current hour, per
+// organization, in this process. Make it with newShadowScanCount.
+type shadowScanCount struct{ windowCount }
+
+// newShadowScanCount returns an hourly scan count.
+func newShadowScanCount() *shadowScanCount {
+	return &shadowScanCount{windowCount{window: time.Hour}}
+}
+
+// check fails with a *utils.ShadowLimitError for utils.ErrShadowScanLimit
+// when ouID has started perOrg scans this hour at now; its message names the
+// limit and when to try again. It counts nothing: record counts a scan once
+// it is created.
+func (c *shadowScanCount) check(perOrg int, ouID string, now time.Time) error {
+	ends, ok := c.checkOrg(perOrg, ouID, now)
+	if ok {
+		return nil
+	}
+	return &utils.ShadowLimitError{Sentinel: utils.ErrShadowScanLimit, Message: fmt.Sprintf(
+		"This organization started %d scans in the last hour, the most it can. Try again after %s.",
+		perOrg, shadowRetryAt(ends)), RetryAfter: ends.Sub(now)}
+}
+
+// record counts one scan of ouID, created at now.
+func (c *shadowScanCount) record(ouID string, now time.Time) {
+	c.addOrg(ouID, now)
 }
 
 // CountInventoryUpload counts one inventory file upload of ouID, before its

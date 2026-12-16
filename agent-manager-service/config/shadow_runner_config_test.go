@@ -407,7 +407,11 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "")
 	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "")
 	t.Setenv("SHADOW_AGENTS_MAX_STORED_AGENTS", "")
+	t.Setenv("SHADOW_AGENTS_SCANS_PER_HOUR", "")
 	loadEnvs()
+	if config.ShadowAgentsScansPerHour != 10 {
+		t.Errorf("ShadowAgentsScansPerHour = %d, want 10 by default", config.ShadowAgentsScansPerHour)
+	}
 	if config.ShadowAgentsMaxStoredAgents != 50000 {
 		t.Errorf("ShadowAgentsMaxStoredAgents = %d, want 50000 by default", config.ShadowAgentsMaxStoredAgents)
 	}
@@ -421,7 +425,11 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 	t.Setenv("SHADOW_AGENTS_INVENTORY_UPLOADS_PER_HOUR", "4")
 	t.Setenv("SHADOW_AGENTS_RESULT_UPLOADS_PER_HOUR", "50")
 	t.Setenv("SHADOW_AGENTS_MAX_STORED_AGENTS", "1000")
+	t.Setenv("SHADOW_AGENTS_SCANS_PER_HOUR", "25")
 	loadEnvs()
+	if config.ShadowAgentsScansPerHour != 25 {
+		t.Errorf("ShadowAgentsScansPerHour = %d, want 25", config.ShadowAgentsScansPerHour)
+	}
 	if config.ShadowAgentsMaxStoredAgents != 1000 {
 		t.Errorf("ShadowAgentsMaxStoredAgents = %d, want 1000", config.ShadowAgentsMaxStoredAgents)
 	}
@@ -435,24 +443,25 @@ func TestLoadEnvs_ShadowAgentsUploadLimits(t *testing.T) {
 
 func TestValidateShadowAgentsUploadLimits(t *testing.T) {
 	for _, tc := range []struct {
-		inventory, results, stored int
-		wantErrs                   int
+		inventory, results, stored, scans int
+		wantErrs                          int
 	}{
-		{10, 30, 50000, 0},
-		{1, 1, 1, 0},
-		{0, 30, 50000, 1},
-		{10, 0, 50000, 1},
-		{10, 30, 0, 1},
-		{-1, -1, -1, 3},
+		{10, 30, 50000, 10, 0},
+		{1, 1, 1, 1, 0},
+		{0, 30, 50000, 10, 1},
+		{10, 0, 50000, 10, 1},
+		{10, 30, 0, 10, 1},
+		{10, 30, 50000, 0, 1},
+		{-1, -1, -1, -1, 4},
 	} {
 		r := &configReader{}
 		validateShadowAgentsUploadLimits(&Config{
 			ShadowAgentsInventoryUploadsPerHour: tc.inventory, ShadowAgentsResultUploadsPerHour: tc.results,
-			ShadowAgentsMaxStoredAgents: tc.stored,
+			ShadowAgentsMaxStoredAgents: tc.stored, ShadowAgentsScansPerHour: tc.scans,
 		}, r)
 		if len(r.errors) != tc.wantErrs {
-			t.Errorf("inventory %d, results %d, stored %d: errors = %v, want %d",
-				tc.inventory, tc.results, tc.stored, r.errors, tc.wantErrs)
+			t.Errorf("inventory %d, results %d, stored %d, scans %d: errors = %v, want %d",
+				tc.inventory, tc.results, tc.stored, tc.scans, r.errors, tc.wantErrs)
 		}
 	}
 }
