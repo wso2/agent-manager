@@ -131,7 +131,8 @@ func (c *gatewayInternalController) GetLLMProvider(w http.ResponseWriter, r *htt
 }
 
 // GetLLMProviderTemplate handles GET /api/internal/v1/llm-provider-templates/{templateHandle}.
-// A gateway fetches it when it deploys a provider whose template it does not hold. It answers with a ZIP holding
+// A gateway fetches it on an llmprovidertemplate.created or .updated event (sent when the template changes, and
+// before each deploy of a provider that uses it) and on its full sync. It answers with a ZIP holding
 // one entry, llm-provider-template-{handle}.yaml: the organization's custom template as an LlmProviderTemplate.
 // The organization is the authenticated gateway's; built-in and unknown handles are 404.
 func (c *gatewayInternalController) GetLLMProviderTemplate(w http.ResponseWriter, r *http.Request) {

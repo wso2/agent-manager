@@ -17,9 +17,11 @@
 package services
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 
 	"gorm.io/gorm"
 
@@ -32,16 +34,22 @@ import (
 type LLMProviderTemplateService struct {
 	templateRepo  repositories.LLMProviderTemplateRepository
 	templateStore *LLMTemplateStore
+	gatewayRepo   repositories.GatewayRepository
+	gatewayEvents *GatewayEventsService
 }
 
 // NewLLMProviderTemplateService creates a new LLM provider template service
 func NewLLMProviderTemplateService(
 	templateRepo repositories.LLMProviderTemplateRepository,
 	templateStore *LLMTemplateStore,
+	gatewayRepo repositories.GatewayRepository,
+	gatewayEvents *GatewayEventsService,
 ) *LLMProviderTemplateService {
 	return &LLMProviderTemplateService{
 		templateRepo:  templateRepo,
 		templateStore: templateStore,
+		gatewayRepo:   gatewayRepo,
+		gatewayEvents: gatewayEvents,
 	}
 }
 
@@ -87,6 +95,7 @@ func (s *LLMProviderTemplateService) Create(ouID, createdBy string, template *mo
 	if err := s.templateRepo.Create(template); err != nil {
 		return nil, fmt.Errorf("failed to create template: %w", err)
 	}
+	s.notifyGateways(ouID, LLMProviderTemplateCreatedEvent, template.Handle)
 
 	// Fetch created template
 	created, err := s.templateRepo.GetByHandle(template.Handle, ouID)
@@ -236,6 +245,7 @@ func (s *LLMProviderTemplateService) Update(ouID, templateID string, updates *mo
 		}
 		return nil, fmt.Errorf("failed to update template: %w", err)
 	}
+	s.notifyGateways(ouID, LLMProviderTemplateUpdatedEvent, templateID)
 
 	// Fetch updated template
 	updated, err := s.templateRepo.GetByHandle(templateID, ouID)
@@ -276,8 +286,28 @@ func (s *LLMProviderTemplateService) Delete(ouID, templateID string) error {
 		}
 		return fmt.Errorf("failed to delete template: %w", err)
 	}
+	s.notifyGateways(ouID, LLMProviderTemplateDeletedEvent, templateID)
 
 	return nil
+}
+
+// notifyGateways tells every gateway in the organization that a custom template changed, so a gateway that holds
+// the template fetches the new copy (or drops it) and re-applies the providers built from it. A gateway that misses
+// the event gets the template before its next deploy of a provider that uses it (LLMProviderKind's prerequisite
+// event), or from its full sync on startup. Failures are logged: the template change itself is already saved.
+func (s *LLMProviderTemplateService) notifyGateways(ouID, eventType, handle string) {
+	gateways, err := s.gatewayRepo.GetByOrganizationID(context.Background(), ouID)
+	if err != nil {
+		slog.Warn("Failed to list gateways for an LLM provider template event",
+			"ouID", ouID, "templateHandle", handle, "type", eventType, "error", err)
+		return
+	}
+	for _, gw := range gateways {
+		if err := s.gatewayEvents.BroadcastLLMProviderTemplateEvent(gw.UUID.String(), eventType, handle); err != nil {
+			slog.Warn("Failed to send an LLM provider template event to a gateway",
+				"gatewayID", gw.UUID, "templateHandle", handle, "type", eventType, "error", err)
+		}
+	}
 }
 
 // serializeConfiguration serializes the template configuration fields into the Configuration JSON field

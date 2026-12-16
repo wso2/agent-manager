@@ -17,6 +17,7 @@
 package services
 
 import (
+	"context"
 	"errors"
 	"testing"
 
@@ -52,7 +53,9 @@ func acmeTemplateRow() *models.LLMProviderTemplate {
 func newTemplateManifestService(repo *repomocks.LLMProviderTemplateRepositoryMock) *LLMProviderTemplateService {
 	store := NewLLMTemplateStore()
 	store.Load(resources.BuiltInLLMProviderTemplates)
-	return NewLLMProviderTemplateService(repo, store)
+	return NewLLMProviderTemplateService(repo, store, &repomocks.GatewayRepositoryMock{
+		GetByOrganizationIDFunc: func(context.Context, string) ([]*models.Gateway, error) { return []*models.Gateway{}, nil },
+	}, NewGatewayEventsService(&recordingEventHub{}))
 }
 
 type renderedTemplateManifest struct {
