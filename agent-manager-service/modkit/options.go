@@ -204,6 +204,22 @@ type Secrets interface {
 	In(tx *gorm.DB) Secrets
 }
 
+// SecretVersioner is implemented by Secrets that can say which version of a path's value is stored without opening
+// the vault that protects it. Version returns a tag that changes whenever the value at path is written, and
+// ErrNotFound when path holds none. It reads SQL only, so it answers while the vault is unreachable.
+type SecretVersioner interface {
+	Version(ctx context.Context, orgID, path string) (string, error)
+}
+
+// SecretCreator is implemented by Secrets that can store a path's first value atomically, for a value every replica
+// must agree on, such as a key generated on first use.
+type SecretCreator interface {
+	// Create stores value at path unless path holds one, and returns what path holds afterwards: value, or what a
+	// concurrent Create stored first. Concurrent Creates of one path all return the same value. Like Put, it needs
+	// Prepare first when called inside a transaction under an external vault.
+	Create(ctx context.Context, orgID, path, value string) (string, error)
+}
+
 // WithSecretTransaction runs a retry-safe transaction when the paths of its secret writes are resolved by SQL.
 // The host may roll back and replay fn after staging a credential outside the transaction.
 // Secret paths and values must stay stable across replays.

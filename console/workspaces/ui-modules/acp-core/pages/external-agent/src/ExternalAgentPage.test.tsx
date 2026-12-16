@@ -25,14 +25,25 @@ type MutateOptions = { onSuccess?: (data: unknown) => void; onError?: (e: unknow
 
 const hoisted = vi.hoisted(() => ({
   canCreate: true,
+  gateway: false,
   create: { mutate: vi.fn(), isPending: false, error: null as unknown },
   generateName: vi.fn(),
   generating: false,
 }));
 
 vi.mock("@agent-management-platform/api-client", () => ({
+  useListIdentityProviders: () => ({
+    data: { list: [{ displayName: "Example", issuer: "https://idp.example.com" }] },
+    isLoading: false,
+    error: null,
+    refetch: vi.fn(),
+  }),
   useCreateAgent: () => hoisted.create,
   useGenerateResourceName: () => ({ mutate: hoisted.generateName, isPending: hoisted.generating }),
+}));
+vi.mock("@agent-management-platform/views", async (importOriginal) => ({
+  ...(await importOriginal<object>()),
+  useIsUIModuleInstalled: () => hoisted.gateway,
 }));
 vi.mock("@agent-management-platform/feature-management", () => ({
   useFeatureAccess: () => hoisted.canCreate,
@@ -103,6 +114,7 @@ const registerButton = () => screen.getByRole("button", { name: "Register" });
 beforeEach(() => {
   vi.clearAllMocks();
   hoisted.canCreate = true;
+  hoisted.gateway = false;
   hoisted.generating = false;
   hoisted.create = { mutate: vi.fn(), isPending: false, error: null };
   hoisted.generateName.mockImplementation((body: { displayName: string }, opts: MutateOptions) =>
@@ -124,6 +136,9 @@ describe("ExternalAgentPage", () => {
     expect(screen.getByText("Register an Externally-Hosted Agent")).toBeInTheDocument();
     expect(screen.getByText("Back to add new agent")).toBeInTheDocument();
     expect(registerButton()).toBeDisabled();
+    expect(
+      screen.queryByText(/Name must be|Handle must be/),
+    ).not.toBeInTheDocument();
   });
 
   it("generates the agent handle from the name in this project", async () => {
@@ -182,6 +197,35 @@ describe("ExternalAgentPage", () => {
     ).toBeInTheDocument();
   });
 
+  it("registers identifying claims with the selected trusted provider", async () => {
+    hoisted.gateway = true;
+    renderPage();
+    fireEvent.change(nameInput(), { target: { value: "Support Bot" } });
+    await waitFor(() => expect(handleInput()).toHaveValue("support-bot"));
+    fireEvent.click(
+      screen.getByRole("switch", { name: "Agent identity (optional)" }),
+    );
+    expect(registerButton()).toBeDisabled();
+    fireEvent.mouseDown(
+      screen.getByRole("combobox", { name: "Identity provider" }),
+    );
+    fireEvent.click(
+      await screen.findByRole("option", {
+        name: "Example",
+      }),
+    );
+    fireEvent.change(screen.getByRole("textbox", { name: "Value 1" }), {
+      target: { value: " agent-one " },
+    });
+    await waitFor(() => expect(registerButton()).toBeEnabled());
+    fireEvent.click(registerButton());
+    expect(hoisted.create.mutate.mock.calls[0][0].body.identity).toEqual({
+      source: "trusted_idp",
+      issuer: "https://idp.example.com",
+      claims: [{ claim: "sub", value: "agent-one" }],
+    });
+  });
+
   it("stays on the form when registering fails", async () => {
     hoisted.create.mutate.mockImplementation((_body: unknown, opts: MutateOptions) =>
       opts.onError?.(new Error("conflict")),
@@ -193,8 +237,10 @@ describe("ExternalAgentPage", () => {
     await waitFor(() => expect(handleInput()).toHaveValue("support-bot"));
     fireEvent.click(registerButton());
 
-    expect(screen.getByText("Register an Externally-Hosted Agent")).toBeInTheDocument();
-    expect(consoleError).toHaveBeenCalledWith("Failed to register agent:", expect.any(Error));
+    expect(
+      screen.getByText("Register an Externally-Hosted Agent"),
+    ).toBeInTheDocument();
+    expect(consoleError).not.toHaveBeenCalled();
     consoleError.mockRestore();
   });
 

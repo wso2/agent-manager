@@ -57,6 +57,8 @@ type GatewayInternalController interface {
 	PushGatewayManifest(w http.ResponseWriter, r *http.Request)
 	PushPricing(w http.ResponseWriter, r *http.Request)
 	GetBudgets(w http.ResponseWriter, r *http.Request)
+	GetSecrets(w http.ResponseWriter, r *http.Request)
+	GetSecretValue(w http.ResponseWriter, r *http.Request)
 }
 
 type gatewayInternalController struct {
