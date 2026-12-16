@@ -74,6 +74,8 @@ type Core struct {
 	gateways   Gateways
 	now        func() time.Time
 	nudge      func()
+	// pushes folds repeated gateway:push-config records; see recordPush.
+	pushes *pushCoalescer
 }
 
 // NewCore registers kinds under their names and the artifact kinds they deploy.
@@ -85,6 +87,7 @@ func NewCore(
 		byArtifact: map[string]Kind{},
 		now:        time.Now,
 		nudge:      func() {},
+		pushes:     newPushCoalescer(pushAuditWindow),
 	}
 	for _, kind := range kinds {
 		c.kinds = append(c.kinds, kind)
@@ -442,18 +445,29 @@ func (c *Core) renderClaim(ctx context.Context, claim models.ClaimedRender) erro
 	if err == nil {
 		err = c.writeBack(ctx, kind, claim, rendered)
 		if !errors.Is(err, utils.ErrContextInUse) {
+			if !errors.Is(err, repositories.ErrRenderSuperseded) {
+				c.recordPush(ctx, pushRecord{claim: claim, operation: pushOperationDeploy, err: err})
+			}
 			return c.superseded(log, err)
 		}
 	}
 	switch {
 	case errors.Is(err, ErrRecordGone):
 		log.Info("The artifact's record is gone; undeploying the row instead of deploying it")
-		return c.superseded(log, c.abandon(ctx, kind, claim))
+		sent, abandonErr := c.abandon(ctx, kind, claim)
+		if (sent || abandonErr != nil) && !errors.Is(abandonErr, repositories.ErrRenderSuperseded) {
+			c.recordPush(ctx, pushRecord{claim: claim, operation: pushOperationUndeploy, err: abandonErr})
+		}
+		return c.superseded(log, abandonErr)
 	default:
 		outcome := renderOutcome(err, renderReason(kind, err), claim, c.cfg.AttemptBudget)
 		log.Warn("Render didn't produce a deployment", "outcome", outcome.Outcome, "attempt", claim.AttemptCount, "error", err)
 		if recordErr := c.repo.RecordRenderOutcome(ctx, claim, outcome); recordErr != nil {
 			return c.superseded(log, recordErr)
+		}
+		// A render waiting for an input it needs is not a failed push, and is retried until the input appears.
+		if outcome.Outcome != repositories.RenderWaiting {
+			c.recordPush(ctx, pushRecord{claim: claim, operation: pushOperationDeploy, outcome: &outcome, err: err})
 		}
 		return &RenderFailedError{Outcome: outcome.Outcome, Reason: outcome.Reason, Err: err}
 	}
@@ -485,14 +499,21 @@ func (c *Core) writeBack(ctx context.Context, kind Kind, claim models.ClaimedRen
 	})
 }
 
-func (c *Core) abandon(ctx context.Context, kind Kind, claim models.ClaimedRender) error {
-	return c.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
+// abandon undeploys a row whose record is gone, reporting whether an undeploy was sent to the gateway.
+func (c *Core) abandon(ctx context.Context, kind Kind, claim models.ClaimedRender) (bool, error) {
+	sent := false
+	err := c.db.WithContext(ctx).Transaction(func(tx *gorm.DB) error {
 		sendEvent, err := c.repo.AbandonRender(ctx, tx, claim)
 		if err != nil || !sendEvent {
 			return err
 		}
-		return c.publishUndeploy(ctx, tx, kind, claim.Placement)
+		if err := c.publishUndeploy(ctx, tx, kind, claim.Placement); err != nil {
+			return err
+		}
+		sent = true
+		return nil
 	})
+	return sent && err == nil, err
 }
 
 func (c *Core) publishDeploy(ctx context.Context, tx *gorm.DB, kind Kind, p models.Placement, deployment *models.Deployment) error {

@@ -327,6 +327,7 @@ The operations below emit a record describing what actually changed, not just th
 | Shadow Agent Discovery | `shadow-inventory:upload` (a signed-in user uploading a Bring your own inventory file, `POST .../shadow-agents/connections/{connectionId}/inventory`: a finished scan of the connection whose agents replace the ones it listed; the file's name and contents are never recorded, its format and agent counts are) | Fail-closed |
 | Gateways | `gateway:delete`, `gateway:set-identity-provider`, `gateway:remove-identity-provider` | Fail-closed |
 | Gateways | `gateway:create` / `:update` / `:assign-environment` / `:unassign-environment` | Fail-open |
+| Gateways | `gateway:push-config` (the reconcile worker pushing an artifact's config to a gateway, or failing to; coalesced per gateway and artifact; ancillary) | Fail-open |
 | Internal | `gateway:push-manifest`, `api-key:sync` (bulk sync, coalesced per gateway) | Fail-open |
 | Agent config | `agent-config:update` / `:delete` | Fail-open |
 | A2A card source | `agent:set-card-source` / `agent:remove-card-source` | Fail-open |
@@ -335,9 +336,10 @@ The operations below emit a record describing what actually changed, not just th
 | Monitors | `monitor:create` / `:update` / `:delete` / `:start` / `:stop` / `:rerun` | Fail-open |
 | Monitors | `monitor:run-failed` (scheduler, system actor) | Fail-open |
 
-Three of these carry detail worth calling out:
+Some of these carry detail worth calling out:
 
 - **`agent:deploy` and `agent:promote` both record the target environment and `isProduction`.** The route declares only the tier floor whatever the agent actually lands on, so the declared permission cannot tell a sandbox push from a production one — only the record can. Both flags come free: the environment-tier check (`requireEnvTier`) has already resolved the environment by the time the record is opened. `agent:promote` records both ends of the move as well.
+- **`gateway:push-config` is what the gateway was sent, not what was asked for.** Every change to an LLM provider or proxy, an MCP proxy or an agent's route reaches its gateways through the reconcile worker, which renders the config and writes it to the gateway's event outbox, often after the request has finished. One record per push names the gateway (`resourceId`, and `gatewayName` when it can be read), the artifact (`artifactKind`, `artifactId`, `artifactName`) and `operation`: `deploy`, or `undeploy` when the artifact's record is gone. A render that wrote nothing is recorded with outcome `failure` and `renderOutcome`: `retry` (it will be tried again), `give-up` (severity warning: the attempt budget ran out or the error is permanent, and the gateway keeps its old config) or `write-failed`; `attempt` says which try it was. A render waiting for an input it needs, and one a newer request superseded, are not recorded. Repeats of one gateway, artifact, operation and outcome within ten minutes are folded: the first is recorded and the next record carries `repeatCount`, so a retry loop costs one record per window. A push the worker made on its own is recorded as `system:gateway-reconciler` on the `system` surface; a render a request ran inline keeps that request's actor and route, and is ancillary, so the route's own record is kept. The rendered config holds upstream credentials and is never recorded.
 - **`agent:remove-a2a-proxy` is also written when the card source of a proxied environment is removed**, since that discards the stored upstream secret too; the card route's own `agent:remove-card-source` is written alongside it.
 - **`role:grant-permission` records the granted scopes in full.** Scope strings are identifiers, not secrets, and "alice granted SRE deploy-production" is the question the event exists to answer.
 
@@ -392,6 +394,7 @@ The registry is the source of truth (`audit/actions.go`, `audit/actions_domain.g
 | `gateway:assign-environment` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `vhost` |
 | `gateway:create` | config | 2 notice | `environment`, `gatewayName`, `gatewayType`, `vhost` |
 | `gateway:delete` | config | 3 warning | `environment`, `gatewayName`, `gatewayType`, `vhost` |
+| `gateway:push-config` | config | 1 info | `artifactId`, `artifactKind`, `artifactName`, `attempt`, `gatewayName`, `operation`, `renderOutcome` |
 | `gateway:push-manifest` | config | 1 info | `policyCount` |
 | `gateway:remove-identity-provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
 | `gateway:set-identity-provider` | credential | 4 critical | `gatewayName`, `identityProviderName`, `issuer`, `jwksUri`, `skipTlsVerify` |
@@ -1597,6 +1600,47 @@ REST scope denial. MCP denials (`mcp/tools/authz.go`) carry `tool` and no `grant
     "requiredPermission": "amp:gateway:delete",
     "details": {
       "attemptEventId": "3f2c9a1e-5b7d-4e8f-a0c6-1d9b2e4f7a35"
+    }
+  }
+}
+```
+
+</details>
+
+<details>
+<summary><code>gateway:push-config</code> — RecordAncillary · `reconcile/push_audit.go:127`</summary>
+
+The reconcile worker's fifth failed render of an LLM proxy for one gateway in ten minutes: this record, plus the four it folded.
+
+```json
+{
+  "log_type": "audit",
+  "event": {
+    "eventId": "b4d9df1c-1847-4566-8a7d-b59f5592183c",
+    "schemaVersion": 1,
+    "occurredAt": "2026-09-25T08:13:37Z",
+    "action": "gateway:push-config",
+    "actionClass": "config",
+    "severity": 1,
+    "actorType": "system",
+    "actorId": "system:gateway-reconciler",
+    "surface": "system",
+    "correlationId": "-",
+    "ouId": "ou-9f2",
+    "resourceType": "gateway",
+    "resourceId": "6d0c2f4e-1b7a-4e3d-8a59-0f2c7b9e4a11",
+    "resourceName": "prod-gateway",
+    "outcome": "failure",
+    "errorMessage": "context deadline exceeded",
+    "details": {
+      "artifactId": "3f6a2b1c-8d4e-4f7a-9b2c-1e5d7a9c3b20",
+      "artifactKind": "LlmProxy",
+      "artifactName": "checkout-agent-openai-proxy",
+      "attempt": 3,
+      "gatewayName": "prod-gateway",
+      "operation": "deploy",
+      "renderOutcome": "retry",
+      "repeatCount": 4
     }
   }
 }

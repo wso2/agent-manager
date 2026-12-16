@@ -165,6 +165,12 @@ const (
 	ActionDeploymentSync      Action = "deployment:sync"
 	ActionArtifactCheckExists Action = "artifact:check-exists"
 
+	// ActionGatewayPushConfig is the reconcile worker pushing an artifact's
+	// rendered config to a gateway (an LLM provider or proxy, an MCP proxy, an
+	// agent's route), or undeploying it, or a render that failed to produce it.
+	// Coalesced per gateway, artifact and outcome.
+	ActionGatewayPushConfig Action = "gateway:push-config"
+
 	// Score publishing by the evaluation job.
 	ActionMonitorScorePublish Action = "monitor-score:publish"
 
@@ -631,6 +637,24 @@ func init() {
 	Register(ActionGatewayPushManifest, ClassConfig, SeverityInfo)
 	RegisterDetailSchema(ActionGatewayPushManifest, map[string]FieldKind{
 		"policyCount": KindCount,
+	})
+
+	// Every config change reaches a gateway this way, so a push is routine and
+	// info; a render given up is raised to a warning at the emit site, since
+	// the gateway keeps its old config. The rendered config holds upstream
+	// credentials and is never recorded: only what was pushed, and where.
+	Register(ActionGatewayPushConfig, ClassConfig, SeverityInfo)
+	RegisterDetailSchema(ActionGatewayPushConfig, map[string]FieldKind{
+		"gatewayName":  KindName,
+		"artifactKind": KindEnum,
+		"artifactId":   KindIdentifier,
+		"artifactName": KindName,
+		// deploy or undeploy.
+		"operation": KindEnum,
+		// For a render that wrote nothing: retry, give-up or write-failed, and
+		// which attempt it was.
+		"renderOutcome": KindEnum,
+		"attempt":       KindCount,
 	})
 
 	// A read of deployment content that carries upstream secrets, so a notice
