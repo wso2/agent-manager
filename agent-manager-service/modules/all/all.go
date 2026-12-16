@@ -19,7 +19,8 @@
 package all
 
 import (
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"     // the AI Gateway
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"         // the AI Hub: portal subscriptions and publishing to API portals
-	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability" // traces
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aigateway"         // the AI Gateway
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/aihub"             // the AI Hub: portal subscriptions and publishing to API portals
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/observability"     // traces
+	_ "github.com/wso2/agent-manager/agent-manager-service/modules/shadowaidiscovery" // finds agents run outside Agent Manager
 )
