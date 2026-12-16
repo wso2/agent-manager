@@ -16,10 +16,9 @@
 
 """List and download the repositories of a GitHub organization or user.
 
-Works with github.com, GHE.com (``https://api.<name>.ghe.com``) and GitHub
-Enterprise Server (``https://<host>/api/v3``), which share the REST paths. The
-token goes only to the API's origin: a next-page link elsewhere is refused, and
-the HTTP client drops it on the redirect to the archive download host.
+Works with github.com. The token goes only to the API's origin: a next-page
+link elsewhere is refused, and the HTTP client drops it on the redirect to the
+archive download host.
 """
 
 import re

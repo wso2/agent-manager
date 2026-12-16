@@ -33,6 +33,7 @@ from amp_shadow_runner.config import (
     MAX_REPOSITORIES,
     ConfigError,
     ScanConfig,
+    agent_manager_env,
     build_scan_config,
 )
 from amp_shadow_runner.exitcodes import ExitCode
@@ -370,3 +371,29 @@ def test_cli_prints_only_the_message(monkeypatch: pytest.MonkeyPatch, capsys: py
     out, err = capsys.readouterr()
     assert err.startswith("amp-shadow-runner: Cannot write the scan report to /nonexistent-amp-out")
     assert token not in out + err
+
+
+def test_agent_manager_env_asks_for_the_token_only_when_it_is_not_set() -> None:
+    token = _token(NOW + 3600)
+    asked: list[str] = []
+
+    def ask(amp_url: str) -> str:
+        asked.append(amp_url)
+        return token
+
+    got = agent_manager_env({"AMP_URL": AMP_URL + "/"}, now=lambda: NOW, ask_token=ask)
+    assert got == (AMP_URL, token, datetime.fromtimestamp(NOW + 3600, UTC))
+    assert asked == [AMP_URL]
+
+    exported = _token(NOW + 1800)
+    got = agent_manager_env({"AMP_URL": AMP_URL, "AMP_SCAN_TOKEN": exported}, now=lambda: NOW, ask_token=ask)
+    assert got[1] == exported
+    assert asked == [AMP_URL], "an exported token is used without asking"
+
+    with pytest.raises(ConfigError, match="AMP_SCAN_TOKEN is not set"):
+        agent_manager_env({"AMP_URL": AMP_URL}, now=lambda: NOW)
+
+
+def test_an_asked_token_needs_the_lifetime_left() -> None:
+    with pytest.raises(ScanTokenError):
+        agent_manager_env({"AMP_URL": AMP_URL}, min_seconds=60, now=lambda: NOW, ask_token=lambda _: _token(NOW + 30))

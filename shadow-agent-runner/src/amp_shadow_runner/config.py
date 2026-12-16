@@ -199,11 +199,13 @@ def agent_manager_env(
     *,
     min_seconds: int = DEFAULT_MIN_SECONDS,
     now: Callable[[], float] = time.time,
+    ask_token: Callable[[str], str] | None = None,
 ) -> tuple[str, str, datetime]:
     """Return ``AMP_URL`` (checked, no trailing slash), ``AMP_SCAN_TOKEN`` and the token's expiry.
 
-    ``env`` defaults to ``os.environ``. Raises ConfigError for an unset or unusable variable, and
-    ScanTokenError when the token has under ``min_seconds`` left or cannot be read.
+    ``env`` defaults to ``os.environ``. When ``AMP_SCAN_TOKEN`` is not set, ``ask_token`` (given ``AMP_URL``)
+    asks for the token. Raises ConfigError for an unset or unusable variable, and ScanTokenError when the
+    token has under ``min_seconds`` left or cannot be read.
     """
     env = os.environ if env is None else env
     amp_url = env.get("AMP_URL", "")
@@ -212,7 +214,9 @@ def agent_manager_env(
     amp_url = _url(amp_url, "AMP_URL")
     token = env.get("AMP_SCAN_TOKEN", "").strip()
     if not token:
-        raise ConfigError(f"AMP_SCAN_TOKEN is not set. {_COPY_AGAIN}")
+        if ask_token is None:
+            raise ConfigError(f"AMP_SCAN_TOKEN is not set. {_COPY_AGAIN}")
+        token = ask_token(amp_url)
     return amp_url, token, require_lifetime(token, min_seconds, now=now)
 
 
