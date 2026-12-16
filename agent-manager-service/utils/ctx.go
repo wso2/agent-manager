@@ -28,25 +28,10 @@ func CorrelationIdCtxKey() any {
 	return correlationId
 }
 
-// NoCorrelationId is what GetCorrelationId returns for a context outside any
-// request, such as a background job's.
-const NoCorrelationId = "-"
-
 func GetCorrelationId(ctx context.Context) string {
 	v, ok := ctx.Value(correlationId).(string)
 	if ok {
 		return v
 	}
-	return NoCorrelationId
-}
-
-// ContinueCorrelationId returns ctx carrying id, for work that runs later
-// outside the request that started it, such as a reconciler retry, so its logs
-// and audit records carry that request's correlation ID. A context that already
-// has a correlation ID keeps it, and an empty id leaves ctx as it is.
-func ContinueCorrelationId(ctx context.Context, id string) context.Context {
-	if id == "" || id == NoCorrelationId || GetCorrelationId(ctx) != NoCorrelationId {
-		return ctx
-	}
-	return context.WithValue(ctx, correlationId, id)
+	return "-"
 }

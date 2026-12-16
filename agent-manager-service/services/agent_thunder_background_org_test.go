@@ -32,7 +32,6 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/orgctx"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories/repomocks"
-	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // orgRecordingReader is a project pipeline reader that records the organization each read ran
@@ -181,16 +180,4 @@ func TestWithOrgContext(t *testing.T) {
 	switched := withOrgContext(withHandle, "org-b")
 	org, _ = orgctx.GetResolvedOrg(switched)
 	require.Equal(t, orgctx.ResolvedOrg{OUID: "org-b"}, org, "another organization is named, never mixed with the old handle")
-}
-
-// A reconciler retry carries the correlation ID of the request that created the
-// binding; a request keeps its own.
-func TestAgentThunderBindingContextContinuesTheCreatingCorrelationID(t *testing.T) {
-	binding := models.AgentThunderClient{OUID: "org-a", AuditCorrelationID: "id-of-create"}
-
-	retry := agentThunderBindingOrgContext(context.Background(), binding)
-	require.Equal(t, "id-of-create", utils.GetCorrelationId(retry))
-
-	request := context.WithValue(context.Background(), utils.CorrelationIdCtxKey(), "id-of-request")
-	require.Equal(t, "id-of-request", utils.GetCorrelationId(agentThunderBindingOrgContext(request, binding)))
 }

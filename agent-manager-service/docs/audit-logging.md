@@ -92,7 +92,7 @@ Every record carries these fields where they apply; empty fields are omitted.
 | `surface` | Entry point: `api` · `mcp` · `internal` · `system` · `publisher`. |
 | `sourceIp` | The leftmost `X-Forwarded-For` hop, falling back to `X-Real-IP` and then the peer address (`utils.ClientIP`). Gateway authentication failures carry the address the trusted proxies report instead (`utils.TrustedClientIP`; see [Denials](#denials)). |
 | `userAgent` | Distinguishes the console from `amctl` from a script. |
-| `correlationId` | Ties the record to the request logs; matches the `x-correlation-id` response header. Shared by every record of one operation, so it is what groups them: the route's own record, the keys and identities it issued, the build it triggered, the restarts it caused, and the reconciler's later retries of its agent identity provisioning, which carry the ID stored on the binding. Taken from the caller's `x-correlation-id` header when one is sent, otherwise generated for each request and MCP call. Background work that continues an operation, such as a reconciler retry, carries that operation's ID; other background records have `-`. |
+| `correlationId` | Ties the record to the request logs; matches the `x-correlation-id` response header. Shared by every record of one request, so it is what groups an operation: the route's own record, the keys and identities it issued, the build it triggered and the restarts it caused, including work the request hands off to finish after it returns. Taken from the caller's `x-correlation-id` header when one is sent, otherwise generated for each request and MCP call. Records the reconciler writes on its own schedule, such as a retry of agent identity provisioning, have `-`. |
 | `requestMethod` · `requestPath` | HTTP verb and the **route pattern**, never the raw URL. The one exception is `authn:failure` on the REST edge: the token is rejected before route matching, so the record carries the URL path — without its query string. |
 | `ouId` · `orgHandle` | Tenant, taken from the token — never from the URL path. |
 | `resourceType` · `resourceId` · `resourceName` | What was acted on. Names are recorded deliberately, including secret names. |
@@ -186,12 +186,6 @@ Everything in one request, across audit and application logs:
 
 ```bash
 jq 'select(.correlation_id=="c0ffee-…" or .event.correlationId=="c0ffee-…")'
-```
-
-Everything one operation did, including what background work did for it later:
-
-```bash
-jq 'select(.event.correlationId=="c0ffee-…") | {when: .event.occurredAt, action: .event.action, who: .event.actorId, outcome: .event.outcome}'
 ```
 
 ## Deployment requirements

@@ -437,10 +437,8 @@ func reconcileWorkloadInjection(ctx context.Context, injector AgentIdentityInjec
 
 // agentThunderBindingOrgContext names the binding's organization on ctx, from the trusted OU the
 // binding row carries.
-// It also gives ctx the correlation ID of the request that created the binding, so the
-// records of a retry or an identity injection the reconciler runs later group with that request.
 func agentThunderBindingOrgContext(ctx context.Context, binding models.AgentThunderClient) context.Context {
-	return utils.ContinueCorrelationId(withOrgContext(ctx, binding.OUID), binding.AuditCorrelationID)
+	return withOrgContext(ctx, binding.OUID)
 }
 
 // withOrgContext names organization ouID on ctx so the OpenChoreo client sends it as

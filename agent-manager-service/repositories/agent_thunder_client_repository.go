@@ -28,7 +28,6 @@ import (
 
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
-	"github.com/wso2/agent-manager/agent-manager-service/utils"
 )
 
 // ErrAgentThunderClientNotFound is returned when no binding exists for the given
@@ -242,11 +241,6 @@ func (r *AgentThunderClientRepo) LockBinding(ctx context.Context, key string) (f
 }
 
 func (r *AgentThunderClientRepo) Upsert(ctx context.Context, c *models.AgentThunderClient) error {
-	// The binding keeps the correlation ID of the request that created it, so the
-	// reconciler's later retries and injections carry that ID.
-	if id := utils.GetCorrelationId(ctx); c.AuditCorrelationID == "" && id != utils.NoCorrelationId {
-		c.AuditCorrelationID = id
-	}
 	// DoNothing (not DoUpdates): Upsert is only ever used to write-ahead a brand
 	// new binding. If a concurrent caller already wrote one for this
 	// (org,project,agent,environment) — e.g. the explicit provision endpoint
