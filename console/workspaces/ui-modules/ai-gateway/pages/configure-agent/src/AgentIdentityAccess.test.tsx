@@ -75,6 +75,14 @@ beforeEach(() => {
   h.source = "trusted_idp";
   h.configs.isLoading = false;
   h.configs.error = null;
+  h.configs.data.configs = [
+    {
+      envMappings: {
+        dev: { configuration: { proxyName: "ledger" } },
+        prod: { configuration: { proxyName: "ledger" } },
+      },
+    },
+  ];
   h.issuers.data = { list: [doc] };
   h.issuers.isLoading = false;
   h.issuers.error = null;
@@ -91,6 +99,24 @@ describe("Agent MCP access", () => {
     expect(screen.getAllByText("ledger")).toHaveLength(1);
     expect(screen.getByText("roles: writer or admin")).toBeInTheDocument();
     expect(screen.getByText("Valid token")).toBeInTheDocument();
+  });
+  it("keeps tool and claim columns aligned across multiple MCPs", () => {
+    h.configs.data.configs = [
+      ...h.configs.data.configs,
+      {
+        envMappings: {
+          dev: { configuration: { proxyName: "payments" } },
+          prod: { configuration: { proxyName: "payments" } },
+        },
+      },
+    ];
+    renderAccess();
+    expect(screen.getAllByRole("table")).toHaveLength(2);
+    for (const table of screen.getAllByRole("table")) {
+      expect(table).toHaveStyle({ tableLayout: "fixed", width: "100%" });
+      expect(table.querySelectorAll("th")[0]).toHaveStyle({ width: "50%" });
+      expect(table.querySelectorAll("th")[1]).toHaveStyle({ width: "50%" });
+    }
   });
   it("handles missing trust and module-owned identities", () => {
     h.issuers.data = { list: [] };

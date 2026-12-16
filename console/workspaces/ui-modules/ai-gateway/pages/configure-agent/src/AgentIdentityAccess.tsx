@@ -128,11 +128,11 @@ function ProxyAccess({
             </Alert>
           )}
           <ListingTable.Container>
-            <ListingTable density="compact">
+            <ListingTable density="compact" sx={{ width: "100%", tableLayout: "fixed" }}>
               <ListingTable.Head>
                 <ListingTable.Row>
-                  <ListingTable.Cell>Tool</ListingTable.Cell>
-                  <ListingTable.Cell>Required claims</ListingTable.Cell>
+                  <ListingTable.Cell sx={{ width: "50%" }}>Tool</ListingTable.Cell>
+                  <ListingTable.Cell sx={{ width: "50%" }}>Required claims</ListingTable.Cell>
                 </ListingTable.Row>
               </ListingTable.Head>
               <ListingTable.Body>
