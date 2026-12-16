@@ -45,6 +45,10 @@ type LLMProviderRepository interface {
 	ListByUUIDs(ctx context.Context, providerIDs []string, orgUUID string) ([]*models.LLMProvider, error)
 	GetByHandle(handle, orgUUID string) (*models.LLMProvider, error)
 	List(orgUUID string, limit, offset int) ([]*models.LLMProvider, error)
+	// ListTakingAPIKeys returns a page of the organization's LLM providers that take API keys (security
+	// on and API-key authentication enabled), ordered by name, with their artifacts, and how many such
+	// providers it has in all.
+	ListTakingAPIKeys(ctx context.Context, orgUUID string, limit, offset int) ([]*models.LLMProvider, int64, error)
 	Count(orgUUID string) (int, error)
 	Update(ctx context.Context, p *models.LLMProvider, providerID string, orgUUID string) error
 	Delete(providerID, orgUUID string) error
@@ -249,6 +253,25 @@ func (r *LLMProviderRepo) List(orgUUID string, limit, offset int) ([]*models.LLM
 }
 
 // Count counts LLM providers for an organization
+func (r *LLMProviderRepo) ListTakingAPIKeys(ctx context.Context, orgUUID string, limit, offset int) ([]*models.LLMProvider, int64, error) {
+	// The console's isApiKeyAuthEnabled is the same rule: security is on unless it says otherwise, and
+	// API-key authentication only when it says so.
+	query := func() *gorm.DB {
+		return r.db.WithContext(ctx).Model(&models.LLMProvider{}).
+			Joins("JOIN artifacts a ON llm_providers.uuid = a.uuid").
+			Where("a.ou_id = ? AND a.kind = ?", orgUUID, models.KindLLMProvider).
+			Where("COALESCE((llm_providers.configuration->'security'->>'enabled')::boolean, true)").
+			Where("COALESCE((llm_providers.configuration->'security'->'apiKey'->>'enabled')::boolean, false)")
+	}
+	var total int64
+	if err := query().Count(&total).Error; err != nil {
+		return nil, 0, err
+	}
+	providers := []*models.LLMProvider{}
+	err := query().Preload("Artifact").Order("LOWER(a.name), llm_providers.uuid").Limit(limit).Offset(offset).Find(&providers).Error
+	return providers, total, err
+}
+
 func (r *LLMProviderRepo) Count(orgUUID string) (int, error) {
 	return r.artifactRepo.CountByKindAndOrg(models.KindLLMProvider, orgUUID)
 }

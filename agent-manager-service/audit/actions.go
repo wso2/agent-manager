@@ -192,6 +192,7 @@ var credentialVerbs = map[string]bool{
 	"revoke": true, "regenerate": true, "regenerate-secret": true,
 	"revoke-secret": true, "provision": true, "manage-service-account": true,
 	"mint": true, "regenerate-tracing": true, "issue-test": true,
+	"discover": true,
 }
 
 // readVerbs name actions that disclose rather than change. They are checked

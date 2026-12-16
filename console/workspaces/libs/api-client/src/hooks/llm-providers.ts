@@ -1,7 +1,7 @@
 /**
- * Copyright (c) 2026, WSO2 LLC. (https://www.wso2.com).
+ * Copyright (c) 2026, Choreo Labs LLC. (https://choreolabs.com).
  *
- * WSO2 LLC. licenses this file to you under the Apache License,
+ * Choreo Labs licenses this file to you under the Apache License,
  * Version 2.0 (the "License"); you may not use this file except
  * in compliance with the License.
  * You may obtain a copy of the License at
@@ -45,6 +45,8 @@ import type {
   ListLLMDeploymentsPathParams,
   ListLLMProviderAPIKeysPathParams,
   ListLLMProxyAPIKeysPathParams,
+  ListOrgLLMProviderAPIKeysPathParams,
+  ListOrgLLMProviderAPIKeysResponse,
   ListLLMProviderConsumersPathParams,
   ListLLMProviderProxiesPathParams,
   ListLLMProviderTemplatesPathParams,
@@ -101,6 +103,7 @@ import {
   listLLMProviderTemplates,
   listLLMProxies,
   listLLMProxyAPIKeys,
+  listOrgLLMProviderAPIKeys,
   restoreLLMDeployment,
   revokeLLMProviderAPIKey,
   revokeLLMProxyAPIKey,
@@ -464,6 +467,28 @@ export function useListLLMProviderConsumers(params: ListLLMProviderConsumersPath
 
 // LLM API Keys — provider
 
+/** The org's Credentials page lists every provider's keys; the key mutations refresh it. */
+const ORG_LLM_PROVIDER_API_KEYS = "org-llm-provider-api-keys";
+
+/** A page of the LLM providers that take API keys, with their keys, for the Credentials page. */
+export function useListOrgLLMProviderAPIKeys(
+  params: ListOrgLLMProviderAPIKeysPathParams,
+  query?: PaginationQuery,
+  { enabled = true }: { enabled?: boolean } = {},
+) {
+  const { getToken } = useAuthHooks();
+  return useApiQuery<ListOrgLLMProviderAPIKeysResponse>({
+    queryKey: [ORG_LLM_PROVIDER_API_KEYS, params.orgName, query],
+    queryFn: () => listOrgLLMProviderAPIKeys(params, query, getToken),
+    enabled: enabled && !!params.orgName,
+  });
+}
+
+/** A unique name for a new API key on the provider with the given ID. */
+export function llmProviderAPIKeyName(providerId: string): string {
+  return `provider-${providerId}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
 export function useListLLMProviderAPIKeys(params: ListLLMProviderAPIKeysPathParams) {
   const { getToken } = useAuthHooks();
   return useApiQuery<ListAPIKeysResponse>({
@@ -486,6 +511,7 @@ export function useCreateLLMProviderAPIKey() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider"] });
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });
+      queryClient.invalidateQueries({ queryKey: [ORG_LLM_PROVIDER_API_KEYS] });
     },
   });
 }
@@ -502,6 +528,7 @@ export function useRotateLLMProviderAPIKey() {
     mutationFn: ({ params, body }) => rotateLLMProviderAPIKey(params, body, getToken),
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });
+      queryClient.invalidateQueries({ queryKey: [ORG_LLM_PROVIDER_API_KEYS] });
     },
   });
 }
@@ -515,6 +542,7 @@ export function useRevokeLLMProviderAPIKey() {
     onSuccess: () => {
       queryClient.invalidateQueries({ queryKey: ["llm-provider"] });
       queryClient.invalidateQueries({ queryKey: ["llm-provider-api-keys"] });
+      queryClient.invalidateQueries({ queryKey: [ORG_LLM_PROVIDER_API_KEYS] });
     },
   });
 }

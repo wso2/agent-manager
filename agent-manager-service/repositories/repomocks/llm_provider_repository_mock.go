@@ -57,6 +57,9 @@ import (
 //			ListByUUIDsFunc: func(ctx context.Context, providerIDs []string, orgUUID string) ([]*models.LLMProvider, error) {
 //				panic("mock out the ListByUUIDs method")
 //			},
+//			ListTakingAPIKeysFunc: func(ctx context.Context, orgUUID string, limit int, offset int) ([]*models.LLMProvider, int64, error) {
+//				panic("mock out the ListTakingAPIKeys method")
+//			},
 //			MarkDeletingFunc: func(providerUUID uuid.UUID) (bool, error) {
 //				panic("mock out the MarkDeleting method")
 //			},
@@ -108,6 +111,9 @@ type LLMProviderRepositoryMock struct {
 
 	// ListByUUIDsFunc mocks the ListByUUIDs method.
 	ListByUUIDsFunc func(ctx context.Context, providerIDs []string, orgUUID string) ([]*models.LLMProvider, error)
+
+	// ListTakingAPIKeysFunc mocks the ListTakingAPIKeys method.
+	ListTakingAPIKeysFunc func(ctx context.Context, orgUUID string, limit int, offset int) ([]*models.LLMProvider, int64, error)
 
 	// MarkDeletingFunc mocks the MarkDeleting method.
 	MarkDeletingFunc func(providerUUID uuid.UUID) (bool, error)
@@ -224,6 +230,17 @@ type LLMProviderRepositoryMock struct {
 			// OrgUUID is the orgUUID argument value.
 			OrgUUID string
 		}
+		// ListTakingAPIKeys holds details about calls to the ListTakingAPIKeys method.
+		ListTakingAPIKeys []struct {
+			// Ctx is the ctx argument value.
+			Ctx context.Context
+			// OrgUUID is the orgUUID argument value.
+			OrgUUID string
+			// Limit is the limit argument value.
+			Limit int
+			// Offset is the offset argument value.
+			Offset int
+		}
 		// MarkDeleting holds details about calls to the MarkDeleting method.
 		MarkDeleting []struct {
 			// ProviderUUID is the providerUUID argument value.
@@ -254,6 +271,7 @@ type LLMProviderRepositoryMock struct {
 	lockIsDeletingForUpdate  sync.RWMutex
 	lockList                 sync.RWMutex
 	lockListByUUIDs          sync.RWMutex
+	lockListTakingAPIKeys    sync.RWMutex
 	lockMarkDeleting         sync.RWMutex
 	lockUpdate               sync.RWMutex
 }
@@ -755,6 +773,50 @@ func (mock *LLMProviderRepositoryMock) ListByUUIDsCalls() []struct {
 	mock.lockListByUUIDs.RLock()
 	calls = mock.calls.ListByUUIDs
 	mock.lockListByUUIDs.RUnlock()
+	return calls
+}
+
+// ListTakingAPIKeys calls ListTakingAPIKeysFunc.
+func (mock *LLMProviderRepositoryMock) ListTakingAPIKeys(ctx context.Context, orgUUID string, limit int, offset int) ([]*models.LLMProvider, int64, error) {
+	if mock.ListTakingAPIKeysFunc == nil {
+		panic("LLMProviderRepositoryMock.ListTakingAPIKeysFunc: method is nil but LLMProviderRepository.ListTakingAPIKeys was just called")
+	}
+	callInfo := struct {
+		Ctx     context.Context
+		OrgUUID string
+		Limit   int
+		Offset  int
+	}{
+		Ctx:     ctx,
+		OrgUUID: orgUUID,
+		Limit:   limit,
+		Offset:  offset,
+	}
+	mock.lockListTakingAPIKeys.Lock()
+	mock.calls.ListTakingAPIKeys = append(mock.calls.ListTakingAPIKeys, callInfo)
+	mock.lockListTakingAPIKeys.Unlock()
+	return mock.ListTakingAPIKeysFunc(ctx, orgUUID, limit, offset)
+}
+
+// ListTakingAPIKeysCalls gets all the calls that were made to ListTakingAPIKeys.
+// Check the length with:
+//
+//	len(mockedLLMProviderRepository.ListTakingAPIKeysCalls())
+func (mock *LLMProviderRepositoryMock) ListTakingAPIKeysCalls() []struct {
+	Ctx     context.Context
+	OrgUUID string
+	Limit   int
+	Offset  int
+} {
+	var calls []struct {
+		Ctx     context.Context
+		OrgUUID string
+		Limit   int
+		Offset  int
+	}
+	mock.lockListTakingAPIKeys.RLock()
+	calls = mock.calls.ListTakingAPIKeys
+	mock.lockListTakingAPIKeys.RUnlock()
 	return calls
 }
 

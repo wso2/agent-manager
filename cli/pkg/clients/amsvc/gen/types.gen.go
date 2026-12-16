@@ -1189,6 +1189,60 @@ func (e ImageScanSeverity) Valid() bool {
 	}
 }
 
+// Defines values for KeyManagerKeyPropertyType.
+const (
+	KeyManagerKeyPropertyTypeBoolean     KeyManagerKeyPropertyType = "boolean"
+	KeyManagerKeyPropertyTypeMultiselect KeyManagerKeyPropertyType = "multiselect"
+	KeyManagerKeyPropertyTypeNumber      KeyManagerKeyPropertyType = "number"
+	KeyManagerKeyPropertyTypeSelect      KeyManagerKeyPropertyType = "select"
+	KeyManagerKeyPropertyTypeString      KeyManagerKeyPropertyType = "string"
+	KeyManagerKeyPropertyTypeStringList  KeyManagerKeyPropertyType = "string_list"
+	KeyManagerKeyPropertyTypeUri         KeyManagerKeyPropertyType = "uri"
+)
+
+// Valid indicates whether the value is a known member of the KeyManagerKeyPropertyType enum.
+func (e KeyManagerKeyPropertyType) Valid() bool {
+	switch e {
+	case KeyManagerKeyPropertyTypeBoolean:
+		return true
+	case KeyManagerKeyPropertyTypeMultiselect:
+		return true
+	case KeyManagerKeyPropertyTypeNumber:
+		return true
+	case KeyManagerKeyPropertyTypeSelect:
+		return true
+	case KeyManagerKeyPropertyTypeString:
+		return true
+	case KeyManagerKeyPropertyTypeStringList:
+		return true
+	case KeyManagerKeyPropertyTypeUri:
+		return true
+	default:
+		return false
+	}
+}
+
+// Defines values for KeyManagerProvisioningAuthMethod.
+const (
+	KeyManagerProvisioningAuthMethodApiKey            KeyManagerProvisioningAuthMethod = "api_key"
+	KeyManagerProvisioningAuthMethodBasic             KeyManagerProvisioningAuthMethod = "basic"
+	KeyManagerProvisioningAuthMethodClientCredentials KeyManagerProvisioningAuthMethod = "client_credentials"
+)
+
+// Valid indicates whether the value is a known member of the KeyManagerProvisioningAuthMethod enum.
+func (e KeyManagerProvisioningAuthMethod) Valid() bool {
+	switch e {
+	case KeyManagerProvisioningAuthMethodApiKey:
+		return true
+	case KeyManagerProvisioningAuthMethodBasic:
+		return true
+	case KeyManagerProvisioningAuthMethodClientCredentials:
+		return true
+	default:
+		return false
+	}
+}
+
 // Defines values for LLMAccessControlMode.
 const (
 	AllowAll LLMAccessControlMode = "allow_all"
@@ -5277,6 +5331,212 @@ type JWKS struct {
 	Keys []JWK `json:"keys"`
 }
 
+// KeyManager A key manager. Secrets are never returned; `credentialStored` reports whether one is stored.
+type KeyManager struct {
+	// AuthorizationEndpoint For applications using the authorization code grant. Shown to developers; the platform
+	// never calls it.
+	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
+
+	// CreatedAt When the key manager was created.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// CredentialStored Whether a provisioning secret for `provisioning.auth.method` is stored.
+	CredentialStored bool `json:"credentialStored"`
+
+	// Description Shown to developers when they create a key on this key manager.
+	Description *string `json:"description,omitempty"`
+	DisplayName string  `json:"displayName"`
+
+	// Issuer The `iss` claim of the tokens the key manager issues. A gateway trusts its tokens
+	// through a key manager with this issuer, and an agent's OAuth security names it.
+	Issuer *string `json:"issuer,omitempty"`
+
+	// JwksSkipTlsVerify Whether a gateway skips TLS certificate verification when it fetches `jwksUri`.
+	JwksSkipTlsVerify *bool `json:"jwksSkipTlsVerify,omitempty"`
+
+	// JwksUri Where the keys that sign its tokens are published. Gateways fetch it; the platform never calls it.
+	JwksUri *string `json:"jwksUri,omitempty"`
+
+	// KeyProperties The properties an OAuth2 key on this key manager takes. Its grant types are limited
+	// to `provisioning.supportedGrantTypes`.
+	KeyProperties []KeyManagerKeyProperty `json:"keyProperties"`
+	Name          string                  `json:"name"`
+
+	// Provisioning How the platform registers OAuth2 applications on the identity server over Dynamic Client
+	// Registration (RFC 7591), the credential it presents to do so, and which grants those
+	// applications may use.
+	Provisioning  *KeyManagerProvisioning `json:"provisioning,omitempty"`
+	TokenEndpoint string                  `json:"tokenEndpoint"`
+
+	// Type A type from `keyManagerConfiguration` in `GET /orgs/{orgName}/settings` (thunderid, wso2is,
+	// asgardeo, custom), or `provision` when applications are created in the identity server.
+	Type string `json:"type"`
+
+	// UpdatedAt When the key manager last changed.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+}
+
+// KeyManagerConfiguration An identity server product the platform can register applications on.
+type KeyManagerConfiguration struct {
+	DisplayName string `json:"displayName"`
+
+	// GrantTypes The grants its applications can use, for `provisioning.supportedGrantTypes`.
+	GrantTypes []KeyManagerKeyPropertyOption `json:"grantTypes"`
+
+	// Type The value `type` takes.
+	Type string `json:"type"`
+}
+
+// KeyManagerDiscoveryRequest defines model for KeyManagerDiscoveryRequest.
+type KeyManagerDiscoveryRequest struct {
+	Url string `json:"url"`
+}
+
+// KeyManagerDiscoveryResponse The issuer, and the endpoints the document declares that a key manager may be saved with. One it doesn't declare is left out. So is an endpoint that saving would refuse, one that is not https unless http endpoints are allowed, or a token or registration endpoint that is not on a public address unless private endpoints are allowed. The authorization endpoint and the JWKS URI are not resolved, since the platform never calls them.
+type KeyManagerDiscoveryResponse struct {
+	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
+	Issuer                *string `json:"issuer,omitempty"`
+	JwksUri               *string `json:"jwksUri,omitempty"`
+	RegistrationEndpoint  *string `json:"registrationEndpoint,omitempty"`
+	TokenEndpoint         *string `json:"tokenEndpoint,omitempty"`
+}
+
+// KeyManagerKeyProperty defines model for KeyManagerKeyProperty.
+type KeyManagerKeyProperty struct {
+	// Default What a form starts with: a string, or a list of strings for a multiselect. Absent when
+	// the identity server's own default applies.
+	Default     interface{} `json:"default,omitempty"`
+	Description *string     `json:"description,omitempty"`
+	Label       string      `json:"label"`
+
+	// Name The member name, an RFC 7591 client metadata name where one exists.
+	Name     string                         `json:"name"`
+	Options  *[]KeyManagerKeyPropertyOption `json:"options,omitempty"`
+	Required bool                           `json:"required"`
+
+	// RequiredWhen The property is required only when another property holds, or includes, one of these values.
+	RequiredWhen *KeyManagerKeyPropertyCondition `json:"requiredWhen,omitempty"`
+	Type         KeyManagerKeyPropertyType       `json:"type"`
+}
+
+// KeyManagerKeyPropertyType defines model for KeyManagerKeyProperty.Type.
+type KeyManagerKeyPropertyType string
+
+// KeyManagerKeyPropertyCondition The property is required only when another property holds, or includes, one of these values.
+type KeyManagerKeyPropertyCondition struct {
+	AnyOf    []string `json:"anyOf"`
+	Property string   `json:"property"`
+}
+
+// KeyManagerKeyPropertyOption defines model for KeyManagerKeyPropertyOption.
+type KeyManagerKeyPropertyOption struct {
+	Label string `json:"label"`
+	Value string `json:"value"`
+}
+
+// KeyManagerListResponse defines model for KeyManagerListResponse.
+type KeyManagerListResponse struct {
+	// Count Number of items in this page.
+	Count int32        `json:"count"`
+	List  []KeyManager `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
+// KeyManagerProvisioning How the platform registers OAuth2 applications on the identity server over Dynamic Client
+// Registration (RFC 7591), the credential it presents to do so, and which grants those
+// applications may use.
+type KeyManagerProvisioning struct {
+	// Auth How the platform authenticates itself to the identity server to register applications.
+	// `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and
+	// `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps
+	// the stored one while the method is unchanged and the endpoints that receive it stay on the
+	// same origin (the token endpoint for `clientSecret`, which mints the token sent to the
+	// registration endpoint; the registration endpoint for every method). Otherwise the update is
+	// refused with 400 until the secret is entered again.
+	Auth                 KeyManagerProvisioningAuth `json:"auth"`
+	RegistrationEndpoint string                     `json:"registrationEndpoint"`
+
+	// SupportedGrantTypes The grants keys on this key manager may choose, from its type's `grantTypes` in
+	// `GET /orgs/{orgName}/settings`. Empty or left out allows every grant the type offers.
+	SupportedGrantTypes *[]string `json:"supportedGrantTypes,omitempty"`
+}
+
+// KeyManagerProvisioningAuth How the platform authenticates itself to the identity server to register applications.
+// `client_credentials` needs `clientId` and `clientSecret`; `basic` needs `username` and
+// `password`; `api_key` needs `apiKey`. Secrets are write-only: on update, one left out keeps
+// the stored one while the method is unchanged and the endpoints that receive it stay on the
+// same origin (the token endpoint for `clientSecret`, which mints the token sent to the
+// registration endpoint; the registration endpoint for every method). Otherwise the update is
+// refused with 400 until the secret is entered again.
+type KeyManagerProvisioningAuth struct {
+	ApiKey       *string `json:"apiKey,omitempty"`
+	ClientId     *string `json:"clientId,omitempty"`
+	ClientSecret *string `json:"clientSecret,omitempty"`
+
+	// HeaderName The header the API key is sent in. Defaults to Authorization.
+	HeaderName *string                          `json:"headerName,omitempty"`
+	Method     KeyManagerProvisioningAuthMethod `json:"method"`
+	Password   *string                          `json:"password,omitempty"`
+
+	// Resource RFC 8707 resource indicator for the provisioning token.
+	Resource *string `json:"resource,omitempty"`
+
+	// Scheme The word before the API key, such as Bearer. Left out, the key is sent alone.
+	Scheme *string `json:"scheme,omitempty"`
+
+	// Scopes Requested when minting the provisioning token.
+	Scopes   *[]string `json:"scopes,omitempty"`
+	Username *string   `json:"username,omitempty"`
+}
+
+// KeyManagerProvisioningAuthMethod defines model for KeyManagerProvisioningAuth.Method.
+type KeyManagerProvisioningAuthMethod string
+
+// KeyManagerRequest `type` is the identity server product, as the API Portal's key manager type is. On a type from
+// `keyManagerConfiguration` in `GET /orgs/{orgName}/settings`, the platform registers OAuth2 applications
+// over Dynamic Client Registration with that type's driver, and `provisioning` is required. A
+// `provision` key manager has its applications created in the identity server, and only
+// their consumer keys are recorded here: it has no `provisioning`. `type` is fixed at creation.
+//
+// `name` is the key manager's handle, unique in the organization (`discover` is reserved). On update it must match the path.
+type KeyManagerRequest struct {
+	// AuthorizationEndpoint For applications using the authorization code grant. Shown to developers; the platform
+	// never calls it.
+	AuthorizationEndpoint *string `json:"authorizationEndpoint,omitempty"`
+
+	// Description Shown to developers when they create a key on this key manager.
+	Description *string `json:"description,omitempty"`
+	DisplayName string  `json:"displayName"`
+
+	// Issuer The `iss` claim of the tokens the key manager issues. A gateway trusts its tokens
+	// through a key manager with this issuer, and an agent's OAuth security names it.
+	Issuer *string `json:"issuer,omitempty"`
+
+	// JwksSkipTlsVerify Whether a gateway skips TLS certificate verification when it fetches `jwksUri`.
+	JwksSkipTlsVerify *bool `json:"jwksSkipTlsVerify,omitempty"`
+
+	// JwksUri Where the keys that sign its tokens are published. Gateways fetch it; the platform never calls it.
+	JwksUri *string `json:"jwksUri,omitempty"`
+
+	// Name The key manager's handle, fixed at creation.
+	Name string `json:"name"`
+
+	// Provisioning How the platform registers OAuth2 applications on the identity server over Dynamic Client
+	// Registration (RFC 7591), the credential it presents to do so, and which grants those
+	// applications may use.
+	Provisioning  *KeyManagerProvisioning `json:"provisioning,omitempty"`
+	TokenEndpoint string                  `json:"tokenEndpoint"`
+
+	// Type A type from `keyManagerConfiguration` in `GET /orgs/{orgName}/settings` (thunderid, wso2is,
+	// asgardeo, custom), or `provision` when applications are created in the identity server.
+	Type string `json:"type"`
+}
+
 // LLMAccessControl defines model for LLMAccessControl.
 type LLMAccessControl struct {
 	Exceptions *[]RouteException `json:"exceptions,omitempty"`
@@ -5370,6 +5630,15 @@ type LLMPolicyPath struct {
 
 	// Path Path pattern
 	Path string `json:"path"`
+}
+
+// LLMProviderAPIKeys One LLM provider's masked API keys.
+type LLMProviderAPIKeys struct {
+	Keys []APIKeyInfo `json:"keys"`
+
+	// ProviderId The LLM provider's ID.
+	ProviderId   string `json:"providerId"`
+	ProviderName string `json:"providerName"`
 }
 
 // LLMProviderConsumerItem defines model for LLMProviderConsumerItem.
@@ -5736,6 +6005,18 @@ type ListCommitsResponse struct {
 
 	// Offset Number of results skipped
 	Offset int `json:"offset"`
+}
+
+// ListLLMProviderAPIKeysResponse defines model for ListLLMProviderAPIKeysResponse.
+type ListLLMProviderAPIKeysResponse struct {
+	Limit  int32 `json:"limit"`
+	Offset int32 `json:"offset"`
+
+	// Providers The page's LLM providers that take API keys, with their keys.
+	Providers []LLMProviderAPIKeys `json:"providers"`
+
+	// Total Every LLM provider of the organization that takes API keys.
+	Total int32 `json:"total"`
 }
 
 // LogEntry defines model for LogEntry.
@@ -6384,6 +6665,99 @@ type MonitorScoresResponse struct {
 	TimeRange   TimeRange `json:"timeRange"`
 }
 
+// OAuth2Key An OAuth2 key: an OAuth2 client registered on, or recorded for, a key manager.
+type OAuth2Key struct {
+	// ConsumerKey The client's client ID at the key manager.
+	ConsumerKey string `json:"consumerKey"`
+
+	// ConsumerSecret Only in the response that registered the client. It is not stored.
+	ConsumerSecret *string `json:"consumerSecret,omitempty"`
+
+	// ConsumerSecretExpiresAt When the consumer secret expires, as the key manager set it (RFC 7591
+	// `client_secret_expires_at`). Only beside `consumerSecret`, and left out when the secret
+	// never expires.
+	ConsumerSecretExpiresAt *time.Time `json:"consumerSecretExpiresAt,omitempty"`
+
+	// CreatedAt When the key was created.
+	CreatedAt *time.Time `json:"createdAt,omitempty"`
+
+	// CreatedBy Subject that created the resource, when known.
+	CreatedBy *string `json:"createdBy,omitempty"`
+
+	// DisplayName The client's name at the key manager, from `client_name`.
+	DisplayName string `json:"displayName"`
+
+	// KeyManager The name of the key manager the client is on. Fixed at creation.
+	KeyManager            string `json:"keyManager"`
+	KeyManagerDisplayName string `json:"keyManagerDisplayName"`
+	Name                  string `json:"name"`
+
+	// Properties The values for the key manager's `keyProperties`. Read back from the identity
+	// server when one key is read; left out of a list.
+	Properties *map[string]interface{} `json:"properties,omitempty"`
+
+	// TokenEndpoint Where the key gets tokens. Returned when the key is created, updated or read.
+	TokenEndpoint *string `json:"tokenEndpoint,omitempty"`
+
+	// UpdatedAt When the key last changed.
+	UpdatedAt *time.Time `json:"updatedAt,omitempty"`
+}
+
+// OAuth2KeyListResponse defines model for OAuth2KeyListResponse.
+type OAuth2KeyListResponse struct {
+	// Count Number of items in this page.
+	Count int32       `json:"count"`
+	List  []OAuth2Key `json:"list"`
+
+	// Pagination Where this page sits in the collection.
+	Pagination *Pagination `json:"pagination,omitempty"`
+}
+
+// OAuth2KeyRequest An OAuth2 key's name, key manager and properties. On update, `name` and `keyManager` must match the key's.
+type OAuth2KeyRequest struct {
+	// KeyManager The name of the key manager the client is on. Fixed at creation.
+	KeyManager string `json:"keyManager"`
+
+	// Name The key's handle, unique in the organization. Fixed at creation.
+	Name string `json:"name"`
+
+	// Properties The values for the key manager's `keyProperties`. Read back from the identity
+	// server when one key is read; left out of a list.
+	Properties *map[string]interface{} `json:"properties,omitempty"`
+}
+
+// OAuth2KeyTokenRequest defines model for OAuth2KeyTokenRequest.
+type OAuth2KeyTokenRequest struct {
+	ConsumerSecret *string `json:"consumerSecret,omitempty"`
+
+	// Resources RFC 8707 resource indicators, the APIs the token is for. Absolute URIs, no fragment.
+	Resources *[]string `json:"resources,omitempty"`
+
+	// Scopes Scopes to request, each a single word (RFC 6749 §3.3).
+	Scopes *[]string `json:"scopes,omitempty"`
+
+	// ValidityPeriod Requested lifetime in seconds. A key manager may ignore it.
+	ValidityPeriod *int32 `json:"validityPeriod,omitempty"`
+}
+
+// OAuth2KeyTokenResponse defines model for OAuth2KeyTokenResponse.
+type OAuth2KeyTokenResponse struct {
+	AccessToken string `json:"accessToken"`
+
+	// ExpiresIn Lifetime in seconds; 0 when the key manager did not say.
+	ExpiresIn int32 `json:"expiresIn"`
+
+	// Scopes The scopes granted, which may be narrower than those requested. When the key manager did
+	// not report them (scopesReported false), RFC 6749 §5.1 says they are those requested, which
+	// these are.
+	Scopes []string `json:"scopes"`
+
+	// ScopesReported Whether the key manager's token response named the granted scopes. When it did not, they
+	// are the scopes requested (RFC 6749 §5.1), or the key manager's defaults when none were.
+	ScopesReported bool   `json:"scopesReported"`
+	TokenType      string `json:"tokenType"`
+}
+
 // OAuthConfig OAuth security configuration for the agent endpoint. Callers authenticate with a standard Authorization Bearer token validated by the gateway.
 type OAuthConfig struct {
 	// Audiences Accepted token audiences (aud claim). Validation succeeds only when at least one configured audience is present in the token. Empty disables audience validation.
@@ -6456,6 +6830,18 @@ type OrganizationResponse struct {
 
 	// Namespace Namespace of the organization
 	Namespace string `json:"namespace"`
+}
+
+// Pagination Where this page sits in the collection.
+type Pagination struct {
+	// Limit Maximum items requested for this page.
+	Limit *int32 `json:"limit,omitempty"`
+
+	// Offset Items skipped before this page.
+	Offset *int32 `json:"offset,omitempty"`
+
+	// Total Total items in the collection, across all pages.
+	Total *int32 `json:"total,omitempty"`
 }
 
 // PaginationInfo defines model for PaginationInfo.
@@ -7152,6 +7538,12 @@ type SetA2AProxyRequest struct {
 type SetAgentCardSourceRequest struct {
 	// Url Public http(s) URL of the agent card, normally ending in /.well-known/agent-card.json.
 	Url string `json:"url"`
+}
+
+// Settings defines model for Settings.
+type Settings struct {
+	// KeyManagerConfiguration The key manager types the platform registers applications on.
+	KeyManagerConfiguration []KeyManagerConfiguration `json:"keyManagerConfiguration"`
 }
 
 // ShadowAgentSummary defines model for ShadowAgentSummary.
@@ -8678,6 +9070,24 @@ type DiscoverOidcConfigurationParams struct {
 	Url string `form:"url" json:"url"`
 }
 
+// ListKeyManagersParams defines parameters for ListKeyManagers.
+type ListKeyManagersParams struct {
+	// Limit Maximum number of items. Left out, every item is returned.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of items to skip.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// ListOrgLLMProviderAPIKeysParams defines parameters for ListOrgLLMProviderAPIKeys.
+type ListOrgLLMProviderAPIKeysParams struct {
+	// Limit Maximum number of LLM providers in the page
+	Limit *int32 `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of LLM providers to skip
+	Offset *int32 `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
 // ListLLMProviderTemplatesParams defines parameters for ListLLMProviderTemplates.
 type ListLLMProviderTemplatesParams struct {
 	// Limit Maximum number of results to return
@@ -8775,6 +9185,24 @@ type ListAvailableMCPPoliciesParams struct {
 
 	// EnvironmentUuid Environment UUID; with proxyId, availability is checked only against the gateways of the proxy's binding in this environment.
 	EnvironmentUuid *openapi_types.UUID `form:"environmentUuid,omitempty" json:"environmentUuid,omitempty"`
+}
+
+// ListOAuth2KeysParams defines parameters for ListOAuth2Keys.
+type ListOAuth2KeysParams struct {
+	// KeyManager Only the keys on the key manager with this name.
+	KeyManager *string `form:"keyManager,omitempty" json:"keyManager,omitempty"`
+
+	// Limit Maximum number of items. Left out, every item is returned.
+	Limit *int `form:"limit,omitempty" json:"limit,omitempty"`
+
+	// Offset Number of items to skip.
+	Offset *int `form:"offset,omitempty" json:"offset,omitempty"`
+}
+
+// DeleteOAuth2KeyParams defines parameters for DeleteOAuth2Key.
+type DeleteOAuth2KeyParams struct {
+	// KeepClient Delete only the platform's record, leaving the client at the key manager. Needs the `key-manager:update` permission as well.
+	KeepClient *bool `form:"keepClient,omitempty" json:"keepClient,omitempty"`
 }
 
 // ListProjectsParams defines parameters for ListProjects.
@@ -9327,6 +9755,15 @@ type UpdateUserJSONRequestBody = UpdateUserRequest
 // UpdateUserProfileJSONRequestBody defines body for UpdateUserProfile for application/json ContentType.
 type UpdateUserProfileJSONRequestBody = UpdateUserRequest
 
+// CreateKeyManagerJSONRequestBody defines body for CreateKeyManager for application/json ContentType.
+type CreateKeyManagerJSONRequestBody = KeyManagerRequest
+
+// DiscoverKeyManagerEndpointsJSONRequestBody defines body for DiscoverKeyManagerEndpoints for application/json ContentType.
+type DiscoverKeyManagerEndpointsJSONRequestBody = KeyManagerDiscoveryRequest
+
+// UpdateKeyManagerJSONRequestBody defines body for UpdateKeyManager for application/json ContentType.
+type UpdateKeyManagerJSONRequestBody = KeyManagerRequest
+
 // CreateLLMProviderTemplateJSONRequestBody defines body for CreateLLMProviderTemplate for application/json ContentType.
 type CreateLLMProviderTemplateJSONRequestBody = CreateLLMProviderTemplateRequest
 
@@ -9365,6 +9802,15 @@ type CreateMCPProxyScopeJSONRequestBody = MCPProxyScopeRequest
 
 // UpdateMCPProxyScopeJSONRequestBody defines body for UpdateMCPProxyScope for application/json ContentType.
 type UpdateMCPProxyScopeJSONRequestBody = MCPProxyScopeUpdateRequest
+
+// CreateOAuth2KeyJSONRequestBody defines body for CreateOAuth2Key for application/json ContentType.
+type CreateOAuth2KeyJSONRequestBody = OAuth2KeyRequest
+
+// UpdateOAuth2KeyJSONRequestBody defines body for UpdateOAuth2Key for application/json ContentType.
+type UpdateOAuth2KeyJSONRequestBody = OAuth2KeyRequest
+
+// GenerateOAuth2KeyTokenJSONRequestBody defines body for GenerateOAuth2KeyToken for application/json ContentType.
+type GenerateOAuth2KeyTokenJSONRequestBody = OAuth2KeyTokenRequest
 
 // CreateProjectJSONRequestBody defines body for CreateProject for application/json ContentType.
 type CreateProjectJSONRequestBody = CreateProjectRequest

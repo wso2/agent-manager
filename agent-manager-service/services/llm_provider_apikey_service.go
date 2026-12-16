@@ -20,6 +20,7 @@ import (
 	"context"
 	"fmt"
 
+	"github.com/google/uuid"
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/repositories"
@@ -71,6 +72,37 @@ func (s *LLMProviderAPIKeyService) ListAPIKeys(
 	}
 
 	return &models.ListAPIKeysResponse{Keys: models.ToUserManagedAPIKeyInfos(stored)}, nil
+}
+
+// ListOrgAPIKeys returns a page of the organization's LLM providers that take API keys, ordered by name,
+// with their masked API keys. Keys are read for the page's providers only, so one page costs a bounded
+// read whatever the organization holds.
+func (s *LLMProviderAPIKeyService) ListOrgAPIKeys(ctx context.Context, orgID string, limit, offset int) (*models.ListLLMProviderAPIKeysResponse, error) {
+	providers, total, err := s.providerRepo.ListTakingAPIKeys(ctx, orgID, limit, offset)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list LLM providers: %w", err)
+	}
+	ids := make([]uuid.UUID, 0, len(providers))
+	for _, p := range providers {
+		ids = append(ids, p.UUID)
+	}
+	stored, err := s.apiKeyRepo.ListByArtifacts(ctx, orgID, ids)
+	if err != nil {
+		return nil, fmt.Errorf("failed to list API keys: %w", err)
+	}
+	byProvider := make(map[uuid.UUID][]models.StoredAPIKey)
+	for _, k := range stored {
+		byProvider[k.ArtifactUUID] = append(byProvider[k.ArtifactUUID], k)
+	}
+	out := &models.ListLLMProviderAPIKeysResponse{Providers: []models.LLMProviderAPIKeys{}, Total: total, Limit: limit, Offset: offset}
+	for _, p := range providers {
+		out.Providers = append(out.Providers, models.LLMProviderAPIKeys{
+			ProviderID:   p.UUID.String(),
+			ProviderName: llmProviderName(p),
+			Keys:         models.ToUserManagedAPIKeyInfos(byProvider[p.UUID]),
+		})
+	}
+	return out, nil
 }
 
 // CreateAPIKey generates an API key for an LLM provider and broadcasts it to all gateways

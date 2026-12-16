@@ -141,6 +141,8 @@ var serviceProviderSet = wire.NewSet(
 	services.NewMonitorRunEvents,
 	ProvideDestinationDrivers,
 	services.NewEventDestinationService,
+	services.NewKeyManagerService,
+	services.NewOAuth2KeyService,
 	services.NewEventSubscriptionService,
 	wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)),
 	wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)),
@@ -193,6 +195,9 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewMCPProxyScopeController,
 	controllers.NewAgentIdentityController,
 	controllers.NewEventsController,
+	controllers.NewKeyManagerController,
+	controllers.NewSettingsController,
+	controllers.NewOAuth2KeyController,
 	controllers.NewMonitorAlertController,
 	controllers.NewShadowAgentController,
 )
@@ -462,6 +467,8 @@ var repositoryProviderSet = wire.NewSet(
 	ProvideEnvThunderURLRepository,
 	repositories.NewMCPProxyScopeRepository,
 	repositories.NewEventRepository,
+	repositories.NewKeyManagerRepository,
+	repositories.NewOAuth2KeyRepository,
 	repositories.NewMonitorAlertRepository,
 	repositories.NewShadowAgentRepository,
 )

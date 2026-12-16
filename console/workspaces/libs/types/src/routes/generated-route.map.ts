@@ -86,6 +86,55 @@ export const generatedRouteMap =  {
             }
           }
         },
+        "keyManagers": {
+          "path": "/organizations/:orgId/key-managers",
+          "wildPath": "/organizations/:orgId/key-managers/*",
+          "children": {
+            "add": {
+              "path": "/organizations/:orgId/key-managers/add",
+              "wildPath": "/organizations/:orgId/key-managers/add/*",
+              "children": {}
+            },
+            "view": {
+              "path": "/organizations/:orgId/key-managers/view/:keyManagerId",
+              "wildPath": "/organizations/:orgId/key-managers/view/:keyManagerId/*",
+              "children": {
+                "edit": {
+                  "path": "/organizations/:orgId/key-managers/view/:keyManagerId/edit",
+                  "wildPath": "/organizations/:orgId/key-managers/view/:keyManagerId/edit/*",
+                  "children": {}
+                }
+              }
+            }
+          }
+        },
+        "credentials": {
+          "path": "/organizations/:orgId/credentials",
+          "wildPath": "/organizations/:orgId/credentials/*",
+          "children": {
+            "oauth2Keys": {
+              "path": "/organizations/:orgId/credentials/oauth2-keys",
+              "wildPath": "/organizations/:orgId/credentials/oauth2-keys/*",
+              "children": {
+                "add": {
+                  "path": "/organizations/:orgId/credentials/oauth2-keys/add",
+                  "wildPath": "/organizations/:orgId/credentials/oauth2-keys/add/*",
+                  "children": {}
+                },
+                "import": {
+                  "path": "/organizations/:orgId/credentials/oauth2-keys/import",
+                  "wildPath": "/organizations/:orgId/credentials/oauth2-keys/import/*",
+                  "children": {}
+                },
+                "edit": {
+                  "path": "/organizations/:orgId/credentials/oauth2-keys/edit/:keyId",
+                  "wildPath": "/organizations/:orgId/credentials/oauth2-keys/edit/:keyId/*",
+                  "children": {}
+                }
+              }
+            }
+          }
+        },
         "llmProviders": {
           "path": "/organizations/:orgId/llm-providers",
           "wildPath": "/organizations/:orgId/llm-providers/*",

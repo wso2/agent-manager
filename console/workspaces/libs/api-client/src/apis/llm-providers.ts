@@ -42,6 +42,8 @@ import type {
   ListAPIKeysResponse,
   ListLLMProviderAPIKeysPathParams,
   ListLLMProxyAPIKeysPathParams,
+  ListOrgLLMProviderAPIKeysPathParams,
+  ListOrgLLMProviderAPIKeysResponse,
   ListLLMProviderConsumersPathParams,
   ListLLMProviderProxiesPathParams,
   ListLLMProviderTemplatesPathParams,
@@ -573,6 +575,26 @@ export async function deleteLLMDeployment(
 // -----------------------------------------------------------------------------
 // LLM API keys — provider
 // -----------------------------------------------------------------------------
+
+/** A page of the LLM providers that take API keys, by name, with their masked API keys. */
+export async function listOrgLLMProviderAPIKeys(
+  params: ListOrgLLMProviderAPIKeysPathParams,
+  query?: PaginationQuery,
+  getToken?: () => Promise<string>,
+): Promise<ListOrgLLMProviderAPIKeysResponse> {
+  const org = encodeRequired(params.orgName, "orgName");
+  const token = getToken ? await getToken() : undefined;
+
+  const searchParams: Record<string, string> = {};
+  if (query?.limit !== undefined) searchParams.limit = String(query.limit);
+  if (query?.offset !== undefined) searchParams.offset = String(query.offset);
+  const res = await httpGET(`${SERVICE_BASE}/orgs/${org}/llm-provider-api-keys`, {
+    token,
+    ...(Object.keys(searchParams).length ? { searchParams } : {}),
+  });
+  if (!res.ok) throw await res.json();
+  return res.json();
+}
 
 export async function listLLMProviderAPIKeys(
   params: ListLLMProviderAPIKeysPathParams,

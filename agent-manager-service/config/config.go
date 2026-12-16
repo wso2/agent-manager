@@ -237,6 +237,16 @@ type Config struct {
 	// when it started (AGENT_DISCOVERY_AI_PLATFORM_SCAN_TIME_LIMIT, default 60m). A
 	// source not started by then is not scanned.
 	AgentDiscoveryAIPlatformScanTimeLimit time.Duration
+	// KeyManagerAllowPrivateEndpoints lets key manager endpoints resolve to private or
+	// loopback addresses, for an identity server inside the network the platform runs in.
+	KeyManagerAllowPrivateEndpoints bool
+	// KeyManagerAllowHTTPEndpoints allows key manager endpoints, and OAuth2 client URLs such as
+	// callbacks, over plain http, which sends credentials in the clear. Local development only.
+	KeyManagerAllowHTTPEndpoints bool
+	// OAuth2KeyMaxPerOrg is the most OAuth2 keys an organization may have (OAUTH2_KEY_MAX_PER_ORG). Each
+	// key is a client registered at an identity server with the organization's credential, so the limit
+	// bounds how many one member can create there.
+	OAuth2KeyMaxPerOrg int
 	// IdentityManagementMode controls project AgentID creation. Existing
 	// installations remain on direct environment-Thunder management.
 	IdentityManagementMode string

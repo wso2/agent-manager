@@ -175,6 +175,7 @@ var sensitiveReadPaths = map[string]bool{
 	// Credential material.
 	"/orgs/{orgName}/git-secrets":                                                                                     true,
 	"/orgs/{orgName}/llm-providers/{id}/api-keys":                                                                     true,
+	"/orgs/{orgName}/llm-provider-api-keys":                                                                           true,
 	"/orgs/{orgName}/projects/{projName}/llm-proxies/{id}/api-keys":                                                   true,
 	"/orgs/{orgName}/projects/{projName}/agents/{agentName}/environments/{envID}/api-keys":                            true,
 	"/orgs/{orgName}/projects/{projName}/agents/{agentName}/mcp-configs/{configId}/environments/{envName}/api-keys":   true,
@@ -183,6 +184,8 @@ var sensitiveReadPaths = map[string]bool{
 	"/orgs/{orgName}/gateways/{gatewayID}/tokens":                                                                     true,
 	"/orgs/{orgName}/self-hosted-gateways/{gatewayID}/tokens":                                                         true,
 	"/orgs/{orgName}/projects/{projName}/agents/{agentName}/identities":                                               true,
+	// Reading a key can rotate or clear its stored registration access token.
+	"/orgs/{orgName}/oauth2-keys/{keyName}": true,
 
 	// Internal surface: the gateway bulk-sync endpoints hand real key material
 	// to a data-plane gateway. The public equivalents above are audited, and a
@@ -230,6 +233,11 @@ var sensitiveReadPaths = map[string]bool{
 // Keys are matched against the path with the method prefix stripped, so the
 // same path under different methods maps through methodActionOverrides first.
 var actionOverrides = map[string]Action{
+	// Discovery is gated by key-manager create or update, since it fills the form for either; it only
+	// reads a document and stores nothing.
+	"POST /orgs/{orgName}/key-managers/discover": "key-manager:discover",
+	// Gated by oauth2-key:token-manage, and recorded as the token request it is.
+	"POST /orgs/{orgName}/oauth2-keys/{keyName}/token": ActionOAuth2KeyGenerateToken,
 	// Event destinations and subscriptions are gated by the permission of
 	// the scope they belong to (events, project or agent), which says nothing
 	// about the operation.

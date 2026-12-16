@@ -364,6 +364,25 @@ data:
           - { name: Update, handle: update, description: "Update gateway configuration" }
           - { name: Delete, handle: delete, description: "Delete a gateway" }
           - { name: Manage Token, handle: token-manage, description: "Create, list, and delete gateway tokens" }
+      - name: Key Manager
+        handle: key-manager
+        parent: amp
+        description: OAuth2 authorization servers registered for the organization
+        actions:
+          - { name: Create, handle: create, description: "Register a key manager and its client registration credential" }
+          - { name: Read, handle: read, description: "View key managers (without secrets)" }
+          - { name: Update, handle: update, description: "Update a key manager and its client registration credential" }
+          - { name: Delete, handle: delete, description: "Delete a key manager" }
+      - name: OAuth2 Key
+        handle: oauth2-key
+        parent: amp
+        description: OAuth2 clients registered on, or recorded for, the organization's key managers
+        actions:
+          - { name: Create, handle: create, description: "Register or import an OAuth2 client on a key manager" }
+          - { name: Read, handle: read, description: "View OAuth2 clients" }
+          - { name: Update, handle: update, description: "Update an OAuth2 client's properties" }
+          - { name: Delete, handle: delete, description: "Delete an OAuth2 client" }
+          - { name: Manage Token, handle: token-manage, description: "Get an access token with an OAuth2 client" }
       - name: Data Plane
         handle: data-plane
         parent: amp
@@ -669,6 +688,15 @@ data:
           - "amp:gateway:update"
           - "amp:gateway:delete"
           - "amp:gateway:token-manage"
+          - "amp:key-manager:create"
+          - "amp:key-manager:read"
+          - "amp:key-manager:update"
+          - "amp:key-manager:delete"
+          - "amp:oauth2-key:create"
+          - "amp:oauth2-key:read"
+          - "amp:oauth2-key:update"
+          - "amp:oauth2-key:delete"
+          - "amp:oauth2-key:token-manage"
           - "amp:data-plane:read"
           - "amp:deployment-pipeline:create"
           - "amp:deployment-pipeline:read"
@@ -800,6 +828,12 @@ data:
       - resourceServerId: amp-resource-server
         permissions:
           - "amp:org:view"
+          - "amp:key-manager:read"
+          - "amp:oauth2-key:create"
+          - "amp:oauth2-key:read"
+          - "amp:oauth2-key:update"
+          - "amp:oauth2-key:delete"
+          - "amp:oauth2-key:token-manage"
           - "amp:project:create"
           - "amp:project:read"
           - "amp:project:update"
@@ -891,6 +925,12 @@ data:
       - resourceServerId: amp-resource-server
         permissions:
           - "amp:org:view"
+          - "amp:key-manager:read"
+          - "amp:oauth2-key:create"
+          - "amp:oauth2-key:read"
+          - "amp:oauth2-key:update"
+          - "amp:oauth2-key:delete"
+          - "amp:oauth2-key:token-manage"
           - "amp:project:read"
           - "amp:environment:read"
           - "amp:data-plane:read"
@@ -985,6 +1025,15 @@ data:
           - "amp:gateway:update"
           - "amp:gateway:delete"
           - "amp:gateway:token-manage"
+          - "amp:key-manager:create"
+          - "amp:key-manager:read"
+          - "amp:key-manager:update"
+          - "amp:key-manager:delete"
+          - "amp:oauth2-key:create"
+          - "amp:oauth2-key:read"
+          - "amp:oauth2-key:update"
+          - "amp:oauth2-key:delete"
+          - "amp:oauth2-key:token-manage"
           - "amp:data-plane:read"
           - "amp:deployment-pipeline:create"
           - "amp:deployment-pipeline:read"

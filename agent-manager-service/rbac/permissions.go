@@ -99,6 +99,24 @@ const (
 	GatewayTokenManage Permission = "gateway:token-manage"
 )
 
+// Key manager permissions: the OAuth2 authorization servers registered for an organization.
+const (
+	KeyManagerCreate Permission = "key-manager:create"
+	KeyManagerRead   Permission = "key-manager:read"
+	KeyManagerUpdate Permission = "key-manager:update"
+	KeyManagerDelete Permission = "key-manager:delete"
+)
+
+// OAuth2 key permissions: OAuth2 clients on the organization's key managers. Token manage gets an
+// access token with a client, which also takes its consumer secret.
+const (
+	OAuth2KeyCreate      Permission = "oauth2-key:create"
+	OAuth2KeyRead        Permission = "oauth2-key:read"
+	OAuth2KeyUpdate      Permission = "oauth2-key:update"
+	OAuth2KeyDelete      Permission = "oauth2-key:delete"
+	OAuth2KeyTokenManage Permission = "oauth2-key:token-manage"
+)
+
 // Infrastructure permissions
 const (
 	DataPlaneRead            Permission = "data-plane:read"
