@@ -52,7 +52,6 @@ import {
   type GuardrailDefinition,
   type GuardrailsCatalogResponse,
 } from "@agent-management-platform/api-client";
-import { CodeBlock } from "../CodeBlock";
 import PolicyParameterEditor from "../PolicyParameterEditor/PolicyParameterEditor";
 import type { ParameterValues } from "../../utils/policyParameterEditor";
 import {
@@ -157,11 +156,23 @@ const UnavailablePolicyView: React.FC<{
         {availabilityUnknownMessage} Its configuration is read-only until then.
       </Alert>
     )}
-    <CodeBlock
-      code={JSON.stringify(settings ?? {}, null, 2)}
-      language="json"
-      showCopyButton={false}
-    />
+    <Box
+      component="pre"
+      aria-label="Saved settings"
+      sx={{
+        m: 0,
+        p: 2,
+        borderRadius: 1,
+        bgcolor: "action.hover",
+        fontFamily: "monospace",
+        fontSize: "0.8125rem",
+        whiteSpace: "pre-wrap",
+        wordBreak: "break-word",
+        overflowX: "auto",
+      }}
+    >
+      {JSON.stringify(settings ?? {}, null, 2)}
+    </Box>
     <Box>
       <Button variant="outlined" onClick={onClose}>
         Close
