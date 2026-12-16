@@ -395,6 +395,26 @@ def scan_token(
         else:
             ui.row("Scan token", f"{ui.mark(Mark.OK)} from {SCAN_TOKEN_ENV}, expires at {when}")
         return given, given_expiry
+    return ask_scan_token(config.amp_url, ui, is_tty=is_tty, read=read, keyboard=keyboard, now=now)
+
+
+def ask_scan_token(
+    amp_url: str | None,
+    ui: Ui | None = None,
+    *,
+    is_tty: bool | None = None,
+    read: Callable[[str], str] | None = None,
+    keyboard: Keyboard | None = None,
+    now: Callable[[], float] = time.time,
+) -> tuple[str, datetime]:
+    """Ask for the scan token with hidden input, in the Agent Manager section, and return it with its expiry.
+
+    A token that is not a scan token, or has expired, is refused and asked for again. Without a terminal it
+    fails closed with ConfigError, saying to pass ``-e AMP_SCAN_TOKEN``, and so does a terminal that would
+    echo the input. When ``amp_url`` is plain http, a warning that the token will be sent unencrypted comes
+    first. The token is never shown.
+    """
+    ui = Ui() if ui is None else ui
 
     def check(value: str) -> str | None:
         try:
@@ -409,14 +429,14 @@ def scan_token(
         return None
 
     ui.section("Agent Manager")
-    _warn_if_plain_http(config.amp_url, "scan token", ui)
+    _warn_if_plain_http(amp_url, "scan token", ui)
     token = ask_secret(
         "Scan token",
         SCAN_TOKEN_ENV,
         row="Scan token",
         need="The scan token from Agent Manager is needed to upload the results.",
         check=check,
-        env={},  # AMP_SCAN_TOKEN was handled above.
+        env={},  # The caller reads AMP_SCAN_TOKEN.
         is_tty=is_tty,
         read=read,
         keyboard=keyboard,

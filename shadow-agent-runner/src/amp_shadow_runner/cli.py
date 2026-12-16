@@ -38,7 +38,7 @@ from amp_shadow_runner.engine import ENGINE_VERSION, RULE_PACK_ID
 from amp_shadow_runner.exitcodes import ExitCode
 from amp_shadow_runner.keyboard import exit_on_signals
 from amp_shadow_runner.pipeline import YES_ENV, PublishInterrupted, UploadCancelled, assume_yes, run_scan
-from amp_shadow_runner.prompts import plain_http_warning
+from amp_shadow_runner.prompts import ask_scan_token, plain_http_warning
 from amp_shadow_runner.publish import Publisher, PublishError, body_exit_code, build_parts, is_part, published_line
 from amp_shadow_runner.report import DEFAULT_REPORT_PATH, Report, ReportError, read_json
 from amp_shadow_runner.results import CONSOLE_PLACE, files_label, is_results, parse_results
@@ -139,9 +139,17 @@ def _cmd_upload(args: argparse.Namespace) -> int:
     paths = [Path(name) for name in args.files] or [DEFAULT_REPORT_PATH]
     try:
         scan_id = check_scan_id(args.scan_id)
-        amp_url, token, expires_at = agent_manager_env(min_seconds=UPLOAD_MIN_SECONDS)
+        # The files are checked before the scan token is asked for.
         files, bodies = _read_upload(paths, scan_id)
-        warning = plain_http_warning(amp_url, "scan token")
+        asked = False
+
+        def ask(amp_url: str) -> str:
+            nonlocal asked
+            asked = True  # The question warns about plain http itself.
+            return ask_scan_token(amp_url)[0]
+
+        amp_url, token, expires_at = agent_manager_env(min_seconds=UPLOAD_MIN_SECONDS, ask_token=ask)
+        warning = None if asked else plain_http_warning(amp_url, "scan token")
         if warning is not None:
             print(f"{PROG}: {warning}", file=sys.stderr)
         result = Publisher(amp_url, token, expires_at=expires_at).publish_parts(scan_id, bodies)
@@ -167,8 +175,9 @@ def _console_hint(files: list[Path], bodies: list[dict[str, object]], sent: int)
 
 def _add_upload_arguments(sub: argparse.ArgumentParser) -> None:
     sub.epilog = (
-        "AMP_URL and AMP_SCAN_TOKEN must be set in the environment. Without a scan token, upload the results "
-        f"file in Agent Manager instead ({CONSOLE_PLACE})."
+        "AMP_URL must be set in the environment. The command uses the scan token in AMP_SCAN_TOKEN, or else asks "
+        "for it with hidden input. Without a scan token, upload the results file in Agent Manager instead "
+        f"({CONSOLE_PLACE})."
     )
     sub.add_argument("--scan-id", required=True, help="The scan ID the file was made for.")
     sub.add_argument(
@@ -204,7 +213,7 @@ def _add_scan_arguments(sub: argparse.ArgumentParser) -> None:
     github.add_argument(
         "--github-api-url",
         metavar="URL",
-        help=f"The GitHub API address, for GitHub Enterprise; https only (default {DEFAULT_GITHUB_API_URL}).",
+        help=f"The GitHub API address; https only (default {DEFAULT_GITHUB_API_URL}).",
     )
 
     sub.add_argument("--read-ci", action="store_true", help="Also read CI pipeline definitions.")

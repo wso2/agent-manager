@@ -17,10 +17,12 @@
 """amp_shadow_runner.publish and the ``upload`` command, against a local server that answers like Agent Manager."""
 
 import dataclasses
+import getpass
 import json
 import re
 import threading
 import time
+import warnings
 from collections.abc import Iterator
 from datetime import UTC, datetime
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -29,7 +31,7 @@ from typing import Any
 
 import pytest
 
-from amp_shadow_runner import publish
+from amp_shadow_runner import prompts, publish
 from amp_shadow_runner.cli import main
 from amp_shadow_runner.engine.classify import Evidence, Finding, Verdict
 from amp_shadow_runner.engine.files import Tag
@@ -607,11 +609,101 @@ def test_upload_of_a_missing_report_exits_2(
     assert "Cannot read" in capsys.readouterr().err
 
 
-def test_upload_needs_the_environment(monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]) -> None:
+def test_upload_needs_the_environment(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
     monkeypatch.delenv("AMP_URL", raising=False)
     monkeypatch.setenv("AMP_SCAN_TOKEN", TOKEN)
-    assert main(["upload", "--scan-id", SCAN_ID]) == ExitCode.CONFIG_ERROR
+    path = _results_file(tmp_path, _report(_finding("A")))
+    assert main(["upload", "--scan-id", SCAN_ID, str(path)]) == ExitCode.CONFIG_ERROR
     assert "AMP_URL is not set" in capsys.readouterr().err
+
+
+def _ask_on_a_terminal(monkeypatch: pytest.MonkeyPatch, answer: Any) -> list[str]:
+    """Make ``upload`` see a terminal, without key-by-key input, whose hidden input ``answer`` reads."""
+    prompts_seen: list[str] = []
+
+    def read(prompt: str) -> str:
+        prompts_seen.append(prompt)
+        return str(answer(prompt))
+
+    monkeypatch.setattr(prompts, "_stdin_is_tty", lambda: True)
+    monkeypatch.setattr(getpass, "getpass", read)
+    return prompts_seen
+
+
+def test_upload_asks_for_the_scan_token_when_it_is_not_set(
+    amp: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AMP_URL", amp.url)
+    monkeypatch.delenv("AMP_SCAN_TOKEN", raising=False)
+    asked = _ask_on_a_terminal(monkeypatch, lambda _: TOKEN)
+    path = _results_file(tmp_path, _report(_finding("A")))
+    assert main(["upload", "--scan-id", SCAN_ID, str(path)]) == ExitCode.OK
+    assert len(asked) == 1
+    out, err = capsys.readouterr()
+    assert TOKEN not in out + err
+    assert err.count("uses plain http") == 1, "the question warns once"
+    assert "Scan token" in err
+    assert err.endswith("Uploaded to Agent Manager: scan succeeded, 1 agent saved.\n")
+    [(_, headers, _)] = amp.seen
+    assert headers["authorization"] == f"Bearer {TOKEN}"
+
+
+def test_upload_uses_an_exported_scan_token_without_asking(
+    amp: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    _upload_env(monkeypatch, amp.url)
+    asked = _ask_on_a_terminal(monkeypatch, lambda _: "not used")
+    path = _results_file(tmp_path, _report(_finding("A")))
+    assert main(["upload", "--scan-id", SCAN_ID, str(path)]) == ExitCode.OK
+    assert asked == []
+    assert capsys.readouterr().err == _plain_http(amp) + "Uploaded to Agent Manager: scan succeeded, 1 agent saved.\n"
+
+
+def test_upload_checks_the_files_before_asking_for_the_scan_token(
+    amp: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AMP_URL", amp.url)
+    monkeypatch.delenv("AMP_SCAN_TOKEN", raising=False)
+    asked = _ask_on_a_terminal(monkeypatch, lambda _: TOKEN)
+    assert main(["upload", "--scan-id", SCAN_ID, str(tmp_path / "none.json")]) == ExitCode.CONFIG_ERROR
+    assert "Cannot read" in capsys.readouterr().err
+    path = _results_file(tmp_path, _report(_finding("A")))
+    other = "3f2b6c1e-8d4a-4f5b-9c7e-1a2b3c4d5e6f"
+    assert main(["upload", "--scan-id", other, str(path)]) == ExitCode.CONFIG_ERROR
+    assert f"is the results file of scan {SCAN_ID}, not of scan {other}" in capsys.readouterr().err
+    assert asked == [], "a wrong file or scan ID is reported before the token is asked for"
+    assert amp.seen == []
+
+
+def test_upload_without_a_terminal_or_token_stops_before_sending(
+    amp: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AMP_URL", amp.url)
+    monkeypatch.delenv("AMP_SCAN_TOKEN", raising=False)
+    monkeypatch.setattr(prompts, "_stdin_is_tty", lambda: False)
+    path = _results_file(tmp_path, _report(_finding("A")))
+    assert main(["upload", "--scan-id", SCAN_ID, str(path)]) == ExitCode.CONFIG_ERROR
+    assert "set AMP_SCAN_TOKEN and pass it with -e AMP_SCAN_TOKEN" in capsys.readouterr().err
+    assert amp.seen == []
+
+
+def test_upload_refuses_to_ask_when_the_input_would_show(
+    amp: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("AMP_URL", amp.url)
+    monkeypatch.delenv("AMP_SCAN_TOKEN", raising=False)
+
+    def echoing(prompt: str) -> str:
+        warnings.warn("Can not control echo on the terminal.", getpass.GetPassWarning, stacklevel=1)
+        return TOKEN
+
+    _ask_on_a_terminal(monkeypatch, echoing)
+    path = _results_file(tmp_path, _report(_finding("A")))
+    assert main(["upload", "--scan-id", SCAN_ID, str(path)]) == ExitCode.CONFIG_ERROR
+    assert "Cannot hide input on this terminal. Set AMP_SCAN_TOKEN" in capsys.readouterr().err
+    assert amp.seen == []
 
 
 def test_upload_help_names_the_default_report(capsys: pytest.CaptureFixture[str]) -> None:
