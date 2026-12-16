@@ -676,6 +676,7 @@ function PanelModules({
           component: panelComponentFor(contribution),
           order: contribution.order,
           width: contribution.width,
+          row: contribution.row,
         });
       }
     }

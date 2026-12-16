@@ -94,6 +94,7 @@ export const aiCostManagementPlugin: PluginManifest = {
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 5,
       width: "main",
+      row: "summary",
       useActivation: useCostRead,
       load: () =>
         import("./panels/AgentOverviewCostPanel").then((m) => ({

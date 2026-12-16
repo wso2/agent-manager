@@ -112,6 +112,9 @@ export const agentIdentityPlugin: PluginManifest = {
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 8,
       width: "side",
+      row: "summary",
+      // Only while this module owns the agent's identity; the core's card shows otherwise.
+      useActivation: useLegacyAgentIdentity,
       load: () => import("./index").then((m) => ({ default: m.EnvAgentRolesGroupsSection as ComponentType })),
     },
     {

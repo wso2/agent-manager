@@ -37,6 +37,8 @@ export interface ExternalComponentModule extends ExternalModuleCore {
   order?: number;
   /** Requested width where the mount point lays panels out in rows. */
   width?: 'full' | 'half' | 'main' | 'side';
+  /** The row a main/side panel shares with the others that name it. */
+  row?: string;
 }
 
 export interface ExternalNavItem extends ExternalModuleCore {

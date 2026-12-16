@@ -29,21 +29,33 @@ type Row =
   | { kind: "half"; panels: ExternalComponentModule[] }
   | { kind: "split"; main: ExternalComponentModule[]; side: ExternalComponentModule[] };
 
+const isColumn = (panel?: ExternalComponentModule) =>
+  panel?.width === "main" || panel?.width === "side";
+
 /**
  * Lays the panels out in rows: consecutive half-width panels pair into one row (a lone
- * one fills its row); a run of "main" panels and the run of "side" panels after it share
- * one row; anything else takes a row of its own.
+ * one fills its row); consecutive "main" and "side" panels that name the same `row`
+ * share one (without a `row`, a run of "main" panels and the run of "side" panels after
+ * it do); anything else takes a row of its own.
  */
 function toRows(panels: ExternalComponentModule[]): Row[] {
   const rows: Row[] = [];
   let i = 0;
   while (i < panels.length) {
     const panel = panels[i];
-    if (panel.width === "main" || panel.width === "side") {
+    if (isColumn(panel)) {
       const main: ExternalComponentModule[] = [];
       const side: ExternalComponentModule[] = [];
-      while (panels[i]?.width === "main") main.push(panels[i++]);
-      while (panels[i]?.width === "side") side.push(panels[i++]);
+      if (panel.row !== undefined) {
+        // Named: everything of the row, whichever column it asks for.
+        while (isColumn(panels[i]) && panels[i].row === panel.row) {
+          const next = panels[i++];
+          (next.width === "main" ? main : side).push(next);
+        }
+      } else {
+        while (panels[i]?.width === "main" && panels[i].row === undefined) main.push(panels[i++]);
+        while (panels[i]?.width === "side" && panels[i].row === undefined) side.push(panels[i++]);
+      }
       rows.push({ kind: "split", main, side });
     } else if (panel.width === "half" && panels[i + 1]?.width === "half") {
       rows.push({ kind: "half", panels: [panel, panels[i + 1]] });
@@ -117,7 +129,9 @@ export function OverviewPanels<P extends object>({
             sx={{
               display: "flex",
               flexDirection: { xs: "column", md: "row" },
-              alignItems: "stretch",
+              // Each column keeps its own height: a tall main column (the setup
+              // checklist) doesn't stretch the side card into empty space.
+              alignItems: { xs: "stretch", md: "flex-start" },
               gap: 2,
               mb: 2,
             }}

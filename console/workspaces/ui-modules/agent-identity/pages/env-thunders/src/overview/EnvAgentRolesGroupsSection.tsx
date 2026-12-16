@@ -17,11 +17,9 @@
  */
 
 import { useMemo, useState } from "react";
-import { Alert, Box, Button, Chip, CircularProgress, IconButton, Skeleton, Tooltip, Typography } from "@wso2/oxygen-ui";
+import { Alert, Box, Button, CircularProgress, IconButton, Skeleton, Tooltip, Typography } from "@wso2/oxygen-ui";
 import { AlertTriangle, Copy, Fingerprint, IdCard, Info, RefreshCw } from "@wso2/oxygen-ui-icons-react";
 import {
-  useGetAgent,
-  useListIdentityProviders,
   useAgentIdentityBinding,
   useListAgentIdentityAgents,
   useProvisionAgentIdentity,
@@ -43,12 +41,12 @@ interface EnvAgentRolesGroupsSectionProps {
 
 /**
  * Per-environment "Agent ID" section of the agent overview, in the side column's
- * card (so it draws no card of its own). An agent whose identity comes from a
- * trusted identity provider shows that provider, marked "Externally managed";
- * otherwise it shows the Thunder Agent ID as an inline copyable value and the
- * identity's roles and groups. Rendered for both internal and external agents — the client
+ * card (so it draws no card of its own): the Thunder Agent ID as an inline
+ * copyable value and the identity's roles and groups. Active only while this
+ * module owns the agent's identity; an identity from a trusted identity provider
+ * is the core's card. Rendered for both internal and external agents — the client
  * ID/secret/regenerate flow lives on the agent-level "Agent ID" page instead,
- * linked to via the "View all" button. The Thunder Agent ID mirrors the one
+ * linked to via the header's "View" link. The Thunder Agent ID mirrors the one
  * shown on that page, resolved from the same useListAgentIdentityAgents
  * response.
  */
@@ -57,26 +55,12 @@ export const EnvAgentRolesGroupsSection: React.FC<EnvAgentRolesGroupsSectionProp
 }) => {
   const agentIdEnabled = useFeatureFlag("enableAgentIdentity");
   const { canWrite } = useResourceAccess("agent_identity");
-  const { data: agent } = useGetAgent({ orgName: orgId, projName: projectId, agentName: agentId });
-  // The identity comes from the organization's trusted identity provider: the agent has
-  // no Thunder identity here, so none is looked up.
-  const issuer = agent?.identity?.source === "trusted_idp" ? agent.identity.issuer : undefined;
-  const externallyManaged = agent?.identity?.source === "trusted_idp";
-  const { data: identityProviders, isLoading: isLoadingProviders } = useListIdentityProviders(
-    { orgName: orgId },
-    { enabled: agentIdEnabled && externallyManaged, silent: true },
-  );
-  const providerName = issuer
-    ? identityProviders?.list.find((provider) => provider.issuer === issuer)?.displayName ?? issuer
-    : undefined;
   // useAgentIdentityBinding has no `enabled` option, so the ids are withheld
-  // when Agent ID is disabled, or the identity is external, to keep the
-  // identity request from firing.
-  const lookUpThunder = agentIdEnabled && !!agent && !externallyManaged;
+  // when Agent ID is disabled to keep the identity request from firing.
   const {
     binding, provisioned, isLoading: isLoadingIdentity, isError: isIdentityError,
   } = useAgentIdentityBinding(
-    lookUpThunder
+    agentIdEnabled
       ? { orgId, projectId, agentId, envId }
       : { orgId: "", projectId: "", agentId: "", envId: "" },
   );
@@ -122,7 +106,7 @@ export const EnvAgentRolesGroupsSection: React.FC<EnvAgentRolesGroupsSectionProp
   // Same lookup the agent-id page uses: the Thunder Agent ID is a field on the
   // per-env identity-agents list, matched by agent + project name.
   const { data: identityAgentsData, isError: isAgentsError } = useListAgentIdentityAgents(
-    lookUpThunder ? { orgName: orgId, envName: envId } : { orgName: "", envName: "" },
+    agentIdEnabled ? { orgName: orgId, envName: envId } : { orgName: "", envName: "" },
   );
   const thunderAgentId = useMemo(
     () => identityAgentsData?.agents.find(
@@ -150,36 +134,6 @@ export const EnvAgentRolesGroupsSection: React.FC<EnvAgentRolesGroupsSectionProp
       actionHref={buildAgentIdHref(orgId, projectId, agentId, envId)}
     />
   );
-
-  if (!agent) {
-    return (
-      <Box>
-        {header}
-        <Skeleton variant="text" width={160} height={24} />
-      </Box>
-    );
-  }
-
-  if (externallyManaged) {
-    return (
-      <Box>
-        {header}
-        <Typography variant="body2" color="text.secondary" mt={0.5}>
-          Identity provider
-        </Typography>
-        <Box display="flex" alignItems="center" gap={1} flexWrap="wrap" mt={0.25}>
-          {isLoadingProviders ? (
-            <Skeleton variant="text" width={120} height={24} />
-          ) : (
-            <Typography variant="body1" fontWeight={500} noWrap title={issuer}>
-              {providerName ?? "Not set"}
-            </Typography>
-          )}
-          <Chip size="small" variant="outlined" label="Externally managed" />
-        </Box>
-      </Box>
-    );
-  }
 
   return (
     <Box>

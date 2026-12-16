@@ -28,8 +28,9 @@ vi.mock("@agent-management-platform/api-client", () => ({
   useListMonitors: vi.fn(),
   useMonitorScores: vi.fn(),
 }));
+const access = vi.hoisted(() => ({ denied: new Set<string>() }));
 vi.mock("@agent-management-platform/feature-management", () => ({
-  useFeatureAccess: () => true,
+  useFeatureAccess: (permission: string) => !access.denied.has(permission),
 }));
 vi.mock("@agent-management-platform/shared-component", () => ({
   OverviewCardHeader: (p: { title: string }) => <h2>{p.title}</h2>,
@@ -75,7 +76,10 @@ const renderSection = () =>
   );
 
 describe("EnvMonitorsSection", () => {
-  beforeEach(() => vi.clearAllMocks());
+  beforeEach(() => {
+    vi.clearAllMocks();
+    access.denied.clear();
+  });
 
   it("shows each monitor's score over seven days, read by the IDs it carries", () => {
     setUp();
@@ -128,9 +132,31 @@ describe("EnvMonitorsSection", () => {
     expect(screen.getAllByText("—")).toHaveLength(3);
   });
 
-  it("renders nothing when the agent has no monitors", () => {
+  it("offers to create a monitor when the agent has none", () => {
     setUp(null, []);
-    const { container } = renderSection();
-    expect(container).toBeEmptyDOMElement();
+    renderSection();
+    expect(screen.getByText("No monitors yet")).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Create monitor" })).toHaveAttribute(
+      "href",
+      "/org/default/project/shop/agents/bot/environment/dev/evaluation/monitor/create",
+    );
+  });
+
+  it("offers no create button to users who may not write monitors", () => {
+    access.denied.add("monitor_write");
+    setUp(null, []);
+    renderSection();
+    expect(screen.getByText("No monitors yet")).toBeInTheDocument();
+    expect(screen.queryByRole("link", { name: "Create monitor" })).not.toBeInTheDocument();
+  });
+
+  it("says the list failed instead of offering to create one", () => {
+    vi.mocked(useListMonitors).mockReturnValue(
+      mocked({ data: undefined, isLoading: false, isError: true }),
+    );
+    vi.mocked(useMonitorScores).mockReturnValue(mocked({ data: undefined, isLoading: false }));
+    renderSection();
+    expect(screen.getByRole("alert")).toHaveTextContent("Couldn't load the agent's monitors");
+    expect(screen.queryByText("No monitors yet")).not.toBeInTheDocument();
   });
 });

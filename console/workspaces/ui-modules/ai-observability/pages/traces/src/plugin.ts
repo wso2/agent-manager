@@ -82,6 +82,7 @@ export const tracesPlugin: PluginManifest = {
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 70,
       width: "side",
+      row: "activity",
       useActivation: useObservabilityModule,
       load: () => import("./index").then((m) => ({ default: m.EnvObservabilitySection as ComponentType })),
     },

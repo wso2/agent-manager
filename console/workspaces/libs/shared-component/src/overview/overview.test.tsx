@@ -36,11 +36,16 @@ import type { AgentOverviewActionProps } from "./panelProps";
 import { useSetupAgentDrawer } from "../setupAgent";
 import { SectionHeader, UppercaseCaptionLabel } from "./SectionHeader";
 
-const panel = (name: string, width?: "half" | "full" | "main" | "side"): ExternalComponentModule =>
+const panel = (
+  name: string,
+  width?: "half" | "full" | "main" | "side",
+  row?: string,
+): ExternalComponentModule =>
   ({
     moduleName: name,
     kind: "component",
     width,
+    row,
     component: ((props: { agentId: string }) => (
       <div data-testid="panel">{`${name}:${props.agentId}`}</div>
     )) as never,
@@ -96,6 +101,23 @@ describe("OverviewPanels", () => {
     expect(text(rows[1], "overview-main-column")).toEqual(["checklist:ag", "map:ag"]);
     expect(text(rows[1], "overview-side-column")).toEqual(["evals:ag", "traces:ag", "other:ag"]);
     expect(screen.getByText("last:ag").parentElement).toBe(container);
+  });
+
+  it("keeps named rows apart when one of their panels is missing", () => {
+    // No Agent ID panel: Cost keeps its own row instead of joining the checklist's.
+    panelsByMount.overview = [
+      panel("cost", "main", "summary"),
+      panel("checklist", "main", "activity"),
+      panel("map", "main", "activity"),
+      panel("evals", "side", "activity"),
+      panel("traces", "side", "activity"),
+    ];
+    render(<OverviewPanels mountPoint="overview" props={{ agentId: "ag" }} />);
+    const rows = screen.getAllByTestId("overview-split-row");
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent("cost:ag");
+    expect(rows[0].querySelector('[data-testid="overview-side-column"]')).toBeNull();
+    expect(rows[1]).toHaveTextContent("checklist:agmap:agevals:agtraces:ag");
   });
 
   it("starts a new row when a main panel follows side panels", () => {

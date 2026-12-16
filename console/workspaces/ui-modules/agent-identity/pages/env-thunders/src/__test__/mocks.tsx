@@ -49,7 +49,6 @@ const QUERY_HOOKS = [
   "useGetAgentGroups",
   "useGetAgentRoles",
   "useGetProject",
-  "useListIdentityProviders",
 ] as const;
 
 const MUTATION_HOOKS = [

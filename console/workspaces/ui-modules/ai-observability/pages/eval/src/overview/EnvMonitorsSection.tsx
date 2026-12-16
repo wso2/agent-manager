@@ -19,7 +19,9 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import { useScoreAccess } from "../hooks/useScoreAccess";
 import { OverviewCardHeader } from "@agent-management-platform/shared-component";
-import { Box, Chip, Divider, Skeleton, Typography } from "@wso2/oxygen-ui";
+import { Box, Button, Chip, Divider, Skeleton, Typography } from "@wso2/oxygen-ui";
+import { MonitorCheck, Plus } from "@wso2/oxygen-ui-icons-react";
+import { useFeatureAccess } from "@agent-management-platform/feature-management";
 import {
     isQueryUnreachable,
     useListMonitors,
@@ -227,6 +229,61 @@ const MonitorRow: React.FC<MonitorProps> = (props) => {
     );
 };
 
+/**
+ * In place of the scores while the agent has no monitor: what a monitor does, and for
+ * those who may, a button to create one.
+ */
+const NoMonitors: React.FC<{ createHref?: string }> = ({ createHref }) => (
+    <Box>
+        <OverviewCardHeader title="Evaluations" />
+        <Box
+            display="flex"
+            flexDirection="column"
+            alignItems="center"
+            textAlign="center"
+            gap={1}
+            py={2}
+        >
+            <Box
+                aria-hidden
+                sx={(theme) => ({
+                    width: 48,
+                    height: 48,
+                    borderRadius: "50%",
+                    display: "flex",
+                    alignItems: "center",
+                    justifyContent: "center",
+                    color: "primary.main",
+                    bgcolor: `rgba(${theme.vars?.palette.primary.mainChannel} / 0.12)`,
+                })}
+            >
+                <MonitorCheck size={24} />
+            </Box>
+            <Typography variant="subtitle1" fontWeight={600}>
+                No monitors yet
+            </Typography>
+            <Typography variant="body2" color="text.secondary" maxWidth={280}>
+                Create a monitor to score this agent&apos;s traces with evaluators and
+                track its quality over time.
+            </Typography>
+            {createHref && (
+                <Box mt={1}>
+                    {/* Outlined: the overview's one primary action is the setup checklist's. */}
+                    <Button
+                        variant="outlined"
+                        size="small"
+                        startIcon={<Plus size={16} />}
+                        component={Link}
+                        to={createHref}
+                    >
+                        Create monitor
+                    </Button>
+                </Box>
+            )}
+        </Box>
+    </Box>
+);
+
 const Legend: React.FC = () => (
     <Box display="flex" gap={2} mt={1}>
         {[
@@ -247,18 +304,20 @@ const Legend: React.FC = () => (
  * The agent's monitors: a section of the overview's side card, above Traces. Their
  * average score over the last seven days, how many fall below the target, and each
  * monitor's score as a bar. Monitors belong to the agent, not to an environment, so
- * every environment shows the same ones. Renders nothing when the agent has none.
+ * every environment shows the same ones. With none, it offers to create one: an agent
+ * can send traces before its setup checklist is done.
  */
 export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
     orgId, projectId, agentId, envId,
 }) => {
-    const { data: monitorsList, isLoading } = useListMonitors({
+    const { data: monitorsList, isLoading, isError } = useListMonitors({
         orgName: orgId,
         projName: projectId,
         agentName: agentId,
     });
     const monitors = useMemo(() => monitorsList?.monitors ?? [], [monitorsList]);
     const canReadScores = useScoreAccess();
+    const canWriteMonitors = useFeatureAccess("monitor_write");
 
     // The first monitor's query, shared with its row: when observability-query doesn't
     // answer, the section says so once instead of listing every monitor without a score.
@@ -290,11 +349,38 @@ export const EnvMonitorsSection: React.FC<EnvMonitorsSectionProps> = ({
         };
     }, [monitors, scores]);
 
+    const allMonitorsHref = generatePath(monitorNav.path, { orgId, projectId, agentId, envId });
+
     if (!isLoading && monitors.length === 0) {
-        return null;
+        // A list that failed to load is not an empty one: say so, and offer no create.
+        if (isError) {
+            return (
+                <Box role="alert">
+                    <OverviewCardHeader
+                        title="Evaluations"
+                        actionHref={allMonitorsHref}
+                        actionLabel="View all"
+                    />
+                    <Typography variant="body2" color="text.secondary" mt={1}>
+                        Couldn&apos;t load the agent&apos;s monitors. Reload the page to try
+                        again.
+                    </Typography>
+                </Box>
+            );
+        }
+        return (
+            <NoMonitors
+                createHref={
+                    canWriteMonitors
+                        ? generatePath(monitorNav.children.create.path, {
+                              orgId, projectId, agentId, envId,
+                          })
+                        : undefined
+                }
+            />
+        );
     }
 
-    const allMonitorsHref = generatePath(monitorNav.path, { orgId, projectId, agentId, envId });
     const rowProps = { orgId, projectId, agentId, envId, onScore };
 
     return (

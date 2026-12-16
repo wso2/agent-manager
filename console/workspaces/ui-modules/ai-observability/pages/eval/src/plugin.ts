@@ -106,6 +106,7 @@ export const evalPlugin: PluginManifest = {
       mountPoint: PLUGIN_MOUNT_POINTS.agentOverviewEnvironment,
       order: 60,
       width: "side",
+      row: "activity",
       useActivation: useMonitorAccess,
       load: () => import("./index").then((m) => ({ default: m.EnvMonitorsSection as ComponentType })),
     },

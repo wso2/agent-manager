@@ -255,13 +255,19 @@ export interface PluginPanelContribution extends PluginContributionBase {
    * - "half": half a row on wide screens, beside the next half-width panel;
    *   one without a partner takes the full row.
    * - "main" and "side": the two columns of a row, two thirds and one third.
-   *   A run of "main" panels stacks in the main column and the run of "side"
-   *   panels after it stacks in the side column of the same row. The side
-   *   column is one card, its panels sections of it split by dividers, so a
-   *   "side" panel draws no card of its own. A column with nothing to show
-   *   gives its width to the other.
+   *   Panels with the same `row` share a row: its "main" panels stack in the
+   *   main column and its "side" panels in the side column. The side column is
+   *   one card, its panels sections of it split by dividers, so a "side" panel
+   *   draws no card of its own. A column with nothing to show gives its width
+   *   to the other.
    */
   width?: PanelWidth;
+  /**
+   * The row a "main" or "side" panel belongs to, e.g. "summary". Panels of a row
+   * should have neighbouring `order`s. Without it, a run of "main" panels and the
+   * run of "side" panels after it share a row.
+   */
+  row?: string;
 }
 
 /** What a resource-summary card shows, from its `useSummary` hook. */
