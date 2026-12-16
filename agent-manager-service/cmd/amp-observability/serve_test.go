@@ -34,7 +34,7 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 	clearSettings(t)
 	setClickHouse(t)
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS", "http://localhost:9000,http://localhost:3000")
-	t.Setenv("MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL", "https://amp-api:9243/api/internal/v1/workloads/heartbeat")
+	t.Setenv("MODULE_OBSERVABILITY_QUERY_CHANNEL_URL", "wss://amp-api:9243/api/internal/v1/ws/observability/connect")
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", "http://amp-api:8080/auth/external/jwks.json")
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", "/amp/credential/credential")
 	t.Setenv("MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY", "true")
@@ -53,7 +53,7 @@ func TestInitWritesTheQueryServicesSettings(t *testing.T) {
 		"query.listen":                    ":8080",
 		"query.keys-file":                 "/amp/keys/jwks.json",
 		"query.allowed-origins":           "http://localhost:9000,http://localhost:3000",
-		"query.heartbeat-url":             "https://amp-api:9243/api/internal/v1/workloads/heartbeat",
+		"query.channel-url":               "wss://amp-api:9243/api/internal/v1/ws/observability/connect",
 		"query.keys-url":                  "http://amp-api:8080/auth/external/jwks.json",
 		"query.credential-file":           "/amp/credential/credential",
 		"query.core-insecure-skip-verify": "true",
@@ -122,19 +122,19 @@ func TestUserTokens(t *testing.T) {
 func TestCoreHostDefaults(t *testing.T) {
 	const host = "query.core-host"
 	derived := map[string]string{
-		"query.heartbeat-url":   "https://amp.example.com:9243/api/internal/v1/workloads/heartbeat",
+		"query.channel-url":     "wss://amp.example.com:9243/api/internal/v1/ws/observability/connect",
 		"query.keys-url":        "https://amp.example.com/auth/external/jwks.json",
 		"query.allowed-origins": "https://amp.example.com",
 	}
 	explicit := map[string]string{
-		"query.heartbeat-url":   "https://amp-internal.example.com:8443/api/internal/v1/workloads/heartbeat",
+		"query.channel-url":     "wss://amp-internal.example.com:8443/api/internal/v1/ws/observability/connect",
 		"query.keys-url":        "http://amp-api:8080/auth/external/jwks.json",
 		"query.allowed-origins": "https://console.example.com,http://localhost:3000",
 	}
 	type testCase struct{ set, want map[string]string }
 	cases := map[string]testCase{
 		"the host alone":           {set: map[string]string{host: "amp.example.com"}, want: derived},
-		"nothing set":              {want: map[string]string{"query.heartbeat-url": "", "query.keys-url": "", "query.allowed-origins": ""}},
+		"nothing set":              {want: map[string]string{"query.channel-url": "", "query.keys-url": "", "query.allowed-origins": ""}},
 		"all three and no host":    {set: explicit, want: explicit},
 		"all three and the host":   {set: merged(explicit, map[string]string{host: "amp.example.com"}), want: explicit},
 		"another setting is as is": {set: map[string]string{host: "amp.example.com", "query.listen": ":9000"}, want: map[string]string{"query.listen": ":9000", host: "amp.example.com", "query.keys-file": ""}},
@@ -199,7 +199,7 @@ func TestServeRefusals(t *testing.T) {
 		"MODULE_OBSERVABILITY_CLICKHOUSE_URL": "http://127.0.0.1:1", "MODULE_OBSERVABILITY_CLICKHOUSE_USER": "amp_reader",
 		"MODULE_OBSERVABILITY_QUERY_KEYS_FILE":       keys,
 		"MODULE_OBSERVABILITY_QUERY_KEYS_URL":        "http://127.0.0.1:1/jwks.json",
-		"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL":   "https://127.0.0.1:1/api/internal/v1/workloads/heartbeat",
+		"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL":     "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect",
 		"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": credential,
 	}
 	for name, tc := range map[string]struct {
@@ -210,12 +210,15 @@ func TestServeRefusals(t *testing.T) {
 		"no reader login":   {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_USER": ""}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_USER"},
 		"half a cleaner":    {env: map[string]string{"MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_USER": "amp_cleaner"}, want: "MODULE_OBSERVABILITY_CLICKHOUSE_CLEANER_PASSWORD"},
 		"a wildcard origin": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS": "*"}, want: "MODULE_OBSERVABILITY_QUERY_ALLOWED_ORIGINS"},
-		"no heartbeat URL": {
-			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": ""},
-			want: "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL is not set: set it, or MODULE_OBSERVABILITY_QUERY_CORE_HOST to Agent Manager's host name",
+		"no channel URL": {
+			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": ""},
+			want: "MODULE_OBSERVABILITY_QUERY_CHANNEL_URL is not set: set it, or MODULE_OBSERVABILITY_QUERY_CORE_HOST to Agent Manager's host name",
 		},
-		"an http heartbeat URL": {
-			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "http://amp-api:9243/api/internal/v1/workloads/heartbeat"}, want: "https",
+		"a ws channel URL": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": "ws://amp-api:9243/api/internal/v1/ws/observability/connect"}, want: "wss",
+		},
+		"an https channel URL": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": "https://amp-api:9243/api/internal/v1/ws/observability/connect"}, want: "wss",
 		},
 		"no keys URL": {
 			env:  map[string]string{"MODULE_OBSERVABILITY_QUERY_KEYS_URL": ""},
@@ -228,14 +231,14 @@ func TestServeRefusals(t *testing.T) {
 		// The store is unreachable, so serve stops after the addresses are checked.
 		"a core host for both addresses": {
 			env: map[string]string{
-				"MODULE_OBSERVABILITY_QUERY_CORE_HOST": "amp.example.com", "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "", "MODULE_OBSERVABILITY_QUERY_KEYS_URL": "",
+				"MODULE_OBSERVABILITY_QUERY_CORE_HOST": "amp.example.com", "MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": "", "MODULE_OBSERVABILITY_QUERY_KEYS_URL": "",
 			}, want: "clickhouse schema",
 		},
-		"an http heartbeat URL beside a core host": {
+		"a ws channel URL beside a core host": {
 			env: map[string]string{
-				"MODULE_OBSERVABILITY_QUERY_CORE_HOST":     "amp.example.com",
-				"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "http://amp-api:9243/api/internal/v1/workloads/heartbeat",
-			}, want: "MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL: the core's internal URL must be https",
+				"MODULE_OBSERVABILITY_QUERY_CORE_HOST":   "amp.example.com",
+				"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": "ws://amp-api:9243/api/internal/v1/ws/observability/connect",
+			}, want: "MODULE_OBSERVABILITY_QUERY_CHANNEL_URL: amp-api's channel URL must be wss",
 		},
 		"a keys URL with a login": {
 			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_KEYS_URL": "https://u:p@amp.example.com/jwks.json"}, want: "MODULE_OBSERVABILITY_QUERY_KEYS_URL must be an http or https URL with no login",
@@ -252,8 +255,8 @@ func TestServeRefusals(t *testing.T) {
 		},
 		"no credential file":  {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": filepath.Join(dir, "missing")}, want: "MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE"},
 		"an empty credential": {env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE": empty}, want: "is empty"},
-		"a heartbeat URL with a login": {
-			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL": "https://u:p@amp-api:9243/api/internal/v1/workloads/heartbeat"}, want: "no login",
+		"a channel URL with a login": {
+			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CHANNEL_URL": "wss://u:p@amp-api:9243/api/internal/v1/ws/observability/connect"}, want: "no login",
 		},
 		"a skip setting that is not true or false": {
 			env: map[string]string{"MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY": "yes"}, want: "MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY must be true or false",
@@ -292,11 +295,11 @@ func TestServeWarnsOnceWhenSkippingTheCoresCertificate(t *testing.T) {
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_FILE", keys)
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_KEYS_URL", "http://127.0.0.1:1/jwks.json")
-		t.Setenv("MODULE_OBSERVABILITY_QUERY_HEARTBEAT_URL", "https://127.0.0.1:1/api/internal/v1/workloads/heartbeat")
+		t.Setenv("MODULE_OBSERVABILITY_QUERY_CHANNEL_URL", "wss://127.0.0.1:1/api/internal/v1/ws/observability/connect")
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_CREDENTIAL_FILE", writeFile(t, "credential", "cred-id.secret\n"))
 		t.Setenv("MODULE_OBSERVABILITY_QUERY_CORE_INSECURE_SKIP_VERIFY", value)
 		var out bytes.Buffer
-		// The store is unreachable, so serve stops after its session is made.
+		// The store is unreachable, so serve stops after its channel is made.
 		if err := run(context.Background(), []string{"serve"}, &out); err == nil || !strings.Contains(err.Error(), "clickhouse schema") {
 			t.Fatalf("%q: serve = %v, want the store's schema check to fail", value, err)
 		}
@@ -322,7 +325,7 @@ func TestServeWarnsOnceOfAnHTTPStore(t *testing.T) {
 		t.Setenv("MODULE_OBSERVABILITY_CLICKHOUSE_USER", "amp_reader")
 		var out bytes.Buffer
 		if err := run(context.Background(), []string{"serve"}, &out); err == nil {
-			t.Fatalf("%s: serve with no heartbeat URL started", url)
+			t.Fatalf("%s: serve with no channel URL started", url)
 		}
 		if got := strings.Count(out.String(), warning); got != want {
 			t.Errorf("%s: the warning was logged %d times, want %d:\n%s", url, got, want, out.String())

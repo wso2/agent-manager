@@ -21,10 +21,13 @@ package tests
 import (
 	"bytes"
 	"context"
-	"encoding/base64"
+	"crypto/tls"
+	"crypto/x509"
 	"encoding/json"
 	"log/slog"
+	"maps"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
 	"os"
 	"path/filepath"
@@ -34,6 +37,7 @@ import (
 	"time"
 
 	"github.com/google/uuid"
+	"github.com/gorilla/websocket"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"golang.org/x/crypto/bcrypt"
@@ -170,11 +174,11 @@ func newObsWorld(t *testing.T) obsWorld {
 	w := start()
 	t.Cleanup(func() {
 		stopCurrent()
-		// Emptied, so the next test finds none of this one's rows or live credentials.
+		// Emptied, so the next test finds none of this one's rows, waiting messages or live credentials.
 		_, _ = w.host.RevokeAllCredentials(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()), observability.Name)
 		for _, table := range []string{
-			"mod_observability_span_deletes", "mod_observability_reports", "mod_observability_monitor_evaluators",
-			"mod_observability_monitors", "mod_observability_evaluators", "mod_observability_judge_connections",
+			"mod_observability_plane_messages", "mod_observability_plane_states", "mod_observability_reports",
+			"mod_observability_monitor_evaluators", "mod_observability_monitors", "mod_observability_evaluators", "mod_observability_judge_connections",
 		} {
 			_ = database.Exec("DELETE FROM " + table).Error
 		}
@@ -290,7 +294,7 @@ func signIn(t *testing.T, o obsOrg) string {
 // TestObservabilityUserTokens: observability-query, holding one trace of each
 // organization's agent and the core's public keys, reads the token file login
 // gives a user: each reads only their own organization's traces, with the
-// permission to. The core's agent keys and heartbeat tokens, signed with the
+// permission to. The core's agent keys and workload tokens, signed with the
 // same key, are refused.
 func TestObservabilityUserTokens(t *testing.T) {
 	w := newObsWorld(t)
@@ -331,7 +335,7 @@ func TestObservabilityUserTokens(t *testing.T) {
 		assert.NotContains(t, body, "trace-", "another organization's agent")
 	}
 	code, body := list(w.a, w.heartbeat(t))
-	assert.Equal(t, http.StatusUnauthorized, code, "a heartbeat token: "+body)
+	assert.Equal(t, http.StatusUnauthorized, code, "a workload token: "+body)
 	code, raw := w.call(t, w.a.full, http.MethodPost, "/api/v1/agents/"+obsAgent+"/token?project="+obsProject, map[string]any{})
 	require.Equal(t, http.StatusOK, code, string(raw))
 	var key struct {
@@ -342,14 +346,11 @@ func TestObservabilityUserTokens(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, code, "an agent key: "+body)
 }
 
-// heartbeat signs observability-query in and returns its workload token.
+// heartbeat exchanges a credential of observability-query at the core for a workload token.
 func (w obsWorld) heartbeat(t *testing.T) string {
 	t.Helper()
-	cred, err := w.host.IssueCredential(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()),
-		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
-	require.NoError(t, err)
 	code, body := w.call(t, w.internal, http.MethodPost, "/api/internal/v1/workloads/heartbeat",
-		map[string]string{"credential": cred.Secret, "protocol": obsproto.Protocol, "instance": "q-0", "version": "test"})
+		map[string]string{"credential": w.credential(t), "protocol": obsproto.Protocol, "instance": "q-0", "version": "test"})
 	require.Equal(t, http.StatusOK, code, string(body))
 	var beat struct {
 		Token string `json:"token"`
@@ -358,9 +359,94 @@ func (w obsWorld) heartbeat(t *testing.T) string {
 	return beat.Token
 }
 
-// TestObservabilityQueryWorkload: the module is degraded until an
-// observability-query instance heartbeats with its credential; its token then
-// carries its scopes, never traces.read.
+// credential issues observability-query a credential.
+func (w obsWorld) credential(t *testing.T) string {
+	t.Helper()
+	cred, err := w.host.IssueCredential(audit.WithRecorder(context.Background(), audit.NewNoopRecorder()),
+		observability.Name, observability.QueryWorkload, observability.QueryWorkload)
+	require.NoError(t, err)
+	return cred.Secret
+}
+
+// channelServer serves the world's internal handler over TLS, as amp-api's internal port does, and returns the channel's URL and how to trust it.
+func (w obsWorld) channelServer(t *testing.T) (string, *tls.Config) {
+	t.Helper()
+	srv := httptest.NewTLSServer(w.internal)
+	t.Cleanup(srv.Close)
+	target := "wss" + strings.TrimPrefix(srv.URL, "https") + obsproto.PathChannel
+	cfg, err := query.CoreTLS(target, false)
+	require.NoError(t, err)
+	cfg.RootCAs = x509.NewCertPool()
+	cfg.RootCAs.AddCert(srv.Certificate())
+	return target, cfg
+}
+
+// connect runs observability-query's channel as instance until the test ends; setup, when set, adds its handlers first.
+func (w obsWorld) connect(t *testing.T, credential, instance string, setup func(*query.Channel)) *query.Channel {
+	t.Helper()
+	target, cfg := w.channelServer(t)
+	c := query.NewChannel(target, credential, instance, "test", cfg, slog.New(slog.DiscardHandler))
+	if setup != nil {
+		setup(c)
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		c.Run(ctx)
+	}()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	return c
+}
+
+// channelStatus opens the channel once with an Authorization header and returns amp-api's status: 101 when it opened.
+func (w obsWorld) channelStatus(t *testing.T, authorization string) int {
+	t.Helper()
+	target, cfg := w.channelServer(t)
+	header := http.Header{}
+	header.Set(obsproto.HeaderProtocol, obsproto.Protocol)
+	header.Set(obsproto.HeaderInstance, "q-status")
+	if authorization != "" {
+		header.Set("Authorization", authorization)
+	}
+	ws, resp, err := (&websocket.Dialer{TLSClientConfig: cfg, HandshakeTimeout: 10 * time.Second}).Dial(target, header)
+	if err == nil {
+		_ = ws.Close()
+	}
+	require.NotNil(t, resp, "no answer: %v", err)
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+// waitingDeletes are the agents of the world's organizations whose agent.deleted message waits for the plane, by organization.
+func (w obsWorld) waitingDeletes(t *testing.T) map[string]string {
+	t.Helper()
+	var rows []struct{ Body string }
+	require.NoError(t, w.db.Table("mod_observability_plane_messages").Select("body").
+		Where("plane_id = ? AND kind = ?", obsproto.SharedPlane, obsproto.KindAgentDeleted).Scan(&rows).Error)
+	out := map[string]string{}
+	for _, r := range rows {
+		var deleted obsproto.AgentDeleted
+		require.NoError(t, json.Unmarshal([]byte(r.Body), &deleted))
+		if deleted.OrgID == w.a.id || deleted.OrgID == w.b.id {
+			out[deleted.OrgID] = deleted.AgentID
+		}
+	}
+	return out
+}
+
+// channelLine is the channel line of the module's health.
+func (w obsWorld) channelLine(t *testing.T) any {
+	t.Helper()
+	h, err := w.host.Health(context.Background(), observability.Name)
+	require.NoError(t, err)
+	return h.Detail["channel"]
+}
+
+// TestObservabilityQueryWorkload: the module is degraded until an observability-query instance opens the channel with its credential; its report on the channel is the module's health detail.
 func TestObservabilityQueryWorkload(t *testing.T) {
 	w := newObsWorld(t)
 	ctx := context.Background()
@@ -369,23 +455,26 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	h, err := w.host.Health(ctx, observability.Name)
 	require.NoError(t, err)
 	assert.Equal(t, "degraded", h.Status)
+	assert.Equal(t, "not connected", h.Detail["channel"])
 	names := map[string]bool{}
 	for _, wl := range h.Workloads {
 		names[wl.Name] = wl.Required
 	}
 	assert.Equal(t, map[string]bool{observability.QueryWorkload: true}, names)
 
-	token := w.heartbeat(t)
-	payload, err := base64.RawURLEncoding.DecodeString(strings.Split(token, ".")[1])
-	require.NoError(t, err)
-	var claims struct {
-		Scope string `json:"scope"`
-		Wl    string `json:"wl"`
+	credential := w.credential(t)
+	for name, authorization := range map[string]string{
+		"no credential": "", "a wrong credential": "Bearer " + uuid.NewString() + "." + uuid.NewString(),
+		"a user token": "Bearer " + signIn(t, w.a), "the credential not as Bearer": credential,
+	} {
+		assert.Equal(t, http.StatusUnauthorized, w.channelStatus(t, authorization), name)
 	}
-	require.NoError(t, json.Unmarshal(payload, &claims))
-	assert.Equal(t, obsproto.ScopeTracesDelete+" "+obsproto.ScopeHealthReport, claims.Scope)
-	assert.Equal(t, observability.QueryWorkload, claims.Wl)
+	h, err = w.host.Health(ctx, observability.Name)
+	require.NoError(t, err)
+	assert.Equal(t, "degraded", h.Status, "a refused channel connects nothing")
 
+	plane := w.connect(t, credential, "q-0", nil)
+	eventually(t, "the channel shown as connected", func() bool { return w.channelLine(t) == "connected" })
 	h, err = w.host.Health(ctx, observability.Name)
 	require.NoError(t, err)
 	assert.Equal(t, "ok", h.Status, h.Reasons)
@@ -393,79 +482,103 @@ func TestObservabilityQueryWorkload(t *testing.T) {
 	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["otel-collector"])
 	assert.Equal(t, "unknown: observability-query has not reported yet", h.Detail["keys"])
 
-	// Its report is the module's health detail; only its token may send one.
+	// Its report on the channel is the module's health detail.
 	reachable := true
-	report := obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}
-	code, _ := w.call(t, w.internal, http.MethodPost, "/m/observability/internal/report", report)
-	assert.Equal(t, http.StatusUnauthorized, code, "no token")
-	code, _ = w.call(t, w.internal, http.MethodPost, "/m/observability/internal/report", report, "Authorization", "Bearer "+signIn(t, w.a))
-	assert.Equal(t, http.StatusUnauthorized, code, "a user token")
-	code, body := w.call(t, w.internal, http.MethodPost, "/m/observability/internal/report", report, "Authorization", "Bearer "+token)
-	require.Equal(t, http.StatusNoContent, code, string(body))
-	h, err = w.host.Health(ctx, observability.Name)
-	require.NoError(t, err)
-	assert.Equal(t, "clickhouse", h.Detail["store"])
+	eventually(t, "the report sent", func() bool {
+		return plane.Send(obsproto.KindHealthReport, obsproto.Report{Store: "clickhouse", StoreReachable: &reachable, KeysFileAgeSeconds: 12}) == nil
+	})
+	eventually(t, "the report kept", func() bool {
+		h, err = w.host.Health(ctx, observability.Name)
+		require.NoError(t, err)
+		return h.Detail["store"] == "clickhouse"
+	})
 	assert.Equal(t, true, h.Detail["storeReachable"])
+	assert.Equal(t, "q-0", h.Detail["instance"])
 	assert.Contains(t, h.Detail["notes"], "no spans in the last day: the collector may be down, or no agent is sending")
 	assert.Equal(t, "no spans in the last day", h.Detail["otel-collector"])
 	assert.Equal(t, "loaded or fetched 12 s ago", h.Detail["keys"])
+
+	// A revoked credential opens no channel.
+	_, err = w.host.RevokeAllCredentials(audit.WithRecorder(ctx, audit.NewNoopRecorder()), observability.Name)
+	require.NoError(t, err)
+	assert.Equal(t, http.StatusUnauthorized, w.channelStatus(t, "Bearer "+credential), "a revoked credential")
 }
 
-// TestObservabilitySpanDeletes: deleting an agent queues its span delete,
-// which only observability-query's heartbeat token leases and completes; a
-// user token, or another token for the module, is refused there.
+// countingCleaner deletes from its store and counts each agent's deletes.
+type countingCleaner struct {
+	*memory.Store
+	mu    sync.Mutex
+	calls map[string]int
+}
+
+func (c *countingCleaner) DeleteAgent(ctx context.Context, orgID, agentID string) error {
+	c.mu.Lock()
+	c.calls[orgID+"/"+agentID]++
+	c.mu.Unlock()
+	return c.Store.DeleteAgent(ctx, orgID, agentID)
+}
+
+// deleted is how often each agent's spans were deleted.
+func (c *countingCleaner) deleted() map[string]int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return maps.Clone(c.calls)
+}
+
+// TestObservabilitySpanDeletes: an agent deleted while observability-query is away waits as a message; once it connects, the agent's spans are deleted, once, and the message is gone.
 func TestObservabilitySpanDeletes(t *testing.T) {
 	w := newObsWorld(t)
 	w = w.restart(observability.Name)
 	w.withAgents(t)
+	cleaner := &countingCleaner{Store: memory.New(), calls: map[string]int{}}
+	at := time.Now().UTC().Add(-time.Hour).Truncate(time.Second)
+	for _, o := range []obsOrg{w.a, w.b} {
+		cleaner.Add(store.Scope{OrgID: o.id, ProjectID: o.projectID, AgentID: o.agentID},
+			store.Trace{TraceID: "trace-" + o.handle, StartTime: at}, store.SpanDetails{SpanID: "root", StartTime: at})
+	}
+	traces := func(o obsOrg) int {
+		page, err := cleaner.QueryTraces(context.Background(), store.Scope{OrgID: o.id, ProjectID: o.projectID, AgentID: o.agentID}, store.TraceQuery{})
+		require.NoError(t, err)
+		return len(page.Traces)
+	}
+
 	for _, o := range []obsOrg{w.a, w.b} {
 		code, body := w.call(t, o.full, http.MethodDelete, "/api/v1/agents/"+obsAgent+"?project="+obsProject, nil)
 		require.Equal(t, http.StatusNoContent, code, string(body))
 	}
-	queued := func() map[string]string {
-		var rows []struct{ OrgID, AgentID string }
-		require.NoError(t, w.db.Table("mod_observability_span_deletes").Select("org_id, agent_id").
-			Where("org_id IN ?", []string{w.a.id, w.b.id}).Scan(&rows).Error)
-		out := map[string]string{}
-		for _, r := range rows {
-			out[r.OrgID] = r.AgentID
-		}
-		return out
-	}
-	eventually(t, "both agents' span deletes queued", func() bool { return len(queued()) == 2 })
-	assert.Equal(t, map[string]string{w.a.id: w.a.agentID, w.b.id: w.b.agentID}, queued())
+	eventually(t, "both agents' messages waiting", func() bool { return len(w.waitingDeletes(t)) == 2 })
+	assert.Equal(t, map[string]string{w.a.id: w.a.agentID, w.b.id: w.b.agentID}, w.waitingDeletes(t))
+	assert.Equal(t, "not connected: 2 messages wait for observability-query", w.channelLine(t))
+	assert.Equal(t, 1, traces(w.a), "nothing is deleted while the plane is away")
 
-	lease := func(token string) (int, obsproto.LeaseResponse) {
-		code, body := w.call(t, w.internal, http.MethodPost, "/m/observability/internal/deletes/lease",
-			obsproto.LeaseRequest{Max: 10}, "Authorization", "Bearer "+token)
-		var resp obsproto.LeaseResponse
-		if code == http.StatusOK {
-			require.NoError(t, json.Unmarshal(body, &resp))
-		}
-		return code, resp
+	credential := w.credential(t)
+	handle := func(c *query.Channel) {
+		c.Handle(obsproto.KindAgentDeleted, query.NewDeleter(cleaner, slog.New(slog.DiscardHandler)).AgentDeleted)
 	}
-	code, _ := lease(signIn(t, w.a))
-	assert.Equal(t, http.StatusUnauthorized, code, "a user token")
-	issued, _, err := w.signer.IssueWorkload(modkit.Workload{Module: observability.Name, Subject: "run:x", Scopes: []string{obsproto.ScopeTracesDelete}}, time.Minute)
-	require.NoError(t, err)
-	code, _ = lease(issued)
-	assert.Equal(t, http.StatusForbidden, code, "a token with the scope that names no workload")
-	code, _ = lease("")
-	assert.Equal(t, http.StatusUnauthorized, code)
+	w.connect(t, credential, "q-0", handle)
+	eventually(t, "both messages confirmed", func() bool { return len(w.waitingDeletes(t)) == 0 })
+	assert.Zero(t, traces(w.a))
+	assert.Zero(t, traces(w.b))
+	want := map[string]int{w.a.id + "/" + w.a.agentID: 1, w.b.id + "/" + w.b.agentID: 1}
+	assert.Equal(t, want, cleaner.deleted())
 
-	code, resp := lease(w.heartbeat(t))
-	require.Equal(t, http.StatusOK, code)
-	require.Len(t, resp.Tasks, 2)
-	token := w.heartbeat(t)
-	for _, task := range resp.Tasks {
-		assert.Equal(t, queued()[task.OrgID], task.AgentID)
-		code, body := w.call(t, w.internal, http.MethodPost, "/m/observability/internal/deletes/done",
-			obsproto.DoneRequest{ID: task.ID, LeaseID: task.LeaseID}, "Authorization", "Bearer "+token)
-		assert.Equal(t, http.StatusNoContent, code, string(body))
-	}
-	assert.Empty(t, queued())
+	// A second instance connects and is sent nothing that was confirmed.
+	w.connect(t, credential, "q-1", handle)
+	eventually(t, "q-1 listed in the module's health", func() bool {
+		h, err := w.host.Health(context.Background(), observability.Name)
+		require.NoError(t, err)
+		for _, wl := range h.Workloads {
+			for _, in := range wl.Instances {
+				if in.Instance == "q-1" {
+					return true
+				}
+			}
+		}
+		return false
+	})
+	time.Sleep(2 * time.Second)
+	assert.Equal(t, want, cleaner.deleted(), "a confirmed delete is not sent again")
 
 	w = w.restart()
-	code, _ = lease(token)
-	assert.Equal(t, http.StatusUnauthorized, code, "the module off")
+	assert.Equal(t, http.StatusNotFound, w.channelStatus(t, "Bearer "+credential), "the module off")
 }

@@ -1009,7 +1009,7 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="2454" y="1856" class="cpurpose" fill="#0f172a">Rows a worker claims carry a lease instead of a lock:</text>
 <text x="2454" y="1872" class="cpurpose" fill="#0f172a">agent identities, agent cards, deployment status, secret</text>
 <text x="2454" y="1888" class="cpurpose" fill="#0f172a">jobs, event outbox, event deliveries, module event</text>
-<text x="2454" y="1904" class="cpurpose" fill="#0f172a">deliveries, span deletes.</text>
+<text x="2454" y="1904" class="cpurpose" fill="#0f172a">deliveries.</text>
 <rect x="2454" y="1918" width="89" height="18" rx="9" fill="#e0e7ff"/>
 <text x="2499" y="1931" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
 </g>
@@ -1179,18 +1179,17 @@ svg .ctable { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monosp
 <text x="754" y="3142"><tspan class="fkey">status</tspan><tspan class="fnote" dx="7">PUBLISHED | DEPRECATED</tspan></text>
 </g>
 <g class="card" id="card-obsdel">
-<rect x="1760" y="2748" width="360" height="180" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
-<rect x="1760" y="2748" width="6" height="180" rx="3" fill="#4d7c0f"/>
-<text x="1774" y="2772" class="ctitle" fill="#0f172a">Span delete</text>
-<text x="1774" y="2786" class="ctable">span_deletes</text>
-<text x="1774" y="2808" class="cpurpose" fill="#0f172a">A deleted agent whose spans observability-query is to</text>
-<text x="1774" y="2824" class="cpurpose" fill="#0f172a">delete. Queued by the agent.deleted handler.</text>
-<line x1="1774" y1="2833" x2="2108" y2="2833" stroke="#e2e8f0"/>
-<text x="1774" y="2850"><tspan class="fkey">org_id</tspan><tspan class="fnote" dx="7">org's id, no FK</tspan></text>
-<text x="1774" y="2866"><tspan class="fkey">agent_id</tspan><tspan class="fnote" dx="7">unique per org</tspan></text>
-<text x="1774" y="2882"><tspan class="fkey">attempts</tspan></text>
-<rect x="1774" y="2892" width="89" height="18" rx="9" fill="#e0e7ff"/>
-<text x="1819" y="2905" class="chip" fill="#3730a3" text-anchor="middle">worker queue</text>
+<rect x="1760" y="2748" width="360" height="168" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>
+<rect x="1760" y="2748" width="6" height="168" rx="3" fill="#4d7c0f"/>
+<text x="1774" y="2772" class="ctitle" fill="#0f172a">Plane message</text>
+<text x="1774" y="2786" class="ctable">plane_messages, plane_states</text>
+<text x="1774" y="2808" class="cpurpose" fill="#0f172a">A message that waits for observability-query to</text>
+<text x="1774" y="2824" class="cpurpose" fill="#0f172a">confirm it on its WebSocket, such as a deleted agent.</text>
+<text x="1774" y="2840" class="cpurpose" fill="#0f172a">A plane's row numbers its messages.</text>
+<line x1="1774" y1="2849" x2="2108" y2="2849" stroke="#e2e8f0"/>
+<text x="1774" y="2866"><tspan class="fkey">plane_id</tspan><tspan class="fnote" dx="7">shared</tspan></text>
+<text x="1774" y="2882"><tspan class="fkey">seq</tspan><tspan class="fnote" dx="7">the order sent</tspan></text>
+<text x="1774" y="2898"><tspan class="fkey">kind</tspan><tspan class="fnote" dx="7">agent.deleted</tspan></text>
 </g>
 <g class="card" id="card-obsrep">
 <rect x="2150" y="2748" width="360" height="184" rx="9" fill="#ffffff" stroke="#4d7c0f" stroke-width="1.6" filter="url(#shadow)"/>

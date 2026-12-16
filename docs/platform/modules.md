@@ -47,7 +47,7 @@ Today there is one, `ai-gateway`. At release, `.github/scripts/stamp-product.sh`
 | Core | Modules |
 |---|---|
 | Organizations (the token's; the core keeps only their rows, and sets up the trial org at startup with file sign-in), projects, environments, the agent registry, LLM providers and their templates, MCP servers, subscription plans | The AI Gateway (`ai-gateway`): gateways, LLM and MCP proxies, A2A, agent API keys, agent identity pages |
-| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, deleted agents' span deletes) and the evaluation settings (evaluators, monitors, the judge connection); its data plane runs outside the binary |
+| Users, roles and RBAC, the permission registry | `observability`: the control part of traces (where agents send spans and people read them, the channel that tells its data plane of deleted agents) and the evaluation settings (evaluators, monitors, the judge connection); its data plane runs outside the binary |
 | Audit log, settings, secrets, agent tokens and JWKS | The AI Hub (`ai-hub`, optional): the subscriptions made in a developer portal, synced to the gateways, and the portal's plans, copied into the core; the developer-portal webhook receiver and its secrets, the API portal registry, and publishing MCP proxies and A2A agents to portals |
 | HTTP edge and authentication, the module host, migrations, hooks and events, workload credentials, the embedded console shell | Later: running evaluation (with the observability data plane), agent identity, A2A and other product areas as they are split out |
 
@@ -243,9 +243,9 @@ modkit.AuditDetail(ctx, "colour", w.Colour)
 
 The same calls work in an MCP tool, where they add to the tool call's record, and do nothing outside a request, so services stay testable without audit wiring.
 
-#### Fixed internal paths (temporary)
+#### Fixed internal paths
 
-`HandleInternalAt(method, absPath, h, opts...)` mounts a route at a fixed path below `/api/internal/v1` on the internal server, while the module is on (404 otherwise). The core doesn't authenticate its callers: the handler does, and a route that changes state names its audit action with `modkit.Audit`. It exists only so the AI Gateway can keep the paths its released controllers call (`/api/internal/v1/...`, with an `api-key` header) until they can register as workloads ([#2493](https://github.com/wso2/agent-manager/issues/2493)); it goes away then. `TestHandleInternalAtUsers` in `internal/modhost` lists the modules allowed to call it. Use `HandleInternal` instead.
+`HandleInternalAt(method, absPath, h, opts...)` mounts a route at a fixed path below `/api/internal/v1` on the internal server, while the module is on (404 otherwise). The core doesn't authenticate its callers: the handler does, and a route that changes state names its audit action with `modkit.Audit`. Two modules use it. The AI Gateway keeps the paths its released controllers call (`/api/internal/v1/...`, with an `api-key` header) until they can register as workloads ([#2493](https://github.com/wso2/agent-manager/issues/2493)); those routes go away then. The observability module mounts the one WebSocket its data plane keeps open (`/api/internal/v1/ws/observability/connect`) and checks that caller's workload credential with `rt.CheckIn` ([Credentials](#credentials)); that route stays. `TestHandleInternalAtUsers` in `internal/modhost` lists the modules allowed to call it; every other internal route uses `HandleInternal`.
 
 Since the core doesn't know who called such a route, the handler tells it with `modkit.AuditInternalCaller(ctx, modkit.InternalCaller{...})` once it has authenticated the caller, so the route's record names it. With `Refused` set it records an authentication failure instead, at most once a minute per source and reason; the credential itself is never passed. Webhooks (below) use it the same way.
 
@@ -398,6 +398,7 @@ amp module credential <module> <workload> [--subject S] [--out FILE]
 - `--subject` names who uses it (default: the workload's name). Tokens carry it as their subject.
 - The module must be on (in `amp.yaml` or `AMP_MODULES`). Only a hash of the secret is stored, in `workload_credentials`.
 - A module mints its own with `rt.IssueCredential(ctx, modkit.CredentialRequest{Workload, Subject, OrgID})`, for example one per registered runtime, and revokes one with `rt.RevokeCredential`. Revoking refuses the credential's next heartbeat and drops its instances from health; tokens already issued stay valid until they expire.
+- A module that keeps a connection open to a service workload, such as a WebSocket, checks the credential the workload presents on it with `rt.CheckIn(ctx, modkit.CheckIn{Credential, Instance, Protocol, Version})`. It returns the workload, and records its instance as seen now, as a heartbeat does, so health shows it; the module calls it when the connection opens and again while it stays open. `modkit.ErrInvalidCredential` is a credential that is unknown, revoked or another module's; `modkit.ErrUnsupportedProtocol` is a protocol the workload doesn't declare; `modkit.ErrInvalidCheckIn` is a check-in with no credential or protocol, or with a space in its instance, protocol or version. The first check-in of an instance is audited (`workload-token:exchange`), and so is a refused one, as a refused heartbeat is; no token is issued.
 
 ### Heartbeat
 
@@ -444,7 +445,7 @@ POST /api/internal/v1/workloads/heartbeat
 amp module health [<module>]
 ```
 
-reports each module that is on (or one) as `ok`, `degraded` or `inactive` (off), with its workloads and their connected instances (those that heartbeated in the last 30 seconds), and the module's own `HealthReporter` detail. A module is `degraded` when a required service has no connected instance. Health is read from the database, so every replica, and the command, agree.
+reports each module that is on (or one) as `ok`, `degraded` or `inactive` (off), with its workloads and their connected instances (those that heartbeated or checked in in the last 30 seconds), and the module's own `HealthReporter` detail. A module is `degraded` when a required service has no connected instance. Health is read from the database, so every replica, and the command, agree.
 
 ## Connecting to the core
 
@@ -481,9 +482,10 @@ It imports the core resources a gateway created on its own, as managed rows: LLM
 The `observability` module is split as the AI Gateway is: the binary holds only its control part, and its data plane, `amp-observability`, runs outside it and links only `pkg/` and the module's own data-plane packages, never the core or the control part ([Traces](observability.md)). The control part:
 
 - serves `GET /setup` (where agents send spans and where observability-query is);
-- declares observability-query as a required service workload with the scopes `traces.delete` and `health.report`; the collector sends no heartbeat, so it isn't declared, and its Health names it from observability-query's report;
-- queues a delete of a deleted agent's spans on `agent.deleted`, in its own table, which observability-query leases (`/internal/deletes/lease` and `/internal/deletes/done`) and runs as the store's cleaner login;
-- keeps observability-query's last report (`/internal/report`) and shows the newest in its Health;
+- declares observability-query as a required service workload with the scope `channel`; the collector opens no channel, so it isn't declared, and its Health names it from observability-query's report;
+- keeps one WebSocket per observability-query instance, which observability-query opens with its credential at `/api/internal/v1/ws/observability/connect` ([The channel to amp-api](observability.md#the-channel-to-amp-api)); each message for the data plane waits in the module's own table until it is confirmed;
+- writes an `agent.deleted` message on `agent.deleted`, which observability-query handles as the store's cleaner login;
+- keeps observability-query's last report, a `health.report` message on the channel, and shows the newest in its Health, with whether the channel is open;
 - owns the evaluation settings: custom evaluators, monitors and the judge connection, in its own tables and the module's secret store, with their own permissions and audit actions ([Evaluation settings](observability.md#evaluation-settings)). Nothing in the control part runs a monitor; a deleted agent's monitors are deleted in the agent's delete, by a finalize hook, also while the module is off.
 
 It opens no store and holds no store setting or password: its settings are `otlp-endpoint` and `query-url`. A test fails the build if `cmd/amp` or `cmd/amp-core` links the trace store, the query service or the data plane's init, or if `cmd/amp-observability` links the control part or the core.
@@ -642,7 +644,7 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`AuditAction.Details`, `modkit.AuditResource`, `AuditDetail`](#audit-records) | A module's records say what was acted on and how, as the core's do; declaring each key with its kind keeps redaction working for module records. |
 | [`modkit.AuditEnvironment`](#audit-records) | The gateway's agent routes carry no environment in the path and act on the default one; without it their records name no environment, and reports filtered by environment miss them. |
 | [Route option `modkit.AuditFailClosed`](#route-options) | Routes that mint or revoke credentials a runtime receives must not run unrecorded; the core writes the intent record because only it holds the recorder. |
-| [`modkit.AuditInternalCaller`](#fixed-internal-paths-temporary) | `HandleInternalAt` and `HandleWebhook` routes authenticate their callers themselves, so only the handler can name the caller or report a refused credential. |
+| [`modkit.AuditInternalCaller`](#fixed-internal-paths) | `HandleInternalAt` and `HandleWebhook` routes authenticate their callers themselves, so only the handler can name the caller or report a refused credential. |
 | [`x-amp-module`, `x-amp-event` in the API spec](#api-spec) | One spec describes the whole API, modules included; an off module's operations answer 501; webhook types are declared once, on the operation that raises them, and listed whether their module is on or off. |
 | Route options [`AlsoRequires`, `AnyPermission`, `PlatformAdmin`](#route-options) | Some gateway routes need several permissions, one of several, or the platform-admin organization; one permission per route could not express them. |
 | Route option [`AllowOrgOverride`](#route-options) | A deployment's control plane lists gateways on a tenant's behalf. The core already lets its own routes opt into the org override; the gateway did the same inside its handlers, which bypassed the core's checks (a path naming an organization must name the target, a refused override is a 403) and its audit record. |
@@ -658,7 +660,8 @@ The contract follows the public proof of concept, [a5anka/amp-modular-poc](https
 | [`Runtime.Track`](#routes) | The core reports feature usage per route; module routes report theirs the same way. It does nothing when reporting is off. |
 | [`Runtime.IssueCredential`, `RevokeCredential`](#credentials) | A module mints workload credentials for the runtimes it registers itself, not only through `amp module credential`. |
 | [`Runtime.HandleWebhook`](#webhooks) | A module receives signed deliveries from a sender outside the installation (the AI Hub's developer portal webhook), which can't present a workload token. |
-| [`Runtime.HandleInternalAt`](#fixed-internal-paths-temporary) | Time-boxed: keeps the AI Gateway's released controllers working on their fixed `/api/internal/v1` paths until they can register as workloads (#2493). A test lists the modules allowed to call it. |
+| [`Runtime.HandleInternalAt`](#fixed-internal-paths) | A route at a fixed `/api/internal/v1` path that authenticates its own callers. The observability module's WebSocket channel is a lasting use. The AI Gateway's is time-boxed: it keeps its released controllers working on their fixed paths until they can register as workloads (#2493). A test lists the modules allowed to call it. |
+| [`Runtime.CheckIn`](#credentials) | A module that keeps a WebSocket open to its service workload checks the workload's credential itself when the connection opens, with no heartbeat beside it (the observability module's channel). |
 | [Wider `CoreAPI`](#data): organizations, projects and environments, lookups by name, LLM provider templates, LLM providers and MCP servers, `ReadCredential`, `LockAgent`, `EnsureOrg` | The proof of concept reads agents only; the gateway addresses projects, agents and environments by name, serves the core's LLM providers and MCP servers with their upstreams and credentials, and must lock an agent or create an organization. |
 | [`modkit.OrgID(ctx)`](#routes); `OrgID` on `HookRequest`, `Event` and `TokenRequest` | AMP 2.x is multi-organization, so every call and event is org-scoped. |
 | `Event` gains `ID` and `Subject`; the PoC's `AgentCreated` payload type is gone | Handlers dedupe on `ID`, since delivery is at least once; `Subject` names what the event is about. |

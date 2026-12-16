@@ -1,24 +1,33 @@
 module: observability
 # The observability module's control part keeps no trace content: only the
-# span deletes it queues for observability-query and its health reports.
+# messages that wait for an observability plane and its health reports.
 tables:
 
-  # One row per deleted agent whose spans observability-query is to delete.
-  # The agent.deleted handler inserts it; the query service leases it
-  # (claimed_by, claimed_until), deletes the spans and removes the row under
-  # its lease. A lease that runs out lets the row be leased again.
-  - name: mod_observability_span_deletes
+  # One row per observability plane a message was made for. seq is its newest
+  # message's number, taken under this row's lock so messages keep the order
+  # they were committed in. seen_at is when an amp-api copy last saw the plane
+  # on its channel; it goes stale once no copy holds a connection.
+  - name: mod_observability_plane_states
+    columns:
+      - {name: plane_id, type: text, size: 64}
+      - {name: seq, type: bigint}
+      - {name: seen_at, type: time, nullable: true}
+      - {name: updated_at, type: time}
+    primary_key: [plane_id]
+
+  # Messages for a plane, in seq order. The amp-api copy the plane is
+  # connected to sends them over the channel; they wait here while the plane
+  # is away and go when it confirms them.
+  - name: mod_observability_plane_messages
     columns:
       - {name: id, type: id}
-      - {name: org_id, type: id}
-      - {name: agent_id, type: id}
-      - {name: attempts, type: int}
-      - {name: claimed_by, type: text, size: 64, nullable: true}
-      - {name: claimed_until, type: time, nullable: true}
+      - {name: plane_id, type: text, size: 64}
+      - {name: seq, type: bigint}
+      - {name: kind, type: text, size: 64}
+      - {name: body, type: json}
       - {name: created_at, type: time}
     primary_key: [id]
-    unique: [[org_id, agent_id]]
-    indexes: [[created_at]]
+    indexes: [[plane_id, seq]]
 
   # observability-query's last report of the trace store's health, one row
   # per instance; Health shows the newest. Aggregates only, never span content.
