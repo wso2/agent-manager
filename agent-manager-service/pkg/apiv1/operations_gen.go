@@ -143,6 +143,8 @@ var Operations = []Operation{
 	{Method: "PUT", Path: "/budgets/{budgetName}", OperationID: "updateBudget", Module: "ai-gateway", Event: "ai-gateway.budget.updated"},
 	{Method: "GET", Path: "/budgets/{budgetName}/usage", OperationID: "listBudgetUsage", Module: "ai-gateway"},
 	{Method: "GET", Path: "/catalog", OperationID: "listCatalogResources", Module: "ai-gateway"},
+	{Method: "GET", Path: "/catalog-items", OperationID: "listCatalogItems"},
+	{Method: "GET", Path: "/catalog-items/agents/{agentName}", OperationID: "getCatalogAgent"},
 	{Method: "GET", Path: "/config", OperationID: "getConfig"},
 	{Method: "GET", Path: "/costs", OperationID: "getCosts", Module: "ai-gateway"},
 	{Method: "GET", Path: "/environments", OperationID: "listEnvironments"},

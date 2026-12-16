@@ -95,6 +95,7 @@ var serviceProviderSet = wire.NewSet(
 	services.NewLLMProviderTemplateService,
 	services.NewLLMProviderService,
 	services.NewMCPServerService,
+	services.NewCatalogService,
 	services.NewSubscriptionPlanService,
 	managed.NewService,
 	managed.NewLookup,
@@ -115,6 +116,7 @@ var controllerProviderSet = wire.NewSet(
 	controllers.NewLLMProviderTemplateController,
 	controllers.NewLLMProviderController,
 	controllers.NewMCPServerController,
+	controllers.NewCatalogController,
 	controllers.NewSubscriptionPlanController,
 )
 

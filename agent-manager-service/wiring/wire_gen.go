@@ -9,9 +9,6 @@ package wiring
 import (
 	"context"
 	"fmt"
-	"log/slog"
-	"time"
-
 	"github.com/google/wire"
 	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
@@ -29,9 +26,12 @@ import (
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/notify"
 	"github.com/wso2/agent-manager/agent-manager-service/services/eventdestinations/webhook"
 	"gorm.io/gorm"
+	"log/slog"
+	"time"
+)
 
+import (
 	_ "github.com/wso2/agent-manager/agent-manager-service/vault/hashicorp"
-
 	_ "github.com/wso2/agent-manager/agent-manager-service/vault/openbao"
 )
 
@@ -100,6 +100,8 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService, lookup, service)
 	llmProviderController := controllers.NewLLMProviderController(llmProviderService, lookup, service)
 	mcpServerController := controllers.NewMCPServerController(mcpServerService, lookup, service)
+	catalogService := services.NewCatalogService(platformRepository, identityClient, logger)
+	catalogController := controllers.NewCatalogController(catalogService)
 	subscriptionPlanRepository := repositories.NewSubscriptionPlanRepo(db)
 	subscriptionPlanService := services.NewSubscriptionPlanService(subscriptionPlanRepository)
 	subscriptionPlanController := controllers.NewSubscriptionPlanController(subscriptionPlanService)
@@ -144,6 +146,7 @@ func InitializeAppParamsWithEnvThunderEndpoints(cfg *config.Config, db *gorm.DB,
 		LLMProviderTemplateController: llmProviderTemplateController,
 		LLMProviderController:         llmProviderController,
 		MCPServerController:           mcpServerController,
+		CatalogController:             catalogController,
 		SubscriptionPlanController:    subscriptionPlanController,
 		AgentThunderReconciler:        agentThunderReconcilerService,
 		SecretJobWorker:               secretJobWorker,
@@ -242,6 +245,8 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 	llmProviderTemplateController := controllers.NewLLMProviderTemplateController(llmProviderTemplateService, lookup, service)
 	llmProviderController := controllers.NewLLMProviderController(llmProviderService, lookup, service)
 	mcpServerController := controllers.NewMCPServerController(mcpServerService, lookup, service)
+	catalogService := services.NewCatalogService(platformRepository, identityClient, logger)
+	catalogController := controllers.NewCatalogController(catalogService)
 	subscriptionPlanRepository := repositories.NewSubscriptionPlanRepo(db)
 	subscriptionPlanService := services.NewSubscriptionPlanService(subscriptionPlanRepository)
 	subscriptionPlanController := controllers.NewSubscriptionPlanController(subscriptionPlanService)
@@ -278,6 +283,7 @@ func InitializeTestAppParamsWithClientMocks(cfg *config.Config, db *gorm.DB, aut
 		LLMProviderTemplateController: llmProviderTemplateController,
 		LLMProviderController:         llmProviderController,
 		MCPServerController:           mcpServerController,
+		CatalogController:             catalogController,
 		SubscriptionPlanController:    subscriptionPlanController,
 		AgentThunderReconciler:        agentThunderReconcilerService,
 		SecretJobWorker:               secretJobWorker,
@@ -325,10 +331,10 @@ var clientProviderSet = wire.NewSet(repositories.NewPlatformRepo, ProvideSecretM
 )
 
 var serviceProviderSet = wire.NewSet(services.NewAgentManagerService, services.NewInfraResourceManager, services.NewAgentTokenManagerService, fileauth.NewService, ProvideThunderConfig, services.NewAgentThunderReconcilerService, services.NewSecretJobWorker, services.NewEnvironmentService, ProvideEventBus,
-	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewIdentityProviderService, services.NewOAuth2KeyService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewMCPServerService, services.NewSubscriptionPlanService, managed.NewService, managed.NewLookup, wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)), wire.Bind(new(services.ManagedDetacher), new(*managed.Service)),
+	ProvideEventPublisher, repositories.NewEventOutboxRepository, ProvideDestinationDrivers, services.NewEventDestinationService, services.NewIdentityProviderService, services.NewOAuth2KeyService, services.NewEventSubscriptionService, wire.Bind(new(services.EventsCleaner), new(services.EventSubscriptionService)), wire.Bind(new(services.DestinationResolver), new(services.EventDestinationService)), services.NewEventDispatcherService, services.NewLLMProviderTemplateService, services.NewLLMProviderService, services.NewMCPServerService, services.NewCatalogService, services.NewSubscriptionPlanService, managed.NewService, managed.NewLookup, wire.Bind(new(services.ManagedLookup), new(*managed.Lookup)), wire.Bind(new(services.ManagedDetacher), new(*managed.Service)),
 )
 
-var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityProviderController, controllers.NewSettingsController, controllers.NewOAuth2KeyController, controllers.NewIdentityController, controllers.NewEventsController, controllers.NewLLMProviderTemplateController, controllers.NewLLMProviderController, controllers.NewMCPServerController, controllers.NewSubscriptionPlanController)
+var controllerProviderSet = wire.NewSet(controllers.NewAgentController, controllers.NewInfraResourceController, controllers.NewAgentTokenController, controllers.NewEnvironmentController, controllers.NewIdentityProviderController, controllers.NewSettingsController, controllers.NewOAuth2KeyController, controllers.NewIdentityController, controllers.NewEventsController, controllers.NewLLMProviderTemplateController, controllers.NewLLMProviderController, controllers.NewMCPServerController, controllers.NewCatalogController, controllers.NewSubscriptionPlanController)
 
 var testClientProviderSet = wire.NewSet(
 	ProvideTestPlatformRepository,

@@ -73,6 +73,8 @@ type AppParams struct {
 	LLMProviderController controllers.LLMProviderController
 	// MCPServerController serves the MCP servers.
 	MCPServerController controllers.MCPServerController
+	// CatalogController serves the organization's catalog.
+	CatalogController controllers.CatalogController
 	// SubscriptionPlanController serves the subscription plans.
 	SubscriptionPlanController controllers.SubscriptionPlanController
 	AgentThunderReconciler     services.AgentThunderReconcilerService
