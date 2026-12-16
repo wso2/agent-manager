@@ -26,6 +26,7 @@ import (
 	"github.com/google/uuid"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/clientmocks"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/secretmanagersvc"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
@@ -180,4 +181,16 @@ func TestWithOrgContext(t *testing.T) {
 	switched := withOrgContext(withHandle, "org-b")
 	org, _ = orgctx.GetResolvedOrg(switched)
 	require.Equal(t, orgctx.ResolvedOrg{OUID: "org-b"}, org, "another organization is named, never mixed with the old handle")
+}
+
+// A reconciler retry rejoins the chain of the request that created the binding;
+// the request itself keeps its own.
+func TestAgentThunderBindingContextContinuesTheCreatingChain(t *testing.T) {
+	binding := models.AgentThunderClient{OUID: "org-a", AuditChainID: "chain-of-create"}
+
+	retry := agentThunderBindingOrgContext(context.Background(), binding)
+	require.Equal(t, "chain-of-create", audit.ChainID(retry))
+
+	request := audit.StartChain(context.Background())
+	require.Equal(t, audit.ChainID(request), audit.ChainID(agentThunderBindingOrgContext(request, binding)))
 }

@@ -140,7 +140,11 @@ type Event struct {
 	SourceIP      string  `json:"sourceIp,omitempty"`
 	UserAgent     string  `json:"userAgent,omitempty"`
 	CorrelationID string  `json:"correlationId,omitempty"`
-	RequestMethod string  `json:"requestMethod,omitempty"`
+	// ChainID is shared by every record of one operation: the request that
+	// started it and the work it set off, including retries that run later.
+	// See StartChain.
+	ChainID       string `json:"chainId,omitempty"`
+	RequestMethod string `json:"requestMethod,omitempty"`
 	// RequestPath is the route pattern ("POST /orgs/{orgName}/git-secrets"),
 	// never the raw URL. Recording the pattern removes path and query-string
 	// leakage structurally rather than by filtering.

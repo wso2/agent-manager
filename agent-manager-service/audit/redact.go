@@ -109,6 +109,7 @@ func redact(e *Event) {
 	e.SourceIP = clean(e.SourceIP, maxStringLen)
 	e.UserAgent = clean(e.UserAgent, maxUserAgentLen)
 	e.CorrelationID = clean(e.CorrelationID, maxStringLen)
+	e.ChainID = clean(e.ChainID, maxStringLen)
 	e.RequestPath = clean(e.RequestPath, maxStringLen)
 	e.OUID = clean(e.OUID, maxStringLen)
 	e.OrgHandle = clean(e.OrgHandle, maxStringLen)

@@ -26,11 +26,14 @@ import (
 	"log/slog"
 	"net/http"
 	"path"
+	"reflect"
+	"sort"
 	"strings"
 	"time"
 
 	"github.com/wso2/agent-manager/agent-manager-service/workloadpolicy"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/gen"
 	"github.com/wso2/agent-manager/agent-manager-service/config"
 	"github.com/wso2/agent-manager/agent-manager-service/instrumentation"
@@ -2355,6 +2358,8 @@ func (c *openChoreoClient) UpdateReleaseBindingEnvVars(ctx context.Context, ouID
 		return fmt.Errorf("release binding spec is nil")
 	}
 
+	before, restartedBefore := containerEnv(releaseBinding), restartedAtOf(releaseBinding)
+
 	// Ensure WorkloadOverrides and Container exist.
 	if releaseBinding.Spec.WorkloadOverrides == nil {
 		releaseBinding.Spec.WorkloadOverrides = &gen.WorkloadOverrides{}
@@ -2404,6 +2409,7 @@ func (c *openChoreoClient) UpdateReleaseBindingEnvVars(ctx context.Context, ouID
 		})
 	}
 
+	recordEnvVarRestart(ctx, ouID, releaseBinding, before, restartedBefore)
 	return nil
 }
 
@@ -2586,6 +2592,8 @@ func (c *openChoreoClient) RemoveReleaseBindingEnvVars(ctx context.Context, ouID
 		return fmt.Errorf("release binding spec is nil")
 	}
 
+	before, restartedBefore := containerEnv(releaseBinding), restartedAtOf(releaseBinding)
+
 	// If there are no workload overrides or no env vars set, nothing to remove.
 	if releaseBinding.Spec.WorkloadOverrides == nil ||
 		releaseBinding.Spec.WorkloadOverrides.Container == nil ||
@@ -2629,6 +2637,7 @@ func (c *openChoreoClient) RemoveReleaseBindingEnvVars(ctx context.Context, ouID
 		})
 	}
 
+	recordEnvVarRestart(ctx, ouID, releaseBinding, before, restartedBefore)
 	return nil
 }
 
@@ -2689,6 +2698,8 @@ func (c *openChoreoClient) ReplaceReleaseBindingEnvVars(ctx context.Context, ouI
 		return fmt.Errorf("release binding spec is nil")
 	}
 
+	before, restartedBefore := containerEnv(releaseBinding), restartedAtOf(releaseBinding)
+
 	if releaseBinding.Spec.WorkloadOverrides == nil {
 		releaseBinding.Spec.WorkloadOverrides = &gen.WorkloadOverrides{}
 	}
@@ -2742,6 +2753,7 @@ func (c *openChoreoClient) ReplaceReleaseBindingEnvVars(ctx context.Context, ouI
 		})
 	}
 
+	recordEnvVarRestart(ctx, ouID, releaseBinding, before, restartedBefore)
 	return nil
 }
 
@@ -3758,4 +3770,96 @@ func buildEndpointURLString(ep *gen.EndpointURL) string {
 		path = *ep.Path
 	}
 	return fmt.Sprintf("%s://%s%s", scheme, host, path)
+}
+
+// recordEnvVarRestart records agent:restart after a write to the binding's
+// environment variables rolled the agent's pods. The record joins the chain on
+// ctx, so it shows with whatever caused it: the request that changed a config,
+// or the identity provisioning the reconciler finished later. Variable names
+// only: a value can be a credential.
+//
+// Ancillary and fail-open: inside a request the restart is a side effect of the
+// request's operation, so the route's own record is kept, and a restart issues
+// no credential, so it never waits on the audit sink.
+func recordEnvVarRestart(ctx context.Context, ouID string, rb *gen.ReleaseBinding, before []gen.EnvVar, restartedBefore string) {
+	if rb == nil || rb.Spec == nil {
+		return
+	}
+	// An undeployed binding has no pods to roll.
+	if rb.Spec.State != nil && *rb.Spec.State == gen.ReleaseBindingSpecStateUndeploy {
+		return
+	}
+	added, changed, removed := diffEnvVars(before, containerEnv(rb))
+	// restartedAt is stamped to the second, so an identical write in the same
+	// second moves nothing and rolls nothing.
+	if restartedAtOf(rb) == restartedBefore && len(added)+len(changed)+len(removed) == 0 {
+		return
+	}
+	agentName, envName := rb.Spec.Owner.ComponentName, rb.Spec.Environment
+	opts := []audit.Option{
+		audit.Org(ouID),
+		audit.ResourceNamed(audit.ResourceAgent, agentName, agentName),
+		audit.Project(rb.Spec.Owner.ProjectName),
+		audit.Environment(envName),
+		audit.Detail("agentName", agentName),
+		audit.Detail("environment", envName),
+	}
+	for key, names := range map[string][]string{
+		"addedVariables": added, "changedVariables": changed, "removedVariables": removed,
+	} {
+		if len(names) > 0 {
+			opts = append(opts, audit.Detail(key, names))
+		}
+	}
+	audit.RecordAncillary(ctx, audit.ActionAgentRestart, opts...)
+}
+
+// diffEnvVars names the variables that are new, changed or gone. Values are
+// compared, never kept. A key listed twice is compared by its last entry, the
+// one that takes effect.
+func diffEnvVars(before, after []gen.EnvVar) (added, changed, removed []string) {
+	prev, next := lastEnvVarByKey(before), lastEnvVarByKey(after)
+	for key, ev := range next {
+		if old, ok := prev[key]; !ok {
+			added = append(added, key)
+		} else if !reflect.DeepEqual(old, ev) {
+			changed = append(changed, key)
+		}
+	}
+	for key := range prev {
+		if _, ok := next[key]; !ok {
+			removed = append(removed, key)
+		}
+	}
+	sort.Strings(added)
+	sort.Strings(changed)
+	sort.Strings(removed)
+	return added, changed, removed
+}
+
+func lastEnvVarByKey(envs []gen.EnvVar) map[string]gen.EnvVar {
+	m := make(map[string]gen.EnvVar, len(envs))
+	for _, ev := range envs {
+		m[ev.Key] = ev
+	}
+	return m
+}
+
+// containerEnv returns a copy of the binding's container env overrides, so a
+// later in-place change to the binding does not alter it.
+func containerEnv(rb *gen.ReleaseBinding) []gen.EnvVar {
+	if rb == nil || rb.Spec == nil || rb.Spec.WorkloadOverrides == nil ||
+		rb.Spec.WorkloadOverrides.Container == nil || rb.Spec.WorkloadOverrides.Container.Env == nil {
+		return nil
+	}
+	return append([]gen.EnvVar(nil), (*rb.Spec.WorkloadOverrides.Container.Env)...)
+}
+
+// restartedAtOf is the binding's rollout stamp, empty when it has none.
+func restartedAtOf(rb *gen.ReleaseBinding) string {
+	if rb == nil || rb.Spec == nil || rb.Spec.ComponentTypeEnvironmentConfigs == nil {
+		return ""
+	}
+	v, _ := (*rb.Spec.ComponentTypeEnvironmentConfigs)["restartedAt"].(string)
+	return v
 }

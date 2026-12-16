@@ -27,6 +27,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/clients/openchoreosvc/gen"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 	"github.com/wso2/agent-manager/agent-manager-service/utils"
@@ -1195,3 +1196,60 @@ func TestBindingAgentAPIKeySecretRef(t *testing.T) {
 		envInjKey: map[string]interface{}{"agentApiKeySecretRef": "kv/staging"},
 	}), "myagent"))
 }
+
+type capturingRecorder struct{ events []audit.Event }
+
+func (r *capturingRecorder) Record(_ context.Context, e audit.Event) { r.events = append(r.events, e) }
+
+func (r *capturingRecorder) RecordSync(_ context.Context, e audit.Event) error {
+	r.events = append(r.events, e)
+	return nil
+}
+
+func (r *capturingRecorder) Close(context.Context) error { return nil }
+
+// TestEnvVarRestartRecordNamesVariablesNotValues: a write that rolls the agent
+// records agent:restart in the caller's chain, naming the variables it added,
+// changed and removed, never their values. A write that rolls nothing, or to an
+// undeployed agent, records nothing.
+func TestEnvVarRestartRecordNamesVariablesNotValues(t *testing.T) {
+	str := func(s string) *string { return &s }
+	before := []gen.EnvVar{{Key: "KEEP", Value: str("same")}, {Key: "OLD", Value: str("v0")}, {Key: "TOKEN", Value: str("secret-1")}}
+	after := []gen.EnvVar{{Key: "KEEP", Value: str("same")}, {Key: "TOKEN", Value: str("secret-2")}, {Key: "NEW", Value: str("secret-3")}}
+	binding := func(env []gen.EnvVar, restartedAt string) *gen.ReleaseBinding {
+		rb := &gen.ReleaseBinding{Spec: &gen.ReleaseBindingSpec{
+			Environment:                     "dev",
+			ComponentTypeEnvironmentConfigs: &map[string]interface{}{"restartedAt": restartedAt},
+			WorkloadOverrides:               &gen.WorkloadOverrides{Container: &gen.ContainerOverride{Env: &env}},
+		}}
+		rb.Spec.Owner.ComponentName, rb.Spec.Owner.ProjectName = "agent-1", "proj"
+		return rb
+	}
+
+	rec := &capturingRecorder{}
+	ctx := audit.StartChain(audit.WithRecorder(context.Background(), rec))
+	recordEnvVarRestart(ctx, "ou-1", binding(after, "t2"), before, "t1")
+
+	require.Len(t, rec.events, 1)
+	e := rec.events[0]
+	assert.Equal(t, audit.ActionAgentRestart, e.Action)
+	assert.Equal(t, "agent-1", e.ResourceName)
+	assert.Equal(t, "dev", e.Environment)
+	assert.Equal(t, audit.ChainID(ctx), e.ChainID)
+	assert.Equal(t, []string{"NEW"}, e.Details["addedVariables"])
+	assert.Equal(t, []string{"TOKEN"}, e.Details["changedVariables"])
+	assert.Equal(t, []string{"OLD"}, e.Details["removedVariables"])
+	raw, err := json.Marshal(e)
+	require.NoError(t, err)
+	for _, value := range []string{"secret-1", "secret-2", "secret-3"} {
+		assert.NotContains(t, string(raw), value)
+	}
+
+	recordEnvVarRestart(ctx, "ou-1", binding(before, "t1"), before, "t1")
+	undeployed := binding(after, "t2")
+	undeployed.Spec.State = ptrState(gen.ReleaseBindingSpecStateUndeploy)
+	recordEnvVarRestart(ctx, "ou-1", undeployed, before, "t1")
+	assert.Len(t, rec.events, 1, "a write that rolls nothing records nothing")
+}
+
+func ptrState(s gen.ReleaseBindingSpecState) *gen.ReleaseBindingSpecState { return &s }

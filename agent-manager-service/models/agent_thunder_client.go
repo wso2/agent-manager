@@ -69,7 +69,10 @@ type AgentThunderClient struct {
 	// not resolve there (verified live: env-Thunder rejects it with AGT-1039
 	// "owner not found"). This is AMS's own record of who asked, independent
 	// of what Thunder's API will accept.
-	RequestedBy     string     `gorm:"column:requested_by;not null;default:''"`
+	RequestedBy string `gorm:"column:requested_by;not null;default:''"`
+	// AuditChainID is the audit chain of the request that created the binding,
+	// so records written by later retries join that request's chain.
+	AuditChainID    string     `gorm:"column:audit_chain_id;not null;default:''"`
 	AttemptCount    int        `gorm:"column:attempt_count;not null;default:0"`
 	LastError       string     `gorm:"column:last_error;not null;default:''"`
 	LastAttemptedAt *time.Time `gorm:"column:last_attempted_at"`

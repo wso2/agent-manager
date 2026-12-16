@@ -26,6 +26,7 @@ import (
 	"gorm.io/gorm"
 	"gorm.io/gorm/clause"
 
+	"github.com/wso2/agent-manager/agent-manager-service/audit"
 	"github.com/wso2/agent-manager/agent-manager-service/db"
 	"github.com/wso2/agent-manager/agent-manager-service/models"
 )
@@ -249,6 +250,9 @@ func (r *AgentThunderClientRepo) Upsert(ctx context.Context, c *models.AgentThun
 	// blank, orphaning it. On conflict, GORM leaves c's fields (including ID)
 	// unpopulated from the DB; callers must treat that as "someone else owns
 	// this binding" rather than assume c now reflects a real row.
+	if c.AuditChainID == "" {
+		c.AuditChainID = audit.ChainID(ctx)
+	}
 	if err := r.db.WithContext(ctx).Select("*").Clauses(clause.OnConflict{
 		Columns: []clause.Column{
 			{Name: "ou_id"}, {Name: "project_name"}, {Name: "agent_name"}, {Name: "environment_name"},
