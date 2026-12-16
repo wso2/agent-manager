@@ -588,48 +588,40 @@ func TestA2AAgentDriftedIgnoresAConfigureBuildEdit(t *testing.T) {
 	assert.False(t, drifted)
 }
 
-// A rebuild with another base path binds its release before its pods serve: until they do, the gateway keeps the
-// routes the old pods serve, and only the service URL follows the binding.
-func TestA2AAgentKindKeepsPublishedRoutesUntilTheReleaseServes(t *testing.T) {
-	rolling := generatedRelease("/v2")
-	rolling.notServing = true
-	rolling.serviceURL = "http://elsewhere.dp-default:9099/"
-	published := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))
-
-	rendered, err := goldenA2AKindPublished(t, nil, nil, rolling, &published).Render(context.Background(), goldenA2AArtifact())
-	require.NoError(t, err)
-	var spec A2AAgentDeploymentYAML
-	require.NoError(t, yaml.Unmarshal(rendered.Content, &spec))
-	assert.Equal(t, bothAt("/v1"), spec.Spec.A2A.OperationConfigs.Transports)
-	assert.Equal(t, "http://elsewhere.dp-default:9099", spec.Spec.Upstream.URL)
-}
-
-// Nothing published yet: there are no old routes to keep, so the first publish takes the release's.
-func TestA2AAgentKindFirstPublishTakesARollingReleasesRoutes(t *testing.T) {
-	rolling := generatedRelease("/v2")
-	rolling.notServing = true
-	assert.Equal(t, bothAt("/v2"), renderedA2ATransports(t, rolling).A2A.OperationConfigs.Transports)
-}
-
-// The drift pass picks up the new routes once the release serves.
-func TestA2AAgentDriftedWaitsForTheReleaseToServe(t *testing.T) {
+func TestA2AAgentKindFollowsBoundReleaseBeforeItServes(t *testing.T) {
 	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
-	atV1 := a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1"))
-	rolling := generatedRelease("/v2")
-	rolling.notServing = true
+	for _, tc := range []struct {
+		name     string
+		previous A2AAgentDeploymentYAML
+		upstream string
+		path     string
+	}{
+		{"promotion", a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1")), goldenA2APlatformURL, "/v2"},
+		{"rollback", a2aDeployedAt(goldenA2APlatformURL, bothAt("/v2")), goldenA2APlatformURL, "/v1"},
+		{"port and path", a2aDeployedAt(goldenA2APlatformURL, bothAt("/v1")), "http://trip-planner.dp-default:8080", "/v2"},
+		{"legacy endpoint", a2aDeployedAt(goldenA2APlatformURL+"/api", a2aDefaultTransports()), goldenA2APlatformURL, "/v1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			release := generatedRelease(tc.path)
+			release.notServing = true
+			release.serviceURL = tc.upstream + "/"
+			kind := a2aDriftKindFrom(t, release, tc.previous)
+			_, drifted, err := kind.Drifted(context.Background(), placement)
+			require.NoError(t, err)
+			require.True(t, drifted)
 
-	_, drifted, err := a2aDriftKindFrom(t, rolling, atV1).Drifted(context.Background(), placement)
-	require.NoError(t, err)
-	assert.False(t, drifted)
+			rendered, err := kind.Render(context.Background(), placement.ArtifactRef)
+			require.NoError(t, err)
+			var deployment A2AAgentDeploymentYAML
+			require.NoError(t, yaml.Unmarshal(rendered.Content, &deployment))
+			assert.Equal(t, tc.upstream, deployment.Spec.Upstream.URL)
+			assert.Equal(t, bothAt(tc.path), deployment.Spec.A2A.OperationConfigs.Transports)
 
-	rolling.serviceURL = "http://elsewhere.dp-default:9099/"
-	_, drifted, err = a2aDriftKindFrom(t, rolling, atV1).Drifted(context.Background(), placement)
-	require.NoError(t, err)
-	assert.True(t, drifted, "a new service URL is drift while rolling out")
-
-	_, drifted, err = a2aDriftKindFrom(t, generatedRelease("/v2"), atV1).Drifted(context.Background(), placement)
-	require.NoError(t, err)
-	assert.True(t, drifted)
+			_, drifted, err = a2aDriftKindFrom(t, release, deployment).Drifted(context.Background(), placement)
+			require.NoError(t, err)
+			assert.False(t, drifted)
+		})
+	}
 }
 
 // A drift pass that can't read the release still reports a new service URL: the URL needs no lookup.
@@ -646,34 +638,4 @@ func TestA2AAgentDriftedReportsANewURLWhenTheReleaseCannotBeRead(t *testing.T) {
 	_, drifted, err := a2aDriftKindFrom(t, unreadable, atV1).Drifted(context.Background(), placement)
 	require.NoError(t, err)
 	assert.True(t, drifted)
-}
-
-// A legacy agent rebuilt with a base path moves its upstream path and its transports together: while its new release
-// rolls out both stay as published, so the old pods, which serve /api/rpc, are still reached.
-func TestA2AAgentKindMovesALegacyAgentsUpstreamWithItsTransports(t *testing.T) {
-	placement := models.Placement{ArtifactRef: goldenA2AArtifact(), GatewayUUID: uuid.New()}
-	legacy := a2aDeployedAt(goldenA2APlatformURL+"/api", a2aDefaultTransports())
-	rolling := generatedRelease("/v1")
-	rolling.notServing = true
-
-	rendered, err := goldenA2AKindPublished(t, nil, nil, rolling, &legacy).Render(context.Background(), goldenA2AArtifact())
-	require.NoError(t, err)
-	var spec A2AAgentDeploymentYAML
-	require.NoError(t, yaml.Unmarshal(rendered.Content, &spec))
-	assert.Equal(t, goldenA2APlatformURL+"/api", spec.Spec.Upstream.URL)
-	assert.Equal(t, a2aDefaultTransports(), spec.Spec.A2A.OperationConfigs.Transports)
-
-	_, drifted, err := a2aDriftKindFrom(t, rolling, legacy).Drifted(context.Background(), placement)
-	require.NoError(t, err)
-	assert.False(t, drifted)
-
-	serving := generatedRelease("/v1")
-	_, drifted, err = a2aDriftKindFrom(t, serving, legacy).Drifted(context.Background(), placement)
-	require.NoError(t, err)
-	assert.True(t, drifted)
-	rendered, err = goldenA2AKindPublished(t, nil, nil, serving, &legacy).Render(context.Background(), goldenA2AArtifact())
-	require.NoError(t, err)
-	require.NoError(t, yaml.Unmarshal(rendered.Content, &spec))
-	assert.Equal(t, goldenA2APlatformURL, spec.Spec.Upstream.URL)
-	assert.Equal(t, bothAt("/v1"), spec.Spec.A2A.OperationConfigs.Transports)
 }
