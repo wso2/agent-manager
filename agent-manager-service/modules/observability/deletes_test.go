@@ -235,3 +235,24 @@ func TestAgentDeleteHookDeletesItsMonitors(t *testing.T) {
 	assert.Equal(t, int64(1), n)
 	assert.Equal(t, http.StatusNotFound, w.call(t, orgA, admin, http.MethodGet, monitorURL("quality", ""), nil, nil))
 }
+
+// TestAgentDeletedDeletesMonitorsTheHookLeft: agent.deleted deletes the monitors a failed delete hook left, and still queues the span delete once.
+func TestAgentDeletedDeletesMonitorsTheHookLeft(t *testing.T) {
+	w := newEvalWorld(t)
+	require.Equal(t, http.StatusCreated, w.call(t, orgA, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
+	require.Equal(t, http.StatusCreated, w.call(t, orgB, admin, http.MethodPost, monitorsURL, futureMonitor("quality", eval("accuracy", "Accuracy", nil)), nil))
+
+	d := deletes{db: func() *gorm.DB { return w.db }, log: slog.New(slog.DiscardHandler)}
+	for range 2 {
+		require.NoError(t, d.agentDeleted(context.Background(), agentDeletedEvent(orgA, `{"id":"`+agent1+`"}`)), "a redelivery")
+	}
+	count := func(table, org string) int64 {
+		var n int64
+		require.NoError(t, w.db.Table(table).Where("org_id = ?", org).Count(&n).Error)
+		return n
+	}
+	assert.Zero(t, count(monitorsTable, orgA))
+	assert.Zero(t, count(monitorEvaluatorsTable, orgA))
+	assert.Equal(t, int64(1), count(monitorsTable, orgB), "orgB's agent keeps its monitor")
+	assert.Equal(t, int64(1), count(spanDeletesTable, orgA))
+}

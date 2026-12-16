@@ -666,6 +666,7 @@ func TestPastMonitorChange(t *testing.T) {
 	require.NoError(t, w.db.Model(&monitorRow{}).Where("id = ?", id).Updates(map[string]any{"trace_start": oldStart, "trace_end": oldEnd}).Error)
 	assert.Equal(t, http.StatusOK, patch(map[string]any{"samplingRate": 0.75}), "the old window isn't checked again")
 	assert.Equal(t, http.StatusOK, patch(map[string]any{"traceStart": oldStart, "traceEnd": oldEnd}), "nor when it's sent back unchanged")
+	assert.Equal(t, http.StatusOK, patch(map[string]any{"traceStart": oldStart.Add(300 * time.Nanosecond), "traceEnd": oldEnd.Add(300 * time.Nanosecond)}), "nor with digits under a microsecond")
 	assert.Equal(t, http.StatusBadRequest, patch(map[string]any{"traceEnd": oldEnd.Add(-time.Minute)}), "a changed window is checked")
 }
 

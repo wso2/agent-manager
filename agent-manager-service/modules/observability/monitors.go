@@ -395,9 +395,14 @@ func (e evaluation) deleteMonitor(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(http.StatusNoContent)
 }
 
-// deleteAgentMonitors deletes a deleted agent's monitors through the delete's transaction; their evaluators go with them.
+// deleteAgentMonitors is the delete hook that deletes a deleted agent's monitors in the delete's transaction.
 func deleteAgentMonitors(_ context.Context, req modkit.HookRequest) error {
-	return req.Tx.Where("org_id = ? AND agent_id = ?", req.OrgID, req.ID).Delete(&monitorRow{}).Error
+	return deleteMonitorsOf(req.Tx, req.OrgID, req.ID)
+}
+
+// deleteMonitorsOf deletes an agent's monitors; their evaluators go with them.
+func deleteMonitorsOf(db *gorm.DB, orgID, agentID string) error {
+	return db.Where("org_id = ? AND agent_id = ?", orgID, agentID).Delete(&monitorRow{}).Error
 }
 
 // startMonitor serves POST .../{monitorName}/start: a stopped future monitor is stored as started.
@@ -549,12 +554,12 @@ func setSampling(row *monitorRow, rate float64) error {
 	return nil
 }
 
-// sameTime reports whether a and b are both unset or the same instant.
+// sameTime reports whether a and b are both unset or the same instant, to the microsecond the database stores.
 func sameTime(a, b *time.Time) bool {
 	if a == nil || b == nil {
 		return a == b
 	}
-	return a.Equal(*b)
+	return a.Truncate(time.Microsecond).Equal(b.Truncate(time.Microsecond))
 }
 
 // insertMonitorEvaluators writes a monitor's evaluators in order.
