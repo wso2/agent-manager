@@ -45,3 +45,8 @@ func TestOnlyAdminsAreGranted(t *testing.T) {
 	assert.ElementsMatch(t, []string{PermFindingRead, PermFindingCreate, PermFindingUpdate, PermFindingDelete},
 		grants["Agent Manager Admin"])
 }
+
+// The module ships its migrations, rendered from schema/.
+func TestModuleFiles(t *testing.T) {
+	assert.NotNil(t, Module().Migrations())
+}

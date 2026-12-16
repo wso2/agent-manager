@@ -23,6 +23,7 @@ package shadowaidiscovery
 
 import (
 	"context"
+	"embed"
 	"io/fs"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
@@ -70,8 +71,17 @@ func (module) Manifest() modkit.Manifest {
 	}
 }
 
-// Migrations returns nil: the module has no tables yet.
-func (module) Migrations() fs.FS { return nil }
+//go:embed migrations
+var migrations embed.FS
+
+// Migrations creates the module's tables (mod_shadow_ai_discovery_*), rendered from schema/ by make schema.
+func (module) Migrations() fs.FS {
+	sub, err := fs.Sub(migrations, "migrations")
+	if err != nil {
+		panic(err)
+	}
+	return sub
+}
 
 // DeleteHooks registers nothing yet.
 func (module) DeleteHooks(modkit.Hooks) {}
