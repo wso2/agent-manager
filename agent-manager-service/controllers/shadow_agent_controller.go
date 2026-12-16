@@ -132,6 +132,9 @@ type shadowOrgHold struct {
 	scanID string
 	// released is closed when the hold is given back.
 	released chan struct{}
+	// waiting reports whether a publish to the same scan waits for this
+	// hold. At most one does.
+	waiting bool
 }
 
 func newShadowOrgUploads() *shadowOrgUploads {
@@ -140,14 +143,15 @@ func newShadowOrgUploads() *shadowOrgUploads {
 
 // take holds the organization for an upload to scanID ("" for no scan). When
 // the organization already has an upload in flight it returns no hold, and,
-// when that upload publishes to the same scan, a channel closed when it is
-// given back.
-func (u *shadowOrgUploads) take(ouID, scanID string) (*shadowOrgHold, <-chan struct{}) {
+// when that upload publishes to the same scan and no other request waits for
+// it, that upload's hold: the caller is now its one waiter.
+func (u *shadowOrgUploads) take(ouID, scanID string) (*shadowOrgHold, *shadowOrgHold) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
 	if h, held := u.orgs[ouID]; held {
-		if scanID != "" && h.scanID == scanID {
-			return nil, h.released
+		if scanID != "" && h.scanID == scanID && !h.waiting {
+			h.waiting = true
+			return nil, h
 		}
 		return nil, nil
 	}
@@ -156,7 +160,14 @@ func (u *shadowOrgUploads) take(ouID, scanID string) (*shadowOrgHold, <-chan str
 	return h, nil
 }
 
-// release gives the hold back and wakes the requests waiting for it.
+// stopWaiting lets another request wait for h, once its waiter gives up.
+func (u *shadowOrgUploads) stopWaiting(h *shadowOrgHold) {
+	u.mu.Lock()
+	defer u.mu.Unlock()
+	h.waiting = false
+}
+
+// release gives the hold back and wakes the request waiting for it.
 func (u *shadowOrgUploads) release(ouID string, h *shadowOrgHold) {
 	u.mu.Lock()
 	defer u.mu.Unlock()
@@ -170,28 +181,31 @@ func (u *shadowOrgUploads) release(ouID string, h *shadowOrgHold) {
 // when it has another upload in flight. A publish to the scan of the upload in
 // flight waits for it to end, at most until ctx is done or wait has passed:
 // it is a scan command trying again while its first publish is still being
-// saved, and gets the saved outcome. Any other upload does not wait. The
-// second result reports whether it waited.
+// saved, and gets the saved outcome. One request at a time waits for a hold;
+// another publish to the same scan meanwhile, and any other upload, does not
+// wait. The second result reports whether it waited.
 func (u *shadowOrgUploads) hold(
 	ctx context.Context, ouID, scanID string, wait time.Duration,
 ) (*shadowOrgHold, bool) {
-	h, released := u.take(ouID, scanID)
-	if h != nil || released == nil {
+	h, inFlight := u.take(ouID, scanID)
+	if h != nil || inFlight == nil {
 		return h, false
 	}
 	timer := time.NewTimer(wait)
 	defer timer.Stop()
 	for {
 		select {
-		case <-released:
+		case <-inFlight.released:
 		case <-ctx.Done():
+			u.stopWaiting(inFlight)
 			return nil, true
 		case <-timer.C:
+			u.stopWaiting(inFlight)
 			return nil, true
 		}
 		// Another request of the same scan, or another upload, can take the
 		// hold first.
-		if h, released = u.take(ouID, scanID); h != nil || released == nil {
+		if h, inFlight = u.take(ouID, scanID); h != nil || inFlight == nil {
 			return h, true
 		}
 	}
