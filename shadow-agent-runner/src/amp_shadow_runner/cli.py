@@ -38,6 +38,7 @@ from amp_shadow_runner.engine import ENGINE_VERSION, RULE_PACK_ID
 from amp_shadow_runner.exitcodes import ExitCode
 from amp_shadow_runner.keyboard import exit_on_signals
 from amp_shadow_runner.pipeline import YES_ENV, PublishInterrupted, UploadCancelled, assume_yes, run_scan
+from amp_shadow_runner.prompts import plain_http_warning
 from amp_shadow_runner.publish import Publisher, PublishError, body_exit_code, build_parts, is_part, published_line
 from amp_shadow_runner.report import DEFAULT_REPORT_PATH, Report, ReportError, read_json
 from amp_shadow_runner.results import CONSOLE_PLACE, files_label, is_results, parse_results
@@ -140,6 +141,9 @@ def _cmd_upload(args: argparse.Namespace) -> int:
         scan_id = check_scan_id(args.scan_id)
         amp_url, token, expires_at = agent_manager_env(min_seconds=UPLOAD_MIN_SECONDS)
         files, bodies = _read_upload(paths, scan_id)
+        warning = plain_http_warning(amp_url, "scan token")
+        if warning is not None:
+            print(f"{PROG}: {warning}", file=sys.stderr)
         result = Publisher(amp_url, token, expires_at=expires_at).publish_parts(scan_id, bodies)
     except (ConfigError, ScanTokenError, ReportError, PublishError) as exc:  # Their messages never hold a token.
         print(f"{PROG}: {exc}", file=sys.stderr)
@@ -200,7 +204,7 @@ def _add_scan_arguments(sub: argparse.ArgumentParser) -> None:
     github.add_argument(
         "--github-api-url",
         metavar="URL",
-        help=f"The GitHub API address, for GitHub Enterprise (default {DEFAULT_GITHUB_API_URL}).",
+        help=f"The GitHub API address, for GitHub Enterprise; https only (default {DEFAULT_GITHUB_API_URL}).",
     )
 
     sub.add_argument("--read-ci", action="store_true", help="Also read CI pipeline definitions.")

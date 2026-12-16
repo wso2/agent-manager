@@ -469,6 +469,12 @@ def _upload_env(monkeypatch: pytest.MonkeyPatch, url: str) -> None:
     monkeypatch.setenv("AMP_SCAN_TOKEN", TOKEN)
 
 
+def _plain_http(amp: _Server) -> str:
+    """The warning ``upload`` prints once before it sends the scan token to the test server's plain http."""
+    host = amp.url.removeprefix("http://")
+    return f"amp-shadow-runner: {host} uses plain http, so the scan token will be sent to it unencrypted.\n"
+
+
 def test_upload_publishes_a_saved_report(
     amp: _Server, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
 ) -> None:
@@ -476,7 +482,7 @@ def test_upload_publishes_a_saved_report(
     path = write_report(_report(_finding("A")), tmp_path / "report.json")
     assert main(["upload", "--scan-id", SCAN_ID.upper(), str(path)]) == ExitCode.OK
     out, err = capsys.readouterr()
-    assert err == "Uploaded to Agent Manager: scan succeeded, 1 agent saved.\n"
+    assert err == _plain_http(amp) + "Uploaded to Agent Manager: scan succeeded, 1 agent saved.\n"
     assert TOKEN not in out + err
     assert [a["name"] for a in amp.seen[0][2]["agents"]] == ["A"]
 
@@ -527,7 +533,7 @@ def test_upload_publishes_a_results_file(
     report = _report(_finding("A"), extra=(RepositoryReport("x", RepositoryStatus.FAILED, reason="r"),))
     path = _results_file(tmp_path, report)
     assert main(["upload", "--scan-id", SCAN_ID, str(path)]) == ExitCode.PARTIAL_FAILURE
-    assert capsys.readouterr().err == "Uploaded to Agent Manager: scan succeeded, 1 agent saved.\n"
+    assert capsys.readouterr().err == _plain_http(amp) + "Uploaded to Agent Manager: scan succeeded, 1 agent saved.\n"
     [(sent_path, headers, body)] = amp.seen
     assert sent_path == PUBLISH_PATH.format(scan_id=SCAN_ID)
     assert headers["authorization"] == f"Bearer {TOKEN}"
@@ -835,7 +841,8 @@ def test_upload_sends_several_part_files_in_part_order(
     parts, paths = _part_files(tmp_path, monkeypatch)
     amp.replies = [_pending(1), _pending(2), (200, {"status": "succeeded", "findingsCount": 5})]
     assert main(["upload", "--scan-id", SCAN_ID, str(paths[2]), str(paths[0]), str(paths[1])]) == ExitCode.OK
-    assert capsys.readouterr().err == "Uploaded to Agent Manager in 3 parts: scan succeeded, 5 agents saved.\n"
+    err = capsys.readouterr().err
+    assert err == _plain_http(amp) + "Uploaded to Agent Manager in 3 parts: scan succeeded, 5 agents saved.\n"
     assert [(path, body) for path, _, body in amp.seen] == [(PARTS_PATH.format(scan_id=SCAN_ID), p) for p in parts]
 
 
@@ -933,7 +940,7 @@ def test_upload_of_one_part_file_goes_to_the_parts_path_and_says_the_scan_waits(
     amp.replies = [_pending(2)]
     assert main(["upload", "--scan-id", SCAN_ID, str(paths[1])]) == ExitCode.OK
     assert [(path, body) for path, _, body in amp.seen] == [(PARTS_PATH.format(scan_id=SCAN_ID), parts[1])]
-    assert capsys.readouterr().err == (
+    assert capsys.readouterr().err == _plain_http(amp) + (
         "Uploaded 1 part to Agent Manager: it has 2 of 3 parts, and the scan stays pending until the rest are "
         "uploaded.\n"
     )

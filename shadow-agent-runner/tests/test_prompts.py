@@ -29,7 +29,15 @@ import pytest
 
 from amp_shadow_runner.config import ConfigError, ScanConfig
 from amp_shadow_runner.llm import LlmSettings
-from amp_shadow_runner.prompts import Check, ask_secret, ask_value, git_token, llm_settings, scan_token
+from amp_shadow_runner.prompts import (
+    Check,
+    ask_secret,
+    ask_value,
+    git_token,
+    llm_settings,
+    plain_http_warning,
+    scan_token,
+)
 from amp_shadow_runner.terminal import Ui
 from tests.test_keyboard import Keys
 from tests.test_terminal import screen
@@ -255,15 +263,6 @@ def test_github_public_uses_a_set_token_but_never_asks() -> None:
     assert out.getvalue() == "\n◆ GitHub\n  Token      ✓ from GITHUB_TOKEN\n"
 
 
-def test_github_public_warns_about_plain_http_only_with_a_token() -> None:
-    config = replace(CONFIG, api_url="http://ghe.internal/api/v3")
-    out = Log()
-    assert git_token(config, _ui(out), env={}) is None
-    assert out.getvalue() == ""
-    assert git_token(config, _ui(out), env={"GITHUB_TOKEN": SECRET}) == SECRET
-    assert out.getvalue().startswith("\n◆ GitHub\n  ! ghe.internal uses plain http")
-
-
 def test_github_private_asks_for_the_github_token() -> None:
     config = replace(CONFIG, include_private=True)
     reader = Reader(SECRET)
@@ -272,23 +271,6 @@ def test_github_private_asks_for_the_github_token() -> None:
     assert git_token(config, _ui(), env={"GITHUB_TOKEN": SECRET}, is_tty=False) == SECRET
     with pytest.raises(ConfigError, match="private repositories.*-e GITHUB_TOKEN"):
         git_token(config, _ui(), env={}, is_tty=False)
-
-
-def test_plain_http_warns_before_the_prompt() -> None:
-    out = Log()
-
-    def read(prompt: str) -> str:
-        out.write("<prompt>")
-        return SECRET
-
-    config = replace(CONFIG, include_private=True, api_url="http://ghe.internal:8080/api/v3")
-    assert git_token(config, _ui(out), env={}, is_tty=True, read=read) == SECRET
-    assert out.getvalue() == (
-        "\n◆ GitHub\n"
-        "  ! ghe.internal:8080 uses plain http, so the GitHub token will be sent to it unencrypted.\n"
-        "<prompt>" + RECEIVED
-    )
-    assert SECRET not in out.getvalue()
 
 
 def test_https_does_not_warn() -> None:
@@ -341,6 +323,40 @@ def test_scan_token_from_the_config_keeps_an_expired_one_with_a_warning() -> Non
     assert (token, got) == (SCAN_TOKEN, expires_at)
     when = expires_at.strftime("%H:%M")
     assert out.getvalue() == f"\n◆ Agent Manager\n  Scan token  ! from AMP_SCAN_TOKEN, expired at {when} UTC\n"
+
+
+HTTP_WARNING = "  ! host.docker.internal:9000 uses plain http, so the scan token will be sent to it unencrypted.\n"
+
+
+def test_scan_token_over_plain_http_warns_before_the_prompt() -> None:
+    out = Log()
+
+    def read(prompt: str) -> str:
+        out.write("<prompt>")
+        return SCAN_TOKEN
+
+    config = replace(ASKS_FOR_TOKEN, amp_url="http://host.docker.internal:9000")
+    token, _ = scan_token(config, _ui(out), env={}, is_tty=True, read=read, now=lambda: NOW)
+    assert token == SCAN_TOKEN
+    received = f"  Scan token  ✓ received ({len(SCAN_TOKEN)} characters)\n"
+    assert out.getvalue() == "\n◆ Agent Manager\n" + HTTP_WARNING + "<prompt>" + received
+    assert SCAN_TOKEN not in out.getvalue()
+
+
+def test_scan_token_from_env_over_plain_http_warns_once() -> None:
+    out = Log()
+    config = replace(ASKS_FOR_TOKEN, amp_url="http://host.docker.internal:9000")
+    scan_token(config, _ui(out), env={"AMP_SCAN_TOKEN": SCAN_TOKEN}, is_tty=True, read=Reader(), now=lambda: NOW)
+    assert out.getvalue().startswith("\n◆ Agent Manager\n" + HTTP_WARNING + "  Scan token  ✓ from AMP_SCAN_TOKEN")
+    assert out.getvalue().count("plain http") == 1
+
+
+def test_plain_http_warning_is_only_for_plain_http() -> None:
+    assert plain_http_warning("http://h:9000", "scan token") == (
+        "h:9000 uses plain http, so the scan token will be sent to it unencrypted."
+    )
+    assert plain_http_warning("https://h", "scan token") is None
+    assert plain_http_warning(None, "scan token") is None
 
 
 def test_scan_token_from_env_that_is_not_a_token_fails_closed() -> None:
