@@ -20,6 +20,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/wso2/agent-manager/agent-manager-service/modkit"
 	"github.com/wso2/agent-manager/agent-manager-service/modules/aigateway/gwerr"
@@ -65,8 +66,9 @@ func (c *gatewayInternalController) GetSecretValue(w http.ResponseWriter, r *htt
 		return
 	}
 	handle := r.PathValue("handle")
-	modkit.AuditDetail(r.Context(), "secretHandle", handle)
 	value, err := c.gatewayInternalService.GetGatewaySecretValue(r.Context(), identity.OUID, identity.ID, handle)
+	// Set after the read, so the core's credential read record does not carry details it has no field for.
+	auditSecretHandle(r, handle)
 	if err != nil {
 		if errors.Is(err, gwerr.ErrGatewaySecretNotFound) {
 			http.Error(w, "Secret not found", http.StatusNotFound)
@@ -77,6 +79,25 @@ func (c *gatewayInternalController) GetSecretValue(w http.ResponseWriter, r *htt
 		return
 	}
 	writeSecretJSON(w, r, gatewaySecretValue{Value: value})
+}
+
+// auditSecretHandle records the handle a gateway asked for in two parts, acp-<id> and its version. A whole handle is
+// long enough for the audit trail's high-entropy scrubber to redact it, though it is a keyed digest that reveals
+// nothing; each part is short enough to be kept, and secretId matches every version of one credential.
+func auditSecretHandle(r *http.Request, handle string) {
+	id, version := splitSecretHandle(handle)
+	modkit.AuditDetail(r.Context(), "secretId", id)
+	if version != "" {
+		modkit.AuditDetail(r.Context(), "secretVersion", version)
+	}
+}
+
+// splitSecretHandle splits acp-<id>-<version> at its last dash. A handle with no dash is all id.
+func splitSecretHandle(handle string) (id, version string) {
+	if i := strings.LastIndexByte(handle, '-'); i > 0 {
+		return handle[:i], handle[i+1:]
+	}
+	return handle, ""
 }
 
 // writeSecretJSON writes a response that carries secret values: never cached.

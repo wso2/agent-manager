@@ -174,7 +174,7 @@ func withDetails(actions []modkit.AuditAction) []modkit.AuditAction {
 		},
 		"api_key:sync": {"keyCount": "count"},
 		"secret:sync":  {"secretCount": "count", "includeValues": "flag"},
-		"secret:read":  {"secretHandle": "identifier"},
+		"secret:read":  {"secretId": "identifier", "secretVersion": "identifier"},
 		"gateway_token:rotate": {
 			"gatewayName": "name", "tokenId": "identifier", "expiresAt": "name", "requestedOrgId": "identifier",
 		},

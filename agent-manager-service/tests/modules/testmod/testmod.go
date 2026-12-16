@@ -119,6 +119,7 @@ func (module) Manifest() modkit.Manifest {
 			{Name: "widget:archive", Description: "Archive a widget"},
 			{Name: "secret:write", Class: "credential", Description: "Store a secret"},
 			{Name: "secret:read", Class: "credential", Description: "Read a secret"},
+			{Name: "credential:fetch", Class: "credential", Description: "Fetch an LLM provider's credential"},
 			{Name: "legacy:ping", Description: "Ping the fixed internal path"},
 		},
 		Workloads: []modkit.WorkloadSpec{{
@@ -497,7 +498,7 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 		writeJSON(w, http.StatusOK, out)
 	})
 	// The main credential of an LLM provider, read through the core.
-	rt.Handle(http.MethodGet, "/llm-credentials/{handle}", "widget:read", func(w http.ResponseWriter, r *http.Request) {
+	readLLMCredential := func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()
 		p, err := rt.Core().GetLLMProvider(ctx, modkit.OrgID(ctx), r.PathValue("handle"))
 		if err != nil {
@@ -514,7 +515,11 @@ func (module) Start(_ context.Context, rt modkit.Runtime) error {
 			return
 		}
 		writeJSON(w, http.StatusOK, map[string]string{"value": v, "id": p.ID})
-	})
+	}
+	rt.Handle(http.MethodGet, "/llm-credentials/{handle}", "widget:read", readLLMCredential)
+	// The same read on a route with an audit action of its own, which the core's credential read must not replace.
+	rt.Handle(http.MethodGet, "/audited-llm-credentials/{handle}", "widget:read", readLLMCredential,
+		modkit.Audit("credential:fetch"))
 	// The credential of an MCP server, read through the core.
 	rt.Handle(http.MethodGet, "/mcp-credentials/{handle}", "widget:read", func(w http.ResponseWriter, r *http.Request) {
 		ctx := r.Context()

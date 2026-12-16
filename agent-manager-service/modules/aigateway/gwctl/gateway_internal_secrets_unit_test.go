@@ -184,3 +184,17 @@ func TestSecretEndpointsNeedTheGatewaysToken(t *testing.T) {
 	assert.Equal(t, http.StatusUnauthorized, f.value("", "acp-unknown").Code)
 	assert.Equal(t, http.StatusUnauthorized, f.value(uuid.NewString()+"-wrong", "acp-unknown").Code)
 }
+
+func TestSplitSecretHandle(t *testing.T) {
+	for _, tc := range []struct{ handle, id, version string }{
+		{"acp-d302bd762d87ed3036664559-55ef9a791ff9413a", "acp-d302bd762d87ed3036664559", "55ef9a791ff9413a"},
+		{"nodash", "nodash", ""},
+		{"-leading", "-leading", ""},
+		{"trailing-", "trailing", ""},
+	} {
+		id, version := splitSecretHandle(tc.handle)
+		if id != tc.id || version != tc.version {
+			t.Errorf("splitSecretHandle(%q) = %q, %q; want %q, %q", tc.handle, id, version, tc.id, tc.version)
+		}
+	}
+}

@@ -640,11 +640,13 @@ func (c *coreReadAPI) ReadCredentialFor(ctx context.Context, module string, ref 
 	opts := append([]audit.Option{
 		audit.ResourceNamed(resource, ref.ID, name), audit.Org(ref.OrgID), audit.Detail("module", module),
 	}, details...)
+	// The read accompanies the request that needed the credential; it does not describe it, so it must not stand in
+	// for that request's own record (a gateway's secret:read or deployment:sync, say).
 	if err != nil {
-		audit.Record(ctx, action, append(opts, audit.Result(err))...)
+		audit.RecordAncillary(ctx, action, append(opts, audit.Result(err))...)
 		return "", err
 	}
-	if err := audit.RecordSync(ctx, action, opts...); err != nil {
+	if err := audit.RecordSyncAncillary(ctx, action, opts...); err != nil {
 		return "", fmt.Errorf("refusing to read the credential: %w", err)
 	}
 	return value, nil

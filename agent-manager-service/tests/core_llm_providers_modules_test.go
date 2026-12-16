@@ -22,6 +22,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"sync"
 	"testing"
 
@@ -59,6 +60,19 @@ func (c *auditRecords) of(action string) []audit.Event {
 	var out []audit.Event
 	for _, e := range c.events {
 		if string(e.Action) == action {
+			out = append(out, e)
+		}
+	}
+	return out
+}
+
+// suffixed returns the records whose action ends with suffix, for module actions whose prefix the host assigns.
+func (c *auditRecords) suffixed(suffix string) []audit.Event {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	var out []audit.Event
+	for _, e := range c.events {
+		if strings.HasSuffix(string(e.Action), suffix) {
 			out = append(out, e)
 		}
 	}
@@ -116,4 +130,23 @@ func TestReadCredentialIsAudited(t *testing.T) {
 	assert.Equal(t, audit.ClassCredential, reads[0].Action.Class())
 	assert.Equal(t, testmod.Name, reads[0].Details["module"])
 	assert.Equal(t, "audited", reads[0].ResourceName)
+}
+
+// A credential read on a route with an audit action of its own accompanies that route's record rather than
+// replacing it: both are written.
+func TestReadCredentialKeepsTheRouteRecord(t *testing.T) {
+	records := &auditRecords{}
+	w := newModuleWorldWith(t, records).restart(testmod.Name)
+	mustCall(t, w.full, http.StatusCreated, http.MethodPost, providersPath(""),
+		providerDocument("fetched", "Fetched", "openai", apiKeyEndpoint("https://api.openai.com/v1", "Bearer sk-fetch-me"), nil))
+
+	mustCall(t, w.full, http.StatusOK, http.MethodGet, "/api/v1/audited-llm-credentials/fetched", nil)
+
+	require.Len(t, records.of("llm_provider:credential_read"), 1, "the credential read is recorded")
+	var fetches []audit.Event
+	eventually(t, "the route's own record", func() bool {
+		fetches = records.suffixed(":credential:fetch")
+		return len(fetches) == 1
+	})
+	assert.Equal(t, http.StatusOK, fetches[0].StatusCode)
 }
