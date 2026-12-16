@@ -149,13 +149,17 @@ type versionless struct{ s *gwtest.Secrets }
 func (v versionless) Prepare(ctx context.Context, orgID, path, value string) (context.Context, error) {
 	return v.s.Prepare(ctx, orgID, path, value)
 }
+
 func (v versionless) Put(ctx context.Context, orgID, path, value string) error {
 	return v.s.Put(ctx, orgID, path, value)
 }
+
 func (v versionless) Get(ctx context.Context, orgID, path string) (string, error) {
 	return v.s.Get(ctx, orgID, path)
 }
+
 func (v versionless) Delete(ctx context.Context, orgID, path string) error {
 	return v.s.Delete(ctx, orgID, path)
 }
+
 func (v versionless) In(*gorm.DB) modkit.Secrets { return v }
